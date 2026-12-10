@@ -18,7 +18,6 @@ You need:
 
 Ports 5173, 5180, 15180, 19180 and 20180 must be free. No cloud account and no configuration is needed.
 
-
 ```
 git clone https://github.com/integrated-ee/newday-erp.git
 cd newday-erp
