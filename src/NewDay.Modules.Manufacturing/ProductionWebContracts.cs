@@ -20,7 +20,8 @@ public sealed record ProductionOrderComponentView(
     [Label("en", "Reserved"), Label("et", "Reserveeritud"), Scale(6)] decimal Reserved,
     [Label("en", "Shortage"), Label("et", "Puudujääk"), Scale(6)] decimal Shortage,
     [Label("en", "Value"), Label("et", "Väärtus"), Money] decimal Value,
-    [Label("en", "Unplanned"), Label("et", "Plaaniväline")] bool Unplanned);
+    [Label("en", "Unplanned"), Label("et", "Plaaniväline")] bool Unplanned,
+    [Label("en", "Reserved by rule"), Label("et", "Reserveeris reegel"), Hidden] string? ReservedByRule = null);
 
 /// <summary>An operation of the production-order record, named as <c>production.change-order</c>'s operations.</summary>
 public sealed record ProductionOrderOperationView(

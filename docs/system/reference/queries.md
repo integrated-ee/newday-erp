@@ -44,7 +44,7 @@
 | `journal.recurring-list` | Recurring journals / Korduvad kanded | recurring-journal | `id`, `code`, `description`, `total`, `reverseNextDay` |
 | `location.list` | Location list row | location | `id`, `code`, `name`, `binsRequired`, `blocked` |
 | `lot.trace` | Trace lot / Jälgi partiid | item | `id`, `parentId`, `depth`, `kind`, `documentNo`, `firstDate`, `lastDate`, `itemNo`, `lot`, `serial`, `quantity`, `partyKind`, `partyId`, `partyName`, `productionOrderNo`, `untracked`, `cycle`, `repeat`, `reversed`, `direction`, `maxDepth`, `includeReversed` |
-| `number-series.list` | Number series / Numbriseeriad | number-series | `id`, `code`, `prefix`, `width`, `lastNumber`, `nextNumber` |
+| `number-series.list` | Number series / Numbriseeriad | number-series | `id`, `code`, `prefix`, `width`, `lastNumber`, `nextNumber`, `family` |
 | `open-item.list` | Open item / Avatud kanne | open-item | `id`, `number`, `kind`, `partyKind`, `partyId`, `partyName`, `postingDate`, `dueDate`, `currency`, `amount`, `remaining`, `paymentReference`, `status` |
 | `order-posting-setup.list` | Order posting setup list row | order-posting-setup | `id`, `productGroup`, `grniAccount`, `shippedNotInvoicedAccount`, `cogsAccount`, `priceDifferenceAccount` |
 | `overhead-rule.list` | Overhead rule list row | overhead-rule | `id`, `code`, `basis`, `rate`, `workCenterCode`, `scopeItemNo`, `scopeProductGroup`, `absorptionAccount`, `validFrom` |

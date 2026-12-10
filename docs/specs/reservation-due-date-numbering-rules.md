@@ -25,6 +25,10 @@ REST, MCP and the UI while Villem decided who may define series. He decided on 9
 section 9 of the scenarios (RDN96–RDN105, RDN103b, RDN103c), invariant RDN215, the error `number-series.needs-person` and the *Define*
 form of the number series list (*Model* §4).
 
+**Amendment, 9 Dec 2026 (#626, the web markers and the series families).** The record reads carry the rule names the markers
+need (RDN16b, RDN58b), and the number series list shows each member's family after its base (RDN106, RDN107). The orchestrator's,
+under the delegation of 5 Nov.
+
 **Issue.** #549 (plan items 5, 6 and 9). Touches:
 - Manufacturing (the reservation code, one slot, one shipped provider, one event member);
 - Finance (one slot), Sales and Purchasing (the two invoice handlers, two event members, the explainers);
@@ -571,7 +575,32 @@ That is 37 sites. The type keeps it complete: product code can only draw a numbe
   - `production.order`: a reservation line whose last `production.material-reserved` has `rule` shows *Reserved by
     rule: {title}* (the raw name when the provider is no longer installed).
   - `sales.invoice` and `purchase.invoice` show *Due date rule: {title}* under the due date when `dueDateRule` is set.
-- **Number series setup.** The number series list shows family members under their base, and its *Define* form
+  - **The data (#626).** The record reads give the marker, so the web needs no second call:
+    - `ProductionReservationLine` in the production order's state gains `string? Rule = null`, set by the order's fold
+      from each `production.material-reserved` (null when the event's `rule` is null). So the marker follows the
+      line's last reservation event: release and reopen with a bound rule set it; `production.reserve` and a lowering
+      `production.change-order` (draw-down emits `rule` null) clear it; a change that leaves the line as it is keeps it;
+      `production.release-reservation`, close and cancel remove the line, so it is null. Orders reserved between #630
+      and this change show null until projections are rebuilt (`PostgresKernel.RebuildProjectionsAsync`); accepted.
+    - Each component line of the `production-order` record (`ProductionOrderComponentView`) gains `reservedByRule`
+      (`[Hidden]`, optional, last member), the line's `Rule`. The *Change lines* prefill ignores it, as it ignores
+      `reserved` and `shortage`.
+    - `sales-invoice` (`SalesInvoiceView`) and `purchase-invoice` (`PurchaseInvoiceView`) gain `dueDateRule`
+      (`[Hidden]`, optional, last member, default null), the posted event's `dueDateRule`.
+    - Only the provider's name is read, as `priceRule` on order lines (price-rules PR55, PR56). The web shows the
+      provider's title in the UI language from the UI metadata's `rules[].providers`, matched by slot
+      (`manufacturing.reserve-material`, `finance.due-date`) and name, or the raw name when the metadata does not list
+      it (the provider is no longer installed).
+  - The web shows the reservation marker under the line's reserved quantity (a cell marker, as the price-rule marker)
+    and the due-date marker under the record's due date (a new header-field marker). It shows nothing when the member
+    is null.
+- **Number series setup.** The number series list shows family members under their base (#626): `number-series.list`
+  and the `number-series` record (`NumberSeriesRow`) gain `family` (string, optional): for a series listed as `Member`
+  in `number-series.prefixes/{company}`, the code before its first "." (its base); null for a base, a `Legacy` code,
+  and when the prefixes record is absent or not indexed (the read never fails). The list's default order is by code
+  (ordinal), which puts each member right after its base (`SI`, `SI.2026`, `SI.2027`, `SO`, `SO.SHOP`) unless another
+  code sorts between them (e.g. `SI-OLD`). The grid gains the column *Family* / *Pere* after *Code*. No new view
+  vocabulary: no indentation, the web never reorders rows. The *Define* form
   explains the `{default}.{suffix}` form in its code hint (*Labels*). The list offers *Define number series* /
   *Määra numbriseeria*: the generated form of `number-series.define`, shown only when `permitted('number-series.define')`
   (decision 26). Like every command form it simulates before it commits. The `lastSequence` field carries the hint of
@@ -685,7 +714,8 @@ That is 37 sites. The type keeps it complete: product code can only draw a numbe
 | RDN13 | RDN10's binding, MO-91 released holding 0 | `production.change-order` MO-91 to 11 batches | Asked with trigger `change`: `toy.priority` answers `[]`. The line still holds 0, but its shortage moves from 30 to 33, so `production.material-reserved` is emitted (quantity 0, shortage 33, `rule` toy.priority) |
 | RDN14 | G-CO: A bound as RDN10; B unbound with the same records | Release MO-91 in B | Reserved 30; the provider did not run in B |
 | RDN15 | RDN10 committed | P binds `built-in`; read MO-91 | The stored reservation and its `rule` are unchanged: a binding change never re-reserves |
-| RDN16 | Web (mock), RDN10 committed | Open MO-91 and MO-92 | Each reservation line shows *Reserved by rule: Toy priority* / *Reserveeris reegel: Toy priority* |
+| RDN16 | Web (mock), RDN10 committed | Open the `production-order` records MO-91 and MO-92, in en and et | Line 1 of each shows *Reserved by rule: Toy priority* / *Reserveeris reegel: Toy priority* (the title of `toy.priority` on slot `manufacturing.reserve-material` in the metadata). A line with `reservedByRule` null shows nothing. With the metadata not listing `toy.priority`, the marker shows *Reserved by rule: toy.priority*. A provider of the same name on another slot is not used |
+| RDN16b | RDN10 committed (company A, bound to `toy.priority`); a G-RES company B without a binding (RDN4) | Read the `production-order` record after each step: (1) RDN10; (2) `production.reserve` MO-92 line 1 2 of K-4; (3) MO-91 `production.change-order` to 9 batches; (4) `production.release-reservation` MO-92 line 1; (5) close MO-91, then reopen it; in B: RDN4 | (1) MO-91 and MO-92 line 1: `reservedByRule` toy.priority. (2) MO-92 line 1: null. (3) MO-91 line 1: toy.priority (MO-91 holds 0, so 27 open still raises and asks the rule, as RDN13). A lowering change of an order that holds more than its new open quantity draws down with `rule` null and clears the marker. (4) MO-92 line 1: null (no reservation line). (5) after close: null; after reopen: toy.priority. B: MO-91 and MO-92 line 1 null |
 | RDN17 | G-RES; P binds `manufacturing.reserve-none`; MO-91 released (holds 0); `production.reserve` MO-91 line 1 20 | `production.change-order` MO-91 to 11 batches (33 m) | Asked with trigger `change`, `Held` [any 20]: `manufacturing.reserve-none` answers `Held`. The line still holds 20; shortage 13 (`production.material-reserved` quantity 20, shortage 13, `rule` manufacturing.reserve-none). What the outside allocator set stays (review M1) |
 
 ### 3. Reservations: refusals, missing provider, concurrency
@@ -724,7 +754,8 @@ That is 37 sites. The type keeps it complete: product code can only draw a numbe
 | RDN55 | RDN53 | V1 with `dueDate` 3 Feb 2027 | Due 3 Feb 2027: an explicit due date asks no rule, so no refinement runs. A localization enforces a legal limit on explicit dates with a command validator (decision 22) |
 | RDN56 | G-CO: A bound as RDN50, B unbound | V1 in B | Due 19 Nov; the provider did not run in B |
 | RDN57 | Contract billing in A (bound as RDN50) of a contract of C, billing date 5 Nov | `contract.bill-period`, whose `sales.post-invoice` step has no due date | Due 30 Nov, `dueDateRule` toy.month-end. `project.invoice-time-and-expenses` with `dueDate` 1 Dec posts due 1 Dec, no marker. The same without `dueDate` (null is forwarded, review m6): asked, due 30 Nov, `dueDateRule` toy.month-end |
-| RDN58 | Web (mock), RDN50 committed | Open SI-1 and PI-1 | *Due date rule: Toy month end* / *Maksetähtaja reegel: Toy month end* under the due date; RDN41's SI-1 shows none |
+| RDN58 | Web (mock), RDN50 committed | Open the `sales-invoice` SI-1 and the `purchase-invoice` PI-1, in en and et | *Due date rule: Toy month end* / *Maksetähtaja reegel: Toy month end* under the due date (the title of `toy.month-end` on slot `finance.due-date`). RDN41's invoice (`dueDateRule` null) shows none. With the metadata not listing `toy.month-end`, *Due date rule: toy.month-end* |
+| RDN58b | G-CO: A bound as RDN50, B unbound | Read the records of: V1 and P21 in A; V1 with `dueDate` 20 Nov and P21 with `dueDate` 30 Nov in A; V1 and P21 in B | The first two: `dueDateRule` toy.month-end. The others: null |
 | RDN59 | RDN57's contract and project, `finance.due-date` bound to `toy.throws`; then the catalog rebuilt without `toy.due-dates` | `contract.bill-period`; `project.invoice-time-and-expenses` without `dueDate` | The `sales.post-invoice` step is refused `kernel.rule-provider-failed`, then `kernel.rule-provider-missing`. The whole plan is refused: no invoice, the period stays unbilled, the project entries stay open, no number drawn. The same holds when `contract.run-billing` bills the period. After P binds `built-in`, running the same billing again (a new command id) posts the invoice due 19 Nov (review m7) |
 
 ### 6. Due dates: refusals, missing provider, simulation
@@ -785,6 +816,8 @@ simulation is the person's plus a warning. Steps are counted from 0.
 
 | # | Given | When | Then |
 | --- | --- | --- | --- |
+| RDN106 | RDN70 committed (`SI.2026`), then `SI.2027` (prefix `SI-2027-`) and `SO.SHOP` (prefix `SO-SHOP-`) defined; RDN76's company (legacy `SI.OLD`); a company whose prefixes record is not indexed | Read `number-series.list` (default order) and the `number-series` record `SI.2026` | Rows in code order: … `SI`, `SI.2026`, `SI.2027`, … `SO`, `SO.SHOP` …; `family` SI for SI.2026 and SI.2027, SO for SO.SHOP, null for every base. In RDN76's company `SI.OLD` has `family` null. In the unindexed company every `family` is null and the read succeeds. The record of `SI.2026` has `family` SI. The grid view lists the column `family` after `code` |
+| RDN107 | Web (mock), RDN106's list | Open *Setup → Number series*, in en and et | The column *Family* / *Pere* shows SI for SI.2026 and SI.2027 and SO for SO.SHOP, empty for bases; rows appear in the order the read gives |
 | RDN96 | The shipped catalog | Run the contracts generator; `GET /me/commands` for P and for G | `number-series.define` is in the REST, MCP and UI metadata contracts with scope `setup.admin`. Its form carries the code hint and the `lastSequence` hint (*Labels*). Both P's and G's commands include it. `number-series.index-prefixes` is still offered on none of them. The error `number-series.needs-person` is in the error catalog with its en and et texts |
 | RDN97 | G-NUM | G executes `number-series.define` `RC`, prefix `RC-`, width 0, `lastSequence` 0 (REST `POST /commands/number-series.define`; MCP `execute`) | Defined, with the same event and prefixes record as P's define. The audit record's actor is G on behalf of P. The first draw from RC is RC-1 |
 | RDN98 | G-NUM | G executes `SI.2026`, prefix `SI-2026-`, width 0 | Refused `number-series.needs-person` (field `code`) |

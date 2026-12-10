@@ -292,7 +292,7 @@ Registered in `FinanceReads`, `AccountReads`, `CurrencyReads`, `CalendarReads` a
 | `general-posting-setup(.list)` | record + query + grid | rows with account names |
 | `tax-category(.list)` | record + query + grid + lookup | `TaxCategoryView` with rate table; list shows the rate valid today |
 | `accounting-period(.list)` | record + query + grid | the kernel's periods, with allowed commands |
-| `number-series(.list)` | record + query + grid | kernel series with last committed and next number; the grid's `create` names the form `number-series.define` |
+| `number-series(.list)` | record + query + grid | kernel series with last committed and next number, and `family` (#626): the base (code before the first ".") of a series `number-series.prefixes/{company}` lists as `Member`, null for a base, a `Legacy` code and while the record is absent or not indexed (never fails). Default order by code (ordinal), so members follow their base. Grid columns code, family, prefix, width, lastNumber, nextNumber. The list pages on the rows without their numbers and reads the last number only for the page's rows (O(page)). The grid's `create` names the form `number-series.define` |
 | `number-series.define` | form view | *Define number series* / *Määra numbriseeria*: the generated form of `number-series.define` (no sections), offered by the list when permitted (RDN105) |
 | `business-posting-group` | lookup | customer and vendor group codes, each once |
 

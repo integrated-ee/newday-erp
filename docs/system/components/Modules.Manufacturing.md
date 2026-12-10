@@ -355,6 +355,14 @@ RDN200–RDN202), [ADR 0041](../../adr/0041-replaceable-decision-rules.md) item 
 - **The answer** replaces the line's reservation (`StockReservations.Set`). `production.material-reserved` gains the
   init member `Rule` (additive JSON): the bound provider's name when the rule was asked and the binding names one other
   than `built-in`; null otherwise and on `production.reserve`.
+- **The marker on the record (#626).** The order's fold sets `ProductionReservationLine.Rule` from each
+  `production.material-reserved` (null when its `rule` is null), so a line's rule is that of its last reservation
+  event: release, reopen and a raising change with a bound rule set it; `production.reserve` and a lowering change
+  (draw-down, `rule` null) clear it; a change that emits nothing for the line keeps it; release-reservation, close and
+  cancel remove the line. Each component line of the `production-order` record (`ProductionOrderComponentView`) carries
+  it as `reservedByRule` (`[Hidden]`, last member); the web shows *Reserved by rule: {title}* under the reserved
+  quantity. Orders reserved before this change read null until projections are rebuilt
+  ([spec](../../specs/reservation-due-date-numbering-rules.md) Model §4, RDN16b).
 - **`manufacturing.reserve-none`** (`ReserveNoneProvider`, registered with `IModuleBuilder.Rule`): release and reopen
   reserve nothing (full shortage), a change keeps `Held`. For a company whose outside allocator sets reservations with
   `production.reserve`.

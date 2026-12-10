@@ -778,7 +778,7 @@ internal static class ProductionOrders
         ProductionSubcontractInvoiced i when state is not null => Subcontracted(state, i.OperationNo, 0m, i.Difference, i.ForUnit, null, i.MovementVersion),
         ProductionMaterialReserved m when state is not null => state with
         {
-            Reservations = Reservations.Put(state.Reservations, new ProductionReservationLine(m.ComponentLineNo, m.Quantity, m.Shortage)),
+            Reservations = Reservations.Put(state.Reservations, new ProductionReservationLine(m.ComponentLineNo, m.Quantity, m.Shortage, m.Rule)),
         },
         ProductionReservationReleased rr when state is not null => state with
         {
