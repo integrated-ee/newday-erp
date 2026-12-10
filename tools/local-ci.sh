@@ -86,7 +86,7 @@ if [ "$record_status" -eq 1 ] && { [ -n "${NEWDAY_CI_BASE:-}" ] || [ -n "${NEWDA
   exit 2
 fi
 if [ "$fast" -eq 1 ]; then context=local-ci-fast; mode=" fast"; else context=local-ci; mode=""; fi
-repo="integrated-ee/newdayerp"
+repo="integrated-ee/newday-erp"
 root=$(git rev-parse --show-toplevel)
 home_dir="$HOME/.newday-ci"
 mkdir -p "$home_dir"

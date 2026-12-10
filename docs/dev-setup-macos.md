@@ -24,10 +24,10 @@ node --version                                # >= 22.15
 ## 2. Repository
 
 ```bash
-gh auth login                                 # your GitHub account (needs access while the repository is private)
+gh auth login                                 # your GitHub account
 mkdir -p ~/projects && cd ~/projects
-gh repo clone integrated-ee/newdayerp ai_erp
-cd ai_erp
+gh repo clone integrated-ee/newday-erp
+cd newday-erp
 dotnet build NewDay.slnx -c Release -warnaserror
 cd web && npm ci && npx playwright install && cd ..
 ```
