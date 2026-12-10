@@ -26,7 +26,7 @@ one after another in the same worktree.
    the orchestrator writes the next batch for the epic as one PR; Villem approves it by adding the
    `villem-approved` label. Spikes, tooling, CI and docs need no spec.
 3. **Worktree.** The orchestrator labels the issue `in-progress` and creates
-   `git worktree add ../newdayerp-wt/<issue> -b <type>/<issue>-<short-name> origin/main`.
+   `git worktree add ../newday-erp-wt/<issue> -b <type>/<issue>-<short-name> origin/main`.
 4. **Spec review.** Before `test-author` starts, `code-reviewer` reviews the issue's scenarios and
    the spec section they come from, for privacy, security and design problems: personal data
    stored or logged (and how: an unsalted hash of a registration number is still personal data),

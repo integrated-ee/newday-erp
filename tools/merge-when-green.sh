@@ -13,7 +13,7 @@ set -euo pipefail
 ci_script=""
 trap '[ -z "$ci_script" ] || rm -f "$ci_script"' EXIT
 pr="${1:?usage: merge-when-green.sh <pr-number>}"
-repo="integrated-ee/newdayerp"
+repo="integrated-ee/newday-erp"
 protected='^(docs/specs/|CLAUDE\.md$|\.claude/agents/|\.github/|tools/merge-when-green\.sh$)'
 
 for attempt in 1 2 3; do
