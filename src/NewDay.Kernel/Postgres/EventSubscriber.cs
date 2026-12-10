@@ -48,7 +48,7 @@ public sealed class EventSubscriber
         _db = dataSource ?? throw new ArgumentNullException(nameof(dataSource));
         ArgumentNullException.ThrowIfNull(catalog);
         ArgumentException.ThrowIfNullOrWhiteSpace(name);
-        _events = new EventStore(catalog, new PersonalDataProtector(dataSource, personalDataKeys ?? PersonalDataProtector.DefaultKeys(dataSource)));
+        _events = new EventStore(catalog, new PersonalDataProtector(dataSource, personalDataKeys ?? PersonalDataProtector.DefaultKeys(dataSource, migrateOnFirstUse)));
         Name = name;
     }
 
