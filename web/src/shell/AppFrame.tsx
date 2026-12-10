@@ -1,7 +1,7 @@
 import * as Dialog from '@radix-ui/react-dialog';
 import * as DropdownMenu from '@radix-ui/react-dropdown-menu';
-import { IconBuilding, IconCheck, IconChevronDown, IconChevronRight, IconHome, IconList, IconLogout, IconMenu2, IconSearch, IconUser } from '@tabler/icons-react';
-import { useCallback, useEffect, useId, useMemo, useState } from 'react';
+import { IconBuilding, IconCheck, IconChevronDown, IconChevronRight, IconHome, IconList, IconLogout, IconMenu2, IconSearch, IconUser, IconX } from '@tabler/icons-react';
+import { useCallback, useEffect, useId, useMemo, useRef, useState } from 'react';
 import { Link, NavLink, Outlet, useLocation, useNavigate } from 'react-router';
 import { useAuth } from '../auth/AuthProvider';
 import { interpolate, useI18n, type MessageKey } from '../i18n';
@@ -15,7 +15,15 @@ import { listViewForEntity, navigationSections, navPath, type NavSection } from 
 import { CommandInfoContext, type CommandInfo } from '../widgets/commandInfo';
 import type { ContractCatalog } from '../contracts/types';
 import { appPagePath, type ViewDefinition } from '../views/viewDefinition';
-import { useSession } from './session';
+import type { Company } from '../api/client';
+import { isArchived } from './companies';
+import { useSession, type ArchiveMove } from './session';
+
+/** The command the archived company's banner opens (spec company-archive CA51). */
+const UNARCHIVE = 'company.unarchive';
+
+/** The Home page, where the app goes after an archive moved the person (CA53). */
+const HOME = '/';
 
 /** Opens the palette from anywhere with Ctrl+K (Cmd+K on macOS). */
 function usePaletteShortcut(setOpen: (open: boolean) => void) {
@@ -161,6 +169,55 @@ function NavLinks({
   );
 }
 
+/** A company in the switcher: a radio item, checked when the app is in it. */
+function companyItem(company: Company) {
+  return (
+    <DropdownMenu.RadioItem key={company.id} value={company.id} className="menu-item">
+      <span className="menu-check">
+        <DropdownMenu.ItemIndicator>
+          <IconCheck size={14} stroke={2} aria-hidden="true" />
+        </DropdownMenu.ItemIndicator>
+      </span>
+      <span>{company.name}</span>
+      {company.registrationNumber && <span className="menu-detail">{company.registrationNumber}</span>}
+    </DropdownMenu.RadioItem>
+  );
+}
+
+/**
+ * The banner on every page while the company the app is in is archived (spec company-archive CA51, CA54, CA56, CA58),
+ * with the action that opens the `company.unarchive` form when the person may run it. A status region: announced once
+ * when it appears, not on every page.
+ */
+function ArchivedBanner({ mayUnarchive }: { mayUnarchive: boolean }) {
+  const { t } = useI18n();
+  return (
+    <div className="notice notice-warning shell-notice" role="status">
+      <p>{t('shell.archivedBanner')}</p>
+      {mayUnarchive && (
+        <Link to={`/commands/${UNARCHIVE}`} className="button">
+          {t('shell.unarchiveCompany')}
+        </Link>
+      )}
+    </div>
+  );
+}
+
+/** The notice after an archive moved the person to another company (CA53), with a button that closes it. */
+function ArchiveMoveNotice({ move, onClose }: { move: ArchiveMove; onClose: (() => void) | undefined }) {
+  const { t } = useI18n();
+  return (
+    <div className="notice shell-notice" role="status">
+      <p>{t('shell.archivedMoved', { archived: move.archived, now: move.now })}</p>
+      {onClose && (
+        <button type="button" className="button button-quiet" onClick={onClose} aria-label={t('shell.closeNotice')}>
+          <IconX size={14} stroke={1.75} aria-hidden="true" />
+        </button>
+      )}
+    </div>
+  );
+}
+
 /** A shell string in both languages, for palette items (they match either language). */
 const both = (key: MessageKey, vars?: Record<string, string>) => ({ et: interpolate(MESSAGES.et[key], vars), en: interpolate(MESSAGES.en[key], vars) });
 
@@ -168,7 +225,13 @@ const both = (key: MessageKey, vars?: Record<string, string>) => ({ et: interpol
 export function AppFrame() {
   const { t, locale, setLocale } = useI18n();
   const { user } = useAuth();
-  const { catalog, views, companies, company, switchCompany, commandLabel, userScopes, permitted } = useSession();
+  const { catalog, views, companies, company, switchCompany, commandLabel, userScopes, permitted, archiveMove, dismissArchiveMove } = useSession();
+  // The switcher's list split by `archived` (spec company-archive CA49, CA50), each part in the session's order (by name).
+  const activeCompanies = useMemo(() => companies.filter((c) => !isArchived(c)), [companies]);
+  const archivedCompanies = useMemo(() => companies.filter(isArchived), [companies]);
+  // The archived group is closed whenever the switcher opens (CA49).
+  const [archivedOpen, setArchivedOpen] = useState(false);
+  const archivedGroupId = useId();
   // A next step's button only for a command this user may run (explain-palette-et E26).
   const commandInfo = useMemo<CommandInfo>(
     () => ({ label: commandLabel, isAvailable: (name) => (permitted ? permitted(name) : catalog.commands.some((c) => c.name === name)) }),
@@ -189,6 +252,24 @@ export function AppFrame() {
   const { open: openSections, toggle: toggleSection } = useOpenSections(currentSection, location.pathname);
   // A link picked in the phone menu closes it (U57); so does any other navigation.
   useEffect(() => setMenuOpen(false), [location.pathname]);
+  // After an archive moved the person to another company (company-archive CA53) the app opens that company's Home, so
+  // the Archive company form is not left open on the next company. The notice is shown there and lasts until the
+  // person closes it or goes to another page themselves: the app's own move to Home does not close it.
+  const noticePath = useRef<string | null>(null);
+  useEffect(() => {
+    if (!archiveMove) {
+      noticePath.current = null;
+      return;
+    }
+    noticePath.current = HOME;
+    navigate(HOME);
+  }, [archiveMove, navigate]);
+  useEffect(() => {
+    if (noticePath.current !== null && location.pathname !== noticePath.current) {
+      noticePath.current = null;
+      dismissArchiveMove?.();
+    }
+  }, [location.pathname, dismissArchiveMove]);
   // The signed-in person by name (ADR 0009 item 2); the email from the token or the principal read.
   const me = usePrincipal(user?.id ? { kind: 'person', id: user.id } : null);
   const userEmail = user?.email || me?.email || '';
@@ -234,7 +315,7 @@ export function AppFrame() {
       <header className="topbar">
         <span className="brand">{t('app.name')}</span>
 
-        <DropdownMenu.Root>
+        <DropdownMenu.Root onOpenChange={(open) => !open && setArchivedOpen(false)}>
           <DropdownMenu.Trigger className="button button-quiet topbar-company" aria-label={`${t('shell.company')}: ${company.name}. ${t('shell.switchCompany')}`}>
             <IconBuilding size={16} stroke={1.75} aria-hidden="true" />
             <span className="topbar-label">{company.name}</span>
@@ -244,18 +325,32 @@ export function AppFrame() {
             <DropdownMenu.Content className="menu" align="start" sideOffset={4}>
               <DropdownMenu.Label className="menu-label">{t('shell.switchCompany')}</DropdownMenu.Label>
               <DropdownMenu.RadioGroup value={company.id} onValueChange={switchCompany}>
-                {companies.map((c) => (
-                  <DropdownMenu.RadioItem key={c.id} value={c.id} className="menu-item">
-                    <span className="menu-check">
-                      <DropdownMenu.ItemIndicator>
-                        <IconCheck size={14} stroke={2} aria-hidden="true" />
-                      </DropdownMenu.ItemIndicator>
-                    </span>
-                    <span>{c.name}</span>
-                    {c.registrationNumber && <span className="menu-detail">{c.registrationNumber}</span>}
-                  </DropdownMenu.RadioItem>
-                ))}
+                {activeCompanies.map(companyItem)}
               </DropdownMenu.RadioGroup>
+              {/* The archived companies below the active ones, in a group that folds open (company-archive CA49, CA50): a
+                  menu item with aria-expanded; a closed group's companies are not rendered, so the arrow keys pass it. */}
+              {archivedCompanies.length > 0 && (
+                <>
+                  <DropdownMenu.Separator className="menu-separator" />
+                  <DropdownMenu.Item
+                    className="menu-item menu-group-toggle"
+                    aria-expanded={archivedOpen}
+                    aria-controls={archivedGroupId}
+                    onSelect={(event) => {
+                      event.preventDefault(); // the menu stays open
+                      setArchivedOpen((open) => !open);
+                    }}
+                  >
+                    <span className="menu-check">
+                      <IconChevronRight size={14} stroke={1.75} aria-hidden="true" className="menu-group-chevron" />
+                    </span>
+                    <span>{t('shell.archivedCompanies', { count: archivedCompanies.length })}</span>
+                  </DropdownMenu.Item>
+                  <DropdownMenu.RadioGroup id={archivedGroupId} value={company.id} onValueChange={switchCompany} hidden={!archivedOpen}>
+                    {archivedOpen && archivedCompanies.map(companyItem)}
+                  </DropdownMenu.RadioGroup>
+                </>
+              )}
             </DropdownMenu.Content>
           </DropdownMenu.Portal>
         </DropdownMenu.Root>
@@ -324,6 +419,8 @@ export function AppFrame() {
           <NavLinks sections={sections} current={currentList} open={openSections} onToggle={toggleSection} />
         </nav>
         <main id="main" className="content" tabIndex={-1}>
+          {archiveMove && <ArchiveMoveNotice move={archiveMove} onClose={dismissArchiveMove} />}
+          {isArchived(company) && <ArchivedBanner mayUnarchive={commandInfo.isAvailable(UNARCHIVE)} />}
           {/* Remount pages on company switch so nothing from the previous company stays on screen. */}
           <ErrorBoundary key={`page-${company.id}-${location.pathname}`} fallback={<p className="notice notice-danger" role="alert">{t('app.renderFailed')}</p>}>
             <Outlet key={company.id} />

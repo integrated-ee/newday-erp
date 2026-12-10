@@ -251,6 +251,12 @@ was not rendered by the system are refused for a redacted reader with 403 `read.
 channel: mailbox, file-drop or upload). Inbound mail and the hand-on store the e-mail source id via
 `SourceIds.OfEmail`. `UploadedContent` is a public top-level record whose `FileName` is `[AgentVisible]`.
 
+## Archived companies (#699)
+
+[company-archive](../../specs/company-archive.md) CA42: `InboxMailboxService.PollAllAsync` does not read an archived company's mailbox, and
+`InboxMailboxes.AssignMissingAsync` assigns no address to an archived company. Workers that follow events (rendering,
+email, inbox hand-on) and the seller details upgrade run as the system and are not gated.
+
 ## Known limits and follow-ups
 
 - Only sales invoices and credit memos render. Quotes, orders and purchase documents have no printable document.

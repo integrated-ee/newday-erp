@@ -192,6 +192,11 @@ The record title and the duplicate-of label are the invoice number alone. The "C
 `PersonOnly`: its prefill carries the seller's text, so only a person gets it. The outbound views' and list's
 `Error` (the operator's or mail server's answer to a send) is untrusted too.
 
+## Archived companies (#699)
+
+[company-archive](../../specs/company-archive.md) CA42: `EInvoicingServer.PollAllAsync` leaves archived companies out of the poll for received e-invoices and of the
+status refresh, so the operator is not asked on their behalf. Sending, which follows a committed event, is not stopped.
+
 ## Known limits and follow-ups
 
 - Only the local fake operator exists; the real Estonian operator connection (signing, certificates, receiver sync)

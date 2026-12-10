@@ -923,6 +923,18 @@ public sealed class PlanRunner
             return Refused(original, reads.Reads, FeatureFlags.NotEnabledError(feature, handler.ContractName));
         }
 
+        if (context.Company.Value != Guid.Empty
+            && context.Actor.Kind != ActorKind.System
+            && !AllowedInArchivedCompanyAttribute.IsOn(type)
+            && CompanyArchive.IsArchived(reads, context.Company))
+        {
+            // The archive gate (spec company-archive, Model and §2) beside the feature gate, before any hook, for every way
+            // in: no command of a person, an agent or a plugin in an archived company. A context with no company (a
+            // tenant-level command), the exempt kernel commands and the system actor (decision 3) pass. The record is a
+            // value read, so a decision that passed it reruns when the company is archived before commit (CA19).
+            return Refused(original, reads.Reads, CompanyArchive.ArchivedError(handler.ContractName));
+        }
+
         // [ClockDate] members carry the kernel's date, whatever the caller sent (spec personal-data PD23).
         original = PersonalDataRules.ApplyClockDates(original, today);
         var command = original;

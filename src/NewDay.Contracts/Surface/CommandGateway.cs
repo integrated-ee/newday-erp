@@ -58,7 +58,7 @@ internal static partial class CommandGateway
 
         if (services.GetRequiredService<ICommandAccessPolicy>().Check(caller, contract) is { } denied)
         {
-            return GatewayOutcome.Refused(HttpStatus.Forbidden, denied);
+            return GatewayOutcome.Refused(AccessRefusalStatus([denied]), denied);
         }
 
         if (input is null)
@@ -183,7 +183,7 @@ internal static partial class CommandGateway
         // A caller learns nothing about the payload of a command it may not use.
         if (denied.Count > 0)
         {
-            return GatewayOutcome.Refused(HttpStatus.Forbidden, [.. denied]);
+            return GatewayOutcome.Refused(AccessRefusalStatus(denied), [.. denied]);
         }
 
         if (invalid.Count > 0)
@@ -290,7 +290,13 @@ internal static partial class CommandGateway
                 ContractErrorCodes.KernelUnavailable, "No kernel is configured on this server.", rule: "kernel-configured"));
         }
 
-        var context = ContextFor(caller.Context, plan);
+        // A plan made only of tenant-level commands runs with no company, whatever company the caller names (spec
+        // company-archive decision 5, CA22), as the host's command routes run it (identity ADR 0003). Decided on the
+        // caller's own context, before a company.create moves the context to its new company (CA22a).
+        var tenantLevel = services.GetService<ICommandAccessPolicy>() is { } policy
+            && plan.Commands.All(c => ContractNameAttribute.Of(c.GetType()) is { } name && policy.RunsWithoutCompany(name));
+        var context = ContextFor(tenantLevel ? caller.Context with { Company = new CompanyId(Guid.Empty) } : caller.Context, plan);
+
         if (provenance is not null)
         {
             // The caller's reason and sources reach the audit trail; a caller never vouches for them.
@@ -324,6 +330,13 @@ internal static partial class CommandGateway
 
     [LoggerMessage(Level = LogLevel.Error, Message = "A line explainer failed naming a journal line's party in the result of plan {PlanId}; the line shows its stored text.")]
     private static partial void LogPartyNameFailed(ILogger logger, Exception exception, Guid planId);
+
+    /// <summary>
+    /// The status of an access refusal: 400 when every refusal is for want of a company (<c>auth.company-required</c>, the
+    /// request is incomplete, as a command route answers it; spec company-archive CA7), otherwise 403.
+    /// </summary>
+    internal static int AccessRefusalStatus(IReadOnlyCollection<TypedError> denied) =>
+        denied.Count > 0 && denied.All(e => e.Code == AccessErrorCodes.CompanyRequired) ? HttpStatus.BadRequest : HttpStatus.Forbidden;
 
     /// <summary>
     /// The context a plan runs in. A plan made of one command that creates a company runs in the new company's own

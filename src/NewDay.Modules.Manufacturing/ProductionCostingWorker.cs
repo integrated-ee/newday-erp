@@ -252,20 +252,32 @@ public sealed partial class ProductionCostingWorker
         {
             var company = new CompanyId(id);
             var store = State ?? Reads as IStateStore;
-            var (today, orders) = await Reads.ReadCommittedAsync(
+            var (archived, today, orders) = await Reads.ReadCommittedAsync(
                 new CommandContext(Tenant, company, Actor),
                 reads =>
                 {
+                    // The pass starts on its own, so it leaves an archived company out (spec company-archive CA43);
+                    // production costing that follows an event is not stopped.
+                    if (CompanyArchive.IsArchived(reads, company))
+                    {
+                        return (true, default(DateOnly), (string[]?)null);
+                    }
+
                     var day = todayOf(company, reads);
                     if (store is not null)
                     {
-                        return (day, (string[]?)null);
+                        return (false, day, (string[]?)null);
                     }
 
                     // No state store: the directory's keys, then each row (one read per key).
-                    return (day, VariancePendingOrders(company, reads));
+                    return (false, day, VariancePendingOrders(company, reads));
                 },
                 cancellationToken).ConfigureAwait(false);
+            if (archived)
+            {
+                continue;
+            }
+
             // Today and the pending list are read separately on purpose (the list is paged outside the read context's
             // snapshot). That is safe: every settlement below rereads the order's committed state, and its id is derived
             // from (order, period, fingerprint), so a row that changed in between is settled on its current state or not at all.
