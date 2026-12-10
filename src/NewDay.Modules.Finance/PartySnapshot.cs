@@ -44,27 +44,27 @@ public static class PartySnapshotFacts
 {
     /// <summary>The party's name at posting.</summary>
     [FactKind(FactKind.Text)]
-    [Text("en", "Name"), Text("et", "Nimi")]
+    [Text("en", "Party name"), Text("et", "Osapoole nimi")]
     public const string Name = JournalLineText.PartyNameFact;
 
     /// <summary>The registration number at posting.</summary>
     [FactKind(FactKind.Text)]
-    [Text("en", "Registration number"), Text("et", "Registrikood")]
+    [Text("en", "Party registration number"), Text("et", "Osapoole registrikood")]
     public const string RegistrationNumber = "party.registration-number";
 
     /// <summary>The VAT number at posting.</summary>
     [FactKind(FactKind.Text)]
-    [Text("en", "VAT number"), Text("et", "KMKR number")]
+    [Text("en", "Party VAT number"), Text("et", "Osapoole KMKR number")]
     public const string VatNumber = "party.vat-number";
 
     /// <summary>The address at posting.</summary>
     [FactKind(FactKind.Text)]
-    [Text("en", "Address"), Text("et", "Aadress")]
+    [Text("en", "Party address"), Text("et", "Osapoole aadress")]
     public const string Address = "party.address";
 
     /// <summary>The party record's version at posting, invariant digits.</summary>
     [FactKind(FactKind.Number)]
-    [Text("en", "Record version"), Text("et", "Kirje versioon")]
+    [Text("en", "Party record version"), Text("et", "Osapoole kirje versioon")]
     public const string Version = "party.version";
 
     /// <summary>
@@ -80,18 +80,20 @@ public static class PartySnapshotFacts
             return [];
         }
 
-        var facts = new List<ExplainFact> { new(Name, "Party name", snapshot.Name, document) };
-        Add(RegistrationNumber, "Party registration number", snapshot.RegistrationNumber);
-        Add(VatNumber, "Party VAT number", snapshot.VatNumber);
-        Add(Address, "Party address", snapshot.Address);
-        facts.Add(new(Version, "Party record version", snapshot.Version.ToString(System.Globalization.CultureInfo.InvariantCulture), document));
+        var facts = new List<ExplainFact> { new(Name, Label(Name), snapshot.Name, document) };
+        Add(RegistrationNumber, snapshot.RegistrationNumber);
+        Add(VatNumber, snapshot.VatNumber);
+        Add(Address, snapshot.Address);
+        facts.Add(new(Version, Label(Version), snapshot.Version.ToString(System.Globalization.CultureInfo.InvariantCulture), document));
         return facts;
 
-        void Add(string code, string label, string? value)
+        static string Label(string code) => CodeTexts.Of(typeof(PartySnapshotFacts), code);
+
+        void Add(string code, string? value)
         {
             if (!string.IsNullOrWhiteSpace(value))
             {
-                facts.Add(new(code, label, value, document));
+                facts.Add(new(code, Label(code), value, document));
             }
         }
     }

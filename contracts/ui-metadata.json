@@ -1,5 +1,5 @@
 {
-  "version": "sha256:a9033fd157c2529e",
+  "version": "sha256:04868b25b3274053",
   "languages": [
     "en",
     "et"
@@ -138156,36 +138156,36 @@
       },
       "party.address": {
         "label": {
-          "en": "Address",
-          "et": "Aadress"
+          "en": "Party address",
+          "et": "Osapoole aadress"
         },
         "kind": "text"
       },
       "party.name": {
         "label": {
-          "en": "Name",
-          "et": "Nimi"
+          "en": "Party name",
+          "et": "Osapoole nimi"
         },
         "kind": "text"
       },
       "party.registration-number": {
         "label": {
-          "en": "Registration number",
-          "et": "Registrikood"
+          "en": "Party registration number",
+          "et": "Osapoole registrikood"
         },
         "kind": "text"
       },
       "party.vat-number": {
         "label": {
-          "en": "VAT number",
-          "et": "KMKR number"
+          "en": "Party VAT number",
+          "et": "Osapoole KMKR number"
         },
         "kind": "text"
       },
       "party.version": {
         "label": {
-          "en": "Record version",
-          "et": "Kirje versioon"
+          "en": "Party record version",
+          "et": "Osapoole kirje versioon"
         },
         "kind": "number"
       },
