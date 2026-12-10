@@ -4,7 +4,7 @@ site_name: New Day ERP — documentation
 site_url: https://docs.newdayerp.com/
 docs_dir: docs
 site_dir: .docs-site
-repo_url: https://github.com/integrated-ee/newdayerp
+repo_url: https://github.com/integrated-ee/newday-erp
 exclude_docs: |
   design/screenshots/
   spikes/results/

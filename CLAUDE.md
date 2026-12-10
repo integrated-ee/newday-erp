@@ -109,7 +109,7 @@ say so in the PR and ask.
 
 ## Git and GitHub
 
-- Repo: `integrated-ee/newdayerp` (private). Never commit to `main`; work on a feature branch
+- Repo: `integrated-ee/newday-erp` (public since 10 Dec 2026; the earlier history is in the private archive). Never commit to `main`; work on a feature branch
   `<type>/<issue>-<short-name>` and merge through a pull request (squash).
 - Conventional commit messages (`feat:`, `fix:`, `docs:`, `test:`, `chore:`, `refactor:`).
 - **Standing authority (Villem, 2026-11-05):** agents push feature branches, open PRs and merge
