@@ -1,5 +1,6 @@
 using System.Globalization;
 using NewDay.Kernel;
+using NewDay.Modules.Finance;
 
 namespace NewDay.Modules.Projects;
 
@@ -27,6 +28,7 @@ internal static class ResourceHandlers
         }
 
         CheckRole(c.RoleCode, reads, errors);
+        CheckPostingGroup(c.PostingGroup, reads, errors);
         if (c.ResourceId != Guid.Empty && ProjectRules.ResourceExists(c.ResourceId, reads))
         {
             errors.Add(new TypedError(
@@ -44,7 +46,7 @@ internal static class ResourceHandlers
 
         return Decision.Save(
             ProjectStreams.Resource(reads.Context.Company, c.ResourceId),
-            new ResourceState(c.ResourceId, c.Name, c.CalendarCode, c.UserId, false, [new ResourcePrice(null, c.UnitCost, c.UnitPrice)], 1, c.RoleCode));
+            new ResourceState(c.ResourceId, c.Name, c.CalendarCode, c.UserId, false, [new ResourcePrice(null, c.UnitCost, c.UnitPrice)], 1, c.RoleCode, c.PostingGroup));
     }
 
     public static Decision Update(UpdateResource c, IReadContext reads)
@@ -70,6 +72,11 @@ internal static class ResourceHandlers
             CheckRole(role.Value, reads, errors);
         }
 
+        if (c.PostingGroup is { } postingGroup)
+        {
+            CheckPostingGroup(postingGroup.Value, reads, errors);
+        }
+
         if (c.ExpectedVersion is { } expected && expected != state.Version)
         {
             errors.Add(new TypedError(
@@ -91,9 +98,10 @@ internal static class ResourceHandlers
             UserId = c.UserId is null ? state.UserId : c.UserId.Value,
             Blocked = c.Blocked ?? state.Blocked,
             RoleCode = c.RoleCode is null ? state.RoleCode : c.RoleCode.Value,
+            PostingGroup = c.PostingGroup is null ? state.PostingGroup : c.PostingGroup.Value,
         };
 
-        return next.Name == state.Name && next.CalendarCode == state.CalendarCode && next.UserId == state.UserId && next.Blocked == state.Blocked && next.RoleCode == state.RoleCode
+        return next.Name == state.Name && next.CalendarCode == state.CalendarCode && next.UserId == state.UserId && next.Blocked == state.Blocked && next.RoleCode == state.RoleCode && next.PostingGroup == state.PostingGroup
             ? Decision.None
             : Decision.Save(ProjectStreams.Resource(reads.Context.Company, c.ResourceId), next with { Version = state.Version + 1 });
     }
@@ -132,6 +140,26 @@ internal static class ResourceHandlers
         if (roleCode is not null && InvoiceLinePersonHandlers.Role(roleCode, reads) is null)
         {
             errors.Add(InvoiceLinePersonHandlers.RoleNotFound(roleCode, ProjectErrors.ResourceRoleCodeNotFound, "roleCode"));
+        }
+    }
+
+    /// <summary>A resource's posting group must exist in Finance (spec posting-groups-setup PG10); null means none.</summary>
+    private static void CheckPostingGroup(string? postingGroup, IReadContext reads, List<TypedError> errors)
+    {
+        if (postingGroup is null)
+        {
+            return;
+        }
+
+        if (!FinanceCodes.IsValid(postingGroup)
+            || reads.Get<ResourcePostingGroupState>(FinanceStreams.ResourcePostingGroup(reads.Context.Company, postingGroup)) is null)
+        {
+            errors.Add(new TypedError(
+                FinanceErrors.PostingGroupNotFound,
+                $"Resource posting group '{postingGroup}' does not exist.",
+                "postingGroup",
+                "posting-group-exists",
+                new SuggestedCommand(ProjectRules.Name<CreateResourcePostingGroup>(), $"Create resource posting group {postingGroup} first.")));
         }
     }
 

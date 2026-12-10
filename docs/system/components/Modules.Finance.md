@@ -1,7 +1,7 @@
 # Modules.Finance (`src/NewDay.Modules.Finance`)
 
 > The setup every posting module reads: companies and fiscal years, the chart of accounts, dimensions and dimension
-> sets, customer/vendor/product posting groups and the general posting setup, tax categories with their dated rates,
+> sets, customer/vendor/product/resource posting groups and the general posting setup, tax categories with their dated rates,
 > the country-neutral tax engine and tax category defaulter, currencies and exchange rates (with scheduled import),
 > company calendars, the company's own seller details, country setup packs, and the shared rules for party (customer
 > and vendor) numbers. It holds no ledger: journal entries, balances and periods are the kernel's and the Ledger
@@ -23,7 +23,8 @@
 [party-snapshot](../../specs/party-snapshot.md), [kernel-ids-audit](../../specs/kernel-ids-audit.md) (K3, K4),
 [explain-palette-et](../../specs/explain-palette-et.md), [ui-polish](../../specs/ui-polish.md) (U40–U48),
 [list-usability-2](../../specs/list-usability-2.md), [system-modules](../../specs/system-modules.md),
-[auto-pack-updates](../../specs/auto-pack-updates.md) (#505).
+[auto-pack-updates](../../specs/auto-pack-updates.md) (#505),
+[posting-groups-setup](../../specs/posting-groups-setup.md) (#58).
 **ADRs:** [0005 finance setup, tax and setup packs](../../adr/0005-finance-setup-tax-and-setup-packs.md),
 [0006 versioned master data](../../adr/0006-master-data-projections-simulate.md),
 [0008 read surface](../../adr/0008-slice1-read-surface.md),
@@ -49,6 +50,8 @@ number index).
   the business group of the general posting setup.
 - **Product posting group** — with the business group picks the sales/purchase account; may carry a default tax
   category.
+- **Resource posting group** — optional product posting group override for time billing lines and optional direct cost
+  account.
 - **General posting setup** — one row per business group × product group: sales account and purchase account.
 - **Tax category** — treatment (normal, reverse charge, zero-rated, exempt, outside scope), dated rate table, tax point
   rule, payable/deductible/reverse-charge-payable accounts, report code, invoice note.
@@ -77,6 +80,7 @@ projection registered in `FinanceModule` unless marked *record*.
 | `finance.customer-posting-group/{company}:{code}` | `CustomerPostingGroupState` | created / updated |
 | `finance.vendor-posting-group/{company}:{code}` | `VendorPostingGroupState` | created / updated |
 | `finance.product-posting-group/{company}:{code}` | `ProductPostingGroupState` | created / updated |
+| `finance.resource-posting-group/{company}:{code}` | `ResourcePostingGroupState` | created / updated |
 | `finance.general-posting-setup/{company}:{business}:{product}` | `GeneralPostingSetupState` | `posting.general-setup-set` |
 | `finance.tax-category/{company}:{code}` | `TaxCategoryState` (rates sorted, one per date) | `tax.category-created`, `tax.category-updated`, `tax.rate-set` |
 | `finance.tax-treatment-mapping/{company}:{eu\|non-eu}` | `TaxTreatmentMappingState` | `tax.treatment-mapping-set` |
@@ -159,15 +163,20 @@ Every command except `company.create` refuses `company.not-found` when the conte
 - **`posting.create-product-group` / `posting.update-product-group`** — optional default tax category; it must exist
   and be normal, zero-rated or exempt (`posting.default-category-invalid`). On update, left out keeps and explicit null
   clears it.
-- **`posting.set-general-setup`** (reason required) — creates or replaces the business × product row; accounts
-  optional, must exist. The group codes are format-checked only; the groups need not exist.
+- **`posting.create-resource-group` / `posting.update-resource-group`** — optional product posting group (must exist;
+  on update left out keeps, explicit null clears) and optional direct cost account (must exist, not held by another
+  module; tracked in `account.uses` under `resource-cost`).
+- **`posting.set-general-setup`** (reason required) — creates or replaces the business × product row; business group
+  must exist as a customer or vendor posting group, product group must exist as a product posting group
+  (`posting.group-not-found`, amends ADR 0009 item 5); accounts optional, must exist.
 - Shared errors: `posting.code-invalid`, `posting.description-required`, `posting.group-duplicate`,
   `posting.group-not-found`. On update, a null account keeps the old one (an account cannot be cleared).
 
 `PostingSetup` (read helpers for posting handlers) returns the account or a typed error with the fixing command:
-`ReceivablesAccount`, `PayablesAccount`, `SalesAccount`, `PurchaseAccount` (`setup.missing-posting-group`,
-`setup.missing-posting-setup`, `setup.missing-account`), and `DirectPostingAccount`; every account is checked for
-existence and `account.blocked`, direct postings also for `account.no-direct-posting`.
+`ReceivablesAccount`, `PayablesAccount`, `ResourceCostAccount`, `ResourceProductGroup`, `SalesAccount`,
+`PurchaseAccount` (`setup.missing-posting-group`, `setup.missing-posting-setup`, `setup.missing-account`), and
+`DirectPostingAccount`; every account is checked for existence and `account.blocked`, direct postings also for
+`account.no-direct-posting`.
 
 ### Tax setup
 
@@ -288,16 +297,17 @@ Registered in `FinanceReads`, `AccountReads`, `CurrencyReads`, `CalendarReads` a
 | `posting-account` | lookup | unblocked direct-posting accounts |
 | `currency.list`, `currency` | query + grid, record, lookup | currencies with latest rate; lookup lists the base currency first |
 | `calendar.list`, `calendar` | query + grid (Setup), record, lookup | `CalendarListRow`, `CalendarView` |
-| `customer-posting-group(.list)`, `vendor-posting-group(.list)`, `product-posting-group(.list)` | record + query + grid | groups with account names |
+| `customer-posting-group(.list)`, `vendor-posting-group(.list)`, `product-posting-group(.list)`, `resource-posting-group(.list)` | record + query + grid (+ lookup) | groups with account names |
 | `general-posting-setup(.list)` | record + query + grid | rows with account names |
 | `tax-category(.list)` | record + query + grid + lookup | `TaxCategoryView` with rate table; list shows the rate valid today |
+| `tax-treatment-mapping(.list)` | record + query + grid | `TaxTreatmentMappingView` (`eu` / `non-eu`) with rows and Edit prefill |
 | `accounting-period(.list)` | record + query + grid | the kernel's periods, with allowed commands |
 | `number-series(.list)` | record + query + grid | kernel series with last committed and next number, and `family` (#626): the base (code before the first ".") of a series `number-series.prefixes/{company}` lists as `Member`, null for a base, a `Legacy` code and while the record is absent or not indexed (never fails). Default order by code (ordinal), so members follow their base. Grid columns code, family, prefix, width, lastNumber, nextNumber. The list pages on the rows without their numbers and reads the last number only for the page's rows (O(page)). The grid's `create` names the form `number-series.define` |
 | `number-series.define` | form view | *Define number series* / *Määra numbriseeria*: the generated form of `number-series.define` (no sections), offered by the list when permitted (RDN105) |
 | `business-posting-group` | lookup | customer and vendor group codes, each once |
 
-Setup grids sit in the Setup section with scope `setup.admin` (U48). There is no list or record view of tax treatment
-mappings or of applied packs in this module.
+Setup grids sit in the Setup section with scope `setup.admin` (U48). There is no list or record view of applied packs
+in this module.
 
 Shared explain fact codes: `TaxFacts` (`tax.*`), `PostingLineFacts` (`posting.*`, `document.*` including
 `document.due-date-rule` (#549), `reversal.of`),
@@ -423,8 +433,10 @@ Pure helpers other modules call inside their handlers:
 
 Scenario tests by area: `CompanyTests`, `CompanyTimeZoneTests` (Z-series), `CompanyDetailsTests` and
 `CompanyDetailsSecurityTests` (SM1–SM8), `AccountTests`, `CashAccountTests` (HK1–HK4), `ChartOfAccountsTests`,
-`DimensionTests`, `PostingSetupTests`, `VendorPostingGroupTests`, `ProductPostingGroupTests`, `TaxSetupTests`,
-`TaxEngineTests`, `TaxDatesTests`, `TaxReportingDateTests`, `TaxCategoryDefaultTests` (T-series), `CurrencyTests`,
+`DimensionTests`, `PostingSetupTests`, `VendorPostingGroupTests`, `ProductPostingGroupTests`,
+`ResourcePostingGroupTests` (PG1–PG9), `GeneralPostingSetupValidationTests` (PG15–PG19), `TaxSetupTests`,
+`TaxEngineTests`, `TaxDatesTests`, `TaxReportingDateTests`, `TaxCategoryDefaultTests` (T-series),
+`TaxTreatmentMappingReadsTests` (PG20–PG22), `CurrencyTests`,
 `RateLookupTests`, `ExchangeRateImportTests`, `ScheduledRateImportTests`, `RateImportReviewTests`, `SetupPackTests`,
 `CountryPackApplyTests`, `SetupReadSurfaceTests`, `CurrencyReadsTests`, `PagedFinanceListTests`.
 
@@ -441,9 +453,8 @@ company up to date (CA41).
 - No delete or block of dimensions, dimension values, posting groups, tax categories or currencies; dimensions and
   values cannot be renamed.
 - A posting group's or tax category's account can be changed but not cleared (null keeps).
-- `posting.set-general-setup` does not check that its business and product groups exist.
 - Treatment mappings are validated only when written; changing a category's accounts later does not recheck them.
-  No read view of mappings or applied packs.
+  No read view of applied packs in this module.
 - The `finance.tax-point` and `finance.tax-rate` slots have no provider; rates and tax points are pack data.
 - Exchange rate sources are wired by the server (`Distribution`), not through a module slot, although the module
   declares the `finance.exchange-rates` extension point. Cross rates for a base other than the source's are not

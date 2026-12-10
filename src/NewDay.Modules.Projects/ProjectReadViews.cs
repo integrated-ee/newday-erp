@@ -167,6 +167,7 @@ public sealed record ResourcePriceView(
 /// <param name="UnitPrice">Today's unit price.</param>
 /// <param name="Prices">The price list.</param>
 /// <param name="RoleCode">The resource's role (spec invoice-line-person-names decision 5), or null.</param>
+/// <param name="PostingGroup">The resource's posting group (spec posting-groups-setup PG14), or null.</param>
 [Label("en", "Resource")]
 [Label("et", "Ressurss")]
 [AgentVisible(TrustReasons.CompanyText)]
@@ -179,7 +180,8 @@ public sealed record ResourceView(
     [Label("en", "Unit cost today"), Label("et", "Ühiku omahind täna"), Scale(6), Importance(FieldImportance.Primary)] decimal UnitCost,
     [Label("en", "Unit price today"), Label("et", "Ühikuhind täna"), Scale(6), Importance(FieldImportance.Primary)] decimal UnitPrice,
     [Label("en", "Prices"), Label("et", "Hinnad")] IReadOnlyList<ResourcePriceView> Prices,
-    [Label("en", "Role"), Label("et", "Roll"), Reference(ProjectReadNames.ResourceRole)] string? RoleCode = null);
+    [Label("en", "Role"), Label("et", "Roll"), Reference(ProjectReadNames.ResourceRole)] string? RoleCode = null,
+    [Label("en", "Posting group"), Label("et", "Konteerimisgrupp"), Reference(FinanceReadNames.ResourcePostingGroup)] string? PostingGroup = null);
 
 /// <summary>A time or expense entry as its record shows it (<c>GET /records/project-entry/{id}</c>, spec services J67).</summary>
 /// <param name="EntryId">The id.</param>

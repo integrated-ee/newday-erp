@@ -15,6 +15,13 @@ public sealed class PostingSetupTests
             NewAccount("3000", AccountCategory.Income),
             NewAccount("4000", AccountCategory.Expense));
 
+    /// <summary>Accounts plus customer group DOMESTIC and product groups SERVICES and GOODS.</summary>
+    private static Scenario WithGroups(params IModule[] more) => WithAccounts(more)
+        .GivenExecuted(
+            Domestic(),
+            new CreateProductPostingGroup(Id(), "SERVICES", "Services"),
+            new CreateProductPostingGroup(Id(), "GOODS", "Goods"));
+
     private static CreateCustomerPostingGroup Domestic(string? receivables = "1200") =>
         new(Id(), "DOMESTIC", "Domestic customers", receivables);
 
@@ -132,7 +139,7 @@ public sealed class PostingSetupTests
 
     [Fact]
     public void Setting_a_new_general_posting_setup_row_emits_version_1() =>
-        WithAccounts()
+        WithGroups()
             .When(new SetGeneralPostingSetup(Id(), "DOMESTIC", "SERVICES", SalesAccount: "3000"))
             .ThenEventsIn(FinanceStreams.GeneralPostingSetup(Company, "DOMESTIC", "SERVICES"), new GeneralPostingSetupSet("DOMESTIC", "SERVICES", 1, "3000", null))
             .ThenState(FinanceStreams.GeneralPostingSetup(Company, "DOMESTIC", "SERVICES"), new GeneralPostingSetupState("DOMESTIC", "SERVICES", "3000", null, 1));
@@ -140,7 +147,7 @@ public sealed class PostingSetupTests
     [Fact]
     public void Setting_a_row_again_replaces_it_and_a_null_account_means_not_set_up() =>
         // Replace semantics, unlike the update commands: null clears the sales account.
-        WithAccounts()
+        WithGroups()
             .GivenExecuted(new SetGeneralPostingSetup(Id(), "DOMESTIC", "SERVICES", SalesAccount: "3000"))
             .When(new SetGeneralPostingSetup(Id(), "DOMESTIC", "SERVICES", PurchaseAccount: "4000"))
             .ThenEvents(new GeneralPostingSetupSet("DOMESTIC", "SERVICES", 2, null, "4000"))
@@ -148,7 +155,7 @@ public sealed class PostingSetupTests
 
     [Fact]
     public void Setting_a_row_to_the_values_it_already_has_emits_nothing() =>
-        WithAccounts()
+        WithGroups()
             .GivenExecuted(new SetGeneralPostingSetup(Id(), "DOMESTIC", "SERVICES", "3000", "4000"))
             .When(new SetGeneralPostingSetup(Id(), "DOMESTIC", "SERVICES", "3000", "4000"))
             .ThenNoEvents();
@@ -159,7 +166,7 @@ public sealed class PostingSetupTests
     [InlineData("DOMESTIC", "services", "productGroup")]
     [InlineData("DOMESTIC", "", "productGroup")]
     public void A_malformed_posting_setup_group_code_is_refused(string business, string product, string field) =>
-        WithAccounts()
+        WithGroups()
             .When(new SetGeneralPostingSetup(Id(), business, product, "3000"))
             .ThenRefused("posting.code-invalid", field);
 
@@ -167,7 +174,7 @@ public sealed class PostingSetupTests
     [InlineData("9999", null, "salesAccount")]
     [InlineData(null, "9999", "purchaseAccount")]
     public void A_posting_setup_row_naming_a_missing_account_is_refused(string? sales, string? purchase, string field) =>
-        WithAccounts()
+        WithGroups()
             .When(new SetGeneralPostingSetup(Id(), "DOMESTIC", "SERVICES", sales, purchase))
             .ThenRefused("account.not-found", field);
 
@@ -211,14 +218,14 @@ public sealed class PostingSetupTests
 
     [Fact]
     public void The_sales_lookup_returns_the_rows_sales_account() =>
-        WithAccounts(new TestPostModule())
+        WithGroups(new TestPostModule())
             .GivenExecuted(new SetGeneralPostingSetup(Id(), "DOMESTIC", "SERVICES", "3000", "4000"))
             .When(new LookupSales(Id(), "DOMESTIC", "SERVICES"))
             .ThenEvents(new AccountLookedUp("3000"));
 
     [Fact]
     public void The_purchase_lookup_returns_the_rows_purchase_account() =>
-        WithAccounts(new TestPostModule())
+        WithGroups(new TestPostModule())
             .GivenExecuted(new SetGeneralPostingSetup(Id(), "DOMESTIC", "SERVICES", "3000", "4000"))
             .When(new LookupPurchase(Id(), "DOMESTIC", "SERVICES"))
             .ThenEvents(new AccountLookedUp("4000"));
@@ -226,7 +233,7 @@ public sealed class PostingSetupTests
     [Fact]
     public void The_sales_lookup_of_a_missing_row_suggests_setting_up_the_row() =>
         AssertLookupRefused(
-            WithAccounts(new TestPostModule())
+            WithGroups(new TestPostModule())
                 .GivenExecuted(new SetGeneralPostingSetup(Id(), "DOMESTIC", "GOODS", "3000", "4000"))
                 .When(new LookupSales(Id(), "DOMESTIC", "SERVICES")),
             "setup.missing-posting-setup",
@@ -236,7 +243,7 @@ public sealed class PostingSetupTests
     [Fact]
     public void The_purchase_lookup_of_a_missing_row_suggests_setting_up_the_row() =>
         AssertLookupRefused(
-            WithAccounts(new TestPostModule()).When(new LookupPurchase(Id(), "DOMESTIC", "SERVICES")),
+            WithGroups(new TestPostModule()).When(new LookupPurchase(Id(), "DOMESTIC", "SERVICES")),
             "setup.missing-posting-setup",
             TestPostModule.ProductGroupField,
             "posting.set-general-setup");
@@ -244,7 +251,7 @@ public sealed class PostingSetupTests
     [Fact]
     public void The_sales_lookup_of_a_row_without_a_sales_account_suggests_setting_up_the_row() =>
         AssertLookupRefused(
-            WithAccounts(new TestPostModule())
+            WithGroups(new TestPostModule())
                 .GivenExecuted(new SetGeneralPostingSetup(Id(), "DOMESTIC", "SERVICES", PurchaseAccount: "4000"))
                 .When(new LookupSales(Id(), "DOMESTIC", "SERVICES")),
             "setup.missing-account",
@@ -254,7 +261,7 @@ public sealed class PostingSetupTests
     [Fact]
     public void The_purchase_lookup_of_a_row_without_a_purchase_account_suggests_setting_up_the_row() =>
         AssertLookupRefused(
-            WithAccounts(new TestPostModule())
+            WithGroups(new TestPostModule())
                 .GivenExecuted(new SetGeneralPostingSetup(Id(), "DOMESTIC", "SERVICES", SalesAccount: "3000"))
                 .When(new LookupPurchase(Id(), "DOMESTIC", "SERVICES")),
             "setup.missing-account",
@@ -264,7 +271,7 @@ public sealed class PostingSetupTests
     [Fact]
     public void The_sales_lookup_refuses_a_blocked_account() =>
         AssertLookupRefused(
-            WithAccounts(new TestPostModule())
+            WithGroups(new TestPostModule())
                 .GivenExecuted(new SetGeneralPostingSetup(Id(), "DOMESTIC", "SERVICES", "3000", "4000"), new UpdateAccount(Id(), "3000", Blocked: true))
                 .When(new LookupSales(Id(), "DOMESTIC", "SERVICES")),
             "account.blocked",
@@ -274,7 +281,7 @@ public sealed class PostingSetupTests
     [Fact]
     public void The_purchase_lookup_refuses_a_blocked_account() =>
         AssertLookupRefused(
-            WithAccounts(new TestPostModule())
+            WithGroups(new TestPostModule())
                 .GivenExecuted(new SetGeneralPostingSetup(Id(), "DOMESTIC", "SERVICES", "3000", "4000"), new UpdateAccount(Id(), "4000", Blocked: true))
                 .When(new LookupPurchase(Id(), "DOMESTIC", "SERVICES")),
             "account.blocked",

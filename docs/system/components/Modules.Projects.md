@@ -10,7 +10,8 @@
 **Specs:** [slice-3/services.md](../../specs/slice-3/services.md) (scenarios J1–J74),
 [slice-4/period-close.md](../../specs/slice-4/period-close.md) (PC30–PC35, WIP close blocker),
 [slice-4/personal-data.md](../../specs/slice-4/personal-data.md),
-[invoice-line-person-names.md](../../specs/invoice-line-person-names.md) (IL1–IL42, #508).
+[invoice-line-person-names.md](../../specs/invoice-line-person-names.md) (IL1–IL42, #508),
+[posting-groups-setup.md](../../specs/posting-groups-setup.md) (PG10–PG14, #58).
 **ADRs:** [0017 follow-up steps and multi-event projections](../../adr/0017-multi-event-projections-and-follow-up-retries.md),
 [0018 multi-key sync projections](../../adr/0018-multi-key-sync-projections.md),
 [0022 record directories](../../adr/0022-record-directories.md).
@@ -19,7 +20,8 @@
 ## Concepts
 
 - **Resource** — a person who records time: name (personal data, subject `resource`), calendar, optional sign-in user,
-  blocked flag, optional role (`roleCode`, a resource role of the company), price list. The creation row (no valid-from) applies before every dated row; an entry takes the row
+  blocked flag, optional role (`roleCode`, a resource role of the company), optional resource posting group
+  (`postingGroup`, from Finance — its product group overrides the project's on T&M time lines), price list. The creation row (no valid-from) applies before every dated row; an entry takes the row
   with the latest valid-from on or before its date (`ProjectRules.PriceOn`).
 - **Project** — code, name, customer, billing method, product posting group, tax category, tasks, budget lines,
   billing plan, per-project resource prices, dimensions, optional start/end dates. Customer, method, product group and
@@ -67,8 +69,8 @@ All keys start with `{company}:`.
 
 | Command | What it does | Main errors |
 |---|---|---|
-| `resource.create` | Version 1 with the creation price row and optional role. | `finance.company-not-found`, `resource.id-required`, `resource.name-required`, `resource.unit-cost-invalid`, `resource.unit-price-invalid` (≥ 0, ≤ 6 decimals), `finance.calendar-not-found`, `resource.exists`, `resource.role-not-found` (`roleCode`) |
-| `resource.update` | Name, calendar, user and role (explicit null clears), blocked. | `resource.not-found`, `resource.version-conflict`, `resource.role-not-found` |
+| `resource.create` | Version 1 with the creation price row, optional role and optional posting group. | `finance.company-not-found`, `resource.id-required`, `resource.name-required`, `resource.unit-cost-invalid`, `resource.unit-price-invalid` (≥ 0, ≤ 6 decimals), `finance.calendar-not-found`, `resource.exists`, `resource.role-not-found` (`roleCode`), `posting.group-not-found` (`postingGroup`) |
+| `resource.update` | Name, calendar, user, role and posting group (explicit null clears), blocked. | `resource.not-found`, `resource.version-conflict`, `resource.role-not-found`, `posting.group-not-found` |
 | `resource-role.create` / `resource-role.update` | A role: code (as a project code), name (≤ 100). Update changes the name. | `resource-role.code-invalid`, `resource-role.exists`, `resource-role.not-found`, `resource-role.name-required`, `resource-role.name-invalid`, `resource-role.version-conflict` |
 | `project.set-billing-settings` | The company's person on invoice lines; person only, requires a reason; setting the value in effect saves nothing. Scope `setup.admin`. | `project.person-only`, `kernel.reason-required` |
 | `project.set-invoice-line-person` | The project's override (null = the company's); person only, requires a reason; a new project version. | `project.person-only`, `project.not-found`, `project.version-conflict` |
@@ -95,7 +97,8 @@ All keys start with `{company}:`.
 | `project.invoice-billing-plan` | Fixed price or milestones. The named plan lines, one line each (1 × amount). Supply date = the line's date (fixed price) or completion date (milestone); all lines must share it. | `project.billing-method-mismatch`, `project.plan-lines-required`, `project.plan-line-duplicate`, `project.plan-line-not-found`, `project.plan-line-invoiced`, `project.milestone-not-completed`, `project.plan-line-dates-differ` |
 | `project.complete-milestone` | Milestones only: emits `project.milestone-completed` into the ledger. | `project.billing-method-mismatch`, `project.plan-line-not-found`, `project.milestone-already-completed` |
 
-Invoice lines carry the project's product group, tax category and dimensions. Both billing commands emit
+Invoice lines carry the project's product group (or, on a time line whose resource has a resource posting group with a
+product group, that group's product group — PG12), tax category and dimensions. Both billing commands emit
 `project.billing-requested` into `projects.billing/{company}:{salesCommandId}`, with
 `salesCommandId = DerivedIds.For(tenant, "project-invoice", company, commandId)`. Then (same pattern as
 [Modules.Contracts](Modules.Contracts.md)):
@@ -164,7 +167,7 @@ No other module consumes them.
 | `project`, `resource`, `resource-role` | lookups | |
 
 The `project` record also shows the effective person on invoice lines with "from the project" or "from the company"
-and the action *Person on invoice lines*; `resource` shows its role.
+and the action *Person on invoice lines*; `resource` shows its role and posting group (prefilled on Edit).
 
 Views: grids `project.list`, `resource.list`, `project-entry.list` (section "Projects and services"); forms
 `project.create`, `project.update`, `resource.create`, `resource-role.create`, `project-entry.record-time`,

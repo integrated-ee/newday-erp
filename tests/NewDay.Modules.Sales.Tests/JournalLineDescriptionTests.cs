@@ -137,11 +137,13 @@ public sealed class JournalLineDescriptionTests
     [Fact]
     public void A_product_group_without_a_record_is_named_by_its_code()
     {
-        // [SCENARIO] ADR 0009 item 5: the general posting setup does not require the group to exist, so a company
-        // set up before groups were master data still posts; its revenue line shows the code where no description
-        // exists ("LICENCES"), next to the description of a group that has one.
+        // [SCENARIO] ADR 0009 item 5: a company with a legacy general posting setup row whose product group has no
+        // record still posts; its revenue line shows the code where no description exists ("LICENCES"), next to the
+        // description of a group that has one.
         var result = WithCustomer()
-            .GivenExecuted(new SetGeneralPostingSetup(Id(), EstonianPostingGroups.Domestic, "LICENCES", EstonianAccounts.Revenue, EstonianAccounts.Purchases))
+            .Given(
+                FinanceStreams.GeneralPostingSetup(Company, EstonianPostingGroups.Domestic, "LICENCES"),
+                new GeneralPostingSetupSet(EstonianPostingGroups.Domestic, "LICENCES", 1, EstonianAccounts.Revenue, EstonianAccounts.Purchases))
             .When(Invoice(Line(1m, 100m, "Consulting"), Line(1m, 20m, "Licence", "LICENCES")));
 
         Assert.Equal("SI-1 Teenused, LICENCES", Descriptions(result.Executed)[1]);

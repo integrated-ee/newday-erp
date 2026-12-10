@@ -24,10 +24,12 @@
 | `dimension.set-global` | Set global dimensions / Määra globaalsed dimensioonid | `global1`, `global2`, `global3`, `global4`, `commandId` |
 | `posting.create-customer-group` | Create customer posting group / Loo kliendi konteerimisgrupp | `code`, `description`, `receivablesAccount`?, `commandId` |
 | `posting.create-product-group` | Create product posting group / Loo toote konteerimisgrupp | `code`, `description`, `defaultTaxCategory`?, `commandId` |
+| `posting.create-resource-group` | Create resource posting group / Loo ressursi konteerimisgrupp | `code`, `description`, `productGroup`?, `costAccount`?, `commandId` |
 | `posting.create-vendor-group` | Create vendor posting group / Loo hankija konteerimisgrupp | `code`, `description`, `payablesAccount`?, `commandId` |
 | `posting.set-general-setup` | Set general posting setup / Määra üldine konteerimisseadistus | `businessGroup`, `productGroup`, `salesAccount`?, `purchaseAccount`?, `commandId` |
 | `posting.update-customer-group` | Change customer posting group / Muuda kliendi konteerimisgruppi | `code`, `description`?, `receivablesAccount`?, `commandId` |
 | `posting.update-product-group` | Change product posting group / Muuda toote konteerimisgruppi | `code`, `description`?, `defaultTaxCategory`?, `commandId` |
+| `posting.update-resource-group` | Change resource posting group / Muuda ressursi konteerimisgruppi | `code`, `description`?, `productGroup`?, `costAccount`?, `commandId` |
 | `posting.update-vendor-group` | Change vendor posting group / Muuda hankija konteerimisgruppi | `code`, `description`?, `payablesAccount`?, `commandId` |
 | `tax.create-category` | Create tax category / Loo maksukategooria | `code`, `name`, `treatment`, `rates`, `taxPoint`, `payableAccount`?, `deductibleAccount`?, `reverseChargePayableAccount`?, `reportCode`?, `invoiceNote`?, `commandId` |
 | `tax.set-rate` | Set tax rate / Määra maksumäär | `category`, `validFrom`, `percent`, `commandId` |
@@ -58,6 +60,8 @@
 | `posting.general-setup-set` | General posting setup set / Üldine konteerimise seadistus määratud | `businessGroup`, `productGroup`, `version`, `salesAccount`, `purchaseAccount` |
 | `posting.product-group-created` | Product posting group created / Toote konteerimisgrupp loodud | `code`, `description`, `defaultTaxCategory`? |
 | `posting.product-group-updated` | Product posting group updated / Toote konteerimisgrupp muudetud | `code`, `version`, `description`, `defaultTaxCategory`? |
+| `posting.resource-group-created` | Resource posting group created / Ressursi konteerimisgrupp loodud | `code`, `description`, `productGroup`, `costAccount` |
+| `posting.resource-group-updated` | Resource posting group updated / Ressursi konteerimisgrupp muudetud | `code`, `version`, `description`, `productGroup`, `costAccount` |
 | `posting.vendor-group-created` | Vendor posting group created / Hankija konteerimisgrupp loodud | `code`, `description`, `payablesAccount` |
 | `posting.vendor-group-updated` | Vendor posting group updated / Hankija konteerimisgrupp muudetud | `code`, `version`, `description`, `payablesAccount` |
 | `tax.category-created` | Tax category created / Maksukategooria loodud | `code`, `name`, `treatment`, `rates`, `taxPoint`, `payableAccount`, `deductibleAccount`, `reverseChargePayableAccount`, `reportCode`, `invoiceNote` |

@@ -46,6 +46,12 @@ public static class FinanceReadNames
     /// <summary>The vendor posting group record (<c>/records/vendor-posting-group/{code}</c>, docs/specs/ui-polish.md U41).</summary>
     public const string VendorPostingGroup = "vendor-posting-group";
 
+    /// <summary>The resource posting group record (<c>/records/resource-posting-group/{code}</c>) and lookup (spec posting-groups-setup PG9).</summary>
+    public const string ResourcePostingGroup = "resource-posting-group";
+
+    /// <summary>A party VAT treatment mapping record (<c>/records/tax-treatment-mapping/{eu|non-eu}</c>, spec posting-groups-setup PG21).</summary>
+    public const string TaxTreatmentMapping = "tax-treatment-mapping";
+
     /// <summary>A general posting setup row's record (<c>/records/general-posting-setup/{business}:{product}</c>, U42).</summary>
     public const string GeneralPostingSetup = "general-posting-setup";
 
@@ -69,6 +75,12 @@ public static class FinanceReadNames
 
     /// <summary>Product posting groups by code; rows <see cref="ProductPostingGroupRow"/> (U41).</summary>
     public const string ProductPostingGroupList = "product-posting-group.list";
+
+    /// <summary>Resource posting groups by code; rows <see cref="ResourcePostingGroupRow"/> (spec posting-groups-setup PG9).</summary>
+    public const string ResourcePostingGroupList = "resource-posting-group.list";
+
+    /// <summary>Party VAT treatment mappings by treatment; rows <see cref="TaxTreatmentMappingListRow"/> (spec posting-groups-setup PG20).</summary>
+    public const string TaxTreatmentMappingList = "tax-treatment-mapping.list";
 
     /// <summary>The general posting setup by business group, then product group; rows <see cref="GeneralPostingSetupRow"/> (U42).</summary>
     public const string GeneralPostingSetupList = "general-posting-setup.list";

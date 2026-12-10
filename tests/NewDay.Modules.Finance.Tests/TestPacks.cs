@@ -46,6 +46,7 @@ public static class TestPacks
         "tax-category:STD",
         "tax-rate:STD:2024-01-01",
         "customer-posting-group:DOMESTIC",
+        "product-posting-group:SERVICES",
         "general-posting-setup:DOMESTIC:SERVICES",
         "number-series:SI",
     ];
@@ -118,6 +119,7 @@ public static class TestPacks
             payableAccount: "2400",
             reportCode: "S1")
         .CustomerPostingGroup("DOMESTIC", "Domestic customers", "1200")
+        .ProductPostingGroup("SERVICES", "Services")
         .GeneralPostingSetup("DOMESTIC", "SERVICES", salesAccount: "3000")
         .NumberSeries("SI", "SI-");
 }

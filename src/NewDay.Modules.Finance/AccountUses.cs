@@ -56,6 +56,8 @@ internal static class AccountUses
         typeof(CustomerPostingGroupUpdated),
         typeof(VendorPostingGroupCreated),
         typeof(VendorPostingGroupUpdated),
+        typeof(ResourcePostingGroupCreated),
+        typeof(ResourcePostingGroupUpdated),
         typeof(GeneralPostingSetupSet),
         typeof(TaxCategoryCreated),
         typeof(TaxCategoryUpdated),
@@ -91,6 +93,7 @@ internal static class AccountUses
     {
         CustomerPostingGroupState c => [(c.ReceivablesAccount, "receivables")],
         VendorPostingGroupState v => [(v.PayablesAccount, "payables")],
+        ResourcePostingGroupState r => [(r.CostAccount, "resource-cost")],
         GeneralPostingSetupState g => [(g.SalesAccount, "sales"), (g.PurchaseAccount, "purchases")],
         TaxCategoryState t => [(t.PayableAccount, "vat-payable"), (t.DeductibleAccount, "vat-deductible"), (t.ReverseChargePayableAccount, "vat-reverse-charge-payable")],
         _ => [],
