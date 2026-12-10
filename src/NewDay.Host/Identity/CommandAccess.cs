@@ -126,11 +126,18 @@ public sealed partial class CommandAccess : ICommandAccess
                 contractName, token, rule: "role");
         }
 
-        // A personal-data command is tenant-level (an erasure or export spans every company, #51), but it looks its subjects
-        // up in the company the caller names, when it names one (spec personal-data open question 12 (a)).
-        var contextCompany = tenantLevel && !contractName.StartsWith("person-data.", StringComparison.Ordinal) ? null : company;
+        var contextCompany = RunsWithoutCompany(contractName) ? null : company;
         return AccessDecision.Allow(ContextOf(principal, contextCompany, AuthenticationMethodsOf(caller), SignedInAtOf(caller)));
     }
+
+    /// <summary>
+    /// True when the command runs with no company in its context: a tenant-level command, except a personal-data one, which
+    /// is tenant-level (an erasure or export spans every company, #51) but looks its subjects up in the company the caller
+    /// names, when it names one (spec personal-data open question 12 (a)).
+    /// </summary>
+    /// <param name="contractName">The command's contract name.</param>
+    internal bool RunsWithoutCompany(string contractName) =>
+        _catalog.IsTenantLevel(contractName) && !contractName.StartsWith("person-data.", StringComparison.Ordinal);
 
     /// <summary>The command context of a principal in a company (empty company id when none).</summary>
     internal static CommandContext ContextOf(ResolvedPrincipal principal, CompanyId? company, IReadOnlyList<string>? authenticationMethods = null, DateTimeOffset? signedInAt = null) => new(

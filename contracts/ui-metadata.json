@@ -1,5 +1,5 @@
 {
-  "version": "sha256:a9033fd157c2529e",
+  "version": "sha256:fe23023ea5450524",
   "languages": [
     "en",
     "et"
@@ -4627,6 +4627,71 @@
       ]
     },
     {
+      "name": "company.archive",
+      "module": "company",
+      "tool": "company_archive",
+      "labels": {
+        "en": "Archive company",
+        "et": "Arhiveeri ettevõte"
+      },
+      "hints": {
+        "en": "Archives the company you are in, whose name is in the top bar: it leaves the company list and nothing in it can be changed until it is unarchived. Nothing is deleted.",
+        "et": "Arhiveerib ettevõtte, milles oled (selle nimi on ülaribal): see kaob ettevõtete loendist ja selles ei saa midagi muuta, kuni see arhiivist taastatakse. Midagi ei kustutata."
+      },
+      "schema": {
+        "title": "Archive company",
+        "description": "Archives the company you are in, whose name is in the top bar: it leaves the company list and nothing in it can be changed until it is unarchived. Nothing is deleted.",
+        "x-contract": "company.archive",
+        "x-module": "company",
+        "type": "object",
+        "properties": {
+          "commandId": {
+            "title": "Command id",
+            "description": "Idempotency key: a new UUID for each intent, reused unchanged when the same command is retried.",
+            "type": "string",
+            "format": "uuid",
+            "x-labels": {
+              "en": "Command id"
+            },
+            "x-hints": {
+              "en": "Idempotency key: a new UUID for each intent, reused unchanged when the same command is retried."
+            }
+          }
+        },
+        "required": [
+          "commandId"
+        ],
+        "additionalProperties": false,
+        "x-labels": {
+          "en": "Archive company",
+          "et": "Arhiveeri ettevõte"
+        },
+        "x-hints": {
+          "en": "Archives the company you are in, whose name is in the top bar: it leaves the company list and nothing in it can be changed until it is unarchived. Nothing is deleted.",
+          "et": "Arhiveerib ettevõtte, milles oled (selle nimi on ülaribal): see kaob ettevõtete loendist ja selles ei saa midagi muuta, kuni see arhiivist taastatakse. Midagi ei kustutata."
+        }
+      },
+      "fields": [],
+      "scopes": [
+        "setup.admin"
+      ],
+      "keywords": {
+        "en": [
+          "archive",
+          "hide",
+          "hide company",
+          "close company"
+        ],
+        "et": [
+          "arhiveeri",
+          "peida",
+          "peida ettevõte",
+          "sulge ettevõte"
+        ]
+      },
+      "requiresReason": true
+    },
+    {
       "name": "company.create",
       "module": "finance",
       "tool": "company_create",
@@ -5514,6 +5579,69 @@
         "et": [
           "täna",
           "ajatsoon"
+        ]
+      },
+      "requiresReason": true
+    },
+    {
+      "name": "company.unarchive",
+      "module": "company",
+      "tool": "company_unarchive",
+      "labels": {
+        "en": "Unarchive company",
+        "et": "Taasta ettevõte arhiivist"
+      },
+      "hints": {
+        "en": "Brings the company you are in, whose name is in the top bar, back from the archive: it is listed again and can be changed again. Only a person can do this.",
+        "et": "Taastab ettevõtte, milles oled (selle nimi on ülaribal), arhiivist: see on jälle loendis ja selles saab jälle muudatusi teha. Seda saab teha ainult inimene."
+      },
+      "schema": {
+        "title": "Unarchive company",
+        "description": "Brings the company you are in, whose name is in the top bar, back from the archive: it is listed again and can be changed again. Only a person can do this.",
+        "x-contract": "company.unarchive",
+        "x-module": "company",
+        "type": "object",
+        "properties": {
+          "commandId": {
+            "title": "Command id",
+            "description": "Idempotency key: a new UUID for each intent, reused unchanged when the same command is retried.",
+            "type": "string",
+            "format": "uuid",
+            "x-labels": {
+              "en": "Command id"
+            },
+            "x-hints": {
+              "en": "Idempotency key: a new UUID for each intent, reused unchanged when the same command is retried."
+            }
+          }
+        },
+        "required": [
+          "commandId"
+        ],
+        "additionalProperties": false,
+        "x-labels": {
+          "en": "Unarchive company",
+          "et": "Taasta ettevõte arhiivist"
+        },
+        "x-hints": {
+          "en": "Brings the company you are in, whose name is in the top bar, back from the archive: it is listed again and can be changed again. Only a person can do this.",
+          "et": "Taastab ettevõtte, milles oled (selle nimi on ülaribal), arhiivist: see on jälle loendis ja selles saab jälle muudatusi teha. Seda saab teha ainult inimene."
+        }
+      },
+      "fields": [],
+      "scopes": [
+        "setup.admin"
+      ],
+      "keywords": {
+        "en": [
+          "unarchive",
+          "restore company",
+          "show company"
+        ],
+        "et": [
+          "taasta arhiivist",
+          "arhiivist",
+          "näita ettevõtet"
         ]
       },
       "requiresReason": true
@@ -108197,6 +108325,13 @@
               }
             },
             {
+              "value": "company.archive",
+              "label": {
+                "en": "Archive company",
+                "et": "Arhiveeri ettevõte"
+              }
+            },
+            {
               "value": "company.create",
               "label": {
                 "en": "Create company",
@@ -108229,6 +108364,13 @@
               "label": {
                 "en": "Set company time zone",
                 "et": "Määra ettevõtte ajavöönd"
+              }
+            },
+            {
+              "value": "company.unarchive",
+              "label": {
+                "en": "Unarchive company",
+                "et": "Taasta ettevõte arhiivist"
               }
             },
             {
@@ -129258,6 +129400,26 @@
           "et": "Aadressil peab olema tänav."
         }
       },
+      "company.archive-restore-not-supported": {
+        "message": {
+          "en": "A company's archive is not set back to an earlier version; archive or unarchive the company instead.",
+          "et": "Ettevõtte arhiveerimist ei taastata varasemast versioonist; arhiveeri ettevõte või taasta see hoopis arhiivist."
+        },
+        "nextStep": {
+          "en": "Archive or unarchive the company.",
+          "et": "Arhiveeri ettevõte või taasta see arhiivist."
+        }
+      },
+      "company.archived": {
+        "message": {
+          "en": "This company is archived: {command:command} cannot change anything in it.",
+          "et": "See ettevõte on arhiveeritud: {command:command} ei saa selles midagi muuta."
+        },
+        "nextStep": {
+          "en": "A person with the company setup role can unarchive the company.",
+          "et": "Ettevõtte seadistamise rolliga inimene saab ettevõtte arhiivist taastada."
+        }
+      },
       "company.bank-account-blocked": {
         "message": {
           "en": "The bank account is blocked.",
@@ -129404,6 +129566,16 @@
         "message": {
           "en": "Enter the company's time zone, e.g. Europe/Berlin.",
           "et": "Sisesta ettevõtte ajavöönd, nt Europe/Berlin."
+        }
+      },
+      "company.unarchive-needs-person": {
+        "message": {
+          "en": "Only a person can unarchive a company.",
+          "et": "Ettevõtet saab arhiivist taastada ainult inimene."
+        },
+        "nextStep": {
+          "en": "Ask a person with the company setup role to do it.",
+          "et": "Palu seda teha ettevõtte seadistamise rolliga inimesel."
         }
       },
       "company.vat-number-invalid": {

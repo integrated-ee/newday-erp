@@ -7,14 +7,29 @@ import type { ContractCatalog } from '../contracts/types';
 import { useI18n } from '../i18n';
 import { cachedResolver, PrincipalProvider } from '../records/principals';
 import { validateView, type ViewDefinition } from '../views/viewDefinition';
+import { byName, currentCompany, firstActive } from './companies';
 
 const COMPANY_KEY = 'newday.company';
+
+/**
+ * The app moved the person after the company they were in was archived (spec company-archive CA53): the names of the
+ * archived company and of the company they are now in, for the notice.
+ */
+export interface ArchiveMove {
+  archived: string;
+  now: string;
+}
 
 export interface Session {
   client: ApiClient;
   catalog: ContractCatalog;
   views: ViewDefinition[];
+  /**
+   * Every company the person may see, archived ones too (each row's `archived`), by name (`byName`, spec company-archive
+   * CA49, CA57). A test session may give them in any order.
+   */
   companies: Company[];
+  /** The company the app is in; it may be archived (CA51, CA56). */
   company: Company;
   switchCompany: (id: string) => void;
   /** The localized label of a contract name, or the name itself. */
@@ -32,6 +47,13 @@ export interface Session {
    * 12): the server's list for the company decides. Always set by SessionProvider; a test session without it offers it.
    */
   operationPermitted?: (name: string) => boolean;
+  /**
+   * The notice after an archive moved the person to another company (CA53), until they close it, move to another page
+   * or switch company; null when there is none. Always set by SessionProvider; a test session without it has none.
+   */
+  archiveMove?: ArchiveMove | null;
+  /** Closes the notice of `archiveMove`. */
+  dismissArchiveMove?: () => void;
 }
 
 const SessionContext = createContext<Session | null>(null);
@@ -60,20 +82,26 @@ export function usableViews(views: readonly unknown[], catalog: ContractCatalog)
   });
 }
 
-/** Commands whose commit changes what `GET /companies` lists (the company's time zone, spec company-time-zone W8). */
-const COMPANY_CHANGES: ReadonlySet<string> = new Set(['company.set-time-zone']);
+/** The command that archives the company of its context (spec company-archive, CA53, CA54). */
+const ARCHIVE = 'company.archive';
 
 /**
- * `client` with one addition: when a command of COMPANY_CHANGES commits, `onCompaniesChanged` runs. Every other call
- * goes to `client` unchanged.
+ * Commands whose commit changes what `GET /companies` lists: the company's time zone (spec company-time-zone W8) and
+ * whether it is archived (spec company-archive section 6).
  */
-export function refreshingCompanies(client: ApiClient, onCompaniesChanged: () => void): ApiClient {
+const COMPANY_CHANGES: ReadonlySet<string> = new Set(['company.set-time-zone', ARCHIVE, 'company.unarchive']);
+
+/**
+ * `client` with one addition: when a command of COMPANY_CHANGES commits, `onCompaniesChanged` runs with the command's
+ * name and the company it ran in. Every other call goes to `client` unchanged.
+ */
+export function refreshingCompanies(client: ApiClient, onCompaniesChanged: (command: string, companyId: string) => void): ApiClient {
   return new Proxy(client, {
     get(target, property, receiver) {
       if (property === 'execute') {
         return async (...args: Parameters<ApiClient['execute']>) => {
           const outcome = await target.execute(...args);
-          if (COMPANY_CHANGES.has(args[0]) && outcome.status === 'committed') onCompaniesChanged();
+          if (COMPANY_CHANGES.has(args[0]) && outcome.status === 'committed') onCompaniesChanged(args[0], args[2]);
           return outcome;
         };
       }
@@ -87,7 +115,7 @@ export function refreshingCompanies(client: ApiClient, onCompaniesChanged: () =>
 export function SessionProvider({ apiBaseUrl, children }: { apiBaseUrl: string; children: ReactNode }) {
   const { service, signInAgain, user } = useAuth();
   const userScopes = user?.scopes;
-  const { t, text } = useI18n();
+  const { t, text, locale } = useI18n();
   const [loaded, setLoaded] = useState<Loaded | null>(null);
   // The views as the server sent them, so a new catalog (FF43) validates them again.
   const rawViews = useRef<readonly unknown[]>([]);
@@ -111,18 +139,42 @@ export function SessionProvider({ apiBaseUrl, children }: { apiBaseUrl: string; 
   const [failed, setFailed] = useState(false);
   const [attempt, setAttempt] = useState(0);
   const [companyId, setCompanyId] = useState<string | null>(() => window.localStorage.getItem(COMPANY_KEY));
+  const [archiveMove, setArchiveMove] = useState<ArchiveMove | null>(null);
+  // The company whose command list failed to load (see myCommands below).
+  const [listFailedFor, setListFailedFor] = useState<string | null>(null);
 
-  // The client the app uses: after a committed company change (its time zone) the companies are fetched again, so
-  // "today" in forms follows the new zone without a reload (spec company-time-zone W8).
+  const switchCompany = useCallback((id: string) => {
+    setCompanyId(id);
+    setListFailedFor(null);
+    setArchiveMove(null);
+    window.localStorage.setItem(COMPANY_KEY, id);
+  }, []);
+  const dismissArchiveMove = useCallback(() => setArchiveMove(null), []);
+
+  // What the list callback needs from the latest render: the company the app is in and the order by name.
+  const current = useRef<{ company: Company | undefined; locale: typeof locale }>({ company: undefined, locale });
+
+  // The client the app uses: after a committed company change the companies are fetched again, so "today" in forms
+  // follows a new time zone (spec company-time-zone W8) and an archive or unarchive shows at once (company-archive
+  // section 6). After an archive of the company the app is in, the app moves to the first active company by name,
+  // remembers it and says so (CA53); with no other active company it stays, remembered, and shows the banner (CA54).
   const sessionClient = useMemo(
     () =>
-      refreshingCompanies(client, () => {
+      refreshingCompanies(client, (command, commandCompany) => {
         client.listCompanies().then(
-          (companies) => setLoaded((current) => (current && companies.length > 0 ? { ...current, companies } : current)),
+          (companies) => {
+            if (companies.length === 0) return;
+            setLoaded((loadedNow) => (loadedNow ? { ...loadedNow, companies } : loadedNow));
+            const { company: was, locale: order } = current.current;
+            if (command !== ARCHIVE || was === undefined || was.id !== commandCompany) return;
+            const next = firstActive(companies, order, commandCompany);
+            switchCompany(next?.id ?? commandCompany);
+            if (next) setArchiveMove({ archived: companies.find((c) => c.id === commandCompany)?.name ?? was.name, now: next.name });
+          },
           () => undefined,
         );
       }),
-    [client],
+    [client, switchCompany],
   );
 
   useEffect(() => {
@@ -145,9 +197,14 @@ export function SessionProvider({ apiBaseUrl, children }: { apiBaseUrl: string; 
   // read, 404, so the scope rule decides) is kept per company. A transient failure (5xx, network) is not kept: it
   // permits nothing and is asked again on the next switch to that company, or on Try again of the first load.
   const [myCommands, setMyCommands] = useState<{ client: ApiClient; lists: Map<string, string[] | null> }>(() => ({ client, lists: new Map() }));
-  const [listFailedFor, setListFailedFor] = useState<string | null>(null);
   const lists = myCommands.client === client ? myCommands.lists : null;
-  const activeId = loaded ? (loaded.companies.find((c) => c.id === companyId) ?? loaded.companies[0])?.id : undefined;
+  // The company the app is in (company-archive CA56-CA58): the remembered one, archived or not; else the first active
+  // one by name; else the first archived one by name.
+  const active = loaded ? currentCompany(loaded.companies, companyId, locale) : undefined;
+  const activeId = active?.id;
+  useEffect(() => {
+    current.current = { company: active, locale };
+  }, [active, locale]);
   const known = activeId !== undefined && lists?.has(activeId) === true;
   const listFailed = activeId !== undefined && listFailedFor === activeId;
   // undefined while the list is asked for (or after a transient failure): nothing is permitted.
@@ -179,21 +236,17 @@ export function SessionProvider({ apiBaseUrl, children }: { apiBaseUrl: string; 
     };
   }, [client, activeId, known, listFailed]);
 
-  const switchCompany = useCallback((id: string) => {
-    setCompanyId(id);
-    setListFailedFor(null);
-    window.localStorage.setItem(COMPANY_KEY, id);
-  }, []);
-
   const value = useMemo<Session | null>(() => {
-    if (!loaded || loaded.companies.length === 0 || !listed) return null;
-    const company = loaded.companies.find((c) => c.id === companyId) ?? loaded.companies[0]!;
+    if (!loaded || !active || !listed) return null;
     const scopes = userScopes ?? [];
     return {
       client: sessionClient,
       ...loaded,
-      company,
+      companies: byName(loaded.companies, locale),
+      company: active,
       switchCompany,
+      archiveMove,
+      dismissArchiveMove,
       commandLabel: (name) => {
         const command = loaded.catalog.commands.find((c) => c.name === name);
         return command ? text(command.label) : name;
@@ -203,7 +256,7 @@ export function SessionProvider({ apiBaseUrl, children }: { apiBaseUrl: string; 
       permitted: permittedBy(loaded.catalog.commands, scopes, myList === undefined ? [] : myList),
       operationPermitted: operationPermittedBy(myList === undefined ? [] : myList),
     };
-  }, [loaded, companyId, sessionClient, switchCompany, text, userScopes, myList, listed]);
+  }, [loaded, active, locale, sessionClient, switchCompany, archiveMove, dismissArchiveMove, text, userScopes, myList, listed]);
 
   // Names of people and agents (ADR 0009 item 2): one request per id per company, cached for the session.
   const activeCompany = value?.company.id;

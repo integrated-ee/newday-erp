@@ -184,6 +184,12 @@ export interface CommandMeta {
   name: string;
   module: string;
   label: LocalizedText;
+  /**
+   * What the command does, from its `[Hint]` (the metadata's `hints`), only in the languages it is written in (no
+   * fallback). A form with nothing to fill in shows it under its title in the person's language; forms with fields do
+   * not (spec company-archive CA59). Absent when the command has none.
+   */
+  hint?: Partial<LocalizedText>;
   /** Extra words the command palette matches, per language, e.g. "new customer". */
   keywords?: { et?: string[]; en?: string[] };
   fields: FieldMeta[];

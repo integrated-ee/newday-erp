@@ -101,6 +101,9 @@ public sealed class FinanceModule : IHostedModule
             .Handle<SetCompanyDetails>(CompanyDetailsHandlers.Set)
             .Handle<RestoreCompanyDetailsVersion>(CompanyDetailsHandlers.Restore)
             .Validate(new CompanyDetailsHandlers.GenericRestoreGuard())
+            // The kernel's company.archive and company.unarchive need a company that exists (spec company-archive CA8).
+            .Validate<ArchiveCompany>(new CompanyHandlers.ArchiveCompanyGuard())
+            .Validate<UnarchiveCompany>(new CompanyHandlers.ArchiveCompanyGuard())
             .Handle<CreateAccount>(AccountHandlers.Create)
             .Handle<UpdateAccount>(AccountHandlers.Update)
             .Handle<CreateDimension>(DimensionHandlers.Create)

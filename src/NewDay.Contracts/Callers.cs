@@ -68,6 +68,14 @@ public interface ICommandAccessPolicy
     bool Permits(Caller caller, CommandContract command) => Check(caller, command) is null;
 
     /// <summary>
+    /// True when the command acts on the tenant, not on one company, and so runs with no company in its context whatever
+    /// company the caller names (spec company-archive decision 5, CA22): the same context the access check gives it on a
+    /// command route. The default is false: the command keeps the caller's company.
+    /// </summary>
+    /// <param name="command">The command's contract name.</param>
+    bool RunsWithoutCompany(string command) => false;
+
+    /// <summary>
     /// Returns null when the caller may use a route operation that is authorized like a command but is not one (a
     /// <see cref="RouteOperation"/>, e.g. <c>attachment.upload</c>), otherwise the refusal. The route and
     /// <c>GET /me/commands</c> both decide through it. The default refuses (<see cref="ContractErrorCodes.NoAccessPolicy"/>),

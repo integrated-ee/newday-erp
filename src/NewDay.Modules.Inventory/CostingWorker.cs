@@ -222,7 +222,14 @@ public sealed class CostingWorker
         {
             var company = new CompanyId(id);
             var context = Context(company);
-            var plans = await _reads.ReadCommittedAsync(context, reads => reads.Provide(InventorySlots.CyclePlans, new CyclePlanRequest(company, todayOf(company, reads))), cancellationToken).ConfigureAwait(false);
+            // The pass starts on its own, so it leaves an archived company out: its cycle plans are not even asked for
+            // (spec company-archive CA43). Settling the cost of a movement, which follows an event, is not stopped.
+            var plans = await _reads.ReadCommittedAsync(
+                context,
+                reads => CompanyArchive.IsArchived(reads, company)
+                    ? (IReadOnlyList<CyclePlan>)[]
+                    : reads.Provide(InventorySlots.CyclePlans, new CyclePlanRequest(company, todayOf(company, reads))),
+                cancellationToken).ConfigureAwait(false);
             foreach (var plan in plans)
             {
                 var period = plan.Period.ToString("yyyy-MM", CultureInfo.InvariantCulture);
