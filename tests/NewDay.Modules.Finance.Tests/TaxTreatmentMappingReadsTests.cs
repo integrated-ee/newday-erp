@@ -98,6 +98,12 @@ public sealed class TaxTreatmentMappingReadsTests
 
         Assert.Null(await Record(kernel, FinanceReadNames.TaxTreatmentMapping).Read(Scope(kernel), "domestic", Ct));
         Assert.Null(await Record(kernel, FinanceReadNames.TaxTreatmentMapping).Read(Scope(kernel), "other", Ct));
+
+        var otherScope = Scope(kernel) with { Company = Other.Company };
+        Assert.Null(await Record(kernel, FinanceReadNames.TaxTreatmentMapping).Read(otherScope, "non-eu", Ct));
+        var otherEu = await Record(kernel, FinanceReadNames.TaxTreatmentMapping).Read(otherScope, "eu", Ct);
+        Assert.NotNull(otherEu);
+        Assert.Single(Assert.IsType<TaxTreatmentMappingView>(otherEu.Values).Rows);
     }
 
     [Fact]

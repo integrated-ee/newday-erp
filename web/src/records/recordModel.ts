@@ -66,12 +66,15 @@ export function prefillFor(
   for (const [name, source] of Object.entries(action.prefill)) {
     let value: unknown;
     if (source === '$self') {
+      // An enum field always takes the record's id as its option value (tax.set-treatment-mapping's treatment, #58).
       // A plain text field takes the record's id as text when the record shows nothing else for it (journal.reverse's
       // journalNo GJ-1, spec general-journal-ui GJU27). Otherwise the reference with its label, so a locked field shows
       // the record's title rather than a raw id (an inbox item's itemId); buildPayload sends its id.
       const target = command.fields.find((f) => f.name === name);
       const label = (meta.numberField ? asText(record.values[meta.numberField]) : '') || recordTitle(meta, record) || record.id;
-      value = target?.type === 'text' && !target.reference && label === record.id ? record.id : { id: record.id, label };
+      value = target?.type === 'enum' || (target?.type === 'text' && !target.reference && label === record.id)
+        ? record.id
+        : { id: record.id, label };
     } else if (source === '$version') {
       value = record.version;
     } else if (source === '$historyVersion') {

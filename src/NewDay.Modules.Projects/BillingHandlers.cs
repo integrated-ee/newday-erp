@@ -95,6 +95,7 @@ internal static class BillingHandlers
         // line text is composed when the invoice is built (Reactor, decision 8). A time entry whose resource belongs to
         // a resource posting group with a product group uses that product group (spec posting-groups-setup PG12).
         var groupErrors = new List<TypedError>();
+        var missingGroups = new HashSet<string>(StringComparer.Ordinal);
         var lines = new SalesLine[ordered.Length];
         for (var i = 0; i < ordered.Length; i++)
         {
@@ -106,7 +107,11 @@ internal static class BillingHandlers
                 var lookup = PostingSetup.ResourceProductGroup(reads.Context.Company, resourceGroup, "projectCode", reads);
                 if (!lookup.Found)
                 {
-                    groupErrors.Add(lookup.Error!);
+                    if (missingGroups.Add(resourceGroup))
+                    {
+                        groupErrors.Add(lookup.Error!);
+                    }
+
                     continue;
                 }
 

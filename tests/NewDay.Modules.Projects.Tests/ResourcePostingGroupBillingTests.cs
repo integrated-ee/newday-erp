@@ -134,4 +134,44 @@ public sealed class ResourcePostingGroupBillingTests
         var edit = Assert.Single(reader.Actions, a => a.Command == "resource.update");
         Assert.Equal("postingGroup", edit.Prefill["postingGroup"]);
     }
+
+    [Fact]
+    public void PG13_tm_billing_refuses_once_when_resource_posting_group_is_missing_across_multiple_entries()
+    {
+        var result = Scenario.For([.. AllModules(), new PatchResourceModule()])
+            .GivenExecuted(
+                NewCompany(),
+                ApplyPack(),
+                NewCustomer(),
+                NewCalendar(),
+                NewR1(),
+                NewR2(),
+                NewWeb1(),
+                new RecordProjectTime(Id(), E1, Web1, Analysis, R1, Nov2, 2m, "Day 1", true),
+                new RecordProjectTime(Id(), E2, Web1, Analysis, R1, Nov3, 3m, "Day 2", true),
+                new ApproveProjectEntries(Id(), [E1, E2]),
+                new PatchResourcePostingGroup(Id(), R1, "MISSING"))
+            .When(InvoiceTm(Nov30, Nov30))
+            .ThenRefused(FinanceErrors.SetupMissingPostingGroup, "projectCode");
+
+        var missingErrors = result.Executed.Errors.Where(e => e.Code == FinanceErrors.SetupMissingPostingGroup).ToArray();
+        Assert.Single(missingErrors);
+        Assert.Equal("posting.create-resource-group", missingErrors[0].Suggestion?.Command);
+    }
+
+    [ContractName("test.patch-resource-posting-group")]
+    private sealed record PatchResourcePostingGroup(Guid CommandId, Guid ResourceId, string PostingGroup) : Command(CommandId);
+
+    private sealed class PatchResourceModule : IModule
+    {
+        public string Name => "test-patch-resource";
+
+        public void Register(IModuleBuilder builder) =>
+            builder.Handle<PatchResourcePostingGroup>((c, reads) =>
+            {
+                var stream = ProjectStreams.Resource(reads.Context.Company, c.ResourceId);
+                var current = reads.Get<ResourceState>(stream)!;
+                return Decision.Save(stream, current with { PostingGroup = c.PostingGroup, Version = current.Version + 1 });
+            });
+    }
 }
