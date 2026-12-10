@@ -33,7 +33,7 @@ public sealed class McpReadRouteDeclarationTests
     /// <summary>Decision 3's table: route, tool, input record.</summary>
     public static TheoryData<int, string, string, string, Type?> Table() => new()
     {
-        { 0, "GET", "/companies", "list_companies", null },
+        { 0, "GET", "/companies", "list_companies", typeof(CompaniesReadInput) },
         { 1, "GET", "/queue", "get_queue", typeof(QueueReadInput) },
         { 2, "GET", "/queries/{name}", "query", typeof(QueryReadInput) },
         { 3, "GET", "/records/{entity}/{id}", "get_record", typeof(RecordReadInput) },
@@ -304,7 +304,7 @@ public sealed class McpReadToolGenerationTests
 
     [Theory]
     [InlineData("get_queue", new[] { "limit", "after" }, new string[0])]
-    [InlineData("list_companies", new string[0], new string[0])]
+    [InlineData("list_companies", new[] { "includeArchived" }, new string[0])]
     [InlineData("get_principal", new[] { "id" }, new[] { "id" })]
     [InlineData("get_history", new[] { "category", "key" }, new[] { "category", "key" })]
     [InlineData("describe_read", new[] { "kind", "name" }, new[] { "kind", "name" })]

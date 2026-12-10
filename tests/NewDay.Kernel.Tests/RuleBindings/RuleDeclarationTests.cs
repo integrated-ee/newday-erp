@@ -321,7 +321,7 @@ public sealed class RuleDeclarationTests
         // The plan runner records a version read for every stream a step writes; describing the slot adds none.
         var step = Assert.Single(described.Steps);
         var emitted = Assert.Single(described.Events).Stream;
-        Assert.All(step.Reads, r => Assert.Equal(emitted, Assert.IsType<VersionRead>(r).Stream));
+        Assert.All(step.Reads.Where(r => r.Stream != CompanyArchive.RecordOf(TestContexts.Default.Company)), r => Assert.Equal(emitted, Assert.IsType<VersionRead>(r).Stream));
         Assert.Equal(new ToySlotDescribed("toy.nothing", false, false, ""), Assert.Single(unknown.Events).Event);
     }
 

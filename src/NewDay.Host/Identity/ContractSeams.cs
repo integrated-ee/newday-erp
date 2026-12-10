@@ -120,6 +120,9 @@ internal sealed class IdentityCallerContext(CommandAccess access) : ICallerConte
             ? principal.AllCompanies ? CompanyScope.Every : new CompanyScope(false, principal.Companies.ToHashSet())
             : CompanyScope.None;
 
+    /// <summary>True when the command runs with no company in its context (<see cref="CommandAccess.RunsWithoutCompany"/>).</summary>
+    internal bool RunsWithoutCompany(string contractName) => access.RunsWithoutCompany(contractName);
+
     private sealed record Resolution(System.Security.Claims.ClaimsPrincipal User, TokenIdentity Token, ResolvedPrincipal? Principal, CompanyId? Company);
 }
 
@@ -199,6 +202,9 @@ internal sealed class IdentityCommandAccessPolicy(IdentityCallerContext callers,
 
         return callers.Decide(http.HttpContext, command.Name).Error;
     }
+
+    /// <inheritdoc />
+    public bool RunsWithoutCompany(string command) => callers.RunsWithoutCompany(command);
 
     /// <summary>The same decision as <see cref="Check"/>, without logging a refusal: listing attempts nothing (spec ui-permissions U82).</summary>
     public bool Permits(Caller caller, CommandContract command)

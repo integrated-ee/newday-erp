@@ -83,6 +83,7 @@ public static class Distribution
         new EInvoicingModule(),
         new SchedulerModule(),
         new FeatureFlagsModule(),
+        new CompanyArchiveModule(),
         new PolicyModule(),
         new ActivityLogModule(),
         new CustomFieldsModule(),

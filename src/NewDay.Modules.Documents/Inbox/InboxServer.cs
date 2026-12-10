@@ -293,8 +293,10 @@ internal sealed partial class InboxMailboxService(IServiceProvider services, ILo
                 logger));
 
             // Every company gets its address once (stored, so a rename keeps it), then every stored address is read (IN53).
+            // An archived company's mailbox is not read (spec company-archive CA42).
             await InboxMailboxes.AssignMissingAsync(kernel, kernel, tenant, options, cancellationToken).ConfigureAwait(false);
-            foreach (var mailbox in await InboxMailboxes.AllAsync(kernel, tenant, cancellationToken).ConfigureAwait(false))
+            var mailboxes = await InboxMailboxes.AllAsync(kernel, tenant, cancellationToken).ConfigureAwait(false);
+            foreach (var mailbox in await CompanyArchive.LeaveArchivedOutAsync(kernel, tenant, mailboxes, m => new CompanyId(m.Company), cancellationToken).ConfigureAwait(false))
             {
                 var id = new CompanyId(mailbox.Company);
                 try
