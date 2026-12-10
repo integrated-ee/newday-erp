@@ -32,12 +32,12 @@ dotnet build NewDay.slnx -c Release -warnaserror
 cd web && npm ci && npx playwright install && cd ..
 ```
 
-Worktrees for agent work go next to the checkout: `~/projects/newdayerp-wt/<issue>`.
+Worktrees for agent work go next to the checkout: `~/projects/newday-erp-wt/<issue>`.
 
 ## 3. Run the local stack
 
 ```bash
-cd ~/projects/ai_erp
+cd ~/projects/newday-erp
 dotnet run --project src/NewDay.AppHost      # Aspire: web http://localhost:5173, sign-in :5180, dashboard :15180
 ```
 
@@ -59,7 +59,7 @@ repository.
 On the Mac, with the backup folder copied to `~/newday-backups/<backup>`:
 
 ```bash
-cd ~/projects/ai_erp
+cd ~/projects/newday-erp
 tools/restore-local.sh ~/newday-backups/<backup>    # drill first: must pass on the Mac too
 ```
 
@@ -80,7 +80,7 @@ repository.
 ## 6. Claude Code
 
 1. Install Claude Code (CLI: `npm install -g @anthropic-ai/claude-code`, or the Claude desktop app) and sign in.
-2. Open `~/projects/ai_erp`. The repository brings `CLAUDE.md`, `.claude/agents/` (test-author, implementer,
+2. Open `~/projects/newday-erp`. The repository brings `CLAUDE.md`, `.claude/agents/` (test-author, implementer,
    code-reviewer, architect, grunt) and `tools/` (local CI, merge gate), so the process comes with the checkout.
 3. **Personal settings are per machine** (optional). If you keep your own, recreate them on the Mac:
    - `~/.claude/CLAUDE.md`: one written for another system names that system's shell and tools. An example for
