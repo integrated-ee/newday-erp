@@ -30,13 +30,16 @@ version 1.0 (CC BY 3.0). The choices made, and the changes to its wording, are l
 
 - **You contribute as yourself** ([individual.md](individual.md)): sign once with your GitHub account through
   [CLA Assistant](https://cla-assistant.io/). When you open your first pull request, its bot comments with a link;
-  until you have signed, the pull request is not merged. Until the bot is connected to this repository, a maintainer
-  says in the pull request how to sign.
+  until you have signed, the pull request is not merged. Until the bot is connected to this repository, sign by
+  commenting on your pull request: "I have read and agree to docs/contributor-agreement/individual.md as of commit
+  `<commit>`", with the commit of `main` your pull request starts from.
 - **You contribute for your employer or another organisation** ([entity.md](entity.md)): the organisation signs the
-  entity version as a PDF (a digital signature is fine) and lists the GitHub accounts it covers. Open an issue titled
+  entity version as a PDF (a digital signature is fine) and lists the GitHub accounts it covers in a covering letter or
+  an annex to the signed PDF. Open an issue titled
   "Entity contributor agreement" without attaching the document; a maintainer replies with where to send it. The
   covered accounts are then listed in [entities.md](entities.md), and a maintainer checks each pull request against
-  that list.
+  that list. CLA Assistant does not know about entity agreements, so for an account listed there a maintainer marks
+  the check as passed.
 
 ## Work you do not own
 
