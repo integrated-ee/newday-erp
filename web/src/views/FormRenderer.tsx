@@ -35,6 +35,7 @@ import { mapErrorsToFields, normalizeFieldPath } from './errors';
 import { debitCreditBlock, debitCreditChild, debitCreditOf, debitCreditTotals, hasBoth, withDebitCredit } from './debitCredit';
 import { buildPayload, CREDIT_KEY, DEBIT_KEY, emptyLine, initialValues, newId, ROW_KEY, type FormValues } from './formValues';
 import { layoutForm, type LayoutItem } from './layout';
+import { isVisibleField } from './layoutAlgorithm';
 import type { FormRendererProps } from './rendererTypes';
 import { applyFieldHints } from './fieldHints';
 import { resolveLookupFilter } from './lookupFilter';
@@ -155,6 +156,9 @@ export function FormRenderer({
   // reason never holds the preview back: a simulation without one only warns (open question 8).
   const reasonMember = command.requiresReason ? command.reasonField : undefined;
   const asksReason = command.requiresReason === true && reasonMember === undefined;
+  // The command's hint (company-archive CA59): only when the form has no field to fill in (the Reason box aside), in
+  // the person's language and never the other one. Hints on commands with fields are written for API callers.
+  const commandHint = command.fields.some(isVisibleField) ? undefined : command.hint?.[locale]?.trim() || undefined;
   const formCommand = useMemo(
     () => (reasonMember ? { ...command, fields: command.fields.map((f) => (f.name === reasonMember ? { ...f, required: true } : f)) } : command),
     [command, reasonMember],
@@ -1175,6 +1179,9 @@ export function FormRenderer({
       {/* Measured for the layout: the width the fields really get, without the preview column. */}
       <div ref={containerRef} className="form-main">
         <h1 className="page-title">{title}</h1>
+        {/* The command's own hint, only on a form with nothing to fill in (the Reason box aside) and only in the person's
+            language, never the other one: e.g. that it acts on the company the person is in (spec company-archive CA59). */}
+        {commandHint && !committed && <p className="muted">{commandHint}</p>}
         {viewIssues.length > 0 && <p className="notice notice-warning">{t('form.invalidView')}</p>}
         {browserZoneNote && !committed && hasDateField(command.fields) && (
           <p className="notice" role="note">

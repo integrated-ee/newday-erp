@@ -224,6 +224,13 @@ internal sealed class ScheduleHandlers(ModuleCatalog catalog)
 
     public static Decision RecordRun(RecordScheduleRun c, IReadContext reads)
     {
+        // The scheduler writes no run into an archived company (spec company-archive CA37a), whatever the timing between its
+        // tick and the archive: the archive record is a value read, so an archive committed meanwhile reruns this.
+        if (CompanyArchive.IsArchived(reads, reads.Context.Company))
+        {
+            return Decision.None;
+        }
+
         var schedule = Schedules.IsValidCode(c.Code) ? reads.Get<ScheduleState>(Schedules.Record(reads.Context.Company, c.Code)) : null;
         if (schedule is null)
         {

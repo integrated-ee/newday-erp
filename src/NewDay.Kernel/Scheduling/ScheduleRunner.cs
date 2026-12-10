@@ -19,6 +19,8 @@ namespace NewDay.Kernel;
 /// <item>Refusal (scope, authorization, input or a step's typed errors): only <see cref="RecordScheduleRun"/> (Refused,
 /// with the errors) commits, as <see cref="SystemActor"/>.</item>
 /// <item>A schedule paused while its occurrence was prepared: nothing commits and nothing is recorded.</item>
+/// <item>A schedule of an archived company is left out: nothing runs and nothing is recorded; after an unarchive only
+/// occurrences later than the unarchive's commit time are considered (spec company-archive §4).</item>
 /// <item>An exception (not a typed refusal) from an input, the principal check or the kernel: nothing is recorded, the
 /// occurrence stays due for the next tick.</item>
 /// </list>
@@ -96,11 +98,18 @@ public sealed class ScheduleRunner
         var now = _time.GetUtcNow().ToUniversalTime();
         var reports = new List<ScheduleRunReport>();
         var failures = new List<Exception>();
-        foreach (var row in await SchedulesAsync(tenant, cancellationToken).ConfigureAwait(false))
+        var schedules = await SchedulesAsync(tenant, cancellationToken).ConfigureAwait(false);
+        if (schedules.Count == 0)
+        {
+            return reports;
+        }
+
+        var archives = await ArchivesAsync(tenant, cancellationToken).ConfigureAwait(false);
+        foreach (var row in schedules)
         {
             try
             {
-                await RunScheduleAsync(tenant, row, now, reports, cancellationToken).ConfigureAwait(false);
+                await RunScheduleAsync(tenant, row, now, archives, reports, cancellationToken).ConfigureAwait(false);
             }
             catch (Exception e) when (!cancellationToken.IsCancellationRequested)
             {
@@ -128,9 +137,59 @@ public sealed class ScheduleRunner
         }
     }
 
-    private async Task RunScheduleAsync(TenantId tenant, StateRow row, DateTimeOffset now, List<ScheduleRunReport> reports, CancellationToken cancellationToken)
+    /// <summary>
+    /// The archive records of the tenant, read once per tick (spec company-archive §4): whether each company that has one is
+    /// archived, and the latest unarchive's commit time, read at most once per company per tick and only for a company
+    /// whose record exists and is not archived.
+    /// </summary>
+    private async Task<TickArchives> ArchivesAsync(TenantId tenant, CancellationToken cancellationToken)
+    {
+        var archived = new Dictionary<CompanyId, bool>();
+        string? after = null;
+        while (true)
+        {
+            var page = await _states.ListStatesAsync(tenant, CompanyArchive.Category, string.Empty, after, PageSize, cancellationToken).ConfigureAwait(false);
+            foreach (var row in page)
+            {
+                if (row.State is CompanyArchiveState state && Guid.TryParse(row.Stream.Key, out var id))
+                {
+                    archived[new CompanyId(id)] = state.Archived;
+                }
+            }
+
+            if (page.Count < PageSize)
+            {
+                return new TickArchives(archived);
+            }
+
+            after = page[^1].Stream.Key;
+        }
+    }
+
+    /// <summary>The archive records of one tick; see <see cref="ArchivesAsync"/>.</summary>
+    private sealed class TickArchives(Dictionary<CompanyId, bool> archived)
+    {
+        private readonly Dictionary<CompanyId, DateTimeOffset?> _unarchivedAt = [];
+
+        public bool IsArchived(CompanyId company) => archived.GetValueOrDefault(company);
+
+        public bool HasRecord(CompanyId company) => archived.ContainsKey(company);
+
+        public bool TryGetUnarchivedAt(CompanyId company, out DateTimeOffset? at) => _unarchivedAt.TryGetValue(company, out at);
+
+        public void SetUnarchivedAt(CompanyId company, DateTimeOffset? at) => _unarchivedAt[company] = at;
+    }
+
+    private async Task RunScheduleAsync(TenantId tenant, StateRow row, DateTimeOffset now, TickArchives archives, List<ScheduleRunReport> reports, CancellationToken cancellationToken)
     {
         if (row.State is not ScheduleState { Enabled: true } schedule || CompanyOf(row.Stream) is not { } company)
+        {
+            return;
+        }
+
+        // An archived company's schedules are left out before anything else (spec company-archive §4, CA33): nothing
+        // runs and nothing is recorded, not even a rejected approval's outcome.
+        if (archives.IsArchived(company))
         {
             return;
         }
@@ -139,6 +198,13 @@ public sealed class ScheduleRunner
         var last = (await _states.GetStateAsync(tenant, Schedules.Runs(company, schedule.Code), cancellationToken).ConfigureAwait(false))?.State as ScheduleRunState;
         await ResolveRejectedAsync(tenant, company, schedule.Code, last, reports, cancellationToken).ConfigureAwait(false);
         var from = last is not null && last.LastOccurrence > since ? last.LastOccurrence : since;
+
+        // Occurrences that came due while the company was archived are dropped, not caught up (CA34, CA36, decision 10).
+        if (await UnarchivedAtAsync(tenant, company, archives, cancellationToken).ConfigureAwait(false) is { } unarchived && unarchived > from)
+        {
+            from = unarchived;
+        }
+
         var due = Recurrences.Between(schedule.Recurrence, from, now);
         if (due.Count == 0)
         {
@@ -221,6 +287,33 @@ public sealed class ScheduleRunner
 
         // A record without its change log (never expected) runs from now on rather than from the beginning of time.
         return (since ?? _time.GetUtcNow()).ToUniversalTime();
+    }
+
+    /// <summary>
+    /// The commit time of the company's latest unarchive: the latest version of its archive record that is not archived,
+    /// read from the record's versions as <see cref="EnabledSinceAsync"/> reads a schedule's; null when it never was. Read
+    /// only for a company that has an archive record, once per tick.
+    /// </summary>
+    private async Task<DateTimeOffset?> UnarchivedAtAsync(TenantId tenant, CompanyId company, TickArchives archives, CancellationToken cancellationToken)
+    {
+        if (!archives.HasRecord(company))
+        {
+            return null;
+        }
+
+        if (archives.TryGetUnarchivedAt(company, out var known))
+        {
+            return known;
+        }
+
+        var versions = await _history.ReadRecordVersionsAsync(tenant, CompanyArchive.RecordOf(company), cancellationToken).ConfigureAwait(false);
+        var at = versions
+            .Where(v => v.State is CompanyArchiveState { Archived: false })
+            .OrderByDescending(v => v.Version)
+            .Select(v => (DateTimeOffset?)v.CommittedAt.ToUniversalTime())
+            .FirstOrDefault();
+        archives.SetUnarchivedAt(company, at);
+        return at;
     }
 
     private async Task<ScheduleRunReport?> RunOccurrenceAsync(TenantId tenant, CompanyId company, ScheduleState schedule, DateTimeOffset occurrence, CancellationToken cancellationToken)
@@ -321,8 +414,9 @@ public sealed class ScheduleRunner
             return result.Duplicate ? null : new ScheduleRunReport(company, schedule.Code, occurrence, ScheduleRunOutcome.Succeeded, planId, []);
         }
 
-        // Paused while it was prepared (spec X25): nothing commits and nothing is recorded.
-        if (result.Errors.Any(e => e.Code == ScheduleErrorCodes.Paused))
+        // Paused while it was prepared (spec X25), or its company archived meanwhile (spec company-archive CA37): nothing
+        // commits and nothing is recorded, so no refusal is written into an archived company.
+        if (result.Errors.Any(e => e.Code is ScheduleErrorCodes.Paused or CompanyArchiveErrorCodes.Archived))
         {
             return null;
         }

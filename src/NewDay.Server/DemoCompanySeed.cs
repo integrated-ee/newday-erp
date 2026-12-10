@@ -71,6 +71,15 @@ internal sealed partial class DemoCompanySeed(
 
     private async Task SeedAsync(IKernel kernel, CommandContext context, int year, CancellationToken cancellationToken)
     {
+        // An archived demo company is left alone (spec company-archive CA44): no year, pack, e-invoicing or demo data,
+        // and no refusal in the log.
+        if ((services.GetService<IStateStore>() ?? kernel as IStateStore) is { } states
+            && await CompanyArchive.IsArchivedAsync(states, context.Tenant, context.Company, cancellationToken).ConfigureAwait(false))
+        {
+            LogArchived(logger, DevTenant.DemoCompanyId);
+            return;
+        }
+
         await SeedCompanyAsync(kernel, context, year, cancellationToken).ConfigureAwait(false);
         await UpgradePackAsync(kernel, context, cancellationToken).ConfigureAwait(false);
         await SeedEuPackAsync(kernel, context, cancellationToken).ConfigureAwait(false);
@@ -259,6 +268,9 @@ internal sealed partial class DemoCompanySeed(
     internal static Provenance SeedReason { get; } = new("Development seed of the demo company.");
 
     private static string Codes(ExecutionResult result) => string.Join(", ", result.Errors.Select(e => e.Code));
+
+    [LoggerMessage(EventId = 5713, Level = LogLevel.Information, Message = "The demo company {Company} is archived; the seed leaves it alone")]
+    private static partial void LogArchived(ILogger logger, Guid company);
 
     [LoggerMessage(EventId = 5701, Level = LogLevel.Information, Message = "Seeded the demo company {Company} (already seeded: {Duplicate})")]
     private static partial void LogSeeded(ILogger logger, Guid company, bool duplicate);

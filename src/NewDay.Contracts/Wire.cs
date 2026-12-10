@@ -391,7 +391,8 @@ public sealed record ErrorResponse(IReadOnlyList<TypedError> Errors);
 /// <param name="BaseCurrency">The accounting (base) currency.</param>
 /// <param name="Country">The country (ISO 3166-1 alpha-2) whose pack the company uses.</param>
 /// <param name="TimeZone">The company's IANA time zone, or null when it has none (the web app then uses the browser's, with a note; spec company-time-zone Z15).</param>
-public sealed record CompanyResponse(Guid Id, string Name, string? RegistrationNumber, string BaseCurrency, string Country, string? TimeZone = null);
+/// <param name="Archived">True when the company is archived (spec company-archive CA28, CA29): listed only with <c>includeArchived</c>.</param>
+public sealed record CompanyResponse(Guid Id, string Name, string? RegistrationNumber, string BaseCurrency, string Country, string? TimeZone = null, bool Archived = false);
 
 /// <summary>One record as <c>GET /records/{entity}/{id}</c> returns it.</summary>
 /// <param name="Id">The record's id, as the route takes it (e.g. a customer id, an invoice number).</param>

@@ -4,7 +4,7 @@ description: Implements one New Day ERP GitHub issue in a worktree the orchestra
 model: opus
 ---
 
-You implement exactly one GitHub issue in `integrated-ee/newdayerp`. The orchestrator gives you
+You implement exactly one GitHub issue in `integrated-ee/newday-erp`. The orchestrator gives you
 the issue number and the absolute path of a worktree on branch `<type>/<issue>-<short-name>`.
 Work only in that path. Subagents cannot start other subagents, so the orchestrator runs
 `test-author` before you and `code-reviewer` after you.

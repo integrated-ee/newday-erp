@@ -26,7 +26,7 @@ one after another in the same worktree.
    the orchestrator writes the next batch for the epic as one PR; Villem approves it by adding the
    `villem-approved` label. Spikes, tooling, CI and docs need no spec.
 3. **Worktree.** The orchestrator labels the issue `in-progress` and creates
-   `git worktree add ../newdayerp-wt/<issue> -b <type>/<issue>-<short-name> origin/main`.
+   `git worktree add ../newday-erp-wt/<issue> -b <type>/<issue>-<short-name> origin/main`.
 4. **Spec review.** Before `test-author` starts, `code-reviewer` reviews the issue's scenarios and
    the spec section they come from, for privacy, security and design problems: personal data
    stored or logged (and how: an unsalted hash of a registration number is still personal data),
@@ -142,6 +142,7 @@ its own e2e ports.
 | --- | --- | --- |
 | **Specs, per epic** | Before an epic's product issues start | One PR under `docs/specs/`; Villem adds `villem-approved` |
 | **Rules and gates** | Any change to `CLAUDE.md`, `.claude/agents/`, `.github/` or the merge gate | Same label; the merge gate refuses these PRs without it |
+| **Design doc** | Any change to its pages, `docs/design/*.md` (not the screenshots) | Same label; the merge gate refuses these PRs without it |
 | **Approved tests** | A PR changes or deletes a test file already on `main` (outside `spikes/`) | Same label; adding new tests needs none |
 | **Decisions** | Whenever an agent hits one | `needs-villem` with the question and a recommendation; agents move on |
 | **Releases and pilots** | End of each release | Go/no-go issues |
@@ -153,10 +154,10 @@ anything non-obvious as an ADR in `docs/adr/`.
 
 The design doc lives in the repository, in `docs/design/` (`README.md` there lists its five parts;
 #659). It changes through a pull request. One that changes a decision carries `needs-villem` with
-the question and a recommendation and is not merged until Villem has answered on it; a correction
-that changes no decision, such as a broken link, needs no approval. `docs/design/` is not among the
-protected paths, so the merge gate does not check this: it is an escalation like the others here,
-kept by whoever opens the pull request.
+the question and a recommendation and is not merged until Villem has answered on it. Its Markdown
+pages (`docs/design/*.md`, not the screenshots) are protected paths (Villem, 10 Dec 2026, #690): the
+merge gate refuses any change to them without `villem-approved`, a correction such as a broken link
+included.
 
 ## Standing authority (granted by Villem, 2026-11-05)
 

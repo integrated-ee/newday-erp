@@ -5,6 +5,7 @@
 // record types and records, lists and lookups — so the whole UI can be tried without a server.
 
 import { addDecimals, compareDecimals, multiplyDecimals, roundDecimal } from '../src/format/decimal.ts';
+import type { Company } from '../src/api/client.ts';
 import type { CommandResult, EventSummary, JournalLine, QueryMeta, TypedError } from '../src/contracts/types.ts';
 import {
   COMMAND_NAMES,
@@ -416,6 +417,8 @@ export class MockServer {
   private production = new ProductionMock();
   private planning = new PlanningMock(this.production);
   private salesOrders = new SalesOrdersMock();
+  /** The archived companies (spec company-archive): company.archive adds one, company.unarchive takes it out. */
+  private archived = new Set<string>();
 
   /** Restores the seed state (used by tests). */
   reset(): void {
@@ -440,6 +443,7 @@ export class MockServer {
     this.production.reset();
     this.planning.reset();
     this.salesOrders.reset();
+    this.archived.clear();
   }
 
   handle(request: MockRequest): MockResponse {
@@ -459,7 +463,7 @@ export class MockServer {
     if (request.method === 'GET') {
       if (path === '/contracts') return { status: 200, body: CONTRACTS_BODY };
       if (path === '/views') return { status: 200, body: VIEWS };
-      if (path === '/companies') return { status: 200, body: COMPANIES };
+      if (path === '/companies') return { status: 200, body: this.companies(params.get('includeArchived') === 'true') };
       if (path === '/queue') return { status: 200, body: this.queue[companyId] ?? [] };
       // System and modules (spec system-modules §5): every member reads it (a member operation, no scope).
       if (path === '/system/modules') return systemModulesResponse(companyId, this.eePacks.get(companyId));
@@ -555,6 +559,14 @@ export class MockServer {
     }
 
     return { status: 404, body: { code: 'mock.not-found', message: `No mock route ${request.method} ${path}.` } };
+  }
+
+  /**
+   * `GET /companies` (spec company-archive CA28, CA29): every row says `archived`; the archived ones are left out
+   * unless the caller asks for them with `includeArchived=true`, as the web app does.
+   */
+  private companies(includeArchived: boolean): Company[] {
+    return COMPANIES.map((c) => ({ ...c, archived: this.archived.has(c.id) })).filter((c) => includeArchived || !c.archived);
   }
 
   private user(authorization: string | undefined) {
@@ -1262,6 +1274,19 @@ export class MockServer {
           events,
           apply: () => {
             this.eePacks.set(companyId, { ...ee, auto: ee.auto ? { ...ee.auto, acknowledged: true } : null });
+          },
+        };
+      }
+      case 'company.archive':
+      case 'company.unarchive': {
+        // Kernel commands on the context's company, no events (spec company-archive CA1-CA4); repeating saves nothing.
+        // The mock does not imitate the gate (company.archived): commands in an archived company still run here.
+        const archive = name === 'company.archive';
+        return {
+          result: result(simulate ? 'simulated' : 'committed', commandId),
+          apply: () => {
+            if (archive) this.archived.add(companyId);
+            else this.archived.delete(companyId);
           },
         };
       }

@@ -34,7 +34,9 @@ public sealed class ProvenanceContractTests
     private static readonly string[] Marked =
     [
         "bank-entry.reverse-posting",
+        "company.archive", // company-archive (#699)
         "company.set-time-zone",
+        "company.unarchive", // company-archive (#699)
         "dimension.set-global",
         "documents.set-company-profile",
         "e-invoice.set-up",
