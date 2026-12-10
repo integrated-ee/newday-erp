@@ -81,7 +81,7 @@ The VAT Act (KMS) text cited is the Riigi Teataja version in force 01.01.2026–
 | From 1 Jul 2025, a buyer registered as an e-invoice recipient may require e-invoices. EN 16931-1 is proper format unless the parties agree otherwise | [RPS §7¹(3),(7)](https://www.riigiteataja.ee/en/eli/516062025001), [EC country page](https://ec.europa.eu/digital-building-blocks/sites/display/DIGITAL/eInvoicing+in+Estonia) | Verified | Send whenever the buyer is in the receiver register |
 | The receiver register comes from RIK's GetClientsFull, synced nightly, keyed by registry code | RIK specification V3, bc4est | In bc4est | Receiver projection |
 | The company confirms RIK as its provider in the e-Business Register portal within 7 days | [RIK help](https://abiinfo.rik.ee/avalduste-esitamine/e-arve-vastuvotmise-teenusepakkuja-kinnitamine) | Verified | Onboarding step |
-| Sending uses ForwardInvoiceService\_v2: e-arve 1.2 XML plus one PDF sent separately, at most 10 MB. RSA-SHA256 signature over `provider#time#xml#pdf`. `invoiceId` equals `sender_invoice_id` with the provider prefix. FileId at most 20 characters and unique | RIK specification V3, bc4est §9 | In bc4est | E-invoice service, outside the kernel |
+| Sending uses ForwardInvoiceService\_v2: e-arve 1.2 XML plus one PDF sent separately, at most 10 MB. RSA-SHA256 signature over `provider#time#xml#pdf`. `invoiceId` equals `sender_invoice_id` with the provider prefix. FileId at most 20 characters and unique | RIK specification V3, bc4est | In bc4est | E-invoice service, outside the kernel |
 | Receiving: poll every 5–10 minutes, never more than once per 2 minutes, de-duplicate locally. RIK deletes XML and PDF after 6 months | RIK specification V3 | In bc4est | Originals stored as evidence |
 
 **Reference numbers and Business Register**
@@ -125,6 +125,7 @@ We reuse rules, algorithms, schema knowledge and test cases, not the AL code.
 8. The reference-number validator skips non-digits and has no 20-digit cap.
 9. Coop Pank's BIC is mapped to `COOP`.
 10. The VAT test codeunit is disabled.
+11. Box 4¹ is written as `importVatPayable`, which is not in the XSD (see the box 4¹ answer under To check).
 
 ## Upcoming changes
 
@@ -153,7 +154,7 @@ We reuse rules, algorithms, schema knowledge and test cases, not the AL code.
 - [x] Is the KMS version in force from 01.10.2026 unchanged for §11, §15, §27, §29, §31 and §37? Yes. Only §39 changed on 01.10.2026. From 01.01.2027 §27 changes (the annex and VD data merge into the KMD), and §28 and §30(6) are repealed.
 - [x] Is the RPS §7¹ text in force today the same as the July 2025 translation? Yes. It is the official translation of the version in force until 31.12.2026, and the 2027 version keeps §7¹ unchanged.
 - [x] Is the base of reverse-charged acquisitions also included in box 1 (or 2)? Yes, in box 1, 2 or 22. Boxes 6 and 7 are informative subsets.
-- [x] Does EMTA derive box 4¹ itself, given there is no XML element for it? Yes, from customs (Impulss) data; the taxpayer cannot fill it, so the file carries no element for it.
+- [x] Does EMTA derive box 4¹ itself, given there is no XML element for it? Yes, from customs (Impulss) data; the taxpayer cannot fill it, so the file carries no element for it. bc4est's `importVatPayable` element is therefore wrong (bc4est defect 11).
 - [x] Is the `taxRate` value written as "24" in the TAX\_RATE\_SALES classifier? Yes (KMD6, required from period 07.2025).
 - [x] Does RIK accept only e-arve 1.2 for sending, and not UBL? Yes. Sending is e-arve only. Receiving returns e-arve 1.2, or the original Peppol UBL on request (peppol\_xml\_file=true). Source: RIK spec V3; no newer version found.
 - [ ] Does an e-arve 1.2 delivered through an operator satisfy a buyer's §7¹(7) demand? Unclear in the law. Safe route: send e-arve when the buyer agrees to it, otherwise have the operator convert to UBL. Open.
