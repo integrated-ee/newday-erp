@@ -83,7 +83,7 @@ public sealed class AuditRecordTests
         Assert.Empty(audit.Provenance.Sources);
         Assert.Empty(audit.Numbers);
         Assert.NotEmpty(audit.Reads);
-        Assert.All(audit.Reads, r => Assert.Equal(new AuditRead(AuditReadKind.Version, Customer("C"), 0), r));
+        Assert.All(audit.Reads.Where(r => r.Stream != CompanyArchive.RecordOf(audit.Company)), r => Assert.Equal(new AuditRead(AuditReadKind.Version, Customer("C"), 0), r));
     }
 
     [Fact]

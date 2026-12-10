@@ -200,6 +200,24 @@ internal static partial class CompanyHandlers
     private static partial Regex CountryPattern();
 
     /// <summary>
+    /// Finance's check of the kernel's archive commands (spec company-archive CA8, CA11), as modules validate
+    /// <c>record.restore-version</c>: a company that <c>company.create</c> never created in this tenant is neither archived
+    /// nor unarchived (<see cref="FinanceErrors.CompanyNotFound"/>). An empty company is the kernel's to refuse (CA7).
+    /// </summary>
+    internal sealed class ArchiveCompanyGuard : ICommandValidator<ArchiveCompany>, ICommandValidator<UnarchiveCompany>
+    {
+        public IEnumerable<TypedError> Validate(ArchiveCompany command, IReadContext reads) => Check(reads);
+
+        public IEnumerable<TypedError> Validate(UnarchiveCompany command, IReadContext reads) => Check(reads);
+
+        private static IEnumerable<TypedError> Check(IReadContext reads)
+        {
+            ArgumentNullException.ThrowIfNull(reads);
+            return reads.Context.Company.Value == Guid.Empty || Rules.CompanyExists(reads) ? [] : [Rules.CompanyNotFound()];
+        }
+    }
+
+    /// <summary>
     /// Fills an omitted or blank <see cref="CreateCompany.TimeZone"/> with the zone the country's localization pack
     /// proposes (<see cref="CompanyTimeZones.CountryDefault"/>), or none (spec company-time-zone Z2–Z4). Pure.
     /// </summary>

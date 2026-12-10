@@ -28,6 +28,12 @@ export const en = {
   'shell.skipToContent': 'Skip to content',
   'shell.notFound': 'Page not found.',
   'shell.back': 'Back to home',
+  // Archived companies (spec company-archive section 6).
+  'shell.archivedCompanies': 'Archived ({count})',
+  'shell.archivedBanner': 'This company is archived. Everything can be looked at; nothing can be changed.',
+  'shell.unarchiveCompany': 'Unarchive company',
+  'shell.archivedMoved': '{archived} was archived. You are now in {now}.',
+  'shell.closeNotice': 'Close',
 
   'nav.home': 'Home',
 
@@ -585,6 +591,11 @@ export const et: Messages = {
   'shell.skipToContent': 'Liigu sisu juurde',
   'shell.notFound': 'Lehte ei leitud.',
   'shell.back': 'Tagasi avalehele',
+  'shell.archivedCompanies': 'Arhiveeritud ({count})',
+  'shell.archivedBanner': 'See ettevõte on arhiveeritud. Kõike saab vaadata, midagi muuta ei saa.',
+  'shell.unarchiveCompany': 'Taasta arhiivist',
+  'shell.archivedMoved': '{archived} arhiveeriti. Oled nüüd ettevõttes {now}.',
+  'shell.closeNotice': 'Sulge',
 
   'nav.home': 'Avaleht',
 

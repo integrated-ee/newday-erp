@@ -303,6 +303,20 @@ outside. Everyone else is a redacted reader:
   be read." (`OutsideTextRefusal`, `HideOutsideText`).
 - Trace sources show an e-mail source id as `SourceIds.Shown` (the `sha256:` of the Message-ID).
 
+## Archived companies (#699)
+
+[company-archive](../../specs/company-archive.md): `GET /companies` and the MCP tool `list_companies` take `includeArchived` (`CompaniesReadInput`; true or false,
+anything else 400 `contract.invalid-payload`) and leave archived companies out unless it is true; every
+`CompanyResponse` row says `archived`, read fresh from the tenant's archive records (`CompanyArchive.ArchivedAsync`).
+A kernel refusal `company.archived` is answered 422 like every refusal of the kernel. An access refusal made only of
+`auth.company-required` is now answered 400 by the command gateway, as a command route answers it (CA7); other access
+refusals stay 403. Tenant-level commands (`ICommandAccessPolicy.RunsWithoutCompany`, default false; CA22): a plan made only of tenant-level commands runs with no company, whatever company the caller names, as the host's
+command routes already ran them ([identity ADR 0003](../../adr/0003-identity-slice-1.md)). So such a command is no
+longer in the named company's activity log, and that company's policy rules do not apply to it. Provenance sources are
+still checked in the company the caller names. `person-data.*` and a plan that mixes in a company-scoped command keep
+the company. `company.create` then moves the context to its new company, also when the header already names that id
+(CA22a).
+
 ## Known limits and follow-ups
 
 - MCP tool input schemas are reduced to keywords every LLM provider accepts (`McpToolSchema`); the full schema is in

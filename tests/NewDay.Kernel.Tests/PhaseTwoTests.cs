@@ -21,7 +21,7 @@ public sealed class PhaseTwoTests
         var kernel = new InMemoryKernel(new ToyModule());
         var result = kernel.Simulate(Ctx, CommandPlan.Of(new OpenAccount(Guid.NewGuid(), "A1", "Alice"), new Deposit(Guid.NewGuid(), "A1", 5m)));
 
-        Assert.All(Reads(result), r => Assert.Equal("toy.account/A1@0", r.ToString()));
+        Assert.All(Reads(result).Where(r => r.Stream != CompanyArchive.RecordOf(Ctx.Company)), r => Assert.Equal("toy.account/A1@0", r.ToString()));
         Assert.Empty(ReadSet.FindChanged(Reads(result), kernel));
 
         kernel.Seed(Account("A1"), new AccountOpened("A1", "Someone else"));
