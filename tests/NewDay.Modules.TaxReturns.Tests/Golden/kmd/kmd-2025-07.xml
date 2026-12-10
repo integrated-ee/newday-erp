@@ -1,0 +1,67 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<vatDeclaration>
+  <taxPayerRegCode>12345678</taxPayerRegCode>
+  <year>2025</year>
+  <month>7</month>
+  <declarationType>1</declarationType>
+  <version>KMD6</version>
+  <declarationBody>
+    <noSales>false</noSales>
+    <noPurchases>false</noPurchases>
+    <sumPerPartnerSales>false</sumPerPartnerSales>
+    <sumPerPartnerPurchases>false</sumPerPartnerPurchases>
+    <transactions24>2000.00</transactions24>
+    <transactions22>-200.00</transactions22>
+    <transactions13>-300.00</transactions13>
+    <inputVatTotal>340.00</inputVatTotal>
+  </declarationBody>
+  <salesAnnex>
+    <saleLine>
+      <buyerRegCode>10000001</buyerRegCode>
+      <buyerName>Acme OÜ</buyerName>
+      <invoiceNumber>SI-71</invoiceNumber>
+      <invoiceDate>2025-07-03</invoiceDate>
+      <invoiceSum>2000.00</invoiceSum>
+      <taxRate>24</taxRate>
+      <sumForRateInPeriod>2000.00</sumForRateInPeriod>
+    </saleLine>
+    <saleLine>
+      <buyerRegCode>10000001</buyerRegCode>
+      <buyerName>Acme OÜ</buyerName>
+      <invoiceNumber>SC-71</invoiceNumber>
+      <invoiceDate>2025-07-08</invoiceDate>
+      <invoiceSum>-500.00</invoiceSum>
+      <taxRate>22</taxRate>
+      <sumForRateInPeriod>-200.00</sumForRateInPeriod>
+      <comments>03</comments>
+    </saleLine>
+    <saleLine>
+      <buyerRegCode>10000001</buyerRegCode>
+      <buyerName>Acme OÜ</buyerName>
+      <invoiceNumber>SC-71</invoiceNumber>
+      <invoiceDate>2025-07-08</invoiceDate>
+      <invoiceSum>-500.00</invoiceSum>
+      <taxRate>13</taxRate>
+      <sumForRateInPeriod>-300.00</sumForRateInPeriod>
+      <comments>03</comments>
+    </saleLine>
+  </salesAnnex>
+  <purchasesAnnex>
+    <purchaseLine>
+      <sellerRegCode>10000002</sellerRegCode>
+      <sellerName>Kontoritarbed OÜ</sellerName>
+      <invoiceNumber>A-2002</invoiceNumber>
+      <invoiceDate>2025-06-27</invoiceDate>
+      <invoiceSumVat>1220.00</invoiceSumVat>
+      <vatInPeriod>220.00</vatInPeriod>
+    </purchaseLine>
+    <purchaseLine>
+      <sellerRegCode>10000002</sellerRegCode>
+      <sellerName>Kontoritarbed OÜ</sellerName>
+      <invoiceNumber>A-2101</invoiceNumber>
+      <invoiceDate>2025-07-04</invoiceDate>
+      <invoiceSumVat>620.00</invoiceSumVat>
+      <vatInPeriod>120.00</vatInPeriod>
+    </purchaseLine>
+  </purchasesAnnex>
+</vatDeclaration>

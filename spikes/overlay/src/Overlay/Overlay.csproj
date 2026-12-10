@@ -1,0 +1,12 @@
+<Project Sdk="Microsoft.NET.Sdk">
+
+  <ItemGroup>
+    <PackageReference Include="Npgsql" Version="10.0.3" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <InternalsVisibleTo Include="Overlay.Tests" />
+    <InternalsVisibleTo Include="Overlay.Bench" />
+  </ItemGroup>
+
+</Project>

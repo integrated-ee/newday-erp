@@ -1,0 +1,31 @@
+<Project Sdk="Microsoft.NET.Sdk">
+
+  <ItemGroup>
+    <PackageReference Include="Aspire.Hosting.Testing" />
+    <PackageReference Include="Microsoft.AspNetCore.TestHost" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <ProjectReference Include="..\..\src\NewDay.AppHost\NewDay.AppHost.csproj" />
+    <ProjectReference Include="..\..\src\NewDay.Host\NewDay.Host.csproj" />
+    <ProjectReference Include="..\..\src\NewDay.Kernel.Testing\NewDay.Kernel.Testing.csproj" />
+    <ProjectReference Include="..\..\src\NewDay.Server\NewDay.Server.csproj" />
+    <ProjectReference Include="..\..\src\NewDay.Modules.Documents\NewDay.Modules.Documents.csproj" />
+    <ProjectReference Include="..\..\src\NewDay.Modules.Finance\NewDay.Modules.Finance.csproj" />
+    <ProjectReference Include="..\..\src\NewDay.Modules.Sales\NewDay.Modules.Sales.csproj" />
+    <ProjectReference Include="..\..\src\NewDay.Modules.Reporting\NewDay.Modules.Reporting.csproj" />
+    <ProjectReference Include="..\..\src\NewDay.Localization.EU\NewDay.Localization.EU.csproj" />
+    <ProjectReference Include="..\..\src\NewDay.Localization.EE\NewDay.Localization.EE.csproj" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <!-- The Estonian pack at each older version (docs/specs/auto-pack-updates.md section 10, #505). -->
+    <Compile Include="..\NewDay.Localization.EE.Tests\PackHistory\EstonianPackHistory.cs" Link="EstonianPackHistory.cs" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <!-- G-TOY of docs/specs/rule-bindings.md (#549), shared as source with NewDay.Kernel.Tests. -->
+    <Compile Include="..\NewDay.Kernel.Tests\Toy\RuleToyModules.cs" Link="RuleToy\RuleToyModules.cs" />
+  </ItemGroup>
+
+</Project>

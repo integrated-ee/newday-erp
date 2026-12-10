@@ -1,0 +1,462 @@
+# Personal data: inventory, two keys per person, erasure, restriction and export (issue #51, increment 1)
+
+**Goal.** GDPR erasure that respects accounting retention. Personal data of a natural person is sealed with keys per
+person wherever the kernel stores it; erasure shreds the keys, so every copy (events, audit, records, read models,
+backups) becomes **beyond use** while ledgers stay balanced and replay rebuilds identical state. During a retention
+period only what accounting law needs is kept, restricted, and shredded when the period ends. A person's data can be
+found across the records that name them and exported, machine-readable.
+
+**Status.** Draft by the test author, 2 Dec 2026, revised after the `code-reviewer` design review on draft PR #332
+(points 1–8 answered below). With ADR 0024 (proposed). Stage 1: spec and failing tests only. Design doc: main tab
+"Personal data"; Estonian compliance tab (RPS §12); Platform tab (the erasure log is replayed after any restore);
+Documents tab (evidence encrypted with the person's key: increment 2).
+
+**The guarantee, stated honestly.** After an erasure no running system, and nobody holding the live tenant database
+plus the live key store, can read the person's data: it is beyond use. Backups are the upper bound. Tenant-database
+backups (PITR 35 days, nightly dumps) hold only ciphertext and no personal plaintext (ledger texts and list indexes
+carry none, PD8, PD10). The key store lives outside the tenant database and has its **own short backup retention**;
+until its oldest backup taken before the erasure has expired, someone with that key-store backup and a database backup
+could still read the data. That retention (proposed 14 days, open question 2) is the real bound on erasure. Dead
+tuples, the WAL and server logs below the error level are outside what the tests can see; restores replay the erasure
+log.
+
+Notation as in `docs/specs/slice-1.md`. Every command scenario is also simulated: the simulation returns the same
+result and writes, erases, creates keys and logs nothing (design rule 3).
+
+## Test data
+
+Kernel-level scenarios use the toy module `pd-test` (subject kinds `pd-person`, `pd-contact`):
+
+- **P** "Mari Maasikas", `mari.maasikas@example.test`, `5555 0101`, "Kase 1, Tartu", segment `SEGMENT-SENTINEL-7Q`
+  (not personal data); e-mail then changed to `mari.m@example.test` (version 2). **Q** "Jaan Tamm",
+  `jaan.tamm@example.test`, `5555 0202`, "Vahtra 2, Tallinn". **N** "Õie Õunapuu", "Pärnu mnt 7, Pärnu" (non-ASCII).
+  **C** a contact "Mari M." with P's current e-mail, linked to P.
+- **S-1**: a sale to P on 5 Nov 2026, 100.00: event `pd-test.sale-posted` with the person's name and billing snapshot
+  as **document** data; entry 1200 +100.00 (party `pd-person:{P}`, text "S-1") / 3000 −100.00 ("S-1 Sales").
+  **PAY-1** on 20 Nov 2026 pays it (1000 / 1200 party P), so P's balance is zero. A sync projection of totals per
+  person, a list index of people by name prefix and a read model of sale rows carry the name too (document data).
+- Toy retention: kept until 31 December of the record's year + 7 years, so S-1 and PAY-1 until **31 Dec 2033**.
+
+Real-module scenarios (PD46–PD48): company EE with the Estonian pack, private customer **M** "Mari Maasikas" (no
+registration or VAT number, "Kase 1, Tartu"), invoice SI-1 (3 × 100.00 + 1 × 50.00 at 24%), credited in full the next
+day.
+
+## Decisions
+
+1. **The subject.** A natural person the tenant holds data about, identified by the kind and id of the record that
+   names them: `PersonalDataSubject(kind, id)`, text `{kind}:{id}`. The kind is the party kind of that person's journal
+   lines (`customer`, `vendor`, `contact`, `resource`). The module owning a kind answers the chained slot
+   `person-data.subjects` with `PersonalDataSubjectFacts(naturalPerson, linked)`; null means no module knows the
+   subject. **Natural-person flag:** CRM contacts have it (`ContactKind.Person`); customers and vendors gain
+   `NaturalPerson` (bool?, null = derived: no registration number and no VAT number means a natural person; a sole
+   trader with a registry code sets it to true; on `customer.update` and `vendor.update` left out keeps it and null clears
+   it, so it is derived again, PD71). Legal persons' data is still sealed (one code path) but they cannot be
+   erased (PD20, PD48). One human can be several subjects (a customer, a contact, a vendor):
+   `FindSubjectsAsync(tenant, company, text)` resolves a text (e-mail, phone, name, personal ID code) to every subject
+   whose current sealed text equals it (trimmed, case-insensitive) plus the subjects their facts link, and only
+   subjects the subjects providers know **in that company**, the company the export or erasure will run in (12 (aa)).
+   `person-data.export` run in that company accepts every subject find returns; `person-data.erase` run there accepts
+   them too, except that it refuses a legal person (`legal-person`, PD82) (PD78, PD81). Erase and export take the set
+   (PD44). A human known in two companies is found and erased once per company; there is no tenant-wide erase in one
+   command (PD81, Known limits). Users and members of the identity module are increment 3.
+2. **The inventory.** `[PersonalData(subjectKind, subjectMember, Document = …)]`, `[UnattributedPersonalData(reason)]`,
+   `[NotPersonalData(reason)]`; an architecture test requires a classification for every stored member named like
+   personal data (PD1–PD5).
+3. **Sealing.** The kernel seals every text inside a `[PersonalData]` member wherever it stores the type (events,
+   audit commands, stored results, record versions, projection and sync-projection states, read-model rows), with the
+   subject's master key, or document key when `Document = true`. Format (ADR 0024): `pd1:{m|d}:` + unpadded base64url
+   of AES-256-GCM-SIV with an all-zero nonce, associated data `{kind}:{id}/{memberPath}` (the camel-case JSON path of
+   the text within its stored type, `[]` for collection elements), plaintext padded to 16-byte buckets (0x80 then
+   zeros). Deterministic (no randomness in the write path, identical replays, retries compared on sealed payloads).
+   **No personal plaintext outside sealed members:** list-index sort keys and partitions built from personal data keep
+   only `PersonalDataSortKey.Prefix` (3 characters, upper-cased); the kernel refuses an entry containing a longer piece
+   of a sealed text of its state, case-insensitively (`personal-data.in-list-index`). A partition is searched whole,
+   never split on `|`, after masking only what cannot be personal data: GUIDs, `|words`, and only what an installed
+   query declares: sort columns `|sort:{column}` (`[Sortable]`), filter names `|{name}:` (`[Filter]`, `[RangeFilter]`)
+   and a filter's value when it is one of that filter's option codes (`[Option]`); an undeclared word in those positions,
+   and any other value of a declared filter, is searched like any text (docs/specs/list-usability-2.md LV70-LV74,
+   LV78, LV79, ADR 0026 item 9). The check is a safety net for trusted in-process modules, not a boundary against
+   adversarial plugin code (an encoded or reversed text gets past it); it applies no Unicode normalisation, and a whole
+   name of three letters or fewer may appear (the prefix allowance). **Ledger texts carry no personal
+   data:** a journal line names its party by `PartyRef` and the read side renders the name at read time; the kernel
+   refuses a step whose entry or line texts contain a sealed text of the step (`personal-data.in-ledger-text`). This
+   amends ADR 0009 item 4: the receivable line reads "SI-1", not "SI-1 Acme OÜ" (existing tests on `main` that assert
+   the old text change with this, under `villem-approved`). Keys of keyed projections and stream keys never contain
+   personal data. **Warnings carry no personal data** (amended by `docs/specs/command-warnings.md`, #324): stored on the
+   audit record in plaintext, they name parties and people by kind, id and number only, and the kernel refuses a step
+   whose warning's message or args contain, as whole words, a personal text with a letter that the step seals
+   (`personal-data.in-warning`; texts without a letter, such as postal codes and phone numbers, are not compared).
+4. **Two keys per subject**, in `IPersonalDataKeyStore` (Kernel.Abstractions) **outside the tenant database**:
+   *master* (everything not required by accounting law: the party record, contact details) and *document* (what
+   accounting law requires with posted documents: a posted invoice's party name, address and codes). Keys are created
+   on the first commit that seals with them (never by a simulation), are the same afterwards (also under concurrent
+   first use), and erasure leaves a tombstone so they are never created again. Local: `PostgresPersonalDataKeyStore`
+   on a database of its own (default for development and tests: `{tenant database}_keys`; production: a separate server
+   with its own short backup retention). Azure later: rows wrapped by one Key Vault key, never one Key Vault key per
+   person (soft-delete and purge protection would keep "deleted" keys for 90 days). A sealed value whose key is neither
+   present nor erased is a fault (`PersonalDataKeyMissingException`), never the placeholder.
+5. **`person-data.erase`** `(subjects[], on)` — kernel command, `[RequiresRecentSignIn]`, scope `identity.admin`;
+   `on` is `[ServerFilled, ClockDate]` (the kernel's UTC date). Checks, the first failing one answers: step-up; actor is
+   a person (`person-required`); the kernel has an erasure log (`erasure-log-missing`); at least one subject
+   (`no-subjects`, field `subjects`); then per subject *i*: known kind (`unknown-subject`, `subjects[i].kind`); held
+   (`unknown-subject`, `subjects[i].id`); not erased, also not partly (`already-erased`); a natural person
+   (`legal-person`); balance zero in every company: the sum of primary-ledger lines whose party is the subject
+   (`open-balance`, arg `balance` at currency precision); retention: for every journal entry of a step that named the
+   subject (a sealed member or a line party), the slot `person-data.retention` gives the last day to keep it; without a
+   provider and with such entries, `kernel.no-provider`. Accepted, per subject one event on
+   `person-data.subject/{kind}:{id}`: `person-data.erased(kind, id, on, restrictedUntil)`:
+   - **retention over** (`on` after the latest last day, or no such entries): `restrictedUntil` null; both keys shredded;
+     log entries master then document.
+   - **retention running**: `restrictedUntil` = the latest last day; the master key is shredded (log entry master); the
+     document data is **restricted**: it reads as `[erased]` in every ordinary read, and only `person-data.export` with
+     `includeRestricted` returns it (for the accounting obligation). The kernel's maintenance
+     (`IPersonalDataMaintenance`, run daily by the host and at every start) runs the internal
+     `person-data.shred-document-key` on the day after `restrictedUntil`: event `person-data.document-key-shredded`,
+     document key shredded, log entry document.
+   No record version, journal entry or number is written. Keys are shredded and the log appended after the commit
+   (execute only).
+6. **Concurrency.** Every step that seals for, or posts a line to, a subject reads `person-data.subject/{kind}:{id}`
+   (a recorded version read); erasure appends to it. A plan decided before an erasure commits therefore conflicts, is
+   decided again and is refused `personal-data.subject-erased` (PD13, PD14). After erasure any step that would store new
+   data naming the subject is refused the same way; steps that only read it run.
+7. **The erasure log fails closed.** `IPersonalDataErasureLog`, outside the tenant database, backed up separately;
+   locally `FilePersonalDataErasureLog` (a JSON-lines file per tenant), tests in memory, immutable blob storage in Azure
+   later. The tenant's first commit writes the log **header** (hash `sha256("newday-erasure-log/v1/{tenant}")`). Each
+   entry is **hash-chained**: `sha256(previousHash + "\n" + "{seq}|{tenant}|{kind}:{id}|{master|document}|{commandId}|{erasedAt:O}")`.
+   The tenant database records the log head it last wrote (count, hash) and, inside each erasing commit, the entries it
+   is about to append. At every start: no header while the database recorded one → refuse to start; the log ends where
+   the database's pending entries begin → append them (a crash between commit and log, PD39); the log is otherwise
+   behind the database → refuse (an older log, PD37); the hashes differ at the database's count → refuse (another log,
+   PD38); the log is ahead (a restored database) → apply the extra entries through the internal
+   `person-data.reapply-erasure` (event `person-data.erasure-reapplied`, key shredded in the key store in use, PD40).
+   A missing log file is a missing header, never "no erasures". Refusal is `PersonalDataErasureLogException`; the
+   operator restores the log from its own backup.
+8. **`person-data.export`** `(subjects[], includeRestricted, on)` — person only, recent sign-in, `identity.admin`;
+   per subject `person-data.exported(kind, id, on, includeRestricted)`; refused for unknown and erased subjects. The
+   data is read with `IPersonalDataExport.ExportPersonalDataAsync(tenant, subjects, includeRestricted)`: items
+   `(subject, source record|event|command, location, version, contract, member, value, restricted)`, ordered by subject,
+   source, location, version, member; derived states and rows are not listed. Empty after full erasure.
+9. **Retention** is the exclusive slot `person-data.retention` (`RetentionRequest(company, recordDate)` → last day,
+   inclusive). `Localization.EE`: the last day of the company's **opened financial year that contains the date** (from
+   its fiscal-year history, so a shortened or extended first year counts) plus seven years (RPS §12).
+10. **No pre-feature data.** #51 raises `KernelSchema.CurrentVersion`; a database at the older version that holds
+    committed data refuses to start (`PersonalDataMigrationException`); recreate dev and demo databases. There is no
+    switch that turns sealing off.
+11. **Retries after erasure.** A retry of a command naming an erased subject is a duplicate when its non-personal
+    members equal the stored command's, and `kernel.command-id-reused` when they differ. Its personal members cannot be
+    compared: doing so would be an oracle for the erased data (open question 9).
+
+## Scenarios
+
+### Inventory (architecture test)
+
+`LinePersonText.Text` (invoice-line-person-names, #508) is `[PersonalData(…, Document = true)]` with `KindMember`, used by
+`SalesLine.personText`, `PostedSalesLine.personText` and `EInvoiceLine.personItemName`. The whole-word comparison of
+`personal-data.in-warning` and `in-ledger-text` is `PersonalDataText.ContainsWords` in Kernel.Abstractions.
+
+| Id | Given | When | Then |
+| --- | --- | --- | --- |
+| PD1 | shipped modules (identity aside) | walk every stored type | every member named like personal data (`…Email`, `…Phone`, `…Address`, personal ID code, birth date, job title, first/last/full name; `Name`, `RegistrationNumber`, `VatNumber` on party types or with a party prefix) is classified |
+| PD2 | a `[PersonalData]` member | — | its subject member is a `Guid` or `Guid?` of the same type (PD57); the kind has the party-kind form |
+| PD3 | a `[PersonalData]` member | — | every member inside it named like personal data is text |
+| PD4 | an exemption | — | it has a reason; no member has two classifications |
+| PD5 | customers, vendors, contacts | — | record members are master data of the party's own kind and id; `SalesInvoicePosted.CustomerName` and `.Customer` are document data; `customer` is also the posting party kind |
+
+### Sealing, keys, ledger and indexes
+
+| Id | Given | When | Then |
+| --- | --- | --- | --- |
+| PD6 | key 0x00..0x1f, `customer:…c0c1` | seal "Mari Maasikas" at `name` | `pd1:m:FEz6j3oOJgCWHB-e6MXi64q2QSjRXJiZFbSeB67N_sI` (pinned, also "", a non-ASCII text at `billing.address`, and `pd1:d:` for the document key); bound to subject, path and key; 16-byte buckets (15 chars → 32 bytes, 16 → 48) |
+| PD7 | key stores (memory, PostgreSQL) | create, again, other kind/subject/tenant, erase, erase again, erase unknown, 16 concurrent first uses | one key, same later; distinct per kind, subject, tenant; tombstone; one key under concurrency. The default key database is not the tenant database, and the tenant database holds no key bytes, hex or base64 |
+| PD8 | P, Q, N, sales and payments | scan every table and the server log | no name (any case, also JSON-escaped), e-mail, phone or address of P, Q, N; `pd1:` values and the segment present |
+| PD9 | P, Q, S-1 | read everything; simulate | as written; list index rows `("JAA", Q)`, `("MAR", P)` with P's state; simulate equals execute |
+| PD10 | S-1 | read the journal; post a sale whose text names the person; list people under full names | "S-1" (party P), "S-1 Sales"; `personal-data.in-ledger-text`; `personal-data.in-list-index`; nothing written |
+| PD11 | P with S-1; key lost without tombstone | read P | `PersonalDataKeyMissingException` |
+| PD12 | — | simulate registering P; register; simulate S-1; post S-1 | no key; master only; still no document key; document key |
+| PD13 | P registered, S-1, PAY-1, a command naming nobody | read the audit records | the first three read `person-data.subject/pd-person:{P}`; the last does not |
+| PD14 | S-3 to P decided; P erased before S-3 locks (PostgreSQL) | S-3 continues | conflict, decided again, `subject-erased`; nothing of S-3 stored |
+
+### Erasure refused (also simulated; nothing erased)
+
+| Id | When | Then |
+| --- | --- | --- |
+| PD15 | by an agent (on a person's behalf), a plugin, the system | `person-required`, rule `person-required` |
+| PD16 | by a person signed in 16 minutes ago | `kernel.recent-sign-in-required` |
+| PD17 | kernel without an erasure log | `erasure-log-missing`; the PostgreSQL kernel's default is no log |
+| PD18 | no subjects; `[Q, unicorn:P]`; an unknown id | `no-subjects` on `subjects`; `unknown-subject` on `subjects[1].kind`; on `subjects[0].id` |
+| PD19 | P erased (partly) | `already-erased` on `subjects[0].id` |
+| PD20 | a subject reported as a legal person | `legal-person` on `subjects[0].id` |
+| PD21 | S-1 unpaid | `open-balance`, `balance` `100.00`; after PAY-1 it commits |
+| PD22 | no retention provider; 2060 | P (postings): `kernel.no-provider`; Q (none): commits |
+| PD23 | 1 Jan 2034, caller sends `on` 2020-01-01 | command and event carry 2034-01-01; erasure full |
+| PD24 | simulate at 1 Jan 2034 | succeeds; both keys active, log unchanged, P as written; execution equals it |
+
+### Erasure
+
+| Id | Given / When | Then |
+| --- | --- | --- |
+| PD25 | erase P on 1 Jan 2034 | one `person-data.erased(pd-person, P, 2034-01-01, null)` on P's subject stream; no entry, record or number; both P keys erased, Q's active; log entries master, document (command id, commit time); 2 record versions |
+| PD26 | erase P on 1 Feb 2027 | `restrictedUntil` 2033-12-31; master erased, document active; log master only; P's record, the sale's name and snapshot and the sale row read `[erased]`; export empty; export with restricted data: only the sale's `personName`, `billing.name`, `billing.address`, flagged restricted |
+| PD27 | PD26; maintenance on 31 Dec 2033, on 1 Jan 2034, again | 0; 1 (event `document-key-shredded` 2034-01-01, document key erased, log document); 0; restricted export empty |
+| PD28 | PD25 | P's state, both versions, sale event (snapshot version 2), audit command, totals, sale state, sale row `[erased]`; list index `("JAA", Q)`, `("[ER", P)`; a null member stays null |
+| PD29 | PD25 and S-2 to Q | Q, Q's row, Q's keys unchanged |
+| PD30 | PD25 | journal exactly as before; every entry balanced; trial balance unchanged |
+| PD31 | PD25 | replay equals live; live equals before with P's values replaced (subject streams aside) |
+| PD32 | P and N erased (PostgreSQL) | no table or server log holds their values in any case or escaping; Q as written |
+| PD33 | P partly erased | a sale to P, a payment from P, a change of P's e-mail: `subject-erased`, nothing written; Q's sale and a command naming nobody commit |
+| PD34 | PD25 | same registration again: duplicate with placeholders; other segment, same id: `kernel.command-id-reused`; erase again: duplicate |
+
+### Erasure log and restore
+
+| Id | Given / When | Then |
+| --- | --- | --- |
+| PD35 | the tenant's first commit; later a full erasure | header (count 0, hash of `newday-erasure-log/v1/{tenant}`); entries 1 and 2 chained exactly by the formula; head (2, last hash) |
+| PD36 | a database that recorded a log, started with an empty log or none | `PersonalDataErasureLogException` |
+| PD37 | started with a backup of the log taken before an erasure | refused |
+| PD38 | started with a log of as many entries but another chain | refused |
+| PD39 | erasure commits, then a crash before keys and log (test hook) | keys active, log empty; next start: both keys erased, both entries appended, one `erased` event, no `reapplied` |
+| PD40 | tenant and key databases copied before P's erasure; P erased on the original; start on the copies with the live log | two `erasure-reapplied` (master, document; original command and time), no `erased`; P's keys erased in the copied key store; P `[erased]`, Q as written; no table of the copy holds P's values; restart adds nothing; the original adds nothing |
+| PD41 | in-memory and file logs | no header: head null, read and append refused; header once; one entry per subject and key; chain by the formula; a snapshot stays as taken; a changed, removed or swapped line breaks the chain; a new instance reads the same |
+
+### Export, resolution, migration, real modules, surface
+
+| Id | Given / When | Then |
+| --- | --- | --- |
+| PD42 | export [P, C] | exactly P's name, both e-mails, phone, address and C's name; record v1/v2 `email`, event `billing.address`, command `phone`, C's record `name`; nothing of Q; none restricted; sorted |
+| PD43 | export command | agent: `person-required`; person: `person-data.exported(pd-person, P, 2027-02-01, false)`; unknown: `unknown-subject` on `subjects[0].id`; fully erased: `already-erased` (partly erased: PD60) |
+| PD44 | C has P's e-mail and links P | " MARI.M@Example.test " → [C, P]; Q's phone → [Q]; P's old e-mail → none; erase [C, P] → two events in that order, both `[erased]` |
+| PD45 | a database at the schema version before #51 with data; an empty one | refused `PersonalDataMigrationException`; the empty one migrates |
+| PD46 | M, SI-1 credited; fiscal year from 1 Jan 2026 / from 1 Jul 2026 / from 1 Jul 2026 with SI-1 on 10 Aug 2027 in the opened year 2027/28 | on 31 Dec 2033 / 30 Jun 2034 / 30 Jun 2035 the erasure (simulated) is partial, restricted until that day; the next day it is full |
+| PD47 | M, SI-1 | receivable "SI-1" (party M), "SI-1 Teenused", "SI-1 Standardmäär 24%". Full erasure: customer name and address `[erased]`, codes null, terms 14; SI-1 `customerName` and snapshot `[erased]` (version 1), totals unchanged; journal exactly as before. During retention: customer and invoice read `[erased]`; restricted export holds the invoice's `customerName` and `customer.address`. PostgreSQL: no "maasikas" in any table before or after; entries balance; replay equals live |
+| PD48 | customer C "Acme OÜ" (registry code) | erase: `legal-person` |
+| PD49 | — | `person-data.erase`, `.export`, `.reapply-erasure`, `.shred-document-key` need `identity.admin`; the last two are internal |
+
+### Added after the code review of #51 (orchestrator decisions, open question 12 (h)–(u))
+
+| Id | Given / When | Then |
+| --- | --- | --- |
+| PD50 | P and Q paid; Q's erasure has written its pending entries, uncommitted; P's erasure commits meanwhile and finishes after Q committed; Q finishes last, or stops right after its commit (PostgreSQL) | both commit; after a restart all four keys erased; log: P and Q master and document (master first per subject), no more; `erased` twice, no `reapplied` |
+| PD51 | P erased during retention; on 1 Jan 2034 Q's erasure (pending, uncommitted) interleaved with maintenance shredding P's document key, as PD50 | maintenance 1; after a restart P's document key and Q's keys erased; log P master, then P document, Q master, Q document; maintenance finds nothing |
+| PD52 | every shipped module (`Distribution.Modules()`); private customer M paid by PR-1, M as vendor paid by PM-1, as resource with a time entry billed under `name` (SI-2, #508), as contact person; in memory: SI-1 and PR-1 of M, M erased; SI-2 with M erased as a resource during its retention | no table holds "maasikas" or M's address before or after M's erasure under all four kinds; the open-item list's party name of SI-1 and PR-1 reads `[erased]` after M's erasure (payment and open-item party names are sealed for the party's subject or named at read time); SI-2's line reads its fallback (role) text and the restricted export holds its person text |
+| PD53 | B restored before P's full erasure; its first start fails right after the first reapply committed | the next start reapplies the rest: `erasure-reapplied` master and document once each; both keys erased in B_keys; a third start adds nothing |
+| PD54 | B restored before P's erasure during retention (1 Feb 2027) | B reapplies master only; the sale's name reads `[erased]`, the restricted export holds it, the document key is active; maintenance on B: 0 on 31 Dec 2033, 1 on 1 Jan 2034 (document key erased in B_keys, log master, document) |
+| PD55 | a new database (no log head) started with a log that already holds entries for the tenant | refused `PersonalDataErasureLogException`, at every start; the log is unchanged (never adopted) |
+| PD56 | a kernel constructed directly (no `CreateAsync`) on a database that recorded a log, given an empty log; on a database with an interrupted erasure (PD39), given the log | every public command and read (execute, simulate, state, list index, export, subject lookup, maintenance) fails with `PersonalDataErasureLogException`, also on a second call, and writes nothing; with the interrupted erasure, the first read or command returns only after both keys are erased and both entries logged (P reads `[erased]`; a change of P's e-mail is `subject-erased`) |
+| PD57 | `[PersonalData]` text with a `Guid?` subject: a visit by P, a visit by nobody; `ProjectEntryState.ResourceName` of a time entry | sealed with the subject's key when the id is set (no plaintext in any table), `[erased]` after the subject's erasure; null without a subject |
+| PD58 | a `[PersonalData]` text whose subject id is null or `Guid.Empty` | refused or throws; nothing stored, no plaintext |
+| PD59 | P's erasure committed; its key and log step failed in a running kernel | the next maintenance run of that kernel erases both keys and logs both entries; again: nothing more; a restart adds nothing |
+| PD60 | P erased during retention | `person-data.export` with `includeRestricted` commits (`exported(.., true)`) and is the audited path to the restricted data; without it commits too; after the document key is shredded: `already-erased` on `subjects[0].id` |
+| PD61 | people named "Sale" and "Sales"; a sale's revenue line reads "S-n Sales" | the sale to "Sale" posts (not a whole word of the text); the sale to "Sales" is `in-ledger-text` |
+| PD62 | every stored type (architecture test) | every member typed `JsonElement`, `object`, abstract or interface (also as a collection element or Optional) is classified |
+| PD63 | a plan registering 10 people; a plan posting sales to them; a list-index page of 50 people read by a freshly started kernel (PostgreSQL) | each sends at most 2 commands to the key database |
+| PD64 | P registered; P's key row deleted from the key database (a key store restored from an older backup); a restarted kernel (PostgreSQL) | simulating and executing a change of P's e-mail each fail with `PersonalDataKeyMissingException` within 10 seconds (no re-decision loop); then a command on an unrelated stream commits within 10 seconds (no lock held) |
+| PD65 | a backup of the tenant and key databases taken after P's full erasure, or maintenance's document-key shredding, committed and before its key and log step; the original finishes at restart; the backup started with the live log (PostgreSQL) | the backup already holds the erasure: it shreds the keys in its key store and emits no `erasure-reapplied` (one `erased`, or one `document-key-shredded`, as before); maintenance finds nothing; a second start adds nothing. A backup taken after P's erasure during retention and started after A's maintenance shredded the document key: one `erasure-reapplied` (document) and no `document-key-shredded` of its own, still two log entries |
+
+### Added after the merge of integration/2026-12-02 (contact details #248, list sorting #245, approvals #32)
+
+Test data of these rows: private customer **M** "Mari Maasikas" ("Kase 1", e-mail `mari.maasikas@example.test`, phone
+`+372 5555 0101`, contact person "Peeter Maasikas", postal code `50090`, city "Rakvere", country `EE`, language `et`),
+then changed: e-mail `mari.m@example.test`, city "Kallaste", postal code cleared. Private vendor **T** "Tiina Tamm" ("Lepa 3",
+`tiina.tamm@example.test`, `+372 5555 0303`, contact "Toomas Tammeorg", `71003`, "Viljandi", `EE`, `et`), then changed:
+phone `+372 5555 0404`, contact "Kalle Kuusemets". Company customer **A** "Acme OÜ" (registry code) with contact person
+"Kalev Kuusik". **B** "Aino Aasmäe" and **U** "Urmas Uba": a second private customer and vendor, for sorting.
+
+| Id | Given / When | Then |
+| --- | --- | --- |
+| PD66 | M, T and A created and M and T changed as above (PostgreSQL) | no table holds any of their e-mails, phones, contact persons or cities in any case; every stored state and record version of M and T holds each of `email`, `phone`, `contactName`, `postalCode` and `city` it has as a `pd1:m:` value and `countryCode`, `languageCode` as written; M, T and A read their current values as written (ADR 0024 known limit: the contact details of #248 are sealed with the party's own keys, like its address) |
+| PD67 | PD66; M and T erased (no postings: full erasure) | M's and T's `email`, `phone`, `contactName`, `postalCode`, `city` (and name and address) read `[erased]` in the state and in both record versions; country `EE` and language `et` unchanged (not personal data); M's postal code, cleared in version 2, stays null there and in the state while version 1 reads `[erased]`; nothing of A changes. PostgreSQL: no table holds M's or T's texts; replay equals live |
+| PD68 | PD66 | export of `customer:M` lists exactly: the `customer.create` command's name, address, e-mail, phone, contact person, postal code and city; the `customer.update` command's e-mail and city; record version 1 with the seven members and version 2 with six (the new e-mail and city, no postal code); none restricted; nothing of T or A. The same for `vendor:T` (`vendor.create`, `vendor.update` phone and contact person). After the erasure of PD67 both exports are empty |
+| PD69 | B, M with SI-1, SI-2 and SC-1 (crediting SI-1); U, T with PI-1, PI-2 and PC-1; the four document lists read sorted by `customerName` / `vendorName`, both directions, before and after the credit memos (PostgreSQL) | no list-index partition or sort key holds a four-character piece of any of these names (any case): the sort keys built from a party's name keep only `PersonalDataSortKey.Prefix` (`AIN`, `MAR`, `URM`, `TII`); ascending lists B's documents before M's and T's before U's, descending the exact reverse; the rows show the names as written |
+| PD70 | Bot (agent-1 for Ann) creates the private vendor T from an e-mail (provenance `email`): `vendor.create` waits for approval (policy engine #32, document-sourced party data); Ben approves (the plan commits as the stored command, `CommitsAs`) | while pending: no table holds T's name, address, e-mail, phone, contact person or city (PostgreSQL: `command_log`, `audit_record`, `event`, the approval's `stream` row included); the approval's step input reads as written (decision 12 (v)). Approved: T is created as the agent; still no plaintext in any table; T reads as written |
+| PD71 | customer K and vendor K' with a registry code and `naturalPerson` true | a change leaving `naturalPerson` out keeps true (erasure simulates); `naturalPerson` given as null clears it, so it is derived again: `legal-person` on `subjects[0].id`; given true again, erasure simulates. The generated metadata marks `customer.update`'s and `vendor.update`'s `naturalPerson` as cleared by null (`x-null-clears`), like the other clearable members |
+| PD72 | PD70 approved | the agent's retry of the same `vendor.create` (same command id, a new plan) is a duplicate (`committed`, `duplicate`), never `kernel.command-id-reused`; on both kernels |
+| PD73 | PD72, then T erased (no postings: full) | the same retry is still a duplicate (decision 11: compared on the non-personal members, the personal ones masked) |
+| PD74 | PD70 pending, then approved, then T erased | before the erasure the export of `vendor:T` holds, next to the `vendor.create` command and record items, the approval's copies: source `command`, contract `approval.request`, and source `event`, contract `approval.requested`, member `steps[].input.email` (and the other members) with T's values; after the erasure the approval state's step input reads `[erased]` for `name`, `address`, `email`, `phone`, `contactName`, `postalCode`, `city`, while `postingGroup` and `commandId` read as written; the export is empty. PostgreSQL: no table holds T's texts |
+| PD75 | every stored type (architecture test) | members named like `…ContactName`, `…City`, `…PostalCode`, `…Recipient(s)`, `…Sender` or `…ReplyTo`, or named exactly `To`, `Cc` or `Bcc`, are classified too (`LinkTo` or `UpTo` are not addresses, so `To` is not matched as an ending) (the contact details of #248 and the e-mail parties of #93, #112) |
+| PD76 | natural-person customers N1 and N2 (`naturalPerson` true, no country) both with registration number `48001010007` (a personal code) and VAT number `EE100000777`; the same for vendors | N2 is saved with no duplicate warning; no row of the party number index exists for either number's comparison key, on both kernels; PostgreSQL: no table holds the SHA-256 hex of either key nor the plain numbers (decision 12 (w)). A legal-person customer L with `48001010007` created afterwards gets no warning either (N1, N2 are not indexed) |
+| PD77 | legal-person customer L with registration number `10000005`; `customer.update` L `naturalPerson` true; then legal customer X created with `10000005`; then `customer.update` L `naturalPerson` false; then legal customer Y created with `10000005` | after the first update the index row of `10000005` lists no L and X is saved without a warning; the updates changing only `naturalPerson` carry no warning (decision 4 of the parties spec warns only when a number's comparison key changes); after the second update the row lists L and X again and Y warns naming L and X in number order; on both kernels. Legal persons' duplicate warnings are otherwise as in parties P26-P35 |
+
+### Added after the second review of #51 (orchestrator decisions, open question 12 (x)-(z))
+
+Test data of PD78 and PD79: as PD66-PD74, plus private customer **C** "Piret Pihlakas" ("Pihlaka 5") with T's e-mail
+`tiina.tamm@example.test`. PD80 uses the toy module `pd-ambiguous` and a second toy module that registers the same
+command name for another type (see the row).
+
+| Id | Given / When | Then |
+| --- | --- | --- |
+| PD78 | C created; Bot (agent-1 for Ann) proposes the private vendor T from an e-mail (PD70), so T exists only inside the approval's `steps[].input`; the approval left pending, or rejected by Ben, or approved by Ben | `FindSubjectsAsync(tenant, company EE, " TIINA.TAMM@Example.test ")` (the company the export and erasure run in, 12 (aa)) returns `[customer:C]` while pending and after the rejection (T is not returned: no module's subjects provider knows it), and `[customer:C, vendor:T]` after the approval (T created; each subject once); `person-data.export` and then `person-data.erase` of exactly the returned set commit (one `person-data.exported` and one `person-data.erased` per returned subject), and C reads `[erased]`; on both kernels |
+| PD79 | PD70 pending | the agent retries the same `vendor.create` (same command id, a new plan), simulated and executed: not committed, not a duplicate, the same approval id, level approval required, the same error codes as the first answer, never `kernel.command-id-reused` or `approval.command-already-pending`; still exactly one `approval.requested`; the approval still pending with its input as written; T not created; PostgreSQL: no table holds T's texts; on both kernels |
+| PD80 | two module catalogs built in one process register the command name `pd-ambiguous.register` for two different types (one with a `[PersonalData]` name, the other with none); a kernel installing the first; policy: Bot's `pd-ambiguous.register` and `pd-ambiguous.register-unique` (a name one type only registers) need approval | Bot's `pd-ambiguous.register` with the name "Urmas Udras" fails loudly, simulated and executed (an exception, or a refusal with a typed error; never a pending approval): no `approval.requested` event, no approval; PostgreSQL: no table holds the name. Bot's `pd-ambiguous.register-unique` with "Viivi Vaher" waits for approval as usual and its input reads as written; PostgreSQL: no table holds that name either; on both kernels |
+
+### Added after the third review of #51 (orchestrator decision, open question 12 (aa))
+
+Test data: real Sales modules with the Estonian pack. Company **A** is the company of PD66-PD80 (EE, the default test
+company); company **B** a second company (EE, pack applied) in the same tenant. Private customer **C1** "Mari
+Maasikas" in A and private customer **C2** "Mari Maasikas" in B, both with e-mail `mari.maasikas@example.test` (one
+human, two subjects with different ids). Legal-person customer **Acme** "Acme OÜ" (registry code `10000001`, no
+`naturalPerson`, so derived legal) in A with e-mail `tiina.tamm@example.test`, and private customer **T** "Tiina Tamm"
+in A with the same e-mail (a customer here; no vendor T exists in this row); Acme's id sorts before T's.
+
+| Id | Given / When | Then |
+| --- | --- | --- |
+| PD81 | C1 in A, C2 in B | `FindSubjectsAsync(tenant, A, " MARI.MAASIKAS@Example.test ")` returns `[customer:C1]` only; with B, `[customer:C2]` only; with a third company that does not exist, nothing. `person-data.erase` of `[customer:C2]` run in A is refused `unknown-subject` on `subjects[0].id` (12 (a)); nothing erased. `person-data.export` and then `person-data.erase` of A's result, run in A, commit (one `exported` and one `erased`, for C1); C1 reads `[erased]` while C2 still reads its name and e-mail as written, and find with B still returns `[customer:C2]` (with A, nothing). Then the erasure of B's result run in B commits and C2 reads `[erased]`; on both kernels |
+| PD82 | Acme and T in A | `FindSubjectsAsync(tenant, A, "tiina.tamm@example.test")` returns `[customer:Acme, customer:T]`; `person-data.export` of that set commits (one `exported` per subject, in that order); `person-data.erase` of that set is refused `legal-person` on `subjects[0].id`, nothing erased (T and Acme read as written); `person-data.erase` of `[customer:T]` commits (one `erased`, T reads `[erased]`, Acme reads its name and e-mail as written); on both kernels |
+
+### Added for #451 (retention per country)
+
+A localization's retention answer applies to the companies of its own country only. The provider that fills
+`person-data.retention` checks the company's country (from the company record, not the packs applied) and gives no
+answer for a company in another country; that company then gets the default, as if no provider were installed
+(PD22), so its accounting law is never taken from another country's localization. Test data: company **A** (country
+EE, financial year from 1 Jan 2026) and company **F** (country FI, financial year from 1 Jan 2026) in the same tenant,
+both kernels with `Localization.EE` installed.
+
+| Id | Given / When | Then |
+| --- | --- | --- |
+| PD83 | A, with or without the Estonian pack applied | The retention for a record dated 5 Nov 2026 is 31 Dec 2033 (decision 9); for one dated 5 Nov 2027 (year 2027 opened) 31 Dec 2034 |
+| PD84 | F, no pack applied | No answer for any record date: whatever asks the slot gets `kernel.no-provider`, as PD22; A in the same tenant still gets PD83's answer |
+
+## Approved tests changed
+
+Decision 12 (aa) changes the call shape of `FindSubjectsAsync` (the company is added). These tests are not on `main`
+yet (earlier commits of this branch); each changes only the call, its assertions stay:
+
+- `tests/NewDay.Kernel.Postgres.Tests/Shared/PersonalDataScenarios.cs`
+  `PD44_a_human_is_resolved_to_every_subject_they_are_and_erased_as_one` (both kernels): the three finds pass the
+  test company.
+- `tests/NewDay.Kernel.Postgres.Tests/Postgres/PersonalDataReviewPostgresTests.cs` (PD56, the kernel constructed after a
+  failed start): the subject lookup passes the test company and still fails with `PersonalDataErasureLogException`.
+- `tests/NewDay.Modules.Sales.Tests/PersonalDataPartyDetailsTests.cs`
+  `PD78_find_returns_only_subjects_a_module_knows_so_find_then_export_and_erase_commits`: the find passes company EE.
+
+## Not in this increment
+
+- **Stored files** (PDFs, e-invoice XML, attachments): increment 2 seals evidence with the person's document key and
+  deletes renders at erasure. Until then the UI does not offer the erase action (open question 4).
+- **IBANs** of natural persons: looked up by value; need a keyed (blind) index; increment 2.
+- **Free text** (line descriptions, notes, interaction text, provenance reasons) is not inventoried or sealed.
+- **Workforce data** (identity users and members): increment 3. **Unattributed data** purge after retention.
+- The Azure key store and Key Vault wrapping; the export's REST/MCP read route; record classes other than journal
+  entries.
+
+## Known limits (from ADR 0024)
+
+- A search by name over a personal lookup reads at most 20 pages of its three-character prefix group, so in a very
+  large group it can miss matches; a keyed (blind) index is a later increment.
+- A new tenant database is refused at start when its erasure log already holds erasures of any tenant; one log folder
+  per tenant database until tenants are provisioned explicitly.
+- A schedule's step arguments (`ScheduledStep.Arguments`) and custom field values (`CustomValues`, #36) are free JSON
+  the inventory does not walk: `[UnattributedPersonalData]`, stored in plaintext, not reached by erasure or export. The
+  command a schedule runs seals its own personal members when it runs. The stored commands of a pending approval
+  (`ProposedStep.Input`) are not such free JSON: decision 12 (v) seals them as the command they are (PD70-PD74, PD80).
+- Erasure and export find a subject through its module (`person-data.subjects`), so a person whose data is held only
+  in a pending or rejected approval (the proposed customer or vendor was never created) cannot be erased or exported
+  yet: `FindSubjectsAsync` does not return such a subject, and erase and export refuse it as
+  `personal-data.unknown-subject` (PD78). The sealed copies stay readable meanwhile. Follow-up #354.
+- Find, export and erasure work per company (12 (a), 12 (aa)): a human who is a customer in company A and a customer
+  in company B is two subjects, found with each company and erased by one `person-data.erase` per company (PD81).
+  There is no tenant-wide erase in one command; the operator repeats find and erase in every company that knows the
+  person.
+- The contact details of #248 (customer and vendor e-mail, phone, contact person, postal code, city) are sealed with
+  the party's own keys, like its address (PD66-PD68). A contact person of a legal-person party is a different person
+  but has no subject of its own yet, so it cannot be erased apart from the party (whose erasure is refused). Country
+  and language codes are not personal data.
+- E-mail recipients and flagged addresses (#93) and the sender of an inbound message (#112) are
+  `[UnattributedPersonalData]`. The address flag's stream key holds the address itself; erasure does not reach it (a
+  keyed index, later). (ADR 0024 also lists the party number index of #248; decision 12 (w) keeps natural persons'
+  numbers out of it, PD76, PD77.)
+- The local file erasure log can be left with a torn last line by a crash during an append (the next start refuses it;
+  the operator truncates the partial tail), and its header rename is not followed by a directory fsync (a crash right
+  after a tenant's first commit can lose the header; start refuses until the log is restored).
+
+## Open questions for Villem (choices made)
+
+1. **No separate natural-person check for contacts beyond `ContactKind`; customers and vendors gain `NaturalPerson`**
+   (null = derived from having no registry or VAT number). Alternative: always ask the user.
+2. **Key-store backup retention: 14 days** (security choice). It is the bound on erasure; shorter means less recovery
+   time for lost keys, which lose data.
+3. **Keys unwrapped in the local key database**; wrap with a Key Vault key before production (security choice).
+4. **Erase action hidden in the UI until stored files are covered** (increment 2).
+5. **Partial erasure during retention** (master shredded, document restricted, document shredded later) instead of
+   refusing; the issue's "pseudonymisation where accounting law requires retention" is met this way.
+6. **Unattributed personal data** (bank statement counterparties, unmatched e-invoice parties) is listed, not sealed.
+7. **Crypto: AES-256-GCM-SIV via BouncyCastle.Cryptography (MIT)**, deterministic, 16-byte padding: new dependency
+   and security choice (ADR 0024).
+8. **Ledger texts stop naming parties** (amends ADR 0009 item 4; existing tests asserting "SI-1 Acme OÜ" change under
+   `villem-approved`); list sorting by name becomes 3-letter-prefix sorting (UX cost).
+9. **Retries after erasure** are compared on non-personal members only (decision 11).
+10. **Scope `identity.admin`**; open balance and legal persons refuse; pre-#51 databases must be recreated.
+11. **Code prefixes:** commands and events `person-data.*`, error codes `personal-data.*`, as given.
+12. **Implementation choices (implementer, 2 Dec).** (a) A subject's facts are looked up in the company the command runs
+    in (customers, vendors, contacts and resources are per company). (b) Resources are natural persons. (c) Payment and
+    open-item party names, e-invoice parties, bank counterparties and tax-return copies are `[UnattributedPersonalData]`
+    (a party reference is not one subject kind, or no subject is known yet); payment ledger lines now read the payment
+    number only, like receivables and payables. `ProjectEntryState.ResourceName` is unattributed (its resource is
+    optional); the time event seals it. (d) Lists and lookups over personal data keep three-character prefixes
+    (`ListKeys.PersonalText`, `ListKeys.PersonalLookup`); a search reads the prefix of its text and matches the opened
+    options in memory (at most 20 pages). (e) The list-index check refuses any four-character piece of a personal text
+    that holds a letter, and a text without letters (a phone number) whole; the ledger-text check refuses an entry or
+    line text containing a personal text of the step longer than three characters, ignoring case. (f) The host seals
+    with the `{tenant}_keys` store unless `PersonalData:KeysConnectionString` is set, and erases only with
+    `PersonalData:ErasureLogDirectory` set. (g) The in-memory kernel (a test double) keeps plaintext and shows erased
+    subjects' texts as the placeholder on every read; the PostgreSQL kernel stores only sealed texts.
+    **Orchestrator, review of #51 (2 Dec):** (h) concurrent erasures, and an erasure concurrent with maintenance's
+    document-key shredding, each shred their keys and write their log entries; no pending entry is lost (PD50, PD51).
+    (i) Payments keep no natural person's name in plaintext: `OpenItemOpened.PartyName`, `PaymentRecorded.PartyName`
+    and the open-item lookup and search keys are sealed for the subject the party reference names, or not stored and
+    named at read time; this replaces (c) for payment and open-item party names (PD52). (j) A start that fails after
+    reapplying some log entries reapplies the rest at the next start: the database's log head never runs ahead of what
+    was reapplied (PD53). (k) A restricted erasure reapplied after a restore keeps its `restrictedUntil`, and
+    maintenance shreds the document key after retention in the restored database (PD54). (l) A database without a log
+    head and a log with entries: start refuses with `PersonalDataErasureLogException`, never adopts the log (PD55).
+    (m) Until the log is checked and pending erasures are applied at start, no public command or read runs; a failed
+    start leaves every public entry point refusing (PD56). (n) A `[PersonalData]` member whose subject member is a
+    `Guid?` is sealed when the id is set and holds no text when it is null; `ProjectEntryState.ResourceName` is such a
+    member, replacing its exemption in (c) (PD57); a personal text whose subject id is missing or `Guid.Empty` is
+    refused or throws, never stored (PD58). (o) Maintenance also drains pending erasures (PD59). (p) `person-data.export`
+    with `includeRestricted` is the audited path and works for a subject erased during retention; only a fully erased
+    subject is refused (PD60). (q) The ledger-text check matches whole words only (PD61). (r) Stored members typed
+    `JsonElement`, `object`, abstract or interface are classified (PD62). (s) One key-store round trip per plan or page,
+    not per subject: at most 2 (PD63).
+    **Orchestrator, re-review of #51 (2 Dec):** (t) A key that is neither present nor erased is a fault raised at once
+    (`PersonalDataKeyMissingException`), in simulate and execute alike; a plan never re-decides waiting for it and holds
+    no lock afterwards (PD64). (u) Reapplying a log entry the database already holds - the subject already erased, the
+    document key already shredded - only finishes the key step; it emits no `erasure-reapplied`, and start stays
+    successful and idempotent (PD65).
+    **Orchestrator, review of the merge of integration/2026-12-02 (2 Dec):** (v) The stored commands of an approval are
+    personal data: inside `ProposedStep.Input` (in `command_log`, the `approval.request` audit record, the
+    `approval.requested` event and the approval's state) the members of the proposed command are sealed exactly as if the
+    command were stored itself - the inventory reads `Input` as the command type its sibling `ProposedStep.Command` names,
+    with member paths `steps[].input.{member}` - readable while the subject lives, `[erased]` after its erasure, part of
+    its export (PD70, PD72-PD74). This keeps the guarantee for the common agent path (document-sourced party data waits
+    for approval) and replaces the ADR 0024 known limit on `ProposedStep.Input`.
+    **Villem, 2 Dec:** (w) The party number index of #248 (rows keyed by an unsalted SHA-256 of a registration or VAT
+    number) holds no numbers of natural persons: an Estonian personal code can be recovered from its hash, and erasure
+    does not reach the row. A customer's or vendor's registration and VAT numbers are not indexed while its
+    `naturalPerson` is true, so a natural person gets no duplicate warning by number and is never named in one; legal
+    persons keep the warning. Changing `naturalPerson` re-keys the index like a change of the number, without a warning
+    of its own (PD76, PD77). This narrows the ADR 0024 known limit on the party number index to legal persons.
+    **Orchestrator, second review of #51 (2 Dec):** (x) `FindSubjectsAsync` returns only subjects for which some
+    module's `person-data.subjects` provider returns facts in the company it is asked for (12 (aa)). Since approval
+    inputs are sealed (12 (v)), a text found only inside a pending or rejected approval's `steps[].input` (a vendor an
+    agent proposed from an e-mail and nobody created) would otherwise be returned, and erase and export refuse the whole
+    set it is part of (`unknown-subject`), breaking the find-then-erase flow of PD44 (PD78). Such a subject cannot be
+    erased or exported yet (Known limits, follow-up #354). The contract: export run in the company find was asked for
+    accepts every subject find returns; erase run there accepts them too, except that it refuses a legal person
+    (`legal-person`, decision 5). Find does not leave legal persons out: export accepts them, so a legal person whose
+    text matches is returned, and the caller erases the found set without it (PD82). (y) A retry of a plan whose approval is still pending is compared as the plan it is, not as its sealed stored
+    JSON against the retry's plaintext: it gets the same approval back as waiting, never `kernel.command-id-reused`,
+    `approval.command-already-pending` or a second approval (PD79). (z) A stored command of an approval is read as the
+    type its contract name resolves to; when the registry the kernel resolves contract names with does not map the name
+    to exactly the type of the step being stored (two catalogs in one process register the name for different types),
+    creating the approval fails loudly - an exception or a typed refusal, in simulate and execute alike - instead of
+    storing the input unwalked (in plaintext) or read as the wrong type. Nothing of the approval is stored (PD80).
+    **Orchestrator, third review of #51 (2 Dec):** (aa) `FindSubjectsAsync(TenantId tenant, CompanyId company, string
+    text, CancellationToken cancellationToken = default)` takes the company the export or erasure will run in, and
+    returns only subjects that company's `person-data.subjects` providers know, plus the subjects their facts link (as
+    before). Why: erase and export look a subject up only in the company the command runs in (12 (a)), while a find
+    over the whole tenant also returned subjects of other companies (customer C2 of company B when asked for company A),
+    which erase and export in A refuse as `unknown-subject`. A text that only another company's subjects hold finds
+    nobody; a company that knows no matching subject (also one that does not exist) gets an empty list. The overload
+    without a company is removed (it superseded no approved call on `main`; the tests of this branch that called it
+    are listed under "Approved tests changed") (PD78, PD81, PD82).

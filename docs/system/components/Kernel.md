@@ -1,0 +1,511 @@
+# Kernel (`src/NewDay.Kernel`)
+
+> The kernel is the only code that changes state. It builds the module catalog, runs every plan through the pure
+> `PlanRunner` (shared by the in-memory test kernel and the PostgreSQL kernel), and commits the outcome with two-phase
+> execution on PostgreSQL 17. It also owns the built-in commands every company needs (periods, number series,
+> record restore, schedules, feature flags, policies and approvals, custom fields, personal data), the audit trail, and
+> the read-side explain, history, activity log and balance reads. It knows no business domain and no country. Callers:
+> the contract surfaces (`NewDay.Contracts`) for people and agents, host workers (`ScheduleWorker`,
+> `PersonalDataMaintenanceWorker`, module subscribers), and tests through `NewDay.Kernel.Testing`. It depends only on
+> [Kernel.Abstractions](Kernel.Abstractions.md) and the packages Npgsql, Cronos, Cel.NET and BouncyCastle.
+
+**Specs:** [kernel-ids-audit](../../specs/kernel-ids-audit.md), [kernel-event-command-index](../../specs/kernel-event-command-index.md),
+[paged-read-models](../../specs/paged-read-models.md), [balance-projection](../../specs/balance-projection.md),
+[provenance-and-activity-log](../../specs/provenance-and-activity-log.md), [period-close](../../specs/slice-4/period-close.md),
+[policy-engine](../../specs/slice-4/policy-engine.md), [reactor-follow-up-policy](../../specs/reactor-follow-up-policy.md), [policy-order-totals](../../specs/policy-order-totals.md), [feature-flags](../../specs/slice-4/feature-flags.md),
+[custom-fields](../../specs/slice-4/custom-fields.md), [personal-data](../../specs/slice-4/personal-data.md),
+[company-time-zone](../../specs/slice-4/company-time-zone.md), schedules in [currencies](../../specs/slice-2/currencies.md) §2,
+[system-modules](../../specs/system-modules.md).
+**ADRs:** [0001](../../adr/0001-solution-foundation.md), [0002 audit and explain](../../adr/0002-audit-and-explain.md),
+[0003 PostgreSQL kernel](../../adr/0003-postgresql-kernel.md), [0006](../../adr/0006-master-data-projections-simulate.md),
+[0013 account names](../../adr/0013-chart-of-accounts-and-account-names.md), [0015 list indexes](../../adr/0015-list-indexes.md),
+[0017](../../adr/0017-multi-event-projections-and-follow-up-retries.md), [0018](../../adr/0018-multi-key-sync-projections.md),
+[0022 record directories](../../adr/0022-record-directories.md), [0023 warnings](../../adr/0023-kernel-warnings.md),
+[0024 personal data](../../adr/0024-personal-data-crypto-shredding.md), [0028 provenance](../../adr/0028-provenance-envelope-and-activity-log.md),
+[0029 balance projection](../../adr/0029-balance-projection.md).
+**Reference:** [period](../reference/period.md), [schedule](../reference/schedule.md), [feature](../reference/feature.md),
+[release-ring](../reference/release-ring.md), [policy](../reference/policy.md), [approval](../reference/approval.md),
+[notice](../reference/notice.md), [schema](../reference/schema.md), [queries](../reference/queries.md), [policy facts](../reference/policy-facts.md) (generated).
+
+The command path end to end is described in [architecture](../architecture.md#how-a-command-runs); this page lists
+what lives where.
+
+## Concepts
+
+- **Catalog** (`ModuleCatalog`): everything the installed modules registered, checked as a whole at startup.
+  A declared endpoint (`IModuleBuilder.Endpoint`) is checked as it is registered (method, path and parameters,
+  duplicates, query members, GR5's agent rules) and, once every module has registered, for its `Command`: a command
+  that no installed module registers (nor a surfaced kernel command) is a problem. Since
+  [mcp-parity](../../specs/mcp-parity.md) decision 8 (#578) these are problems too: `AgentReadable` and `AgentWritable`
+  both set; `AgentWritable` on a method other than POST; an agent endpoint without `Operation` or `Command`; any
+  endpoint with both `Operation` and `Command` (`MapContract` checks only one); an empty `Command`; an `Upload` on a method other than POST, with `MaxBytes` ≤ 0, without a file field, with
+  a JSON `Request` too, or whose form or query has a member `fileName` or `content`; a `Binary` answer with a
+  `Response` record too or without a media type.
+  `Build` registers `KernelModule` first under the reserved name `kernel`, then each module in order.
+- **Plan**: an ordered list of commands that commit together or not at all (`CommandPlan`); its id and every command
+  id are idempotency keys (`KernelIdempotency`).
+- **Plan runner** (`PlanRunner`): the pure decision path. No I/O; returns a `PlanOutcome` (steps, events, records,
+  projections, number advances, policy decision) that a store commits or discards.
+- **Add-only plan** (`CommandPlan.AddOnly`, #505, spec auto-pack-updates §5): after the first step, a step that
+  appends to a stream that existed when the plan started (`overlay.BaseVersion(stream) > 0`), saves a record that
+  existed, posts a journal entry or draws a number is refused `kernel.add-only-violation` (field = the command's
+  contract name, rule `add-only`, arg `stream`), and the whole plan with it. An add-only plan must start
+  with a command marked `[AddOnlyPlan]` (`kernel.add-only-plan-invalid`, field `steps[0]`, rule `add-only-first-step`),
+  and a marked command runs only as that first step: in a plan that is not add-only, at a later step, or added by a
+  reactor it is refused `kernel.add-only-plan-required` (field `steps[i]`, rule `add-only-plan`). The flag is not part of the plan's fingerprint.
+  A save to a record on the explicit exempt list `PlanRunner.AddOnlyExemptRecords` by the command that appends to it is
+  not a write to existing data: today only `number-series.define`'s save of `number-series.prefixes/{company}`, the
+  kernel's derived series index (#549). Every other existing record, kernel-internal ones included, and every other
+  command's save of a listed record (e.g. `number-series.index-prefixes`) is still refused.
+- **Stream order** (#549): `PostgresKernel.StreamsAsync`, `ReplayAsync`, `KernelRebuild.Streams` and the in-memory
+  kernel's `Streams()` list streams in ordinal order of `{category}/{key}` (`KernelRebuild.InStreamOrder`), so the
+  stored streams and a replay or rebuild enumerate identically even when a record was saved between two event
+  streams' first events.
+- **Overlay** (`OverlayStateView`): committed state plus what earlier steps of the plan appended, so later steps see
+  them; reads are still recorded against committed versions.
+- **Read set**: `VersionRead`, `ValueRead`, `NumberRead` recorded by `RecordingReadContext`; phase 2 validates it. `GetWithVersion` records a
+  `VersionRead` like `Get` and also returns the stream version the read saw (overlay included).
+- **Hot stream**: a stream that had a read-set conflict within `HotStreamWindow` (10 s); plans touching it run
+  lock-first (`HotStreamTracker`).
+- **Record**: versioned master data (a table with a change log, not an event stream), saved with `Decision.Save`.
+- **Sync projection / record projection / record directory / list index**: kernel-written derived rows kept in the
+  commit transaction.
+- **Read model**: an asynchronous projection folded after commit (`ReadModelProjector`).
+- **Audit record**: one per committed command (`AuditTrail.Build`), written in the same transaction.
+- **Subscriber**: a named, at-least-once reader of committed events (`EventSubscriber`).
+
+## Streams and state
+
+The kernel stores every stream's state in the `stream` table. Its own categories (only kernel handlers may write
+them, `KernelModule.OwnsCategory`; anything else is refused `kernel.reserved-stream`):
+
+| Category | Key | Kind | State |
+|---|---|---|---|
+| `period` | `{company}` | events | `PeriodCalendar` (periods with status and allowed commands) |
+| `number-series.definition` | `{company}:{code}` | events | `NumberSeriesState`; the counter is in table `number_series` |
+| `number-series.prefixes` | `{company}` | internal record | `NumberSeriesPrefixesState` (`Indexed`; every series of the company with its prefix and kind `base`, `member` or `legacy`, an unordered set; #549) |
+| `schedule` | `{company}:{code}` | record | `ScheduleState` |
+| `schedule-run` | `{company}:{code}` | events | `ScheduleRunState` |
+| `feature-set` | `{tenant}` | record | `FeatureSetState` |
+| `release-ring` | `{tenant}` | record | `ReleaseRingState` |
+| `policy` | `{company}` | record | `PolicyState` (rules per actor kind and command) |
+| `approval` | `{company}:{approvalId}` | events | `ApprovalState` (stored steps and follow-ups, requester, scopes, status) |
+| `notice` | `{company}:{noticeId}` | events | `NoticeState` |
+| `schema.fields` | `{company}:{entity}` | record | `CustomFieldSet` |
+| `person-data.subject` | `{kind}:{id}` | events | `PersonalDataSubjectState` (erased, restricted until, document key shredded) |
+| `person-data.ledger` | | events | `PersonalDataLedger` |
+
+Kernel synchronous projections: `queue-item` (one row per open approval or notice, list index `approval.queue`
+partitioned by company, read by `GET /queue`) and `approval-command` (`{company}:{commandId}` → the pending approval a
+stored command waits in, so a command id waits in at most one approval).
+
+## Commands
+
+Built-in commands live in every catalog. The `SchedulerModule`, `FeatureFlagsModule`, `PolicyModule`,
+`CustomFieldsModule` and `ActivityLogModule` (in this project) only offer them on REST, MCP and the UI
+(`IModuleBuilder.Surface<T>`) and register their lists and views.
+
+**Periods** (`period.*`): `period.open` (refuses `period.invalid-range`, `period.overlaps`), `period.soft-close`,
+`period.close` (asks slot `period.close-blockers`; hard blockers refuse `period.close-blocked` plus each blocker's
+error; soft ones are stored as warnings on `period.closed`), `period.reopen` (needs a reason; as a sync reactor's
+follow-up of a command with a reason member, e.g. `year-end.reopen`, it is audited with that member's reason, below). Refusals:
+`period.not-found`, `period.already-closed` (suggests `period.reopen`), `period.already-open`. Postings into a period
+that is not open are refused by the runner's period check: `period.closed`, `period.soft-closed`, `period.not-open`
+(suggesting the catalog's period opener, e.g. finance's `company.open-fiscal-year`). Compensating command: reopen.
+
+**Number series:** `number-series.define` (code, prefix, width, last sequence; `number-series.exists`,
+`number-series.invalid-code`, `number-series.invalid-format`; create-only). Writes the definition event and inserts the
+`number_series` row in the commit. Since #549 ([reservation, due date and numbering rules](../../specs/reservation-due-date-numbering-rules.md)
+Model §3, `NumberSeriesFamilies`) a code with "." is a **family member** `X.{suffix}` (suffix 1–20 of
+`[A-Za-z0-9_-]`, else `number-series.invalid-code`), and every definition reads and saves the company's prefixes record
+`number-series.prefixes/{company}`: a member needs the record indexed (`number-series.prefixes-not-indexed`) and a
+prefix that collides with no series of the company, a base one that collides with no member
+(`number-series.prefix-collides`, args `series`; two prefixes collide when equal or one is the other plus ASCII
+digits). A base creates the record with `Indexed` false when absent. `number-series.index-prefixes`
+(`[InternalCommand]`, the system actor only, else `auth.internal-command`) adds the given codes the record does not list
+(a code with "." as `legacy`, never a rule's answer; otherwise `base`) and marks it indexed; Finance's host worker runs
+it at start-up and after `company.create`. Finance surfaces both commands (`builder.Surface`), so they are in the
+contracts; the gateway still never offers the internal one.
+
+**The number series rule** `numbering.series` (`KernelSlots.SeriesChoice`, a decision rule the kernel declares; built-in
+rule: the site's default series). A handler draws a number only with a `ChosenSeries` from `Numbering.SeriesFor`, which
+asks the rule, checks the answer is the default or `{default}.{suffix}` (`Numbering.Check`) and, for a member, that the
+prefixes record lists it as `member` (read into the command's read set), else refuses `kernel.rule-result-invalid`. The
+counter, the format, gaplessness and uniqueness stay in the plan runner's draw; only the choice of series is bindable.
+
+**Records:** `record.restore-version` saves an earlier version of any record as a new version (`record.not-found`,
+`record.version-not-found`); refused for schedules, feature records and the policy record, which must go through their
+own commands. An **internal record** category (`IModuleBuilder.InternalRecord`, ADR 0038; e.g. Inventory's cost layer,
+take and notice rows, Manufacturing's pre-#515 production cost rows) is stored like a record but is not master data:
+`record.restore-version` refuses it `record.not-a-record` and `IRecordHistory` returns its current version with no
+changes (`ModuleCatalog.IsInternalRecord`).
+
+**Schedules** (`schedule.*`): `create`, `update` (a recurrence without a zone takes the company's,
+`ScheduleHandlers.ZoneDefaulter`), `pause`, `resume`; `schedule.record-run` is issued only by the scheduler. A
+schedule stores a 5-field cron expression in an IANA zone (`Recurrences`, Cronos), the steps to run, the saver as
+principal and the saver's token scopes. An `IScheduledInput` that answers `ScheduledInputResult.Nothing(reason)` (no
+command, no errors, a reason; planning P3, MRP79b) runs no step: the runner records the occurrence **`Skipped`** with
+that reason, alone as for `Missed`, and the schedule's `lastOutcome` is `skipped` (*Skipped* / *Vahele jäetud*). An
+input that returns no command, no errors and no reason is still refused `schedule.invalid-arguments`.
+
+**Feature flags:** `feature.enable`, `feature.disable`, `release-ring.set` (person only, reason required). A command
+whose module or type carries `[Feature]` is refused `feature.not-enabled` before any hook while its feature is off.
+
+**Policies and approvals:** `policy.update` (needs a recent sign-in), `approval.approve`, `approval.reject`,
+`notice.dismiss`; `approval.request` is kernel-only (a direct call is refused). `PlanPolicy.Apply` evaluates the
+company's rules (CEL conditions, `PolicyConditions`) and the consequence classes of the plan's commands, and turns the
+plan into: run silently, run with `notice.raised`, store as `approval.requested` (nothing else commits), or refuse as
+a suggestion (`AutonomyLevel` `SuggestOnly`). An approval runs exactly the stored commands, with their ids, as the
+stored actor on behalf of the approver, within the intersection of both tokens' scopes. Rules and consequence classes
+judge every command the plan runs, sync-reactor follow-ups at any depth included (#562, below).
+
+### Policy on sync-reactor follow-ups (#562)
+
+Spec: [reactor-follow-up-policy](../../specs/reactor-follow-up-policy.md).
+
+- **Lineage.** `PlanRunner.Decide` records, per step reached (the refused one included), a `StepLineage` on the
+  internal `PlanOutcome.Lineage`: the command as submitted or as its reactor returned it (before defaulters and
+  `[ClockDate]`), the step index of its root (the submitted command whose chain added it), whether it is a follow-up,
+  and the innermost approval whose run it belongs to. It is not on the result or the wire.
+- **What is judged.** `PlanPolicy.Apply` now decides the plan first, then judges every lineage entry except the
+  governance commands (`policy.update`, `approval.approve`, `approval.reject`, `notice.dismiss`, `approval.request`)
+  and the steps an approval runs (its stored commands and their follow-ups). Submitted commands after a refused step,
+which the decision never reached, are judged too, after the reached steps, so their policy refusal still comes first.
+Rule matching and consequence classes see
+  the reactor output in the submitter's context. Condition failures come first, in final-plan order
+  (`policy.condition-failed`, arg `followUpOf` on a follow-up); then the strictest level wins, and on a tie a submitted
+  command names it before any follow-up. `PolicyDecision.FollowUp` (`PolicyFollowUp(Command, CommandId, FollowUpOf)`,
+  on the wire `policy.followUp`) names the follow-up that set the level, null when a submitted command did. A
+  suggest-only follow-up refuses the plan on its step with args `command` and `followUpOf`. Every command a rule let
+  run, follow-ups included, gets the rule's `Allow` decision on its audit record.
+- **Reads.** Without a policy record and without any level, nothing more is read (the outcome is today's). When only a
+  follow-up's consequence class yields a level, the decision-10 checks run on the same view and their reads (the
+  approval stream, the submitted commands' `approval-command` rows) go on the plan's first step, so a retry finds the
+  waiting approval. Follow-up ids are not indexed in `approval-command`.
+- **Storing.** An approval-required plan stores `approval.requested.followUps`: every follow-up of the proposal in step
+  order, each as decided (after defaulters, with its derived id), `[]` when none; `ApprovalState.FollowUps` folds it
+  (null only for an approval stored before #562). They are sealed and erased like the stored steps (`ProposedStep`).
+  A proposal whose steps plus the approve step exceed the kernel's step cap is refused `kernel.invalid-plan` and no
+  approval is stored.
+- **Approving.** `approval.approve` runs the stored commands, and each follow-up their reactors derive is compared,
+  after its defaulters and before its validators and handler, with the approval's next stored follow-up (contract
+  name and canonical input, id included). A difference refuses the approve step `approval.follow-ups-changed` (field
+  `approvalId`, rule `approved-follow-ups-unchanged`, args `command`, `change` = `added`, `changed` or `removed`;
+  `removed` is found when the approval's run ends), and nothing commits. An approval without a stored `followUps`
+  member runs its follow-ups as derived now. Approval-run steps are not judged again.
+- **Governance.** A follow-up that is a governance command is refused `kernel.governance-not-follow-up` (rule
+  `governance-not-follow-up`, arg `command`) before any hook and before the step-up rule.
+- **Reused follow-up ids.** When a step an approval runs has an id an earlier plan committed (the same trigger stored
+  in two approvals), both kernels refuse the plan `kernel.command-id-reused` (field `commandId`) on that step
+  (`KernelIdempotency.ReusedFollowUp`) and the approval stays pending. Other follow-ups that reuse a committed id still
+  throw, as a module bug.
+- **PostgreSQL.** Phase 2 decides again when a read changed, including a reactor's or defaulter's read of a record
+  that did not exist; `SamePolicy` compares `FollowUp` too, so a changed follow-up that names the decision starts over
+  from phase 1.
+
+**Custom fields** (`schema.*`): `schema.add-field`, `schema.update-field`, `schema.remove-field` on the company's field
+set per entity. Commands with a `[CustomFields]` slot have their values checked against the set in force
+(`CustomFieldRules.CheckValues`) before validators run.
+
+**Personal data:** `person-data.erase` and `person-data.export` (need a recent sign-in; erase needs an erasure log,
+else `personal-data.erasure-log-missing`; other refusals `personal-data.*`), and the internal `person-data.shred-document-key` and
+`person-data.reapply-erasure`. Personal texts in events, records, commands and provenance are sealed with per-subject
+keys (`PersonalDataKeyring`, `PersonalDataCipher`); erasure shreds the keys after commit and appends to the
+hash-chained erasure log; a restart re-applies pending erasures before any public call (`StartPersonalDataAsync`).
+
+**Kernel error codes** (`KernelErrorCodes`): `kernel.unknown-command`, `kernel.command-id-reused`,
+`kernel.unbalanced-entry`, `kernel.unknown-event`, `kernel.unknown-number-series`, `kernel.invalid-plan` (over
+`CommandPlan.DefaultMaxSteps` = 250 steps since ADR 0032, before 100; duplicate ids), `kernel.no-provider`, `kernel.reserved-stream`, `kernel.wrong-stream-kind`,
+`kernel.invalid-projection-key`, `kernel.invalid-index-key`, `kernel.reserved-id`,
+`kernel.recent-sign-in-required`, `kernel.step-up-in-follow-up`, `kernel.governance-not-follow-up`, `kernel.reason-required`,
+`kernel.policy-facts-failed` (#566).
+
+## Events
+
+Kernel events: `period.opened`, `period.soft-closed`, `period.closed`, `period.reopened`, `number-series.defined`,
+`schedule.run-recorded`, `approval.requested`, `approval.approved`, `approval.rejected`, `notice.raised`,
+`notice.dismissed`, the queue item event, and the `person-data.*` events. Only kernel projections and the activity log
+consume them; no module reacts to them.
+
+## Read side
+
+- **`IKernelHistory`** (`KernelHistory.cs`): entries, audit records, events by command (index
+  `event_command_position`), record versions, journal line pages and totals. Implemented by both kernels.
+- **`ExplainService`**: `IExplainService` (explain a balance, entry, line or document: entries, lines with facts from
+  `ILineExplainer`s, which get the catalog's `DescribeSlot` on their context for rule provider titles (#549), the
+  command trace with actor, provenance and read set) and `IRecordHistory` (a record's versions
+  as field changes). Account names come from `AccountNameFold`, as the account stood when the entry was posted.
+  `BalanceTarget.Stock` narrows a balance to one stock reference; `StockBalancesAsync` sums an account by stock
+  reference from the journal lines' `stock_item` / `stock_location` columns (migration adds them to `journal_line`;
+  `KernelJson` round-trips `JournalLine.Stock`), spec inventory, #140. `BalanceTarget.CostObject` (and
+  `EntryQuery.CostObject`) narrows a balance to the lines carrying one cost object, e.g. a production order's
+  reference; Postgres reads them through the partial index `journal_line_cost_object` (migration 14), so the read is
+  O(that object's lines) whatever the account's history (#515, ADR 0039). `BalanceTarget.CommandId` (and
+  `EntryQuery.CommandId`) narrows it to the entries one command posted, read through the `journal_entry_command`
+  index (erratum E86). Explain reads the page first and, when it holds every matching entry (a first page, not
+  truncated), totals it in memory instead of running the aggregate as well, so a small explanation reads each entry
+  once (E93).
+- **Balances** (`BalanceReads`, `PostgresKernel.Balances.cs`): a range is split into whole months, answered from
+  `account_period_balance`, and the partial months at its ends, answered from journal lines; G/L detail pages along
+  `journal_line_by_account`. `RebuildAccountBalancesAsync` rebuilds both from the journal.
+- **Activity log** (`ActivityLog`, `ActivityReads`): query `activity.list` (a kernel query in every catalog), a
+  company's audit records newest first with filters on actor, on-behalf-of, command and time, keyset cursor bound to
+  company and query. Reasons and source labels go only to a person. Since #324 (view version 2) each row also carries
+  the step's stored `warnings` and `hasWarnings`, a `[Filter]` Yes / No: a residual filter bounded by
+  `ActivityQuery.ScanBudget`; `ActivityLog.Fingerprint` appends it only when set, so cursors made before stay valid.
+- **State store** (`IStateStore`): `GetStateAsync`, `ListStatesAsync`, `ListIndexAsync` (pages of list index entries in
+  sort order), `LastNumberAsync`. Used by the read endpoints.
+- **Read models** (`ReadModelProjector`): folds events into `read_model_row` in batches, one transaction per batch with
+  the cursor, an advisory lock per model; a higher registered version rebuilds the rows. `CatchUpReadModelStore`
+  catches a model up before each read.
+- **Read-side providers** (`ReadSideProviders`): asks a provider slot over committed state outside any command (e.g.
+  the company's time zone for "today").
+- **System overview** (`SystemOverview.cs`, `ModuleCatalog.System.cs`): installed modules, country packs, extension
+  points and who fills them, for the System and modules page. Each company pack has a `SystemPackStatus` (#505, the
+  first rule that applies): `NotApplied`; `UpToDate` at or above the latest version (or none installed);
+  `UpdateRefused` when the latest version's automatic update was refused; `NeedsConfirmation` when it ran and steps
+  wait now (`HeldNow`, or the stored held keys when it is null, > 0), else `UpToDate`; otherwise `UpdateAvailable`. `UpdateAvailable` (the flag) is true for
+  every status but `UpToDate`. `AutoUpdate` carries the notice with each added command's catalogue labels; it is null for a refusal once the pack is
+  up to date.
+
+- **`SystemModulesResponse.DemoDataAllowed`** (#406): `GET /system/modules` answers a top-level `demoDataAllowed`;
+  `SystemOverview.Build(core, catalog, company, demoDataAllowed = false)` takes it from the host's `DemoDataAllowance`
+  ([demo data spec](../../specs/demo-data.md) 1.3). The demo data generator refuses a server that answers false or omits it.
+
+## Extension points
+
+The kernel declares these provider slots: `period.close-blockers` (chained; finance and other modules add close
+steps), `person-data.subjects` (chained), `person-data.retention` (exclusive), `company.time-zone` and
+`company.default-time-zone` (chained). It runs every module hook registered in the catalog: defaulters, validators,
+handlers, contributors (a contribution's events, entries and record versions are added to the decision in that order
+and checked as the handler's; a contributed event or record never goes into a kernel category, #523), providers, sync reactors and line explainers (see
+[Kernel.Abstractions](Kernel.Abstractions.md#extension-points)). `PostgresKernelOptions.RecordSinks`
+(`IRecordCommitSink`) lets the host project records of chosen categories into its own tables inside the commit (used by
+identity).
+
+## Workers and integrations
+
+The kernel runs no background thread of its own. It provides the pieces hosts run:
+
+| Piece | Run by | What it does |
+|---|---|---|
+| `EventSubscriber` | module workers (inventory and production costing, documents, email, e-invoicing, tax filing, inbox hand-on), each from `PostgresKernel.Subscriber(name)` | at-least-once delivery below the high-water mark, cursor in `subscriber_position`; follows the migration setting (below) |
+| `AsyncReactorDispatch` | nobody in the server (tests only) | runs registered `IAsyncReactor`s for an event |
+| `ReadModelProjector` | `CatchUpReadModelStore` on each read | folds read models |
+| `ScheduleRunner.RunDueAsync` | host `ScheduleWorker` (default every 60 s) | finds due occurrences with the injected clock, authorizes each for the schedule's principal (`ISchedulePrincipals`), lets an `IScheduledInput` fill I/O-derived members, and executes a plan with ids derived from tenant, company, code and occurrence, so repeated or concurrent ticks commit once |
+| `IPersonalDataMaintenance.RunPersonalDataMaintenanceAsync` | host `PersonalDataMaintenanceWorker` (default every 24 h) | runs `person-data.shred-document-key` for every restricted subject whose retention ended |
+
+**Subscribers and migration** ([migration off](../../specs/migration-off.md), #643). `PostgresKernel.Subscriber(name)`
+builds an `EventSubscriber` with the kernel's database, catalog and personal-data keys whose first delivery waits on the
+kernel's start check, as `ReadModels` does (the whole check: the first-use build and the personal-data start of PD56,
+pending erasures applied before anything is delivered): with `MigrateOnFirstUse` on it migrates; with it off it throws, creating
+nothing, while the schema is missing or older than `CurrentVersion` (the worker's loop logs, backs off and polls again
+until the migration job has run). A subscriber built directly takes `migrateOnFirstUse` (default true; false checks with
+`KernelSchema.EnsureCurrentAsync` and never migrates). Only `NewDay.Kernel` constructs `EventSubscriber`; an
+architecture test (`EventSubscriberConstructionTests`) enforces it.
+
+**PostgreSQL kernel details** (`Postgres/`): `PostgresKernel` (two-phase execution, stored results, reads),
+`PgStateView` (phase-1 snapshot and phase-2 locked view, values cached per view), `LockSet` (advisory lock keys,
+ascending order, shared or exclusive), `EventStore`, `JournalStore` (posting and balance rows), `KernelSchema`
+(14 migrations, the 14th the partial index `journal_line_cost_object` on `(cost_object_kind, cost_object_id)`, the 13th `audit_record.warnings`; the 10th the stock reference columns with their pair check added `NOT VALID` then validated; append-only triggers, the deferred balance constraint trigger `journal_entry_balanced`, forward-only
+number series), `PostgresPersonalDataKeyStore` (keys in a separate database, default `{tenant database}_keys`),
+`PostgresKernelOptions` (`MaxAttempts` 100, `MaxSteps` `CommandPlan.DefaultMaxSteps` (250, ADR 0032), `HotStreams` lock-first, `HotStreamWindow` 10 s,
+`MigrateOnFirstUse`, test hooks between the phases and before commit). `PostgresKernel` implements `IPlanLimits`
+(its `MaxSteps`), which `GET /contracts` reports as `limits.planMaxSteps` (spec operations-web OW59). On first use the kernel folds sync projection
+categories registered after history exists and rebuilds list indexes whose definition version changed
+(`BuildOnFirstUseAsync`).
+
+## Invariants
+
+| Invariant | Proved by |
+|---|---|
+| Every journal entry sums to zero per ledger; no entry without lines | `PlanRunner.CheckDecision`; DB trigger; `DatabaseGuardTests.K4_*`; `LedgerAssert` in every property test |
+| No update, delete or truncate on ledger, event, log and audit tables | triggers; `DatabaseGuardTests.K5_rows_of_append_only_tables_cannot_be_updated_deleted_or_truncated` |
+| No postings into closed periods | runner period check; `TwoPhaseTests.Closing_the_postings_own_period_between_the_phases_reruns_it_and_refuses_it` |
+| A decision commits only if nothing it read changed | `TwoPhaseTests.K7_*`, `ReadSetTests`, `PhaseTwoTests`, `LockFirstTests` |
+| Invoice numbers gapless and unique per series under concurrency and retries | `ConcurrencyTests.K6_two_writers_with_injected_failures_and_retries_issue_SI_1_to_SI_200_without_gaps_or_duplicates` |
+| Replaying events rebuilds identical state | `ReplayAssert` (every property test); `ReadModelProjectorTests.RebuildProjectionsAsync_rewrites_the_stream_table_to_identical_rows` |
+| Simulate equals execute and changes nothing | `Scenario.SimulateThenExecute`; `PropertyTests.Any_command_sequence_keeps_the_ledger_balanced_replayable_and_simulatable` |
+| Both kernels give the same results | `ParityPropertyTests`, `PartTwoParityTests`, `HistoryParityTests` |
+| Subscribers see every event once, streams in version order | `SubscriberTests`, `HighWaterMarkTests` |
+| Read models apply every event exactly once | `ReadModelProjectorTests.Two_projectors_catching_up_at_once_and_a_small_batch_size_still_apply_each_event_once` |
+| One audit record per committed command | `AuditAssert`; the batch check in `WriteAsync` |
+
+Tests live in `tests/NewDay.Kernel.Tests` (in memory, toy modules in `Toy/`) and `tests/NewDay.Kernel.Postgres.Tests`
+(Testcontainers).
+
+## Schema 11 (#151)
+
+Kernel schema 11 adds `cost_object_kind`, `cost_object_id` and `earlier_sale` (default false) to `journal_line`, read
+and written by the journal store and the balance reads, so a journal line keeps its cost object (a WIP line's
+production order) and whether a COGS adjustment belongs to a sale of an earlier period.
+
+## Schema 12: projection rows that keep their versions (#151, ADR 0036)
+
+A synchronous projection registered with `SyncProjectionByKeys<TState>(category, eventTypes, keys, apply,
+keepVersions: true)` keeps every version of every row. Kernel schema 12 adds `projection_row_version` (`category`,
+`key`, `version`, `state`; append-only): `Project` collects each folded version of such a row (`ProjectedRows.Versions`)
+and the commit inserts them next to the `stream` upsert. `PgStateView.LoadVersion` reads `record_version` and then
+`projection_row_version`, so `LoadVersion` answers for these rows as for records. `ModuleCatalog.KeepsVersions(category)`
+says which categories do. The first user is the Inventory lot row (`inventory.lot`), whose attributes are corrected
+without a version read of the movements that fold into it (MF233, INV83). A fold to null is a version too, stored as
+SQL `NULL` and returned by `LoadVersion` with a null state. `RebuildProjectionsAsync` refolds `stream` only and leaves
+`projection_row_version` as it is (append-only; a deterministic fold of the same log gives the same versions; ADR 0036).
+
+## Stored warnings (#324, ADR 0023)
+
+A committed step's warnings are kept on its audit record ([command-warnings](../../specs/command-warnings.md)):
+`AuditTrail.Build` copies `StepResult.Warnings` to `AuditRecord.Warnings`, and kernel schema 13 adds
+`audit_record.warnings jsonb` (nullable; `[]` for none; `NULL` means committed before schema 13 and reads as none, no
+backfill). A duplicate returns the stored warnings: the in-memory kernel from its stored step, `PostgresKernel.LoadStepsAsync`
+from `audit_record` (a committed step without its audit record throws). An `approval.request` step carries the
+proposal's warnings (`PlanPolicy.Requested`). Explain (`CommandTrace.Warnings`) and history (`RecordChange.Warnings`)
+return them to every reader, agents included (they are module output built from state, not free text). Nothing reads a
+stored warning to decide.
+
+`PersonalDataRules.CheckStep` refuses a step whose warning's message or args contain, as a whole word, a sealed
+personal-data value that contains a letter: `personal-data.in-warning`, rule `no-personal-data-in-warnings` (stored
+warnings outlive an erasure). `KernelJson` serializes `StreamId` (as an object, and as a `category/key` dictionary key); malformed input is a
+`JsonException` (a 400), never another exception.
+
+## Schema 15: closing entries (#71, ADR 0040)
+
+Spec: [year-end close](../../specs/year-end-close.md) decision 18, increment A.
+
+- **The mark.** `journal_entry.closing` (migration 15, constant default false, no row rewritten) stores
+  `JournalEntry.Closing`. The plan runner refuses a closing entry from a command no module registered with
+  `ClosingEntries<T>()` (`kernel.closing-entry-not-allowed`, rule `closing-command`) and a closing line on a secondary
+  ledger (same code, rule `closing-primary-ledger`). The check runs after the decision checks and before the period
+  rule. Reversal keeps the mark; explain shows it on entries and lines.
+- **Projection key.** `account_period_balance` gains the key column `closing`; the unique key is (company, account,
+  period, global_dim_1 … 4, closing), `NULLS NOT DISTINCT`, and the commit batch sorts upserts with `closing` last.
+  `RebuildAccountBalancesAsync`, the in-memory projection and `Replay()` key rows the same way.
+- **Modes.** Balance reads, journal line queries, entry queries and explain filter by `ClosingEntries`
+  (`Include`/`Exclude`/`Only`): projection rows by their key, partial-month lines by their entry's flag.
+- **`IReadContext.LedgerBalances`.** `RecordingReadContext` sums the committed rows (`ILedgerBalanceView`, implemented
+  by `PgStateView` in one SQL statement over projection rows and partial-month lines, and by the in-memory view) and
+  the plan's earlier steps (`OverlayStateView.JournalEntries`). It records a `LedgerBalanceRead` holding the committed
+  rows; the audit value is `{from, to, mode, rows, sha256}`. `LockSet` takes the company's period calendar stream
+  **exclusive** for it, so postings (which take it shared) wait; `ReadSet.FindChanged` re-queries it and the plan is
+  decided again when the rows differ.
+- **One tenant per database.** `PgStateView.LedgerBalances` filters by company only, like the other PostgreSQL balance
+  reads (`account_period_balance` has no tenant column), so it relies on a database holding one tenant. The in-memory
+  view also filters by tenant.
+
+## A follow-up audited with its command's reason (#71, #562)
+
+Spec: [year-end close](../../specs/year-end-close.md) YE50, erratum YEE26; extended to every depth by
+[reactor-follow-up-policy](../../specs/reactor-follow-up-policy.md) decision 11. A follow-up that is itself
+`[RequiresReason]` is audited with the first reason found: the plan's provenance reason (it wins, PV46), its own
+filled reason member (the audit trail reads it), else the filled reason member (`[RequiresReason(Member = …)]`) of the
+nearest command up its chain. The plan runner (`PlanRunner.Decide`) carries that nearest member reason down the chain
+and gives such a follow-up an origin context with it (sources and vouched kept from the plan's provenance). So the
+`period.reopen` that `year-end.reopen` adds is audited with the same reason as the reopen, and a marked follow-up of
+an unmarked follow-up gets its grandparent's reason. Follow-ups
+of approved commands keep the approval's origin, as before. `PlanPolicy` keeps an origin context it finds when it
+records a rule's allow decision for that step. Follow-ups still skip the reason check itself (open question 5 of
+provenance-and-activity-log).
+
+## Decision rules and rule bindings (#549, ADR 0041)
+
+Spec: [rule bindings](../../specs/rule-bindings.md); decision record [ADR 0041](../../adr/0041-replaceable-decision-rules.md).
+
+- **Catalog.** `ModuleCatalog` keeps the declared rules (`DecisionRules`, `RuleOf`, `DescribeSlot`;
+  `ModuleCatalog.Rules.cs`). `DescribeSlot` also returns the named providers' titles per language
+  (`SlotDescription.RuleProviderTitles`, #549), so a read can name the provider that answered (Banking's `proposedBy`). At build it checks the rule types (decision 17), that a rule's slot is chained and
+  declared once, and that provider names look like contract names, are unique per slot, are never `built-in` and have
+  an `en` title. Named providers and statutory refinements on a slot no installed module declares a rule are a notice
+  (they never run). Each module that provides a rule gets one System page provision: titled with its named providers'
+  titles, or with the module's title when it only refines.
+- **Evaluation (`RuleEngine`).** `reads.Provide` on a decision rule runs, in order: the company check (a request for
+  another company is refused with `kernel.rule-company-mismatch`; a tenant-wide ask skips it and reads no binding), the
+  binding read, the built-in rule (the slot's initial value), the ordinary refinements, the bound provider (when the
+  binding names one other than `built-in`; an uninstalled one is `kernel.rule-provider-missing`), then the statutory
+  refinements. The slot's result check runs after each provider step (`kernel.rule-result-invalid`). Any other
+  exception from a step (its prefetch or provider), or a null answer, becomes `kernel.rule-provider-failed`, without
+  the exception's text; a check that throws counts as an invalid result. The exception is recorded on the current trace
+  (`Activity.Current?.AddException`, RB43), never in the refusal. `PlanRunner` turns a
+  `RuleRefusedException` into a refusal with the reads so far.
+- **Read set.** On the command side the binding stream is read before any step, so it is in the command's read set
+  (version 0 when absent) even when an earlier step refuses; a changed binding re-decides a running plan like any other
+  read. A slot that is not a decision rule behaves exactly as before.
+- **`rule-binding.set`.** `RuleBindingHandlers.Set` (kernel module, record category `rule-binding`): refuses an agent
+  (`needs-person`), a command without a company (`auth.company-required`), a reason over 200 characters, an unknown slot, a slot that is not a rule (`slot-not-bindable`,
+  e.g. an exclusive slot) and an unknown provider; saves a new version only when the provider changes. `record.restore-version`
+  refuses the category (`rule-binding.restore-not-supported`).
+- **Read-side sessions (`ReadSideRules.For`).** A session loads the bindings of the slots it opens once, then answers
+  through the same `RuleEngine` over the streams loaded so far. With prefetching providers it runs a discovery pass
+  (steps whose streams are not loaded are skipped and their output discarded), loads everything they named in one
+  batch, then real passes, each loading the one stream it stopped on. Loads other than bindings are capped at
+  `64 + 2 × n` (`kernel.rule-reads-exceeded`). `Reads` lists the existing bindings plus the streams the last real pass
+  read, as `stream@version`, ordinal-sorted. `BoundProvider(slot)` names the provider the binding loaded at open
+  names (null for none, `built-in` or a slot not opened), so a computation can say who answered without reading the
+  binding again (planning's `planning.sourcing-declined`, #549). Nothing is written or validated.
+- **System overview.** `SystemOverview.Build(..., bindings, ...)` adds the company's rules: the provider answering
+  each (latest binding version; `built-in` without one), whether it is installed, and every registered provider.
+
+## Derived policy facts (#566)
+
+Spec: [policy-order-totals](../../specs/policy-order-totals.md); reference: [policy facts](../reference/policy-facts.md).
+
+- **Declaring.** A module calls `IModuleBuilder.PolicyFacts<TCommand, TFacts>(IPolicyFacts<TCommand, TFacts>)`
+  (Kernel.Abstractions). `ModuleCatalog.PolicyFacts.cs` checks each declaration when the catalog is built (POT5): the
+  facts type has a `[ContractName]`, is a sealed positional record with one public constructor and en and et labels;
+  every member is a `decimal`, `int`, `bool`, `DateOnly` or `string` (or nullable), has en and et labels, a string
+  member has `[Reference]` or `[Option]`, `[Money]` names a member of the record, no member is personal data; fact
+  names are unique per command and a contract name names one record. A declaration on a command no installed module
+  handles is a catalog problem (`CheckPolicyFacts`), and for a feature-flagged module the hook counts as a hook on the
+  command (FF24). `ModuleCatalog.PolicyFactsDeclarations` and `PolicyFacts(commandType)` expose
+  them.
+- **Conditions.** `PolicyConditions` declares `derived.<member>` with the member's CEL type for every facts record of
+  the rule's command, next to `payload.<member>`; `policy.update` type-checks them at save. A facts rule is a rule
+  whose condition names `derived` (`PolicyConditions.NamesDerived`).
+- **When facts are derived.** `PlanPolicy.Apply` reads the policy record (on the same state view, not recorded) before
+  deciding and passes the *wanted* commands to `PlanRunner.Decide`: the exact command names of facts rules for the
+  actor's kind (and id). The system actor wants none. Without a wanted command nothing changes, the read set included
+  (POT-P2). For a wanted step that is not run by an approval, `PlanRunner` derives the facts after the handler,
+  contributors and the personal-data check, from the decided command (after defaulters) over the overlay before the
+  step; the derivation's reads join the step's read set. A derivation that throws refuses the step
+  `kernel.policy-facts-failed` (rule `policy-facts-derivable`, args `command`, `facts`; the exception goes to the
+  trace, `Activity.Current?.AddException`, never into the refusal); a `RuleRefusedException` or
+  `MissingProviderException` refuses with the rule's error. Follow-ups are derived like submitted commands, from the
+  decided follow-up (decision 9).
+- **Judging.** A rule that names `derived` is not a candidate for a step whose command declares facts but has none
+  (refused, refused by its sync reactor, or not reached; facts are set on the lineage only once the step ran). On a
+  command that declares no facts (declaration removed, module uninstalled) the condition is evaluated and fails
+  closed, `policy.condition-failed` (POTE10). The condition gets `derived.<member>` from the entry's facts (null for an
+  absent member). A rule without `derived` is unchanged.
+- **Storing.** An approval-required plan stores `approval.requested.facts` (`PolicyFactsEntry(CommandId, Command,
+  Facts, Values)` per facts record, in step order, submitted commands and follow-ups); `ApprovalState.Facts` folds it
+  (null for an approval without facts). The values are the record as JSON, in the clear (no personal data allowed).
+- **Approving.** `approval.approve` derives the facts again for every run step whose command id has stored facts, after
+  the step ran, and compares them member by member (numbers as decimals). The first difference, or a record no longer
+  declared, refuses the approve step `approval.facts-changed` (field `approvalId`, rule `approved-facts-unchanged`,
+  args `command`, `fact`, suggestion `approval.reject`) and nothing commits. A changed follow-up is still
+  `approval.follow-ups-changed` first, because follow-ups are compared before their hooks.
+
+## Rule errors in sync reactors (#508)
+
+Spec [invoice-line-person-names](../../specs/invoice-line-person-names.md) (M1). When a sync reactor asks a decision rule and the provider is missing (`MissingProviderException`) or
+its result fails the slot's check (`RuleRefusedException`), `PlanRunner` refuses the **triggering step** with the
+error (`kernel.no-provider` / the rule's typed error) and lists the step's reads plus the reactor's reads; nothing of
+the plan is written. Other exceptions from reactors are unchanged. `PersonalDataRules.ContainsWords` moved to
+`PersonalDataText.ContainsWords` (Kernel.Abstractions).
+
+On PostgreSQL, when a decided plan is decided again because a read changed and one of the changed streams is a
+personal-data subject stream (`person-data.subject`), the attempt restarts with a fresh keyring instead of reusing the
+attempt's keys (an erasure committed between the phases is then seen; IL22d).
+
+## Activity sources and reasons (#576)
+
+Spec [agent-redaction](../../specs/agent-redaction.md). `ActivityRow.Sources` is now a list of `ActivitySource(kind, id, label)` objects (the label untrusted,
+the id through `SourceIds.Shown`), and `ActivityRow.Reason` is untrusted. Both are filled for every reader; the read
+surface nulls them for a redacted reader, so the read model no longer checks the reader's kind.
+
+## Known limits and follow-ups
+
+- One kernel database serves every tenant today, although the PostgreSQL kernel's reads assume "a database holds one
+  tenant" and do not filter by tenant; database per tenant is #266 and #37.
+- `IAsyncReactor` is declared and dispatchable (`AsyncReactorDispatch`) but no host runs it.
+- Only the primary ledger (`Ledger = null`) is used; parallel ledgers are reserved.
+- No WebAssembly plugin host.

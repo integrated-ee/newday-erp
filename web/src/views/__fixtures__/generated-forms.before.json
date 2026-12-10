@@ -1,0 +1,6265 @@
+[
+ {
+  "name": "account.create",
+  "hidden": [
+   "commandId"
+  ],
+  "words": {
+   "en": [
+    "account",
+    "accounts",
+    "chart",
+    "g",
+    "l",
+    "new",
+    "of"
+   ],
+   "et": [
+    "konto",
+    "kontoplaan",
+    "uus"
+   ]
+  },
+  "sections": [
+   {
+    "id": "main",
+    "collapsed": false,
+    "items": [
+     {
+      "path": "no",
+      "widget": "text",
+      "type": "text",
+      "span": 1
+     },
+     {
+      "path": "name",
+      "widget": "text",
+      "type": "text",
+      "span": 1
+     },
+     {
+      "path": "category",
+      "widget": "lookup",
+      "type": "enum",
+      "span": 1
+     },
+     {
+      "path": "directPosting",
+      "widget": "lookup",
+      "type": "boolean",
+      "span": 1
+     }
+    ]
+   }
+  ]
+ },
+ {
+  "name": "account.update",
+  "hidden": [
+   "commandId"
+  ],
+  "words": {
+   "en": [],
+   "et": []
+  },
+  "sections": [
+   {
+    "id": "main",
+    "collapsed": false,
+    "items": [
+     {
+      "path": "no",
+      "widget": "lookup",
+      "type": "reference",
+      "span": 1,
+      "reference": "account"
+     },
+     {
+      "path": "name",
+      "widget": "text",
+      "type": "text",
+      "span": 1
+     },
+     {
+      "path": "category",
+      "widget": "lookup",
+      "type": "enum",
+      "span": 1
+     },
+     {
+      "path": "directPosting",
+      "widget": "lookup",
+      "type": "boolean",
+      "span": 1
+     },
+     {
+      "path": "blocked",
+      "widget": "lookup",
+      "type": "boolean",
+      "span": 1
+     },
+     {
+      "path": "expectedVersion",
+      "widget": "number",
+      "type": "integer",
+      "span": 1
+     }
+    ]
+   }
+  ]
+ },
+ {
+  "name": "attachment.add",
+  "hidden": [
+   "commandId"
+  ],
+  "words": {
+   "en": [],
+   "et": []
+  },
+  "sections": [
+   {
+    "id": "main",
+    "collapsed": false,
+    "items": [
+     {
+      "path": "record",
+      "widget": "text",
+      "type": "text",
+      "span": 1
+     },
+     {
+      "path": "sha256",
+      "widget": "text",
+      "type": "text",
+      "span": 1
+     },
+     {
+      "path": "length",
+      "widget": "number",
+      "type": "integer",
+      "span": 1
+     },
+     {
+      "path": "fileName",
+      "widget": "text",
+      "type": "text",
+      "span": 1
+     },
+     {
+      "path": "mediaType",
+      "widget": "text",
+      "type": "text",
+      "span": 1
+     },
+     {
+      "path": "source",
+      "widget": "lookup",
+      "type": "enum",
+      "span": 1
+     }
+    ]
+   }
+  ]
+ },
+ {
+  "name": "attachment.remove",
+  "hidden": [
+   "commandId"
+  ],
+  "words": {
+   "en": [],
+   "et": []
+  },
+  "sections": [
+   {
+    "id": "main",
+    "collapsed": false,
+    "items": [
+     {
+      "path": "record",
+      "widget": "text",
+      "type": "text",
+      "span": 1
+     },
+     {
+      "path": "attachmentId",
+      "widget": "text",
+      "type": "text",
+      "span": 1
+     },
+     {
+      "path": "reason",
+      "widget": "text",
+      "type": "text",
+      "span": 1
+     }
+    ]
+   }
+  ]
+ },
+ {
+  "name": "bank-account.create",
+  "hidden": [
+   "commandId"
+  ],
+  "words": {
+   "en": [
+    "new"
+   ],
+   "et": [
+    "uus"
+   ]
+  },
+  "sections": [
+   {
+    "id": "main",
+    "collapsed": false,
+    "items": [
+     {
+      "path": "code",
+      "widget": "text",
+      "type": "text",
+      "span": 1
+     },
+     {
+      "path": "name",
+      "widget": "text",
+      "type": "text",
+      "span": 1
+     },
+     {
+      "path": "iban",
+      "widget": "text",
+      "type": "text",
+      "span": 1
+     },
+     {
+      "path": "glAccount",
+      "widget": "text",
+      "type": "text",
+      "span": 1
+     },
+     {
+      "path": "currency",
+      "widget": "text",
+      "type": "text",
+      "span": 1
+     },
+     {
+      "path": "bic",
+      "widget": "text",
+      "type": "text",
+      "span": 1
+     }
+    ]
+   }
+  ]
+ },
+ {
+  "name": "bank-account.update",
+  "hidden": [
+   "commandId"
+  ],
+  "words": {
+   "en": [],
+   "et": []
+  },
+  "sections": [
+   {
+    "id": "main",
+    "collapsed": false,
+    "items": [
+     {
+      "path": "code",
+      "widget": "text",
+      "type": "text",
+      "span": 1
+     },
+     {
+      "path": "name",
+      "widget": "text",
+      "type": "text",
+      "span": 1
+     },
+     {
+      "path": "bic",
+      "widget": "text",
+      "type": "text",
+      "span": 1
+     },
+     {
+      "path": "glAccount",
+      "widget": "text",
+      "type": "text",
+      "span": 1
+     },
+     {
+      "path": "blocked",
+      "widget": "lookup",
+      "type": "boolean",
+      "span": 1
+     },
+     {
+      "path": "expectedVersion",
+      "widget": "number",
+      "type": "integer",
+      "span": 1
+     }
+    ]
+   }
+  ]
+ },
+ {
+  "name": "bank-entry.match-payment",
+  "hidden": [
+   "commandId"
+  ],
+  "words": {
+   "en": [],
+   "et": []
+  },
+  "sections": [
+   {
+    "id": "main",
+    "collapsed": false,
+    "items": [
+     {
+      "path": "entryId",
+      "widget": "text",
+      "type": "text",
+      "span": 1
+     },
+     {
+      "path": "paymentNo",
+      "widget": "text",
+      "type": "text",
+      "span": 1
+     }
+    ]
+   }
+  ]
+ },
+ {
+  "name": "bank-entry.unmatch",
+  "hidden": [
+   "commandId"
+  ],
+  "words": {
+   "en": [],
+   "et": []
+  },
+  "sections": [
+   {
+    "id": "main",
+    "collapsed": false,
+    "items": [
+     {
+      "path": "entryId",
+      "widget": "text",
+      "type": "text",
+      "span": 1
+     }
+    ]
+   }
+  ]
+ },
+ {
+  "name": "bank-statement.import",
+  "hidden": [
+   "commandId"
+  ],
+  "words": {
+   "en": [],
+   "et": []
+  },
+  "sections": [
+   {
+    "id": "main",
+    "collapsed": false,
+    "items": [
+     {
+      "path": "bankAccount",
+      "widget": "text",
+      "type": "text",
+      "span": 1
+     },
+     {
+      "path": "iban",
+      "widget": "text",
+      "type": "text",
+      "span": 1
+     },
+     {
+      "path": "statementId",
+      "widget": "text",
+      "type": "text",
+      "span": 1
+     },
+     {
+      "path": "fromDate",
+      "widget": "date",
+      "type": "date",
+      "span": 1
+     },
+     {
+      "path": "toDate",
+      "widget": "date",
+      "type": "date",
+      "span": 1
+     },
+     {
+      "path": "currency",
+      "widget": "text",
+      "type": "text",
+      "span": 1
+     },
+     {
+      "path": "openingBalance",
+      "widget": "number",
+      "type": "decimal",
+      "span": 1
+     },
+     {
+      "path": "closingBalance",
+      "widget": "number",
+      "type": "decimal",
+      "span": 1
+     },
+     {
+      "path": "lines",
+      "widget": "grid",
+      "type": "lines",
+      "span": 2,
+      "fields": [
+       {
+        "name": "bookingDate",
+        "type": "date"
+       },
+       {
+        "name": "amount",
+        "type": "decimal"
+       },
+       {
+        "name": "valueDate",
+        "type": "date"
+       },
+       {
+        "name": "bankReference",
+        "type": "text"
+       },
+       {
+        "name": "endToEndId",
+        "type": "text"
+       },
+       {
+        "name": "counterpartyName",
+        "type": "text"
+       },
+       {
+        "name": "counterpartyIban",
+        "type": "text"
+       },
+       {
+        "name": "reference",
+        "type": "text"
+       },
+       {
+        "name": "remittanceText",
+        "type": "text"
+       }
+      ]
+     }
+    ]
+   }
+  ]
+ },
+ {
+  "name": "bank-statement.void",
+  "hidden": [
+   "commandId"
+  ],
+  "words": {
+   "en": [],
+   "et": []
+  },
+  "sections": [
+   {
+    "id": "main",
+    "collapsed": false,
+    "items": [
+     {
+      "path": "bankAccount",
+      "widget": "text",
+      "type": "text",
+      "span": 1
+     },
+     {
+      "path": "statementId",
+      "widget": "text",
+      "type": "text",
+      "span": 1
+     },
+     {
+      "path": "reason",
+      "widget": "text",
+      "type": "text",
+      "span": 1
+     }
+    ]
+   }
+  ]
+ },
+ {
+  "name": "calendar.create",
+  "hidden": [
+   "commandId"
+  ],
+  "words": {
+   "en": [
+    "new"
+   ],
+   "et": [
+    "uus"
+   ]
+  },
+  "sections": [
+   {
+    "id": "main",
+    "collapsed": false,
+    "items": [
+     {
+      "path": "code",
+      "widget": "text",
+      "type": "text",
+      "span": 1
+     },
+     {
+      "path": "name",
+      "widget": "text",
+      "type": "text",
+      "span": 1
+     },
+     {
+      "path": "workingDays",
+      "widget": "grid",
+      "type": "lines",
+      "span": 2
+     },
+     {
+      "path": "hoursPerDay",
+      "widget": "number",
+      "type": "decimal",
+      "span": 1,
+      "scale": 2
+     },
+     {
+      "path": "holidaySet",
+      "widget": "text",
+      "type": "text",
+      "span": 1
+     },
+     {
+      "path": "nonWorkingDays",
+      "widget": "grid",
+      "type": "lines",
+      "span": 2
+     }
+    ]
+   }
+  ]
+ },
+ {
+  "name": "calendar.update",
+  "hidden": [
+   "commandId"
+  ],
+  "words": {
+   "en": [],
+   "et": []
+  },
+  "sections": [
+   {
+    "id": "main",
+    "collapsed": false,
+    "items": [
+     {
+      "path": "code",
+      "widget": "lookup",
+      "type": "reference",
+      "span": 1,
+      "reference": "calendar"
+     },
+     {
+      "path": "name",
+      "widget": "text",
+      "type": "text",
+      "span": 1
+     },
+     {
+      "path": "workingDays",
+      "widget": "grid",
+      "type": "lines",
+      "span": 2
+     },
+     {
+      "path": "hoursPerDay",
+      "widget": "number",
+      "type": "decimal",
+      "span": 1,
+      "scale": 2
+     },
+     {
+      "path": "holidaySet",
+      "widget": "text",
+      "type": "text",
+      "span": 1
+     },
+     {
+      "path": "nonWorkingDays",
+      "widget": "grid",
+      "type": "lines",
+      "span": 2
+     },
+     {
+      "path": "expectedVersion",
+      "widget": "number",
+      "type": "integer",
+      "span": 1
+     }
+    ]
+   }
+  ]
+ },
+ {
+  "name": "company.create",
+  "hidden": [
+   "commandId",
+   "companyId"
+  ],
+  "words": {
+   "en": [
+    "new"
+   ],
+   "et": [
+    "uus"
+   ]
+  },
+  "sections": [
+   {
+    "id": "main",
+    "collapsed": false,
+    "items": [
+     {
+      "path": "name",
+      "widget": "text",
+      "type": "text",
+      "span": 1
+     },
+     {
+      "path": "registrationNo",
+      "widget": "text",
+      "type": "text",
+      "span": 1
+     },
+     {
+      "path": "baseCurrency",
+      "widget": "text",
+      "type": "text",
+      "span": 1
+     },
+     {
+      "path": "country",
+      "widget": "text",
+      "type": "text",
+      "span": 1
+     },
+     {
+      "path": "fiscalYearStart",
+      "widget": "date",
+      "type": "date",
+      "span": 1
+     },
+     {
+      "path": "baseCurrencyDecimals",
+      "widget": "number",
+      "type": "integer",
+      "span": 1
+     }
+    ]
+   }
+  ]
+ },
+ {
+  "name": "company.open-fiscal-year",
+  "hidden": [
+   "commandId"
+  ],
+  "words": {
+   "en": [
+    "accounting",
+    "period",
+    "year"
+   ],
+   "et": [
+    "aasta",
+    "avamine",
+    "periood"
+   ]
+  },
+  "sections": [
+   {
+    "id": "main",
+    "collapsed": false,
+    "items": [
+     {
+      "path": "start",
+      "widget": "date",
+      "type": "date",
+      "span": 1
+     }
+    ]
+   }
+  ]
+ },
+ {
+  "name": "contact.create",
+  "hidden": [
+   "commandId",
+   "contactId"
+  ],
+  "words": {
+   "en": [
+    "new"
+   ],
+   "et": [
+    "uus"
+   ]
+  },
+  "sections": [
+   {
+    "id": "main",
+    "collapsed": false,
+    "items": [
+     {
+      "path": "kind",
+      "widget": "lookup",
+      "type": "enum",
+      "span": 1
+     },
+     {
+      "path": "name",
+      "widget": "text",
+      "type": "text",
+      "span": 1
+     },
+     {
+      "path": "companyContactId",
+      "widget": "lookup",
+      "type": "reference",
+      "span": 1,
+      "reference": "contact"
+     },
+     {
+      "path": "jobTitle",
+      "widget": "text",
+      "type": "text",
+      "span": 1
+     },
+     {
+      "path": "email",
+      "widget": "text",
+      "type": "text",
+      "span": 1
+     },
+     {
+      "path": "phone",
+      "widget": "text",
+      "type": "text",
+      "span": 1
+     },
+     {
+      "path": "registrationNumber",
+      "widget": "text",
+      "type": "text",
+      "span": 1
+     },
+     {
+      "path": "address",
+      "widget": "text",
+      "type": "text",
+      "span": 1
+     }
+    ]
+   }
+  ]
+ },
+ {
+  "name": "contact.link-party",
+  "hidden": [
+   "commandId"
+  ],
+  "words": {
+   "en": [],
+   "et": []
+  },
+  "sections": [
+   {
+    "id": "main",
+    "collapsed": false,
+    "items": [
+     {
+      "path": "contactId",
+      "widget": "lookup",
+      "type": "reference",
+      "span": 1,
+      "reference": "contact"
+     },
+     {
+      "path": "partyKind",
+      "widget": "text",
+      "type": "text",
+      "span": 1
+     },
+     {
+      "path": "partyId",
+      "widget": "text",
+      "type": "text",
+      "span": 1
+     }
+    ]
+   }
+  ]
+ },
+ {
+  "name": "contact.restore-version",
+  "hidden": [
+   "commandId"
+  ],
+  "words": {
+   "en": [],
+   "et": []
+  },
+  "sections": [
+   {
+    "id": "main",
+    "collapsed": false,
+    "items": [
+     {
+      "path": "contactId",
+      "widget": "lookup",
+      "type": "reference",
+      "span": 1,
+      "reference": "contact"
+     },
+     {
+      "path": "version",
+      "widget": "number",
+      "type": "integer",
+      "span": 1
+     },
+     {
+      "path": "expectedVersion",
+      "widget": "number",
+      "type": "integer",
+      "span": 1
+     }
+    ]
+   }
+  ]
+ },
+ {
+  "name": "contact.unlink-party",
+  "hidden": [
+   "commandId"
+  ],
+  "words": {
+   "en": [],
+   "et": []
+  },
+  "sections": [
+   {
+    "id": "main",
+    "collapsed": false,
+    "items": [
+     {
+      "path": "contactId",
+      "widget": "lookup",
+      "type": "reference",
+      "span": 1,
+      "reference": "contact"
+     },
+     {
+      "path": "partyKind",
+      "widget": "text",
+      "type": "text",
+      "span": 1
+     },
+     {
+      "path": "partyId",
+      "widget": "text",
+      "type": "text",
+      "span": 1
+     }
+    ]
+   }
+  ]
+ },
+ {
+  "name": "contact.update",
+  "hidden": [
+   "commandId"
+  ],
+  "words": {
+   "en": [],
+   "et": []
+  },
+  "sections": [
+   {
+    "id": "main",
+    "collapsed": false,
+    "items": [
+     {
+      "path": "contactId",
+      "widget": "lookup",
+      "type": "reference",
+      "span": 1,
+      "reference": "contact"
+     },
+     {
+      "path": "name",
+      "widget": "text",
+      "type": "text",
+      "span": 1
+     },
+     {
+      "path": "companyContactId",
+      "widget": "lookup",
+      "type": "reference",
+      "span": 1,
+      "reference": "contact"
+     },
+     {
+      "path": "jobTitle",
+      "widget": "text",
+      "type": "text",
+      "span": 1
+     },
+     {
+      "path": "email",
+      "widget": "text",
+      "type": "text",
+      "span": 1
+     },
+     {
+      "path": "phone",
+      "widget": "text",
+      "type": "text",
+      "span": 1
+     },
+     {
+      "path": "registrationNumber",
+      "widget": "text",
+      "type": "text",
+      "span": 1
+     },
+     {
+      "path": "address",
+      "widget": "text",
+      "type": "text",
+      "span": 1
+     },
+     {
+      "path": "expectedVersion",
+      "widget": "number",
+      "type": "integer",
+      "span": 1
+     }
+    ]
+   }
+  ]
+ },
+ {
+  "name": "countrypack.apply",
+  "hidden": [
+   "commandId"
+  ],
+  "words": {
+   "en": [],
+   "et": []
+  },
+  "sections": [
+   {
+    "id": "main",
+    "collapsed": false,
+    "items": [
+     {
+      "path": "packCode",
+      "widget": "text",
+      "type": "text",
+      "span": 1
+     }
+    ]
+   }
+  ]
+ },
+ {
+  "name": "crm.complete-task",
+  "hidden": [
+   "commandId"
+  ],
+  "words": {
+   "en": [],
+   "et": []
+  },
+  "sections": [
+   {
+    "id": "main",
+    "collapsed": false,
+    "items": [
+     {
+      "path": "interactionId",
+      "widget": "lookup",
+      "type": "reference",
+      "span": 1,
+      "reference": "interaction"
+     },
+     {
+      "path": "completedAt",
+      "widget": "text",
+      "type": "text",
+      "span": 1
+     },
+     {
+      "path": "outcome",
+      "widget": "text",
+      "type": "text",
+      "span": 1
+     }
+    ]
+   }
+  ]
+ },
+ {
+  "name": "crm.create-opportunity",
+  "hidden": [
+   "commandId",
+   "opportunityId"
+  ],
+  "words": {
+   "en": [],
+   "et": []
+  },
+  "sections": [
+   {
+    "id": "main",
+    "collapsed": false,
+    "items": [
+     {
+      "path": "name",
+      "widget": "text",
+      "type": "text",
+      "span": 1
+     },
+     {
+      "path": "contactId",
+      "widget": "lookup",
+      "type": "reference",
+      "span": 1,
+      "reference": "contact"
+     },
+     {
+      "path": "amount",
+      "widget": "number",
+      "type": "decimal",
+      "span": 1
+     },
+     {
+      "path": "expectedCloseDate",
+      "widget": "date",
+      "type": "date",
+      "span": 1
+     },
+     {
+      "path": "currency",
+      "widget": "text",
+      "type": "text",
+      "span": 1
+     },
+     {
+      "path": "stage",
+      "widget": "lookup",
+      "type": "reference",
+      "span": 1,
+      "reference": "crm-stage"
+     },
+     {
+      "path": "ownerId",
+      "widget": "text",
+      "type": "text",
+      "span": 1
+     }
+    ]
+   }
+  ]
+ },
+ {
+  "name": "crm.define-pipeline",
+  "hidden": [
+   "commandId"
+  ],
+  "words": {
+   "en": [],
+   "et": []
+  },
+  "sections": [
+   {
+    "id": "main",
+    "collapsed": false,
+    "items": [
+     {
+      "path": "stages",
+      "widget": "grid",
+      "type": "lines",
+      "span": 2,
+      "fields": [
+       {
+        "name": "code",
+        "type": "text"
+       },
+       {
+        "name": "name",
+        "type": "text"
+       },
+       {
+        "name": "probability",
+        "type": "integer"
+       }
+      ]
+     }
+    ]
+   }
+  ]
+ },
+ {
+  "name": "crm.log-interaction",
+  "hidden": [
+   "commandId",
+   "interactionId"
+  ],
+  "words": {
+   "en": [],
+   "et": []
+  },
+  "sections": [
+   {
+    "id": "main",
+    "collapsed": false,
+    "items": [
+     {
+      "path": "kind",
+      "widget": "lookup",
+      "type": "enum",
+      "span": 1
+     },
+     {
+      "path": "subject",
+      "widget": "text",
+      "type": "text",
+      "span": 1
+     },
+     {
+      "path": "occurredAt",
+      "widget": "text",
+      "type": "text",
+      "span": 1
+     },
+     {
+      "path": "contactId",
+      "widget": "lookup",
+      "type": "reference",
+      "span": 1,
+      "reference": "contact"
+     },
+     {
+      "path": "opportunityId",
+      "widget": "lookup",
+      "type": "reference",
+      "span": 1,
+      "reference": "opportunity"
+     },
+     {
+      "path": "notes",
+      "widget": "text",
+      "type": "text",
+      "span": 1
+     },
+     {
+      "path": "dueDate",
+      "widget": "date",
+      "type": "date",
+      "span": 1
+     },
+     {
+      "path": "ownerId",
+      "widget": "text",
+      "type": "text",
+      "span": 1
+     }
+    ]
+   }
+  ]
+ },
+ {
+  "name": "crm.lose-opportunity",
+  "hidden": [
+   "commandId"
+  ],
+  "words": {
+   "en": [],
+   "et": []
+  },
+  "sections": [
+   {
+    "id": "main",
+    "collapsed": false,
+    "items": [
+     {
+      "path": "opportunityId",
+      "widget": "lookup",
+      "type": "reference",
+      "span": 1,
+      "reference": "opportunity"
+     },
+     {
+      "path": "closedOn",
+      "widget": "date",
+      "type": "date",
+      "span": 1
+     },
+     {
+      "path": "reason",
+      "widget": "text",
+      "type": "text",
+      "span": 1
+     }
+    ]
+   }
+  ]
+ },
+ {
+  "name": "crm.move-opportunity",
+  "hidden": [
+   "commandId"
+  ],
+  "words": {
+   "en": [],
+   "et": []
+  },
+  "sections": [
+   {
+    "id": "main",
+    "collapsed": false,
+    "items": [
+     {
+      "path": "opportunityId",
+      "widget": "lookup",
+      "type": "reference",
+      "span": 1,
+      "reference": "opportunity"
+     },
+     {
+      "path": "stage",
+      "widget": "lookup",
+      "type": "reference",
+      "span": 1,
+      "reference": "crm-stage"
+     }
+    ]
+   }
+  ]
+ },
+ {
+  "name": "crm.reopen-opportunity",
+  "hidden": [
+   "commandId"
+  ],
+  "words": {
+   "en": [],
+   "et": []
+  },
+  "sections": [
+   {
+    "id": "main",
+    "collapsed": false,
+    "items": [
+     {
+      "path": "opportunityId",
+      "widget": "lookup",
+      "type": "reference",
+      "span": 1,
+      "reference": "opportunity"
+     },
+     {
+      "path": "stage",
+      "widget": "lookup",
+      "type": "reference",
+      "span": 1,
+      "reference": "crm-stage"
+     }
+    ]
+   }
+  ]
+ },
+ {
+  "name": "crm.update-opportunity",
+  "hidden": [
+   "commandId"
+  ],
+  "words": {
+   "en": [],
+   "et": []
+  },
+  "sections": [
+   {
+    "id": "main",
+    "collapsed": false,
+    "items": [
+     {
+      "path": "opportunityId",
+      "widget": "lookup",
+      "type": "reference",
+      "span": 1,
+      "reference": "opportunity"
+     },
+     {
+      "path": "name",
+      "widget": "text",
+      "type": "text",
+      "span": 1
+     },
+     {
+      "path": "contactId",
+      "widget": "lookup",
+      "type": "reference",
+      "span": 1,
+      "reference": "contact"
+     },
+     {
+      "path": "amount",
+      "widget": "number",
+      "type": "decimal",
+      "span": 1
+     },
+     {
+      "path": "currency",
+      "widget": "text",
+      "type": "text",
+      "span": 1
+     },
+     {
+      "path": "expectedCloseDate",
+      "widget": "date",
+      "type": "date",
+      "span": 1
+     },
+     {
+      "path": "ownerId",
+      "widget": "text",
+      "type": "text",
+      "span": 1
+     }
+    ]
+   }
+  ]
+ },
+ {
+  "name": "crm.win-opportunity",
+  "hidden": [
+   "commandId"
+  ],
+  "words": {
+   "en": [],
+   "et": []
+  },
+  "sections": [
+   {
+    "id": "main",
+    "collapsed": false,
+    "items": [
+     {
+      "path": "opportunityId",
+      "widget": "lookup",
+      "type": "reference",
+      "span": 1,
+      "reference": "opportunity"
+     },
+     {
+      "path": "closedOn",
+      "widget": "date",
+      "type": "date",
+      "span": 1
+     },
+     {
+      "path": "reason",
+      "widget": "text",
+      "type": "text",
+      "span": 1
+     }
+    ]
+   }
+  ]
+ },
+ {
+  "name": "currency.create",
+  "hidden": [
+   "commandId"
+  ],
+  "words": {
+   "en": [
+    "new"
+   ],
+   "et": [
+    "uus"
+   ]
+  },
+  "sections": [
+   {
+    "id": "main",
+    "collapsed": false,
+    "items": [
+     {
+      "path": "code",
+      "widget": "text",
+      "type": "text",
+      "span": 1
+     },
+     {
+      "path": "name",
+      "widget": "text",
+      "type": "text",
+      "span": 1
+     },
+     {
+      "path": "decimals",
+      "widget": "number",
+      "type": "integer",
+      "span": 1
+     }
+    ]
+   }
+  ]
+ },
+ {
+  "name": "currency.import-rates",
+  "hidden": [
+   "commandId"
+  ],
+  "words": {
+   "en": [],
+   "et": []
+  },
+  "sections": [
+   {
+    "id": "main",
+    "collapsed": false,
+    "items": [
+     {
+      "path": "source",
+      "widget": "text",
+      "type": "text",
+      "span": 1
+     },
+     {
+      "path": "rateDate",
+      "widget": "date",
+      "type": "date",
+      "span": 1
+     },
+     {
+      "path": "baseCurrency",
+      "widget": "text",
+      "type": "text",
+      "span": 1
+     },
+     {
+      "path": "rates",
+      "widget": "grid",
+      "type": "lines",
+      "span": 2,
+      "fields": [
+       {
+        "name": "currency",
+        "type": "text"
+       },
+       {
+        "name": "rate",
+        "type": "decimal",
+        "scale": 10
+       }
+      ]
+     },
+     {
+      "path": "quotation",
+      "widget": "lookup",
+      "type": "enum",
+      "span": 1
+     },
+     {
+      "path": "fillMissingOnly",
+      "widget": "lookup",
+      "type": "boolean",
+      "span": 1
+     }
+    ]
+   }
+  ]
+ },
+ {
+  "name": "currency.set-exchange-rate",
+  "hidden": [
+   "commandId"
+  ],
+  "words": {
+   "en": [],
+   "et": []
+  },
+  "sections": [
+   {
+    "id": "main",
+    "collapsed": false,
+    "items": [
+     {
+      "path": "currency",
+      "widget": "text",
+      "type": "text",
+      "span": 1
+     },
+     {
+      "path": "validFrom",
+      "widget": "date",
+      "type": "date",
+      "span": 1
+     },
+     {
+      "path": "rate",
+      "widget": "number",
+      "type": "decimal",
+      "span": 1,
+      "scale": 10
+     }
+    ]
+   }
+  ]
+ },
+ {
+  "name": "customer.accept-vat-treatment",
+  "hidden": [
+   "commandId"
+  ],
+  "words": {
+   "en": [],
+   "et": []
+  },
+  "sections": [
+   {
+    "id": "main",
+    "collapsed": false,
+    "items": [
+     {
+      "path": "customerId",
+      "widget": "lookup",
+      "type": "reference",
+      "span": 1,
+      "reference": "customer"
+     },
+     {
+      "path": "expectedVersion",
+      "widget": "number",
+      "type": "integer",
+      "span": 1
+     }
+    ]
+   }
+  ]
+ },
+ {
+  "name": "customer.create",
+  "hidden": [
+   "commandId",
+   "customerId"
+  ],
+  "words": {
+   "en": [
+    "client",
+    "customer",
+    "new"
+   ],
+   "et": [
+    "klient",
+    "ostja",
+    "uus"
+   ]
+  },
+  "sections": [
+   {
+    "id": "main",
+    "collapsed": false,
+    "items": [
+     {
+      "path": "name",
+      "widget": "text",
+      "type": "text",
+      "span": 1
+     },
+     {
+      "path": "postingGroup",
+      "widget": "lookup",
+      "type": "reference",
+      "span": 1,
+      "reference": "customer-posting-group"
+     },
+     {
+      "path": "paymentTermsDays",
+      "widget": "number",
+      "type": "integer",
+      "span": 1
+     },
+     {
+      "path": "registrationNumber",
+      "widget": "text",
+      "type": "text",
+      "span": 1
+     },
+     {
+      "path": "vatNumber",
+      "widget": "text",
+      "type": "text",
+      "span": 1
+     },
+     {
+      "path": "address",
+      "widget": "text",
+      "type": "text",
+      "span": 1
+     },
+     {
+      "path": "vatTreatment",
+      "widget": "lookup",
+      "type": "enum",
+      "span": 1
+     }
+    ]
+   }
+  ]
+ },
+ {
+  "name": "customer.propose-vat-treatment",
+  "hidden": [
+   "commandId"
+  ],
+  "words": {
+   "en": [],
+   "et": []
+  },
+  "sections": [
+   {
+    "id": "main",
+    "collapsed": false,
+    "items": [
+     {
+      "path": "customerId",
+      "widget": "lookup",
+      "type": "reference",
+      "span": 1,
+      "reference": "customer"
+     },
+     {
+      "path": "vatTreatment",
+      "widget": "lookup",
+      "type": "enum",
+      "span": 1
+     },
+     {
+      "path": "expectedVersion",
+      "widget": "number",
+      "type": "integer",
+      "span": 1
+     }
+    ]
+   }
+  ]
+ },
+ {
+  "name": "customer.reject-vat-treatment",
+  "hidden": [
+   "commandId"
+  ],
+  "words": {
+   "en": [],
+   "et": []
+  },
+  "sections": [
+   {
+    "id": "main",
+    "collapsed": false,
+    "items": [
+     {
+      "path": "customerId",
+      "widget": "lookup",
+      "type": "reference",
+      "span": 1,
+      "reference": "customer"
+     },
+     {
+      "path": "expectedVersion",
+      "widget": "number",
+      "type": "integer",
+      "span": 1
+     }
+    ]
+   }
+  ]
+ },
+ {
+  "name": "customer.restore-version",
+  "hidden": [
+   "commandId"
+  ],
+  "words": {
+   "en": [],
+   "et": []
+  },
+  "sections": [
+   {
+    "id": "main",
+    "collapsed": false,
+    "items": [
+     {
+      "path": "customerId",
+      "widget": "lookup",
+      "type": "reference",
+      "span": 1,
+      "reference": "customer"
+     },
+     {
+      "path": "version",
+      "widget": "number",
+      "type": "integer",
+      "span": 1
+     },
+     {
+      "path": "expectedVersion",
+      "widget": "number",
+      "type": "integer",
+      "span": 1
+     }
+    ]
+   }
+  ]
+ },
+ {
+  "name": "customer.update",
+  "hidden": [
+   "commandId"
+  ],
+  "words": {
+   "en": [],
+   "et": []
+  },
+  "sections": [
+   {
+    "id": "main",
+    "collapsed": false,
+    "items": [
+     {
+      "path": "customerId",
+      "widget": "lookup",
+      "type": "reference",
+      "span": 1,
+      "reference": "customer"
+     },
+     {
+      "path": "name",
+      "widget": "text",
+      "type": "text",
+      "span": 1
+     },
+     {
+      "path": "postingGroup",
+      "widget": "lookup",
+      "type": "reference",
+      "span": 1,
+      "reference": "customer-posting-group"
+     },
+     {
+      "path": "paymentTermsDays",
+      "widget": "number",
+      "type": "integer",
+      "span": 1
+     },
+     {
+      "path": "registrationNumber",
+      "widget": "text",
+      "type": "text",
+      "span": 1
+     },
+     {
+      "path": "vatNumber",
+      "widget": "text",
+      "type": "text",
+      "span": 1
+     },
+     {
+      "path": "address",
+      "widget": "text",
+      "type": "text",
+      "span": 1
+     },
+     {
+      "path": "expectedVersion",
+      "widget": "number",
+      "type": "integer",
+      "span": 1
+     },
+     {
+      "path": "vatTreatment",
+      "widget": "lookup",
+      "type": "enum",
+      "span": 1
+     }
+    ]
+   }
+  ]
+ },
+ {
+  "name": "dimension.create",
+  "hidden": [
+   "commandId"
+  ],
+  "words": {
+   "en": [
+    "new"
+   ],
+   "et": [
+    "uus"
+   ]
+  },
+  "sections": [
+   {
+    "id": "main",
+    "collapsed": false,
+    "items": [
+     {
+      "path": "code",
+      "widget": "text",
+      "type": "text",
+      "span": 1
+     },
+     {
+      "path": "name",
+      "widget": "text",
+      "type": "text",
+      "span": 1
+     }
+    ]
+   }
+  ]
+ },
+ {
+  "name": "dimension.create-value",
+  "hidden": [
+   "commandId"
+  ],
+  "words": {
+   "en": [],
+   "et": []
+  },
+  "sections": [
+   {
+    "id": "main",
+    "collapsed": false,
+    "items": [
+     {
+      "path": "dimensionCode",
+      "widget": "text",
+      "type": "text",
+      "span": 1
+     },
+     {
+      "path": "code",
+      "widget": "text",
+      "type": "text",
+      "span": 1
+     },
+     {
+      "path": "name",
+      "widget": "text",
+      "type": "text",
+      "span": 1
+     }
+    ]
+   }
+  ]
+ },
+ {
+  "name": "dimension.set-global",
+  "hidden": [
+   "commandId"
+  ],
+  "words": {
+   "en": [],
+   "et": []
+  },
+  "sections": [
+   {
+    "id": "main",
+    "collapsed": false,
+    "items": [
+     {
+      "path": "global1",
+      "widget": "text",
+      "type": "text",
+      "span": 1
+     },
+     {
+      "path": "global2",
+      "widget": "text",
+      "type": "text",
+      "span": 1
+     },
+     {
+      "path": "global3",
+      "widget": "text",
+      "type": "text",
+      "span": 1
+     },
+     {
+      "path": "global4",
+      "widget": "text",
+      "type": "text",
+      "span": 1
+     }
+    ]
+   }
+  ]
+ },
+ {
+  "name": "documents.activate-template-version",
+  "hidden": [
+   "commandId"
+  ],
+  "words": {
+   "en": [],
+   "et": []
+  },
+  "sections": [
+   {
+    "id": "main",
+    "collapsed": false,
+    "items": [
+     {
+      "path": "code",
+      "widget": "text",
+      "type": "text",
+      "span": 1
+     },
+     {
+      "path": "version",
+      "widget": "number",
+      "type": "integer",
+      "span": 1
+     }
+    ]
+   }
+  ]
+ },
+ {
+  "name": "documents.define-template",
+  "hidden": [
+   "commandId"
+  ],
+  "words": {
+   "en": [],
+   "et": []
+  },
+  "sections": [
+   {
+    "id": "main",
+    "collapsed": false,
+    "items": [
+     {
+      "path": "code",
+      "widget": "text",
+      "type": "text",
+      "span": 1
+     },
+     {
+      "path": "documentType",
+      "widget": "text",
+      "type": "text",
+      "span": 1
+     },
+     {
+      "path": "language",
+      "widget": "text",
+      "type": "text",
+      "span": 1
+     },
+     {
+      "path": "name",
+      "widget": "text",
+      "type": "text",
+      "span": 1
+     },
+     {
+      "path": "body",
+      "widget": "text",
+      "type": "text",
+      "span": 1
+     },
+     {
+      "path": "header",
+      "widget": "text",
+      "type": "text",
+      "span": 1
+     },
+     {
+      "path": "footer",
+      "widget": "text",
+      "type": "text",
+      "span": 1
+     },
+     {
+      "path": "css",
+      "widget": "text",
+      "type": "text",
+      "span": 1
+     },
+     {
+      "path": "contractVersion",
+      "widget": "text",
+      "type": "text",
+      "span": 1
+     }
+    ]
+   }
+  ]
+ },
+ {
+  "name": "documents.record-render-failure",
+  "hidden": [
+   "commandId"
+  ],
+  "words": {
+   "en": [],
+   "et": []
+  },
+  "sections": [
+   {
+    "id": "main",
+    "collapsed": false,
+    "items": [
+     {
+      "path": "documentType",
+      "widget": "text",
+      "type": "text",
+      "span": 1
+     },
+     {
+      "path": "documentNo",
+      "widget": "text",
+      "type": "text",
+      "span": 1
+     },
+     {
+      "path": "code",
+      "widget": "text",
+      "type": "text",
+      "span": 1
+     },
+     {
+      "path": "message",
+      "widget": "text",
+      "type": "text",
+      "span": 1
+     },
+     {
+      "path": "field",
+      "widget": "text",
+      "type": "text",
+      "span": 1
+     },
+     {
+      "path": "rule",
+      "widget": "text",
+      "type": "text",
+      "span": 1
+     },
+     {
+      "path": "fromPosting",
+      "widget": "lookup",
+      "type": "boolean",
+      "span": 1
+     }
+    ]
+   }
+  ]
+ },
+ {
+  "name": "documents.record-rendering",
+  "hidden": [
+   "commandId"
+  ],
+  "words": {
+   "en": [],
+   "et": []
+  },
+  "sections": [
+   {
+    "id": "main",
+    "collapsed": false,
+    "items": [
+     {
+      "path": "documentType",
+      "widget": "text",
+      "type": "text",
+      "span": 1
+     },
+     {
+      "path": "documentNo",
+      "widget": "text",
+      "type": "text",
+      "span": 1
+     },
+     {
+      "path": "contractVersion",
+      "widget": "text",
+      "type": "text",
+      "span": 1
+     },
+     {
+      "path": "rendererVersion",
+      "widget": "text",
+      "type": "text",
+      "span": 1
+     },
+     {
+      "path": "sha256",
+      "widget": "text",
+      "type": "text",
+      "span": 1
+     },
+     {
+      "path": "length",
+      "widget": "number",
+      "type": "integer",
+      "span": 1
+     },
+     {
+      "path": "renderedAt",
+      "widget": "text",
+      "type": "text",
+      "span": 1
+     },
+     {
+      "path": "htmlSha256",
+      "widget": "text",
+      "type": "text",
+      "span": 1
+     },
+     {
+      "path": "fromPosting",
+      "widget": "lookup",
+      "type": "boolean",
+      "span": 1
+     }
+    ]
+   }
+  ]
+ },
+ {
+  "name": "documents.request-render",
+  "hidden": [
+   "commandId"
+  ],
+  "words": {
+   "en": [],
+   "et": []
+  },
+  "sections": [
+   {
+    "id": "main",
+    "collapsed": false,
+    "items": [
+     {
+      "path": "documentType",
+      "widget": "text",
+      "type": "text",
+      "span": 1
+     },
+     {
+      "path": "documentNo",
+      "widget": "text",
+      "type": "text",
+      "span": 1
+     },
+     {
+      "path": "reason",
+      "widget": "text",
+      "type": "text",
+      "span": 1
+     }
+    ]
+   }
+  ]
+ },
+ {
+  "name": "documents.set-company-profile",
+  "hidden": [
+   "commandId"
+  ],
+  "words": {
+   "en": [],
+   "et": []
+  },
+  "sections": [
+   {
+    "id": "main",
+    "collapsed": false,
+    "items": [
+     {
+      "path": "defaultLanguage",
+      "widget": "text",
+      "type": "text",
+      "span": 1
+     },
+     {
+      "path": "address",
+      "widget": "text",
+      "type": "text",
+      "span": 1
+     },
+     {
+      "path": "vatNumber",
+      "widget": "text",
+      "type": "text",
+      "span": 1
+     },
+     {
+      "path": "email",
+      "widget": "text",
+      "type": "text",
+      "span": 1
+     },
+     {
+      "path": "phone",
+      "widget": "text",
+      "type": "text",
+      "span": 1
+     },
+     {
+      "path": "website",
+      "widget": "text",
+      "type": "text",
+      "span": 1
+     },
+     {
+      "path": "bankAccounts",
+      "widget": "grid",
+      "type": "lines",
+      "span": 2,
+      "fields": [
+       {
+        "name": "iban",
+        "type": "text"
+       },
+       {
+        "name": "bankName",
+        "type": "text"
+       },
+       {
+        "name": "bic",
+        "type": "text"
+       }
+      ]
+     }
+    ]
+   }
+  ]
+ },
+ {
+  "name": "documents.set-template-for-party",
+  "hidden": [
+   "commandId"
+  ],
+  "words": {
+   "en": [],
+   "et": []
+  },
+  "sections": [
+   {
+    "id": "main",
+    "collapsed": false,
+    "items": [
+     {
+      "path": "customerId",
+      "widget": "lookup",
+      "type": "reference",
+      "span": 1,
+      "reference": "customer"
+     },
+     {
+      "path": "documentType",
+      "widget": "text",
+      "type": "text",
+      "span": 1
+     },
+     {
+      "path": "language",
+      "widget": "text",
+      "type": "text",
+      "span": 1
+     },
+     {
+      "path": "templateCode",
+      "widget": "text",
+      "type": "text",
+      "span": 1
+     },
+     {
+      "path": "templateVersion",
+      "widget": "number",
+      "type": "integer",
+      "span": 1
+     }
+    ]
+   }
+  ]
+ },
+ {
+  "name": "e-invoice.assign-vendor",
+  "hidden": [
+   "commandId"
+  ],
+  "words": {
+   "en": [],
+   "et": []
+  },
+  "sections": [
+   {
+    "id": "main",
+    "collapsed": false,
+    "items": [
+     {
+      "path": "inboundId",
+      "widget": "lookup",
+      "type": "reference",
+      "span": 1,
+      "reference": "inbound-e-invoice"
+     },
+     {
+      "path": "vendorId",
+      "widget": "lookup",
+      "type": "reference",
+      "span": 1,
+      "reference": "vendor"
+     }
+    ]
+   }
+  ]
+ },
+ {
+  "name": "e-invoice.discard-inbound",
+  "hidden": [
+   "commandId"
+  ],
+  "words": {
+   "en": [],
+   "et": []
+  },
+  "sections": [
+   {
+    "id": "main",
+    "collapsed": false,
+    "items": [
+     {
+      "path": "inboundId",
+      "widget": "lookup",
+      "type": "reference",
+      "span": 1,
+      "reference": "inbound-e-invoice"
+     },
+     {
+      "path": "reason",
+      "widget": "text",
+      "type": "text",
+      "span": 1
+     }
+    ]
+   }
+  ]
+ },
+ {
+  "name": "e-invoice.propose-purchase-invoice",
+  "hidden": [
+   "commandId"
+  ],
+  "words": {
+   "en": [],
+   "et": []
+  },
+  "sections": [
+   {
+    "id": "main",
+    "collapsed": false,
+    "items": [
+     {
+      "path": "inboundId",
+      "widget": "lookup",
+      "type": "reference",
+      "span": 1,
+      "reference": "inbound-e-invoice"
+     },
+     {
+      "path": "lines",
+      "widget": "grid",
+      "type": "lines",
+      "span": 2,
+      "fields": [
+       {
+        "name": "lineNo",
+        "type": "integer"
+       },
+       {
+        "name": "account",
+        "type": "reference",
+        "reference": "posting-account"
+       },
+       {
+        "name": "taxCategory",
+        "type": "reference",
+        "reference": "tax-category"
+       }
+      ]
+     }
+    ]
+   }
+  ]
+ },
+ {
+  "name": "e-invoice.reopen-inbound",
+  "hidden": [
+   "commandId"
+  ],
+  "words": {
+   "en": [],
+   "et": []
+  },
+  "sections": [
+   {
+    "id": "main",
+    "collapsed": false,
+    "items": [
+     {
+      "path": "inboundId",
+      "widget": "lookup",
+      "type": "reference",
+      "span": 1,
+      "reference": "inbound-e-invoice"
+     },
+     {
+      "path": "reason",
+      "widget": "text",
+      "type": "text",
+      "span": 1
+     }
+    ]
+   }
+  ]
+ },
+ {
+  "name": "e-invoice.send",
+  "hidden": [
+   "commandId"
+  ],
+  "words": {
+   "en": [],
+   "et": []
+  },
+  "sections": [
+   {
+    "id": "main",
+    "collapsed": false,
+    "items": [
+     {
+      "path": "documentType",
+      "widget": "text",
+      "type": "text",
+      "span": 1
+     },
+     {
+      "path": "documentNo",
+      "widget": "text",
+      "type": "text",
+      "span": 1
+     },
+     {
+      "path": "reason",
+      "widget": "text",
+      "type": "text",
+      "span": 1
+     }
+    ]
+   }
+  ]
+ },
+ {
+  "name": "e-invoice.set-up",
+  "hidden": [
+   "commandId"
+  ],
+  "words": {
+   "en": [],
+   "et": []
+  },
+  "sections": [
+   {
+    "id": "main",
+    "collapsed": false,
+    "items": [
+     {
+      "path": "channel",
+      "widget": "text",
+      "type": "text",
+      "span": 1
+     },
+     {
+      "path": "format",
+      "widget": "text",
+      "type": "text",
+      "span": 1
+     },
+     {
+      "path": "autoSend",
+      "widget": "lookup",
+      "type": "boolean",
+      "span": 1
+     },
+     {
+      "path": "receive",
+      "widget": "lookup",
+      "type": "boolean",
+      "span": 1
+     }
+    ]
+   }
+  ]
+ },
+ {
+  "name": "identity.assign-role",
+  "hidden": [
+   "commandId"
+  ],
+  "words": {
+   "en": [],
+   "et": []
+  },
+  "sections": [
+   {
+    "id": "main",
+    "collapsed": false,
+    "items": [
+     {
+      "path": "personId",
+      "widget": "text",
+      "type": "text",
+      "span": 1
+     },
+     {
+      "path": "role",
+      "widget": "text",
+      "type": "text",
+      "span": 1
+     },
+     {
+      "path": "companies",
+      "widget": "grid",
+      "type": "lines",
+      "span": 2
+     }
+    ]
+   }
+  ]
+ },
+ {
+  "name": "identity.cancel-invitation",
+  "hidden": [
+   "commandId"
+  ],
+  "words": {
+   "en": [],
+   "et": []
+  },
+  "sections": [
+   {
+    "id": "main",
+    "collapsed": false,
+    "items": [
+     {
+      "path": "invitationId",
+      "widget": "text",
+      "type": "text",
+      "span": 1
+     }
+    ]
+   }
+  ]
+ },
+ {
+  "name": "identity.define-permission-set",
+  "hidden": [
+   "commandId"
+  ],
+  "words": {
+   "en": [],
+   "et": []
+  },
+  "sections": [
+   {
+    "id": "main",
+    "collapsed": false,
+    "items": [
+     {
+      "path": "name",
+      "widget": "text",
+      "type": "text",
+      "span": 1
+     },
+     {
+      "path": "commands",
+      "widget": "grid",
+      "type": "lines",
+      "span": 2
+     }
+    ]
+   }
+  ]
+ },
+ {
+  "name": "identity.define-role",
+  "hidden": [
+   "commandId"
+  ],
+  "words": {
+   "en": [],
+   "et": []
+  },
+  "sections": [
+   {
+    "id": "main",
+    "collapsed": false,
+    "items": [
+     {
+      "path": "name",
+      "widget": "text",
+      "type": "text",
+      "span": 1
+     },
+     {
+      "path": "permissionSets",
+      "widget": "grid",
+      "type": "lines",
+      "span": 2
+     }
+    ]
+   }
+  ]
+ },
+ {
+  "name": "identity.invite-person",
+  "hidden": [
+   "commandId"
+  ],
+  "words": {
+   "en": [],
+   "et": []
+  },
+  "sections": [
+   {
+    "id": "main",
+    "collapsed": false,
+    "items": [
+     {
+      "path": "invitationId",
+      "widget": "text",
+      "type": "text",
+      "span": 1
+     },
+     {
+      "path": "email",
+      "widget": "text",
+      "type": "text",
+      "span": 1
+     },
+     {
+      "path": "expiresOn",
+      "widget": "date",
+      "type": "date",
+      "span": 1
+     },
+     {
+      "path": "roles",
+      "widget": "grid",
+      "type": "lines",
+      "span": 2,
+      "fields": [
+       {
+        "name": "role",
+        "type": "text"
+       }
+      ]
+     },
+     {
+      "path": "displayName",
+      "widget": "text",
+      "type": "text",
+      "span": 1
+     }
+    ]
+   }
+  ]
+ },
+ {
+  "name": "identity.remove-role",
+  "hidden": [
+   "commandId"
+  ],
+  "words": {
+   "en": [],
+   "et": []
+  },
+  "sections": [
+   {
+    "id": "main",
+    "collapsed": false,
+    "items": [
+     {
+      "path": "personId",
+      "widget": "text",
+      "type": "text",
+      "span": 1
+     },
+     {
+      "path": "role",
+      "widget": "text",
+      "type": "text",
+      "span": 1
+     }
+    ]
+   }
+  ]
+ },
+ {
+  "name": "identity.revoke-membership",
+  "hidden": [
+   "commandId"
+  ],
+  "words": {
+   "en": [],
+   "et": []
+  },
+  "sections": [
+   {
+    "id": "main",
+    "collapsed": false,
+    "items": [
+     {
+      "path": "personId",
+      "widget": "text",
+      "type": "text",
+      "span": 1
+     }
+    ]
+   }
+  ]
+ },
+ {
+  "name": "payment-file.cancel",
+  "hidden": [
+   "commandId"
+  ],
+  "words": {
+   "en": [],
+   "et": []
+  },
+  "sections": [
+   {
+    "id": "main",
+    "collapsed": false,
+    "items": [
+     {
+      "path": "fileId",
+      "widget": "text",
+      "type": "text",
+      "span": 1
+     },
+     {
+      "path": "reason",
+      "widget": "text",
+      "type": "text",
+      "span": 1
+     }
+    ]
+   }
+  ]
+ },
+ {
+  "name": "payment-file.create",
+  "hidden": [
+   "commandId"
+  ],
+  "words": {
+   "en": [
+    "new"
+   ],
+   "et": [
+    "uus"
+   ]
+  },
+  "sections": [
+   {
+    "id": "main",
+    "collapsed": false,
+    "items": [
+     {
+      "path": "fileId",
+      "widget": "text",
+      "type": "text",
+      "span": 1
+     },
+     {
+      "path": "bankAccount",
+      "widget": "text",
+      "type": "text",
+      "span": 1
+     },
+     {
+      "path": "executionDate",
+      "widget": "date",
+      "type": "date",
+      "span": 1
+     },
+     {
+      "path": "lines",
+      "widget": "grid",
+      "type": "lines",
+      "span": 2,
+      "fields": [
+       {
+        "name": "paymentNo",
+        "type": "text"
+       },
+       {
+        "name": "iban",
+        "type": "text"
+       }
+      ]
+     }
+    ]
+   }
+  ]
+ },
+ {
+  "name": "payment-file.mark-sent",
+  "hidden": [
+   "commandId"
+  ],
+  "words": {
+   "en": [],
+   "et": []
+  },
+  "sections": [
+   {
+    "id": "main",
+    "collapsed": false,
+    "items": [
+     {
+      "path": "fileId",
+      "widget": "text",
+      "type": "text",
+      "span": 1
+     }
+    ]
+   }
+  ]
+ },
+ {
+  "name": "payment-file.regenerate",
+  "hidden": [
+   "commandId"
+  ],
+  "words": {
+   "en": [],
+   "et": []
+  },
+  "sections": [
+   {
+    "id": "main",
+    "collapsed": false,
+    "items": [
+     {
+      "path": "fileId",
+      "widget": "text",
+      "type": "text",
+      "span": 1
+     },
+     {
+      "path": "reason",
+      "widget": "text",
+      "type": "text",
+      "span": 1
+     }
+    ]
+   }
+  ]
+ },
+ {
+  "name": "payment-setup.set",
+  "hidden": [
+   "commandId"
+  ],
+  "words": {
+   "en": [],
+   "et": []
+  },
+  "sections": [
+   {
+    "id": "main",
+    "collapsed": false,
+    "items": [
+     {
+      "path": "referenceScheme",
+      "widget": "text",
+      "type": "text",
+      "span": 1
+     },
+     {
+      "path": "realizedGainsAccount",
+      "widget": "text",
+      "type": "text",
+      "span": 1
+     },
+     {
+      "path": "realizedLossesAccount",
+      "widget": "text",
+      "type": "text",
+      "span": 1
+     }
+    ]
+   }
+  ]
+ },
+ {
+  "name": "payment.record-made",
+  "hidden": [
+   "commandId"
+  ],
+  "words": {
+   "en": [
+    "outgoing",
+    "pay",
+    "payment"
+   ],
+   "et": [
+    "makse",
+    "tasumine",
+    "valjamakse"
+   ]
+  },
+  "sections": [
+   {
+    "id": "main",
+    "collapsed": false,
+    "items": [
+     {
+      "path": "vendorId",
+      "widget": "lookup",
+      "type": "reference",
+      "span": 1,
+      "reference": "vendor"
+     },
+     {
+      "path": "postingDate",
+      "widget": "date",
+      "type": "date",
+      "span": 1
+     },
+     {
+      "path": "bankAccount",
+      "widget": "lookup",
+      "type": "reference",
+      "span": 1,
+      "reference": "bank-account"
+     },
+     {
+      "path": "amount",
+      "widget": "number",
+      "type": "decimal",
+      "span": 1
+     },
+     {
+      "path": "currency",
+      "widget": "text",
+      "type": "text",
+      "span": 1
+     },
+     {
+      "path": "reference",
+      "widget": "text",
+      "type": "text",
+      "span": 1
+     },
+     {
+      "path": "applications",
+      "widget": "grid",
+      "type": "lines",
+      "span": 2,
+      "fields": [
+       {
+        "name": "documentNo",
+        "type": "reference",
+        "reference": "open-item"
+       },
+       {
+        "name": "amount",
+        "type": "decimal",
+        "scale": 4
+       }
+      ]
+     },
+     {
+      "path": "bankEntryId",
+      "widget": "text",
+      "type": "text",
+      "span": 1
+     }
+    ]
+   }
+  ]
+ },
+ {
+  "name": "payment.record-received",
+  "hidden": [
+   "commandId"
+  ],
+  "words": {
+   "en": [
+    "incoming",
+    "payment",
+    "receipt"
+   ],
+   "et": [
+    "laekumine",
+    "makse",
+    "tasumine"
+   ]
+  },
+  "sections": [
+   {
+    "id": "main",
+    "collapsed": false,
+    "items": [
+     {
+      "path": "customerId",
+      "widget": "lookup",
+      "type": "reference",
+      "span": 1,
+      "reference": "customer"
+     },
+     {
+      "path": "postingDate",
+      "widget": "date",
+      "type": "date",
+      "span": 1
+     },
+     {
+      "path": "bankAccount",
+      "widget": "lookup",
+      "type": "reference",
+      "span": 1,
+      "reference": "bank-account"
+     },
+     {
+      "path": "amount",
+      "widget": "number",
+      "type": "decimal",
+      "span": 1
+     },
+     {
+      "path": "currency",
+      "widget": "text",
+      "type": "text",
+      "span": 1
+     },
+     {
+      "path": "reference",
+      "widget": "text",
+      "type": "text",
+      "span": 1
+     },
+     {
+      "path": "applications",
+      "widget": "grid",
+      "type": "lines",
+      "span": 2,
+      "fields": [
+       {
+        "name": "documentNo",
+        "type": "reference",
+        "reference": "open-item"
+       },
+       {
+        "name": "amount",
+        "type": "decimal",
+        "scale": 4
+       }
+      ]
+     },
+     {
+      "path": "bankEntryId",
+      "widget": "text",
+      "type": "text",
+      "span": 1
+     }
+    ]
+   }
+  ]
+ },
+ {
+  "name": "payment.reverse",
+  "hidden": [
+   "commandId"
+  ],
+  "words": {
+   "en": [],
+   "et": []
+  },
+  "sections": [
+   {
+    "id": "main",
+    "collapsed": false,
+    "items": [
+     {
+      "path": "paymentNo",
+      "widget": "lookup",
+      "type": "reference",
+      "span": 1,
+      "reference": "open-item"
+     },
+     {
+      "path": "postingDate",
+      "widget": "date",
+      "type": "date",
+      "span": 1
+     }
+    ]
+   }
+  ]
+ },
+ {
+  "name": "period.close",
+  "hidden": [
+   "commandId"
+  ],
+  "words": {
+   "en": [],
+   "et": []
+  },
+  "sections": [
+   {
+    "id": "main",
+    "collapsed": false,
+    "items": [
+     {
+      "path": "start",
+      "widget": "date",
+      "type": "date",
+      "span": 1
+     }
+    ]
+   }
+  ]
+ },
+ {
+  "name": "period.reopen",
+  "hidden": [
+   "commandId"
+  ],
+  "words": {
+   "en": [],
+   "et": []
+  },
+  "sections": [
+   {
+    "id": "main",
+    "collapsed": false,
+    "items": [
+     {
+      "path": "start",
+      "widget": "date",
+      "type": "date",
+      "span": 1
+     }
+    ]
+   }
+  ]
+ },
+ {
+  "name": "posting.create-customer-group",
+  "hidden": [
+   "commandId"
+  ],
+  "words": {
+   "en": [],
+   "et": []
+  },
+  "sections": [
+   {
+    "id": "main",
+    "collapsed": false,
+    "items": [
+     {
+      "path": "code",
+      "widget": "text",
+      "type": "text",
+      "span": 1
+     },
+     {
+      "path": "description",
+      "widget": "text",
+      "type": "text",
+      "span": 1
+     },
+     {
+      "path": "receivablesAccount",
+      "widget": "lookup",
+      "type": "reference",
+      "span": 1,
+      "reference": "posting-account"
+     }
+    ]
+   }
+  ]
+ },
+ {
+  "name": "posting.create-product-group",
+  "hidden": [
+   "commandId"
+  ],
+  "words": {
+   "en": [],
+   "et": []
+  },
+  "sections": [
+   {
+    "id": "main",
+    "collapsed": false,
+    "items": [
+     {
+      "path": "code",
+      "widget": "text",
+      "type": "text",
+      "span": 1
+     },
+     {
+      "path": "description",
+      "widget": "text",
+      "type": "text",
+      "span": 1
+     },
+     {
+      "path": "defaultTaxCategory",
+      "widget": "lookup",
+      "type": "reference",
+      "span": 1,
+      "reference": "tax-category"
+     }
+    ]
+   }
+  ]
+ },
+ {
+  "name": "posting.create-vendor-group",
+  "hidden": [
+   "commandId"
+  ],
+  "words": {
+   "en": [],
+   "et": []
+  },
+  "sections": [
+   {
+    "id": "main",
+    "collapsed": false,
+    "items": [
+     {
+      "path": "code",
+      "widget": "text",
+      "type": "text",
+      "span": 1
+     },
+     {
+      "path": "description",
+      "widget": "text",
+      "type": "text",
+      "span": 1
+     },
+     {
+      "path": "payablesAccount",
+      "widget": "lookup",
+      "type": "reference",
+      "span": 1,
+      "reference": "posting-account"
+     }
+    ]
+   }
+  ]
+ },
+ {
+  "name": "posting.set-general-setup",
+  "hidden": [
+   "commandId"
+  ],
+  "words": {
+   "en": [],
+   "et": []
+  },
+  "sections": [
+   {
+    "id": "main",
+    "collapsed": false,
+    "items": [
+     {
+      "path": "businessGroup",
+      "widget": "lookup",
+      "type": "reference",
+      "span": 1,
+      "reference": "business-posting-group"
+     },
+     {
+      "path": "productGroup",
+      "widget": "lookup",
+      "type": "reference",
+      "span": 1,
+      "reference": "product-posting-group"
+     },
+     {
+      "path": "salesAccount",
+      "widget": "lookup",
+      "type": "reference",
+      "span": 1,
+      "reference": "posting-account"
+     },
+     {
+      "path": "purchaseAccount",
+      "widget": "lookup",
+      "type": "reference",
+      "span": 1,
+      "reference": "posting-account"
+     }
+    ]
+   }
+  ]
+ },
+ {
+  "name": "posting.update-customer-group",
+  "hidden": [
+   "commandId"
+  ],
+  "words": {
+   "en": [],
+   "et": []
+  },
+  "sections": [
+   {
+    "id": "main",
+    "collapsed": false,
+    "items": [
+     {
+      "path": "code",
+      "widget": "lookup",
+      "type": "reference",
+      "span": 1,
+      "reference": "customer-posting-group"
+     },
+     {
+      "path": "description",
+      "widget": "text",
+      "type": "text",
+      "span": 1
+     },
+     {
+      "path": "receivablesAccount",
+      "widget": "lookup",
+      "type": "reference",
+      "span": 1,
+      "reference": "posting-account"
+     }
+    ]
+   }
+  ]
+ },
+ {
+  "name": "posting.update-product-group",
+  "hidden": [
+   "commandId"
+  ],
+  "words": {
+   "en": [],
+   "et": []
+  },
+  "sections": [
+   {
+    "id": "main",
+    "collapsed": false,
+    "items": [
+     {
+      "path": "code",
+      "widget": "lookup",
+      "type": "reference",
+      "span": 1,
+      "reference": "product-posting-group"
+     },
+     {
+      "path": "description",
+      "widget": "text",
+      "type": "text",
+      "span": 1
+     },
+     {
+      "path": "defaultTaxCategory",
+      "widget": "lookup",
+      "type": "reference",
+      "span": 1,
+      "reference": "tax-category"
+     }
+    ]
+   }
+  ]
+ },
+ {
+  "name": "posting.update-vendor-group",
+  "hidden": [
+   "commandId"
+  ],
+  "words": {
+   "en": [],
+   "et": []
+  },
+  "sections": [
+   {
+    "id": "main",
+    "collapsed": false,
+    "items": [
+     {
+      "path": "code",
+      "widget": "lookup",
+      "type": "reference",
+      "span": 1,
+      "reference": "vendor-posting-group"
+     },
+     {
+      "path": "description",
+      "widget": "text",
+      "type": "text",
+      "span": 1
+     },
+     {
+      "path": "payablesAccount",
+      "widget": "lookup",
+      "type": "reference",
+      "span": 1,
+      "reference": "posting-account"
+     }
+    ]
+   }
+  ]
+ },
+ {
+  "name": "project-entry.approve",
+  "hidden": [
+   "commandId"
+  ],
+  "words": {
+   "en": [],
+   "et": []
+  },
+  "sections": [
+   {
+    "id": "main",
+    "collapsed": false,
+    "items": [
+     {
+      "path": "entryIds",
+      "widget": "grid",
+      "type": "lines",
+      "span": 2
+     }
+    ]
+   }
+  ]
+ },
+ {
+  "name": "project-entry.record-expense",
+  "hidden": [
+   "commandId"
+  ],
+  "words": {
+   "en": [],
+   "et": []
+  },
+  "sections": [
+   {
+    "id": "main",
+    "collapsed": false,
+    "items": [
+     {
+      "path": "entryId",
+      "widget": "text",
+      "type": "text",
+      "span": 1
+     },
+     {
+      "path": "projectCode",
+      "widget": "lookup",
+      "type": "reference",
+      "span": 1,
+      "reference": "project"
+     },
+     {
+      "path": "taskCode",
+      "widget": "text",
+      "type": "text",
+      "span": 1
+     },
+     {
+      "path": "date",
+      "widget": "date",
+      "type": "date",
+      "span": 1
+     },
+     {
+      "path": "description",
+      "widget": "text",
+      "type": "text",
+      "span": 1
+     },
+     {
+      "path": "amount",
+      "widget": "number",
+      "type": "decimal",
+      "span": 1
+     },
+     {
+      "path": "billableAmount",
+      "widget": "number",
+      "type": "decimal",
+      "span": 1
+     },
+     {
+      "path": "billable",
+      "widget": "lookup",
+      "type": "boolean",
+      "span": 1
+     },
+     {
+      "path": "resourceId",
+      "widget": "lookup",
+      "type": "reference",
+      "span": 1,
+      "reference": "resource"
+     }
+    ]
+   }
+  ]
+ },
+ {
+  "name": "project-entry.record-time",
+  "hidden": [
+   "commandId"
+  ],
+  "words": {
+   "en": [],
+   "et": []
+  },
+  "sections": [
+   {
+    "id": "main",
+    "collapsed": false,
+    "items": [
+     {
+      "path": "entryId",
+      "widget": "text",
+      "type": "text",
+      "span": 1
+     },
+     {
+      "path": "projectCode",
+      "widget": "lookup",
+      "type": "reference",
+      "span": 1,
+      "reference": "project"
+     },
+     {
+      "path": "taskCode",
+      "widget": "text",
+      "type": "text",
+      "span": 1
+     },
+     {
+      "path": "resourceId",
+      "widget": "lookup",
+      "type": "reference",
+      "span": 1,
+      "reference": "resource"
+     },
+     {
+      "path": "date",
+      "widget": "date",
+      "type": "date",
+      "span": 1
+     },
+     {
+      "path": "hours",
+      "widget": "number",
+      "type": "decimal",
+      "span": 1,
+      "scale": 2
+     },
+     {
+      "path": "description",
+      "widget": "text",
+      "type": "text",
+      "span": 1
+     },
+     {
+      "path": "billable",
+      "widget": "lookup",
+      "type": "boolean",
+      "span": 1
+     }
+    ]
+   }
+  ]
+ },
+ {
+  "name": "project-entry.reject",
+  "hidden": [
+   "commandId"
+  ],
+  "words": {
+   "en": [],
+   "et": []
+  },
+  "sections": [
+   {
+    "id": "main",
+    "collapsed": false,
+    "items": [
+     {
+      "path": "entryId",
+      "widget": "lookup",
+      "type": "reference",
+      "span": 1,
+      "reference": "project-entry"
+     },
+     {
+      "path": "reason",
+      "widget": "text",
+      "type": "text",
+      "span": 1
+     }
+    ]
+   }
+  ]
+ },
+ {
+  "name": "project-entry.reverse",
+  "hidden": [
+   "commandId"
+  ],
+  "words": {
+   "en": [],
+   "et": []
+  },
+  "sections": [
+   {
+    "id": "main",
+    "collapsed": false,
+    "items": [
+     {
+      "path": "entryId",
+      "widget": "lookup",
+      "type": "reference",
+      "span": 1,
+      "reference": "project-entry"
+     }
+    ]
+   }
+  ]
+ },
+ {
+  "name": "project.complete-milestone",
+  "hidden": [
+   "commandId"
+  ],
+  "words": {
+   "en": [],
+   "et": []
+  },
+  "sections": [
+   {
+    "id": "main",
+    "collapsed": false,
+    "items": [
+     {
+      "path": "projectCode",
+      "widget": "lookup",
+      "type": "reference",
+      "span": 1,
+      "reference": "project"
+     },
+     {
+      "path": "lineCode",
+      "widget": "text",
+      "type": "text",
+      "span": 1
+     },
+     {
+      "path": "completionDate",
+      "widget": "date",
+      "type": "date",
+      "span": 1
+     }
+    ]
+   }
+  ]
+ },
+ {
+  "name": "project.create",
+  "hidden": [
+   "commandId"
+  ],
+  "words": {
+   "en": [
+    "new"
+   ],
+   "et": [
+    "uus"
+   ]
+  },
+  "sections": [
+   {
+    "id": "main",
+    "collapsed": false,
+    "items": [
+     {
+      "path": "projectCode",
+      "widget": "text",
+      "type": "text",
+      "span": 1
+     },
+     {
+      "path": "name",
+      "widget": "text",
+      "type": "text",
+      "span": 1
+     },
+     {
+      "path": "customerId",
+      "widget": "lookup",
+      "type": "reference",
+      "span": 1,
+      "reference": "customer"
+     },
+     {
+      "path": "billingMethod",
+      "widget": "lookup",
+      "type": "enum",
+      "span": 1
+     },
+     {
+      "path": "productGroup",
+      "widget": "lookup",
+      "type": "reference",
+      "span": 1,
+      "reference": "product-posting-group"
+     },
+     {
+      "path": "taxCategory",
+      "widget": "lookup",
+      "type": "reference",
+      "span": 1,
+      "reference": "tax-category"
+     },
+     {
+      "path": "tasks",
+      "widget": "grid",
+      "type": "lines",
+      "span": 2,
+      "fields": [
+       {
+        "name": "code",
+        "type": "text"
+       },
+       {
+        "name": "name",
+        "type": "text"
+       },
+       {
+        "name": "billable",
+        "type": "boolean"
+       }
+      ]
+     },
+     {
+      "path": "budget",
+      "widget": "grid",
+      "type": "lines",
+      "span": 2,
+      "fields": [
+       {
+        "name": "taskCode",
+        "type": "text"
+       },
+       {
+        "name": "resourceId",
+        "type": "reference",
+        "reference": "resource"
+       },
+       {
+        "name": "description",
+        "type": "text"
+       },
+       {
+        "name": "quantity",
+        "type": "decimal",
+        "scale": 6
+       },
+       {
+        "name": "unitCost",
+        "type": "decimal",
+        "scale": 6
+       },
+       {
+        "name": "unitPrice",
+        "type": "decimal",
+        "scale": 6
+       }
+      ]
+     },
+     {
+      "path": "billingPlan",
+      "widget": "grid",
+      "type": "lines",
+      "span": 2,
+      "fields": [
+       {
+        "name": "code",
+        "type": "text"
+       },
+       {
+        "name": "description",
+        "type": "text"
+       },
+       {
+        "name": "amount",
+        "type": "decimal"
+       },
+       {
+        "name": "date",
+        "type": "date"
+       }
+      ]
+     },
+     {
+      "path": "resourcePrices",
+      "widget": "grid",
+      "type": "lines",
+      "span": 2,
+      "fields": [
+       {
+        "name": "resourceId",
+        "type": "reference",
+        "reference": "resource"
+       },
+       {
+        "name": "unitPrice",
+        "type": "decimal",
+        "scale": 6
+       }
+      ]
+     },
+     {
+      "path": "dimensions",
+      "widget": "grid",
+      "type": "lines",
+      "span": 2,
+      "fields": [
+       {
+        "name": "dimension",
+        "type": "text"
+       },
+       {
+        "name": "value",
+        "type": "text"
+       }
+      ]
+     },
+     {
+      "path": "startDate",
+      "widget": "date",
+      "type": "date",
+      "span": 1
+     },
+     {
+      "path": "endDate",
+      "widget": "date",
+      "type": "date",
+      "span": 1
+     }
+    ]
+   }
+  ]
+ },
+ {
+  "name": "project.invoice-billing-plan",
+  "hidden": [
+   "commandId"
+  ],
+  "words": {
+   "en": [],
+   "et": []
+  },
+  "sections": [
+   {
+    "id": "main",
+    "collapsed": false,
+    "items": [
+     {
+      "path": "projectCode",
+      "widget": "lookup",
+      "type": "reference",
+      "span": 1,
+      "reference": "project"
+     },
+     {
+      "path": "postingDate",
+      "widget": "date",
+      "type": "date",
+      "span": 1
+     },
+     {
+      "path": "lineCodes",
+      "widget": "grid",
+      "type": "lines",
+      "span": 2
+     },
+     {
+      "path": "documentDate",
+      "widget": "date",
+      "type": "date",
+      "span": 1
+     },
+     {
+      "path": "dueDate",
+      "widget": "date",
+      "type": "date",
+      "span": 1
+     }
+    ]
+   }
+  ]
+ },
+ {
+  "name": "project.invoice-time-and-expenses",
+  "hidden": [
+   "commandId"
+  ],
+  "words": {
+   "en": [],
+   "et": []
+  },
+  "sections": [
+   {
+    "id": "main",
+    "collapsed": false,
+    "items": [
+     {
+      "path": "projectCode",
+      "widget": "lookup",
+      "type": "reference",
+      "span": 1,
+      "reference": "project"
+     },
+     {
+      "path": "postingDate",
+      "widget": "date",
+      "type": "date",
+      "span": 1
+     },
+     {
+      "path": "upTo",
+      "widget": "date",
+      "type": "date",
+      "span": 1
+     },
+     {
+      "path": "entryIds",
+      "widget": "grid",
+      "type": "lines",
+      "span": 2
+     },
+     {
+      "path": "documentDate",
+      "widget": "date",
+      "type": "date",
+      "span": 1
+     },
+     {
+      "path": "dueDate",
+      "widget": "date",
+      "type": "date",
+      "span": 1
+     }
+    ]
+   }
+  ]
+ },
+ {
+  "name": "project.post-wip",
+  "hidden": [
+   "commandId"
+  ],
+  "words": {
+   "en": [],
+   "et": []
+  },
+  "sections": [
+   {
+    "id": "main",
+    "collapsed": false,
+    "items": [
+     {
+      "path": "projectCode",
+      "widget": "lookup",
+      "type": "reference",
+      "span": 1,
+      "reference": "project"
+     },
+     {
+      "path": "asOf",
+      "widget": "date",
+      "type": "date",
+      "span": 1
+     },
+     {
+      "path": "postingDate",
+      "widget": "date",
+      "type": "date",
+      "span": 1
+     }
+    ]
+   }
+  ]
+ },
+ {
+  "name": "project.set-posting-setup",
+  "hidden": [
+   "commandId"
+  ],
+  "words": {
+   "en": [],
+   "et": []
+  },
+  "sections": [
+   {
+    "id": "main",
+    "collapsed": false,
+    "items": [
+     {
+      "path": "wipAccount",
+      "widget": "lookup",
+      "type": "reference",
+      "span": 1,
+      "reference": "posting-account"
+     },
+     {
+      "path": "wipRevenueAccount",
+      "widget": "lookup",
+      "type": "reference",
+      "span": 1,
+      "reference": "posting-account"
+     }
+    ]
+   }
+  ]
+ },
+ {
+  "name": "project.update",
+  "hidden": [
+   "commandId"
+  ],
+  "words": {
+   "en": [],
+   "et": []
+  },
+  "sections": [
+   {
+    "id": "main",
+    "collapsed": false,
+    "items": [
+     {
+      "path": "projectCode",
+      "widget": "lookup",
+      "type": "reference",
+      "span": 1,
+      "reference": "project"
+     },
+     {
+      "path": "name",
+      "widget": "text",
+      "type": "text",
+      "span": 1
+     },
+     {
+      "path": "tasks",
+      "widget": "grid",
+      "type": "lines",
+      "span": 2,
+      "fields": [
+       {
+        "name": "code",
+        "type": "text"
+       },
+       {
+        "name": "name",
+        "type": "text"
+       },
+       {
+        "name": "billable",
+        "type": "boolean"
+       }
+      ]
+     },
+     {
+      "path": "budget",
+      "widget": "grid",
+      "type": "lines",
+      "span": 2,
+      "fields": [
+       {
+        "name": "taskCode",
+        "type": "text"
+       },
+       {
+        "name": "resourceId",
+        "type": "reference",
+        "reference": "resource"
+       },
+       {
+        "name": "description",
+        "type": "text"
+       },
+       {
+        "name": "quantity",
+        "type": "decimal",
+        "scale": 6
+       },
+       {
+        "name": "unitCost",
+        "type": "decimal",
+        "scale": 6
+       },
+       {
+        "name": "unitPrice",
+        "type": "decimal",
+        "scale": 6
+       }
+      ]
+     },
+     {
+      "path": "billingPlan",
+      "widget": "grid",
+      "type": "lines",
+      "span": 2,
+      "fields": [
+       {
+        "name": "code",
+        "type": "text"
+       },
+       {
+        "name": "description",
+        "type": "text"
+       },
+       {
+        "name": "amount",
+        "type": "decimal"
+       },
+       {
+        "name": "date",
+        "type": "date"
+       }
+      ]
+     },
+     {
+      "path": "resourcePrices",
+      "widget": "grid",
+      "type": "lines",
+      "span": 2,
+      "fields": [
+       {
+        "name": "resourceId",
+        "type": "reference",
+        "reference": "resource"
+       },
+       {
+        "name": "unitPrice",
+        "type": "decimal",
+        "scale": 6
+       }
+      ]
+     },
+     {
+      "path": "dimensions",
+      "widget": "grid",
+      "type": "lines",
+      "span": 2,
+      "fields": [
+       {
+        "name": "dimension",
+        "type": "text"
+       },
+       {
+        "name": "value",
+        "type": "text"
+       }
+      ]
+     },
+     {
+      "path": "startDate",
+      "widget": "date",
+      "type": "date",
+      "span": 1
+     },
+     {
+      "path": "endDate",
+      "widget": "date",
+      "type": "date",
+      "span": 1
+     },
+     {
+      "path": "expectedVersion",
+      "widget": "number",
+      "type": "integer",
+      "span": 1
+     }
+    ]
+   }
+  ]
+ },
+ {
+  "name": "purchase.post-credit-memo",
+  "hidden": [
+   "commandId"
+  ],
+  "words": {
+   "en": [
+    "credit",
+    "note"
+   ],
+   "et": [
+    "kreeditarve",
+    "ostu"
+   ]
+  },
+  "sections": [
+   {
+    "id": "main",
+    "collapsed": false,
+    "items": [
+     {
+      "path": "invoiceNo",
+      "widget": "lookup",
+      "type": "reference",
+      "span": 1,
+      "reference": "purchase-invoice"
+     },
+     {
+      "path": "postingDate",
+      "widget": "date",
+      "type": "date",
+      "span": 1
+     },
+     {
+      "path": "documentDate",
+      "widget": "date",
+      "type": "date",
+      "span": 1
+     },
+     {
+      "path": "vendorCreditMemoNo",
+      "widget": "text",
+      "type": "text",
+      "span": 1
+     }
+    ]
+   }
+  ]
+ },
+ {
+  "name": "purchase.post-invoice",
+  "hidden": [
+   "commandId"
+  ],
+  "words": {
+   "en": [
+    "bill",
+    "invoice",
+    "supplier",
+    "vendor"
+   ],
+   "et": [
+    "arve",
+    "hankija",
+    "ostuarve",
+    "sisestatud"
+   ]
+  },
+  "sections": [
+   {
+    "id": "main",
+    "collapsed": false,
+    "items": [
+     {
+      "path": "vendorId",
+      "widget": "lookup",
+      "type": "reference",
+      "span": 1,
+      "reference": "vendor"
+     },
+     {
+      "path": "vendorInvoiceNo",
+      "widget": "text",
+      "type": "text",
+      "span": 1
+     },
+     {
+      "path": "documentDate",
+      "widget": "date",
+      "type": "date",
+      "span": 1
+     },
+     {
+      "path": "postingDate",
+      "widget": "date",
+      "type": "date",
+      "span": 1
+     },
+     {
+      "path": "lines",
+      "widget": "grid",
+      "type": "lines",
+      "span": 2,
+      "fields": [
+       {
+        "name": "description",
+        "type": "text"
+       },
+       {
+        "name": "quantity",
+        "type": "decimal",
+        "scale": 6
+       },
+       {
+        "name": "unitPrice",
+        "type": "decimal",
+        "scale": 6
+       },
+       {
+        "name": "account",
+        "type": "reference",
+        "reference": "posting-account"
+       },
+       {
+        "name": "taxCategory",
+        "type": "reference",
+        "reference": "tax-category"
+       },
+       {
+        "name": "productGroup",
+        "type": "reference",
+        "reference": "product-posting-group"
+       }
+      ]
+     },
+     {
+      "path": "supplyDate",
+      "widget": "date",
+      "type": "date",
+      "span": 1
+     },
+     {
+      "path": "dueDate",
+      "widget": "date",
+      "type": "date",
+      "span": 1
+     },
+     {
+      "path": "currency",
+      "widget": "text",
+      "type": "text",
+      "span": 1
+     },
+     {
+      "path": "inboundEInvoiceId",
+      "widget": "lookup",
+      "type": "reference",
+      "span": 1,
+      "reference": "inbound-e-invoice"
+     }
+    ]
+   }
+  ]
+ },
+ {
+  "name": "resource.create",
+  "hidden": [
+   "commandId",
+   "resourceId"
+  ],
+  "words": {
+   "en": [
+    "new"
+   ],
+   "et": [
+    "uus"
+   ]
+  },
+  "sections": [
+   {
+    "id": "main",
+    "collapsed": false,
+    "items": [
+     {
+      "path": "name",
+      "widget": "text",
+      "type": "text",
+      "span": 1
+     },
+     {
+      "path": "unitCost",
+      "widget": "number",
+      "type": "decimal",
+      "span": 1,
+      "scale": 6
+     },
+     {
+      "path": "unitPrice",
+      "widget": "number",
+      "type": "decimal",
+      "span": 1,
+      "scale": 6
+     },
+     {
+      "path": "calendarCode",
+      "widget": "lookup",
+      "type": "reference",
+      "span": 1,
+      "reference": "calendar"
+     },
+     {
+      "path": "userId",
+      "widget": "text",
+      "type": "text",
+      "span": 1
+     }
+    ]
+   }
+  ]
+ },
+ {
+  "name": "resource.set-price",
+  "hidden": [
+   "commandId"
+  ],
+  "words": {
+   "en": [],
+   "et": []
+  },
+  "sections": [
+   {
+    "id": "main",
+    "collapsed": false,
+    "items": [
+     {
+      "path": "resourceId",
+      "widget": "lookup",
+      "type": "reference",
+      "span": 1,
+      "reference": "resource"
+     },
+     {
+      "path": "validFrom",
+      "widget": "date",
+      "type": "date",
+      "span": 1
+     },
+     {
+      "path": "unitCost",
+      "widget": "number",
+      "type": "decimal",
+      "span": 1,
+      "scale": 6
+     },
+     {
+      "path": "unitPrice",
+      "widget": "number",
+      "type": "decimal",
+      "span": 1,
+      "scale": 6
+     }
+    ]
+   }
+  ]
+ },
+ {
+  "name": "resource.update",
+  "hidden": [
+   "commandId"
+  ],
+  "words": {
+   "en": [],
+   "et": []
+  },
+  "sections": [
+   {
+    "id": "main",
+    "collapsed": false,
+    "items": [
+     {
+      "path": "resourceId",
+      "widget": "lookup",
+      "type": "reference",
+      "span": 1,
+      "reference": "resource"
+     },
+     {
+      "path": "name",
+      "widget": "text",
+      "type": "text",
+      "span": 1
+     },
+     {
+      "path": "calendarCode",
+      "widget": "lookup",
+      "type": "reference",
+      "span": 1,
+      "reference": "calendar"
+     },
+     {
+      "path": "userId",
+      "widget": "text",
+      "type": "text",
+      "span": 1
+     },
+     {
+      "path": "blocked",
+      "widget": "lookup",
+      "type": "boolean",
+      "span": 1
+     },
+     {
+      "path": "expectedVersion",
+      "widget": "number",
+      "type": "integer",
+      "span": 1
+     }
+    ]
+   }
+  ]
+ },
+ {
+  "name": "sales.accept-quote",
+  "hidden": [
+   "commandId"
+  ],
+  "words": {
+   "en": [],
+   "et": []
+  },
+  "sections": [
+   {
+    "id": "main",
+    "collapsed": false,
+    "items": [
+     {
+      "path": "quoteId",
+      "widget": "lookup",
+      "type": "reference",
+      "span": 1,
+      "reference": "sales-quote"
+     },
+     {
+      "path": "acceptedOn",
+      "widget": "date",
+      "type": "date",
+      "span": 1
+     }
+    ]
+   }
+  ]
+ },
+ {
+  "name": "sales.create-quote",
+  "hidden": [
+   "commandId",
+   "quoteId"
+  ],
+  "words": {
+   "en": [],
+   "et": []
+  },
+  "sections": [
+   {
+    "id": "main",
+    "collapsed": false,
+    "items": [
+     {
+      "path": "customerId",
+      "widget": "lookup",
+      "type": "reference",
+      "span": 1,
+      "reference": "customer"
+     },
+     {
+      "path": "quoteDate",
+      "widget": "date",
+      "type": "date",
+      "span": 1
+     },
+     {
+      "path": "validUntil",
+      "widget": "date",
+      "type": "date",
+      "span": 1
+     },
+     {
+      "path": "lines",
+      "widget": "grid",
+      "type": "lines",
+      "span": 2,
+      "fields": [
+       {
+        "name": "description",
+        "type": "text"
+       },
+       {
+        "name": "quantity",
+        "type": "decimal",
+        "scale": 6
+       },
+       {
+        "name": "unitPrice",
+        "type": "decimal",
+        "scale": 6
+       },
+       {
+        "name": "productGroup",
+        "type": "reference",
+        "reference": "product-posting-group"
+       },
+       {
+        "name": "taxCategory",
+        "type": "reference",
+        "reference": "tax-category"
+       }
+      ]
+     },
+     {
+      "path": "currency",
+      "widget": "text",
+      "type": "text",
+      "span": 1
+     },
+     {
+      "path": "contactId",
+      "widget": "lookup",
+      "type": "reference",
+      "span": 1,
+      "reference": "contact"
+     },
+     {
+      "path": "opportunityId",
+      "widget": "lookup",
+      "type": "reference",
+      "span": 1,
+      "reference": "opportunity"
+     },
+     {
+      "path": "reference",
+      "widget": "text",
+      "type": "text",
+      "span": 1
+     }
+    ]
+   }
+  ]
+ },
+ {
+  "name": "sales.decline-quote",
+  "hidden": [
+   "commandId"
+  ],
+  "words": {
+   "en": [],
+   "et": []
+  },
+  "sections": [
+   {
+    "id": "main",
+    "collapsed": false,
+    "items": [
+     {
+      "path": "quoteId",
+      "widget": "lookup",
+      "type": "reference",
+      "span": 1,
+      "reference": "sales-quote"
+     },
+     {
+      "path": "declinedOn",
+      "widget": "date",
+      "type": "date",
+      "span": 1
+     },
+     {
+      "path": "reason",
+      "widget": "text",
+      "type": "text",
+      "span": 1
+     }
+    ]
+   }
+  ]
+ },
+ {
+  "name": "sales.expire-quote",
+  "hidden": [
+   "commandId"
+  ],
+  "words": {
+   "en": [],
+   "et": []
+  },
+  "sections": [
+   {
+    "id": "main",
+    "collapsed": false,
+    "items": [
+     {
+      "path": "quoteId",
+      "widget": "lookup",
+      "type": "reference",
+      "span": 1,
+      "reference": "sales-quote"
+     },
+     {
+      "path": "asOf",
+      "widget": "date",
+      "type": "date",
+      "span": 1
+     }
+    ]
+   }
+  ]
+ },
+ {
+  "name": "sales.issue-quote",
+  "hidden": [
+   "commandId"
+  ],
+  "words": {
+   "en": [],
+   "et": []
+  },
+  "sections": [
+   {
+    "id": "main",
+    "collapsed": false,
+    "items": [
+     {
+      "path": "quoteId",
+      "widget": "lookup",
+      "type": "reference",
+      "span": 1,
+      "reference": "sales-quote"
+     }
+    ]
+   }
+  ]
+ },
+ {
+  "name": "sales.post-credit-memo",
+  "hidden": [
+   "commandId"
+  ],
+  "words": {
+   "en": [
+    "credit",
+    "note",
+    "refund"
+   ],
+   "et": [
+    "arve",
+    "kreeditarve",
+    "tuhistamine"
+   ]
+  },
+  "sections": [
+   {
+    "id": "main",
+    "collapsed": false,
+    "items": [
+     {
+      "path": "invoiceNo",
+      "widget": "lookup",
+      "type": "reference",
+      "span": 1,
+      "reference": "sales-invoice"
+     },
+     {
+      "path": "postingDate",
+      "widget": "date",
+      "type": "date",
+      "span": 1
+     },
+     {
+      "path": "documentDate",
+      "widget": "date",
+      "type": "date",
+      "span": 1
+     },
+     {
+      "path": "reason",
+      "widget": "text",
+      "type": "text",
+      "span": 1
+     }
+    ]
+   }
+  ]
+ },
+ {
+  "name": "sales.post-invoice",
+  "hidden": [
+   "commandId"
+  ],
+  "words": {
+   "en": [
+    "bill",
+    "customer",
+    "invoice",
+    "new"
+   ],
+   "et": [
+    "arve",
+    "koostamine",
+    "muugiarve",
+    "uus"
+   ]
+  },
+  "sections": [
+   {
+    "id": "main",
+    "collapsed": false,
+    "items": [
+     {
+      "path": "customerId",
+      "widget": "lookup",
+      "type": "reference",
+      "span": 1,
+      "reference": "customer"
+     },
+     {
+      "path": "postingDate",
+      "widget": "date",
+      "type": "date",
+      "span": 1
+     },
+     {
+      "path": "lines",
+      "widget": "grid",
+      "type": "lines",
+      "span": 2,
+      "fields": [
+       {
+        "name": "description",
+        "type": "text"
+       },
+       {
+        "name": "quantity",
+        "type": "decimal",
+        "scale": 6
+       },
+       {
+        "name": "unitPrice",
+        "type": "decimal",
+        "scale": 6
+       },
+       {
+        "name": "productGroup",
+        "type": "reference",
+        "reference": "product-posting-group"
+       },
+       {
+        "name": "taxCategory",
+        "type": "reference",
+        "reference": "tax-category"
+       }
+      ]
+     },
+     {
+      "path": "documentDate",
+      "widget": "date",
+      "type": "date",
+      "span": 1
+     },
+     {
+      "path": "supplyDate",
+      "widget": "date",
+      "type": "date",
+      "span": 1
+     },
+     {
+      "path": "dueDate",
+      "widget": "date",
+      "type": "date",
+      "span": 1
+     },
+     {
+      "path": "currency",
+      "widget": "text",
+      "type": "text",
+      "span": 1
+     },
+     {
+      "path": "reference",
+      "widget": "text",
+      "type": "text",
+      "span": 1
+     },
+     {
+      "path": "quoteId",
+      "widget": "lookup",
+      "type": "reference",
+      "span": 1,
+      "reference": "sales-quote"
+     }
+    ]
+   }
+  ]
+ },
+ {
+  "name": "sales.revise-quote",
+  "hidden": [
+   "commandId"
+  ],
+  "words": {
+   "en": [],
+   "et": []
+  },
+  "sections": [
+   {
+    "id": "main",
+    "collapsed": false,
+    "items": [
+     {
+      "path": "quoteId",
+      "widget": "lookup",
+      "type": "reference",
+      "span": 1,
+      "reference": "sales-quote"
+     }
+    ]
+   }
+  ]
+ },
+ {
+  "name": "sales.update-quote",
+  "hidden": [
+   "commandId"
+  ],
+  "words": {
+   "en": [],
+   "et": []
+  },
+  "sections": [
+   {
+    "id": "main",
+    "collapsed": false,
+    "items": [
+     {
+      "path": "quoteId",
+      "widget": "lookup",
+      "type": "reference",
+      "span": 1,
+      "reference": "sales-quote"
+     },
+     {
+      "path": "customerId",
+      "widget": "lookup",
+      "type": "reference",
+      "span": 1,
+      "reference": "customer"
+     },
+     {
+      "path": "quoteDate",
+      "widget": "date",
+      "type": "date",
+      "span": 1
+     },
+     {
+      "path": "validUntil",
+      "widget": "date",
+      "type": "date",
+      "span": 1
+     },
+     {
+      "path": "lines",
+      "widget": "grid",
+      "type": "lines",
+      "span": 2,
+      "fields": [
+       {
+        "name": "description",
+        "type": "text"
+       },
+       {
+        "name": "quantity",
+        "type": "decimal",
+        "scale": 6
+       },
+       {
+        "name": "unitPrice",
+        "type": "decimal",
+        "scale": 6
+       },
+       {
+        "name": "productGroup",
+        "type": "reference",
+        "reference": "product-posting-group"
+       },
+       {
+        "name": "taxCategory",
+        "type": "reference",
+        "reference": "tax-category"
+       }
+      ]
+     },
+     {
+      "path": "currency",
+      "widget": "text",
+      "type": "text",
+      "span": 1
+     },
+     {
+      "path": "contactId",
+      "widget": "lookup",
+      "type": "reference",
+      "span": 1,
+      "reference": "contact"
+     },
+     {
+      "path": "opportunityId",
+      "widget": "lookup",
+      "type": "reference",
+      "span": 1,
+      "reference": "opportunity"
+     },
+     {
+      "path": "reference",
+      "widget": "text",
+      "type": "text",
+      "span": 1
+     }
+    ]
+   }
+  ]
+ },
+ {
+  "name": "schedule.create",
+  "hidden": [
+   "commandId"
+  ],
+  "words": {
+   "en": [
+    "new"
+   ],
+   "et": [
+    "uus"
+   ]
+  },
+  "sections": [
+   {
+    "id": "main",
+    "collapsed": false,
+    "items": [
+     {
+      "path": "code",
+      "widget": "text",
+      "type": "text",
+      "span": 1
+     },
+     {
+      "path": "name",
+      "widget": "text",
+      "type": "text",
+      "span": 1
+     },
+     {
+      "path": "steps",
+      "widget": "grid",
+      "type": "lines",
+      "span": 2,
+      "fields": [
+       {
+        "name": "command",
+        "type": "text"
+       },
+       {
+        "name": "arguments",
+        "type": "text"
+       }
+      ]
+     },
+     {
+      "path": "enabled",
+      "widget": "lookup",
+      "type": "boolean",
+      "span": 1
+     }
+    ]
+   }
+  ]
+ },
+ {
+  "name": "schedule.pause",
+  "hidden": [
+   "commandId"
+  ],
+  "words": {
+   "en": [],
+   "et": []
+  },
+  "sections": [
+   {
+    "id": "main",
+    "collapsed": false,
+    "items": [
+     {
+      "path": "code",
+      "widget": "text",
+      "type": "text",
+      "span": 1
+     }
+    ]
+   }
+  ]
+ },
+ {
+  "name": "schedule.resume",
+  "hidden": [
+   "commandId"
+  ],
+  "words": {
+   "en": [],
+   "et": []
+  },
+  "sections": [
+   {
+    "id": "main",
+    "collapsed": false,
+    "items": [
+     {
+      "path": "code",
+      "widget": "text",
+      "type": "text",
+      "span": 1
+     }
+    ]
+   }
+  ]
+ },
+ {
+  "name": "schedule.update",
+  "hidden": [
+   "commandId"
+  ],
+  "words": {
+   "en": [],
+   "et": []
+  },
+  "sections": [
+   {
+    "id": "main",
+    "collapsed": false,
+    "items": [
+     {
+      "path": "code",
+      "widget": "text",
+      "type": "text",
+      "span": 1
+     },
+     {
+      "path": "name",
+      "widget": "text",
+      "type": "text",
+      "span": 1
+     },
+     {
+      "path": "steps",
+      "widget": "grid",
+      "type": "lines",
+      "span": 2,
+      "fields": [
+       {
+        "name": "command",
+        "type": "text"
+       },
+       {
+        "name": "arguments",
+        "type": "text"
+       }
+      ]
+     }
+    ]
+   }
+  ]
+ },
+ {
+  "name": "settlement.apply-credit-memo",
+  "hidden": [
+   "commandId"
+  ],
+  "words": {
+   "en": [],
+   "et": []
+  },
+  "sections": [
+   {
+    "id": "main",
+    "collapsed": false,
+    "items": [
+     {
+      "path": "creditMemoNo",
+      "widget": "lookup",
+      "type": "reference",
+      "span": 1,
+      "reference": "open-item"
+     },
+     {
+      "path": "postingDate",
+      "widget": "date",
+      "type": "date",
+      "span": 1
+     },
+     {
+      "path": "applications",
+      "widget": "grid",
+      "type": "lines",
+      "span": 2,
+      "fields": [
+       {
+        "name": "documentNo",
+        "type": "reference",
+        "reference": "open-item"
+       },
+       {
+        "name": "amount",
+        "type": "decimal",
+        "scale": 4
+       }
+      ]
+     }
+    ]
+   }
+  ]
+ },
+ {
+  "name": "settlement.apply-payment",
+  "hidden": [
+   "commandId"
+  ],
+  "words": {
+   "en": [],
+   "et": []
+  },
+  "sections": [
+   {
+    "id": "main",
+    "collapsed": false,
+    "items": [
+     {
+      "path": "paymentNo",
+      "widget": "lookup",
+      "type": "reference",
+      "span": 1,
+      "reference": "open-item"
+     },
+     {
+      "path": "postingDate",
+      "widget": "date",
+      "type": "date",
+      "span": 1
+     },
+     {
+      "path": "applications",
+      "widget": "grid",
+      "type": "lines",
+      "span": 2,
+      "fields": [
+       {
+        "name": "documentNo",
+        "type": "reference",
+        "reference": "open-item"
+       },
+       {
+        "name": "amount",
+        "type": "decimal",
+        "scale": 4
+       }
+      ]
+     }
+    ]
+   }
+  ]
+ },
+ {
+  "name": "settlement.unapply",
+  "hidden": [
+   "commandId"
+  ],
+  "words": {
+   "en": [],
+   "et": []
+  },
+  "sections": [
+   {
+    "id": "main",
+    "collapsed": false,
+    "items": [
+     {
+      "path": "settlementId",
+      "widget": "text",
+      "type": "text",
+      "span": 1
+     },
+     {
+      "path": "postingDate",
+      "widget": "date",
+      "type": "date",
+      "span": 1
+     }
+    ]
+   }
+  ]
+ },
+ {
+  "name": "tax.create-category",
+  "hidden": [
+   "commandId"
+  ],
+  "words": {
+   "en": [
+    "sales",
+    "tax",
+    "vat"
+   ],
+   "et": [
+    "kaibemaks",
+    "km",
+    "maksukategooria"
+   ]
+  },
+  "sections": [
+   {
+    "id": "main",
+    "collapsed": false,
+    "items": [
+     {
+      "path": "code",
+      "widget": "text",
+      "type": "text",
+      "span": 1
+     },
+     {
+      "path": "name",
+      "widget": "text",
+      "type": "text",
+      "span": 1
+     },
+     {
+      "path": "treatment",
+      "widget": "lookup",
+      "type": "enum",
+      "span": 1
+     },
+     {
+      "path": "rates",
+      "widget": "grid",
+      "type": "lines",
+      "span": 2,
+      "fields": [
+       {
+        "name": "validFrom",
+        "type": "date"
+       },
+       {
+        "name": "percent",
+        "type": "decimal"
+       }
+      ]
+     },
+     {
+      "path": "payableAccount",
+      "widget": "text",
+      "type": "text",
+      "span": 1
+     },
+     {
+      "path": "deductibleAccount",
+      "widget": "text",
+      "type": "text",
+      "span": 1
+     },
+     {
+      "path": "reverseChargePayableAccount",
+      "widget": "text",
+      "type": "text",
+      "span": 1
+     },
+     {
+      "path": "reportCode",
+      "widget": "text",
+      "type": "text",
+      "span": 1
+     },
+     {
+      "path": "invoiceNote",
+      "widget": "text",
+      "type": "text",
+      "span": 1
+     }
+    ]
+   }
+  ]
+ },
+ {
+  "name": "tax.set-rate",
+  "hidden": [
+   "commandId"
+  ],
+  "words": {
+   "en": [
+    "rate",
+    "vat"
+   ],
+   "et": [
+    "kaibemaks",
+    "kaibemaksumaar",
+    "km"
+   ]
+  },
+  "sections": [
+   {
+    "id": "main",
+    "collapsed": false,
+    "items": [
+     {
+      "path": "category",
+      "widget": "lookup",
+      "type": "reference",
+      "span": 1,
+      "reference": "tax-category"
+     },
+     {
+      "path": "validFrom",
+      "widget": "date",
+      "type": "date",
+      "span": 1
+     },
+     {
+      "path": "percent",
+      "widget": "number",
+      "type": "decimal",
+      "span": 1
+     }
+    ]
+   }
+  ]
+ },
+ {
+  "name": "tax.set-treatment-mapping",
+  "hidden": [
+   "commandId"
+  ],
+  "words": {
+   "en": [],
+   "et": []
+  },
+  "sections": [
+   {
+    "id": "main",
+    "collapsed": false,
+    "items": [
+     {
+      "path": "treatment",
+      "widget": "lookup",
+      "type": "enum",
+      "span": 1
+     },
+     {
+      "path": "rows",
+      "widget": "grid",
+      "type": "lines",
+      "span": 2,
+      "fields": [
+       {
+        "name": "direction",
+        "type": "enum"
+       },
+       {
+        "name": "category",
+        "type": "reference",
+        "reference": "tax-category"
+       },
+       {
+        "name": "effectiveCategory",
+        "type": "reference",
+        "reference": "tax-category"
+       },
+       {
+        "name": "productGroup",
+        "type": "reference",
+        "reference": "product-posting-group"
+       }
+      ]
+     }
+    ]
+   }
+  ]
+ },
+ {
+  "name": "tax.update-category",
+  "hidden": [
+   "commandId"
+  ],
+  "words": {
+   "en": [
+    "vat"
+   ],
+   "et": [
+    "kaibemaks",
+    "km"
+   ]
+  },
+  "sections": [
+   {
+    "id": "main",
+    "collapsed": false,
+    "items": [
+     {
+      "path": "code",
+      "widget": "lookup",
+      "type": "reference",
+      "span": 1,
+      "reference": "tax-category"
+     },
+     {
+      "path": "name",
+      "widget": "text",
+      "type": "text",
+      "span": 1
+     },
+     {
+      "path": "payableAccount",
+      "widget": "text",
+      "type": "text",
+      "span": 1
+     },
+     {
+      "path": "deductibleAccount",
+      "widget": "text",
+      "type": "text",
+      "span": 1
+     },
+     {
+      "path": "reverseChargePayableAccount",
+      "widget": "text",
+      "type": "text",
+      "span": 1
+     },
+     {
+      "path": "reportCode",
+      "widget": "text",
+      "type": "text",
+      "span": 1
+     },
+     {
+      "path": "invoiceNote",
+      "widget": "text",
+      "type": "text",
+      "span": 1
+     }
+    ]
+   }
+  ]
+ },
+ {
+  "name": "vat.amend-return",
+  "hidden": [
+   "commandId"
+  ],
+  "words": {
+   "en": [],
+   "et": []
+  },
+  "sections": [
+   {
+    "id": "main",
+    "collapsed": false,
+    "items": [
+     {
+      "path": "returnCode",
+      "widget": "text",
+      "type": "text",
+      "span": 1
+     },
+     {
+      "path": "periodStart",
+      "widget": "date",
+      "type": "date",
+      "span": 1
+     },
+     {
+      "path": "channel",
+      "widget": "text",
+      "type": "text",
+      "span": 1
+     },
+     {
+      "path": "expectedHash",
+      "widget": "text",
+      "type": "text",
+      "span": 1
+     }
+    ]
+   }
+  ]
+ },
+ {
+  "name": "vat.file-return",
+  "hidden": [
+   "commandId"
+  ],
+  "words": {
+   "en": [],
+   "et": []
+  },
+  "sections": [
+   {
+    "id": "main",
+    "collapsed": false,
+    "items": [
+     {
+      "path": "returnCode",
+      "widget": "text",
+      "type": "text",
+      "span": 1
+     },
+     {
+      "path": "periodStart",
+      "widget": "date",
+      "type": "date",
+      "span": 1
+     },
+     {
+      "path": "channel",
+      "widget": "text",
+      "type": "text",
+      "span": 1
+     },
+     {
+      "path": "expectedHash",
+      "widget": "text",
+      "type": "text",
+      "span": 1
+     }
+    ]
+   }
+  ]
+ },
+ {
+  "name": "vat.record-filing-result",
+  "hidden": [
+   "commandId"
+  ],
+  "words": {
+   "en": [],
+   "et": []
+  },
+  "sections": [
+   {
+    "id": "main",
+    "collapsed": false,
+    "items": [
+     {
+      "path": "returnCode",
+      "widget": "text",
+      "type": "text",
+      "span": 1
+     },
+     {
+      "path": "periodStart",
+      "widget": "date",
+      "type": "date",
+      "span": 1
+     },
+     {
+      "path": "filingNo",
+      "widget": "number",
+      "type": "integer",
+      "span": 1
+     },
+     {
+      "path": "outcome",
+      "widget": "lookup",
+      "type": "enum",
+      "span": 1
+     },
+     {
+      "path": "reference",
+      "widget": "text",
+      "type": "text",
+      "span": 1
+     },
+     {
+      "path": "problems",
+      "widget": "grid",
+      "type": "lines",
+      "span": 2
+     }
+    ]
+   }
+  ]
+ },
+ {
+  "name": "vendor.accept-vat-treatment",
+  "hidden": [
+   "commandId"
+  ],
+  "words": {
+   "en": [],
+   "et": []
+  },
+  "sections": [
+   {
+    "id": "main",
+    "collapsed": false,
+    "items": [
+     {
+      "path": "vendorId",
+      "widget": "lookup",
+      "type": "reference",
+      "span": 1,
+      "reference": "vendor"
+     },
+     {
+      "path": "expectedVersion",
+      "widget": "number",
+      "type": "integer",
+      "span": 1
+     }
+    ]
+   }
+  ]
+ },
+ {
+  "name": "vendor.confirm-bank-account-change",
+  "hidden": [
+   "commandId"
+  ],
+  "words": {
+   "en": [],
+   "et": []
+  },
+  "sections": [
+   {
+    "id": "main",
+    "collapsed": false,
+    "items": [
+     {
+      "path": "vendorId",
+      "widget": "lookup",
+      "type": "reference",
+      "span": 1,
+      "reference": "vendor"
+     },
+     {
+      "path": "expectedVersion",
+      "widget": "number",
+      "type": "integer",
+      "span": 1
+     }
+    ]
+   }
+  ]
+ },
+ {
+  "name": "vendor.create",
+  "hidden": [
+   "commandId",
+   "vendorId"
+  ],
+  "words": {
+   "en": [
+    "new",
+    "supplier",
+    "vendor"
+   ],
+   "et": [
+    "hankija",
+    "tarnija",
+    "uus"
+   ]
+  },
+  "sections": [
+   {
+    "id": "main",
+    "collapsed": false,
+    "items": [
+     {
+      "path": "name",
+      "widget": "text",
+      "type": "text",
+      "span": 1
+     },
+     {
+      "path": "postingGroup",
+      "widget": "lookup",
+      "type": "reference",
+      "span": 1,
+      "reference": "vendor-posting-group"
+     },
+     {
+      "path": "paymentTermsDays",
+      "widget": "number",
+      "type": "integer",
+      "span": 1
+     },
+     {
+      "path": "registrationNumber",
+      "widget": "text",
+      "type": "text",
+      "span": 1
+     },
+     {
+      "path": "vatNumber",
+      "widget": "text",
+      "type": "text",
+      "span": 1
+     },
+     {
+      "path": "address",
+      "widget": "text",
+      "type": "text",
+      "span": 1
+     },
+     {
+      "path": "bankAccounts",
+      "widget": "grid",
+      "type": "lines",
+      "span": 2,
+      "fields": [
+       {
+        "name": "iban",
+        "type": "text"
+       },
+       {
+        "name": "bic",
+        "type": "text"
+       }
+      ]
+     },
+     {
+      "path": "vatTreatment",
+      "widget": "lookup",
+      "type": "enum",
+      "span": 1
+     }
+    ]
+   }
+  ]
+ },
+ {
+  "name": "vendor.propose-vat-treatment",
+  "hidden": [
+   "commandId"
+  ],
+  "words": {
+   "en": [],
+   "et": []
+  },
+  "sections": [
+   {
+    "id": "main",
+    "collapsed": false,
+    "items": [
+     {
+      "path": "vendorId",
+      "widget": "lookup",
+      "type": "reference",
+      "span": 1,
+      "reference": "vendor"
+     },
+     {
+      "path": "vatTreatment",
+      "widget": "lookup",
+      "type": "enum",
+      "span": 1
+     },
+     {
+      "path": "expectedVersion",
+      "widget": "number",
+      "type": "integer",
+      "span": 1
+     }
+    ]
+   }
+  ]
+ },
+ {
+  "name": "vendor.record-bank-account-callback",
+  "hidden": [
+   "commandId"
+  ],
+  "words": {
+   "en": [],
+   "et": []
+  },
+  "sections": [
+   {
+    "id": "main",
+    "collapsed": false,
+    "items": [
+     {
+      "path": "vendorId",
+      "widget": "lookup",
+      "type": "reference",
+      "span": 1,
+      "reference": "vendor"
+     },
+     {
+      "path": "expectedVersion",
+      "widget": "number",
+      "type": "integer",
+      "span": 1
+     },
+     {
+      "path": "phoneNumber",
+      "widget": "text",
+      "type": "text",
+      "span": 1
+     },
+     {
+      "path": "calledAt",
+      "widget": "text",
+      "type": "text",
+      "span": 1
+     },
+     {
+      "path": "outcome",
+      "widget": "lookup",
+      "type": "enum",
+      "span": 1
+     },
+     {
+      "path": "contactName",
+      "widget": "text",
+      "type": "text",
+      "span": 1
+     }
+    ]
+   }
+  ]
+ },
+ {
+  "name": "vendor.reject-bank-account-change",
+  "hidden": [
+   "commandId"
+  ],
+  "words": {
+   "en": [],
+   "et": []
+  },
+  "sections": [
+   {
+    "id": "main",
+    "collapsed": false,
+    "items": [
+     {
+      "path": "vendorId",
+      "widget": "lookup",
+      "type": "reference",
+      "span": 1,
+      "reference": "vendor"
+     },
+     {
+      "path": "expectedVersion",
+      "widget": "number",
+      "type": "integer",
+      "span": 1
+     }
+    ]
+   }
+  ]
+ },
+ {
+  "name": "vendor.reject-vat-treatment",
+  "hidden": [
+   "commandId"
+  ],
+  "words": {
+   "en": [],
+   "et": []
+  },
+  "sections": [
+   {
+    "id": "main",
+    "collapsed": false,
+    "items": [
+     {
+      "path": "vendorId",
+      "widget": "lookup",
+      "type": "reference",
+      "span": 1,
+      "reference": "vendor"
+     },
+     {
+      "path": "expectedVersion",
+      "widget": "number",
+      "type": "integer",
+      "span": 1
+     }
+    ]
+   }
+  ]
+ },
+ {
+  "name": "vendor.request-bank-account-change",
+  "hidden": [
+   "commandId"
+  ],
+  "words": {
+   "en": [],
+   "et": []
+  },
+  "sections": [
+   {
+    "id": "main",
+    "collapsed": false,
+    "items": [
+     {
+      "path": "vendorId",
+      "widget": "lookup",
+      "type": "reference",
+      "span": 1,
+      "reference": "vendor"
+     },
+     {
+      "path": "bankAccounts",
+      "widget": "grid",
+      "type": "lines",
+      "span": 2,
+      "fields": [
+       {
+        "name": "iban",
+        "type": "text"
+       },
+       {
+        "name": "bic",
+        "type": "text"
+       }
+      ]
+     },
+     {
+      "path": "expectedVersion",
+      "widget": "number",
+      "type": "integer",
+      "span": 1
+     }
+    ]
+   }
+  ]
+ },
+ {
+  "name": "vendor.restore-version",
+  "hidden": [
+   "commandId"
+  ],
+  "words": {
+   "en": [],
+   "et": []
+  },
+  "sections": [
+   {
+    "id": "main",
+    "collapsed": false,
+    "items": [
+     {
+      "path": "vendorId",
+      "widget": "lookup",
+      "type": "reference",
+      "span": 1,
+      "reference": "vendor"
+     },
+     {
+      "path": "version",
+      "widget": "number",
+      "type": "integer",
+      "span": 1
+     },
+     {
+      "path": "expectedVersion",
+      "widget": "number",
+      "type": "integer",
+      "span": 1
+     }
+    ]
+   }
+  ]
+ },
+ {
+  "name": "vendor.set-callback-phone",
+  "hidden": [
+   "commandId"
+  ],
+  "words": {
+   "en": [],
+   "et": []
+  },
+  "sections": [
+   {
+    "id": "main",
+    "collapsed": false,
+    "items": [
+     {
+      "path": "vendorId",
+      "widget": "lookup",
+      "type": "reference",
+      "span": 1,
+      "reference": "vendor"
+     },
+     {
+      "path": "phone",
+      "widget": "text",
+      "type": "text",
+      "span": 1
+     },
+     {
+      "path": "expectedVersion",
+      "widget": "number",
+      "type": "integer",
+      "span": 1
+     }
+    ]
+   }
+  ]
+ },
+ {
+  "name": "vendor.update",
+  "hidden": [
+   "commandId"
+  ],
+  "words": {
+   "en": [],
+   "et": []
+  },
+  "sections": [
+   {
+    "id": "main",
+    "collapsed": false,
+    "items": [
+     {
+      "path": "vendorId",
+      "widget": "lookup",
+      "type": "reference",
+      "span": 1,
+      "reference": "vendor"
+     },
+     {
+      "path": "name",
+      "widget": "text",
+      "type": "text",
+      "span": 1
+     },
+     {
+      "path": "postingGroup",
+      "widget": "lookup",
+      "type": "reference",
+      "span": 1,
+      "reference": "vendor-posting-group"
+     },
+     {
+      "path": "paymentTermsDays",
+      "widget": "number",
+      "type": "integer",
+      "span": 1
+     },
+     {
+      "path": "registrationNumber",
+      "widget": "text",
+      "type": "text",
+      "span": 1
+     },
+     {
+      "path": "vatNumber",
+      "widget": "text",
+      "type": "text",
+      "span": 1
+     },
+     {
+      "path": "address",
+      "widget": "text",
+      "type": "text",
+      "span": 1
+     },
+     {
+      "path": "expectedVersion",
+      "widget": "number",
+      "type": "integer",
+      "span": 1
+     },
+     {
+      "path": "vatTreatment",
+      "widget": "lookup",
+      "type": "enum",
+      "span": 1
+     }
+    ]
+   }
+  ]
+ }
+]

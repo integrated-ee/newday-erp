@@ -1,0 +1,38 @@
+{
+  "type": "object",
+  "properties": {
+    "customerNo": {
+      "type": "string"
+    },
+    "name": {
+      "type": "string"
+    },
+    "vatNo": {
+      "type": [
+        "string",
+        "null"
+      ]
+    },
+    "currency": {
+      "type": "string"
+    },
+    "custom": {
+      "type": [
+        "object",
+        "null"
+      ],
+      "properties": {},
+      "additionalProperties": false,
+      "x-custom-fields": "customer"
+    }
+  },
+  "required": [
+    "customerNo",
+    "name",
+    "vatNo",
+    "currency"
+  ],
+  "additionalProperties": false,
+  "title": "customer.create",
+  "description": "Create a customer."
+}

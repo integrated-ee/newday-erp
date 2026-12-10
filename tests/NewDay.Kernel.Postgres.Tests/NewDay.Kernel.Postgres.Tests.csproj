@@ -1,0 +1,13 @@
+<Project Sdk="Microsoft.NET.Sdk">
+
+  <ItemGroup>
+    <ProjectReference Include="..\..\src\NewDay.Kernel.Testing\NewDay.Kernel.Testing.csproj" />
+    <ProjectReference Include="..\..\src\NewDay.Kernel\NewDay.Kernel.csproj" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <!-- The toy modules of the in-memory kernel tests, shared as source so both kernels run the same modules. -->
+    <Compile Include="..\NewDay.Kernel.Tests\Toy\*.cs" LinkBase="Toy" />
+  </ItemGroup>
+
+</Project>

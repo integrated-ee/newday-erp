@@ -1,0 +1,434 @@
+using System.Globalization;
+using System.Reflection;
+using System.Text.Json;
+using System.Text.Json.Serialization;
+
+namespace NewDay.Kernel;
+
+/// <summary>
+/// The kernel's handlers of schedules (spec docs/specs/slice-2/currencies.md §1–2): pure functions of the
+/// command, the read context and the catalog. A schedule runs as the principal who last saved it, so the
+/// saving context's actor (and the person it acts for) is written into the record.
+/// </summary>
+internal sealed class ScheduleHandlers(ModuleCatalog catalog)
+{
+    /// <summary>
+    /// Options that read a step's arguments into its command type: the kernel's options (strict about
+    /// unknown members and types), but members may be missing, since the command's own validation decides
+    /// on those at run time and an <see cref="IScheduledInput"/> may fill them in.
+    /// </summary>
+    internal static JsonSerializerOptions ArgumentOptions { get; } = CreateArgumentOptions();
+
+    private static string UpdateCommand => ContractNameAttribute.Of(typeof(UpdateSchedule))!;
+
+    private static string CreateCommand => ContractNameAttribute.Of(typeof(CreateSchedule))!;
+
+    /// <summary>
+    /// Fills an omitted or blank <see cref="Recurrence.TimeZone"/> of <c>schedule.create</c> with the company's zone
+    /// (<see cref="CompanyTime.Zone"/>), so the schedule stores it and keeps it when the company's zone changes later; on
+    /// <c>schedule.update</c> with the zone the schedule already has, and the company's only when it has none (spec
+    /// company-time-zone Z21–Z25, open question 7). With no zone to take, the recurrence is left as it is and refused
+    /// with <see cref="ScheduleErrorCodes.InvalidTimeZone"/>. Pure.
+    /// </summary>
+    internal sealed class ZoneDefaulter : ICommandDefaulter<CreateSchedule>, ICommandDefaulter<UpdateSchedule>
+    {
+        public CreateSchedule Default(CreateSchedule command, IReadContext reads)
+        {
+            ArgumentNullException.ThrowIfNull(command);
+            return WithZone(command.Recurrence, null, reads) is { } recurrence ? command with { Recurrence = recurrence } : command;
+        }
+
+        public UpdateSchedule Default(UpdateSchedule command, IReadContext reads)
+        {
+            ArgumentNullException.ThrowIfNull(command);
+            ArgumentNullException.ThrowIfNull(reads);
+            if (command.Recurrence is null || !string.IsNullOrWhiteSpace(command.Recurrence.TimeZone))
+            {
+                return command;
+            }
+
+            var stored = string.IsNullOrWhiteSpace(command.Code) || reads.Context.Company.Value == Guid.Empty
+                ? null
+                : reads.Get<ScheduleState>(Schedules.Record(reads.Context.Company, command.Code))?.Recurrence.TimeZone;
+            return WithZone(command.Recurrence, stored, reads) is { } recurrence ? command with { Recurrence = recurrence } : command;
+        }
+
+        /// <summary>
+        /// The recurrence with <paramref name="stored"/> (the schedule's own zone), else with the company's zone; null to
+        /// leave the command as it is.
+        /// </summary>
+        private static Recurrence? WithZone(Recurrence? recurrence, string? stored, IReadContext reads)
+        {
+            ArgumentNullException.ThrowIfNull(reads);
+            if (recurrence is null || !string.IsNullOrWhiteSpace(recurrence.TimeZone))
+            {
+                return null;
+            }
+
+            if (!string.IsNullOrWhiteSpace(stored))
+            {
+                return recurrence with { TimeZone = stored };
+            }
+
+            if (reads.Context.Company.Value == Guid.Empty)
+            {
+                return null;
+            }
+
+            return reads.Provide(CompanyTime.Zone, new CompanyTimeZoneRequest(reads.Context.Company)) is { } zone
+                ? recurrence with { TimeZone = zone }
+                : null;
+        }
+    }
+
+    /// <summary>The run stream's fold.</summary>
+    /// <remarks>
+    /// The last occurrence of a Missed record is its <c>Through</c>: every occurrence up to it is accounted for. The plans
+    /// of occurrences awaiting approval are remembered (the most recent <see cref="MaxAwaiting"/>), so their approved run
+    /// is accepted later (spec policy-engine decision 14).
+    /// </remarks>
+    public static ScheduleRunState? ApplyRun(ScheduleRunState? state, Event e)
+    {
+        if (e is not ScheduleRunRecorded r)
+        {
+            return state;
+        }
+
+        IReadOnlyList<AwaitingRun> awaiting = state?.Awaiting ?? [];
+        if (r.Outcome == ScheduleRunOutcome.AwaitingApproval && r.PlanId is { } waiting)
+        {
+            awaiting = [.. awaiting.Append(new AwaitingRun(waiting, r.Occurrence)).TakeLast(MaxAwaiting)];
+        }
+        else if (r.PlanId is { } resolved && awaiting.Any(a => a.PlanId == resolved))
+        {
+            // An awaiting occurrence resolved: approved and run, or rejected. A later occurrence may be recorded since.
+            awaiting = [.. awaiting.Where(a => a.PlanId != resolved)];
+            if (state is not null && r.Occurrence < state.LastOccurrence)
+            {
+                return state with { Recorded = state.Recorded + 1, Awaiting = Awaiting(awaiting) };
+            }
+        }
+
+        return new ScheduleRunState(r.Code, r.Through ?? r.Occurrence, r.Outcome, r.PlanId, r.Errors, (state?.Recorded ?? 0) + 1, Awaiting(awaiting));
+    }
+
+    /// <summary>The most awaiting plans a run stream remembers.</summary>
+    private const int MaxAwaiting = 100;
+
+    private static AwaitingRun[]? Awaiting(IEnumerable<AwaitingRun> runs) => runs.ToArray() is { Length: > 0 } list ? list : null;
+
+    /// <summary>The saver's scopes as a schedule stores them: sorted ordinally, without duplicates; null without a token.</summary>
+    internal static IReadOnlyList<string>? ScopesOf(CommandContext context) =>
+        context.Scopes is null ? null : [.. context.Scopes.Distinct(StringComparer.Ordinal).Order(StringComparer.Ordinal)];
+
+    /// <summary>
+    /// Reads a step's arguments as its command: the command (with an empty command id) or the problem,
+    /// with fields under <paramref name="field"/> (<c>steps[i].arguments</c>).
+    /// </summary>
+    /// <param name="commandType">The command type.</param>
+    /// <param name="arguments">The arguments.</param>
+    /// <param name="field">The JSON path of the arguments.</param>
+    internal static (Command? Command, TypedError? Error) Decode(Type commandType, JsonElement arguments, string field)
+    {
+        static TypedError Invalid(string field, string message) =>
+            new(ScheduleErrorCodes.InvalidArguments, message, field, "arguments-read-as-command");
+
+        if (arguments.ValueKind != JsonValueKind.Object)
+        {
+            return (null, Invalid(field, "The arguments must be a JSON object of the command's fields."));
+        }
+
+        foreach (var member in arguments.EnumerateObject())
+        {
+            if (string.Equals(member.Name, "commandId", StringComparison.OrdinalIgnoreCase))
+            {
+                return (null, Invalid(field + "." + member.Name, "Leave out commandId: the scheduler derives one for every occurrence."));
+            }
+        }
+
+        try
+        {
+            return arguments.Deserialize(commandType, ArgumentOptions) is Command command
+                ? (command, null)
+                : (null, Invalid(field, "The arguments do not read as the command."));
+        }
+        catch (Exception e) when (e is JsonException or NotSupportedException or InvalidOperationException or ArgumentException or FormatException)
+        {
+            var path = e is JsonException { Path: { Length: > 1 } p } && p.StartsWith('$') ? p[1..] : string.Empty;
+            return (null, Invalid(field + path, $"The arguments do not read as the command: {e.Message}"));
+        }
+    }
+
+    public Decision Create(CreateSchedule c, IReadContext reads)
+    {
+        var errors = Validate(c.Code, c.Name, c.Steps, c.Recurrence);
+        if (ReasonError(c.Reason) is { } invalidReason)
+        {
+            errors = [.. errors, invalidReason];
+        }
+
+        if (errors.Count > 0)
+        {
+            return Decision.Refuse(errors);
+        }
+
+        var record = Schedules.Record(reads.Context.Company, c.Code);
+        return reads.Get<ScheduleState>(record) is not null
+            ? Decision.Refuse(new TypedError(ScheduleErrorCodes.Duplicate, $"Schedule '{c.Code}' already exists.", "code", "schedule-code-unique",
+                new SuggestedCommand(UpdateCommand, $"Change schedule '{c.Code}' instead.")))
+            : Decision.Save(record, new ScheduleState(c.Code, c.Name, [.. c.Steps], c.Recurrence, c.Enabled, reads.Context.Actor, reads.Context.OnBehalfOf, ScopesOf(reads.Context), ReasonOf(c.Reason)));
+    }
+
+    public Decision Update(UpdateSchedule c, IReadContext reads)
+    {
+        var errors = Validate(c.Code, c.Name, c.Steps, c.Recurrence);
+        if (ReasonError(c.Reason) is { } invalidReason)
+        {
+            errors = [.. errors, invalidReason];
+        }
+
+        if (errors.Count > 0)
+        {
+            return Decision.Refuse(errors);
+        }
+
+        return Change(c.Code, reads, (record, state) =>
+            Decision.Save(record, state with
+            {
+                Name = c.Name,
+                Steps = [.. c.Steps],
+                Recurrence = c.Recurrence,
+                RunAs = reads.Context.Actor,
+                RunAsOnBehalfOf = reads.Context.OnBehalfOf,
+                Scopes = ScopesOf(reads.Context),
+                Reason = ReasonOf(c.Reason),
+            }));
+    }
+
+    /// <summary>The reason a schedule keeps: normalized as a command's reason, null when it is none.</summary>
+    private static string? ReasonOf(string? reason) => ReasonRules.Normalize(reason);
+
+    /// <summary>The refusal of a schedule reason the rules of <c>provenance.reason</c> do not take, or null.</summary>
+    private static TypedError? ReasonError(string? reason) =>
+        ReasonRules.Normalize(reason) is { } text && ReasonRules.TextProblem(text) is { } problem
+            ? new TypedError(ScheduleErrorCodes.ReasonInvalid, problem.Message, "reason", problem.Rule)
+            : null;
+
+    public static Decision Pause(PauseSchedule c, IReadContext reads) =>
+        Change(c.Code, reads, (record, state) => state.Enabled ? Decision.Save(record, state with { Enabled = false }) : Decision.None);
+
+    public static Decision Resume(ResumeSchedule c, IReadContext reads) =>
+        Change(c.Code, reads, (record, state) => state.Enabled
+            ? Decision.None
+            : Decision.Save(record, state with { Enabled = true, RunAs = reads.Context.Actor, RunAsOnBehalfOf = reads.Context.OnBehalfOf, Scopes = ScopesOf(reads.Context) }));
+
+    public static Decision RecordRun(RecordScheduleRun c, IReadContext reads)
+    {
+        var schedule = Schedules.IsValidCode(c.Code) ? reads.Get<ScheduleState>(Schedules.Record(reads.Context.Company, c.Code)) : null;
+        if (schedule is null)
+        {
+            return Decision.Refuse(NotFound(c.Code));
+        }
+
+        // A run prepared before a pause and committed after it aborts with its whole plan (spec X25).
+        if (c.Outcome == ScheduleRunOutcome.Succeeded && !schedule.Enabled)
+        {
+            return Decision.Refuse(new TypedError(
+                ScheduleErrorCodes.Paused,
+                $"Schedule '{c.Code}' was paused while its occurrence was being prepared; the run is not committed.",
+                "code",
+                "paused-schedules-do-not-run",
+                new SuggestedCommand(ContractNameAttribute.Of(typeof(ResumeSchedule))!, "Resume the schedule; its next occurrence then runs.")));
+        }
+
+        var occurrence = c.Occurrence.ToUniversalTime();
+        var through = c.Outcome == ScheduleRunOutcome.Missed ? (c.Through ?? c.Occurrence).ToUniversalTime() : (DateTimeOffset?)null;
+        var count = c.Outcome == ScheduleRunOutcome.Missed ? c.Count : 1;
+        if (through < occurrence || count < 1)
+        {
+            return Decision.Refuse(new TypedError(
+                ScheduleErrorCodes.InvalidArguments,
+                "A Missed record covers at least one occurrence, from its occurrence through a later or equal one.",
+                "through",
+                "missed-range-valid"));
+        }
+
+        var runs = Schedules.Runs(reads.Context.Company, c.Code);
+        var last = reads.Get<ScheduleRunState>(runs);
+        // An occurrence that waited for approval is resolved (spec policy-engine decision 14): approved, its stored
+        // Succeeded record runs; rejected, the scheduler records it Refused. Later occurrences may be recorded since.
+        var resolves = c.Outcome is ScheduleRunOutcome.Succeeded or ScheduleRunOutcome.Refused
+            && c.PlanId is { } planId
+            && last?.Awaiting?.Any(a => a.PlanId == planId && a.Occurrence == occurrence) == true;
+        if (last is not null && occurrence <= last.LastOccurrence && !resolves)
+        {
+            return Decision.Refuse(new TypedError(
+                ScheduleErrorCodes.OccurrenceAlreadyRecorded,
+                $"Schedule '{c.Code}' has recorded occurrences up to {Schedules.OccurrenceKey(last.LastOccurrence)}; {Schedules.OccurrenceKey(occurrence)} is not after it.",
+                "occurrence",
+                "occurrences-recorded-once-in-order"));
+        }
+
+        return Decision.Emit(runs, new ScheduleRunRecorded(c.Code, occurrence, c.Outcome, c.PlanId, [.. c.Errors ?? []], count, through));
+    }
+
+    /// <summary>Refuses <c>record.restore-version</c> of a schedule: restoring would make it run as whoever saved the old version.</summary>
+    public static Decision RefuseRestore() => Decision.Refuse(new TypedError(
+        ScheduleErrorCodes.RestoreNotSupported,
+        "A schedule cannot be set back to an earlier version: it would run as whoever saved that version. Change it with schedule.update; it then runs as you.",
+        "record",
+        "schedule-runs-as-last-saver",
+        new SuggestedCommand(UpdateCommand, "Change the schedule to what the earlier version had.")));
+
+    private static Decision Change(string code, IReadContext reads, Func<StreamId, ScheduleState, Decision> change)
+    {
+        if (!Schedules.IsValidCode(code))
+        {
+            return Decision.Refuse(NotFound(code));
+        }
+
+        var record = Schedules.Record(reads.Context.Company, code);
+        return reads.Get<ScheduleState>(record) is { } state ? change(record, state) : Decision.Refuse(NotFound(code));
+    }
+
+    private static TypedError NotFound(string? code) => new(
+        ScheduleErrorCodes.NotFound,
+        $"No schedule has the code '{code}'.",
+        "code",
+        "schedule-exists",
+        new SuggestedCommand(CreateCommand, $"Create schedule '{code}' first."));
+
+    private List<TypedError> Validate(string? code, string? name, IReadOnlyList<ScheduledStep>? steps, Recurrence? recurrence)
+    {
+        var errors = new List<TypedError>();
+        if (!Schedules.IsValidCode(code))
+        {
+            errors.Add(new TypedError(
+                ScheduleErrorCodes.CodeInvalid,
+                $"'{code}' is not a schedule code: lowercase letters, digits and hyphens, starting with a letter or digit, at most 50 characters.",
+                "code",
+                "schedule-code-format"));
+        }
+
+        if (string.IsNullOrWhiteSpace(name))
+        {
+            errors.Add(new TypedError(ScheduleErrorCodes.NameRequired, "The schedule needs a name.", "name", "name-required"));
+        }
+
+        if (steps is null || steps.Count == 0)
+        {
+            errors.Add(new TypedError(ScheduleErrorCodes.NoSteps, "A schedule runs at least one command.", "steps", "steps-required"));
+        }
+        else
+        {
+            for (var i = 0; i < steps.Count; i++)
+            {
+                if (CheckStep(steps[i], string.Create(CultureInfo.InvariantCulture, $"steps[{i}]")) is { } problem)
+                {
+                    errors.Add(problem);
+                }
+            }
+        }
+
+        errors.AddRange(Recurrences.Validate(recurrence!));
+        return errors;
+    }
+
+    private TypedError? CheckStep(ScheduledStep? step, string field)
+    {
+        var name = step?.Command;
+        var type = string.IsNullOrEmpty(name) ? null : catalog.CommandType(name);
+        if (step is null || type is null)
+        {
+            return new TypedError(ScheduleErrorCodes.UnknownCommand, $"No installed module has a command named '{name}'.", field + ".command", "command-exists");
+        }
+
+        if (InternalCommandAttribute.IsOn(type))
+        {
+            return InternalStep(step.Command, field);
+        }
+
+        if (!IsSchedulable(type, step.Command))
+        {
+            return new TypedError(
+                ScheduleErrorCodes.CommandNotSchedulable,
+                $"'{step.Command}' cannot run on a schedule: only commands on the contract surfaces can, and not the schedule commands or company creation.",
+                field + ".command",
+                "command-schedulable");
+        }
+
+        if (step.Arguments.ValueKind == JsonValueKind.Object)
+        {
+            // A member counts as given only under its JSON name and with a value: an explicit null gives nothing.
+            var filled = catalog.ScheduledInputMembers(type);
+            var missing = RequiredMembers(type)
+                .Where(m => !filled.Contains(m.Name) && !filled.Contains(m.JsonName))
+                .Where(m => !step.Arguments.EnumerateObject().Any(a =>
+                    string.Equals(a.Name, m.JsonName, StringComparison.OrdinalIgnoreCase) && a.Value.ValueKind != JsonValueKind.Null))
+                .Select(m => m.JsonName)
+                .ToArray();
+            if (missing.Length > 0)
+            {
+                return new TypedError(
+                    ScheduleErrorCodes.StepInvalid,
+                    $"The arguments of '{step.Command}' miss {string.Join(", ", missing)}: a scheduled command needs every member it requires, except those its scheduled input fills.",
+                    field + ".arguments",
+                    "arguments-complete");
+            }
+        }
+
+        return Decode(type, step.Arguments, field + ".arguments").Error;
+    }
+
+    /// <summary>
+    /// The members a command requires: constructor parameters without a default that are not nullable, except the command
+    /// id, each with its JSON name (its <see cref="JsonPropertyNameAttribute"/>, or camelCase as the kernel writes it).
+    /// </summary>
+    private static IEnumerable<(string Name, string JsonName)> RequiredMembers(Type commandType)
+    {
+        var constructor = commandType.GetConstructors().OrderByDescending(c => c.GetParameters().Length).FirstOrDefault();
+        if (constructor is null)
+        {
+            yield break;
+        }
+
+        var nullability = new NullabilityInfoContext();
+        foreach (var parameter in constructor.GetParameters())
+        {
+            if (parameter.HasDefaultValue
+                || string.Equals(parameter.Name, nameof(Command.CommandId), StringComparison.OrdinalIgnoreCase)
+                || Nullable.GetUnderlyingType(parameter.ParameterType) is not null
+                || (!parameter.ParameterType.IsValueType && nullability.Create(parameter).WriteState == NullabilityState.Nullable))
+            {
+                continue;
+            }
+
+            var renamed = parameter.GetCustomAttribute<JsonPropertyNameAttribute>()?.Name
+                ?? commandType.GetProperty(parameter.Name!)?.GetCustomAttribute<JsonPropertyNameAttribute>()?.Name;
+            yield return (parameter.Name!, renamed ?? JsonNamingPolicy.CamelCase.ConvertName(parameter.Name!));
+        }
+    }
+
+    /// <summary>
+    /// The refusal of a step whose command only the platform runs (spec internal-commands IC26, IC27): a schedule runs
+    /// as a person or an agent, so it never runs an internal command, whatever scope covers it.
+    /// </summary>
+    internal static TypedError InternalStep(string command, string field) =>
+        new(
+            ScheduleErrorCodes.CommandNotSchedulable,
+            $"'{command}' cannot run on a schedule: only the platform runs it.",
+            field + ".command",
+            "internal-command");
+
+    private bool IsSchedulable(Type type, string name) =>
+        catalog.IsSurfaced(type)
+        && !name.StartsWith(Schedules.Category + ".", StringComparison.Ordinal)
+        && !typeof(ICreatesCompany).IsAssignableFrom(type);
+
+    private static JsonSerializerOptions CreateArgumentOptions()
+    {
+        var options = new JsonSerializerOptions(KernelJson.Options) { RespectRequiredConstructorParameters = false };
+        options.MakeReadOnly(populateMissingResolver: true);
+        return options;
+    }
+}

@@ -1,0 +1,30 @@
+<Project Sdk="Microsoft.NET.Sdk">
+
+  <ItemGroup>
+    <PackageReference Include="CsCheck" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <ProjectReference Include="..\..\src\NewDay.Kernel\NewDay.Kernel.csproj" />
+    <ProjectReference Include="..\..\src\NewDay.Kernel.Testing\NewDay.Kernel.Testing.csproj" />
+    <ProjectReference Include="..\..\src\NewDay.Modules.Finance\NewDay.Modules.Finance.csproj" />
+    <ProjectReference Include="..\..\src\NewDay.Modules.Sales\NewDay.Modules.Sales.csproj" />
+    <ProjectReference Include="..\..\src\NewDay.Modules.Payments\NewDay.Modules.Payments.csproj" />
+    <ProjectReference Include="..\..\src\NewDay.Modules.Purchasing\NewDay.Modules.Purchasing.csproj" />
+    <ProjectReference Include="..\..\src\NewDay.Modules.Documents\NewDay.Modules.Documents.csproj" />
+    <ProjectReference Include="..\..\src\NewDay.Modules.EInvoicing\NewDay.Modules.EInvoicing.csproj" />
+    <ProjectReference Include="..\..\src\NewDay.Modules.Banking\NewDay.Modules.Banking.csproj" />
+    <ProjectReference Include="..\..\src\NewDay.Localization.EU\NewDay.Localization.EU.csproj" />
+    <ProjectReference Include="..\..\src\NewDay.Localization.EE\NewDay.Localization.EE.csproj" />
+  </ItemGroup>
+
+  <!--
+    bank-entry-rules BER31 (#549): the toy rule providers of G-TOY-BANK and the pending members of the
+    Banking tests, for the inbox path of bank-import.propose and bank-import.confirm.
+  -->
+  <ItemGroup>
+    <Compile Include="..\NewDay.Modules.Banking.Tests\ProposalRules\PendingBank.cs" Link="BankRules\PendingBank.cs" />
+    <Compile Include="..\NewDay.Modules.Banking.Tests\ProposalRules\BankRuleToys.cs" Link="BankRules\BankRuleToys.cs" />
+  </ItemGroup>
+
+</Project>

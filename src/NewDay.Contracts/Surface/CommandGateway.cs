@@ -1,0 +1,428 @@
+using System.Globalization;
+using System.Text.Json;
+using Microsoft.Extensions.DependencyInjection;
+using Microsoft.Extensions.Logging;
+using NewDay.Kernel;
+
+namespace NewDay.Contracts;
+
+/// <summary>What a surface returns: an HTTP status and a body (<see cref="CommandResult"/> or <see cref="ErrorResponse"/>).</summary>
+/// <param name="Status">The HTTP status.</param>
+/// <param name="Body">The body.</param>
+internal sealed record GatewayOutcome(int Status, object Body)
+{
+    internal bool IsError => Status != HttpStatus.Ok;
+
+    internal static GatewayOutcome Refused(int status, params TypedError[] errors) => new(status, new ErrorResponse(errors));
+}
+
+/// <summary>HTTP status codes the surfaces use.</summary>
+internal static class HttpStatus
+{
+    internal const int Ok = 200;
+    internal const int BadRequest = 400;
+    internal const int Unauthorized = 401;
+    internal const int Forbidden = 403;
+    internal const int NotFound = 404;
+    internal const int UnsupportedMediaType = 415;
+    internal const int Unprocessable = 422;
+    internal const int Unavailable = 503;
+}
+
+/// <summary>
+/// The one path from caller input to the kernel, shared by REST and MCP so both surfaces apply the
+/// same checks in the same order: command name, access policy, payload, kernel. The caller is
+/// resolved by the surface (it answers 401 its own way). Simulate and execute differ only in the
+/// kernel call (design rule 3).
+/// </summary>
+internal static partial class CommandGateway
+{
+    /// <summary>Simulates or executes one command given as JSON; <paramref name="input"/> is null when the body was not JSON.</summary>
+    internal static async Task<GatewayOutcome> RunCommandAsync(
+        IServiceProvider services, Caller caller, string name, JsonElement? input, ExecutionMode mode, CancellationToken cancellationToken)
+    {
+        // Demo data on a server that takes none: refused before any other check (docs/specs/demo-data.md 1.3, DD5).
+        if (DemoSources.Refusal(services, input) is { } demo)
+        {
+            return GatewayOutcome.Refused(HttpStatus.Forbidden, demo);
+        }
+
+        var contracts = await ContractsForAsync(services, caller, cancellationToken).ConfigureAwait(false);
+        if (contracts.FindCommand(name) is not { } contract)
+        {
+            // A command of a feature the tenant has not turned on: refused before its payload is read (spec feature-flags FF31).
+            return HiddenByFeature(services, name, field: null) is { } hidden
+                ? GatewayOutcome.Refused(HttpStatus.Forbidden, hidden)
+                : GatewayOutcome.Refused(HttpStatus.NotFound, UnknownCommand(name, field: null));
+        }
+
+        if (services.GetRequiredService<ICommandAccessPolicy>().Check(caller, contract) is { } denied)
+        {
+            return GatewayOutcome.Refused(HttpStatus.Forbidden, denied);
+        }
+
+        if (input is null)
+        {
+            return GatewayOutcome.Refused(HttpStatus.BadRequest, Invalid("The body is not valid JSON.", null, "json"));
+        }
+
+        // The reserved envelope member travels in the context, never in the command (spec provenance-and-activity-log PV4).
+        var (commandInput, envelope) = ProvenanceEnvelope.Split(input.Value);
+        var read = CommandReader.Read(contract, commandInput);
+        if (!read.Succeeded)
+        {
+            return new GatewayOutcome(HttpStatus.BadRequest, new ErrorResponse(read.Errors));
+        }
+
+        var (provenance, invalidProvenance) = await ProvenanceAsync(services, caller, contracts, envelope, CommandPlan.Of(read.Command!), cancellationToken).ConfigureAwait(false);
+        if (invalidProvenance.Length > 0)
+        {
+            return GatewayOutcome.Refused(ProvenanceStatus(invalidProvenance), invalidProvenance);
+        }
+
+        if (IsReserved(read.Command!.CommandId))
+        {
+            return GatewayOutcome.Refused(HttpStatus.BadRequest, Reserved("commandId"));
+        }
+
+        if (await ApproverCeilingAsync(services, caller, contracts, [read.Command!], cancellationToken).ConfigureAwait(false) is { Length: > 0 } ceiling)
+        {
+            return GatewayOutcome.Refused(HttpStatus.Forbidden, ceiling);
+        }
+
+        return await RunAsync(services, caller, CommandPlan.Of(read.Command!), mode, provenance, cancellationToken).ConfigureAwait(false);
+    }
+
+    /// <summary>Simulates or executes a plan given as JSON (a <see cref="PlanRequest"/>).</summary>
+    internal static async Task<GatewayOutcome> RunPlanAsync(
+        IServiceProvider services, Caller caller, JsonElement body, ExecutionMode mode, CancellationToken cancellationToken)
+    {
+        // Demo data on a server that takes none: refused before any other check (docs/specs/demo-data.md 1.3, DD5, DD76).
+        if (DemoSources.Refusal(services, body) is { } demo)
+        {
+            return GatewayOutcome.Refused(HttpStatus.Forbidden, demo);
+        }
+
+        PlanRequest? request;
+        try
+        {
+            request = body.Deserialize<PlanRequest>(ContractJson.Options);
+        }
+        catch (JsonException e)
+        {
+            return GatewayOutcome.Refused(HttpStatus.BadRequest, Invalid($"The plan does not match the PlanRequest schema: {e.Message}", FieldOf(e.Path), "schema"));
+        }
+
+        if (request is null || request.Steps is null || request.Steps.Count == 0)
+        {
+            return GatewayOutcome.Refused(HttpStatus.BadRequest, Invalid("A plan needs at least one step.", "steps", "plan-not-empty"));
+        }
+
+        if (request.PlanId == Guid.Empty)
+        {
+            return GatewayOutcome.Refused(HttpStatus.BadRequest, Invalid("planId must be a new UUID, or null to use the first command's id.", "planId", "plan-id-required"));
+        }
+
+        if (request.PlanId is { } planId && IsReserved(planId))
+        {
+            return GatewayOutcome.Refused(HttpStatus.BadRequest, Reserved("planId"));
+        }
+
+        var contracts = await ContractsForAsync(services, caller, cancellationToken).ConfigureAwait(false);
+        var policy = services.GetRequiredService<ICommandAccessPolicy>();
+        var denied = new List<TypedError>();
+        var invalid = new List<TypedError>();
+        var commands = new List<Command>();
+        for (var i = 0; i < request.Steps.Count; i++)
+        {
+            var step = request.Steps[i];
+            var at = string.Create(CultureInfo.InvariantCulture, $"steps[{i}]");
+            if (step is null)
+            {
+                invalid.Add(Invalid("A plan step must be an object with a command and an input.", at, "schema"));
+                continue;
+            }
+
+            if (contracts.FindCommand(step.Command) is not { } contract)
+            {
+                if (HiddenByFeature(services, step.Command, at + ".command") is { } hidden)
+                {
+                    denied.Add(hidden);
+                }
+                else
+                {
+                    invalid.Add(UnknownCommand(step.Command, at + ".command"));
+                }
+
+                continue;
+            }
+
+            if (policy.Check(caller, contract) is { } refusal)
+            {
+                denied.Add(refusal.Field is null
+                    ? new TypedError(refusal.Code, refusal.Message, at + ".command", refusal.Rule, refusal.Suggestion)
+                    : refusal);
+                continue;
+            }
+
+            var read = CommandReader.Read(contract, step.Input, at + ".input");
+            if (read.Succeeded && IsReserved(read.Command!.CommandId))
+            {
+                invalid.Add(Reserved(at + ".input.commandId"));
+            }
+            else if (read.Succeeded)
+            {
+                commands.Add(read.Command!);
+            }
+            else
+            {
+                invalid.AddRange(read.Errors);
+            }
+        }
+
+        // A caller learns nothing about the payload of a command it may not use.
+        if (denied.Count > 0)
+        {
+            return GatewayOutcome.Refused(HttpStatus.Forbidden, [.. denied]);
+        }
+
+        if (invalid.Count > 0)
+        {
+            return GatewayOutcome.Refused(HttpStatus.BadRequest, [.. invalid]);
+        }
+
+        if (commands.Select(c => c.CommandId).Distinct().Count() != commands.Count)
+        {
+            return GatewayOutcome.Refused(HttpStatus.BadRequest, Invalid("Every command in a plan needs its own commandId.", "steps", "command-ids-unique"));
+        }
+
+        if (await ApproverCeilingAsync(services, caller, contracts, commands, cancellationToken).ConfigureAwait(false) is { Length: > 0 } ceiling)
+        {
+            return GatewayOutcome.Refused(HttpStatus.Forbidden, ceiling);
+        }
+
+        // One provenance covers the plan (spec provenance-and-activity-log PV6); a step's own is refused by its reader.
+        var plan = new CommandPlan(request.PlanId ?? commands[0].CommandId, commands);
+        var (provenance, invalidProvenance) = await ProvenanceAsync(services, caller, contracts, request.Provenance, plan, cancellationToken).ConfigureAwait(false);
+        if (invalidProvenance.Length > 0)
+        {
+            return GatewayOutcome.Refused(ProvenanceStatus(invalidProvenance), invalidProvenance);
+        }
+
+        return await RunAsync(services, caller, plan, mode, provenance, cancellationToken).ConfigureAwait(false);
+    }
+
+    /// <summary>
+    /// The caller's tenant's contracts, the same set tools/list shows: the static ones through the tenant overlay, then
+    /// the tenant's view by its preview features and ring (spec feature-flags §4), read from the tenant's records on
+    /// every request.
+    /// </summary>
+    internal static async ValueTask<ContractSet> ContractsForAsync(IServiceProvider services, Caller caller, CancellationToken cancellationToken)
+    {
+        var contracts = await services.GetRequiredService<ITenantContractOverlay>()
+            .ApplyAsync(caller, services.GetRequiredService<ContractSet>(), cancellationToken).ConfigureAwait(false);
+        var (enabled, ring) = await TenantFeaturesAsync(services, caller.Context.Tenant, cancellationToken).ConfigureAwait(false);
+        return contracts.ForTenant(enabled, ring);
+    }
+
+    /// <summary>
+    /// The tenant's enabled features and release ring, read from its committed records (no cache). A server whose kernel
+    /// cannot read state has nothing enabled, so a flagged command stays hidden (fails closed).
+    /// </summary>
+    private static async Task<(IReadOnlyList<string> Enabled, ReleaseRing Ring)> TenantFeaturesAsync(IServiceProvider services, TenantId tenant, CancellationToken cancellationToken)
+    {
+        if ((services.GetService<IStateStore>() ?? services.GetService<IKernel>() as IStateStore) is not { } state)
+        {
+            return ([], ReleaseRing.General);
+        }
+
+        var features = await state.GetStateAsync(tenant, FeatureFlags.RecordOf(tenant), cancellationToken).ConfigureAwait(false);
+        var ring = await state.GetStateAsync(tenant, FeatureFlags.RingRecordOf(tenant), cancellationToken).ConfigureAwait(false);
+        return (
+            (features?.State as FeatureSetState)?.Enabled ?? [],
+            (ring?.State as ReleaseRingState)?.Ring ?? ReleaseRing.General);
+    }
+
+    /// <summary>The refusal of a command the static contracts have but the tenant's view hides by its feature; null otherwise.</summary>
+    private static TypedError? HiddenByFeature(IServiceProvider services, string? name, string? field) =>
+        name is not null && services.GetRequiredService<ContractSet>().FindCommand(name) is { Feature: { } feature } contract
+            ? FeatureFlags.NotEnabledError(feature, contract.Name, field)
+            : null;
+
+    /// <summary>
+    /// The caller's provenance envelope read and checked (shape, reason, sources and that each source exists in the
+    /// caller's company, spec provenance-and-activity-log section 1), or its refusal. Never vouched: only in-process code
+    /// vouches for its sources.
+    /// </summary>
+    /// <remarks>
+    /// Sources are records of the company the plan works in, checked in the caller's company: a plan that creates a
+    /// company (its context moves to the new one) or a call without a company names none (review of #368).
+    /// </remarks>
+    /// <summary>The status of a refused envelope: 403 for a demo source where the server takes none, else 400.</summary>
+    private static int ProvenanceStatus(TypedError[] errors) =>
+        errors.Any(e => e.Code == DemoSources.NotAllowed) ? HttpStatus.Forbidden : HttpStatus.BadRequest;
+
+    private static async Task<(Provenance? Provenance, TypedError[] Errors)> ProvenanceAsync(
+        IServiceProvider services, Caller caller, ContractSet contracts, JsonElement? envelope, CommandPlan plan, CancellationToken cancellationToken)
+    {
+        if (envelope is null)
+        {
+            return (null, []);
+        }
+
+        var demoAllowed = DemoSources.Allowed(services);
+        var (read, errors) = ProvenanceEnvelope.Read(envelope, contracts.SourceKinds, demoAllowed);
+        if (errors.Length > 0 || read is null || read.Sources.Count == 0)
+        {
+            return (read, errors);
+        }
+
+        var ownCompany = caller.Context.Company.Value != Guid.Empty && ContextFor(caller.Context, plan).Company == caller.Context.Company;
+        var scope = ownCompany ? await ReadEndpoints.ScopeOfAsync(services, caller, caller.Context.Company, cancellationToken).ConfigureAwait(false) : null;
+        return await ProvenanceEnvelope.ReadAsync(envelope, contracts, scope, services.GetRequiredService<ModuleCatalog>(), demoAllowed, cancellationToken).ConfigureAwait(false);
+    }
+
+    private static async Task<GatewayOutcome> RunAsync(IServiceProvider services, Caller caller, CommandPlan plan, ExecutionMode mode, Provenance? provenance, CancellationToken cancellationToken)
+    {
+        if (services.GetService<IKernel>() is not { } kernel)
+        {
+            return GatewayOutcome.Refused(HttpStatus.Unavailable, new TypedError(
+                ContractErrorCodes.KernelUnavailable, "No kernel is configured on this server.", rule: "kernel-configured"));
+        }
+
+        var context = ContextFor(caller.Context, plan);
+        if (provenance is not null)
+        {
+            // The caller's reason and sources reach the audit trail; a caller never vouches for them.
+            context = context with { Provenance = new Provenance(provenance.Reason, provenance.Sources) };
+        }
+
+        if (services.GetService<ICommandAccess>() is { } access)
+        {
+            // The token's granted scopes travel with the command (never from the payload); a schedule stores them and
+            // may not hold a step its saver's token could not run itself (currencies spec X7, decision 14).
+            context = context with { Scopes = [.. caller.Scopes.Order(StringComparer.Ordinal)] };
+            if (OutOfScopeSteps(plan, access, caller.Scopes) is { Length: > 0 } outOfScope)
+            {
+                return GatewayOutcome.Refused(HttpStatus.Forbidden, outOfScope);
+            }
+        }
+
+        var result = mode == ExecutionMode.Simulate
+            ? await kernel.SimulateAsync(context, plan, cancellationToken).ConfigureAwait(false)
+            : await kernel.ExecuteAsync(context, plan, cancellationToken).ConfigureAwait(false);
+        var logger = services.GetService<ILoggerFactory>()?.CreateLogger("NewDay.Contracts.CommandGateway");
+        var body = CommandResult.From(result, services.GetRequiredService<ModuleCatalog>(), context, e =>
+        {
+            if (logger is not null)
+            {
+                LogPartyNameFailed(logger, e, result.PlanId);
+            }
+        }, redact: !caller.SeesUntrustedText);
+        return new GatewayOutcome(body.Succeeded ? HttpStatus.Ok : HttpStatus.Unprocessable, body);
+    }
+
+    [LoggerMessage(Level = LogLevel.Error, Message = "A line explainer failed naming a journal line's party in the result of plan {PlanId}; the line shows its stored text.")]
+    private static partial void LogPartyNameFailed(ILogger logger, Exception exception, Guid planId);
+
+    /// <summary>
+    /// The context a plan runs in. A plan made of one command that creates a company runs in the new company's own
+    /// context (decision #194 item 15): the command was authorized tenant-wide, and in its own company finance's
+    /// <c>company.create</c> opens the first fiscal year in the same plan. Any longer plan keeps the caller's context,
+    /// because its other steps were authorized for the caller's company only.
+    /// </summary>
+    internal static CommandContext ContextFor(CommandContext context, CommandPlan plan) =>
+        plan.Commands is [ICreatesCompany { CompanyId: var company }] && company != Guid.Empty
+            ? context with { Company = new CompanyId(company) }
+            : context;
+
+    /// <summary>
+    /// True for a UUID version 8: the kernel and the modules derive their own ids (scheduled occurrences, pack steps,
+    /// seeds) as version 8, so a client may not send one and claim such an id first (currencies spec X28).
+    /// </summary>
+    internal static bool IsReserved(Guid id) => DerivedIds.IsReserved(id);
+
+    internal static TypedError Reserved(string field) => new(
+        KernelErrorCodes.ReservedId,
+        "UUID version 8 ids are reserved for ids the server derives; generate a version 4 or 7 id.",
+        field,
+        "client-ids-not-version-8");
+
+    /// <summary>
+    /// A person approves only what they may run themselves (spec policy-engine decision 13, PE56): every command an
+    /// approval in the plan would run is checked with the same access policy as a command call, and its refusal is
+    /// returned before the kernel runs anything. An approval the kernel cannot find is left to the kernel to refuse.
+    /// </summary>
+    private static async Task<TypedError[]> ApproverCeilingAsync(
+        IServiceProvider services, Caller caller, ContractSet contracts, IReadOnlyList<Command> commands, CancellationToken cancellationToken)
+    {
+        var approvals = commands.OfType<ApproveApproval>().ToArray();
+        var kernel = services.GetService<IKernel>();
+        if (approvals.Length == 0 || (services.GetService<IStateStore>() ?? kernel as IStateStore) is not { } state)
+        {
+            return [];
+        }
+
+        var policy = services.GetRequiredService<ICommandAccessPolicy>();
+        var errors = new List<TypedError>();
+        foreach (var approve in approvals)
+        {
+            var row = await state.GetStateAsync(caller.Context.Tenant, Approvals.Stream(caller.Context.Company, approve.ApprovalId), cancellationToken).ConfigureAwait(false);
+            foreach (var step in (row?.State as ApprovalState)?.Steps ?? [])
+            {
+                var refusal = contracts.FindCommand(step.Command) is { } contract
+                    ? policy.Check(caller, contract)
+                    : new TypedError(
+                        ContractErrorCodes.UnknownCommand,
+                        $"The approval runs {step.Command}, which no surface offers, so you cannot run it yourself.",
+                        rule: "approver-may-run-the-commands");
+                if (refusal is not null && !errors.Contains(refusal))
+                {
+                    errors.Add(refusal);
+                }
+            }
+        }
+
+        return [.. errors];
+    }
+
+    /// <summary>The steps of schedules saved in the plan whose command needs a scope the caller's token was not granted.</summary>
+    private static TypedError[] OutOfScopeSteps(CommandPlan plan, ICommandAccess access, IReadOnlySet<string> granted)
+    {
+        var errors = new List<TypedError>();
+        foreach (var command in plan.Commands)
+        {
+            var steps = command switch
+            {
+                CreateSchedule create => create.Steps,
+                UpdateSchedule update => update.Steps,
+                _ => null,
+            };
+            for (var i = 0; i < (steps?.Count ?? 0); i++)
+            {
+                var name = steps![i]?.Command;
+                if (string.IsNullOrEmpty(name) || access.RequiredScope(name) is not { } scope || granted.Contains(scope))
+                {
+                    continue;
+                }
+
+                errors.Add(new TypedError(
+                    ScheduleErrorCodes.ScopeNotGranted,
+                    $"'{name}' needs the scope '{scope}', which your token was not granted, so a schedule saved with it may not run it.",
+                    string.Create(CultureInfo.InvariantCulture, $"steps[{i}].command"),
+                    scope));
+            }
+        }
+
+        return [.. errors];
+    }
+
+    internal static TypedError Invalid(string message, string? field, string rule) =>
+        new(ContractErrorCodes.InvalidPayload, message, field, rule);
+
+    private static TypedError UnknownCommand(string? name, string? field) =>
+        new(ContractErrorCodes.UnknownCommand, $"No installed module has a command named '{name}'.", field, "command-exists");
+
+    internal static string? FieldOf(string? path) =>
+        path is null || path == "$" ? null : path.StartsWith("$.", StringComparison.Ordinal) ? path[2..] : path.TrimStart('$');
+}

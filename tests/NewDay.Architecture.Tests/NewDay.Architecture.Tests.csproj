@@ -1,0 +1,32 @@
+<Project Sdk="Microsoft.NET.Sdk">
+
+  <!-- References the core assemblies so the reflection checks can load them. -->
+  <ItemGroup>
+    <ProjectReference Include="..\..\src\NewDay.Contracts\NewDay.Contracts.csproj" />
+    <ProjectReference Include="..\..\src\NewDay.Kernel.Abstractions\NewDay.Kernel.Abstractions.csproj" />
+    <ProjectReference Include="..\..\src\NewDay.Kernel\NewDay.Kernel.csproj" />
+    <ProjectReference Include="..\..\src\NewDay.Kernel.Testing\NewDay.Kernel.Testing.csproj" />
+    <ProjectReference Include="..\..\src\NewDay.Host\NewDay.Host.csproj" />
+    <ProjectReference Include="..\..\src\NewDay.Modules.Documents\NewDay.Modules.Documents.csproj" />
+    <ProjectReference Include="..\..\src\NewDay.Modules.Contracts\NewDay.Modules.Contracts.csproj" />
+    <ProjectReference Include="..\..\src\NewDay.Modules.Crm\NewDay.Modules.Crm.csproj" />
+    <ProjectReference Include="..\..\src\NewDay.Modules.EInvoicing\NewDay.Modules.EInvoicing.csproj" />
+    <ProjectReference Include="..\..\src\NewDay.Modules.Finance\NewDay.Modules.Finance.csproj" />
+    <ProjectReference Include="..\..\src\NewDay.Modules.Inventory\NewDay.Modules.Inventory.csproj" />
+    <ProjectReference Include="..\..\src\NewDay.Modules.Ledger\NewDay.Modules.Ledger.csproj" />
+    <ProjectReference Include="..\..\src\NewDay.Modules.Manufacturing\NewDay.Modules.Manufacturing.csproj" />
+    <ProjectReference Include="..\..\src\NewDay.Modules.Planning\NewDay.Modules.Planning.csproj" />
+    <ProjectReference Include="..\..\src\NewDay.Modules.Payments\NewDay.Modules.Payments.csproj" />
+    <ProjectReference Include="..\..\src\NewDay.Modules.Projects\NewDay.Modules.Projects.csproj" />
+    <ProjectReference Include="..\..\src\NewDay.Modules.Purchasing\NewDay.Modules.Purchasing.csproj" />
+    <ProjectReference Include="..\..\src\NewDay.Modules.Banking\NewDay.Modules.Banking.csproj" />
+    <ProjectReference Include="..\..\src\NewDay.Modules.Reporting\NewDay.Modules.Reporting.csproj" />
+    <ProjectReference Include="..\..\src\NewDay.Modules.Sales\NewDay.Modules.Sales.csproj" />
+    <ProjectReference Include="..\..\src\NewDay.Modules.TaxReturns\NewDay.Modules.TaxReturns.csproj" />
+    <ProjectReference Include="..\..\src\NewDay.ServiceDefaults\NewDay.ServiceDefaults.csproj" />
+
+    <!-- The shipped module list (Distribution), for checks over every module including the country packs. -->
+    <ProjectReference Include="..\..\src\NewDay.Server\NewDay.Server.csproj" />
+  </ItemGroup>
+
+</Project>

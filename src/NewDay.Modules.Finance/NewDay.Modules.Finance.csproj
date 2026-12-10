@@ -1,0 +1,22 @@
+<Project Sdk="Microsoft.NET.Sdk">
+
+  <PropertyGroup>
+    <Description>Finance module: general ledger, periods, VAT core. Country-neutral; countries plug in through localization modules.</Description>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <InternalsVisibleTo Include="NewDay.Modules.Finance.Tests" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <!-- The module's server edge (the pack update worker, docs/specs/auto-pack-updates.md) plugs into the host through IHostedModule. -->
+    <FrameworkReference Include="Microsoft.AspNetCore.App" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <ProjectReference Include="..\NewDay.Kernel.Abstractions\NewDay.Kernel.Abstractions.csproj" />
+    <ProjectReference Include="..\NewDay.Host\NewDay.Host.csproj" />
+    <ProjectReference Include="..\NewDay.Kernel\NewDay.Kernel.csproj" />
+  </ItemGroup>
+
+</Project>

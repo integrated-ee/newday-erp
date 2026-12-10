@@ -1,0 +1,249 @@
+using Microsoft.Extensions.DependencyInjection;
+using NewDay.Kernel;
+using NewDay.Kernel.Postgres;
+using NewDay.Kernel.Testing;
+
+namespace NewDay.DemoData;
+
+/// <summary>
+/// What the company's commands wrote, read from a target in process (docs/specs/demo-data.md 1.2, 2.6, 7): its audit
+/// records in commit order, the events and journal entries of those commands, the record versions they saved, and the
+/// services the checks read through (kernel, catalog, read scope, clock). The fingerprints and <c>verify</c> work on
+/// this alone, so <c>memory</c> and <c>local</c> are judged by the same code.
+/// </summary>
+internal sealed class DemoSnapshot
+{
+    private readonly Func<DateOnly, ReadScope> _scope;
+    private readonly Func<CancellationToken, Task<string?>> _replay;
+
+    private DemoSnapshot(
+        IReadOnlyList<AuditRecord> audit,
+        IReadOnlyList<RecordedEvent> log,
+        IReadOnlyList<PostedEntry> journal,
+        IReadOnlyList<StoredRecordVersion> records,
+        int unaudited,
+        IKernel kernel,
+        ModuleCatalog catalog,
+        DemoClock clock,
+        Func<DateOnly, ReadScope> scope,
+        Func<CancellationToken, Task<string?>> replay)
+    {
+        Audit = audit;
+        Log = log;
+        Journal = journal;
+        RecordVersions = records;
+        Unaudited = unaudited;
+        Kernel = kernel;
+        Catalog = catalog;
+        Clock = clock;
+        _scope = scope;
+        _replay = replay;
+    }
+
+    /// <summary>The company's audit records, in commit order.</summary>
+    public IReadOnlyList<AuditRecord> Audit { get; }
+
+    /// <summary>The events of the company's commands, in log order.</summary>
+    public IReadOnlyList<RecordedEvent> Log { get; }
+
+    /// <summary>The journal entries of the company's commands.</summary>
+    public IReadOnlyList<PostedEntry> Journal { get; }
+
+    /// <summary>The record versions the company's commands saved.</summary>
+    public IReadOnlyList<StoredRecordVersion> RecordVersions { get; }
+
+    /// <summary>Journal entries without an audit record (V1).</summary>
+    public int Unaudited { get; }
+
+    /// <summary>The kernel (V8 simulates on it).</summary>
+    public IKernel Kernel { get; }
+
+    /// <summary>The installed modules.</summary>
+    public ModuleCatalog Catalog { get; }
+
+    /// <summary>The kernel's clock.</summary>
+    public DemoClock Clock { get; }
+
+    /// <summary>A read scope of the company as of <paramref name="today"/>.</summary>
+    public ReadScope Scope(DemoRun run, DateOnly today) => _scope(today) with { Tenant = run.Tenant, Company = run.Company };
+
+    /// <summary>V5: null when replaying the log rebuilds identical state, else what differs.</summary>
+    public Task<string?> ReplayProblemAsync(CancellationToken cancellationToken) => _replay(cancellationToken);
+
+    /// <summary>True for a stream (or record) of the company: its key starts with the company id (2.6, the state fingerprint).</summary>
+    public static bool OfCompany(StreamId stream, CompanyId company) =>
+        stream.Key.StartsWith(company.Value.ToString("D"), StringComparison.OrdinalIgnoreCase);
+
+    /// <summary>The memory target's kernel, read from its lists.</summary>
+    public static DemoSnapshot Of(MemoryTarget target, DemoRun run)
+    {
+        var kernel = target.Kernel;
+        var audit = kernel.Audit.Where(a => a.Company == run.Company).ToArray();
+        var commands = audit.Select(a => a.CommandId).ToHashSet();
+        var all = kernel.Audit.Select(a => a.CommandId).ToHashSet();
+        return new DemoSnapshot(
+            audit,
+            [.. kernel.Log.Where(e => commands.Contains(e.CommandId))],
+            [.. kernel.Journal.Where(p => commands.Contains(p.CommandId))],
+            [.. kernel.RecordVersions.Where(r => commands.Contains(r.CommandId))],
+            kernel.Journal.Count(p => !all.Contains(p.CommandId)),
+            kernel,
+            kernel.Catalog,
+            target.Clock,
+            today => new ReadScope(run.Tenant, run.Company, kernel, kernel, kernel.Explainer()) { Today = today, Committed = kernel },
+            _ =>
+            {
+                try
+                {
+                    ReplayAssert.RebuildsIdenticalState(kernel);
+                    return Task.FromResult<string?>(null);
+                }
+                catch (ScenarioFailedException e)
+                {
+                    return Task.FromResult<string?>(e.Message);
+                }
+            });
+    }
+
+    /// <summary>The local target's database, read through the kernel's history in pages.</summary>
+    public static async Task<DemoSnapshot> OfAsync(LocalTarget target, DemoRun run, CancellationToken cancellationToken)
+    {
+        var services = target.Services;
+        var kernel = target.Kernel;
+        var history = kernel;
+        var readModels = services.GetRequiredService<IReadModelStore>();
+
+        // The audit trail: activity pages, newest first; with the streams each command changed (for its record versions).
+        var entries = new List<ActivityEntry>();
+        string? after = null;
+        do
+        {
+            var page = await history.FindActivityAsync(run.Tenant, run.Company, ActivityQuery.All, ActivityQuery.MaxLimit, after, cancellationToken).ConfigureAwait(false);
+            entries.AddRange(page.Entries);
+            after = page.Next;
+        }
+        while (after is not null);
+
+        entries.Reverse();
+        var audit = entries.Select(e => e.Audit).ToArray();
+        var commands = audit.Select(a => a.CommandId).Distinct().ToArray();
+        var commandSet = commands.ToHashSet();
+
+        var log = new List<RecordedEvent>();
+        foreach (var chunk in commands.Chunk(500))
+        {
+            log.AddRange(await history.FindEventsAsync(run.Tenant, chunk, cancellationToken).ConfigureAwait(false));
+        }
+
+        var journal = new List<PostedEntry>();
+        long? last = null;
+        while (true)
+        {
+            var page = await history.FindEntriesAsync(run.Tenant, run.Company, new EntryQuery(), 1000, last, cancellationToken).ConfigureAwait(false);
+            journal.AddRange(page);
+            if (page.Count < 1000)
+            {
+                break;
+            }
+
+            last = page[^1].Sequence;
+        }
+
+        var eventStreams = log.Select(e => e.Stream).ToHashSet();
+        var records = new List<StoredRecordVersion>();
+        foreach (var stream in entries.SelectMany(e => e.Streams).Where(s => !eventStreams.Contains(s)).Distinct().OrderBy(s => s.ToString(), StringComparer.Ordinal))
+        {
+            records.AddRange((await history.ReadRecordVersionsAsync(run.Tenant, stream, cancellationToken).ConfigureAwait(false)).Where(v => commandSet.Contains(v.CommandId)));
+        }
+
+        var explain = new ExplainService(kernel.Catalog, kernel);
+        return new DemoSnapshot(
+            audit,
+            [.. log.OrderBy(e => e.Position)],
+            journal,
+            records,
+            journal.Count(p => !commandSet.Contains(p.CommandId)),
+            kernel,
+            kernel.Catalog,
+            target.Clock,
+            today => new ReadScope(run.Tenant, run.Company, kernel, readModels, explain) { Today = today, Committed = kernel, Services = services },
+            ct => ReplayAsync(kernel, run, log, ct));
+    }
+
+    /// <summary>
+    /// V5 on a database: the company's streams are rebuilt from their events alone, fed to a fresh in-memory kernel one by
+    /// one in log position order across streams (as <see cref="ReplayAssert"/> replays the memory target, #581), and
+    /// compared with the state the database serves. A company stream of a category no module projects, or whose events the
+    /// company's history does not hold in full (versions 1 to n), cannot be rebuilt; any such stream fails V5, naming how
+    /// many and the first.
+    /// </summary>
+    private static async Task<string?> ReplayAsync(PostgresKernel kernel, DemoRun run, IReadOnlyList<RecordedEvent> log, CancellationToken cancellationToken)
+    {
+        var replay = new InMemoryKernel(kernel.Catalog);
+        var streams = log.Where(e => OfCompany(e.Stream, run.Company)).GroupBy(e => e.Stream).ToArray();
+        var skipped = new List<StreamId>();
+        foreach (var stream in streams)
+        {
+            var events = stream.OrderBy(e => e.Version).ToArray();
+            if (!kernel.Catalog.IsEventStream(stream.Key.Category) || events[0].Version != 1 || events[^1].Version != events.Length)
+            {
+                skipped.Add(stream.Key);
+            }
+        }
+
+        if (skipped.Count > 0)
+        {
+            return string.Create(
+                System.Globalization.CultureInfo.InvariantCulture,
+                $"{skipped.Count} of {streams.Length} company streams could not be rebuilt (no projection, or versions not 1 to n in the company's history), first {skipped.Select(s => s.ToString()).Order(StringComparer.Ordinal).First()}.");
+        }
+
+        // The whole log in position (commit) order, as the memory target's replay does: a projection fed by several streams
+        // (projects.unbilled from the projects.entry streams) folds its events in the order the commits made them (#581).
+        // Position order is commit order wherever it matters: commands that write the same stream or projection row hold
+        // its advisory lock before inserting, so their positions follow their commits; unrelated commands share no row.
+        foreach (var recorded in log.Where(e => OfCompany(e.Stream, run.Company)).OrderBy(e => e.Position))
+        {
+            replay.Seed(recorded.Stream, recorded.Event);
+        }
+
+        var rebuilt = replay.Streams();
+        foreach (var (stream, snapshot) in rebuilt.Where(s => s.Value.Version > 0 && s.Value.State is not null).OrderBy(s => s.Key.ToString(), StringComparer.Ordinal))
+        {
+            var stored = await kernel.GetStateAsync(run.Tenant, stream, cancellationToken).ConfigureAwait(false);
+            if (stored is null || stored.Version != snapshot.Version)
+            {
+                return $"Replaying {stream} gives version {snapshot.Version}; the database serves {stored?.Version.ToString(System.Globalization.CultureInfo.InvariantCulture) ?? "none"}.";
+            }
+
+            var live = KernelJson.Canonical(stored.State);
+            var again = KernelJson.Canonical(snapshot.State!);
+            if (!string.Equals(live, again, StringComparison.Ordinal))
+            {
+                var at = FirstDifference(live, again);
+                return $"Replaying {stream} gives different state at character {at}.{Environment.NewLine}Live:     {Cut(live, at)}{Environment.NewLine}Replayed: {Cut(again, at)}";
+            }
+        }
+
+        return null;
+    }
+
+    private static int FirstDifference(string a, string b)
+    {
+        var n = Math.Min(a.Length, b.Length);
+        var i = 0;
+        while (i < n && a[i] == b[i])
+        {
+            i++;
+        }
+
+        return i;
+    }
+
+    /// <summary>Up to 150 characters from shortly before the first difference, so both sides fit in V5's 500-character finding.</summary>
+    private static string Cut(string text, int at)
+    {
+        var start = Math.Clamp(at - 40, 0, text.Length);
+        return text.Substring(start, Math.Min(150, text.Length - start));
+    }
+}

@@ -1,0 +1,25 @@
+<Project Sdk="Microsoft.NET.Sdk">
+
+  <ItemGroup>
+    <PackageReference Include="CsCheck" />
+    <PackageReference Include="Microsoft.AspNetCore.TestHost" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <ProjectReference Include="..\..\tools\NewDay.DemoData\NewDay.DemoData.csproj" />
+    <ProjectReference Include="..\..\src\NewDay.Kernel.Testing\NewDay.Kernel.Testing.csproj" />
+    <ProjectReference Include="..\..\src\NewDay.Server\NewDay.Server.csproj" />
+  </ItemGroup>
+
+  <!-- The architecture check of spec 1.1 reuses the repository layout of the architecture tests. -->
+  <ItemGroup>
+    <Compile Include="..\NewDay.Architecture.Tests\Repo.cs" Link="Architecture\Repo.cs" />
+  </ItemGroup>
+
+  <!-- The api target's tests sign in over the real token service with the host tests' OAuth helpers (spec 9.1, DD15). -->
+  <ItemGroup>
+    <Compile Include="..\NewDay.Host.Tests\Identity\IdentityTestSupport.cs" Link="HostKit\IdentityTestSupport.cs" />
+    <Compile Include="..\NewDay.Host.Tests\Identity\DeploymentTestSupport.cs" Link="HostKit\DeploymentTestSupport.cs" />
+  </ItemGroup>
+
+</Project>

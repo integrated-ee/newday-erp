@@ -1,0 +1,22 @@
+<Project Sdk="Microsoft.NET.Sdk">
+
+  <PropertyGroup>
+    <Description>Reporting module: report definitions as versioned data (rows, columns, formulas, coverage check), the standard statements (trial balance, income statement, balance sheet), G/L detail and aged receivables and payables, with two time axes (posting date and "as known at") and an explanation behind every cell. Country-neutral.</Description>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <!-- The module's routes (/reports/...) plug into the host through IHostedModule (#263). -->
+    <FrameworkReference Include="Microsoft.AspNetCore.App" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <ProjectReference Include="..\NewDay.Host\NewDay.Host.csproj" />
+    <ProjectReference Include="..\NewDay.Kernel.Abstractions\NewDay.Kernel.Abstractions.csproj" />
+    <ProjectReference Include="..\NewDay.Modules.Finance\NewDay.Modules.Finance.csproj" />
+    <ProjectReference Include="..\NewDay.Modules.Payments\NewDay.Modules.Payments.csproj" />
+    <!-- The home page's key figures (#403) read the bank accounts and the VAT period to file next. -->
+    <ProjectReference Include="..\NewDay.Modules.Banking\NewDay.Modules.Banking.csproj" />
+    <ProjectReference Include="..\NewDay.Modules.TaxReturns\NewDay.Modules.TaxReturns.csproj" />
+  </ItemGroup>
+
+</Project>

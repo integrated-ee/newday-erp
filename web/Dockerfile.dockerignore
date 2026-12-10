@@ -1,0 +1,11 @@
+# Build context of web/Dockerfile (the repository root): only the web app, the generated contracts and the licence.
+*
+!web/
+!contracts/
+!LICENSE
+web/node_modules
+web/dist
+web/playwright-report
+web/test-results
+**/.env
+**/.env.*

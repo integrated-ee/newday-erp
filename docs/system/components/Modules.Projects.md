@@ -1,0 +1,218 @@
+# Projects (`src/NewDay.Modules.Projects`)
+
+> Resources with dated cost and sales prices, projects with tasks, budget, billing method and billing plan, time and
+> expense entries approved by a person, project billing through `sales.post-invoice` (time and materials, fixed price,
+> milestones), crediting through `sales.post-credit-memo`, and project work in progress (WIP) posted to the ledger and
+> enforced at period close. People record and approve through the web; agents may record (an agent's entry is a
+> proposal) but never approve. Depends on Finance (company, accounts, posting groups, tax categories, dimensions,
+> calendars, period close slots) and Sales (customers, `PostSalesInvoice`, `PostSalesCreditMemo`). Country-neutral.
+
+**Specs:** [slice-3/services.md](../../specs/slice-3/services.md) (scenarios J1–J74),
+[slice-4/period-close.md](../../specs/slice-4/period-close.md) (PC30–PC35, WIP close blocker),
+[slice-4/personal-data.md](../../specs/slice-4/personal-data.md),
+[invoice-line-person-names.md](../../specs/invoice-line-person-names.md) (IL1–IL42, #508).
+**ADRs:** [0017 follow-up steps and multi-event projections](../../adr/0017-multi-event-projections-and-follow-up-retries.md),
+[0018 multi-key sync projections](../../adr/0018-multi-key-sync-projections.md),
+[0022 record directories](../../adr/0022-record-directories.md).
+**Reference:** [commands and events](../reference/projects.md) (generated).
+
+## Concepts
+
+- **Resource** — a person who records time: name (personal data, subject `resource`), calendar, optional sign-in user,
+  blocked flag, optional role (`roleCode`, a resource role of the company), price list. The creation row (no valid-from) applies before every dated row; an entry takes the row
+  with the latest valid-from on or before its date (`ProjectRules.PriceOn`).
+- **Project** — code, name, customer, billing method, product posting group, tax category, tasks, budget lines,
+  billing plan, per-project resource prices, dimensions, optional start/end dates. Customer, method, product group and
+  tax category are fixed after creation.
+- **Billing method** — `TimeAndMaterials` (approved billable entries are invoiced at their value), `FixedPrice` (plan
+  lines are dated instalments), `Milestones` (plan lines are invoiced once completed). On the last two, entries track
+  cost only and are never billable.
+- **Entry** — time (hours, ≤ 24 per resource per day) or expense (amount, billable amount). Status `Submitted` →
+  `Approved` / `Rejected`; `Approved` → `Reversed`. Cost and value are rounded per entry to the base currency, half away
+  from zero.
+- **Unbilled work** — approved, billable entries not on an uncredited invoice.
+- **Resource role** — a company list of roles (`code`, `name`), e.g. CONSULTANT "Konsultant". Invoices name the role
+  instead of the person by default.
+- **Person on invoice lines** — `role` (default), `none` or `name`: what a time line of a project invoice says about
+  the person. The company setting `projects.billing-settings/{company}` holds it (no record = `role`); a project may
+  override it (`ProjectState.PersonOnInvoiceLines`, null = the company's). Only a person sets either, with a reason.
+- **WIP** — sales value of earned, unbilled work as of a date; posted as the change against the WIP posted so far.
+
+## Streams and state
+
+All keys start with `{company}:`.
+
+| Stream / record | Kind | State |
+|---|---|---|
+| `projects.resource/{company}:{resourceId}` | versioned record | `ResourceState` |
+| `projects.project/{company}:{code}` | versioned record | `ProjectState` |
+| `projects.directory/{company}` | record directory (ADR 0022) | `RecordKeys` of the company's project records |
+| `projects.resource-role/{company}:{code}` | versioned record | `ResourceRoleState` (code, name) |
+| `projects.resource-role-directory/{company}` | record directory | the company's role records |
+| `projects.billing-settings/{company}` | versioned setting | `ProjectBillingSettingsState` (`PersonOnInvoiceLines`); no record = `role` |
+| `projects.setup/{company}` | versioned setting | `ProjectPostingSetupState` (WIP account, WIP revenue account) |
+| `projects.wip-accounts/{company}:{code}` | versioned record | `ProjectWipAccountsState`: the accounts the project's posted WIP sits on |
+| `projects.entry/{company}:{entryId}` | event stream | `ProjectEntryState` (also the record receipts attach to) |
+| `projects.ledger/{company}:{code}` | event stream | `ProjectLedgerState`: plan-line progress, invoices, credits, posted WIP and its as-of date |
+| `projects.billing/{company}:{salesCommandId}` | event stream | `ProjectBillingState` (the billing request of one invoice step) |
+| `projects.position/{company}:{code}` | sync projection (entry and ledger events) | `ProjectPosition`: submitted/approved hours, actual cost, unbilled hours/value, invoiced net, posted WIP |
+| `projects.unbilled/{company}:{code}` | sync projection | `ProjectUnbilledEntries` (summaries of unbilled entries) |
+| `projects.task-use/{company}:{code}:{task}` | sync projection | `ProjectTaskUse` (entries ever recorded on the task, rejected and reversed included) |
+| `projects.resource-day/{company}:{resourceId}:{date}` | sync projection of `project-entry.time-recorded` | `ResourceDayState` (entry ids) |
+| `projects.invoice/{company}:{escaped invoiceNo}` | sync projection of `project.invoiced` | `ProjectInvoiceLink` (project, net, entries, plan lines) |
+
+## Commands
+
+### Master data and setup
+
+| Command | What it does | Main errors |
+|---|---|---|
+| `resource.create` | Version 1 with the creation price row and optional role. | `finance.company-not-found`, `resource.id-required`, `resource.name-required`, `resource.unit-cost-invalid`, `resource.unit-price-invalid` (≥ 0, ≤ 6 decimals), `finance.calendar-not-found`, `resource.exists`, `resource.role-not-found` (`roleCode`) |
+| `resource.update` | Name, calendar, user and role (explicit null clears), blocked. | `resource.not-found`, `resource.version-conflict`, `resource.role-not-found` |
+| `resource-role.create` / `resource-role.update` | A role: code (as a project code), name (≤ 100). Update changes the name. | `resource-role.code-invalid`, `resource-role.exists`, `resource-role.not-found`, `resource-role.name-required`, `resource-role.name-invalid`, `resource-role.version-conflict` |
+| `project.set-billing-settings` | The company's person on invoice lines; person only, requires a reason; setting the value in effect saves nothing. Scope `setup.admin`. | `project.person-only`, `kernel.reason-required` |
+| `project.set-invoice-line-person` | The project's override (null = the company's); person only, requires a reason; a new project version. | `project.person-only`, `project.not-found`, `project.version-conflict` |
+| `resource.set-price` | Adds or replaces the dated price row of `validFrom`. | price errors |
+| `project.create` | Version 1. | `project.code-invalid`, `project.exists`, `project.name-required`, `project.tasks-required`, task code/name/duplicate errors, budget errors, `project.billing-plan-not-allowed` (T&M) / `project.billing-plan-required`, plan line errors, resource price errors, `project.end-before-start`, `finance.posting-group-not-found`, `finance.tax-category-not-found`, `sales.customer-not-found` |
+| `project.update` | Lists given replace the stored ones; dates cleared by explicit null. | `project.version-conflict`, `project.task-in-use` (task with entries, from `projects.task-use`), `project.plan-line-locked` (invoiced line or completed milestone) |
+| `project.set-posting-setup` | Sets the WIP (balance sheet) and WIP revenue (income) accounts; requires a reason. | `PostingSetup.DirectPostingAccount` errors, `project.wip-accounts-same` |
+
+### Entries
+
+| Command | Event | Rules |
+|---|---|---|
+| `project-entry.record-time` | `project-entry.time-recorded` | Hours > 0, ≤ 24, ≤ 2 decimals; the resource's submitted + approved hours that day plus these ≤ 24 (`project-entry.day-over-24-hours`, read from `projects.resource-day`); resource exists, not blocked; project and task exist; date within project dates; `billable: true` refused on plan-billed projects. Unit cost from the resource's price for the date; unit price from the project's resource price, else the resource's. Billable defaults to the task's flag. |
+| `project-entry.record-expense` | `project-entry.expense-recorded` | Amount > 0 at currency precision; billable amount ≥ 0 (default = amount); same project/task/date checks; optional resource. Receipts are attached with `attachment.add` on the entry stream. |
+| `project-entry.approve` | `project-entry.approved` per entry | Actor must be a person (`project-entry.approval-needs-person`); each entry submitted, named once. |
+| `project-entry.reject` | `project-entry.rejected` | Submitted only. |
+| `project-entry.reverse` | `project-entry.reversed` | Requires a reason; approved and not invoiced (`project-entry.invoiced`, suggests crediting the invoice). The compensating command of approval. |
+
+### Billing
+
+| Command | What it bills | Main errors |
+|---|---|---|
+| `project.invoice-time-and-expenses` | T&M only. The named entries, or every unbilled entry dated ≤ `upTo` (from `projects.unbilled`, each re-read from its own stream). One line per entry, ordered by date, time before expense, id: hours × unit price for time, 1 × value for an expense. The line text is composed by the decision rule `projects.invoice-line-text` (below). Supply date = `upTo`. | `project.billing-method-mismatch`, `project-entry.entries-required`, `project-entry.duplicate`, `project-entry.not-found`, `project-entry.not-in-project`, `project-entry.not-approved`, `project-entry.not-billable`, `project-entry.already-invoiced`, `project-entry.after-up-to`, `project.nothing-to-bill` |
+| `project.invoice-billing-plan` | Fixed price or milestones. The named plan lines, one line each (1 × amount). Supply date = the line's date (fixed price) or completion date (milestone); all lines must share it. | `project.billing-method-mismatch`, `project.plan-lines-required`, `project.plan-line-duplicate`, `project.plan-line-not-found`, `project.plan-line-invoiced`, `project.milestone-not-completed`, `project.plan-line-dates-differ` |
+| `project.complete-milestone` | Milestones only: emits `project.milestone-completed` into the ledger. | `project.billing-method-mismatch`, `project.plan-line-not-found`, `project.milestone-already-completed` |
+
+Invoice lines carry the project's product group, tax category and dimensions. Both billing commands emit
+`project.billing-requested` into `projects.billing/{company}:{salesCommandId}`, with
+`salesCommandId = DerivedIds.For(tenant, "project-invoice", company, commandId)`. Then (same pattern as
+[Modules.Contracts](Modules.Contracts.md)):
+
+1. `BillingHandlers.Reactor` (`ISyncReactor<ProjectBillingRequested>`) returns `PostSalesInvoice` as the next step of
+   the same plan (customer, posting/document/supply/due dates, lines). The request's entry lines carry only the
+   entry's own description and `lineRefs` (entry id, kind, date, resource id), so no name is in the request. The
+   reactor reads the effective person setting (project override, else company, else `role`), each line's resource
+   and role, and asks `projects.invoice-line-text` for `(text, personText)`: `text` becomes the line's `description`,
+   `personText` its sealed `personText` (subject `resource`). An erased resource reads as no name. A rule error refuses
+   the billing step (kernel M1).
+2. `InvoiceContributor` (`IContributor<PostSalesInvoice>`), for a reserved derived id with a request: refuses
+   `project.invoice-mismatch` if the posted net differs from the request's net; otherwise emits `project.invoiced` into
+   the ledger and `project-entry.invoiced` into each entry.
+3. `CreditContributor` (`IContributor<PostSalesCreditMemo>`): when a credit memo names an invoice found in
+   `projects.invoice/…`, emits `project.invoice-credited` (the link's full net) and `project-entry.invoice-credited` per
+   entry; the entries and plan lines are unbilled again and can be billed again.
+
+The invoice's ledger postings are Sales' (see [Modules.Sales](Modules.Sales.md)). Crediting the invoice is the
+compensating action of billing.
+
+### WIP
+
+`project.post-wip` {projectCode, asOf, postingDate?}:
+
+- Needs the project posting setup (`finance.setup-missing-account` otherwise) and an as-of date not before the last
+  posted one (`project.wip-as-of-before-last`).
+- WIP as of the date (`WipHandlers.Wip`):
+  - T&M: value of approved billable entries dated ≤ as-of that were not invoiced as of that date — today's unbilled
+    entries plus entries on invoices posted after as-of, minus entries on invoices posted ≤ as-of that were credited
+    only after as-of.
+  - Fixed price: plan lines dated ≤ as-of not invoiced by as-of. Milestones: lines completed ≤ as-of not invoiced by
+    as-of.
+- Change = WIP − posted WIP. No change and no account move → accepted, nothing written.
+- Journal entry on the posting date (default as-of), with the project's dimensions:
+  **Dr WIP account** (party `project:{code}`) / **Cr WIP revenue account**, by the change (signs flip for a decrease).
+  If the posting setup changed since the last posting, the posted WIP is first moved off the old accounts and the full
+  WIP posted onto the new ones; `projects.wip-accounts/…` is then saved with the new accounts.
+- Emits `project.wip-posted` {asOf, postingDate, wip, previous, change}. Corrections are by the next posting (WIP is
+  recomputed and the difference posted); there is no separate reversal command.
+
+## Events
+
+| Event | Consumers |
+|---|---|
+| entry events (`project-entry.*`) | entry fold; sync projections position, unbilled, task-use, resource-day |
+| `project.billing-requested` | `BillingHandlers.Reactor`; billing fold read by `InvoiceContributor` |
+| `project.invoiced`, `project.invoice-credited`, `project.milestone-completed`, `project.wip-posted` | ledger fold; position projection; `project.invoiced` also feeds `projects.invoice/…` |
+
+No other module consumes them.
+
+## Read side
+
+| Name | Kind | What it shows |
+|---|---|---|
+| `project` | record | project with position figures beside the budget; actions change, record time, record expense, invoice time and expenses, invoice billing plan, complete milestone, post WIP |
+| `resource` | record | resource with price list; action set price |
+| `project-entry` | record (history, attachments) | entry; actions approve (submitted), reject (submitted), reverse (approved and not invoiced) |
+| `project.list` | query | all projects (cap 5000), filter billing method, default by code |
+| `resource.list` | query | resources, filter blocked |
+| `project-entry.list` | query | entries, filters project, kind, billable, status, date range; default date descending |
+| `resource-role` | record | role; action change |
+| `project-billing-settings` | record (any id reads the company's) | the company's person on invoice lines (`role` without a record); action set billing settings (`setup.admin`) |
+| `resource-role.list` | query | the company's roles by code |
+| `project.billing-settings` | query | the one row of the company's billing settings |
+| `project`, `resource`, `resource-role` | lookups | |
+
+The `project` record also shows the effective person on invoice lines with "from the project" or "from the company"
+and the action *Person on invoice lines*; `resource` shows its role.
+
+Views: grids `project.list`, `resource.list`, `project-entry.list` (section "Projects and services"); forms
+`project.create`, `project.update`, `resource.create`, `resource-role.create`, `project-entry.record-time`,
+`project-entry.record-expense`, `project.invoice-time-and-expenses`. The roles and the billing settings have no
+navigation entry (RN60's table has none); they open from the resource form's role field and as records.
+
+## Extension points
+
+- **Fills:** `PeriodSlots.CloseBlockers` (chained) with `WipCloseBlockers`: when a posting setup exists, for every
+  project in the directory whose WIP as of the period end differs from what is posted (or whose accounts moved), and
+  whose last WIP as-of is not after the period end, adds a **hard** blocker `project.wip-not-posted` suggesting
+  `project.post-wip` (spec period-close PC30–PC35).
+- **Fills:** `PersonalDataSlots.Subjects` with `ResourcePersonalData`: subject kind `resource` is a natural person, no
+  linked subjects.
+- **Fills:** contributors on `sales.post-invoice` and `sales.post-credit-memo` (above).
+- **Declares:** the decision rule `projects.invoice-line-text` (`ProjectSlots.InvoiceLineText`, request
+  `InvoiceLineTextRequest`, result `InvoiceLineText`), replaceable with `rule-binding.set`. Built-in: expense
+  `"{d} {description}"`; time `"{d} {role}: {description}"` (or `"{d} {description}"` without a role) and, under `name`
+  with the name available, person text `"{d} {name}: {description}"`. The kernel's check refuses an empty text, a text
+  that names the person as a whole word (unless the description or role does), and a person text outside `name`.
+- **Fills:** `ICommandValidator<RestoreRecordVersion>` (`InvoiceLinePersonHandlers.RestoreGuard`): refuses restoring
+  any billing-settings version (`project.billing-settings-restore-not-supported`) and a project version whose override
+  differs (`project.restore-changes-invoice-line-person`).
+- Accounts come from the project posting setup and finance; tax from the sales engine.
+
+## Workers and integrations
+
+None. WIP is posted by command (manually or from a schedule); billing runs as follow-up steps in the same plan.
+
+## Invariants
+
+| Invariant | Proved by |
+|---|---|
+| An entry is never billed twice; position and WIP stay right over random months | `ProjectPropertyTests.Random_months_never_bill_an_entry_twice_and_keep_the_position_and_WIP_right` |
+| Retrying a committed project command returns its stored result and changes nothing | `ProjectPropertyTests.Retrying_any_committed_project_command_returns_its_stored_result_and_changes_nothing`, `ProjectCreditAndRetryTests` |
+| WIP as of a date matches an independent oracle, also after credits | `WipAsOfOracleTests`, `WipAsOfCreditTests`, `WipTests` |
+| WIP account balance per project = WIP of its last posting, also after the setup moves | `WipAccountChangeTests` |
+| Period close is blocked while WIP is not posted | `PeriodCloseWipTests`, `PeriodCloseWipPostgresTests` |
+| No resource name in plaintext in `project.billing-requested`; the name only in the sealed `personText`; settings, override, role, name and binding changes conflict with a decided billing plan | `InvoiceLinePerson*Tests`, `InvoiceLineTextRuleTests`, `InvoiceLinePersonPostgresTests` (IL30) |
+| Concurrency and PostgreSQL parity | `ProjectsPostgresTests`, `ProjectEntryIndexPostgresTests`, `ProjectUpgradePostgresTests` |
+
+## Known limits and follow-ups
+
+- A completed milestone has no compensating command; it can only be invoiced (and the invoice credited).
+- `project-entry.approve` from a record does not pre-fill the entry: the person picks entries (comment in
+  `ProjectReads`, follow-up).
+- The project, resource and entry lists read all records of the company, capped at 5000 rows.
+- A name inside an entry's own description is not detected (spec "Known limits").
+- A credit memo naming a project invoice always marks the whole invoice credited (`project.invoice-credited` carries
+  the invoice's full net). A partial credit memo (with `lines`, orders S4) of a project invoice is refused
+  `project.partial-credit-not-allowed` by `CreditContributor`.

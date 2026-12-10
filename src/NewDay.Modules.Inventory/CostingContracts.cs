@@ -1,0 +1,367 @@
+using NewDay.Kernel;
+
+namespace NewDay.Modules.Inventory;
+
+/// <summary>
+/// Costs the next batch of an item and location's movements (<c>cost.adjust</c>, docs/specs/costing.md "cost.adjust: one
+/// batch"): the actual cost of each movement line by average or FIFO, written to the cost stream, and one adjustment entry
+/// under the <c>CA</c> series for the difference from the provisional value. The costing worker sends it under a derived id;
+/// a person or an agent may send it too (the close step the cost-pending blocker suggests).
+/// </summary>
+/// <param name="CommandId">The idempotency key.</param>
+/// <param name="ItemNo">The item.</param>
+/// <param name="LocationCode">The location.</param>
+/// <param name="FromVersion">The first stock version to cost; must be the cost position + 1. Defaults to it.</param>
+/// <param name="ToVersion">The last stock version the batch may cost; without it, the batch reads forward until a row is missing.</param>
+/// <param name="Sources">
+/// A run of the stream's cost notices to apply instead of movements (costing part C): consecutive notices of its inbox
+/// with the same date, from the next unapplied one. Without versions or sources the batch picks the next work itself:
+/// a pending forwarding page, then notices dated before the next movement, then movements.
+/// </param>
+[ContractName("cost.adjust")]
+[Keywords("en", "cost adjustment", "FIFO", "average cost")]
+[Keywords("et", "kulu korrigeerimine", "FIFO", "keskmine hind")]
+[Label("en", "Adjust cost")]
+[Label("et", "Korrigeeri kulu")]
+public sealed record AdjustCost(
+    Guid CommandId,
+    [Label("en", "Item no."), Label("et", "Kauba nr"), Reference(InventoryReadNames.Item)] string ItemNo,
+    [Label("en", "Location"), Label("et", "Ladu"), Reference(InventoryReadNames.Location)] string LocationCode,
+    [Label("en", "From version"), Label("et", "Alates versioonist")] long? FromVersion = null,
+    [Label("en", "To version"), Label("et", "Kuni versioonini")] long? ToVersion = null,
+    [Label("en", "Notices"), Label("et", "Teated")] CostNoticeRun? Sources = null) : Command(CommandId);
+
+/// <summary>One take from a FIFO layer.</summary>
+/// <param name="LayerVersion">The stock version of the movement that opened the layer.</param>
+/// <param name="LayerLine">The line of that movement, from 1.</param>
+/// <param name="Quantity">The quantity taken; 0 for a <c>revalue</c> line's share added to the layer.</param>
+/// <param name="Value">The value taken (a <c>revalue</c> line: the value added, signed).</param>
+public sealed record CostTake(long LayerVersion, int LayerLine, decimal Quantity, decimal Value);
+
+/// <summary>A FIFO cost layer: one inbound movement line's quantity and value, and what is left of them.</summary>
+/// <param name="Version">The stock version of the movement that opened it.</param>
+/// <param name="Line">The line of that movement, from 1.</param>
+/// <param name="Date">The movement's posting date.</param>
+/// <param name="DocumentNo">The movement's document.</param>
+/// <param name="QuantityIn">The quantity in.</param>
+/// <param name="ValueIn">The value in (the line's actual cost).</param>
+/// <param name="QuantityLeft">The quantity left.</param>
+/// <param name="ValueLeft">The value left.</param>
+public sealed record CostLayer(long Version, int Line, DateOnly Date, string DocumentNo, decimal QuantityIn, decimal ValueIn, decimal QuantityLeft, decimal ValueLeft)
+{
+    /// <summary>Part C: the layer's revaluation R left on the open layer.</summary>
+    public decimal RevaluationLeft { get; init; }
+}
+
+/// <summary>An item and location: a stock stream, and its cost stream.</summary>
+/// <param name="ItemNo">The item.</param>
+/// <param name="LocationCode">The location.</param>
+public sealed record StockStreamRef(string ItemNo, string LocationCode);
+
+/// <summary>The cost of one movement line.</summary>
+/// <param name="Version">The stock version of the movement.</param>
+/// <param name="Line">The line within the movement, from 1.</param>
+/// <param name="Kind">The movement line's valuation.</param>
+/// <param name="Quantity">The quantity, signed as on the movement row.</param>
+/// <param name="Provisional">The magnitude of the line's provisional value (a <c>revalue</c> line: the posted share, signed).</param>
+/// <param name="Actual">The magnitude of its actual cost (a <c>revalue</c> line: the actual share, signed).</param>
+/// <param name="Adjustment">The change to the value on hand: outbound and fixed provisional − actual; follows and revalue actual − provisional; stated and none 0.</param>
+/// <param name="Takes">An outbound or fixed FIFO line's takes, in take order; a FIFO revalue line's share added to its layer.</param>
+/// <param name="DocumentNo">The movement's document, for explain and the ledger.</param>
+/// <param name="Follow">
+/// Null, or what the line changed of a same-stream line's followed (quantity, actual cost): a <c>follows</c> line adds its
+/// share, a <c>fixed</c> line reversing such a line gives it back (docs/specs/orders.md I7, OR155).
+/// </param>
+public sealed record CostAppliedLine(
+    long Version,
+    int Line,
+    StockValuation Kind,
+    decimal Quantity,
+    decimal Provisional,
+    decimal Actual,
+    decimal Adjustment,
+    IReadOnlyList<CostTake> Takes,
+    string? DocumentNo = null,
+    CostFollowed? Follow = null);
+
+/// <summary>
+/// How much of an outbound line of the same stream later <c>follows</c> lines brought back (a customer return follows its
+/// shipment line in part, docs/specs/orders.md I7): the next one takes round(remaining actual × q / remaining quantity, 2)
+/// and the last takes exactly the rest.
+/// </summary>
+/// <param name="Version">The stock version of the followed line.</param>
+/// <param name="Line">The followed line, from 1.</param>
+/// <param name="Quantity">The quantity followed (in a delta: signed).</param>
+/// <param name="Actual">The actual cost followed (in a delta: signed).</param>
+public sealed record CostFollowed(long Version, int Line, decimal Quantity, decimal Actual);
+
+/// <summary>
+/// A batch of an item and location's movements was costed, in <c>inventory.cost/{company}:{item}:{location}</c>. The fold
+/// moves the position, the pool or layers and the adjustment total; a synchronous projection writes one cost movement row
+/// per line.
+/// </summary>
+/// <param name="ItemNo">The item.</param>
+/// <param name="LocationCode">The location.</param>
+/// <param name="FromVersion">The first stock version costed: the position before + 1.</param>
+/// <param name="ToVersion">The last stock version costed: where the batch really ended.</param>
+/// <param name="MovementDate">The batch's posting date.</param>
+/// <param name="EntryDate">The CA entry's date, or null without an entry.</param>
+/// <param name="DocumentNo">The CA entry's number, or null without an entry.</param>
+/// <param name="Lines">One per movement line of the batch, bin-move lines included.</param>
+/// <param name="LayersOpened">The FIFO layers the batch opened, as opened.</param>
+/// <param name="Dependants">The paired streams to wake (a transfer-out's destination, a transfer reversal's source).</param>
+[ContractName("cost.applied")]
+[Label("en", "Cost applied")]
+[Label("et", "Kulu arvestatud")]
+public sealed record CostApplied(
+    string ItemNo,
+    string LocationCode,
+    long FromVersion,
+    long ToVersion,
+    DateOnly MovementDate,
+    DateOnly? EntryDate,
+    string? DocumentNo,
+    IReadOnlyList<CostAppliedLine> Lines,
+    IReadOnlyList<CostLayer> LayersOpened,
+    IReadOnlyList<StockStreamRef> Dependants) : Event, ICostDependants
+{
+    /// <summary>The cost inboxes (<c>production:{order}</c> or <c>stock:{item}:{location}</c>) this batch sent a notice to.</summary>
+    public IReadOnlyList<string> Notified { get; init; } = [];
+
+    /// <summary>A notice run's first notice, or null for a movement batch (costing part C).</summary>
+    public long? FromNotice { get; init; }
+
+    /// <summary>A notice run's last notice, or null.</summary>
+    public long? ToNotice { get; init; }
+
+    /// <summary>
+    /// Part C's change to the value on hand: the revaluations the notices brought (their source already posted them to
+    /// this stream's inventory) less the shares forwarded out to takes and plus those forwarded to followers' layers.
+    /// </summary>
+    public decimal Revaluation { get; init; }
+
+    /// <summary>An average stream's part of <see cref="Revaluation"/>: it goes into the pool (average streams keep no R).</summary>
+    public decimal PoolRevaluation { get; init; }
+
+    /// <summary>The layers whose forwarding continues in a later batch (1,000 takes per batch), after this one.</summary>
+    public IReadOnlyList<CostForwarding> Forwarding { get; init; } = [];
+
+    /// <summary>The shares of layer revaluations this batch forwarded to takes, for explain (MF179).</summary>
+    public IReadOnlyList<CostForwardedShare> Shares { get; init; } = [];
+}
+
+/// <summary>A layer revaluation's share forwarded to a take (costing part C), for explain (MF179).</summary>
+/// <param name="LayerVersion">The layer's stock version.</param>
+/// <param name="LayerLine">The layer's line.</param>
+/// <param name="LayerDocumentNo">The document that opened the layer, or null.</param>
+/// <param name="Take">The take's stock line.</param>
+/// <param name="TakeDocumentNo">The take's document (e.g. the shipment), or null.</param>
+/// <param name="TakeDate">The take's posting date, or null.</param>
+/// <param name="Amount">The change of the share forwarded.</param>
+/// <param name="Source">The notice's note on what revalued the layer (e.g. the order and its shared pool), or null.</param>
+public sealed record CostForwardedShare(long LayerVersion, int LayerLine, string? LayerDocumentNo, StockLineRef Take, string? TakeDocumentNo, DateOnly? TakeDate, decimal Amount, string? Source);
+
+/// <summary>A layer whose revaluation is still being forwarded to its takes, page by page.</summary>
+/// <param name="Version">The layer's stock version.</param>
+/// <param name="Line">The layer's line.</param>
+/// <param name="Date">The date its forwarding started (the notice's date); a share is dated max(this, the take's date).</param>
+public sealed record CostForwarding(long Version, int Line, DateOnly Date);
+
+/// <summary>An event that may have sent cost notices to stock streams: the costing worker wakes those streams.</summary>
+public interface ICostDependants
+{
+    /// <summary>The stock streams to wake.</summary>
+    IReadOnlyList<StockStreamRef> Dependants { get; }
+}
+
+/// <summary>
+/// An item and location's cost (stream <c>inventory.cost</c>): written only by <c>cost.adjust</c>. Average items keep the
+/// pool and no layers; FIFO items keep the open layers and a pool of 0.
+/// </summary>
+/// <param name="ItemNo">The item.</param>
+/// <param name="LocationCode">The location.</param>
+/// <param name="Position">The last stock version costed.</param>
+/// <param name="PositionDate">That movement's posting date.</param>
+/// <param name="PoolQuantity">An average item's quantity.</param>
+/// <param name="PoolValue">An average item's value.</param>
+/// <param name="Layers">A FIFO item's open layers, oldest first.</param>
+/// <param name="AdjustmentTotal">The sum of every adjustment to the value on hand.</param>
+/// <param name="Followed">The outbound lines partly or wholly followed back, with what was followed; null when none.</param>
+public sealed record CostState(
+    string ItemNo,
+    string LocationCode,
+    long Position,
+    DateOnly? PositionDate,
+    decimal PoolQuantity,
+    decimal PoolValue,
+    IReadOnlyList<CostLayer> Layers,
+    decimal AdjustmentTotal,
+    IReadOnlyList<CostFollowed>? Followed = null)
+{
+    /// <summary>The layers whose forwarding continues (costing part C); empty when none.</summary>
+    public IReadOnlyList<CostForwarding> Forwarding { get; init; } = [];
+}
+
+/// <summary>The cost of one movement line (row <c>inventory.cost-movement</c>), written once by the batch that costed it.</summary>
+/// <param name="ItemNo">The item.</param>
+/// <param name="LocationCode">The location.</param>
+/// <param name="Version">The stock version.</param>
+/// <param name="Line">The line, from 1.</param>
+/// <param name="Kind">The valuation.</param>
+/// <param name="Quantity">The signed quantity.</param>
+/// <param name="Provisional">The provisional value's magnitude (revalue: signed).</param>
+/// <param name="Actual">The actual cost's magnitude (revalue: signed).</param>
+/// <param name="Adjustment">The change to the value on hand.</param>
+/// <param name="Takes">The takes.</param>
+/// <param name="BatchFromVersion">The batch's first version.</param>
+/// <param name="BatchToVersion">The batch's last version.</param>
+/// <param name="DocumentNo">The movement's document.</param>
+public sealed record CostMovementRow(
+    string ItemNo,
+    string LocationCode,
+    long Version,
+    int Line,
+    StockValuation Kind,
+    decimal Quantity,
+    decimal Provisional,
+    decimal Actual,
+    decimal Adjustment,
+    IReadOnlyList<CostTake> Takes,
+    long BatchFromVersion,
+    long BatchToVersion,
+    string? DocumentNo);
+
+/// <summary>Whether a stock ledger line has its actual cost yet.</summary>
+public enum CostStatus
+{
+    /// <summary>Not costed yet.</summary>
+    Pending,
+
+    /// <summary>Costed: the actual cost is known.</summary>
+    Costed,
+}
+
+/// <summary>An open FIFO layer, or an average item's pool, of one item and location.</summary>
+/// <param name="Id">The row's id.</param>
+/// <param name="ItemNo">The item.</param>
+/// <param name="LocationCode">The location.</param>
+/// <param name="DocumentNo">The layer's document; null for the pool.</param>
+/// <param name="Date">The layer's date; null for the pool.</param>
+/// <param name="QuantityIn">The quantity in (the pool: its quantity).</param>
+/// <param name="ValueIn">The value in (the pool: its value).</param>
+/// <param name="QuantityLeft">The quantity left.</param>
+/// <param name="ValueLeft">The value left.</param>
+/// <param name="UnitCost">Value left ÷ quantity left at 6 decimals; null at quantity 0.</param>
+[Label("en", "Cost layers")]
+[Label("et", "Kulukihid")]
+public sealed record CostLayerRow(
+    [Hidden] string Id,
+    [Label("en", "Item no."), Label("et", "Kauba nr"), Filter] string ItemNo,
+    [Label("en", "Location"), Label("et", "Ladu"), Filter] string LocationCode,
+    [Label("en", "Document no."), Label("et", "Dokumendi nr")] string? DocumentNo,
+    [Label("en", "Date"), Label("et", "Kuupäev")] DateOnly? Date,
+    [Label("en", "Quantity in"), Label("et", "Kogus sisse"), Scale(6)] decimal QuantityIn,
+    [Label("en", "Value in"), Label("et", "Väärtus sisse"), Money] decimal ValueIn,
+    [Label("en", "Quantity left"), Label("et", "Kogus alles"), Scale(6)] decimal QuantityLeft,
+    [Label("en", "Value left"), Label("et", "Väärtus alles"), Money] decimal ValueLeft,
+    [Label("en", "Unit cost"), Label("et", "Ühiku hind"), Scale(6)] decimal? UnitCost);
+
+/// <summary>An item and location with cost pending: its first pending movement.</summary>
+/// <param name="Id">The row's id.</param>
+/// <param name="ItemNo">The item.</param>
+/// <param name="LocationCode">The location.</param>
+/// <param name="Version">The first pending stock version (the cost position + 1).</param>
+/// <param name="Date">That movement's posting date.</param>
+[Label("en", "Cost pending")]
+[Label("et", "Kulu arvestamata")]
+public sealed record CostPendingRow(
+    [Hidden] string Id,
+    [Label("en", "Item no."), Label("et", "Kauba nr"), Filter] string ItemNo,
+    [Label("en", "Location"), Label("et", "Ladu"), Filter] string LocationCode,
+    [Label("en", "Version"), Label("et", "Versioon")] long Version,
+    [Label("en", "Date"), Label("et", "Kuupäev")] DateOnly Date);
+
+/// <summary>Explain fact codes for the lines of a cost adjustment (<c>CA</c>) entry (docs/specs/costing.md "Read models").</summary>
+public static class CostLineFacts
+{
+    /// <summary>The batch: item, location and the version range; source: the cost stream.</summary>
+    [FactKind(FactKind.Text)]
+    [Text("en", "Cost batch"), Text("et", "Kulupakett")]
+    public const string Batch = "cost.batch";
+
+    /// <summary>A movement of the batch: its document, provisional and actual cost and takes; source: the stock movement row.</summary>
+    [FactKind(FactKind.Text)]
+    [Text("en", "Costed movement"), Text("et", "Arvestatud liikumine")]
+    public const string Movement = "cost.movement";
+
+    /// <summary>A layer revaluation's share forwarded to a take: the layer, what revalued it and the take; source: the take's movement row.</summary>
+    [FactKind(FactKind.Text)]
+    [Text("en", "Forwarded revaluation"), Text("et", "Edasikantud ümberhindlus")]
+    public const string Forwarded = "cost.forwarded";
+
+    /// <summary>One earlier hop of what revalued the layer (MF125, erratum E27): a charge, a take, an order's output; source: the take's movement row.</summary>
+    [FactKind(FactKind.Text)]
+    [Text("en", "Revaluation source"), Text("et", "Ümberhindluse allikas")]
+    public const string Source = "cost.source";
+}
+
+/// <summary>
+/// The chains of hops a revaluation travelled (explain, docs/specs/manufacturing.md MF125, errata E27 and E42): within a
+/// chain the hops are joined by <see cref="Separator"/>, oldest first; independent chains (several charges reaching one
+/// order) are joined by <see cref="ChainSeparator"/>. Past <see cref="MaxLength"/> characters whole chains are dropped,
+/// oldest first, and a single chain still too long drops its oldest hops.
+/// </summary>
+public static class CostNotes
+{
+    /// <summary>Between two hops of one chain.</summary>
+    public const string Separator = " ⟶ ";
+
+    /// <summary>Between two independent chains.</summary>
+    public const string ChainSeparator = "; ";
+
+    /// <summary>The longest note kept.</summary>
+    public const int MaxLength = 2000;
+
+    /// <summary>The note with one more hop on each of its chains.</summary>
+    /// <param name="note">The chains so far, or null.</param>
+    /// <param name="hop">The next hop.</param>
+    /// <returns>The longer chains.</returns>
+    public static string Chain(string? note, string hop) =>
+        (string.IsNullOrEmpty(note) ? null : Join(Chains(note).Select(chain => chain + Separator + hop))) ?? hop;
+
+    /// <summary>Independent chains as one note: past <see cref="MaxLength"/> the oldest chains, then the oldest hops, are dropped.</summary>
+    /// <param name="chains">The chains, oldest first.</param>
+    /// <returns>The note, or null when there is no chain.</returns>
+    public static string? Join(IEnumerable<string> chains)
+    {
+        var kept = chains.Where(c => !string.IsNullOrEmpty(c)).Distinct(StringComparer.Ordinal).ToList();
+        if (kept.Count == 0)
+        {
+            return null;
+        }
+
+        var note = string.Join(ChainSeparator, kept);
+        while (note.Length > MaxLength && kept.Count > 1)
+        {
+            kept.RemoveAt(0);
+            note = string.Join(ChainSeparator, kept);
+        }
+
+        while (note.Length > MaxLength && note.IndexOf(Separator, StringComparison.Ordinal) is var at and >= 0)
+        {
+            note = note[(at + Separator.Length)..];
+        }
+
+        return note;
+    }
+
+    /// <summary>The independent chains of a note, oldest first.</summary>
+    /// <param name="note">The note.</param>
+    /// <returns>The chains.</returns>
+    public static IReadOnlyList<string> Chains(string note) => note.Split(ChainSeparator, StringSplitOptions.RemoveEmptyEntries);
+
+    /// <summary>The hops of one chain, oldest first.</summary>
+    /// <param name="chain">The chain.</param>
+    /// <returns>The hops.</returns>
+    public static IReadOnlyList<string> Hops(string chain) => chain.Split(Separator, StringSplitOptions.RemoveEmptyEntries);
+}

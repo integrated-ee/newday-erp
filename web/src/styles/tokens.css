@@ -1,0 +1,105 @@
+/*
+  Design tokens: the only place colours, type, spacing, radius and borders are defined
+  (docs/design/visual-language.md). Components use these variables and nothing else.
+
+  Neutral surfaces, dark-grey text, one muted blue accent for primary actions, links and focus.
+  Colour otherwise only carries meaning: red errors, amber warnings/pending, green (sparingly) done.
+  Contrast: text on surfaces >= 4.5:1 (WCAG 2.2 AA); --color-text-muted on white is 5.9:1.
+*/
+:root {
+  /* Surfaces */
+  --color-bg: #ffffff;
+  --color-surface: #ffffff;
+  --color-surface-subtle: #f6f7f8;
+  --color-surface-sunken: #eef0f2;
+  --color-surface-selected: #e8eef5;
+
+  /* Text */
+  --color-text: #1f2328;
+  --color-text-muted: #59636e;
+  --color-text-inverse: #ffffff;
+
+  /* Lines */
+  --color-border: #d4d9de;
+  --color-border-strong: #868e96; /* input borders: 3.3:1 on white (WCAG 1.4.11) */
+
+  /* The one accent: muted blue */
+  --color-accent: #2f5f8f;
+  --color-accent-hover: #264e76;
+  --color-accent-subtle: #e8eef5;
+  --color-accent-text: #24496e;
+  --color-focus: #2f5f8f;
+  --color-overlay: rgba(31, 35, 40, 0.24);
+
+  /* Meaning */
+  --color-danger: #b42318;
+  --color-danger-subtle: #fdf0ee;
+  --color-danger-border: #f0c4bf;
+  --color-warning: #8a5a00;
+  --color-warning-subtle: #fdf6e3;
+  --color-warning-border: #ecd9a8;
+  --color-success: #1e6b3a;
+  --color-success-subtle: #edf6f0;
+  --color-success-border: #bfdcc8;
+
+  /* Type: system font stack, 14 px base */
+  --font-sans: system-ui, -apple-system, 'Segoe UI', Roboto, 'Helvetica Neue', Arial, sans-serif;
+  --font-mono: ui-monospace, 'SFMono-Regular', 'Cascadia Mono', Consolas, monospace;
+  --font-size-xs: 12px;
+  --font-size-sm: 13px;
+  --font-size-base: 14px;
+  --font-size-md: 16px;
+  --font-size-lg: 18px;
+  --font-size-xl: 20px;
+  --line-height: 1.45;
+  --line-height-tight: 1.25;
+  --font-weight-normal: 400;
+  --font-weight-medium: 500;
+  --font-weight-semibold: 600;
+
+  /* Spacing: 4 px grid */
+  --space-1: 4px;
+  --space-2: 8px;
+  --space-3: 12px;
+  --space-4: 16px;
+  --space-5: 20px;
+  --space-6: 24px;
+  --space-8: 32px;
+
+  /* Shapes: 1 px borders, small radius, no shadow except menus and dialogs */
+  --border-width: 1px;
+  --radius-sm: 4px;
+  --radius-md: 6px;
+  --shadow-overlay: 0 4px 16px rgba(31, 35, 40, 0.12);
+  --focus-ring: 0 0 0 2px var(--color-bg), 0 0 0 4px var(--color-focus);
+
+  /* Sizes */
+  --control-height: 32px;
+  --control-height-sm: 26px;
+  --palette-input-height: 44px;
+  --tag-height: 20px;
+  --row-height: 32px;
+  --topbar-height: 48px;
+  --sidebar-width: 220px;
+  --content-max-width: 1280px;
+  --gap-hairline: 2px;
+  --icon-sm: 14px;
+  --palette-trigger-width: 280px;
+  --palette-kind-width: 80px;
+  --menu-min-width: 220px;
+  --dialog-width: 640px;
+  --dialog-width-sm: 420px;
+  --preview-min-width: 288px;
+  --preview-max-width: 420px;
+  --lines-text-min-width: 104px; /* a text input in a lines table; a description wraps and grows instead (#222, #239) */
+  --lines-amount-min-width: 8ch; /* a number or amount input in a lines table (#222, #239) */
+  --lookup-max-height: 240px;
+  --lookup-max-width: 420px; /* an option list grows to its content up to this */
+  --lookup-min-width-in-lines: 104px; /* fits a selected code such as STANDARD; the list itself grows */
+  --lines-index-width: 32px;
+  --explain-panel-width: 600px;
+  --record-field-min-width: 220px;
+
+  /* Motion: only to show that something changed */
+  --highlight-duration: 600ms;
+}

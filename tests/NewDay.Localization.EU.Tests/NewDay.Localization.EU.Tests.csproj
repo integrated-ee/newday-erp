@@ -1,0 +1,10 @@
+<Project Sdk="Microsoft.NET.Sdk">
+
+  <ItemGroup>
+    <ProjectReference Include="..\..\src\NewDay.Kernel.Testing\NewDay.Kernel.Testing.csproj" />
+    <ProjectReference Include="..\..\src\NewDay.Modules.Finance\NewDay.Modules.Finance.csproj" />
+    <ProjectReference Include="..\..\src\NewDay.Localization.EU\NewDay.Localization.EU.csproj" />
+    <ProjectReference Include="..\..\src\NewDay.Server\NewDay.Server.csproj" />
+  </ItemGroup>
+
+</Project>

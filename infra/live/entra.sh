@@ -1,0 +1,138 @@
+#!/usr/bin/env bash
+# Entra sign-in for the live environment: makes the app registration people sign in through (once) and
+# the certificate the server proves itself to Entra with. The certificate is made inside the live Key
+# Vault and only its public half is given to the registration, so no secret passes through this computer.
+# Run after the first deploy.sh has made the vault, by a person who may register applications in the
+# Entra directory and has Key Vault Certificates Officer on the live vault (deploy.sh gives that to
+# whoever deploys).
+#
+#   infra/live/entra.sh            make whatever is missing: the registration, the certificate, their link
+#   infra/live/entra.sh --rotate   make a new certificate and add it to the registration
+#
+# Prints the two lines for infra/.env. After --rotate the registration accepts both certificates: wait
+# half an hour (the environment reads a new Key Vault version only now and then), restart the server,
+# remove the old certificate from the registration and check at once that signing in still works
+# (infra/README.md, "Signing in").
+set -euo pipefail
+shopt -s inherit_errexit   # a command that fails inside $(...) stops the script too
+export MSYS_NO_PATHCONV=1  # Git Bash on Windows: keep /subscriptions/... scopes as they are
+
+rotate=false
+case "${1:-}" in
+  '') ;;
+  --rotate) rotate=true ;;
+  *) echo "usage: entra.sh [--rotate]" >&2; exit 1 ;;
+esac
+
+. "$(dirname "$0")/../env.sh"  # the environment's identifiers: infra/.env or the environment (#654)
+sub="$AZURE_SUBSCRIPTION_ID"
+. "$(dirname "$0")/place.sh"   # location and rg: where the environment is, from main.bicepparam
+name="New Day ERP live sign-in"
+redirect="https://api.live.newdayerp.com/signin-entra"  # the server's IdentityPaths.EntraCallback
+certificate="identity-entra-client"  # its Key Vault secret is what the server reads as identity-entra-client-certificate
+
+vault="$(az keyvault list -g "$rg" --subscription "$sub" --query "[0].name" -o tsv)"
+[ -n "$vault" ] || { echo "No Key Vault in $rg yet: run infra/live/deploy.sh first." >&2; exit 1; }
+
+# The registration goes into the directory `az` is signed in to. It must be the subscription's own: its
+# users are the ones who may sign in (NEWDAY_ENTRA_TENANT_ID below).
+tenant="$(az account show --subscription "$sub" --query tenantId -o tsv)"
+signed_in="$(az account show --query tenantId -o tsv)"
+if [ "$signed_in" != "$tenant" ]; then
+  echo "az is signed in to another directory than the subscription's. Run: az login --tenant $tenant" >&2
+  exit 1
+fi
+me="$(az ad signed-in-user show --query id -o tsv)"
+
+work="$(cd "$(mktemp -d)" && (pwd -W 2>/dev/null || pwd))"
+trap 'rm -rf "$work"' EXIT
+
+# Which registration: the one infra/.env names, else the one with our name. A name proves nothing (anyone
+# in the directory may register an application under it), so one found by name must be ours to adopt.
+app_id="${NEWDAY_ENTRA_CLIENT_ID:-}"
+if [ -n "$app_id" ]; then
+  az ad app show --id "$app_id" --query appId -o tsv > /dev/null \
+    || { echo "NEWDAY_ENTRA_CLIENT_ID names no app registration in this directory." >&2; exit 1; }
+else
+  matches="$(az ad app list --filter "displayName eq '$name'" --query "[].appId" -o tsv)"
+  count="$(printf '%s' "$matches" | grep -c . || true)"
+  if [ "$count" -gt 1 ]; then
+    echo "$count app registrations are named '$name'. Set NEWDAY_ENTRA_CLIENT_ID to the right one, or remove the others." >&2
+    exit 1
+  fi
+  app_id="$matches"
+  if [ -n "$app_id" ]; then
+    owned="$(az ad app owner list --id "$app_id" --query "[?id=='$me'].id | [0]" -o tsv)"
+    [ -n "$owned" ] || { echo "An app registration named '$name' exists, but you do not own it. Not using it. If it is the right one, set NEWDAY_ENTRA_CLIENT_ID to its client id (infra/.env)." >&2; exit 1; }
+  fi
+fi
+
+if [ -z "$app_id" ]; then
+  # Multi-tenant on purpose: the server accepts only the multi-tenant authority and checks the directory
+  # itself (Identity:Entra:AllowedTenants). The ID token carries the email and whether the directory owns
+  # its domain (xms_edov): an invitation is matched to a verified email only.
+  cat > "$work/claims.json" <<'EOF'
+{ "idToken": [ { "name": "email" }, { "name": "xms_edov" } ] }
+EOF
+  app_id="$(az ad app create --display-name "$name" --sign-in-audience AzureADMultipleOrgs \
+    --web-redirect-uris "$redirect" --enable-id-token-issuance false \
+    --optional-claims @"$work/claims.json" --query appId -o tsv)"
+  [ -n "$app_id" ] || { echo "The app registration was not created." >&2; exit 1; }
+  # Not every creator becomes an owner by itself, and the next run adopts by name only what is owned.
+  owned="$(az ad app owner list --id "$app_id" --query "[?id=='$me'].id | [0]" -o tsv)"
+  [ -n "$owned" ] || az ad app owner add --id "$app_id" --owner-object-id "$me"
+  echo "created the app registration '$name'" >&2
+fi
+
+# The directory's own copy of the app (its enterprise application), which a sign-in needs.
+principal="$(az ad sp list --filter "appId eq '$app_id'" --query "[0].id" -o tsv)"
+if [ -z "$principal" ]; then
+  az ad sp create --id "$app_id" -o none
+  echo "created the enterprise application of '$name'" >&2
+fi
+
+# The certificate, made and kept in Key Vault: the same kind as the token certificates (deploy.sh).
+stored="$(az keyvault certificate list --vault-name "$vault" --query "[?name=='$certificate'].name" -o tsv)"
+if $rotate || [ -z "$stored" ]; then
+  cat > "$work/policy.json" <<EOF
+{
+  "issuerParameters": { "name": "Self" },
+  "keyProperties": { "exportable": true, "keyType": "RSA", "keySize": 2048, "reuseKey": false },
+  "secretProperties": { "contentType": "application/x-pkcs12" },
+  "x509CertificateProperties": {
+    "subject": "CN=New Day live sign-in client",
+    "keyUsage": [ "digitalSignature" ],
+    "validityInMonths": 24
+  },
+  "lifetimeActions": [ { "trigger": { "daysBeforeExpiry": 30 }, "action": { "actionType": "EmailContacts" } } ]
+}
+EOF
+  az keyvault certificate create --vault-name "$vault" -n "$certificate" -p @"$work/policy.json" -o none
+  echo "created a certificate in $vault ($certificate)" >&2
+fi
+
+# Give the registration the public half of the vault's current certificate, unless it has it already. A
+# run that stopped between the two steps is completed by the next one.
+thumbprint="$(az keyvault certificate show --vault-name "$vault" -n "$certificate" --query x509ThumbprintHex -o tsv | tr 'a-f' 'A-F')"
+[ -n "$thumbprint" ] || { echo "Cannot read the certificate $certificate in $vault." >&2; exit 1; }
+# One line per certificate the registration holds: thumbprint, then the day Entra stops accepting it.
+held() { az ad app credential list --id "$app_id" --cert --query "[].[customKeyIdentifier, endDateTime]" -o tsv | tr -d '\r' | tr 'a-f' 'A-F'; }  # \r: Git Bash on Windows
+list="$(held)"  # on its own line: a failing az stops the script, a grep that finds nothing does not
+entry="$(grep "^$thumbprint"$'\t' <<< "$list" || true)"
+if [ -z "$entry" ]; then
+  # az reads the public certificate and its dates from the vault itself (--keyvault with --cert). Without
+  # --years az lets the registration accept it for one year only, whatever the certificate says; with it,
+  # az ends the acceptance when the certificate itself expires.
+  az ad app credential reset --id "$app_id" --append --keyvault "$vault" --cert "$certificate" --years 2 \
+    --display-name "live server $(date -u +%Y-%m-%dT%H:%MZ)" -o none 2> "$work/reset.err" \
+    || { cat "$work/reset.err" >&2; exit 1; }
+  list="$(held)"
+  entry="$(grep "^$thumbprint"$'\t' <<< "$list" || true)"
+  [ -n "$entry" ] || { echo "The registration does not show the certificate $thumbprint after it was added." >&2; exit 1; }
+  echo "gave the registration the certificate $thumbprint" >&2
+fi
+echo "the registration accepts the certificate until $(cut -f2 <<< "$entry")" >&2
+
+echo "Put these two lines in infra/.env (identifiers, not secrets), then run infra/live/deploy.sh:" >&2
+echo "NEWDAY_ENTRA_CLIENT_ID=$app_id"
+echo "NEWDAY_ENTRA_TENANT_ID=$tenant"

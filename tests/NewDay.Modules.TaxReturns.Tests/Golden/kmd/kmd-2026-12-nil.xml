@@ -1,0 +1,14 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<vatDeclaration>
+  <taxPayerRegCode>12345678</taxPayerRegCode>
+  <year>2026</year>
+  <month>12</month>
+  <declarationType>1</declarationType>
+  <version>KMD6</version>
+  <declarationBody>
+    <noSales>true</noSales>
+    <noPurchases>true</noPurchases>
+    <sumPerPartnerSales>false</sumPerPartnerSales>
+    <sumPerPartnerPurchases>false</sumPerPartnerPurchases>
+  </declarationBody>
+</vatDeclaration>

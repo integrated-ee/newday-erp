@@ -1,0 +1,10 @@
+<Solution>
+  <Folder Name="/src/">
+    <Project Path="src/PluginSpike.Bench/PluginSpike.Bench.csproj" />
+    <Project Path="src/PluginSpike.Host/PluginSpike.Host.csproj" />
+    <Project Path="src/PluginSpike.Policy/PluginSpike.Policy.csproj" />
+  </Folder>
+  <Folder Name="/tests/">
+    <Project Path="tests/PluginSpike.Tests/PluginSpike.Tests.csproj" />
+  </Folder>
+</Solution>

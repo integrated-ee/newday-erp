@@ -1,0 +1,19 @@
+<Project Sdk="Microsoft.NET.Sdk">
+
+  <ItemGroup>
+    <PackageReference Include="Microsoft.AspNetCore.TestHost" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <ProjectReference Include="..\..\src\NewDay.Contracts\NewDay.Contracts.csproj" />
+    <ProjectReference Include="..\..\src\NewDay.Host\NewDay.Host.csproj" />
+    <ProjectReference Include="..\..\src\NewDay.Kernel.Testing\NewDay.Kernel.Testing.csproj" />
+    <ProjectReference Include="..\..\src\NewDay.Server\NewDay.Server.csproj" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <!-- G-TOY of docs/specs/rule-bindings.md (#549), shared as source with NewDay.Kernel.Tests. -->
+    <Compile Include="..\NewDay.Kernel.Tests\Toy\RuleToyModules.cs" Link="RuleToy\RuleToyModules.cs" />
+  </ItemGroup>
+
+</Project>

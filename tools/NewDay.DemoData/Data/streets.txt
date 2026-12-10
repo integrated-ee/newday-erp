@@ -1,0 +1,21 @@
+# Street names, hand-written for the demo data generator (docs/specs/demo-data.md 5.1).
+Kesk
+Pikk
+Lai
+Mere
+Aia
+Kooli
+Pargi
+Jaama
+Tööstuse
+Vabriku
+Turu
+Sadama
+Ranna
+Metsa
+Kase
+Lille
+Vee
+Uus
+Vana
+Kalda

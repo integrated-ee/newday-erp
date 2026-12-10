@@ -1,0 +1,337 @@
+# Kernel.Abstractions (`src/NewDay.Kernel.Abstractions`)
+
+> The public contract every module, localization, host and test codes against: what a command, event, decision,
+> stream, journal entry and typed error are, the hooks a module may register, provider slots, the read context, the
+> read surface definitions, and the records of the kernel's own built-in commands. It holds types and pure helpers
+> only; nothing here runs a plan or touches a database (that is [Kernel](Kernel.md)). It has no project or package
+> dependencies, and its root namespace is `NewDay.Kernel`. Modules reference this project, not the kernel, so a
+> module cannot reach the kernel's internals.
+
+**Specs:** [kernel-ids-audit](../../specs/kernel-ids-audit.md), [paged-read-models](../../specs/paged-read-models.md),
+[provenance-and-activity-log](../../specs/provenance-and-activity-log.md), [platform-hooks-invites](../../specs/platform-hooks-invites.md),
+[system-modules](../../specs/system-modules.md), [slice-4/ui-hints](../../specs/slice-4/ui-hints.md),
+[slice-4/custom-fields](../../specs/slice-4/custom-fields.md), [slice-4/policy-engine](../../specs/slice-4/policy-engine.md),
+[slice-4/personal-data](../../specs/slice-4/personal-data.md), [slice-4/feature-flags](../../specs/slice-4/feature-flags.md).
+**ADRs:** [0001](../../adr/0001-solution-foundation.md), [0006](../../adr/0006-master-data-projections-simulate.md),
+[0015](../../adr/0015-list-indexes.md), [0016 UI texts as code attributes](../../adr/0016-ui-texts-as-code-attributes.md),
+[0017](../../adr/0017-multi-event-projections-and-follow-up-retries.md), [0018](../../adr/0018-multi-key-sync-projections.md),
+[0022](../../adr/0022-record-directories.md), [0023](../../adr/0023-kernel-warnings.md).
+**Reference:** the built-in commands it declares are listed under [period](../reference/period.md),
+[schedule](../reference/schedule.md), [feature](../reference/feature.md), [policy](../reference/policy.md),
+[approval](../reference/approval.md), [notice](../reference/notice.md), [schema](../reference/schema.md) (generated).
+
+## Concepts
+
+- **`Command`** (`Contracts.cs`): `abstract record Command(Guid CommandId)`. Modules declare `sealed record`s with
+  `[ContractName("module.verb-noun")]`; the name is the REST route, MCP tool, schema and stored type and never changes.
+  `CommandId` is the idempotency key. `[InternalCommand]` marks commands only the platform issues.
+- **`Event`**: `abstract record Event`, business data only; stream, version, position and commit time travel in
+  `RecordedEvent`.
+- **`StreamId`** (`StreamId.cs`): `category/key`; category is lowercase letters, digits, dots and hyphens, key any
+  text without `/`. The unit of state, locking and read-set validation.
+- **`Decision`** (`Decision.cs`): immutable result of a handler: events (`Emit`, `AndEmit`), record versions (`Save`,
+  `AndSave`), journal entries (`Post`, `AndPost`), warnings (`AndWarn`) or errors (`Refuse`). `WithNumber` /
+  `WithNumbers` return a pending decision with a pure continuation the kernel calls with the drawn numbers; the
+  continuation may run more than once. Since #549 the public overloads take a `ChosenSeries` (one per number), which
+  only `Numbering.SeriesFor` makes; the string overloads are internal (visible to the kernel and
+  `NewDay.Kernel.Testing`, whose `TestDecisions` gives test modules `Decision.WithNumber(string, …)` back).
+- **`IKernel`** (`IKernel.cs`): `SimulateAsync` and `ExecuteAsync` of a `CommandPlan`; both return an
+  `ExecutionResult` (plan id, mode, committed, duplicate, `StepResult`s with events, entries, numbers, records,
+  warnings, account names, errors and reads, and the `PolicyDecision`, whose `FollowUp` (`PolicyFollowUp`, #562) names
+  the sync-reactor follow-up that set the level).
+- **`CommandContext`** (`Context.cs`): tenant, company, actor (`Person`, `Agent`, `Plugin`, `System`), correlation id,
+  on-behalf-of, provenance, authentication methods, token scopes, sign-in time. Filled from the session, never from the
+  payload. `Provenance` (reason and `SourceReference`s) is evidence for the audit trail, never input to a decision.
+- **`TypedError`** (`TypedError.cs`): code, message, field, rule, `SuggestedCommand`, args. `KernelErrorCodes` lists
+  the kernel's codes.
+- **Journal** (`Posting.cs`): `Currency`, `Money`, `Dimensions` (four global dimensions and a dimension set id),
+  `JournalLine` (account, amount in accounting currency with debit positive, dimensions, tax date, source amount,
+  ledger, description, `PartyRef`, `StockRef` — the item and location an inventory line's value belongs to, #140;
+  `JournalEntryBuilder.Debit`/`Credit` take it as `stock:`), `JournalEntry` (posting date, lines, document number, description; `Check` refuses
+  no lines, mixed currencies, or a ledger not summing to zero), `JournalEntryBuilder`, `UnbalancedEntryException`.
+- **Read set** (`Reads.cs`): `IReadContext` with `Get<TState>`, `GetWithVersion<TState>` (the state and the stream's
+  version, the number of events it holds or saves for a record, recorded like `Get`; #610), `GetVersion<TState>`, `Use<TState,TValue>` (a value
+  read), `Provide(slot, request)`, `Context`; recorded as `VersionRead`, `ValueRead`, `NumberRead`. `GetWithVersion` lets a
+  handler compare a version an earlier read saw without folding a counter into the state (a counter added to a fold later
+  would be missing from states already stored, so stored and replayed states would differ).
+  `ICommittedReads.ReadCommittedAsync` runs a read function over committed state outside a command.
+
+## Streams and state
+
+The project defines the stream ids of the kernel's built-in state; the kernel stores them (see
+[Kernel](Kernel.md#streams-and-state)):
+
+| Helper | Stream |
+|---|---|
+| `Periods.Calendar(company)` | `period/{company}` |
+| `NumberSeries.Definition(company, code)` | `number-series.definition/{company}:{code}` |
+| `Numbering.Prefixes(company)` | `number-series.prefixes/{company}` |
+| `Schedules.Record(company, code)`, `Schedules.Runs(…)` | `schedule/{company}:{code}`, `schedule-run/{company}:{code}` |
+| `FeatureFlags.RecordOf(tenant)`, `RingRecordOf(tenant)` | `feature-set/{tenant}`, `release-ring/{tenant}` |
+| `Policies.Record(company)` | `policy/{company}` |
+| `Approvals.Stream(company, id)`, `Notices.Stream(company, id)` | `approval/{company}:{id}`, `notice/{company}:{id}` |
+| `CustomFields.Record(company, entity)` | `schema.fields/{company}:{entity}` |
+| `PersonalDataSubject.Stream` | `person-data.subject/{kind}:{id}` |
+
+`DerivedIds` derives UUID version 8 ids from the SHA-256 of `{kind}\n{tenant}\n{parts…}` for ids the kernel and
+modules create themselves (pack steps, fiscal-year periods, seed plans, schedule occurrences), so an id names its
+tenant; `DerivedIds.IsReserved` lets the gateway refuse client-sent version 8 ids (`kernel.reserved-id`).
+
+## Commands
+
+The project declares, but does not handle, the kernel's built-in commands and events. Handlers are in the kernel.
+
+| Area | Commands | Events |
+|---|---|---|
+| Periods (`Periods.cs`) | `period.open`, `period.soft-close`, `period.close`, `period.reopen` (`[RequiresReason]`) | `period.opened`, `period.soft-closed`, `period.closed`, `period.reopened` |
+| Number series (`NumberSeries.cs`, `Numbering.cs`) | `number-series.define`, `number-series.index-prefixes` (`[InternalCommand]`, #549) | `number-series.defined` |
+| Records (`Records.cs`) | `record.restore-version` | — |
+| Schedules (`Schedules.cs`) | `schedule.create`, `schedule.update`, `schedule.pause`, `schedule.resume`, `schedule.record-run` | `schedule.run-recorded` |
+| Features (`Features.cs`) | `feature.enable`, `feature.disable`, `release-ring.set` (all `[RequiresReason]`) | — (records) |
+| Policies (`Policies.cs`) | `policy.update` (`[RequiresRecentSignIn]`), `approval.request`, `approval.approve`, `approval.reject`, `notice.dismiss` | `approval.requested` (with `followUps` since #562 and `facts`, `PolicyFactsEntry`, since #566), `approval.approved`, `approval.rejected`, `notice.raised`, `notice.dismissed` |
+| Custom fields (`CustomFields.cs`) | `schema.add-field`, `schema.update-field`, `schema.remove-field` | — (records) |
+| Personal data (`PersonalData.cs`) | `person-data.erase`, `person-data.export` (`[RequiresRecentSignIn]`), `person-data.shred-document-key`, `person-data.reapply-erasure` (`[InternalCommand]`) | `person-data.erased`, `person-data.document-key-shredded`, `person-data.exported`, `person-data.erasure-reapplied` |
+
+`PeriodCalendar.Check(calendar, date, command)` says whether a command may post on a date;
+`PeriodCalendar.EntryDate(calendar, date, command)` gives the date a cost command's entry posts on: the date, or the
+first later day a period (open, or soft-closed allowing the command) accepts it, null when none does. `cost.adjust` and
+`production.adjust-cost` share it (review N6).
+
+Error code classes live next to them: `PeriodErrorCodes` (`period.*`), `NumberSeriesErrorCodes`, `RecordErrorCodes`,
+`ScheduleErrorCodes`, `FeatureErrorCodes`, `PolicyErrorCodes`, `ApprovalErrorCodes`, `NoticeErrorCodes`,
+`CustomFieldErrorCodes`, `PersonalDataErrorCodes` (`personal-data.*`), `AccessErrorCodes` (`auth.unauthenticated`,
+`auth.missing-scope`, `auth.not-permitted`, `auth.no-membership`, `auth.unknown-command`, `auth.company-required`,
+`auth.internal-command`).
+
+Command-level attributes: `[RequiresReason]` (persons and services must give a reason; agents always must),
+`[RequiresRecentSignIn]` (a person signed in within `Window` = 15 minutes; never as a follow-up), `[ClockDate]` (the
+kernel sets the member to its date), `[ServerFilled]` (left out of the contract, filled by the server),
+`[Feature]` (gated by a feature flag), `[ConsequenceClass]` (what the policy engine treats as consequential),
+`[CustomFields]` (the custom values slot), and `ICreatesCompany` (a command that creates a company runs in its context).
+
+## Events
+
+`RecordedEvent` is how committed events reach subscribers and reactors: stream, version, position, command id, contract
+name, event and commit time. Nothing in this project consumes events.
+
+## Read side
+
+Definitions the read surface and the web app are generated from (`ReadSurface.cs`, `ListIndexes.cs`,
+`ListIndexReads.cs`, `ListPaging.cs`, `ReadModels.cs`, `JournalReads.cs`, `Explain.cs`, `Activity.cs`, `Audit.cs`):
+
+- `RecordReadDefinition` (`GET /records/{entity}/{id}`), `QueryDefinition` (`GET /queries/{name}`),
+  `LookupDefinition` (`GET /lookup/{entity}`), `RelatedList`, `RecordAction`, `RecordDownload`, with field attributes
+  `[Reference]`, `[Money]`, `[Importance]`, `[Link]`, `[RecordLink]`, `[ExplainBalance]`, `[ExplainDocument]`,
+  `[Filter]`, `[Searchable]`, `[RangeFilter]`, `[Sortable]`, `[FixedCodes]`, `[Option]`, `[Hidden]`,
+  `[CommandOptions]`, `[ActorKindField]`. `[Filter]` has `Multiple` (the filter takes several values, sent
+  comma-separated; spec filter-pickers FP70) and `Required` (the query needs it before it reads; list-usability-2
+  LV80), both false by default; the read itself parses and refuses the values. `QueryDefinition.WithOpenField(member)` names the row member a list row
+  opens (the record of the column's reference or `[Link]`; spec operations-web, OW17). `RecordAction` may carry
+  `Each` (`RecordActionEach(query, filters, rowPrefill, asked)`): the web reads the list query with the filters
+  (`$self` = the record's id) and runs one plan with a step per row, its command prefilled from the row (OW55).
+- `IStateStore` (states, list index pages, last numbers), `ReadScope` (with `Committed`, the kernel's
+  `ICommittedReads` for a read that asks a provider slot; the read endpoints set it), `QueryRequest`/`QueryPage`, refusals
+  `QueryRefusedException` and `ReadLimitExceededException`.
+- `ListIndexEntry` (partition, sort key), `ListIndexRead`, `ListKeys` and `ListIndexReads` (shared paging rules).
+  `ListIndexPage.SortKeys` gives each row's index sort key, so an index with several entries per stream (the stock
+  ledger, one per line) can page through `PageAsync` with its query-bound cursor.
+- `IReadModelRows<TRow>`, `IReadModelStore`, `ReadModelStatus`.
+- `JournalLineQuery`, `JournalReadBatch`, `PeriodBalanceQuery` and their rows (the balance projection reads).
+- `IExplainService`, `IRecordHistory`, `ExplainRequest` with targets `BalanceTarget` (also `BalanceTarget.Stock`: an
+  account's lines of one stock reference; `BalanceTarget.CostObject`: the lines of one cost object, ADR 0039; `BalanceTarget.CommandId`: the entries
+  one command posted, erratum E86), `EntryTarget`,
+  `JournalLineTarget`, `DocumentTarget`, the `Explanation` model, `ILineExplainer`. `LineExplainContext.DescribeSlot`
+  (init, set by the kernel's explain service) describes a slot as the catalog knows it, and `RuleProviderTitle(slot,
+  provider)` gives a rule provider's English title or its raw name, so a fact can name who answered a decision rule
+  (#549, `document.due-date-rule`). `StockBalancesAsync(context,
+  account)` returns `StockBalances`: the account's balance per stock reference and the part without one (the
+  inventory setup page's legacy balance, spec inventory).
+- `AuditRecord` with `AuditRead`s and `PolicyDecisionRecord`s; `ActivityQuery`/`ActivityPage`. Since #324
+  `AuditRecord.Warnings` keeps the step's warnings (init, default empty), `ActivityQuery.HasWarnings` filters on them,
+  and `CommandTrace.Warnings` / `RecordChange.Warnings` return them in explain and history
+  ([command-warnings](../../specs/command-warnings.md), ADR 0023). `[Warnings]` (`ReadSurface.cs`) marks a read member
+  that is a list of `TypedError` to show with the shared warning renderer; `PersonalDataErrorCodes.InWarning`
+  (`personal-data.in-warning`) is the refusal of a warning that would store a sealed value.
+- `[KeepWhenEmpty]` (`ReadSurface.cs`, #517) marks an optional lines member of a command whose empty list means "keep
+  the stored lines": the web leaves an empty grid out instead of sending `[]` (`production.change-order`'s components
+  and operations).
+
+Contract metadata attributes used by the generator (`ContractMetadata.cs`, `UiHints.cs`, `ServerTexts.cs`):
+`[Label]`, `[Hint]`, `[MaxTextLength]`, `[Scale]`, `[RequiredInContract]`, `[OptionalInContract]`, `[FieldGroup]`,
+`[GroupLabel]`, `[Widget]`, `[NewId]`, and on error code constants `[Text]`, `[NextStep]`, `[FactKind]`,
+`[FactValue]`, `[Keywords]`. `Optional<T>` distinguishes "not given" from "null" in update commands.
+
+## Extension points
+
+What a module can register (`IModuleBuilder`, `Modules.cs`):
+
+| Method | What it registers |
+|---|---|
+| `Handle<T>` | the one handler of a command |
+| `Event<T>` | an event type |
+| `Projection<TState>(category, apply)` | the fold of an event stream category |
+| `Record<TState>(category)` | a versioned master-data category |
+| `InternalRecord<TState>(category)` | rows saved whole like records but not master data: no restore, a history with no changes (ADR 0038); defaults to `Record` |
+| `RecordDirectory`, `RecordProjection` | rows listing a group's record keys; rows folded from record versions |
+| `SyncProjection` (3 overloads), `SyncProjectionByKeys` | rows folded from events in the commit, keyed by the event, the stream, or several keys |
+| `ReadModel<TRow>(name, version, apply)` | an asynchronous read model |
+| `ListIndex<TState>` | sorted, partitioned list entries over a category's states |
+| `Default`, `Validate`, `Contribute` | command hooks (any module, any command) |
+| `Provide` (exclusive or chained) | a provider for a slot |
+| `React` (sync or async) | an event reactor |
+| `Explain(ILineExplainer)` | facts on explained journal lines |
+| `AccountNames` | how account numbers get names (one module) |
+| `Surface<T>`, `PeriodOpener<T>`, `ScheduledInput<T>` | offer a kernel command; name the period opener; members a scheduled input fills |
+| `RecordRead`, `Query`, `Lookup`, `View`, `ViewKeywords`, `ExtendRecord`, `SourceKind`, `Endpoint` | the read surface and declared HTTP endpoints |
+
+`EndpointContract` (`EndpointContracts.cs`) declares a module's HTTP route: method, path, operation id, records of the
+body, answer and query (`Query`), path parameters, refusals, the route operation that authorizes it (`Operation`) and
+whether agents may use it (`AgentReadable`). Since [mcp-parity](../../specs/mcp-parity.md) decision 8 (#578) it has four
+more init members, all optional: `Command` (the command whose permission authorizes the route instead of a route
+operation), `AgentWritable` (a POST that changes state only through commands: an MCP tool that is not read-only),
+`Upload` (`EndpointUpload(Field, MaxBytes, Form)`: a multipart file and the record of the other form fields) and
+`Binary` (`EndpointBinary(MediaTypes)`: the 200 answer is a file). The catalog's checks are in Kernel.md. `MetaTools`
+(`Access.cs`) names the non-command MCP tools: `simulate`, `explain`, `execute_plan`.
+| `CountryPack`, `About`, `ExtensionPoint`, `Provides`, `CompanyCountryPacks` | packs and the System and modules page |
+
+Hook interfaces (`Hooks.cs`): `ICommandHandler<T>`, `ICommandDefaulter<T>`, `ICommandValidator<T>`, `IContributor<T>`
+(returns a `Contribution`: events, journal entries, errors and, since manufacturing M4 (#523, erratum E65), `Records`,
+versions of the contributing module's own records that the kernel saves and checks as a handler's), `IProvider<TReq,TRes>`, `IChainedProvider<TReq,TRes>`, `ISyncReactor<TEvent>`,
+`IAsyncReactor<TEvent>`. All but the async reactor must be pure. Provider slots: `ProviderSlot.Exclusive(name)` and
+`ProviderSlot.Chained(name, initial)`; slot names follow the contract name format. Slots declared here:
+`PeriodSlots.CloseBlockers` (`period.close-blockers`), `PersonalDataSlots` (`person-data.subjects`,
+`person-data.retention`), `CompanyTime` (`company.time-zone`, `company.default-time-zone`), and `KernelSlots.CompanyMember`
+(`company.member`, chained from null, #140 A2): `CompanyMemberRequest(company, personId)` → `CompanyMembership(personId,
+status)` with `MembershipStatus` `Active` or `Revoked`, answered by the host's identity module (a test registers a fixed
+list); `KernelSlots.PersonLookup` (`person`) names the person picker lookup the host registers, for `[Reference]` on
+person-id fields (inventory counts' `countedBy`).
+
+Platform seams (`Platform.cs`, `Access.cs`, `Schedules.cs`): `IBlobStore` (with `BlobKey`), `ISecretStore`,
+`ICommandAccess` (the host's authorizer; `AccessDecision`), `ISchedulePrincipals`, `IScheduledInput` (its result
+`ScheduledInputResult`: a filled command, errors, or since planning P3 `Nothing(reason)` with the reason as `Skip`),
+`IPersonalDataKeyStore`, `IPersonalDataErasureLog`. Each has a local implementation in the host or the kernel, so
+nothing needs Azure.
+
+## Workers and integrations
+
+None.
+
+## Invariants
+
+- A contract name is lowercase dot-separated segments (`^[a-z][a-z0-9-]*(\.[a-z][a-z0-9-]*)+$`); checked in the
+  attribute's constructor.
+- A plan has at least one command and distinct command ids (`CommandPlan` constructor).
+- A plan takes at most `CommandPlan.DefaultMaxSteps` (250, reactor follow-ups included; 100 before ADR 0032) steps by
+  default. A kernel that knows its own limit implements `IPlanLimits.MaxSteps`, which the UI metadata states as
+  `limits.planMaxSteps` so a client never copies the number (spec operations-web OW58, OW59).
+- `CommandPlan.AddOnly` and `[AddOnlyPlan]` (#505): the kernel refuses `kernel.add-only-violation`,
+  `kernel.add-only-plan-required` and `kernel.add-only-plan-invalid` (`TypedError`, en/et texts); see Kernel.md.
+  `AppliedCountryPack` carries `Auto` (`AppliedPackAutoUpdate`: from and to version, `PackAddition`s, held keys,
+  `PackReason`s, acknowledged) and `HeldNow` for the System modules page. The vouched source kind `country-pack`
+  (`SourceKindDefinition.Vouched`) names the pack version an automatic update came from.
+- A `Decision` is immutable; nothing can be added to a refused or pending decision; a continuation may not ask for
+  more numbers.
+- `JournalEntry` cannot be built unbalanced (`UnbalancedEntryException`).
+
+Tests: `tests/NewDay.Kernel.Tests/PrimitiveTests.cs`, `DecisionWarningTests.cs`, `DerivedIdTests.cs`,
+`DerivedIdPinTests.cs`, `CompanyTimeTests.cs`.
+
+## Synchronous projections that keep their versions (#151)
+
+`IModuleBuilder.SyncProjectionByKeys<TState>(category, eventTypes, keys, apply, keepVersions = false)` registers a
+synchronous projection that folds several event types, each event changing the rows of the keys it gives. With
+`keepVersions` the kernel keeps every version of every row, so `LoadVersion` answers for them as for records (ADR 0036).
+
+## Cost objects on journal lines (#151)
+
+`JournalLine` has two trailing optional members: `CostObject` (`CostObjectRef(Kind, Id)`, kind `production-order` from
+`CostObjectKinds`), which names what a line's amount belongs to so WIP is totalled per production order, and
+`EarlierSale`, set on cost adjustment lines on cost of goods sold that adjust a sale of an earlier period.
+
+## Closing entries (#71, ADR 0040)
+
+Spec: [year-end close](../../specs/year-end-close.md), increment A.
+
+- `JournalEntry.Closing` marks a closing entry; `Reverse` keeps it. `IModuleBuilder.ClosingEntries<TCommand>()`
+  registers the commands allowed to post one (the kernel refuses others with `kernel.closing-entry-not-allowed`).
+- `ClosingEntries` (`Include`, `Exclude`, `Only`) is a parameter of `JournalLineQuery`, `PeriodBalanceQuery` and
+  `BalanceTarget`; `ClosingEntriesModes.Counts` says whether an entry counts. `JournalLineRow`, `PeriodBalance`,
+  `ExplainedEntry` and `ExplainedLine` carry the mark.
+- `IReadContext.LedgerBalances(from, to, closingEntries)` gives a handler the non-zero net per (account, global slots)
+  of the primary ledger, sorted, as `LedgerBalanceRows`, recorded as `LedgerBalanceRead` with a canonical text and its
+  SHA-256 for the audit trail. Read contexts that do not read balances throw `NotSupportedException`.
+
+## Decision rules and rule bindings (#549, ADR 0041)
+
+Spec: [rule bindings](../../specs/rule-bindings.md); decision record [ADR 0041](../../adr/0041-replaceable-decision-rules.md).
+
+- **Declaring a rule.** `IModuleBuilder.DecisionRule(slot, title, description)` marks a chained slot whose initial
+  value is the built-in rule as a decision rule: a company may bind it to a named provider. The request implements
+  `IRuleRequest` (it names its `Company`); request and result are sealed records with a `[ContractName]` and no
+  `double`, `float`, `object`, delegate or interface member other than `IReadOnlyList<T>` and
+  `IReadOnlyDictionary<string, T>`, because their schemas are published. `ProviderSlot.Chained(name, initial, check)`
+  takes an optional result check (`Check(request, result)`, null when valid) that runs after every provider step.
+- **Providers.** `IModuleBuilder.Rule(slot, RuleProviderDefinition, provider)` registers a named provider (name, title,
+  description); it runs only for a company whose binding names it. `Provide(slot, provider, Refinement.Ordinary)` runs
+  before the bound provider and `Refinement.Statutory` after it, for every company; a plain `Provide` on a rule is an
+  ordinary refinement. A provider may implement `IRulePrefetch<TRequest>` to name the streams it will read, so a
+  read-side session loads them in one batch.
+- **Binding.** `SetRuleBinding` (`rule-binding.set`: `slot`, `provider`, optional `reason` of at most `RuleBindings.MaxReasonLength` = 200 characters, carried as `maxLength`)
+  sets the versioned kernel record `RuleBindings.RecordOf(company, slot)` = `rule-binding/{company:D}:{slot}`, state
+  `RuleBindingState(Slot, Provider)`; `RuleBindings.BuiltIn` (`built-in`) names the built-in rule. Errors:
+  `RuleBindingErrorCodes` (`rule-binding.needs-person`, `slot-unknown`, `slot-not-bindable`, `provider-unknown`,
+  `reason-too-long`, `restore-not-supported`) and the kernel codes `kernel.rule-company-mismatch`,
+  `kernel.rule-provider-missing`, `kernel.rule-provider-failed`, `kernel.rule-result-invalid`,
+  `kernel.rule-reads-exceeded`, each with en/et text and a suggested `rule-binding.set`.
+- **Exceptions.** `RuleRefusedException` carries a rule's `TypedError`; `StreamNotLoadedException` (now shared, public)
+  says a read-side view has not loaded a stream yet. Both pass through every provider step untouched, as do
+  `MissingProviderException` and `OperationCanceledException`.
+- **Read side.** `ReadScope.Rules` (`IReadSideRules`) opens an `IRuleSession` for the slots a read-side computation
+  asks: `IsBuiltIn`, `BoundProvider` (the provider the binding loaded at open names; null for none or `built-in`; #549),
+  `NeedsDiscovery`, `BeginPass`, `Provide`, `LoadPendingAsync` and `Reads`. Null means the built-in
+  rule plus refinements and no bindings. `IReadContext.DescribeSlot(name)` returns a `SlotDescription` (mode, whether
+  it is a rule, its named providers, and since #549 `RuleProviderTitles`: each named provider's title per language,
+  null when the slot has none), null by default.
+- **The number series rule** (`Numbering.cs`; [reservation, due date and numbering rules](../../specs/reservation-due-date-numbering-rules.md)
+  Model §3). `KernelSlots.SeriesChoice` = `numbering.series` (`NumberSeriesRequest`: company, document kind, default
+  series, command, document date, posting date, party, location, currency; `NumberSeriesResult(Series)`), with the
+  check `Numbering.Check` (the default or `{default}.{suffix}`). `reads.SeriesFor(request)` asks it and returns a
+  `ChosenSeries`; an answer other than the default must be listed as `Member` in `number-series.prefixes/{company}`
+  (`NumberSeriesPrefixesState`, `NumberSeriesPrefix`, `NumberSeriesKind`), else it throws `RuleRefusedException`
+  (`kernel.rule-result-invalid`, problem `Numbering.NotCheckedMember`). `Numbering.Collide`, `IsMemberCode`,
+  `InFamily` and `TryFindCollision` are the family rules the kernel's `number-series.define` uses; new error codes
+  `number-series.prefix-collides` and `number-series.prefixes-not-indexed`.
+
+## Derived policy facts (#566)
+
+Spec [policy-order-totals](../../specs/policy-order-totals.md). `IPolicyFacts<TCommand, TFacts>` (`PolicyFacts.cs`):
+`TFacts Derive(TCommand decided, IReadContext reads)`, pure, reads through the context. `IModuleBuilder.PolicyFacts`
+registers one on a command; it is an interface member without a default (the kernel's catalog builder implements it).
+`PolicyFactsEntry` is a stored facts record of an approval; `ApprovalRequested`, `ApprovalState` and `RequestApproval`
+carry `Facts`. New codes: `ApprovalErrorCodes.FactsChanged` (`approval.facts-changed`) and
+`KernelErrorCodes.PolicyFactsFailed` (`kernel.policy-facts-failed`), with en and et texts.
+
+## Whole-word matching of personal data (#508)
+
+Spec [invoice-line-person-names](../../specs/invoice-line-person-names.md) (decision 10). `PersonalDataText.ContainsWords(text, value)`: true when `value` occurs in `text` as whole
+words (the characters on either side are not letters or digits; ordinal, case-insensitive, any culture's letters;
+empty value gives false). Used by the kernel's personal-data checks and by the check of `projects.invoice-line-text`.
+
+## Read trust attributes (#576)
+
+Spec [agent-redaction](../../specs/agent-redaction.md), [ADR 0042](../../adr/0042-untrusted-text-for-persons-only.md). `[UntrustedText(source)]` marks a member whose text came from outside (a file, an e-mail, a bank
+statement, an e-invoice); `[AgentVisible(reason)]` marks a member or type every reader may see
+(`TrustReasons.CompanyText` for text entered by a principal or built by the system). The architecture tests require
+every text member of a read type to carry one of them. `ReadScope.SeesUntrustedText` and
+`QueryRequest.SeesUntrustedText` default to false (fail closed); `ListPaging` searches untrusted members only when it is
+true, and `QueryRequest.Visible(v)` returns null otherwise. `RecordAction.PersonOnly` marks an action a redacted reader
+does not get. `TypedError.QuotesOutside` (set by `UntrustedErrors.QuotesOutsideText()`, not part of equality or the
+wire) marks an error whose message quotes an outside file. `SourceIds.OfEmail` stores an e-mail source id as
+`sha256:` plus the hex SHA-256 of its Message-ID; `SourceIds.Shown` maps any other stored e-mail id (an older raw one, or one that only starts with `sha256:`) to that form on read.
+`Provenance.Reason` and `SourceReference.Label` are untrusted.
+
+## Known limits and follow-ups
+
+- `ActorKind.Plugin` exists but no plugin runtime does.
+- `JournalLine.Ledger` is reserved for parallel ledgers; only the primary ledger (`null`) is used.
+- `IAsyncReactor` is declared but not dispatched by the server (see [Kernel](Kernel.md#known-limits-and-follow-ups)).

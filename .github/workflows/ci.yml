@@ -1,0 +1,139 @@
+name: ci
+
+# Paused during development (Villem, 2 Dec 2026): CI runs locally with tools/local-ci.sh, the same
+# checks, and the merge gate requires its `local-ci` commit status. Run this workflow by hand when needed.
+# To turn GitHub CI back on, restore the pull_request and push (main) triggers.
+on:
+  workflow_dispatch:
+
+# A new push to the same branch cancels the run that is still going.
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
+
+permissions:
+  contents: read
+
+jobs:
+  build-test:
+    runs-on: ubuntu-latest
+    timeout-minutes: 40
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-dotnet@v4
+        with:
+          dotnet-version: 10.0.x
+
+      - uses: actions/cache@v4
+        with:
+          path: ~/.nuget/packages
+          key: nuget-${{ runner.os }}-${{ hashFiles('**/*.csproj', '**/Directory.*.props') }}
+          restore-keys: nuget-${{ runner.os }}-
+
+      - name: Every project belongs to a solution
+        run: |
+          set -euo pipefail
+          projects=$(git ls-files '*.csproj' | sort)
+          solutions=$(git ls-files '*.slnx' '*.sln')
+          if [ -z "$projects" ]; then echo "No projects yet."; exit 0; fi
+          if [ -z "$solutions" ]; then echo "::error::Projects exist but no solution file"; exit 1; fi
+          listed=$(for sln in $solutions; do d=$(dirname "$sln"); dotnet sln "$sln" list | tail -n +3 | sed 's#\\#/#g' | sed "s#^#$d/#; s#^\./##"; done | sort -u)
+          missing=$(comm -23 <(echo "$projects") <(echo "$listed"))
+          if [ -n "$missing" ]; then echo "::error::Projects not in any solution: $missing"; exit 1; fi
+
+      - name: Build (warnings are errors) and test every solution
+        run: |
+          set -euo pipefail
+          for sln in $(git ls-files '*.slnx' '*.sln'); do
+            echo "::group::$sln"
+            dotnet build "$sln" -c Release -warnaserror
+            dotnet test "$sln" -c Release --no-build --logger trx --results-directory TestResults
+            echo "::endgroup::"
+          done
+          if [ -n "$(git ls-files '*.slnx' '*.sln')" ]; then
+            count=$(grep -ho 'total="[0-9]*"' TestResults/*.trx 2>/dev/null | grep -o '[0-9]*' | awk '{s+=$1} END {print s+0}')
+            echo "Tests run: $count"
+            if [ "${count:-0}" -eq 0 ]; then echo "::error::Solutions exist but no tests ran"; exit 1; fi
+          fi
+
+      - name: Vulnerable packages
+        run: |
+          set -euo pipefail
+          for sln in $(git ls-files '*.slnx' '*.sln'); do
+            out=$(dotnet list "$sln" package --vulnerable --include-transitive)
+            echo "$out"
+            if echo "$out" | grep -qE '(High|Critical)'; then echo "::error::High or critical vulnerability in $sln"; exit 1; fi
+          done
+
+      - uses: actions/upload-artifact@v4
+        if: failure()
+        with:
+          name: test-results
+          path: TestResults
+
+  web:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+
+      - name: Build and test the web app
+        run: |
+          set -euo pipefail
+          if [ ! -f web/package.json ]; then echo "No web app yet."; exit 0; fi
+          cd web
+          npm ci
+          npm run build
+          npm test
+          npx playwright install --with-deps chromium
+          npm run test:e2e
+
+      - uses: actions/upload-artifact@v4
+        if: failure()
+        with:
+          name: playwright-report
+          path: web/playwright-report
+          if-no-files-found: ignore
+
+  e2e-real:
+    # Slice 1 acceptance test against the real server and a throwaway PostgreSQL.
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-dotnet@v4
+        with:
+          dotnet-version: 10.0.x
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+
+      - uses: actions/cache@v4
+        with:
+          path: ~/.nuget/packages
+          key: nuget-${{ runner.os }}-${{ hashFiles('**/*.csproj', '**/Directory.*.props') }}
+          restore-keys: nuget-${{ runner.os }}-
+
+      - name: Acceptance test (real stack)
+        run: |
+          set -euo pipefail
+          if [ ! -f web/package.json ] || ! grep -q '"test:e2e:real"' web/package.json; then echo "No acceptance test yet."; exit 0; fi
+          cd web
+          npm ci
+          npx playwright install --with-deps chromium
+          npm run test:e2e:real
+
+      - uses: actions/upload-artifact@v4
+        if: failure()
+        with:
+          name: e2e-real-report
+          path: web/playwright-report
+          if-no-files-found: ignore
+

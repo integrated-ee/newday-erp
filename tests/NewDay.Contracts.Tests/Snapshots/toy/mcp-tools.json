@@ -1,0 +1,884 @@
+{
+  "tools": [
+    {
+      "name": "toy_deposit",
+      "title": "Deposit",
+      "description": "Deposits money into an account. Calling this tool executes and commits the command. Call the 'simulate' tool with this command first to preview its events, journal lines and numbers. Give provenance.reason with every call: why you run the command (an agent's call without a reason is refused); name the records and inputs it is based on in provenance.sources.",
+      "inputSchema": {
+        "title": "Deposit",
+        "description": "Deposits money into an account.",
+        "type": "object",
+        "properties": {
+          "accountNo": {
+            "title": "Account no.",
+            "type": "string"
+          },
+          "amount": {
+            "title": "Amount",
+            "type": "number"
+          },
+          "note": {
+            "title": "Note",
+            "description": "Shown on the statement.",
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "commandId": {
+            "title": "Command id",
+            "description": "Idempotency key: a new UUID for each intent, reused unchanged when the same command is retried.",
+            "type": "string",
+            "format": "uuid"
+          },
+          "provenance": {
+            "type": "object",
+            "title": "Provenance",
+            "description": "Why the command is run and which records and inputs it is based on. Kept in the audit trail and the activity log; never used to decide the command. An agent always gives a reason.",
+            "additionalProperties": false,
+            "properties": {
+              "reason": {
+                "type": "string",
+                "maxLength": 1000,
+                "description": "Why this is done, in plain text (line breaks allowed)."
+              },
+              "sources": {
+                "type": "array",
+                "maxItems": 20,
+                "description": "The records and inputs the command is based on, in order; each must exist in the company.",
+                "items": {
+                  "type": "object",
+                  "additionalProperties": false,
+                  "required": [
+                    "kind",
+                    "id"
+                  ],
+                  "properties": {
+                    "kind": {
+                      "type": "string",
+                      "description": "What the source is: a record entity (as in GET /records/{entity}/{id}) or an input kind such as bank-entry or file."
+                    },
+                    "id": {
+                      "type": "string",
+                      "minLength": 1,
+                      "maxLength": 200,
+                      "description": "The source's id within its kind, e.g. a customer id or SI-1."
+                    }
+                  }
+                }
+              }
+            }
+          }
+        },
+        "required": [
+          "accountNo",
+          "amount",
+          "commandId"
+        ],
+        "additionalProperties": false
+      },
+      "annotations": {
+        "readOnlyHint": false,
+        "destructiveHint": false,
+        "idempotentHint": true,
+        "openWorldHint": false
+      }
+    },
+    {
+      "name": "toy_issue_invoice",
+      "title": "Issue invoice",
+      "description": "Issues an invoice numbered from the toy-invoice series. Calling this tool executes and commits the command. Call the 'simulate' tool with this command first to preview its events, journal lines and numbers. Give provenance.reason with every call: why you run the command (an agent's call without a reason is refused); name the records and inputs it is based on in provenance.sources.",
+      "inputSchema": {
+        "title": "Issue invoice",
+        "description": "Issues an invoice numbered from the toy-invoice series.",
+        "type": "object",
+        "properties": {
+          "accountNo": {
+            "title": "Account no.",
+            "type": "string"
+          },
+          "invoiceDate": {
+            "title": "Invoice date",
+            "type": "string",
+            "format": "date"
+          },
+          "lines": {
+            "title": "Lines",
+            "type": "array",
+            "items": {
+              "type": "object",
+              "properties": {
+                "description": {
+                  "title": "Line text",
+                  "type": "string"
+                },
+                "quantity": {
+                  "title": "Quantity",
+                  "type": "number"
+                },
+                "unitPrice": {
+                  "title": "Unit price",
+                  "type": "number"
+                }
+              },
+              "required": [
+                "description",
+                "quantity",
+                "unitPrice"
+              ],
+              "additionalProperties": false
+            }
+          },
+          "commandId": {
+            "title": "Command id",
+            "description": "Idempotency key: a new UUID for each intent, reused unchanged when the same command is retried.",
+            "type": "string",
+            "format": "uuid"
+          },
+          "provenance": {
+            "type": "object",
+            "title": "Provenance",
+            "description": "Why the command is run and which records and inputs it is based on. Kept in the audit trail and the activity log; never used to decide the command. An agent always gives a reason.",
+            "additionalProperties": false,
+            "properties": {
+              "reason": {
+                "type": "string",
+                "maxLength": 1000,
+                "description": "Why this is done, in plain text (line breaks allowed)."
+              },
+              "sources": {
+                "type": "array",
+                "maxItems": 20,
+                "description": "The records and inputs the command is based on, in order; each must exist in the company.",
+                "items": {
+                  "type": "object",
+                  "additionalProperties": false,
+                  "required": [
+                    "kind",
+                    "id"
+                  ],
+                  "properties": {
+                    "kind": {
+                      "type": "string",
+                      "description": "What the source is: a record entity (as in GET /records/{entity}/{id}) or an input kind such as bank-entry or file."
+                    },
+                    "id": {
+                      "type": "string",
+                      "minLength": 1,
+                      "maxLength": 200,
+                      "description": "The source's id within its kind, e.g. a customer id or SI-1."
+                    }
+                  }
+                }
+              }
+            }
+          }
+        },
+        "required": [
+          "accountNo",
+          "invoiceDate",
+          "lines",
+          "commandId"
+        ],
+        "additionalProperties": false
+      },
+      "annotations": {
+        "readOnlyHint": false,
+        "destructiveHint": false,
+        "idempotentHint": true,
+        "openWorldHint": false
+      }
+    },
+    {
+      "name": "toy_open_account",
+      "title": "Open account",
+      "description": "Open account. Calling this tool executes and commits the command. Call the 'simulate' tool with this command first to preview its events, journal lines and numbers. Give provenance.reason with every call: why you run the command (an agent's call without a reason is refused); name the records and inputs it is based on in provenance.sources.",
+      "inputSchema": {
+        "title": "Open account",
+        "type": "object",
+        "properties": {
+          "accountNo": {
+            "title": "Account no.",
+            "type": "string"
+          },
+          "name": {
+            "title": "Name",
+            "type": "string"
+          },
+          "kind": {
+            "title": "Kind",
+            "enum": [
+              "current",
+              "savings-plus"
+            ]
+          },
+          "commandId": {
+            "title": "Command id",
+            "description": "Idempotency key: a new UUID for each intent, reused unchanged when the same command is retried.",
+            "type": "string",
+            "format": "uuid"
+          },
+          "provenance": {
+            "type": "object",
+            "title": "Provenance",
+            "description": "Why the command is run and which records and inputs it is based on. Kept in the audit trail and the activity log; never used to decide the command. An agent always gives a reason.",
+            "additionalProperties": false,
+            "properties": {
+              "reason": {
+                "type": "string",
+                "maxLength": 1000,
+                "description": "Why this is done, in plain text (line breaks allowed)."
+              },
+              "sources": {
+                "type": "array",
+                "maxItems": 20,
+                "description": "The records and inputs the command is based on, in order; each must exist in the company.",
+                "items": {
+                  "type": "object",
+                  "additionalProperties": false,
+                  "required": [
+                    "kind",
+                    "id"
+                  ],
+                  "properties": {
+                    "kind": {
+                      "type": "string",
+                      "description": "What the source is: a record entity (as in GET /records/{entity}/{id}) or an input kind such as bank-entry or file."
+                    },
+                    "id": {
+                      "type": "string",
+                      "minLength": 1,
+                      "maxLength": 200,
+                      "description": "The source's id within its kind, e.g. a customer id or SI-1."
+                    }
+                  }
+                }
+              }
+            }
+          }
+        },
+        "required": [
+          "accountNo",
+          "name",
+          "kind",
+          "commandId"
+        ],
+        "additionalProperties": false
+      },
+      "annotations": {
+        "readOnlyHint": false,
+        "destructiveHint": false,
+        "idempotentHint": true,
+        "openWorldHint": false
+      }
+    },
+    {
+      "name": "simulate",
+      "title": "Simulate",
+      "description": "Runs commands as a dry run and returns exactly the events, journal lines, numbers (previewed, not consumed) and errors that executing them now would produce. Nothing is written. Steps run in order and later steps see earlier ones, as in an execution. Give provenance.reason at the top level, next to steps (never inside a step's input): without one the preview warns that executing needs a reason.",
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "steps": {
+            "title": "Steps",
+            "description": "The commands, in order. Later steps see the effects of earlier ones.",
+            "type": "array",
+            "items": {
+              "type": "object",
+              "properties": {
+                "command": {
+                  "title": "Command",
+                  "description": "The command's contract name, e.g. sales.post-invoice, or its tool name.",
+                  "type": "string",
+                  "enum": [
+                    "toy.deposit",
+                    "toy.issue-invoice",
+                    "toy.open-account"
+                  ]
+                },
+                "input": {
+                  "title": "Input",
+                  "description": "The command's input, exactly as the command's own tool schema describes it, including its commandId.",
+                  "type": "object"
+                }
+              },
+              "required": [
+                "command",
+                "input"
+              ],
+              "additionalProperties": false
+            }
+          },
+          "planId": {
+            "title": "Plan id",
+            "description": "Idempotency key of the whole plan; leave it null to use the first command's id.",
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "uuid"
+          },
+          "provenance": {
+            "type": "object",
+            "title": "Provenance",
+            "description": "Why the command is run and which records and inputs it is based on. Kept in the audit trail and the activity log; never used to decide the command. An agent always gives a reason.",
+            "additionalProperties": false,
+            "properties": {
+              "reason": {
+                "type": "string",
+                "maxLength": 1000,
+                "description": "Why this is done, in plain text (line breaks allowed)."
+              },
+              "sources": {
+                "type": "array",
+                "maxItems": 20,
+                "description": "The records and inputs the command is based on, in order; each must exist in the company.",
+                "items": {
+                  "type": "object",
+                  "additionalProperties": false,
+                  "required": [
+                    "kind",
+                    "id"
+                  ],
+                  "properties": {
+                    "kind": {
+                      "type": "string",
+                      "description": "What the source is: a record entity (as in GET /records/{entity}/{id}) or an input kind such as bank-entry or file."
+                    },
+                    "id": {
+                      "type": "string",
+                      "minLength": 1,
+                      "maxLength": 200,
+                      "description": "The source's id within its kind, e.g. a customer id or SI-1."
+                    }
+                  }
+                }
+              }
+            }
+          }
+        },
+        "required": [
+          "steps"
+        ],
+        "additionalProperties": false
+      },
+      "annotations": {
+        "readOnlyHint": true,
+        "destructiveHint": false,
+        "idempotentHint": true,
+        "openWorldHint": false
+      }
+    },
+    {
+      "name": "explain",
+      "title": "Explain",
+      "description": "Explains a number or a document: the journal entries behind it, each with the command, the principal (person or agent), the time and the source document.",
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "kind": {
+            "title": "Kind",
+            "description": "What to explain: document, balance, entry or line.",
+            "type": "string"
+          },
+          "documentNo": {
+            "title": "Document no",
+            "description": "For kind 'document': the document number, e.g. SI-1.",
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "account": {
+            "title": "Account",
+            "description": "For kind 'balance': the G/L account, e.g. 1200; omit for every account.",
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "partyKind": {
+            "title": "Party kind",
+            "description": "For kind 'balance': the party kind, e.g. customer.",
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "partyId": {
+            "title": "Party id",
+            "description": "For kind 'balance': the party id, e.g. the customer id.",
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "from": {
+            "title": "From",
+            "description": "For kind 'balance': the first posting date included.",
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "date"
+          },
+          "to": {
+            "title": "To",
+            "description": "For kind 'balance': the last posting date included.",
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "date"
+          },
+          "sequence": {
+            "title": "Sequence",
+            "description": "For kind 'entry' or 'line': the entry's sequence.",
+            "type": [
+              "integer",
+              "null"
+            ]
+          },
+          "line": {
+            "title": "Line",
+            "description": "For kind 'line': the line's index in the entry, from 0.",
+            "type": [
+              "integer",
+              "null"
+            ]
+          },
+          "maxEntries": {
+            "title": "Max entries",
+            "description": "The most entries to list, 1 to 1000; default 200.",
+            "type": [
+              "integer",
+              "null"
+            ]
+          },
+          "after": {
+            "title": "After",
+            "description": "For paging: the last sequence of the previous page.",
+            "type": [
+              "integer",
+              "null"
+            ]
+          }
+        },
+        "required": [
+          "kind"
+        ],
+        "additionalProperties": false
+      },
+      "annotations": {
+        "readOnlyHint": true,
+        "destructiveHint": false,
+        "idempotentHint": true,
+        "openWorldHint": false
+      }
+    },
+    {
+      "name": "execute_plan",
+      "title": "Execute a plan",
+      "description": "Executes and commits every step or none. Simulate the same plan first. Steps run in order and later steps see earlier ones; to retry, send the same plan with the same planId (without one, the first step's commandId is the plan's id): a retry never commits twice. Give provenance.reason at the top level, next to steps (never inside a step's input).",
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "steps": {
+            "title": "Steps",
+            "description": "The commands, in order. Later steps see the effects of earlier ones.",
+            "type": "array",
+            "items": {
+              "type": "object",
+              "properties": {
+                "command": {
+                  "title": "Command",
+                  "description": "The command's contract name, e.g. sales.post-invoice, or its tool name.",
+                  "type": "string",
+                  "enum": [
+                    "toy.deposit",
+                    "toy.issue-invoice",
+                    "toy.open-account"
+                  ]
+                },
+                "input": {
+                  "title": "Input",
+                  "description": "The command's input, exactly as the command's own tool schema describes it, including its commandId.",
+                  "type": "object"
+                }
+              },
+              "required": [
+                "command",
+                "input"
+              ],
+              "additionalProperties": false
+            }
+          },
+          "planId": {
+            "title": "Plan id",
+            "description": "Idempotency key of the whole plan; leave it null to use the first command's id.",
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "uuid"
+          },
+          "provenance": {
+            "type": "object",
+            "title": "Provenance",
+            "description": "Why the command is run and which records and inputs it is based on. Kept in the audit trail and the activity log; never used to decide the command. An agent always gives a reason.",
+            "additionalProperties": false,
+            "properties": {
+              "reason": {
+                "type": "string",
+                "maxLength": 1000,
+                "description": "Why this is done, in plain text (line breaks allowed)."
+              },
+              "sources": {
+                "type": "array",
+                "maxItems": 20,
+                "description": "The records and inputs the command is based on, in order; each must exist in the company.",
+                "items": {
+                  "type": "object",
+                  "additionalProperties": false,
+                  "required": [
+                    "kind",
+                    "id"
+                  ],
+                  "properties": {
+                    "kind": {
+                      "type": "string",
+                      "description": "What the source is: a record entity (as in GET /records/{entity}/{id}) or an input kind such as bank-entry or file."
+                    },
+                    "id": {
+                      "type": "string",
+                      "minLength": 1,
+                      "maxLength": 200,
+                      "description": "The source's id within its kind, e.g. a customer id or SI-1."
+                    }
+                  }
+                }
+              }
+            }
+          }
+        },
+        "required": [
+          "steps"
+        ],
+        "additionalProperties": false
+      },
+      "annotations": {
+        "readOnlyHint": false,
+        "destructiveHint": false,
+        "idempotentHint": true,
+        "openWorldHint": false
+      }
+    },
+    {
+      "name": "list_companies",
+      "title": "Companies",
+      "description": "The companies the signed-in caller may work in, by name. A caller with several companies names one in the X-Company-Id header for every other read. Reading only: calling it changes nothing.",
+      "inputSchema": {
+        "type": "object",
+        "properties": {},
+        "additionalProperties": false
+      },
+      "annotations": {
+        "readOnlyHint": true,
+        "destructiveHint": false,
+        "idempotentHint": true,
+        "openWorldHint": false
+      }
+    },
+    {
+      "name": "get_queue",
+      "title": "Home queue",
+      "description": "Proposals and exceptions waiting for a person in the caller's company, newest first, one page at a time: `limit` (at most 500) and `after` (the previous page's `next`). Reading only: calling it changes nothing.",
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "limit": {
+            "title": "Limit",
+            "description": "Rows per page, 1 to 500 (default 100).",
+            "type": [
+              "integer",
+              "null"
+            ],
+            "minimum": 1,
+            "maximum": 500
+          },
+          "after": {
+            "title": "After",
+            "description": "The cursor of the next page: the previous page's next (over REST the X-Next-After header).",
+            "type": [
+              "string",
+              "null"
+            ]
+          }
+        },
+        "additionalProperties": false
+      },
+      "annotations": {
+        "readOnlyHint": true,
+        "destructiveHint": false,
+        "idempotentHint": true,
+        "openWorldHint": false
+      }
+    },
+    {
+      "name": "query",
+      "title": "Query a list",
+      "description": "Reads one page of a list (name from `describe_read` or the enum), with its filters in `params`, `q` to search, `sort`, `limit` (at most 500) and `after` for the next page. Call `describe_read` first to learn a list's filters. Members listed in `redacted` hold text from outside the company and are hidden from agents. Reading only: calling it changes nothing.",
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "name": {
+            "title": "Name",
+            "description": "The query, e.g. customer.list.",
+            "type": "string",
+            "enum": [
+              "activity.list"
+            ]
+          },
+          "params": {
+            "title": "Params",
+            "description": "The query's filters and ranges by name, each with its values (several values repeat the filter), e.g. {\"status\": [\"open\"], \"bookingDateFrom\": [\"2026-11-01\"]}; describe_read names them.",
+            "type": [
+              "object",
+              "null"
+            ],
+            "additionalProperties": {
+              "type": "array",
+              "items": {
+                "type": "string"
+              }
+            }
+          },
+          "q": {
+            "title": "Q",
+            "description": "Search text: rows one of whose searchable columns has a word starting with it, case-insensitive. Only on a query with searchable columns.",
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "sort": {
+            "title": "Sort",
+            "description": "One sortable column: {field} ascending or -{field} descending, e.g. -postingDate. Without it the query's default sort.",
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "limit": {
+            "title": "Limit",
+            "description": "Rows per page, 1 to 500 (default 100).",
+            "type": [
+              "integer",
+              "null"
+            ],
+            "minimum": 1,
+            "maximum": 500
+          },
+          "after": {
+            "title": "After",
+            "description": "The cursor of the next page: the previous page's next (over REST the X-Next-After header).",
+            "type": [
+              "string",
+              "null"
+            ]
+          }
+        },
+        "required": [
+          "name"
+        ],
+        "additionalProperties": false
+      },
+      "annotations": {
+        "readOnlyHint": true,
+        "destructiveHint": false,
+        "idempotentHint": true,
+        "openWorldHint": false
+      }
+    },
+    {
+      "name": "get_record",
+      "title": "Read a record",
+      "description": "One record of the caller's company (a customer, a posted invoice, a bank entry, ...): its stream, version and values. `describe_read` with kind record names its fields. Members listed in `redacted` hold text from outside the company and are hidden from agents. Reading only: calling it changes nothing.",
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "entity": {
+            "title": "Entity",
+            "description": "The record type, e.g. customer or sales-invoice.",
+            "type": "string"
+          },
+          "id": {
+            "title": "Id",
+            "description": "The record's id, e.g. a customer id or SI-1.",
+            "type": "string"
+          }
+        },
+        "required": [
+          "entity",
+          "id"
+        ],
+        "additionalProperties": false
+      },
+      "annotations": {
+        "readOnlyHint": true,
+        "destructiveHint": false,
+        "idempotentHint": true,
+        "openWorldHint": false
+      }
+    },
+    {
+      "name": "lookup",
+      "title": "Look up values",
+      "description": "The options (id, label, detail) of a reference field of the caller's company whose id, label or detail matches `q`, narrowed by the lookup's own filters in `params` (`describe_read` with kind lookup names them); at most 100. Reading only: calling it changes nothing.",
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "entity": {
+            "title": "Entity",
+            "description": "The referenced entity, e.g. customer-posting-group.",
+            "type": "string"
+          },
+          "q": {
+            "title": "Q",
+            "description": "Search text.",
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "limit": {
+            "title": "Limit",
+            "description": "Options, 1 to 100 (default 20).",
+            "type": [
+              "integer",
+              "null"
+            ],
+            "minimum": 1,
+            "maximum": 100
+          },
+          "params": {
+            "title": "Params",
+            "description": "The lookup's filters by name, each once, e.g. {\"partyId\": [\"…\"]} on open-item; describe_read names them.",
+            "type": [
+              "object",
+              "null"
+            ],
+            "additionalProperties": {
+              "type": "array",
+              "items": {
+                "type": "string"
+              }
+            }
+          }
+        },
+        "required": [
+          "entity"
+        ],
+        "additionalProperties": false
+      },
+      "annotations": {
+        "readOnlyHint": true,
+        "destructiveHint": false,
+        "idempotentHint": true,
+        "openWorldHint": false
+      }
+    },
+    {
+      "name": "get_principal",
+      "title": "Principal",
+      "description": "Who a person, agent or integration of the caller's tenant is, for display: name, email, and for an agent the person it acts for. Reading only: calling it changes nothing.",
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "title": "Id",
+            "description": "The principal id, as explain and history write actors.",
+            "type": "string"
+          }
+        },
+        "required": [
+          "id"
+        ],
+        "additionalProperties": false
+      },
+      "annotations": {
+        "readOnlyHint": true,
+        "destructiveHint": false,
+        "idempotentHint": true,
+        "openWorldHint": false
+      }
+    },
+    {
+      "name": "get_history",
+      "title": "Record history",
+      "description": "Every change of a record (its event stream), oldest first, with the command, who, when, and the state before and after. `category` and `key` are the two parts of the record's stream (get_record's `stream`, split at the first '/'). Reasons are not returned to agents. Members listed in `redacted` hold text from outside the company and are hidden from agents. Reading only: calling it changes nothing.",
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "category": {
+            "title": "Category",
+            "description": "The stream category, e.g. customer.",
+            "type": "string"
+          },
+          "key": {
+            "title": "Key",
+            "description": "The record's key in its category.",
+            "type": "string"
+          }
+        },
+        "required": [
+          "category",
+          "key"
+        ],
+        "additionalProperties": false
+      },
+      "annotations": {
+        "readOnlyHint": true,
+        "destructiveHint": false,
+        "idempotentHint": true,
+        "openWorldHint": false
+      }
+    },
+    {
+      "name": "describe_read",
+      "title": "Describe a list, record or lookup",
+      "description": "What a list (kind query: its columns, filters, ranges, search and sortable columns), a record type (kind record: its fields, related lists and history) or a lookup (kind lookup: its filters) offers, with its labels in each language the catalog carries: the entry of the UI metadata for this caller. Columns flagged untrusted hold text from outside the company: they are hidden from agents and cannot be searched or sorted. Reading only: calling it changes nothing.",
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "kind": {
+            "title": "Kind",
+            "description": "What to describe: a list (query), a record type (record) or a lookup (lookup).",
+            "type": "string",
+            "enum": [
+              "query",
+              "record",
+              "lookup"
+            ]
+          },
+          "name": {
+            "title": "Name",
+            "description": "The query's name (e.g. bank-entry.list), or the record's or lookup's entity (e.g. customer).",
+            "type": "string"
+          }
+        },
+        "required": [
+          "kind",
+          "name"
+        ],
+        "additionalProperties": false
+      },
+      "annotations": {
+        "readOnlyHint": true,
+        "destructiveHint": false,
+        "idempotentHint": true,
+        "openWorldHint": false
+      }
+    }
+  ]
+}

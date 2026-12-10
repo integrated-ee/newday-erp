@@ -1,0 +1,13 @@
+<Project Sdk="Microsoft.NET.Sdk">
+
+  <PropertyGroup>
+    <Description>Recurring contracts module: contracts with lines, billing periods and indexation, billed by a (scheduled) billing run through the sales module's sales.post-invoice. Country-neutral.</Description>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <ProjectReference Include="..\NewDay.Kernel.Abstractions\NewDay.Kernel.Abstractions.csproj" />
+    <ProjectReference Include="..\NewDay.Modules.Finance\NewDay.Modules.Finance.csproj" />
+    <ProjectReference Include="..\NewDay.Modules.Sales\NewDay.Modules.Sales.csproj" />
+  </ItemGroup>
+
+</Project>

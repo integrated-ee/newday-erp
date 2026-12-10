@@ -1,0 +1,21 @@
+# Build context of the server image (this Dockerfile; the context is the repository root): only src/ and
+# the root build files. BuildKit reads <Dockerfile>.dockerignore next to the Dockerfile.
+.git
+.github
+.claude
+docs
+infra
+spikes
+tests
+tools
+web
+contracts
+**/bin
+**/obj
+**/.data
+**/*.user
+.env
+.env.*
+**/appsettings.*.local.json
+**/secrets.json
+**/*.pfx

@@ -1,0 +1,513 @@
+# Costing, increment 1 (part B): average and FIFO, cost layers, async cost adjustment, cost pending and the close block
+
+**Goal.** Every stock movement from `docs/specs/inventory.md` posts a provisional value. Costing then assigns each
+movement its actual cost by the item's method, moving average or FIFO, and posts the difference as an adjustment.
+
+A worker does this in the background, per item and location, a moment after posting. It never invalidates a
+posting's read set: it never reads or writes the stock streams, so a posting never reruns because of it. The only wait
+a posting can see is the short row lock on `account_period_balance` when both post to the same account and period. While an item and location has movements not yet costed, it shows **cost pending**, and month-end close is
+blocked until they are costed.
+
+These invariants hold:
+- once the worker has caught up, the inventory account equals the value on hand, which equals the open cost layers;
+- running cost adjustment twice changes nothing;
+- recosting from the events gives the same result to the cent.
+
+**Status.** Revised 3 Dec 2026 after the spec review of e3e35c0. The orchestrator's decisions are logged on #194, and
+Villem decided his questions on 3 Dec (`inventory.md`, *Decisions*). The remaining open questions carry the author's
+recommendation. This spec is **part B**: B1 and B2 ship together, after part A (`inventory.md`), with FIFO and
+cross-stream `follows`. Every scenario here is part B.
+
+**Issues.** #141 (costing), under epic #13. #141 lists #139 (orders) as a dependency, but this increment does not need
+orders. It costs the stock documents of `inventory.md`. Orders will add purchase receipts, with expected cost against
+goods received not invoiced, and shipments. Both are movements of the same kinds. Write-downs are #445. The decisions
+are in `docs/adr/0032-inventory-and-costing-increment-1.md`.
+
+**Design doc.** This spec builds on *Costing* (methods, cost adjustment, provisional cost and the costing worker,
+write-downs) and on *Tests that must always pass*. The kernel spike's Q3 result
+(`docs/spikes/results/q3-costing-split.md`) is the proven model, and this spec keeps:
+- the split between provisional and actual cost;
+- the worker rule;
+- the partial-take rounding;
+- the batch guards;
+- cost pending derived from stream versions;
+- the adjustment date rule.
+
+It extends the spike in four ways:
+- moving average;
+- transfers between locations;
+- reversals;
+- adjustments grouped by dimension set and party (decision 11 on #194).
+
+Notation is as in `docs/specs/slice-1.md` and `inventory.md`, with the same givens, except that **P (PAINT, lots)
+and S (SCANNER, serials) are FIFO items here**. Part B allows FIFO; W stays average and F is FIFO. "The worker" is the
+costing worker. In tests, the in-memory kernel runs it to quiescence after each step, unless a scenario says it is
+stopped.
+
+## Model
+
+### What is valued, and how
+
+- **Per item and location** (Villem's decision 3). Each stock stream `stock/{company}:{item}:{location}` has one
+  **cost stream**, `cost/{company}:{item}:{location}`. Only `cost.adjust` writes it. Its state holds:
+  - the **position**: the last stock version costed, and that movement's posting date;
+  - for an average item, the **pool** (quantity, value);
+  - for a FIFO item, the **open layers**, oldest first, each with its movement (version, line), date, quantity and
+    value in, and quantity and value left;
+  - the **adjustment total**: the sum of every adjustment to this item and location's value.
+- **Value on hand = provisional value + adjustment total = the open layers (or the pool)**, per item and location,
+  once costing has reached the stream's version. The provisional value lives in the stock stream (`inventory.md`), and
+  the adjustment total in the cost stream. With the two halves in two streams, the worker never writes what a posting
+  locks.
+- **Rounding** is `MidpointRounding.AwayFromZero` at the accounting currency's decimals (`Money.Round`), as at
+  posting (`inventory.md`, INV46).
+- **Actual cost of a movement line**, by the valuation recorded on its movement row:
+
+  | Valuation | Kinds | Average | FIFO |
+  | --- | --- | --- | --- |
+  | `stated` | Receipt, count surplus | Its value, added to the pool | Its value, as a new layer |
+  | `outbound` | Issue, transfer-out, count shortage | `round(V × q / Q)` of the pool before it. The last unit takes exactly V | From the oldest open layers. Each take is `round(left value × taken / left quantity)`, and the take that empties a layer gets exactly what is left |
+  | `fixed` (to an inbound line) | Reversal of a receipt, a count surplus or a transfer-in | Its inbound line's value, capped at V. The last unit takes exactly V | From its own inbound line's layer first, as far as that layer has quantity left; the rest from the oldest layers. Each take uses the partial-take rule |
+  | `follows` (another line) | Transfer-in (follows its transfer-out); reversal of an outbound line (follows that line) | The followed line's actual cost, added to the pool | The followed line's actual cost, as a new layer |
+  | none | Bin moves | No value | No value |
+
+  These rules depend only on the cost state before the line and on the line itself, so the cents do not depend on how
+  movements are batched (spike Q3: "any rounding that derives a unit cost per batch breaks it").
+
+  Layers do not travel with a transfer. The destination gets one layer at the transfer-out's actual cost, dated the
+  transfer (open question 4).
+- **Average items never differ from their provisional value in this increment.** Posting values an average item's
+  lines with the same pool rule, over the same movements. A `follows` line follows a line that was itself not
+  adjusted. So every adjustment of an average item is 0.
+
+  Backdating and landed costs (increment 2) will make average adjustments non-zero. The worker still costs average
+  items, so that cost pending, the close block and the invariants work the same way for both methods (open question
+  5).
+
+### Cross-stream `follows`
+
+- A `follows` line in stream B whose source line is in another stream A can be costed only once A's position has
+  reached the source version.
+- Its adjustment is posted by **A's** batch. That batch costs the outbound side and posts the outbound side's
+  adjustment against B's inventory, with B's stock reference. When B's batch reaches the `follows` line, it values the
+  line at the source's actual cost and records the same adjustment in B's adjustment total, without posting.
+- The source of a cross-stream `follows` is always an `outbound` or `fixed` line **of the same document**: a
+  transfer-out, or a destination's transfer-reversal line. That line's cost depends only on A's own earlier movements.
+  So waits never form a cycle, and every pending `follows` line can eventually be costed.
+- The movement rows name the paired stream on both sides. When A's batch costs a line with a paired stream, its
+  `cost.applied` lists B in `dependants`, and the worker wakes B.
+- A `follows` line in the same stream (a reversal of an issue) follows an earlier version of that stream. It is costed
+  in order, and its batch posts its own adjustment.
+
+### Movements from orders (added 4 Dec 2026, `orders.md` C1, C2)
+
+Orders O1 and O2 shipped before part B, so their movements exist and part B costs them. The rules above apply by
+valuation, with these additions:
+
+| Movement (kind) | Valuation | Adjustment offset |
+| --- | --- | --- |
+| Purchase receipt (`purchase-receipt`) | `stated`, like a receipt | None: a stated line is never adjusted |
+| Receipt reversal | `fixed` to the receipt line | The item's **adjustment account** (as other `fixed` reversals of a `stated` line) |
+| Shipment (`shipment`) | `outbound` | The movement row's `adjustmentAccount`, dimensions and **party** (the customer): COGS, never SNI (C1) |
+| Shipment reversal | `follows` the shipment line | Same as the shipment it reverses |
+| Price difference (`price-difference`, `revalue` of a named receipt line) | `revalue` | The price-difference account with the vendor as party (C1) |
+
+**`revalue` (C2).** A `revalue` line changes value only, never quantity. Its provisional share was posted by the
+invoice (`orders.md`, at on-hand quantity). Its actual share is:
+- **average:** equal to the provisional share, so the adjustment is 0 and "average adjustments are zero" stays true;
+- **FIFO:** round(D × left / in) of the named receipt line's layer when costing reaches the movement, where *in* is
+  the layer's original quantity and *left* what is left of it; never below −(left value). The actual share is added to
+  that layer. The difference from the provisional share is the adjustment, against the price-difference account with
+  the vendor.
+
+The `revalue` row carries D: `StockMovementLine.difference` (added in part B, null on every other line and on rows
+written before it) is the invoice's difference for the named receipt line, so costing reads D from the movement row
+alone. A `revalue` row without it is costed at its provisional share (adjustment 0).
+
+With C2 in place, part B lifts `orders.md`'s refusal `order.fifo-not-available`: FIFO items may be received,
+shipped and invoiced from receipts. OR170 is a part B scenario. The partial `follows` for returns (C3) stays with
+orders O3.
+
+**Offsets with a party.** Offset lines are grouped per (account, dimension set, party), with the party taken from the
+movement row. The COGS split noted on #194 (the invoice's COGS at the invoice-time account and the invoice line's
+dimensions, the shipment's adjustment at the shipment-time account and the order line's dimensions) stands: the
+adjustment is always copied from the movement row, as for every other movement.
+
+### `cost.adjust`: one batch
+
+**`cost.adjust`** (`AdjustCost`) takes `itemNo`, `locationCode`, `fromVersion` (optional) and `toVersion` (optional).
+It needs scope `cost.adjust`. It is the close step that PC2 of the period-close spec suggests. The worker sends it,
+and a person or agent may send it too.
+
+**What it reads** (B1). It reads its cost stream (`Get`), the item record (value read of the method), the inventory
+setup (value read of the adjustment account), and the stock movement rows `stock-movement/…` from `fromVersion`
+through `toVersion`. For a cross-stream `follows` line, it also reads the source's cost movement row. It **never reads
+`stock/…`**: every read takes a shared advisory lock, and the stock stream is what postings lock. It reads only rows
+that no posting writes again: movement rows are written once, and nothing but `cost.adjust` writes the cost streams.
+- With `toVersion` given (the worker always gives it), it reads exactly the rows `fromVersion` … `toVersion`. A
+  missing row is `cost.version-invalid` (`toVersion`, args `version`, the first missing).
+- Without `toVersion` (a person's command), it reads forward from `fromVersion` until a row is missing. The missing
+  row's absence is in its read set, so a posting that commits that version in between reruns the command. Only a
+  person's command takes this cost.
+
+**The batch** starts at `fromVersion`, which defaults to position + 1. It covers consecutive movements that have the
+same posting date as the first one. A movement is **never split**. The batch **ends early** at the first of:
+- the end of the read range;
+- the next movement with another posting date;
+- the movement that would take the batch past **1,000 lines**. A single movement of more lines still forms a batch on
+  its own, and documents have at most 500 lines;
+- a cross-stream `follows` line whose source is not yet costed.
+
+`cost.applied.toVersion` records where the batch really ended. The worker continues from there.
+
+**Guards** (spike Q3):
+
+| Condition | Result |
+| --- | --- |
+| `fromVersion` given and not position + 1 | `cost.stale-batch` (`fromVersion`, args `position`). So the same movements in other batch boundaries change nothing |
+| Nothing to cost (row position + 1 missing) | `cost.up-to-date` (`itemNo`). Nothing is written |
+| The first movement has a cross-stream `follows` line whose source is not costed | `cost.source-pending` (`itemNo`, args `item`, `location`, `version` of the source), suggesting `cost.adjust` for the source |
+| An unknown item or location | `item.not-found`, `location.not-found` |
+
+The worker derives each batch's command id from (company, item, location, from, to), so a batch sent twice is a
+duplicate. Together with the stale guard, this makes running cost adjustment twice change nothing.
+
+**Events.** `cost.applied` goes into the cost stream with:
+- `itemNo`, `locationCode`, `fromVersion`, `toVersion`;
+- `movementDate` (the batch's posting date), `entryDate`, `documentNo` (or null when there is no entry);
+- per line: `version`, `line`, `kind`, `quantity`, `provisional`, `actual`, `adjustment` and `takes` (each with layer
+  version and line, quantity and value);
+- the layers opened;
+- `dependants`: the paired streams to wake.
+
+The fold moves the position, the pool or layers, and the adjustment total. A synchronous projection writes one **cost
+movement row** per costed line, `cost-movement/{company}:{item}:{location}:{version}:{line}`. Only `cost.adjust`
+writes these rows.
+
+**Adjustment of a line** is its actual cost minus its provisional value, as a change to the value on hand:
+- for an `outbound` or `fixed` line, it is provisional − actual;
+- for a `follows` line, it is actual − provisional;
+- a `stated` line's adjustment is always 0.
+
+**The adjustment's offset.** Offsets are **copied from the movement row, not validated again**. An account or
+dimension value blocked since posting still takes its adjustment (COST18).
+
+| Line | Offset |
+| --- | --- |
+| An issue or an issue's reversal | Its own offset account and dimensions, from the movement row |
+| A count shortage | The adjustment account |
+| A `fixed` line reversing a `stated` line (a receipt or count surplus) | The item's **adjustment account**. The original offset was already reversed at the original value (`inventory.md`, *Reversal*) |
+| A transfer-out, or a destination's transfer-reversal line | The paired stream's inventory line, with that stream's stock reference |
+
+**The adjustment entry.** There is one per batch, with document no. from series **`CA`**:
+- one inventory line per stock reference, with its net amount, on the item's inventory account;
+- offset lines grouped per (account, dimension set, party). The party is always null until orders bring customers and
+  vendors. This follows the design doc: "grouped by dimension set and party … within each item and location batch";
+- lines that group to zero are left out. With no line left, there is no entry and no number (COST46);
+- texts are `{no} {item description}` and `{no} {account name}`;
+- it is **dated** the batch's movement date if `cost.adjust` may post on that date: the period is open, or soft-closed
+  and allows `cost.adjust`. Otherwise it is dated the first day after that on which it may post. If there is none, the
+  command is refused `period.not-open` (`itemNo`, args `date`), and the movements stay pending. This is the design
+  doc's rule ("original date if that period is open, otherwise the first open period").
+
+**The period is checked only when an entry results.** A batch with no entry commits in any period state (COST24).
+
+**Simulate** shows the event and the entry, with the `CA` number preview, and writes nothing. A simulated stock
+posting does not run the worker, because the worker only sees committed events. So it shows the provisional value
+and cost pending.
+
+### The worker
+
+**How it runs: the existing host worker pattern, not `IAsyncReactor`.** `IAsyncReactor` is declared in the kernel
+abstractions, but nothing dispatches it in the running server: `AsyncReactorDispatch` is used only in tests, and no
+module registers an async reactor. So the worker follows `TaxFilingService` and the e-invoicing workers:
+- `InventoryServer` registers the hosted service `CostingService` (a `BackgroundService`) through `IHostedModule`, when
+  the PostgreSQL kernel runs.
+- `CostingService` reads the event log through an `EventSubscriber` named `inventory.costing`, which keeps its
+  position.
+- One instance runs at a time, under a `SubscriberLease`. Delivery is at least once.
+- It polls on a configurable interval (default 100 ms, as in the spike) and hands each event to `CostingWorker`.
+  `CostingWorker` is a plain class that takes the event, committed reads and `IKernel`. Tests drive it directly
+  against the in-memory kernel ("runs it to quiescence").
+
+Wiring `IAsyncReactor` dispatch into the host (a subscriber, a lease, delivery) is not part of this increment.
+
+The worker handles these events:
+- `stock.movement-posted`, for that item and location;
+- `cost.applied`, to continue that item and location, and to wake its `dependants`;
+- `period.opened`, `period.soft-closed` and `period.reopened` (M7). On these it walks the directory
+  (`stock.directory/{company}`) and retries every item and location with cost pending.
+
+It reads committed state outside a command, so it takes no locks. It sends commands as
+`new Actor("inventory.costing", ActorKind.System)`, the precedent being the bank inbox worker
+(`BankImports.Actor`, `ActorKind.System`).
+
+**The loop for one item and location.**
+- **Skip.** An event whose stream version is at or below the cost stream's committed position is skipped; nothing is
+  sent. Redelivered and stale events end here.
+- **The range.** `fromVersion` = position + 1. `toVersion` = the newest movement row that exists, read from committed
+  state when the batch is formed, never a version taken from an event, and at most `fromVersion` + 999 (a batch never
+  costs more than 1,000 movement lines, so a longer backlog is sent as several batches). If `fromVersion` > `toVersion`, nothing is
+  sent: the worker never sends a range with from > to.
+- It sends `cost.adjust` under the derived id. Then, by result:
+
+| Result | Next |
+| --- | --- |
+| Committed | Re-read the position (now `cost.applied.toVersion`) and the newest row; continue while position < newest |
+| A duplicate | Take the stored `cost.applied.toVersion` and continue |
+| `cost.stale-batch` | Re-read the position and continue |
+| `cost.up-to-date` | Stop |
+| `cost.source-pending` | Stop. The source's `cost.applied` (its `dependants`) wakes it |
+| `period.not-open` | Stop. A period event wakes it |
+| Any other refusal | Stop and log the typed error. The item and location stays pending, so the close shows it, and the next movement or period event retries it |
+
+So COST73 holds: redelivery, a second worker, or a crash between steps end only in skips, duplicates or stale
+refusals (spike Q3: "two
+workers would race only into refused stale batches").
+
+**It never writes what a posting locks, and never reads it.** A `cost.adjust` commit:
+- writes only its cost stream, its cost movement rows, the journal and the `CA` series;
+- reads only its cost stream, cost movement rows, stock movement rows, the item record, the inventory setup, the period
+  calendar and the series.
+
+It never reads or writes `stock/…`, `stock-serial/…`, `stock-lot/…` or `stock-document/…`. This is asserted on
+every `cost.adjust` in the tests (COST71).
+
+### Cost pending and the close block
+
+- **Cost pending is derived, never written** (design doc, spike Q3). An item and location has cost pending while the
+  movement row at its cost position + 1 exists. `stock.position` shows `costPending`. The value it shows is the
+  provisional value plus the adjustment total, which is the actual value once nothing is pending.
+- **Close blocker `cost.pending`** is hard, raised through `PeriodSlots.CloseBlockers`
+  (`docs/specs/slice-4/period-close.md`).
+  - **What it reads.** For the period [start, end], the provider reads the directory `stock.directory/{company}` with
+    `Get`. For each item and location, it reads the cost stream with `Get` (position p), and the movement row p + 1
+    with `Use(row, r => r is not null && r.Date <= end)`. It never reads `stock/…`.
+  - **When it blocks.** Dates within a stream never decrease (`inventory.md`, decision 1), so that one row decides. If
+    the row exists and is dated on or before `end`, it blocks.
+  - **The blocker:** subject `{itemNo}:{locationCode}`; args `item`, `location`, `date` (that row's date) and
+    `version` (p + 1); rule `cost-adjusted`; suggestion `cost.adjust` with `itemNo` and `locationCode`.
+  - **Concurrency.** A batch that moves the position, a new item and location's first movement (which writes the
+    directory), or a movement that creates row p + 1 invalidates the close's read set, so the close reruns (PC9).
+    Ordinary postings to a stream that is already pending write none of these, so they never rerun it. A movement
+    dated after `end` sets `Use` false, so it does not block.
+- The close reads every item and location once: O(item × location) states, once per close. That is acceptable for the
+  pilots (open question 8).
+
+### Read models
+
+- **`stock.position`** (from `inventory.md`) gains `costPending`, and `value` = provisional value + adjustment total,
+  with `unitCost` derived from it.
+- **`stock.ledger`** rows gain `cost` (the actual cost, signed, null while pending) and `costStatus` (`pending` or
+  `costed`). Both are read from the cost movement row, by key.
+- **`cost.layers`** (`?itemNo&locationCode`, both required) lists the open FIFO layers, oldest first. Each row has the
+  document, date, quantity and value in, quantity and value left, and unit cost (6 decimals). For an average item,
+  there is one row: the pool.
+- **`cost.pending`** lists the items and locations with cost pending, each with the first pending version and its
+  date. It is read from the directory, and it is the close workbench's list.
+- **`explain`** of a `CA` line shows the batch, the movements with their provisional and actual cost and their takes
+  (each `cost.applied` line carries its movement's `documentNo` for this),
+  and the command: `cost.adjust`, sent by the worker (`inventory.costing`, a system actor) or by a person.
+
+## 1. Moving average
+
+| # | Part | Given | When | Then |
+| --- | --- | --- | --- | --- |
+| COST1 | B | SHOP: ST-1 2 Nov W 10 × 12.50; ST-2 2 Nov W 5 × 13.10; ST-3 5 Nov issue W 4 (provisional 50.80) | The worker runs | Two batches, `cost.adjust` W SHOP 1–2 (2 Nov) and 3–3 (5 Nov), each under its derived id. Batch 2's `cost.applied`: line v3/1, outbound, provisional 50.80, actual round(190.50 × 4 / 15) = 50.80, adjustment 0.00; `documentNo` null; **no entry and no CA number**. Pool 11 / 139.70. Position 3, 5 Nov. Adjustment total 0.00 |
+| COST2 | B | Any sequence of `inventory.md` documents on average items (a property) | The worker runs | Every line's actual cost equals its provisional value. No `CA` entry is ever posted. At every position, the pool equals the provisional quantity and value |
+| COST3 | B | INV72 (the capped reversal of W at SHOP) | The worker runs | The `fixed` line's actual cost is 77.25, capped at the pool, as its provisional value was. Pool 2 / 0.00. No entry |
+
+## 2. FIFO
+
+Given **G10**: SHOP: ST-1 2 Nov F 10 × 2.00 (20.00); ST-2 3 Nov F 10 × 3.00 (30.00).
+
+| # | Part | Given | When | Then |
+| --- | --- | --- | --- | --- |
+| COST10 | B | G10; ST-3 4 Nov issue F 15, offset 4000 (provisional round(50.00 × 15 / 20) = 37.50) | The worker runs | Batch 3–3 takes ST-1 10 / 20.00 (emptying it) and ST-2 5 / round(30.00 × 5 / 10) = 15.00: actual 35.00, adjustment +2.50. Entry **CA-1** 4 Nov: 1500 +2.50 (stock FILTER/SHOP, `CA-1 Filter`), 4000 −2.50. Layers: ST-2 5 / 15.00. Provisional 12.50 + adjustment total 2.50 = 15.00 = the layers. 1500 for FILTER/SHOP: 20.00 + 30.00 − 37.50 + 2.50 = 15.00 |
+| COST11 | B | COST10; ST-4 6 Nov issue F 2 | The worker runs | Provisional round(12.50 × 2 / 5) = 5.00; actual round(15.00 × 2 / 5) = 6.00; adjustment −1.00. CA-2 6 Nov: 4000 +1.00, 1500 −1.00. Provisional 7.50 + total 1.50 = 9.00 = ST-2 3 / 9.00 |
+| COST12 | B | COST11; ST-5 7 Nov issue F 3 (the last) | The worker runs | Provisional 7.50 (all that is left); actual 9.00 (all of ST-2); adjustment −1.50; CA-3. Quantity 0, provisional 0.00, total 0.00, no layers. 4000 over ST-3 to ST-5 nets +50.00 = 20.00 + 30.00, the actual cost of everything issued |
+| COST13 | B | SHOP: F 3 × 3.333333 (10.00); three issues of F 1 | The worker runs | Takes of 3.33, 3.34 and 3.33: each from the layer's remaining value and quantity, and the last takes what is left. Provisional values are the same, so there are no entries |
+| COST14 | B | G10; ST-3 4 Nov issue: F 8 at DEPT SALES, F 7 at DEPT OPS | The worker runs | Provisional: 20.00 (round(50.00 × 8 / 20)) and 17.50 (round(30.00 × 7 / 12)). Actual: 16.00 (8 of ST-1), and 4.00 (ST-1's last 2) + 15.00 (5 of ST-2) = 19.00. Adjustments: +4.00 and −1.50. CA-1: 1500 +2.50 (FILTER/SHOP), 4000 −4.00 (DEPT SALES), 4000 +1.50 (DEPT OPS) |
+| COST15 | B | SHOP: ST-1 2 Nov receipt F 10 × 2.00; ST-2 2 Nov issue F 4 | The worker runs | One batch, 1–2 (same date). Actual 8.00 = provisional. No entry |
+| COST16 | B | MAIN: ST-1 2 Nov S 1 × 350.00, serial SN-1 (A-02); ST-2 3 Nov S 1 × 380.00, SN-2 (A-02); ST-3 4 Nov issue S, serial SN-2 | The worker runs | FIFO takes the oldest layer, ST-1's 350.00, not SN-2's own cost. Provisional round(730.00 × 1 / 2) = 365.00; adjustment +15.00 (CA-1). Specific costing comes later (open question 2) |
+| COST17 | B | SHOP: P lot L-1 10 × 4.00 (2 Nov); lot L-2 10 × 5.00 (3 Nov); issue P 5 lot L-2 (4 Nov) | The worker runs | FIFO runs over the item and location, not the lot. The issue takes 5 of the 2 Nov layer: 20.00. Provisional round(90.00 × 5 / 20) = 22.50; adjustment +2.50 |
+| COST18 | B | G10; ST-3 4 Nov issue F 15 with offset 4100 at DEPT SALES; then 4100 blocked and DEPT SALES blocked before the worker runs | The worker runs | CA-1: 1500 +2.50, 4100 −2.50 (DEPT SALES). The offset and its dimensions are copied from the movement row, not validated again |
+| COST19 | B | SHOP: F 2 × 0.125 (0.25); issue F 1; the worker runs | — | The take is round(0.25 × 1 / 2) = round(0.125) = **0.13** (away from zero; banker's rounding would give 0.12), equal to the provisional value. The next take is the 0.12 left |
+
+## 3. Adjustment dates and periods
+
+| # | Part | Given | When | Then |
+| --- | --- | --- | --- | --- |
+| COST20 | B | G10 and ST-3 (as COST10) dated 30 Nov; the worker stopped until 2 Dec | The worker runs on 2 Dec | CA-1 is dated **30 Nov**: November is open |
+| COST21 | B | The same; November soft-closed, allowing only `revaluation.post` | The worker runs | CA-1 is dated **1 Dec**. `cost.applied` has `movementDate` 30 Nov and `entryDate` 1 Dec |
+| COST22 | B | The same; November soft-closed, allowing `cost.adjust` | The worker runs | CA-1 is dated 30 Nov |
+| COST23 | B | The same; November soft-closed without `cost.adjust`, and no period after November | `cost.adjust` FILTER SHOP; then `period.open` December | `period.not-open` (`itemNo`, args `date` 2026-11-30), suggesting `period.open`. Nothing written; cost still pending. When December opens, the worker (woken by `period.opened`) posts CA-1 dated 1 Dec |
+| COST24 | B | W at SHOP (average) with a movement dated 30 Nov; November soft-closed without `cost.adjust`; no period after | The worker runs | The batch commits: there is no entry, so the period is not checked. W/SHOP is no longer pending |
+
+## 4. Batches, idempotency, simulate
+
+| # | Part | Given | When | Then |
+| --- | --- | --- | --- | --- |
+| COST30 | B | COST10, committed by the worker | Send the worker's batch 3–3 again with its derived id | A duplicate: one CA-1, one `cost.applied` |
+| COST31 | B | COST10 committed (position 3) | `cost.adjust` FILTER SHOP with `fromVersion` 3; with `fromVersion` 2 | `cost.stale-batch` (`fromVersion`, args `position` 3) both times. Nothing written |
+| COST32 | B | COST10 committed; an item and location that never moved | `cost.adjust` FILTER SHOP; `cost.adjust` WIDGET SHOP; `cost.adjust` NOPE SHOP | `cost.up-to-date` (`itemNo`) both times, and nothing written; `item.not-found` (`itemNo`) |
+| COST33 | B | G10 and ST-3, the worker stopped (versions 1, 2 and 3 on 2, 3 and 4 Nov) | `cost.adjust` FILTER SHOP with `toVersion` 1, by a person; then the worker | The person's batch is 1–1. The worker then sends 2–2 and 3–3; its earlier view, 1–1, would be stale. The layers, takes, CA-1 and every cent equal COST10's |
+| COST34 | B | SHOP: a receipt of F 3,000 × 2.00 on 10 Nov, then 2,500 one-line issues of F 1 on 10 Nov | The worker runs | Batches of 1,000, 1,000 and 501 lines. The receipt is in the first batch; no movement is split. Each batch is its own `cost.applied`, every adjustment is 0.00 (one layer), and there are no entries. Position 2,501 |
+| COST35 | B | Stream FILTER/SHOP at version 5, position 3 | `cost.adjust` with `toVersion` 9; with `fromVersion` 4 and `toVersion` 3 | `cost.version-invalid` (`toVersion`, args `version` 6: the first missing row); `cost.version-invalid` (`toVersion`) |
+| COST36 | B | G10 and ST-3, the worker stopped | Simulate one plan of three steps: `cost.adjust` FILTER SHOP 1–1, 2–2 and 3–3 | The simulation returns three `cost.applied` and CA-1, with the number preview CA-1 on step 3. Nothing written: the position is still 0, and cost is still pending |
+| COST37 | B | The worker's derived ids | Two workers on two app servers process the same events (PostgreSQL) | Every batch commits once. The others end as duplicates, `cost.stale-batch` or `cost.up-to-date`. The **business fingerprint** (journal, stock and cost events, cost state, cost movement rows) equals a single worker's run. The command log and audit differ only by the refused commands |
+| COST38 | B | A person's `cost.adjust` FILTER SHOP without `toVersion`, while a posting creates version 4 between the command's phases | — | The command reruns: the absence of row 4 was in its read set. It then costs through version 4 |
+
+## 5. Transfers and reversals
+
+| # | Part | Given | When | Then |
+| --- | --- | --- | --- | --- |
+| COST40 | B | MAIN A-01: ST-1 2 Nov F 10 × 2.00; ST-2 3 Nov F 10 × 3.00. ST-3 4 Nov: transfer F 15 MAIN A-01 → SHOP (provisional 37.50 out and in) | The worker runs | MAIN batch 3–3: transfer-out actual 35.00; CA-1 4 Nov: 1500 +2.50 (FILTER/MAIN), 1500 −2.50 (FILTER/SHOP); `dependants` [FILTER/SHOP]. SHOP batch 1–1: the transfer-in follows MAIN v3 line 1: actual 35.00, adjustment −2.50 recorded, **no entry**. SHOP layer: ST-3 15 / 35.00. MAIN: 12.50 + 2.50 = 15.00 (ST-2 5 / 15.00). SHOP: 37.50 − 2.50 = 35.00. The 1500 balance per stock reference equals each |
+| COST41 | B | COST40's postings, the worker stopped | `cost.adjust` FILTER SHOP | `cost.source-pending` (`itemNo`, args `item` FILTER, `location` MAIN, `version` 3), suggesting `cost.adjust` FILTER MAIN. Once MAIN is costed, the worker costs SHOP without being asked, woken by MAIN's `cost.applied` |
+| COST42 | B | SHOP: ST-1 2 Nov receipt F 5 × 4.00; then COST40's transfer on 4 Nov (SHOP version 2); MAIN not yet costed | `cost.adjust` FILTER SHOP | Batch 1–1 commits and ends early, before the transfer-in (`cost.applied.toVersion` 1). SHOP is still pending at version 2 |
+| COST43 | B | G10 | ST-4 5 Nov: `stock.reverse` ST-1 (untouched) | Posting: the `fixed` line at 20.00, and the offset 4000 +20.00. Costing takes ST-1's own layer, 10 / 20.00: adjustment 0.00, no entry. Layers: ST-2 10 / 30.00 |
+| COST44 | B | G10; ST-3 4 Nov issue F 5 (provisional 12.50, actual 10.00 from ST-1, CA-1 +2.50) | ST-4 5 Nov: `stock.reverse` ST-1 (10, with 15 on hand) | Posting: inventory 20.00 (ST-1's value, ≤ 37.50); offset 4000 reversed at 20.00, no difference. Costing: ST-1's layer has 5 / 10.00 left, which it empties, then 5 of ST-2, 15.00: actual 25.00, adjustment −5.00. CA-2 5 Nov: 1500 −5.00 (FILTER/SHOP), 4000 +5.00. That is the **adjustment account**; in these givens it is also ST-1's offset account. Provisional 17.50 + total −2.50 = 15.00 = ST-2 5 / 15.00 |
+| COST45 | B | COST10 (ST-3 issue 15, actual 35.00, CA-1) | ST-4 5 Nov: `stock.reverse` ST-3 | An inbound line that `follows` v3: provisional 37.50, actual 35.00, adjustment −2.50. CA-2 5 Nov: 1500 −2.50, 4000 +2.50 (ST-3's offset). New layer ST-4 15 / 35.00, after ST-2's 5 / 15.00. 4000 nets to 0 over ST-3, CA-1, the reversal and CA-2. Value 50.00 = the layers |
+| COST46 | B | G10; ST-3 4 Nov issue F 15, and ST-4 4 Nov its reversal; the worker stopped | The worker runs | One batch, 3–4: the reversal follows the line costed just before it in the same batch. The adjustments +2.50 and −2.50 cancel per stock reference and offset group, so both lines are dropped: no entry, no number |
+| COST47 | B | G10 | ST-3 4 Nov: a count at SHOP, F counted 17 (book 20) | Provisional shortage round(50.00 × 3 / 20) = 7.50; actual 3 of ST-1 = 6.00; adjustment +1.50. CA-1: 1500 +1.50, 4000 −1.50. A later count surplus of 2 at unit cost 2.50 opens a layer 2 / 5.00, with adjustment 0 |
+| COST48 | B | MAIN: W receipt (v1, 2 Nov), bin move A-01 → A-02 (v2, 3 Nov) | The worker runs | Batch 2–2 costs the move: two lines with no value, no entry; position 2. Cost pending was true until then |
+| COST49 | B | COST40 costed (SHOP layer ST-3 15 / 35.00; MAIN layer ST-2 5 / 15.00) | ST-4 5 Nov: `stock.reverse` ST-3 (the transfer); the worker runs | Posting: SHOP −15, `fixed` to its transfer-in, provisional 37.50 (it takes the last unit, so exactly V); MAIN A-01 +15, `follows` the SHOP line, 37.50; entry 1500 +37.50 (MAIN), 1500 −37.50 (SHOP). SHOP's batch: actual 35.00 (its own layer), adjustment +2.50, paired with MAIN. CA-2 5 Nov: 1500 +2.50 (FILTER/SHOP), 1500 −2.50 (FILTER/MAIN); `dependants` [FILTER/MAIN]. MAIN's batch: the line follows, actual 35.00, adjustment −2.50 recorded, no entry; new layer ST-4 15 / 35.00. End state: SHOP 0 / 0.00; MAIN provisional 50.00 + total 0.00 = 50.00 = ST-2 5 / 15.00 + ST-4 15 / 35.00 |
+
+## 6. Cost pending and the close
+
+| # | Part | Given | When | Then |
+| --- | --- | --- | --- | --- |
+| COST50 | B | G10 and ST-3, an issue dated 28 Nov; the worker stopped | `period.close` November | Refused. `errors[0]`: `period.close-blocked`, field `start`, rule `cost-adjusted`, suggestion `cost.adjust`, args `from` 2026-11-01, `to` 2026-11-30, `count` 1, `blockers` `cost.pending`. `errors[1]`: `cost.pending`, field `start`, args `item` FILTER, `location` SHOP, `date` 2026-11-28, `version` 3, suggestion `cost.adjust` with `itemNo` FILTER and `locationCode` SHOP. Nothing written. The close's read set has no `stock/…` key |
+| COST51 | B | COST50 | The worker runs, or a person sends `cost.adjust`; then `period.close` November | It closes: `period.closed`, warnings null |
+| COST52 | B | November costed; one pending movement, dated 2 Dec | `period.close` November | It closes: pending cost dated after the period does not block |
+| COST53 | B | COST40's transfer dated 29 Nov; nothing costed | `period.close` November | Two blockers, in subject order: `FILTER:MAIN` (date 2026-11-02, version 1) and `FILTER:SHOP` (date 2026-11-29, version 1); `count` 2 |
+| COST54 | B | COST50 | Simulate `period.close` November | The same refusal as executing, with nothing written (the preview, PC5) |
+| COST55 | B | November soft-closed, allowing `cost.adjust` (the month-end workflow); ST-3 pending, dated 28 Nov | The worker runs; then `period.close` November | CA-1 is dated 28 Nov. Then the close commits |
+| COST56 | B | PostgreSQL, many rounds | A stock posting dated 30 Nov, a `cost.adjust` and `period.close` November, concurrently | There is never a committed close whose decision missed a movement or batch committed before it. Either the posting commits first and the close reruns and is refused `cost.pending`, or the close commits first and the posting is refused `period.closed`. A posting to a stream that was already pending never makes the close rerun |
+| COST57 | B | The `cost.pending` list after COST50, and after COST51 | `cost.pending` | FILTER / SHOP, version 3, 28 Nov. Then empty |
+
+## 7. Read models and explain
+
+| # | Part | Given | When | Then |
+| --- | --- | --- | --- | --- |
+| COST60 | B | COST10, before and after the worker runs | `stock.position?itemNo=FILTER&locationCode=SHOP` | Before: quantity 5, value 12.50, unit cost 2.500000, `costPending` true. After: 5, 15.00, 3.000000, false |
+| COST61 | B | The same | `stock.ledger?documentNo=ST-3` | Before: provisional −37.50, `cost` null, `costStatus` pending. After: `cost` −35.00, costed |
+| COST62 | B | COST10 | `cost.layers?itemNo=FILTER&locationCode=SHOP` | One row: ST-2, 3 Nov, in 10 / 30.00, left 5 / 15.00, unit cost 3.000000. For W at SHOP after COST1: one pool row, 11 / 139.70, unit cost 12.700000 |
+| COST63 | B | COST10 | `explain` CA-1's 1500 line | Batch FILTER/SHOP 3–3; movement ST-3 (issue, 4 Nov): provisional 37.50, actual 35.00, takes ST-1 10 / 20.00 and ST-2 5 / 15.00; command `cost.adjust`, by the system actor `inventory.costing` |
+| COST64 | B | COST40 | `explain` the balance of 1500 by stock reference | FILTER/MAIN 15.00 (ST-1, ST-2, ST-3, CA-1); FILTER/SHOP 35.00 (ST-3, CA-1) |
+
+## 8. The worker and contracts
+
+| # | Part | Given | When | Then |
+| --- | --- | --- | --- | --- |
+| COST70 | B | The shipped distribution | Generate contracts | `cost.adjust` in REST, MCP (`cost_adjust`) and UI metadata, with en and et labels. Properties `commandId, fromVersion, itemNo, locationCode, toVersion`, required `commandId, itemNo, locationCode`. Scope `cost.adjust`. Event `cost.applied`. Reads `cost.layers` and `cost.pending`. Every new error code has en and et texts and next steps. `item.create` now accepts `fifo` |
+| COST71 | B | Every `cost.adjust` commit and every `period.close` in the test suites | Inspect the read set and the write set | `cost.adjust` writes only `cost/…`, `cost-movement/…`, journal lines and the `CA` series. It reads only `cost/…`, `cost-movement/…`, `stock-movement/…`, the item record, the inventory setup, the period calendar and series. `period.close` reads the directory, `cost/…` and `stock-movement/…` for inventory. Neither reads or writes a `stock/…`, `stock-serial/…`, `stock-lot/…` or `stock-document/…` key |
+| COST72 | B | **Load scenario** (run on demand with the load tests, not in CI). PostgreSQL: F at SHOP, 100 issues/s for 60 s with receipts in between, and the worker running | Inspect every rerun | No rerun's changed read is a `cost/…`, `cost-movement/…` or `CA` key: postings rerun only because of other postings on the same stock stream. Cost pending clears within 5 s of the load stopping |
+| COST73 | B | Any committed history | Redeliver every `stock.movement-posted`, `cost.applied` and period event to the worker | Only skipped events (version at or below the position), duplicates, `cost.stale-batch` and `cost.up-to-date`; no `cost.adjust` with `fromVersion` > `toVersion` is ever sent. The business fingerprint (as COST37) does not change |
+| COST74 | B | A `cost.adjust` refused for a reason the loop does not handle (injected) | The worker | It stops for that item and location and logs the typed error. The item and location stays pending, and `cost.pending` and the close blocker list it. The next movement or period event retries it |
+| COST75 | B | **Host test** (PostgreSQL, `NewDay.Server` started as in the e2e and hosting tests, `CostingService` registered) | Post COST10's documents through REST; wait; then stop the host after one batch, restart it, and start a second host process | Without anyone sending `cost.adjust`, CA-1 is posted and `cost.pending` is empty within 5 s. After the restart, the `inventory.costing` subscriber resumes from its stored position, and nothing is costed twice (business fingerprint as COST37). With two hosts, one holds the lease and the other's `CostingService` waits. This proves the worker runs in the host, not only in tests |
+
+## Invariants (property-tested)
+
+The generator makes random sequences of `inventory.md` documents (receipts, issues, transfers both ways, bin moves,
+counts, and reversals of random earlier documents), on W (average) and F, P and S (FIFO) at MAIN and SHOP, with dates
+moving forward. In the same runs:
+- the worker runs to quiescence at random points, and is stopped at others;
+- people send `cost.adjust` with `toVersion`, giving random batch boundaries;
+- periods are soft-closed and opened at random.
+
+Over these, the following hold:
+
+- **Inventory account = value on hand = open layers**, on stock-referenced lines, once the worker has caught up. Per
+  stock reference, the inventory account's lines sum to the provisional value + adjustment total. That equals the
+  value left in the open layers (FIFO) or the pool value (average), and the quantities match too. It also holds in
+  total. This is the design doc's first test.
+- **Running cost adjustment twice changes nothing.** After the run, every batch the worker sent is sent again
+  (duplicates), the same movements are sent in other boundaries (stale), a fresh worker pass runs (up to date), and
+  every event is delivered again. The business fingerprint does not change: the journal, the stock and cost events,
+  the cost state, the cost movement rows and the stock state.
+- **Replaying costs gives the same result to the cent.** Recosting every item and location from its movement rows in
+  one pass, from version 1, gives every stored take, actual cost, adjustment and layer, cent for cent. The same holds
+  for any random split into batches.
+- **Replaying events rebuilds identical state.** The cost state and the cost movement rows rebuilt from `cost.applied`
+  alone are identical.
+- **FIFO order.** Every outbound take comes from the oldest layer with quantity left, except a `fixed` line's takes
+  from its own layer. No layer is taken below zero.
+- **Value is never stranded.** Layer and pool values are ≥ 0, and 0 when their quantity is 0.
+- **Average adjustments are zero** in this increment.
+- **Offsets net as decided.** Over a receipt and its reversal, the receipt's offset account nets to zero. Any
+  difference is on the adjustment account.
+- **Cost pending clears.** After the worker runs to quiescence and every needed period is open, nothing is pending,
+  and closing any period that has only stock postings succeeds.
+- **Costing stays off the posting locks** (COST71).
+
+The spike's broken variants carry over as tests that must each fail a check:
+- an adjustment one cent off;
+- consuming the newest layer first;
+- a unit cost derived per batch;
+- an event without its takes;
+- a batch without the version guard;
+- a worker that skips an item;
+- (new) a `cost.adjust` that reads `stock/…`, which COST71 must fail.
+
+## Not in this increment
+
+- **In `orders.md` (#139), already built (O1, O2):** goods received not invoiced, shipped not invoiced, and the
+  minimal invoice price difference. Part B costs their movements (see *Movements from orders*). Increment 2 keeps
+  recosting from an earlier point, backdating and landed costs. If increment 2 later spreads the consumed share of a
+  price difference into COGS per consumption, the `revalue` row must carry a rule version, so that replaying older
+  movements gives the same cents (`orders.md` C4).
+- **Costing increment 2:** backdated inbound movements, recosting from an earlier point, and landed costs. All of these
+  need the same machinery: undo the consumptions from a point, cost again, and append the differences.
+- **Standard cost** (roll-up, versions, variances) and **specific cost** by lot or serial (open question 2).
+- **Cost elements:** every layer has one value in this increment (open question 3).
+- **Write-downs** to net realisable value, and their reversal: #445. They must land before any pilot holding stock
+  reaches a year-end (Villem, 3 Dec).
+- Changing an item's costing method (a revaluation command), revaluation scenarios, work in progress and production.
+- An index of pending items and locations for the close (open question 8).
+
+## Open questions (with the author's recommendation)
+
+1. **Decided by Villem, 3 Dec:** valuation per item and location (decision 3), and write-downs in #445 before any
+   stock pilot's year-end (decision 4). Both are recorded here for the reader.
+2. **Standard and specific costing are deferred.** The design doc lists four methods, chosen per item. Increment 1
+   refuses `standard` and `specific` at item creation, so no item can have a method that does not work. Serial items
+   are FIFO meanwhile (COST16), which values serialized equipment at the oldest unit's cost, not its own.
+   *Recommendation: specific costing next. It is a small change, because a serial or lot names its layer, the way a
+   `fixed` line already does. Standard comes with manufacturing.*
+3. **Cost elements are deferred.** The design doc says every layer keeps its value split by cost element. With only
+   receipts at a stated cost, every value is "material", and splitting it adds a dimension to every take and
+   adjustment for no information. *Recommendation: add elements with landed costs (increment 2), as an optional member
+   of `cost.applied` that defaults to one material element on older events, so no event is rewritten.*
+4. **Layers do not travel with a transfer.** The destination gets one layer at the transfer-out's actual cost, dated
+   the transfer, so FIFO there is by arrival at the location. The alternative copies the source's takes as layers with
+   their original dates. It needs more state, and differs only when a transfer spans several source layers.
+   *Recommendation: one layer.*
+5. **The worker costs average items too,** although their adjustments are zero in this increment. Skipping them would
+   need a second definition of cost pending. *Recommendation: cost them. The batches are cheap: the spike costed
+   50,000 movements in 2 s locally.*
+6. **Adjustments into a soft-closed period move to the first day the worker may post** (COST21), as the design doc
+   says. The month-end workflow soft-closes a month before its close steps, so its default allowed list should
+   include `cost.adjust`. Otherwise the month's cost differences land in the next month. *Recommendation: add
+   `cost.adjust` to the month-end workflow's allowed commands (ledger month-end G42) when this ships.*
+7. **The transfer adjustment is posted by the outbound side's batch,** on both stock references, and the inbound side
+   records it. In between, the inbound side's journal balance and its value on hand differ by that adjustment. The
+   design doc's invariant holds "once the worker has caught up", so this is within it. *Recommendation: as described.
+   The alternative only moves the gap to the other side.*
+8. **The close reads every item and location.** That is fine for the reseller pilots, which have hundreds to a few
+   thousand items. *Recommendation: add a pending index when a tenant passes about 10,000 item-locations, or when
+   close takes over a second. The index would be a list of streams with a movement row past their cost position,
+   maintained without a row that both sides write.*
+
+## Labels
+
+| Member | en | et |
+| --- | --- | --- |
+| `cost.adjust` | Adjust cost | Korrigeeri kulu |
+| `cost.applied` | Cost applied | Kulu arvestatud |
+| `costPending` | Cost pending | Kulu arvestamata |
+| `cost.layers` | Cost layers | Kulukihid |
+| `cost.pending` | Cost is pending for {item} at {location} from {date}. | Kauba {item} kulu laos {location} on alates {date} arvestamata. |
+| `cost.stale-batch` | This cost batch does not start where costing stands (version {position}). | See kulupakett ei alga sealt, kus kuluarvestus on (versioon {position}). |
+| `cost.source-pending` | The cost of {item} at {location} must be adjusted first. | Kõigepealt tuleb korrigeerida kauba {item} kulu laos {location}. |
+| `cost.version-invalid` | Stock movement {version} of {item} at {location} does not exist. | Kauba {item} laoliikumist {version} laos {location} pole olemas. |

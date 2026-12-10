@@ -1,0 +1,310 @@
+using Docker.DotNet.Models;
+using Npgsql;
+using Testcontainers.PostgreSql;
+
+namespace NewDay.Kernel.Testing;
+
+/// <summary>
+/// A throwaway PostgreSQL 17 server in Docker (Testcontainers); never a shared database. Give each test its own database
+/// with <see cref="CreateDatabaseAsync"/>.
+/// <para>
+/// By default every fixture in a test process uses one server, started on first use and removed when the process ends
+/// (Testcontainers' Ryuk, or the process-exit handler): one container per test assembly instead of one per class, so a
+/// loaded laptop starts far fewer containers (#462). A fixture that needs a server of its own (its log, server-wide
+/// statistics or settings) overrides <see cref="OwnServer"/>.
+/// </para>
+/// <para>
+/// Framework neutral. With xUnit v3, derive a fixture and add the interface:
+/// <c>public sealed class Postgres : PostgresFixture, IAsyncLifetime;</c> then use
+/// <c>IClassFixture&lt;Postgres&gt;</c>.
+/// </para>
+/// </summary>
+public class PostgresFixture : IAsyncDisposable
+{
+    /// <summary>The image every test uses: the major version production runs.</summary>
+    public const string Image = "postgres:17";
+
+    /// <summary>
+    /// With this environment variable set to <c>1</c> the container does not start and the fixture's tests are reported
+    /// as skipped. Fast local CI sets it when a change touches no PostgreSQL code (<c>tools/local-ci.sh --fast</c>, #422).
+    /// </summary>
+    public const string SkipVariable = "NEWDAY_SKIP_POSTGRES_TESTS";
+
+    /// <summary>
+    /// Connection limit of the shared server: every test class of the process opens its pools on it, as many classes at
+    /// once as the test runner runs in parallel (PostgreSQL's default is 100).
+    /// </summary>
+    public const int SharedMaxConnections = 1000;
+
+    /// <summary>The host address the container's port is published on, and the only one: see <see cref="StartServerAsync"/>.</summary>
+    public const string HostAddress = "127.0.0.1";
+
+    private const int StartAttempts = 3;
+
+    // A failed start of the shared server is given to the next fixtures for this long instead of being retried by each.
+    private static readonly TimeSpan FailedStartMemory = TimeSpan.FromSeconds(30);
+
+    private static readonly SemaphoreSlim SharedGate = new(1, 1);
+    private static PostgreSqlContainer? s_shared;
+    private static (Exception Error, DateTimeOffset At)? s_sharedFailure;
+
+    private PostgreSqlContainer? _container;
+
+    /// <summary>
+    /// True for a fixture that needs a PostgreSQL server of its own instead of the process's shared one, e.g. to read
+    /// the server log (<see cref="ServerLogAsync"/>). Costs a container per fixture instance.
+    /// </summary>
+    protected virtual bool OwnServer => false;
+
+    /// <summary>Connection string of the server's default database; available after <see cref="InitializeAsync"/>.</summary>
+    public string ConnectionString => _container?.GetConnectionString() ?? throw Unavailable();
+
+    /// <summary>True when <see cref="SkipVariable"/> asks to skip the PostgreSQL tests; a fixture then starts nothing.</summary>
+    public static bool SkipRequested => Environment.GetEnvironmentVariable(SkipVariable) == "1";
+
+    /// <summary>
+    /// What a fixture that has no server throws: with <see cref="SkipVariable"/> set, the dynamic-skip token xUnit
+    /// recognises (the test is reported as skipped); otherwise "not started".
+    /// </summary>
+    public static InvalidOperationException Unavailable() => SkipRequested
+        ? new("$XunitDynamicSkip$PostgreSQL tests are skipped (" + SkipVariable + "=1).")
+        : new("Call InitializeAsync first.");
+
+    /// <summary>Starts this fixture's own server, or the process's shared one if it is not running yet.</summary>
+    public async ValueTask InitializeAsync()
+    {
+        if (SkipRequested)
+        {
+            return; // Every use of the server (ConnectionString, CreateDatabaseAsync) skips the test instead.
+        }
+
+        _container = OwnServer ? await StartServerAsync().ConfigureAwait(false) : await SharedServerAsync().ConfigureAwait(false);
+    }
+
+    /// <summary>
+    /// Starts a PostgreSQL 17 container with its port published on <see cref="HostAddress"/> only, and returns it once a
+    /// connection through that port is proven to reach it (#462).
+    /// <para>
+    /// Published on every address (Testcontainers' default), Docker Desktop on macOS gave a container a host port that a
+    /// process on the Mac already listened on at 127.0.0.1 (an HTTP listener of another test process, another tool);
+    /// Npgsql connecting to 127.0.0.1 then reached that process ("Received unknown response H for SSLRequest", or a
+    /// connect timeout). Published on 127.0.0.1 itself, the operating system refuses that collision in both directions:
+    /// Docker picks another port, and a later listener cannot bind the container's. The probe stays as a check; a
+    /// container that fails it is removed and a new one started, up to three times.
+    /// </para>
+    /// </summary>
+    /// <param name="configure">Changes the container, e.g. server settings with <c>WithCommand("-c", ...)</c>.</param>
+    public static async Task<PostgreSqlContainer> StartServerAsync(Func<PostgreSqlBuilder, PostgreSqlBuilder>? configure = null)
+    {
+        var failures = new List<string>();
+        for (var attempt = 1; attempt <= StartAttempts; attempt++)
+        {
+            var builder = new PostgreSqlBuilder(Image);
+            var container = (configure is null ? builder : configure(builder))
+                .WithCreateParameterModifier(PublishOnHostAddressOnly)
+                .Build();
+            string? problem;
+            try
+            {
+                await container.StartAsync().ConfigureAwait(false);
+                problem = await ProbeAsync(container.GetConnectionString()).ConfigureAwait(false);
+                if (problem is null)
+                {
+                    return container;
+                }
+
+                problem = $"attempt {attempt}, host port {container.GetMappedPublicPort(PostgreSqlBuilder.PostgreSqlPort)}: {problem}";
+            }
+            catch
+            {
+                await DisposeQuietlyAsync(container).ConfigureAwait(false); // Never masks the start's own error.
+                throw;
+            }
+
+            failures.Add(problem);
+            await DisposeQuietlyAsync(container).ConfigureAwait(false);
+        }
+
+        throw new InvalidOperationException(
+            "The PostgreSQL container could not be reached through its mapped host port (#462): " + string.Join("; ", failures));
+    }
+
+    private static void PublishOnHostAddressOnly(CreateContainerParameters parameters)
+    {
+        if (parameters.HostConfig?.PortBindings is not { } bindings)
+        {
+            return;
+        }
+
+        foreach (var binding in bindings.Values.SelectMany(b => b))
+        {
+            binding.HostIP = HostAddress;
+        }
+    }
+
+    private static async Task DisposeQuietlyAsync(PostgreSqlContainer container)
+    {
+        try
+        {
+            await container.DisposeAsync().ConfigureAwait(false);
+        }
+#pragma warning disable CA1031 // Cleanup after a failure: the failure is what the caller must see; Ryuk removes the rest.
+        catch (Exception)
+#pragma warning restore CA1031
+        {
+        }
+    }
+
+    /// <summary>
+    /// Null when a PostgreSQL server answers at <paramref name="connectionString"/>; otherwise what answered instead
+    /// (e.g. another process's HTTP listener on that port) or why nothing did. Tries a few times, as the port forwarding
+    /// of a container that has just started may lag behind the server inside it.
+    /// </summary>
+    public static async Task<string?> ProbeAsync(string connectionString, int attempts = 3, int timeoutSeconds = 5)
+    {
+        var builder = new NpgsqlConnectionStringBuilder(connectionString) { Pooling = false, Timeout = timeoutSeconds, CommandTimeout = timeoutSeconds };
+        string? problem = null;
+        for (var attempt = 1; attempt <= attempts; attempt++)
+        {
+            try
+            {
+                await using var connection = new NpgsqlConnection(builder.ConnectionString);
+                await connection.OpenAsync().ConfigureAwait(false);
+                await using var command = new NpgsqlCommand("SELECT 1", connection);
+                await command.ExecuteScalarAsync().ConfigureAwait(false);
+                return null;
+            }
+#pragma warning disable CA1031 // Whatever went wrong is the answer: the caller replaces the container or reports it.
+            catch (Exception e) when (e is not OutOfMemoryException)
+#pragma warning restore CA1031
+            {
+                problem = e.GetType().Name + ": " + e.Message;
+                // Npgsql's wording when the first byte of the reply is not PostgreSQL's (checked with Npgsql 10; another
+                // version may word it differently, and then the probe only retries before reporting it).
+                if (e.Message.Contains("unknown response", StringComparison.OrdinalIgnoreCase))
+                {
+                    return problem; // Something that is not PostgreSQL holds the port; retrying cannot help.
+                }
+            }
+
+            if (attempt < attempts)
+            {
+                await Task.Delay(TimeSpan.FromSeconds(1)).ConfigureAwait(false);
+            }
+        }
+
+        return problem;
+    }
+
+    private static async Task<PostgreSqlContainer> SharedServerAsync()
+    {
+        await SharedGate.WaitAsync().ConfigureAwait(false);
+        try
+        {
+            if (s_shared is not null)
+            {
+                return s_shared;
+            }
+
+            if (s_sharedFailure is { } failure && DateTimeOffset.UtcNow - failure.At < FailedStartMemory)
+            {
+                throw new InvalidOperationException("The shared PostgreSQL server failed to start a moment ago (#462).", failure.Error);
+            }
+
+            try
+            {
+                s_shared = await StartServerAsync(b => b.WithCommand("-c", $"max_connections={SharedMaxConnections}")).ConfigureAwait(false);
+            }
+            catch (Exception e)
+            {
+                s_sharedFailure = (e, DateTimeOffset.UtcNow); // After FailedStartMemory the next fixture tries again.
+                throw;
+            }
+
+            AppDomain.CurrentDomain.ProcessExit += (_, _) => RemoveShared();
+            return s_shared;
+        }
+        finally
+        {
+            SharedGate.Release();
+        }
+    }
+
+    // Best effort at process exit; Ryuk removes the container anyway once the test process is gone.
+    private static void RemoveShared()
+    {
+        try
+        {
+            s_shared?.DisposeAsync().AsTask().Wait(TimeSpan.FromSeconds(10));
+        }
+        catch (AggregateException)
+        {
+            // Left to Ryuk.
+        }
+    }
+
+    /// <summary>Creates an empty database and returns its connection string.</summary>
+    /// <param name="name">The database name; a random one when null.</param>
+    public async Task<string> CreateDatabaseAsync(string? name = null)
+    {
+        name ??= "t_" + Guid.NewGuid().ToString("N");
+        var builder = new NpgsqlConnectionStringBuilder(ConnectionString);
+        await using (var connection = new NpgsqlConnection(builder.ConnectionString))
+        {
+            try
+            {
+                await connection.OpenAsync().ConfigureAwait(false);
+            }
+            catch (NpgsqlException e)
+            {
+                // Say so when the port no longer leads to this PostgreSQL server (#462), instead of a bare timeout.
+                if (await ProbeAsync(builder.ConnectionString, attempts: 1).ConfigureAwait(false) is { } problem)
+                {
+                    throw new InvalidOperationException(
+                        $"PostgreSQL at {builder.Host}:{builder.Port} does not answer (#462): {problem}", e);
+                }
+
+                throw;
+            }
+
+            await using var command = new NpgsqlCommand($"CREATE DATABASE \"{name.Replace("\"", "\"\"", StringComparison.Ordinal)}\"", connection);
+            await command.ExecuteNonQueryAsync().ConfigureAwait(false);
+        }
+
+        builder.Database = name;
+        // A finished test leaves its pool's connections idle; close them after a moment instead of after Npgsql's
+        // default five minutes, so finished tests do not hold the server's connections (#395).
+        builder.ConnectionIdleLifetime = 2;
+        builder.ConnectionPruningInterval = 1;
+        return builder.ConnectionString;
+    }
+
+    /// <summary>
+    /// The server's log so far (standard output and error of the container), e.g. to check that no personal data reached
+    /// it (spec personal-data PD8, PD32). Only for a fixture with <see cref="OwnServer"/>: the shared server's log holds
+    /// every test class's statements.
+    /// </summary>
+    public async Task<string> ServerLogAsync()
+    {
+        var container = _container ?? throw Unavailable();
+        if (!OwnServer)
+        {
+            throw new InvalidOperationException(
+                "The shared PostgreSQL server's log holds every test class's statements; override OwnServer to read a log of your own.");
+        }
+
+        var (stdout, stderr) = await container.GetLogsAsync().ConfigureAwait(false);
+        return stdout + Environment.NewLine + stderr;
+    }
+
+    /// <summary>Stops and removes this fixture's own server; the shared server stays for the process's other fixtures.</summary>
+    public async ValueTask DisposeAsync()
+    {
+        if (_container is not null && OwnServer)
+        {
+            await _container.DisposeAsync().ConfigureAwait(false);
+        }
+
+        GC.SuppressFinalize(this);
+    }
+}

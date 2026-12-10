@@ -1,0 +1,8 @@
+node_modules/
+dist/
+playwright-report/
+test-results/
+blob-report/
+*.local
+playwright-report-real/
+test-results-real/

@@ -1,0 +1,20 @@
+<Project Sdk="Microsoft.NET.Sdk">
+
+  <PropertyGroup>
+    <Description>Orders module: purchase orders and receipts at the expected cost, goods received not invoiced, invoices matched to receipts and the price difference to stock. Country-neutral; moves stock through inventory's posting API.</Description>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <!-- The module skill (price-rules PR57) ships with the module's output, as Planning's does (MRP86). -->
+    <None Include="skill.md" Link="skills\$(MSBuildProjectName)\skill.md" CopyToOutputDirectory="PreserveNewest" Pack="true" PackagePath="" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <ProjectReference Include="..\NewDay.Kernel.Abstractions\NewDay.Kernel.Abstractions.csproj" />
+    <ProjectReference Include="..\NewDay.Modules.Finance\NewDay.Modules.Finance.csproj" />
+    <ProjectReference Include="..\NewDay.Modules.Purchasing\NewDay.Modules.Purchasing.csproj" />
+    <ProjectReference Include="..\NewDay.Modules.Sales\NewDay.Modules.Sales.csproj" />
+    <ProjectReference Include="..\NewDay.Modules.Inventory\NewDay.Modules.Inventory.csproj" />
+  </ItemGroup>
+
+</Project>

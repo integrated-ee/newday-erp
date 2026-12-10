@@ -1,0 +1,31 @@
+<Project Sdk="Microsoft.NET.Sdk">
+
+  <PropertyGroup>
+    <Description>Demo data generator (docs/specs/demo-data.md, ADR 0035, #406): builds a realistic demo company only by commands, deterministic from a seed. A tool, never shipped; nothing in src/ references it.</Description>
+    <OutputType>Exe</OutputType>
+    <AssemblyName>newday-demo</AssemblyName>
+    <RootNamespace>NewDay.DemoData</RootNamespace>
+    <NoWarn>$(NoWarn);CA2007</NoWarn>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <ProjectReference Include="..\..\src\NewDay.Server\NewDay.Server.csproj" />
+    <ProjectReference Include="..\..\src\NewDay.Kernel.Testing\NewDay.Kernel.Testing.csproj" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <EmbeddedResource Include="Data\*.txt" LogicalName="NewDay.DemoData.Data.%(Filename).txt" />
+  </ItemGroup>
+
+  <!--
+    The in-memory kernel lives in NewDay.Kernel.Testing, which also holds a PostgreSQL Testcontainers fixture the tool never
+    uses. Testcontainers stays in tests (spec 11), so its packages (Testcontainers, Docker.DotNet, SSH.NET, SharpZipLib)
+    are dropped from the tool's runtime assets: they are not copied to its output and not listed in its deps.json.
+  -->
+  <Target Name="KeepTestcontainersOutOfTheTool" AfterTargets="ResolvePackageAssets">
+    <ItemGroup>
+      <RuntimeCopyLocalItems Remove="@(RuntimeCopyLocalItems)" Condition="$([System.String]::Copy('%(RuntimeCopyLocalItems.NuGetPackageId)').StartsWith('Testcontainers')) or $([System.String]::Copy('%(RuntimeCopyLocalItems.NuGetPackageId)').StartsWith('Docker.DotNet')) or '%(RuntimeCopyLocalItems.NuGetPackageId)' == 'SSH.NET' or '%(RuntimeCopyLocalItems.NuGetPackageId)' == 'SharpZipLib'" />
+    </ItemGroup>
+  </Target>
+
+</Project>

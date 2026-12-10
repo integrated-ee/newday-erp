@@ -1,0 +1,241 @@
+namespace NewDay.Kernel;
+
+/// <summary>
+/// The <see cref="IReadContext"/> the pipeline gives handlers and hooks: reads come from an
+/// <see cref="IStateView"/> and every read is recorded for phase-2 validation.
+/// </summary>
+public sealed class RecordingReadContext : IReadContext
+{
+    private readonly IStateView _view;
+    private readonly ModuleCatalog _catalog;
+    private readonly List<RecordedRead> _reads = [];
+    private readonly HashSet<StreamId> _versionReads = [];
+
+    /// <summary>Creates a read context.</summary>
+    /// <param name="context">The command context.</param>
+    /// <param name="view">Where state comes from.</param>
+    /// <param name="catalog">Projections and providers.</param>
+    /// <param name="recentSignIn">What <see cref="RecentSignIn"/> answers: the kernel's step-up rule applied to its clock.</param>
+    public RecordingReadContext(CommandContext context, IStateView view, ModuleCatalog catalog, bool recentSignIn = false)
+    {
+        RecentSignIn = recentSignIn;
+        Context = context ?? throw new ArgumentNullException(nameof(context));
+        _view = view ?? throw new ArgumentNullException(nameof(view));
+        _catalog = catalog ?? throw new ArgumentNullException(nameof(catalog));
+    }
+
+    /// <inheritdoc />
+    public CommandContext Context { get; }
+
+    /// <summary>
+    /// True when the kernel deciding has an erasure log (spec personal-data decision 5): without one it refuses
+    /// <c>person-data.erase</c> (<see cref="PersonalDataErrorCodes.ErasureLogMissing"/>). Configuration, not state: reading it records nothing.
+    /// </summary>
+    public bool HasErasureLog { get; init; }
+
+    /// <inheritdoc />
+    public bool RecentSignIn { get; }
+
+    /// <inheritdoc />
+    public string PeriodOpenerCommand => _catalog.PeriodOpenerCommand;
+
+    /// <summary>
+    /// Every read so far, in order, relative to committed state: a stream the plan itself already
+    /// changed is recorded at its committed version, with the version the read observed and the earlier step that
+    /// changed it (#252). A stream read with <see cref="Get{TState}"/> appears once.
+    /// </summary>
+    public IReadOnlyList<RecordedRead> Reads => _reads;
+
+    /// <inheritdoc />
+    public TState? Get<TState>(StreamId stream)
+        where TState : class
+    {
+        var snapshot = Load<TState>(stream);
+        RecordVersion(stream, snapshot);
+        return (TState?)snapshot.State;
+    }
+
+    /// <inheritdoc />
+    public (TState? State, long Version) GetWithVersion<TState>(StreamId stream)
+        where TState : class
+    {
+        var snapshot = Load<TState>(stream);
+        RecordVersion(stream, snapshot);
+        return ((TState?)snapshot.State, snapshot.Version);
+    }
+
+    /// <inheritdoc />
+    public TState? GetVersion<TState>(StreamId record, long version)
+        where TState : class
+    {
+        if (!_catalog.IsRecord(record.Category))
+        {
+            throw new InvalidOperationException($"Category '{record.Category}' is not a versioned record category; GetVersion reads only master-data records.");
+        }
+
+        RecordVersion(record, Load<TState>(record));
+        return version < 1 ? null : (TState?)_view.LoadVersion(record, version).State;
+    }
+
+    /// <inheritdoc />
+    public TValue Use<TState, TValue>(StreamId stream, Func<TState?, TValue> select)
+        where TState : class
+    {
+        ArgumentNullException.ThrowIfNull(select);
+        var snapshot = Load<TState>(stream);
+        var value = select((TState?)snapshot.State);
+        if (!HasValueEquality(value?.GetType() ?? typeof(TValue)) || !Equals(value, select((TState?)snapshot.State)))
+        {
+            // A value compared by reference would never equal the value selected from state loaded
+            // again in phase 2, so the command would rerun forever in the PostgreSQL kernel.
+            throw new InvalidOperationException(
+                $"The value read from {stream} ({typeof(TValue).Name}) has no value equality; Use needs a primitive, a string, an enum, or a record or tuple of those (no collections).");
+        }
+
+        if (_view is OverlayStateView overlay && overlay.TryGetBase(stream, out _))
+        {
+            // The plan itself changed this stream, so the value cannot be checked against committed
+            // state; depend on the committed version instead.
+            RecordVersion(stream, snapshot);
+        }
+        else
+        {
+            _reads.Add(new ValueRead(stream, value, state => select((TState?)state)));
+        }
+
+        return value;
+    }
+
+    /// <inheritdoc />
+    public SlotDescription? DescribeSlot(string name) => _catalog.DescribeSlot(name);
+
+    /// <summary>The read-side rule session this context asks rules for, or null on the command side (docs/specs/rule-bindings.md §3).</summary>
+    internal IRuleSessionHooks? RuleHooks { get; init; }
+
+    /// <inheritdoc />
+    public TResult Provide<TRequest, TResult>(ProviderSlot<TRequest, TResult> slot, TRequest request)
+    {
+        ArgumentNullException.ThrowIfNull(slot);
+        var providers = _catalog.SlotProviders(slot.Name, slot.Mode);
+        if (slot.Mode == SlotMode.Exclusive)
+        {
+            return providers.Count == 0
+                ? throw new MissingProviderException($"No installed module provides slot '{slot.Name}'.")
+                : ((IProvider<TRequest, TResult>)providers[0]).Provide(request, this);
+        }
+
+        if (_catalog.RuleOf(slot.Name) is { } rule)
+        {
+            // A decision rule (docs/specs/rule-bindings.md §2): the binding is read in the command's read set (version 0
+            // when absent); a read-side session answers it from the bindings it loaded.
+            return RuleEngine.Provide(
+                rule,
+                slot,
+                request,
+                this,
+                () => RuleHooks is { } hooks
+                    ? hooks.Binding(slot.Name)
+                    : Get<RuleBindingState>(RuleBindings.RecordOf(Context.Company, slot.Name))?.Provider,
+                RuleHooks);
+        }
+
+        var result = slot.Initial(request);
+        foreach (var provider in providers)
+        {
+            result = ((IChainedProvider<TRequest, TResult>)provider).Provide(request, result, this);
+        }
+
+        return result;
+    }
+
+    /// <inheritdoc />
+    /// <remarks>
+    /// The committed rows come from the kernel store's view (<see cref="ILedgerBalanceView"/>); the plan's earlier entries
+    /// from the overlay are added to them. The read records both, so phase 2 compares the committed rows alone.
+    /// </remarks>
+    public LedgerBalanceRows LedgerBalances(DateOnly from, DateOnly to, ClosingEntries closingEntries)
+    {
+        if (from > to)
+        {
+            throw new ArgumentException(
+                FormattableString.Invariant($"A ledger balance read runs from {from:yyyy-MM-dd} to {to:yyyy-MM-dd}; from must not be after to."), nameof(from));
+        }
+
+        var overlay = _view as OverlayStateView;
+        var ledger = (overlay?.Inner ?? _view) as ILedgerBalanceView
+            ?? throw new NotSupportedException("This kernel's state view reads no ledger balances.");
+        var committed = ledger.LedgerBalances(Context.Company, from, to, closingEntries);
+        var rows = overlay is { JournalEntries.Count: > 0 }
+            ? LedgerBalanceSums.Sum(committed.Rows, overlay.JournalEntries, from, to, closingEntries)
+            : committed;
+        _reads.Add(new LedgerBalanceRead(Context.Company, from, to, closingEntries, rows) { CommittedRows = committed });
+        return rows;
+    }
+
+    /// <summary>Records a number draw from <paramref name="series"/>, starting after the committed sequence <paramref name="lastSequence"/>.</summary>
+    internal void RecordNumber(string series, long lastSequence)
+    {
+        if (!_reads.OfType<NumberRead>().Any(r => r.Series == series))
+        {
+            _reads.Add(new NumberRead(series, lastSequence));
+        }
+    }
+
+    /// <summary>
+    /// True when values of <paramref name="type"/> compare by value: primitives, strings, enums,
+    /// decimals, dates, value types, and types overriding Equals (records) whose public properties are
+    /// themselves of such types and not collections.
+    /// </summary>
+    internal static bool HasValueEquality(Type type) => HasValueEquality(type, 0);
+
+    private static bool HasValueEquality(Type type, int depth)
+    {
+        type = Nullable.GetUnderlyingType(type) ?? type;
+        if (type.IsPrimitive || type.IsEnum || type == typeof(string) || type == typeof(decimal))
+        {
+            return true;
+        }
+
+        if (depth > 4 || (type != typeof(string) && typeof(System.Collections.IEnumerable).IsAssignableFrom(type)))
+        {
+            return false;
+        }
+
+        if (!type.IsValueType && type.GetMethod(nameof(Equals), [typeof(object)])?.DeclaringType == typeof(object))
+        {
+            return false;
+        }
+
+        if (type.IsValueType && type.Namespace?.StartsWith("System", StringComparison.Ordinal) == true && !type.IsGenericType)
+        {
+            return true; // DateOnly, Guid, DateTimeOffset, ...
+        }
+
+        return type.GetProperties(System.Reflection.BindingFlags.Public | System.Reflection.BindingFlags.Instance)
+                .Where(p => p.GetIndexParameters().Length == 0 && p.Name != "EqualityContract")
+                .All(p => HasValueEquality(p.PropertyType, depth + 1))
+            && (!type.IsGenericType || type.GetGenericArguments().All(a => HasValueEquality(a, depth + 1)));
+    }
+
+    private void RecordVersion(StreamId stream, StreamSnapshot snapshot)
+    {
+        if (_versionReads.Add(stream))
+        {
+            _reads.Add(_view is OverlayStateView overlay && overlay.TryGetBase(stream, out var committed)
+                ? new VersionRead(stream, committed.Version, snapshot.Version, overlay.LastStep(stream))
+                : new VersionRead(stream, snapshot.Version));
+        }
+    }
+
+    private StreamSnapshot Load<TState>(StreamId stream)
+    {
+        var stateType = _catalog.StateType(stream.Category)
+            ?? throw new InvalidOperationException($"No projection is registered for stream category '{stream.Category}'.");
+        if (!typeof(TState).IsAssignableFrom(stateType))
+        {
+            throw new InvalidOperationException($"Stream category '{stream.Category}' holds {stateType.Name}, not {typeof(TState).Name}.");
+        }
+
+        return _view.Load(stream);
+    }
+}

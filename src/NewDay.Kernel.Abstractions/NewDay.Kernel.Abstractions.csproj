@@ -1,0 +1,14 @@
+<Project Sdk="Microsoft.NET.Sdk">
+
+  <PropertyGroup>
+    <RootNamespace>NewDay.Kernel</RootNamespace>
+    <Description>The public contracts every New Day module uses: commands, events, handlers, posting, typed errors, hooks and module registration. No dependencies.</Description>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <!-- Only the kernel and its test kit name a number series by its code (docs/specs/reservation-due-date-numbering-rules.md RDN95). -->
+    <InternalsVisibleTo Include="NewDay.Kernel" />
+    <InternalsVisibleTo Include="NewDay.Kernel.Testing" />
+  </ItemGroup>
+
+</Project>

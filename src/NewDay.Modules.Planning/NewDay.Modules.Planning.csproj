@@ -1,0 +1,30 @@
+<Project Sdk="Microsoft.NET.Sdk">
+
+  <PropertyGroup>
+    <Description>Planning module (docs/specs/planning.md, #492): item planning parameters and purchase sourcing, and the material requirements plan (netting, lot sizing, lead times and vendor choice) read from committed state. Country-neutral; depends on the contracts of Inventory, Orders, Manufacturing, Purchasing and Finance, none of which depends on it.</Description>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <!-- The agent read tool planning_plan is a declared route (IHostedModule, MapContract). -->
+    <FrameworkReference Include="Microsoft.AspNetCore.App" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <!-- The module skill (MRP86, erratum PE39) ships with the module's output. -->
+    <None Include="skill.md" Link="skills\$(MSBuildProjectName)\skill.md" CopyToOutputDirectory="PreserveNewest" Pack="true" PackagePath="" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <InternalsVisibleTo Include="NewDay.Modules.Planning.Tests" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <ProjectReference Include="..\NewDay.Kernel.Abstractions\NewDay.Kernel.Abstractions.csproj" />
+    <ProjectReference Include="..\NewDay.Modules.Finance\NewDay.Modules.Finance.csproj" />
+    <ProjectReference Include="..\NewDay.Modules.Inventory\NewDay.Modules.Inventory.csproj" />
+    <ProjectReference Include="..\NewDay.Modules.Orders\NewDay.Modules.Orders.csproj" />
+    <ProjectReference Include="..\NewDay.Modules.Manufacturing\NewDay.Modules.Manufacturing.csproj" />
+    <ProjectReference Include="..\NewDay.Modules.Purchasing\NewDay.Modules.Purchasing.csproj" />
+  </ItemGroup>
+
+</Project>

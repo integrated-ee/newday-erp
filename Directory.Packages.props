@@ -1,0 +1,53 @@
+<Project>
+  <!--
+    Central package management for src/ and tests/: every version lives here.
+    Licences: Aspire MIT (incl. Aspire.Hosting.JavaScript for the web app), Npgsql PostgreSQL (also
+    Npgsql.EntityFrameworkCore.PostgreSQL), OpenIddict Apache-2.0, EF Core MIT, OpenTelemetry Apache-2.0,
+    CsCheck Apache-2.0, Cronos MIT (HangfireIO, cron schedules), Testcontainers MIT, xUnit Apache-2.0, Microsoft.* MIT (incl. Microsoft.AspNetCore.Authentication.OpenIdConnect, the Entra sign-in), ModelContextProtocol (the
+    official C# MCP SDK) Apache-2.0, Fluid.Core MIT (Liquid templates of documents; brings Parlot MIT), MailKit MIT (SMTP for email; brings MimeKit MIT and BouncyCastle.Cryptography MIT), PdfPig Apache-2.0 (tests only: text of rendered PDFs),
+    Cel.NET Apache-2.0 (policy conditions, #32; brings Antlr4.Runtime.Standard BSD-3-Clause, Apache.Avro Apache-2.0,
+    Google.Protobuf BSD-3-Clause, Grpc.Core.Api Apache-2.0, Newtonsoft.Json MIT, NodaTime Apache-2.0, System.CodeDom MIT),
+    BouncyCastle.Cryptography MIT (AES-256-GCM-SIV for sealing personal data, ADR 0024: .NET 10 has no GCM-SIV).
+  -->
+  <PropertyGroup>
+    <ManagePackageVersionsCentrally>true</ManagePackageVersionsCentrally>
+  </PropertyGroup>
+  <ItemGroup Label="Aspire">
+    <PackageVersion Include="Aspire.Hosting.JavaScript" Version="13.6.5" />
+    <PackageVersion Include="Aspire.Hosting.PostgreSQL" Version="13.6.5" />
+    <PackageVersion Include="Aspire.Hosting.Testing" Version="13.6.5" />
+  </ItemGroup>
+  <ItemGroup Label="Runtime">
+    <PackageVersion Include="BouncyCastle.Cryptography" Version="2.7.0" />
+    <PackageVersion Include="Cel.NET" Version="2.3.1" />
+    <PackageVersion Include="Cronos" Version="0.13.0" />
+    <PackageVersion Include="Fluid.Core" Version="2.41.1" />
+    <PackageVersion Include="MailKit" Version="4.18.2" />
+    <PackageVersion Include="Microsoft.EntityFrameworkCore.Relational" Version="10.0.14" />
+    <PackageVersion Include="ModelContextProtocol.AspNetCore" Version="2.3.1" />
+    <PackageVersion Include="Npgsql" Version="10.0.3" />
+    <PackageVersion Include="Npgsql.EntityFrameworkCore.PostgreSQL" Version="10.0.3" />
+    <PackageVersion Include="OpenTelemetry.Exporter.OpenTelemetryProtocol" Version="1.20.1" />
+    <PackageVersion Include="OpenTelemetry.Extensions.Hosting" Version="1.20.1" />
+    <PackageVersion Include="OpenTelemetry.Instrumentation.AspNetCore" Version="1.20.1" />
+    <PackageVersion Include="OpenTelemetry.Instrumentation.Http" Version="1.20.1" />
+    <PackageVersion Include="OpenTelemetry.Instrumentation.Runtime" Version="1.20.1" />
+  </ItemGroup>
+  <ItemGroup Label="Identity">
+    <PackageVersion Include="Microsoft.AspNetCore.Authentication.OpenIdConnect" Version="10.0.14" />
+    <PackageVersion Include="OpenIddict.EntityFrameworkCore" Version="7.8.0" />
+    <PackageVersion Include="OpenIddict.Server.AspNetCore" Version="7.8.0" />
+    <PackageVersion Include="OpenIddict.Validation.AspNetCore" Version="7.8.0" />
+    <PackageVersion Include="OpenIddict.Validation.ServerIntegration" Version="7.8.0" />
+  </ItemGroup>
+  <ItemGroup Label="Testing">
+    <PackageVersion Include="CsCheck" Version="5.0.1" />
+    <PackageVersion Include="PdfPig" Version="0.1.16" />
+    <PackageVersion Include="Microsoft.AspNetCore.TestHost" Version="10.0.14" />
+    <PackageVersion Include="Microsoft.NET.Test.Sdk" Version="18.11.0" />
+    <PackageVersion Include="Testcontainers.PostgreSql" Version="4.16.0" />
+    <!-- mtp-off: runs under VSTest, which the repo CI uses (dotnet test with the trx logger). -->
+    <PackageVersion Include="xunit.v3.mtp-off" Version="4.0.2" />
+    <PackageVersion Include="xunit.runner.visualstudio" Version="4.0.1" />
+  </ItemGroup>
+</Project>

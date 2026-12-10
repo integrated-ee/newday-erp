@@ -1,0 +1,24 @@
+<Project Sdk="Microsoft.NET.Sdk">
+
+  <PropertyGroup>
+    <Description>Estonian localization pack: KMD/KMD INF, e-arve, EMTA and RIK integrations, Estonian chart of accounts. Builds on the EU pack.</Description>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <ProjectReference Include="..\NewDay.Kernel.Abstractions\NewDay.Kernel.Abstractions.csproj" />
+    <ProjectReference Include="..\NewDay.Localization.EU\NewDay.Localization.EU.csproj" />
+    <ProjectReference Include="..\NewDay.Modules.Documents\NewDay.Modules.Documents.csproj" />
+    <ProjectReference Include="..\NewDay.Modules.EInvoicing\NewDay.Modules.EInvoicing.csproj" />
+    <ProjectReference Include="..\NewDay.Modules.Finance\NewDay.Modules.Finance.csproj" />
+    <ProjectReference Include="..\NewDay.Modules.Inventory\NewDay.Modules.Inventory.csproj" />
+    <ProjectReference Include="..\NewDay.Modules.Orders\NewDay.Modules.Orders.csproj" />
+    <ProjectReference Include="..\NewDay.Modules.Manufacturing\NewDay.Modules.Manufacturing.csproj" />
+    <ProjectReference Include="..\NewDay.Modules.Ledger\NewDay.Modules.Ledger.csproj" />
+    <ProjectReference Include="..\NewDay.Modules.Payments\NewDay.Modules.Payments.csproj" />
+    <ProjectReference Include="..\NewDay.Modules.Projects\NewDay.Modules.Projects.csproj" />
+    <ProjectReference Include="..\NewDay.Modules.Purchasing\NewDay.Modules.Purchasing.csproj" />
+    <ProjectReference Include="..\NewDay.Modules.Sales\NewDay.Modules.Sales.csproj" />
+    <ProjectReference Include="..\NewDay.Modules.TaxReturns\NewDay.Modules.TaxReturns.csproj" />
+  </ItemGroup>
+
+</Project>

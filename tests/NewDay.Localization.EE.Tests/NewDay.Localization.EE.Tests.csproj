@@ -1,0 +1,27 @@
+<Project Sdk="Microsoft.NET.Sdk">
+
+  <ItemGroup>
+    <ProjectReference Include="..\..\src\NewDay.Kernel.Testing\NewDay.Kernel.Testing.csproj" />
+    <ProjectReference Include="..\..\src\NewDay.Modules.Documents\NewDay.Modules.Documents.csproj" />
+    <ProjectReference Include="..\..\src\NewDay.Modules.Finance\NewDay.Modules.Finance.csproj" />
+    <ProjectReference Include="..\..\src\NewDay.Modules.Sales\NewDay.Modules.Sales.csproj" />
+    <ProjectReference Include="..\..\src\NewDay.Localization.EU\NewDay.Localization.EU.csproj" />
+    <ProjectReference Include="..\..\src\NewDay.Localization.EE\NewDay.Localization.EE.csproj" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <!-- "The same final state" of the auto pack update spec (#505), shared with the finance tests. -->
+    <Compile Include="..\NewDay.Modules.Finance.Tests\AutoPackUpdates\PackFinalState.cs" Link="PackHistory\PackFinalState.cs" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <!-- Reads the text of PDFs rendered by Gotenberg (spec D40a), Apache-2.0, tests only. -->
+    <PackageReference Include="PdfPig" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <!-- Golden HTML files of the Estonian templates (spec D39): approved output, compared byte for byte. -->
+    <None Include="Golden\**\*.html" CopyToOutputDirectory="PreserveNewest" />
+  </ItemGroup>
+
+</Project>

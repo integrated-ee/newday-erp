@@ -1,0 +1,158 @@
+{
+  "name": "sales_post_invoice",
+  "title": "sales.post-invoice",
+  "description": "Post a sales invoice for a customer.",
+  "inputSchema": {
+    "type": "object",
+    "properties": {
+      "customerNo": {
+        "type": "string"
+      },
+      "postingDate": {
+        "type": "string",
+        "format": "date"
+      },
+      "currency": {
+        "type": "string"
+      },
+      "lines": {
+        "type": "array",
+        "items": {
+          "type": "object",
+          "properties": {
+            "itemNo": {
+              "type": "string"
+            },
+            "description": {
+              "type": "string"
+            },
+            "quantity": {
+              "type": "number"
+            },
+            "unitPrice": {
+              "type": "number"
+            },
+            "custom": {
+              "type": [
+                "object",
+                "null"
+              ],
+              "properties": {
+                "warranty_months": {
+                  "type": "number",
+                  "minimum": 0,
+                  "maximum": 120,
+                  "title": "Warranty (months)",
+                  "description": "Warranty (months) (et: Garantii (kuud))"
+                },
+                "serial_no": {
+                  "type": "string",
+                  "maxLength": 30,
+                  "title": "Serial number",
+                  "description": "Serial number (et: Seerianumber)"
+                },
+                "batch_item": {
+                  "type": "string",
+                  "minLength": 1,
+                  "maxLength": 64,
+                  "title": "Batch item",
+                  "description": "Batch item (et: Partii artikkel)"
+                },
+                "gift": {
+                  "type": "boolean",
+                  "title": "Gift",
+                  "description": "Gift (et: Kingitus)",
+                  "default": false
+                },
+                "color": {
+                  "type": "string",
+                  "enum": [
+                    "red",
+                    "green",
+                    "blue"
+                  ],
+                  "title": "Colour",
+                  "description": "Colour (et: Värv)"
+                },
+                "measured_weight": {
+                  "type": "number",
+                  "minimum": 0,
+                  "maximum": 100000,
+                  "title": "Measured weight (kg)",
+                  "description": "Measured weight (kg) (et: Mõõdetud kaal (kg))"
+                }
+              },
+              "additionalProperties": false
+            }
+          },
+          "required": [
+            "itemNo",
+            "description",
+            "quantity",
+            "unitPrice"
+          ],
+          "additionalProperties": false
+        }
+      },
+      "custom": {
+        "type": [
+          "object",
+          "null"
+        ],
+        "properties": {
+          "freight": {
+            "type": "number",
+            "minimum": 0,
+            "maximum": 1000000000000000,
+            "title": "Freight",
+            "description": "Freight (et: Veokulu)"
+          },
+          "project_code": {
+            "type": "string",
+            "maxLength": 20,
+            "title": "Project code",
+            "description": "Project code (et: Projekti kood)"
+          },
+          "delivery_date": {
+            "type": "string",
+            "format": "date",
+            "pattern": "^[0-9]{4}-[0-9]{2}-[0-9]{2}$",
+            "title": "Delivery date",
+            "description": "Delivery date (et: Tarnekuupäev)"
+          },
+          "po_reference": {
+            "type": "string",
+            "maxLength": 35,
+            "title": "PO reference",
+            "description": "PO reference (et: Ostutellimuse viide)"
+          },
+          "approved": {
+            "type": "boolean",
+            "title": "Approved",
+            "description": "Approved (et: Kinnitatud)"
+          },
+          "discount_reason": {
+            "type": "string",
+            "enum": [
+              "volume",
+              "loyalty",
+              "damage"
+            ],
+            "title": "Discount reason",
+            "description": "Discount reason (et: Allahindluse põhjus)"
+          }
+        },
+        "additionalProperties": false
+      }
+    },
+    "required": [
+      "customerNo",
+      "postingDate",
+      "currency",
+      "lines"
+    ],
+    "additionalProperties": false,
+    "title": "sales.post-invoice",
+    "description": "Post a sales invoice for a customer."
+  }
+}

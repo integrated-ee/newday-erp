@@ -1,0 +1,453 @@
+# Web (`web/`)
+
+> The browser app for people: sign-in, company switch, the command palette, Estonian and English, and the screens that
+> render commands, lists and records **from the server's UI metadata** rather than from hand-written screens. It holds
+> no business rules: amounts, totals and journal lines come from the server (simulate, records, explain), and the server
+> decides every permission. It talks to the [Host](Host.md)'s REST surface and token service; agents do not use it.
+> A local mock API (`web/mock`) imitates the same routes for UI work and smoke tests.
+
+**Specs:** [ui-permissions](../../specs/ui-permissions.md), [explain-palette-et](../../specs/explain-palette-et.md),
+[form-usability](../../specs/form-usability.md), [ui-polish](../../specs/ui-polish.md),
+[list-usability-2](../../specs/list-usability-2.md), [slice-4/list-usability](../../specs/slice-4/list-usability.md),
+[filter-pickers](../../specs/filter-pickers.md), [reports-and-navigation-ui](../../specs/reports-and-navigation-ui.md),
+[file-upload](../../specs/file-upload.md), [bank-web](../../specs/bank-web.md),
+[vat-returns-web](../../specs/vat-returns-web.md), [home-key-figures](../../specs/home-key-figures.md),
+[system-modules](../../specs/system-modules.md), [general-journal-ui](../../specs/general-journal-ui.md),
+[recurring-journal-ui](../../specs/recurring-journal-ui.md), [slice-4/ui-hints](../../specs/slice-4/ui-hints.md),
+[slice-4/company-time-zone](../../specs/slice-4/company-time-zone.md),
+[generated-module-routes](../../specs/generated-module-routes.md) (GR27–GR28, the generated route types),
+[command-warnings](../../specs/command-warnings.md) (section 9, warnings in the web),
+[slice-1](../../specs/slice-1.md) (acceptance test).
+**ADRs:** [0004 web UI shell](../../adr/0004-web-ui-shell.md),
+[0005 record and explain UI](../../adr/0005-record-and-explain-ui.md),
+[0008 slice 1 read surface](../../adr/0008-slice1-read-surface.md), [0009 slice 1 polish](../../adr/0009-slice1-polish.md),
+[0016 UI texts as code attributes](../../adr/0016-ui-texts-as-code-attributes.md),
+[0025 general journal UI](../../adr/0025-general-journal-ui.md),
+[0026 list usability on every list](../../adr/0026-list-usability-on-every-list.md).
+**Design:** [visual language](../../design/visual-language.md).
+**Reference:** the commands, queries and views it renders are in [reference](../reference/README.md).
+
+## Concepts
+
+- **Contract catalog**: `GET /contracts` — commands, events, queries and records with their fields, labels (en/et),
+  UI hints, scopes and the server's message catalogue. Client model in `src/contracts/types.ts`.
+- **View definition**: data, not code (`src/views/viewDefinition.ts`), shipped by modules at `GET /views`. Kinds:
+  `form` (lays out one command), `grid` (shows one query), `page` (puts an app page such as `reports` in the navigation).
+  Optional: sections, columns, filters, preview (`journal-lines` or `totals`), totals read from simulate events,
+  field hints, a create action, palette keywords, defaults such as `$today`, navigation `section`/`navOrder`, `scope`.
+- **Widget catalog**: the fixed set of widgets a view may use (`src/views/catalog.ts`): `text`, `number`, `money`,
+  `date`, `lookup`, `grid`, `journal-lines`, `form-section`, `error-display`, `record-header`, `tag`.
+- **Session**: the signed-in user, the loaded catalog and views, the companies and the active company, and the
+  `permitted` / `operationPermitted` predicates (`src/shell/session.tsx`).
+
+## Stack and build
+
+| Part | What |
+|---|---|
+| Language and UI | TypeScript 7, React 19, React Router 8 (data router: `createBrowserRouter`) |
+| Components | Radix UI dialog and dropdown menu, Tabler icons (all MIT) |
+| Sign-in | `oidc-client-ts` |
+| Build | Vite 8 (Rolldown); third-party code in its own `vendor` chunk; `npm run build` = `tsc`, `vite build`, then `scripts/third-party-licenses.mjs` (licence texts into `dist/`) |
+| Tests | Vitest 5 with jsdom and Testing Library; Playwright for e2e |
+| Contract types | `openapi-typescript` (dev only) |
+| Styling | plain CSS: `src/styles/tokens.css` (the only place colours, type, spacing, radius and borders are defined) and `src/styles/app.css` |
+
+Node 22.15 or later. Modes (`vite.config.ts`):
+
+- `npm run dev`: real API. `/api` is proxied to `NEWDAY_API_URL`, else Aspire's `services__server__http__0`, else
+  `http://localhost:5180`, with the `/api` prefix stripped. Port `PORT` or 5173, strict.
+- `npm run dev:mock` (or `NEWDAY_MOCK=1`): the Vite plugin `mock/vitePlugin.ts` serves `/api/*` from `MockServer`
+  (`mock/handlers.ts`, `mock/data.ts`) and the app uses dev sign-in. **Building with the mock is refused**, so dev
+  sign-in never ships.
+
+Runtime configuration (`src/config.ts`, Vite env): `VITE_API_BASE_URL` (default `/api`), `VITE_OIDC_AUTHORITY`
+(default `http://localhost:5180`), `VITE_OIDC_CLIENT_ID` (default `newday-web`), `VITE_OIDC_SCOPE` (unset: ask for the
+scopes the token service advertises, U86–U89). Redirect `{origin}/signin-callback`, post-logout `{origin}/`.
+
+**Docker** (`web/Dockerfile`, build context the repository root because the build type-checks against `contracts/`):
+Node 22 build with the `VITE_*` values as build arguments, then `nginx-unprivileged` on port 8080. `nginx/default.conf.template`
+serves `/healthz`, caches `/assets/` for a year, serves `index.html` for every other path with `no-cache`, and sets a
+Content-Security-Policy with `${API_ORIGIN}` filled in at container start (`connect-src`, `frame-src`, `form-action`),
+plus `nosniff`, `Referrer-Policy`, HSTS and `frame-ancestors 'none'`. Used by the dev environment in Azure. The image
+serves `/LICENSE.txt` and `/third-party-licenses.txt` as UTF-8 (#658): the last step of `npm run build`,
+`scripts/third-party-licenses.mjs`, writes the licence and notice files of every production package from
+`node_modules` into `dist/`, and stops the build when a package ships no licence file and names a licence other than
+MIT.
+
+## Streams and state
+
+None on the server. In the browser: the OIDC user in `sessionStorage`; the chosen language (`newday.locale`), the
+active company and the open/closed navigation sections in `localStorage`. List state (search, sort, filters) lives in
+the address bar (LU59, LU60).
+
+## Commands
+
+The web app issues no command of its own. It runs any catalog command through `POST /commands/{name}` and dry-runs it
+with `POST /commands/{name}/simulate`. A record action with `each` (below) sends one plan instead: `simulatePlan` posts
+`{ planId, steps: [{ command, input }] }` to `POST /simulate` and `executePlan` posts the very same body to
+`POST /plans` (each step's `input` holds its own `commandId`, as the server's `PlanRequest` reads it). A refusal is a result with typed errors, shown by `ErrorDisplay` in the UI
+language; a suggested next command opens as a link.
+
+**Warnings** ([command-warnings](../../specs/command-warnings.md) section 9, #324). What a command was accepted (or would
+be) despite: `CommandResult.warnings` (the body's top-level `warnings`, else every step's in step order; a duplicate
+answers with the stored ones), `PlanStepOutcome.command` and `.warnings`, `PlanOutcome.warnings`, `RecordChange.warnings`
+and the explain `CommandTrace.warnings` (absent reads as none). They never block and are never a dialog; a refusal's
+warnings are not shown (decision 12). One shared renderer, `widgets/WarningList.tsx` (next to `ErrorDisplay`): a heading
+(*Warnings* / *Hoiatused* unless given), per warning the tag *Warning* / *Hoiatus*, an optional label and ": " (a field's
+label, a row's key, a follow-up's command), the text from the message catalogue by code (`localizeWarning` in
+`i18n/serverText.ts`; else the `message` as sent, in both languages), and on its own line the catalogue's `[NextStep]`
+text when the code has one. Class `notice notice-warning` inside a `role="status"` region that is mounted empty and
+filled after mount; an empty list renders nothing. `WarningTexts` lists the texts alone (cells). Where they show:
+
+- **Form preview**: above the number and the journal lines, with the field label. A form without a preview does not
+  simulate for them (decision 9); leaving a field of a form whose values were never simulated (opened filled in)
+  simulates them, as after a change (not while submitting; spec erratum 28).
+- **Landing** on the record after saving (U50): under the *Saved* notice. The form hands the warnings and the labels of
+  the fields they name to the record page in the history entry (`CommitLanding.warnings`, `.fieldLabels`), taken once
+  like the notice (not again on reload, Back or Forward) and kept with that record's entity and id, so moving to
+  another record does not show them. The record landed on: a record action whose commit drew no number lands on the
+  record it was started from when the commit's events name it (`landingOrigin`: reversing MP-1 changes MO-1 first and
+  still lands on MP-1, production-web PW135); otherwise the first record the events name, so a credit memo lands on
+  the credit memo.
+- **Result page** (`CommittedResult`, a commit without a landing): under *Done* and the number, with field labels.
+- **Each**: a count above the table (*1 warning — check it before you execute.* / *{count} warnings — …*), each row's
+  warnings in its outcome cell (no field label), follow-ups' warnings after the table named by the command's label (the
+  adapted step's `command`); after *Execute* and while waiting for approval, *With warnings:* with each warning named by
+  its row or command.
+- **History**: a *Warnings* column only when some change has warnings.
+- **Grids**: a read member with the hint `warnings: true` (the C# `[Warnings]`, type `lines`; the activity log's
+  *Warnings* column) shows each warning's text in any grid (`records/gridColumns.tsx`), so other lists can reuse it.
+- **Explain**: under the command's reason, *Warnings* and the stored warnings of the posting command.
+- **VAT period page**: each annex warning names its party by number only; the page shows the party's current name from
+  `preview.warningParties` (matched by `confirmKey`) in bold before the warning's text (CW58, IN52).
+
+## Events
+
+Not consumed. Event labels from the catalog name a command's result events (E21).
+
+## Read side
+
+**API client.** `ApiClient` (`src/api/client.ts`) is the interface; `HttpApiClient` (`src/api/http.ts`) implements it
+and the module clients (documents, reports, bank, downloads, VAT returns, key figures, system). It sends the bearer
+token and `X-Company-Id`, pages with `after` and the `X-Next-After` header, reloads the catalog after `feature.*` or
+`release-ring.set` commits (FF43), and on 401 signs in again. `src/api/adapt.ts` adapts the wire format (including
+commands that arrive as JSON Schema with `x-` annotations) to the client model and parses JSON with exact decimals.
+
+Routes it reads: `/contracts`, `/views`, `/companies`, `/queue`, `/me/commands`, `/queries/{name}`, `/lookup/{entity}`,
+`/records/{entity}/{id}`, `/history/{category}/{key}`, `/explain`, `/principals/{id}`, `/home/key-figures`,
+`/reports`, `/reports/run/{code}`, `/reports/gl-detail`, `/reports/aged/{kind}`, `/reports/explain`, `/vat/periods`,
+`/vat/periods/{returnCode}/{periodStart}`, `/system/modules`, `/bank/statements`, `/attachments/content`,
+`/attachments/{id}/content`, `/documents/{type}/{number}`; it posts plans to `/simulate` and `/plans`.
+
+**Generated route types.** `scripts/generate-contracts.mjs` (`npm run contracts:generate`) runs `openapi-typescript` on
+`contracts/openapi.json` and writes `src/api/generated/openapi.ts`, keeping only the paths that carry a route
+operation (`x-operation`) and the schemas they reach (GR28): commands and the generic surface have their own clients,
+so a command change never touches this file. It runs under TypeScript 5 through a `module.registerHooks` alias
+(`typescript-5`), since TypeScript 7 has no JS API. `--check` fails when the file is stale; `tools/merge-main.sh` and
+the test `reports.generatedTypes.test.ts` run it. Used by `src/api/reports.ts`, `system.ts` and `keyFigures.ts`.
+
+## How pages come from UI metadata
+
+1. After sign-in `SessionProvider` loads `/contracts`, `/views` and `/companies` together. Views are untrusted data
+   (an agent may draft one): only those that pass `validateView` (known kind, known command or query, widgets from the
+   catalog and compatible with the field type, ...) are used; the others are reported in the console.
+2. **Navigation** (`navigationSections`): grid and page views only, never forms; views without a section first, then
+   sections by `order`, inside a section by `navOrder`; a view whose `scope` the user lacks is left out. Since #504
+   there are nine sections, *Inventory* / *Ladu* (25) and *Manufacturing* / *Tootmine* (27) between Purchases and
+   Finance; nothing in the web names them, they come from the views. The list a record belongs to (breadcrumb, the
+   current sidebar entry, the way back from a missing record) is `listViewForEntity(entity, views, queries, scopes)`:
+   the first grid of the entity in navigation order (section `order`, then `navOrder`) among those the person may see,
+   else the first in navigation order regardless (`item` → *Items*, never *Stock on hand*; a hidden *Cost versions*
+   is still the breadcrumb; spec operations-web OW6, OW6a).
+3. **Forms** (`FormRenderer`): `/commands/:name` uses the command's designed form view if there is one, otherwise the
+   generated form. Without designed sections the layout algorithm (`layoutAlgorithm.ts`) groups fields by importance
+   (primary, secondary, tertiary → a "More" section), puts wide fields (lines, long text) across, and uses 1 column
+   under 640 px, at most 2 under 1024 px, at most 3 above. The widget is the hinted one if compatible, else the
+   default per field type (`reference`/`enum`/`boolean` → `lookup`, `lines` → `grid`, ...). Hidden and `id` fields are
+   not shown. An array field with a reference (metadata `kind: "array"` with `reference`, or a schema array with
+   `x-reference`; today only `stock.post-count`'s `countedBy`, #140 A2) is adapted as `{ type: 'reference', reference,
+   multiple: true }` (`FieldMeta.multiple`): the form shows `MultiLookupWidget` (the picked records as tags with a remove
+   button, a lookup that adds one more, no record twice), errors on one pick (`countedBy[1]`) show on the picker, and
+   `buildPayload` / `serializeCommand` send an array of the picked ids (one pick is still an array). Every change runs simulate after 150 ms (aborting the previous call); the preview shows the server's
+   journal lines and totals. Unposted forms are guarded on leave (`LeaveGuard`, `useBlocker`). In a lines grid
+   (F26, F27) Enter moves to the next cell and from the last cell adds a line (or goes to the next line); Ctrl+Delete
+   removes the line. Since orders O2 (#194) a line also ends when Enter is pressed in an optional cell and only
+   optional, empty cells follow it (each cell's `td` carries `data-field`), so a sales invoice line ends at Tax
+   category without walking through Shipment no., Shipment line no. and Supply date. From a required cell Enter still
+   moves on, so the first optional cell is always reached.
+   **Tertiary line cells (#478).** A line field the contract marks tertiary (`x-ui.importance: "tertiary"` on the item
+   schema, from `[Importance(FieldImportance.Tertiary)]` on the C# line record; today a `SalesLine`'s `shipmentNo`,
+   `shipmentLineNo` and `supplyDate`, so the sales invoice, the credit memo with lines and the quote forms alike) is
+   not a column by default: a line typed by hand keeps the table narrow enough to sit beside the Simulation panel.
+   `lineColumns.ts` decides the columns: a tertiary cell is shown when the grid's "More line fields" toggle (a button
+   beside Add line, `aria-expanded`, `aria-controls` the table) is open, when any line has a value or an error in it,
+   and stays shown once revealed that way (it does not vanish when its last value is cleared; a new form starts over).
+   Text that does not parse (an invalid date, a code that matches nothing) reveals its cell like an error, so it can
+   never sit behind the toggle; as a safety net Post opens the grid's toggle when its first invalid cell is not
+   rendered, then focuses it. When "Fewer line fields" removes its own button, focus goes to Add line.
+   A required tertiary cell is always a column. Hidden cells are not rendered, so Enter and Tab walk only the shown
+   cells and a sales line still ends at Tax category.
+4. **Lists** (`GridViewRenderer`): the query's rows in the view's columns, with search, sortable headers and the view's
+   filters (selects, lookup pickers, date ranges, amount ranges). The server answers every search, sort and filter;
+   rows are never filtered or sorted in the browser. A picker filter in the query's `filterMultiple`
+   (`MultiReferenceFilter`, filter-pickers FP71–FP74) shows the shared `MultiLookupWidget`: each pick adds a tag
+   ("Remove {label}" / "Eemalda {label}", erratum PE14), the values go as one comma-separated parameter, and values
+   from the address are sent at once and labelled by one lookup each. While a filter in the query's `filterRequired`
+   is empty (list-usability-2 LV81–LV83) the grid sends no request (`usePagedQuery`'s `enabled`) and says "Fill in
+   {field} to see this." / "Selle nägemiseks täida {field}." for the first one; `validateView` refuses a grid view that
+   leaves one out of its `filters` with one `view.invalid-shape` at `filters` per missing filter, naming it (LV84,
+   erratum PE15). `adaptQuery` keeps only entries of both lists that name a filter of the query. A create button appears when the view names a form or the entity
+   has an `<entity>.create` command, and the session permits it; a grid view with `create: false` offers none whatever
+   its entity's commands (`listCreateAction`; `validateView` accepts `false` or `{ view }` and refuses anything else
+   with `view.invalid-shape` at `create`).
+   **Which record a row opens** (`rowRecord` / `recordHref` in `recordModel.ts`, spec operations-web "OpenField"): the
+   row's `id` in the query's entity, unless the query has an `openField` (UI metadata `queries[].openField`); then the
+   row's value of that member (empty: the row is no link, e.g. `stock.on-hand` → `item/{itemNo}`). When the `openField`
+   column has a `link` hint, the row's link fields name the entity and the id, so a stock ledger row opens its document's
+   own record and a standard revaluation (empty entity) is no link. The grid page and a record's related lists use the
+   same rule.
+5. **Records** (`RecordView`, `/records/:entity/:id`): header, details, lines, journal entries, related lists, the
+   History tab (`/history`), attachments and issued documents; amounts with an explain hint open the explain panel
+   (`/explain`). `/records/:entity/:id/do/:command` opens a command offered on the record, prefilled from it and
+   simulated at once (e.g. credit a posted invoice).
+   **One plan from a list** (`each`, spec operations-web OW55–OW58; `records/eachPlan.ts`, `records/EachAction.tsx`).
+   A record action may carry `each: { query, filters, rowPrefill, asked }` (*Activate all* on a cost version). Its
+   button opens a small dialog that asks the `asked` fields once (a date defaults to the company's today), reads every
+   page of `query` with `filters` (`$self` → the record id), and `buildEachPlan` makes one plan: a new `planId`, one step
+   per row in the list's order, each with a new `commandId` and its input from `rowPrefill` (`$row.<member>` the row's
+   value, `$self`, `$today`, `=text` and field names as `prefillFor`, sent as plain values). No row: *Nothing to
+   activate.*; more rows than `limits.planMaxSteps` (UI metadata, the running kernel's limit): the cap message; neither
+   sends anything. Otherwise the plan is simulated and each row's key is shown with its journal lines, or the first
+   refused row as `{row}: {error}` with no *Execute*; *Execute* posts the same body to `/plans` and the record reloads.
+   The catalog's `limits` stays absent when the metadata has none: then the action says it is not available and reads
+   nothing (the web never supplies its own number). The action is offered only when the person may run its command.
+6. **Permissions in the UI**: a command is offered when it is in the catalog and in `GET /me/commands` for the active
+   company (U66); if that read fails, the token's scopes must cover the command's scopes. A route operation that is not a
+   command (`attachment.upload`) is offered only from the server's list. The server still decides every call.
+
+Spec for the list, navigation and plan mechanisms above: [`docs/specs/operations-web.md`](../../specs/operations-web.md).
+
+**Production in the web (#517, [`docs/specs/production-web.md`](../../specs/production-web.md)).** Six mechanisms the
+production screens need, generic for every command and record:
+1. *Scalar lists* (`adapt.ts` `fromServerFields`, by the metadata's `items.kind`): a text array without a reference is
+   `type: 'text-list'` (one input, values separated by commas, spaces or line breaks; sent as an array in typed order,
+   duplicates kept, nothing typed leaves the member out); a date array is `'date-list'` (`DateListWidget`: each picked
+   day a removable chip, sent in picked order); an enum array is `type: 'enum'` with `multiple` (`CheckboxGroupWidget`,
+   sent in option order); a uuid array without a reference is left out of the form; an array with a reference stays
+   the multi-picker. In a line a list is a cell (`lines[].serials`). Options arrive as `{ value, label }` too.
+2. *Object fields*: the declared scalar members of an object become fields `{object}.{member}` (cells in a line),
+   labelled "{object}: {member}", required only when the object is (`objectRequired`), tertiary in a line unless the
+   object is required. The serializer sends one object with the filled members, `{}` for a required object with none,
+   and leaves an optional one out; a prefilled object fills its fields by member name (`initialValues`). Maps,
+   `custom` and arrays of objects inside lines stay out.
+3. *keepWhenEmpty*: a lines field so marked drops its blank lines and is left out when none is left (keep the stored
+   lines); other optional lists are still sent as `[]`. An optional member the metadata marks `nullable: false` (a server
+   default, e.g. a production order's cost sharing) is adapted with `omitWhenEmpty` and left out when empty, as null
+   would be refused as missing (found by PW136).
+4. *Record warnings*: a record member with `hints.warnings` (C# `[Hidden, Warnings]`) shows as one amber notice per
+   warning above the details through the shared `WarningList` (#324), with the suggestion as a button when the person
+   may run the command (the record's own action's prefill when it offers one), else the next step as text.
+5. *Query preview*: a form view's `queryPreview: { query, filters, title }` (`QueryPreviewPanel`) says which field to
+   fill in while a `$field` is empty, then reads the query (debounced as the simulation) and shows its rows read-only
+   under the fields; a refused read shows its text; nothing of it is sent. `validateView` refuses an unknown query
+   (`view.unknown-query`), an undeclared filter (`view.unknown-filter`) and a `$field` the command lacks
+   (`view.unknown-field`), when the catalog's queries are known (`FormRendererProps.queries`).
+6. *Line-number pickers*: a view's `lookup` hint may sit on an integer field (`lookupInteger`); a prefilled number is
+   shown as the option whose id equals it, found among the lookup's options for its filters (no text, limit 100: the
+   lookup's most), fetched once per scope and shared by every row of the form (`ExactLookup`); the picked id is sent
+   as a JSON number. An option whose id is no whole number is left out of the picker and reported in the console as
+   `view.invalid-shape` (PW-E7). A check-box group is labelled by its field's label (`aria-labelledby`), and a record's
+   action buttons are keyed by command, condition and label, so one command offered twice (*Change*, *Change lines*)
+   keeps two buttons.
+A record shows a text or date list as its values joined by ", " and an enum list as its option labels.
+
+### List actions (planning P3, #492)
+
+A grid view may declare `listActions` (`ViewListAction`: `command`, `label`, `prefill`), commands the list offers
+above its rows next to New. It is generic metadata, not a planning special case; the first user is *Planned orders*
+(entry 37), whose *Save proposals* / *Salvesta ettepanekud* opens `planning.save-proposals` (spec planning MRP82,
+erratum PE47).
+
+- **Offered** when the session permits the command (`/me/commands`) and the list's required filters are filled in
+  (`offeredListActions`), also when the list has no rows (the form then opens with what the filters give); `validateView` checks that only a grid has them, that the command exists and that each has a
+  label in both languages and a `prefill` object.
+- **On click** (`ListActionButton` in `shell/pages.tsx`) the web reads **every page** of the list with the same search,
+  sort and filters as the grid (`readEveryRow`), builds the starting values (`listActionPrefill`) and opens
+  `/commands/{command}` with them in the history entry's state. That form is simulated as it opens, like a record
+  action, and its landing after execute is the usual one (the record the first event names: the saved set).
+- **Prefill specs** (`views/listActions.ts`), per top-level field: `$filter.{name}` (the filter's value),
+  `$filterList.{name}` (the filter's values as a list; a multi-value filter is comma separated), `$first.{member}`
+  (the first row's member), `{ "$each": "$rows", "map": {…} }` (one object per row, each map member `$.{member}` of the
+  row or a nested `{ "$each": "$.{member}", "map": {…} }` over a list in the row), any other object (an object of
+  specs) or a literal. A member that resolves to null or nothing, and an object or list left empty, is left out, so the
+  form keeps its default and the contract's optional members stay unset.
+- **Typed nested lists.** A prefilled line can carry lists of objects the widgets do not edit (a proposal's `cuts`).
+  The adapter keeps such a list's fields as the line field's `nested` lines (`FieldMeta.nested`, from the metadata's
+  `lines[].cuts[].…` paths; deeper lists are left out), and `serializeCommand` sends them with their types, numbers as
+  JSON numbers (the server's JSON is strict). An object value of an object field (`receipt: { orderNo, lineNo }`) is
+  sent member by member as its `{object}.{member}` fields.
+- **Checked by the session.** `GridViewRenderer` re-checks its view against its own query only, so issues under
+  `listActions` (like `create`) do not make it drop the view; the session's full check of the command names stands.
+
+### Preview lists (planning P3, #492)
+
+A form view may declare `previewLists` (`ViewPreviewList`: `label`, `event`, `field`, `columns` of `{ field, label }`).
+The simulation panel shows each as a table named by its label, under the number and the totals: the rows of the list
+member `field` of the first simulated event of type `event`, one column per row member, values as the simulation
+returned them (the UI computes nothing, like `totals`). `validateView` allows them only on a form view and requires
+the event, the member, the label in both languages and at least one labelled column. The first user is
+*Save proposals*, whose panel lists the proposals of `planning.proposals-saved` (spec planning MRP82).
+
+A record's line sections (`RecordView`) are named by their label, so each is a region people and tests find by name,
+e.g. *Created orders* / *Loodud tellimused* on a planning proposal set (spec planning PE47, MRP83).
+
+## The main screens (`src/App.tsx`)
+
+| Path | Screen |
+|---|---|
+| `/signin`, `/signin-callback`, `/signout` | Sign-in (OIDC authorization code with PKCE; dev sign-in against the mock), callback, sign-out (revokes the refresh token, then the token service's end-session) |
+| `/` | Home: key figures (`/home/key-figures`: cash, payables, receivables, work queue, with links into reports, lists and records; link kind `page` goes to an app page by its `APP_PAGES` key, e.g. *Country pack updates* to `/setup/system`, #505), then the queue of items waiting for this person |
+| `/commands/:name` | A command's form |
+| `/views/:id` | A grid view, or a form view; a page view redirects to its page |
+| `/records/:entity/:id` and `.../do/:command` | Record view; command on a record |
+| `/reports`, `/reports/run/:code`, `/reports/gl-detail`, `/reports/aged/:kind` | Report catalog, statement reports, G/L detail, aged receivables/payables (CSV export guarded against formula injection) |
+| `/bank/statements/upload` | Bank statement upload |
+| `/vat-returns`, `/vat-returns/:returnCode/:periodStart` | VAT returns and one period (annex warnings, filing) |
+| `/setup/system` | System and modules (`/system/modules`): each country pack's status from the server (Up to date, Update available, Needs confirmation, Automatic update refused); an unread automatic update has a notice under the packs table (a refusal's notice no longer once the pack is up to date) (role `status`) saying what was added, what waits or why it was refused, with *Mark as read* (`countrypack.acknowledge-update`, its own permission) and a link to the activity log of `countrypack.apply-additions` (#505, spec auto-pack-updates §7). `adaptSystemModules` also reads `demoDataAllowed` (false when an older server leaves it out; demo data spec 1.3); the page does not show it (#406) |
+| `/catalog` | Widget catalog (development aid) |
+
+Report, bank, VAT and system pages load lazily, so the first load stays small. The app frame has the top bar (company
+switch, palette, language, user), the grouped sidebar and the page. The command palette (Ctrl+K / Cmd+K) is a
+structured search over commands, views, companies and settings with per-language keywords; no AI.
+Each query word matches a word of the item by prefix, inside a word when it has 3+ letters, or with one typo
+(optimal string alignment distance 1 against a beginning of the word) when it has 5+ letters; prefix matches rank
+first, then inside-word matches, then typo matches, ties in input order (`searchPalette`, spec explain-palette-et
+decision 8a, E29–E33).
+
+## i18n (en/et)
+
+- Shell strings: `src/i18n/messages.ts`, objects `en` and `et`; `et` is typed `Messages` so it must have exactly the
+  keys of `en`. `{name}` placeholders.
+- Contract labels (commands, fields, options, views) come in both languages from the metadata (generated from C#
+  attributes, ADR 0016); `text()` falls back to the other language.
+- Server texts (refusals, explain facts) use the message catalogue from `/contracts` (`src/i18n/serverText.ts`), with
+  dates and decimals formatted per language (`src/format/`).
+- Initial language: stored choice, else Estonian when the browser prefers it, else English. `<html lang>` follows.
+
+## Extension points
+
+None. New screens come from views and contracts that modules ship; app pages (`page` views) need a route here.
+
+## Workers and integrations
+
+The token service of the [Host](Host.md) (`newday-web` public client). In Aspire the AppHost starts the Vite dev server
+on port 5173 against the real server, or on the mock with `Web:UseMock=true`.
+
+## Invariants and tests
+
+| Suite | Command | What |
+|---|---|---|
+| Unit and component | `npm test` (Vitest, `src/**/*.test.ts(x)`, `mock/**/*.test.ts`) | Renderers, layout, validation, adapters, formats, i18n, permissions. `realContracts.*` tests run the renderers on the checked-in `contracts/ui-metadata.json`. |
+| Mock e2e | `npm run test:e2e` (Playwright `e2e/`, Vite in mock mode on port 5199) | Smoke (home, palette, et/en, company switch), records, lists, forms, reports navigation, permissions, home key figures, system modules, automatic pack updates (the mock's demo company has EE 11 → 17 run automatically with two changes waiting), command warnings (the mock's `customer.create` / `customer.update` warn about another customer's registration or VAT number like the server, store the warnings with the change's history and the audit, and return them on a duplicate command id), production (`mock/production.ts`, `mock/productionViews.ts`: the server's
+Manufacturing views, orders MO-1, MO-10, MO-85, MO-86 and postings MP-1 to MP-3 with the read models' fields, new
+orders from MO-100, canned create, release, post consumption / time / output, reverse posting and GLUE's costing method
+change with journal lines; admin@dev's dev token carries the production scopes, `inventory.setup` and `cost.adjust`),
+planning (`mock/planning.ts`, `mock/planningViews.ts`, MRP87: the server's planning views, MRP51's requirement rows
+and proposals for DOOR at PLANT on 7 Dec 2026, the set PLN-1, canned save, accept (the three draft orders from MO-100
+in the production mock) and discard; admin@dev also carries `planning.setup`, `planning.propose` and
+`planning.approve`).
+`npm run screenshots` writes images to `docs/design/screenshots`. |
+| Acceptance e2e | `npm run test:e2e:real` (`e2e-real/`, `playwright.real.config.ts`) | The Slice 1 acceptance test, CRM and UI polish on the real stack: `tools/NewDay.E2EHost` (the shipped server on a throwaway PostgreSQL 17 in Docker, seeded) on port 5181 and Vite on 5174, signing in through the token service. |
+| Generated types | `npm run contracts:check` | `src/api/generated/openapi.ts` matches `contracts/openapi.json`. |
+
+Local CI (`tools/local-ci.sh`) runs the build and unit tests when `web/` or `contracts/` changed; the fast gate never
+runs the e2e suites.
+
+Rules enforced in code: views that fail `validateView` are not used; a production build with the mock is refused; dev
+sign-in is used only against a same-origin API; return URLs must be local paths (open-redirect guard).
+
+## Closing entries in report reads (#71)
+
+The report adapters (`web/src/api/reports.ts`) carry `closing` on G/L detail lines and cell explanation lines, and
+cell queries pass their `closingEntries` mode back to explain unchanged. Showing the mark and the column's
+closing-entries choice in the screens comes with year-end increment B ([year-end close](../../specs/year-end-close.md) §9).
+
+## Decision rules on System and modules (#549)
+
+Spec: [rule bindings](../../specs/rule-bindings.md) §6, RB83. `SystemModulesPage` shows a "Decision rules" table
+(`src/system/DecisionRules.tsx`) under the extension points when the company has rules: rule, module, who answers it
+(the built-in rule, the bound provider's title, or a "Provider not installed" tag) and the other providers. "Change"
+is shown only when `permitted('rule-binding.set')` and opens a dialog with the slot read-only, a native select of the
+built-in rule and the providers, and an optional reason; it simulates first and Apply sends the same payload (same
+command id), then re-reads the page. Field labels come from the command's UI metadata. `adaptSystemModules` reads
+`company.rules` (none from an older server).
+
+## Prices on order lines (#549)
+
+Spec [price-rules](../../specs/price-rules.md) "Web and agents" (PR55, PR56, PR38), ADR
+[0041](../../adr/0041-replaceable-decision-rules.md). The sales and purchase order forms are generated as before; *Unit price* is
+optional in the contract and its hint shows under the lines grid.
+
+- **Hidden line cells.** A line child marked hidden (`ui.hidden`, e.g. an order line's `priceRule`) is never a column
+  (`lineColumns`) and, left empty, is not sent (`buildPayload`): the form adds nothing to the wire (decision 10).
+- **Line help.** In a lines grid with a `priceRule` child (sales and purchase order lines), each cell's hint (`help`) is
+  shown once under the grid as "{column}: {hint}", so the optional *Unit price* carries its hint. Other grids still
+  show no line hints.
+- **Simulated price and marker.** For lines with a `priceRule` child, a row left without a unit price shows under its
+  *Unit price* cell the price of the simulated event's line (by `lineNo`) and, when that line's `priceRule` is set,
+  "Price rule: {title}" / "Hinnareegel: {title}" (`PriceRuleMarker`). On a create the k-th line sent is lineNo k; on a
+  change (a command with `expectedVersion`) a row is matched by its own `lineNo`, and a new row shows nothing until
+  saved. The browser computes nothing; a refused simulation shows no price.
+- **Record view.** A record's lines grid with a `priceRule` member (read rows mark it `[Hidden]`) shows the unit price
+  with at least two decimals and, on a line with a `priceRule`, the marker under it (`withPriceRuleMarker`); a line
+  without one shows nothing extra.
+- **Provider titles.** `adaptCatalog` flattens the metadata's `rules[].providers` into `ContractCatalog.ruleProviders`;
+  `AppFrame` provides them through `RuleProvidersContext`. An unlisted provider shows by its name.
+- **Save proposals** no longer prefills `unitPrice` (the list action's prefill in `PlanningModule` and the mock's
+  `planningViews.ts`): a purchase proposal's read price is the sourcing default, which the save fills and marks
+  `priceDefaulted`; a price the person types is sent (decision 14).
+- **Mock.** `mock/salesOrders.ts` serves PR10's world for company `demo`: `toy.list-price` ("Toy list price") under
+  `sales.price` in the served rules, WIDGET listed at 20.00, OR100's SO-1 (no marker) and PR10's SO-2 (marker), the
+  sales order list and record, `sales.create-order` (a line without a price takes the list price and the marker), and
+  the lookups C1, MAIN and WIDGET once text is typed. The mock's `planning.save-proposals` marks a purchase proposal sent
+  without a price `priceDefaulted: true`. The dev admin user has the `sales.order` scope.
+
+## Who proposed a bank match (#549)
+
+Spec [bank-entry-rules](../../specs/bank-entry-rules.md) *Reads and web*, BER16, BER70, BER71 and erratum BERE4. The
+server sends `proposedBy` as one English text: "Built-in rule", "External: {source}", or the bound provider's title.
+`src/bank/proposedByDisplay.tsx` translates the two fixed texts (`bank.proposedBy.builtIn`, `bank.proposedBy.external`:
+*Sisseehitatud reegel*, *Väline: {source}*) and shows a provider's title as it is.
+
+- **Record view.** On the `bank-entry` record, the `proposedBy` field shows that text, and `proposedByActor` (a
+  principal id) shows the principal's name (or email) from the session's principal directory (`GET /principals/{id}`,
+  `usePrincipal`), or the id while loading or when the directory has no name. `proposalExternalRef` is plain text.
+  `RecordView` picks these renderers by field name; only the bank entry has these fields.
+- **Grid.** A `proposedBy` column (the `bank-proposal.list` *Match proposals* grid) translates the same way
+  (`fieldColumns`). The `rule` filter's new options (*Other rule*, *External matcher*) come from the metadata.
+- **Upload preview.** Each proposed line of the statement upload preview says "Proposed by: {who}" / "Pakkuja: {who}"
+  under the proposal (`StatementUploadLine.proposedBy`; the proposal carries `provider`).
+
+## Invoice line person names (#508)
+
+Spec [invoice-line-person-names](../../specs/invoice-line-person-names.md). The pages come from UI metadata; the
+one web change is in the contract reader (`src/api/adapt.ts`): an object field marked hidden (`ui.hidden`, e.g. a sales
+line's `personText`) gives no `{object}.{member}` fields, so forms never show or send it (IL19f). The resource form gains the *Role* field (lookup
+`resource-role`), the project record shows *Person on invoice lines* with "from the project" / "from the company" and
+the action *Person on invoice lines*; the roles and the company's billing settings open as records
+(`records/resource-role/{code}`, `records/project-billing-settings/company`), with their actions. Labels and error texts
+(en/et) come from the contracts.
+
+## Activity sources as objects (#576)
+
+Spec [agent-redaction](../../specs/agent-redaction.md). The activity log's `sources` column is a list of `{kind, id, label}` objects; `displayRows`
+(`records/gridColumns.tsx`) shows them as `kind:id (label)`, without the label when it is null. The web app is a person
+on REST, so it gets no `redacted` member and every value as before.
+
+## Known limits and follow-ups
+
+- The widget catalog is a Slice 1 subset of the design doc's ~30 widgets.
+- Views ship with module metadata; storing views with a `ui.define-view` command is not built.
+- App pages (`page` views) still need a route and a page component in `src/App.tsx`.
+- A list action's form shows the prefilled lines it can edit; nested lists (a proposal's cuts) are sent as prefilled
+  and not shown.

@@ -1,0 +1,46 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<vatDeclaration>
+  <taxPayerRegCode>12345678</taxPayerRegCode>
+  <year>2024</year>
+  <month>12</month>
+  <declarationType>1</declarationType>
+  <version>KMD4</version>
+  <declarationBody>
+    <noSales>false</noSales>
+    <noPurchases>true</noPurchases>
+    <sumPerPartnerSales>false</sumPerPartnerSales>
+    <sumPerPartnerPurchases>false</sumPerPartnerPurchases>
+    <transactions22>1200.00</transactions22>
+    <transactions9>100.00</transactions9>
+    <transactions5>100.00</transactions5>
+  </declarationBody>
+  <salesAnnex>
+    <saleLine>
+      <buyerRegCode>10000001</buyerRegCode>
+      <buyerName>Acme OÜ</buyerName>
+      <invoiceNumber>SI-121</invoiceNumber>
+      <invoiceDate>2024-12-10</invoiceDate>
+      <invoiceSum>1200.00</invoiceSum>
+      <taxRate>22</taxRate>
+      <sumForRateInPeriod>1200.00</sumForRateInPeriod>
+    </saleLine>
+    <saleLine>
+      <buyerRegCode>10000001</buyerRegCode>
+      <buyerName>Acme OÜ</buyerName>
+      <invoiceNumber>SI-122</invoiceNumber>
+      <invoiceDate>2024-12-11</invoiceDate>
+      <invoiceSum>100.00</invoiceSum>
+      <taxRate>9</taxRate>
+      <sumForRateInPeriod>100.00</sumForRateInPeriod>
+    </saleLine>
+    <saleLine>
+      <buyerRegCode>10000001</buyerRegCode>
+      <buyerName>Acme OÜ</buyerName>
+      <invoiceNumber>SI-123</invoiceNumber>
+      <invoiceDate>2024-12-12</invoiceDate>
+      <invoiceSum>100.00</invoiceSum>
+      <taxRate>5</taxRate>
+      <sumForRateInPeriod>100.00</sumForRateInPeriod>
+    </saleLine>
+  </salesAnnex>
+</vatDeclaration>

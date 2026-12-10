@@ -1,0 +1,23 @@
+<Project Sdk="Microsoft.NET.Sdk">
+
+  <ItemGroup>
+    <PackageReference Include="CsCheck" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <ProjectReference Include="..\..\src\NewDay.Kernel\NewDay.Kernel.csproj" />
+    <ProjectReference Include="..\..\src\NewDay.Kernel.Testing\NewDay.Kernel.Testing.csproj" />
+    <ProjectReference Include="..\..\src\NewDay.Modules.Finance\NewDay.Modules.Finance.csproj" />
+    <ProjectReference Include="..\..\src\NewDay.Modules.Ledger\NewDay.Modules.Ledger.csproj" />
+    <ProjectReference Include="..\..\src\NewDay.Modules.Payments\NewDay.Modules.Payments.csproj" />
+    <ProjectReference Include="..\..\src\NewDay.Modules.Inventory\NewDay.Modules.Inventory.csproj" />
+    <ProjectReference Include="..\..\src\NewDay.Localization.EU\NewDay.Localization.EU.csproj" />
+    <ProjectReference Include="..\..\src\NewDay.Localization.EE\NewDay.Localization.EE.csproj" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <!-- The Estonian pack at each older version (docs/specs/auto-pack-updates.md section 10, #505). -->
+    <Compile Include="..\NewDay.Localization.EE.Tests\PackHistory\EstonianPackHistory.cs" Link="EstonianPackHistory.cs" />
+  </ItemGroup>
+
+</Project>

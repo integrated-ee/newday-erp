@@ -1,0 +1,14 @@
+﻿<Project Sdk="Microsoft.NET.Sdk">
+
+  <ItemGroup>
+    <!-- Extism .NET host SDK and its native runtime for every platform (so CI on Linux works). BSD-3-Clause. -->
+    <PackageReference Include="Extism.Sdk" Version="1.10.0" />
+    <PackageReference Include="Extism.runtime.all" Version="1.13.0" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <!-- Prebuilt plugins (rebuild with plugins/build.sh), copied next to every consumer's binaries. -->
+    <Content Include="..\..\wasm\*.wasm" Link="wasm\%(Filename)%(Extension)" CopyToOutputDirectory="PreserveNewest" />
+  </ItemGroup>
+
+</Project>

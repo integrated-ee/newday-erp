@@ -1,0 +1,10 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<vdDeclaration>
+  <taxPayerRegCode>12345678</taxPayerRegCode>
+  <year>2025</year>
+  <month>6</month>
+  <salesLine>
+    <buyerVatNumber>SE556677889901</buyerVatNumber>
+    <servicesSum>800.00</servicesSum>
+  </salesLine>
+</vdDeclaration>

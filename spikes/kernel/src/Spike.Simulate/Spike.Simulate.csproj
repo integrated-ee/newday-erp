@@ -1,0 +1,20 @@
+<Project Sdk="Microsoft.NET.Sdk">
+
+  <!-- Q8: simulate one sales invoice through hooks (a trusted .NET validator and the Rust Extism
+       validator plugin from spikes/plugins), the CEL policy engine from spikes/plugins and the
+       own-tables posting path, then roll back. Both spikes are throwaway, so it references the
+       plugin spike's projects directly instead of copying them. -->
+
+  <ItemGroup>
+    <InternalsVisibleTo Include="Spike.Tests" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <ProjectReference Include="..\Spike.Harness\Spike.Harness.csproj" />
+    <ProjectReference Include="..\Spike.Model\Spike.Model.csproj" />
+    <ProjectReference Include="..\Spike.Paths\Spike.Paths.csproj" />
+    <ProjectReference Include="..\..\..\plugins\src\PluginSpike.Host\PluginSpike.Host.csproj" />
+    <ProjectReference Include="..\..\..\plugins\src\PluginSpike.Policy\PluginSpike.Policy.csproj" />
+  </ItemGroup>
+
+</Project>

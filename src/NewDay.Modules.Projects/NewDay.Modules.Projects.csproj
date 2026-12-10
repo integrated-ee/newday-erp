@@ -1,0 +1,13 @@
+<Project Sdk="Microsoft.NET.Sdk">
+
+  <PropertyGroup>
+    <Description>Projects module: resources, projects, time and expenses, project billing through sales invoices, and project WIP. Country-neutral; posts through the finance setup and the sales posting engine.</Description>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <ProjectReference Include="..\NewDay.Kernel.Abstractions\NewDay.Kernel.Abstractions.csproj" />
+    <ProjectReference Include="..\NewDay.Modules.Finance\NewDay.Modules.Finance.csproj" />
+    <ProjectReference Include="..\NewDay.Modules.Sales\NewDay.Modules.Sales.csproj" />
+  </ItemGroup>
+
+</Project>

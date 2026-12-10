@@ -1,0 +1,87 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'unsafe-inline'; font-src file: data:; img-src data:; base-uri 'none'">
+<meta charset="utf-8">
+<style>
+@font-face { font-family: 'Roboto'; src: url('Roboto-Regular.ttf') format('truetype'); font-weight: 400; font-style: normal; }
+@font-face { font-family: 'Roboto'; src: url('Roboto-Bold.ttf') format('truetype'); font-weight: 700; font-style: normal; }
+html, body { font-family: 'Roboto', sans-serif; }
+@page { size: A4; }
+body { font-size: 9.5pt; line-height: 1.35; color: #1a1a1a; margin: 0; }
+h1 { font-size: 20pt; margin: 0; font-weight: 700; }
+table { border-collapse: collapse; width: 100%; }
+th { text-align: left; font-weight: 700; }
+.head td { vertical-align: top; padding: 0; }
+.title { text-align: right; }
+.number { font-size: 12pt; font-weight: 700; margin-top: 2pt; }
+.seller-name, .buyer-name { font-weight: 700; font-size: 11pt; }
+.caption { color: #555; font-size: 8pt; text-transform: uppercase; letter-spacing: 0.04em; margin-bottom: 2pt; }
+.parties { margin-top: 18pt; }
+.facts { width: auto; margin-left: auto; }
+.facts th { font-weight: 400; color: #555; padding: 1pt 10pt 1pt 0; }
+.facts td { text-align: right; padding: 1pt 0; }
+.lines { margin-top: 18pt; }
+.lines thead { display: table-header-group; }
+.lines th { border-bottom: 1pt solid #1a1a1a; padding: 3pt 4pt; font-size: 8.5pt; }
+.lines td { border-bottom: 0.5pt solid #ccc; padding: 3pt 4pt; vertical-align: top; }
+.lines tr { break-inside: avoid; page-break-inside: avoid; }
+.lines .description { overflow-wrap: anywhere; word-break: break-word; }
+.num { text-align: right; white-space: nowrap; }
+.lines th.num { text-align: right; }
+.summary { margin-top: 10pt; width: 55%; margin-left: auto; break-inside: avoid; page-break-inside: avoid; }
+.summary th { font-weight: 400; padding: 2pt 4pt; }
+.summary td { text-align: right; white-space: nowrap; padding: 2pt 4pt; }
+.summary .grand th, .summary .grand td { font-weight: 700; border-top: 1pt solid #1a1a1a; font-size: 11pt; }
+.notes { margin-top: 10pt; }
+.payment { margin-top: 16pt; break-inside: avoid; page-break-inside: avoid; }
+.contacts { margin-top: 24pt; color: #555; font-size: 8pt; border-top: 0.5pt solid #ccc; padding-top: 4pt; }
+.draft { position: fixed; top: 40%; left: 0; right: 0; text-align: center; font-size: 54pt; font-weight: 700; color: #e3e3e3; transform: rotate(-30deg); z-index: -1; }
+</style>
+</head>
+<body>
+
+<table class="head"><tr>
+<td class="seller">
+<div class="seller-name">Demo OÜ</div>
+<div>Narva mnt 5, 10117 Tallinn</div>
+<div>Registration number 12345678</div>
+<div>VAT number EE123456780</div>
+</td>
+<td class="title"><h1>Credit memo</h1><div class="number">SC-1</div></td>
+</tr></table>
+<table class="head parties"><tr>
+<td class="buyer">
+<div class="caption">Bill to</div>
+<div class="buyer-name">Acme OÜ</div>
+<div>Registration number 10000001</div>
+<div>VAT number EE100000001</div>
+<div>Address Tartu mnt 1, Tallinn</div>
+</td>
+<td><table class="facts">
+<tr><th>Credit memo date</th><td>6 Nov 2026</td></tr>
+<tr><th>Credits invoice</th><td>SI-1 (5 Nov 2026)</td></tr>
+<tr><th>Currency</th><td>EUR</td></tr>
+
+</table></td>
+</tr></table>
+<table class="lines">
+<thead><tr><th>No.</th><th>Description</th><th class="num">Quantity</th><th class="num">Unit price</th><th class="num">Tax rate</th><th class="num">Amount</th></tr></thead>
+<tbody>
+<tr><td>1</td><td class="description">Consulting</td><td class="num">-3</td><td class="num">100.00</td><td class="num">24%</td><td class="num">-300.00</td></tr>
+<tr><td>2</td><td class="description">Travel</td><td class="num">-1</td><td class="num">50.00</td><td class="num">24%</td><td class="num">-50.00</td></tr>
+</tbody>
+</table>
+<table class="summary">
+<tr><th>Taxable amount Standardmäär 24%</th><td>-350.00</td></tr>
+<tr><th>Tax 24%</th><td>-84.00</td></tr>
+<tr><th>Total without tax</th><td>-350.00</td></tr>
+<tr><th>Tax</th><td>-84.00</td></tr>
+
+<tr class="grand"><th>Total (EUR)</th><td>-434.00</td></tr>
+</table>
+
+
+<div class="contacts">Demo OÜ · arved@demo.ee · &#x2B;372 600 0000 · demo.ee</div>
+</body>
+</html>

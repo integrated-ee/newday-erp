@@ -1,0 +1,30 @@
+<Project Sdk="Microsoft.NET.Sdk">
+
+  <PropertyGroup>
+    <Description>Manufacturing module (docs/specs/manufacturing.md, ADR 0034): work centers, overhead rules, BOMs and routings with versions, the production graph, the standard cost roll-up and the manufacturing setup. Country-neutral; depends on the contracts of Finance, Inventory and Orders, none of which depends on it.</Description>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <!-- The module's server edge (the production costing worker) plugs into the host through IHostedModule. -->
+    <FrameworkReference Include="Microsoft.AspNetCore.App" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <!-- The tests call the exact arithmetic (Rational, erratum E80) directly. -->
+    <InternalsVisibleTo Include="NewDay.Modules.Manufacturing.Tests" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <ProjectReference Include="..\NewDay.Host\NewDay.Host.csproj" />
+    <ProjectReference Include="..\NewDay.Kernel.Abstractions\NewDay.Kernel.Abstractions.csproj" />
+    <ProjectReference Include="..\NewDay.Modules.Finance\NewDay.Modules.Finance.csproj" />
+    <ProjectReference Include="..\NewDay.Modules.Inventory\NewDay.Modules.Inventory.csproj" />
+    <ProjectReference Include="..\NewDay.Modules.Orders\NewDay.Modules.Orders.csproj" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <!-- The module skill (reservation-due-date-numbering-rules Model §4) ships with the module's output, as Orders' does. -->
+    <None Include="skill.md" Link="skills\$(MSBuildProjectName)\skill.md" CopyToOutputDirectory="PreserveNewest" Pack="true" PackagePath="" />
+  </ItemGroup>
+
+</Project>

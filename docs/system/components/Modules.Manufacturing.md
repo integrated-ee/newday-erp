@@ -1,0 +1,708 @@
+# Modules.Manufacturing (`src/NewDay.Modules.Manufacturing`)
+
+> Manufacturing master data and the standard cost roll-up (increment M1, #150): work centers with versioned rates,
+> overhead rules, BOMs and routings with versions and certification, the production graph with its cycles, the
+> manufacturing posting setup and settings, and `standard-cost.roll-up`. It does not post to the ledger in M1:
+> production orders, consumption, output and variances come with M2 and later. People use it through the generated
+> pages, agents through MCP. It depends on Finance (accounts, dimensions, account uses), Inventory (items, the standard
+> cost streams it writes through `StandardCosts.RolledUp`) and Orders/Purchasing (the subcontractor vendor). None of
+> them depends on it. Country-neutral; `Localization.EE` adds its pack's accounts, setups and series (v17).
+
+**Specs:** [manufacturing](../../specs/manufacturing.md) §2–§3 (MF1–MF32), "Localization". **ADRs:**
+[0034](../../adr/0034-manufacturing.md) (manufacturing and standard cost), [0038](../../adr/0038-internal-records.md)
+(internal records, the event-sourced cost row), [0039](../../adr/0039-explain-by-cost-object.md) (explain by cost object).
+**Reference:** [commands and events](../reference/manufacturing.md) (generated).
+
+## Concepts
+
+- **Work center**: internal (labour and machine rates per hour, versioned by `validFrom`, append-only) or subcontract
+  (a vendor, no rates). The rate on a date is the version with the greatest `validFrom` on or before it
+  (`WorkCenterRates.On`).
+- **Overhead rule**: versioned by `validFrom`. Its basis is `work-center-hour` (a rate per hour at one work center),
+  `material-percent` (a % of material) or `per-unit` (a rate per unit). The last two are scoped to an item or a product
+  group. Each rule names an absorption account.
+- **BOM**: `bom/{company}:{item}:{alternative}` (alternative `1` in M1). Each version is `draft`, then `certified`
+  (immutable and usable), then `closed`. A version is `standard` (quantities per unit) or `co-product` (per batch,
+  with outputs: co-product, by-product with a fixed value, or returned, which gives back one of the inputs).
+- **Routing**: `routing/{company}:{item}`, with versions like BOMs. Operations name a work center with setup hours
+  per standard lot, run hours per unit and a crew size, or, at a subcontract work center, a price per unit.
+- **Version used on a date**: the certified (not closed) version with the greatest `validFrom` on or before the date
+  (`BomHandlers.Used`).
+- **Production graph**: one row per item, with `MadeFrom` (the components of every BOM version ever certified),
+  `UsedIn` and `Cycle`. Edges are append-only: closing or replacing a version never removes one, so a cycle once formed
+  stays. A standard BOM's item is made from each component; in a co-product BOM each co-product is made from each input,
+  a `returned` output only from the component it returns, and a by-product from nothing. A cycle is a strongly connected set of items that are not standard; a standard item cuts every loop
+  through it (decision 40). The cycle key is the lowest member, and `FormedOn` is the valid-from of the BOM version
+  that closed the loop.
+
+## Streams and state
+
+| Stream | State | Fold |
+|---|---|---|
+| `manufacturing.work-center/{company}:{code}` | `WorkCenterState` (record, versioned) | `Decision.Save` |
+| `manufacturing.overhead-rule/{company}:{code}` | `OverheadRuleState`: versions sorted by `validFrom` (record) | `Decision.Save` |
+| `manufacturing.posting-setup/{company}:{group}` | `ManufacturingPostingSetupState` (record) | `Decision.Save` |
+| `manufacturing.settings/{company}` | `ManufacturingSettingsState` (record) | `Decision.Save` |
+| `manufacturing.bom/{company}:{item}:{alternative}` | `BomState`: versions in first-saved order | `BomHandlers.Fold` |
+| `manufacturing.routing/{company}:{item}` | `RoutingState` | `BomHandlers.Fold` |
+| `manufacturing.production-graph-item/{company}:{item}` | `ProductionGraphItemRow` (record, saved by certify only; only rows that change, never an empty new row) | `Decision.Save` |
+| `manufacturing.bom-where-used/{company}:{component}:{item}:{version}` | `BomWhereUsedState` (record: saved certified, saved again uncertified on close) | `Decision.Save` |
+
+Derived rows: the record directory `manufacturing.overhead-rule-directory/{company}` (the rules' keys, which the
+roll-up reads), and the record projection `manufacturing.account-uses/{company}` (every account a setup has named as
+WIP, append-only). For Planning (#492) production orders also feed `manufacturing.production-open-components` and
+`manufacturing.production-open-outputs` (`ProductionStreams.OpenComponentIndex`, `OpenOutputIndex`): one entry per
+component line still to consume, and per output line still to report, of a draft or released order, partition
+`{company}|{item}|{location}` (`OpenLinePartition`), the line number last in the key. The list indexes are `manufacturing.work-center-lookup` and `manufacturing.bom-where-used` (by
+company, and by component).
+
+## Commands
+
+Master data (scope `manufacturing.setup`). None of these emits events: they are records.
+- `work-center.create` / `work-center.update`: code, name, kind (fixed at creation), vendor (subcontract only:
+  `work-center.vendor-required`, vendor not blocked), and rates (internal only: `work-center.rates-not-used`). Rates
+  are the whole list: the stored versions are repeated unchanged and a new one is appended later
+  (`work-center.rate-version-past` on `rates[i].validFrom`, `work-center.rate-invalid` on `rates[i].labourRate` or
+  `.machineRate`). Dimensions are resolved through `DimensionSets.Resolve`.
+- `overhead-rule.set`: appends a version. Like a work center's rates, versions are append-only: one that starts on or
+  before the latest stored version, or changes a stored one, is refused `overhead-rule.version-past` (field
+  `validFrom`, arg `lastValidFrom`). A stored version sent again unchanged does nothing; that check runs before the
+  master-data checks, so a retry is a no-op even after the work center or the absorption account was blocked. It checks `overhead-rule.scope-required`
+  and `overhead-rule.work-center-required`. The absorption account must have no other use (`account.in-use`), must
+  exist, must not be blocked, and must allow direct posting.
+- `manufacturing.set-posting-setup`: WIP plus nine variance accounts, the cost difference account and the abnormal loss
+  account. WIP must exist, must not be blocked, and must allow no direct posting
+  (`manufacturing.account-allows-direct-posting`, suggesting `account.update`). It may have no use other than
+  Manufacturing's WIP. It is locked once set (`manufacturing.account-locked`). One WIP may serve several groups.
+- `manufacturing.set-settings`: the applied labour and applied machine accounts (direct posting).
+
+BOMs and routings (scope `manufacturing.setup`):
+- `bom.save-version`: creates or replaces a draft. Refusals: `bom.lines-required`, `bom.quantity-invalid`
+  (`lines[i].quantityPer`), `bom.scrap-invalid`, `item.not-found`, and `bom.version-certified` for a version that is no
+  longer a draft. A co-product BOM's outputs are also checked: `bom.primary-output` (`outputs[0].itemNo` is the BOM's
+  item), `bom.returned-component-invalid` (it names one of the inputs), `bom.fixed-value-required` (a by-product) and
+  `bom.no-co-product`. Event `bom.version-saved`.
+- `bom.certify`: draft only. A blocked component is refused (`item.blocked` on `lines[i].componentItemNo`). It adds
+  the version's edges to the production graph (`ProductionGraph.Add`). A version that adds no new edge reads only its
+  outputs' rows and changes nothing. Otherwise it walks only what the new edges reach along made-from edges of items
+  that are not standard, and stops there unless a new edge's parent is reached; then it runs Tarjan over that set and
+  the parents' old cycles. A cycle with a FIFO or specific member is refused (`bom.cycle-method`, args `item`, the
+  lowest such member in ordinal order, and `path`, the same whatever the certify order). It saves the graph rows that
+  change and the where-used records. Event `bom.version-certified` with `CertifiedBy` = the actor.
+- `bom.close-version`: certified only (`bom.version-status-invalid`). The graph stays as it is; it marks the
+  version's where-used records uncertified. Event `bom.version-closed`.
+- `routing.save-version` / `routing.certify` / `routing.close-version`. Refusals: `routing.operations-required`,
+  `routing.operation-no-invalid`, `routing.operation-duplicate`, and `routing.hours-not-used` /
+  `routing.subcontract-price-not-used` on `operations[i]`. A work center must exist and not be blocked.
+  `routing.version-certified` and `routing.not-found` both suggest `routing.save-version`.
+
+Standard cost (scope `standard-cost.manage`):
+- `standard-cost.roll-up` (`RollUp.Handle`), 1 to 500 items (`standard-cost.too-many-items`). It walks the BOM trees
+  depth first, components first. An item is rolled when its standard BOM version is valid on the cost version's
+  effective date and its entry was not set by hand. Per unit, each element is rounded once with `round6`:
+  - material: Σ q·(1 + scrap%)·c;
+  - material overhead: material × Σ `material-percent` rates / 100;
+  - labour, machine and manufacturing overhead: per internal operation, with h = setup / lot + run;
+  - subcontracting: the operation prices;
+  - `per-unit` rules apply to the item or its product group.
+
+  A component's cost c is, in order: its result in this run, else its entry in the version, else its active standard,
+  else `standard-cost.component-cost-missing` (args `item` and `version`). The entry stores:
+  - the single-level elements;
+  - the rolled-up elements (the component's elements kept by kind);
+  - the cost sheet: components with q including scrap and their unit cost; operations with hours, crew and rates.
+
+  A loop of made items none of which is set by hand in the version is refused `standard-cost.rollup-loop` (field
+  `itemNos`, arg `path`, for example `T → B → T`); an entry set by hand is used as it is and cuts the loop.
+  `Unchanged` is set when the entry equals the stored rolled entry. A changed entry of the item's active version is
+  refused `standard-cost.version-active`. The events are `standard-cost.rolled-up`, in Inventory's standard cost
+  streams. Co-product BOMs are not rolled in M1.
+
+`item.update` gets a validator from this module (`ProductionGraph.CycleMethodGuard`): a cycle member cannot become FIFO
+or specific (`item.cycle-method` on `costingMethod`, arg `cycle`), and a standard item with graph edges cannot leave
+standard (`item.standard-in-graph` on `costingMethod`), because the graph never checked the loops it cuts. A standard
+item in no BOM may change.
+
+`record.restore-version` is refused `manufacturing.restore-not-allowed` (field `record`, arg `category`) for graph rows,
+where-used rows, posting setups, work centers and overhead rules (`ManufacturingModule.RestoreGuard`): they are derived
+or append-only. The manufacturing settings stay restorable. Inventory refuses a restore of an item that would change
+its costing method (`item.restore-costing-method`), so a restore cannot take a graph item off standard either.
+
+## Production orders and postings (M2, #151, partial)
+
+What is built of increment M2 (spec [manufacturing](../../specs/manufacturing.md) §6, §7, §8, §11, §12):
+
+- **Orders** (`production-order/{company}:{no}`, series `MO`, scope `production.order`): `production.create-order`
+  explodes the BOM and routing valid on the start date (components quantity per × (1 + scrap) × quantity at 6
+  decimals, hours setup + run × quantity) and copies the BOM version's `overOutputTolerancePercent`;
+  `production.change-order`, `production.release-order` (snapshots the posting setup and, for a standard item, the
+  active cost sheet), `production.cancel-order` (`[RequiresReason]`, only without postings),
+  `production.close-order` and `production.reopen-order` (scope `production.close`) and `production.report-progress`
+  (equivalent units only). The order state is a projection of the order stream (`ProductionOrders.Fold`).
+- **Postings** (series `MP`, `production-posting/{company}:{no}`, scope `production.post`): consumption (an outbound
+  stock movement of kind `consumption` with the production reference on each line and WIP as the adjustment offset;
+  material overhead from `material-percent` rules on planned lines; an unplanned component adds a graph edge and is
+  checked for cycles; a component group with `productionConsumptionAccount` adds the by-nature pair against the
+  settings' capitalisation account), time (labour, machine and work-center-hour overhead at the rates valid on the
+  date), output (standard at the standard value rule split by element, else the provisional value of the attribution
+  formula capped by posted WIP; per-unit overhead first; one stock line per serial; over-output beyond plan ×
+  (1 + tolerance)) and `production.reverse-posting` (`[RequiresReason]`; consumption back as `follows`, time as exact
+  opposites, output out as `fixed`; an output whose serial has left stock is refused `stock.insufficient` on
+  `documentNo` with arg `serial`; when the fixed take's value V differs from the posted X, the difference X − V posts
+  to WIP with the order's reference and is an extra cost line, no item and no output, on the reversal's movement row,
+  so the order's WIP stays charged minus attributed: review M4, spec erratum E18). The posting record keeps its non-inventory journal lines as `ProductionEntryLine`s
+  (account, amount, dimensions, description, cost object) so the reversal negates them exactly. Each posting appends `production.posted` to the order stream, saves the posting
+  record and the next **production movement row** (`production-movement/{company}:{order}:{version}`) and marks the
+  order in `production-pending`. Dates never go back within an order (`production.backdated`).
+- **Production cost stream** (`manufacturing.production-cost-row/{company}:{order}`, an event stream written only by
+  `production.adjust-cost` since #515 (erratum E87, ADR 0038): each batch appends `production.cost-row-changed`, the
+  row's scalars plus only the unit pools, output lines, cost lines, period marks and progress reports that are new or
+  changed, by index, with each list's length, and the order detail only when it changed; the fold merges them, so what
+  a batch writes does not grow with the order's earlier batches, lot-based or serial; not master data, so
+  `record.restore-version` refuses it. Rows saved before #515 stay as read-only internal records under
+  `manufacturing.production-cost`; every reader goes through `ProductionCostRows.Get` (the stream, else that row), and
+  an order's first batch after the upgrade starts its stream with the whole row as baseline;
+  scope `cost.adjust`): applies the order's movement rows of one date, or a run of the notices in its cost inbox
+  (`inventory.cost-inbox` / `inventory.cost-notice`, target `production:{order}`) of one date, keeps every cost line at
+  its current actual (posted value plus notice deltas), and recomputes each output's attributed value by the spec's
+  formula (shared total first, split by element cumulatively; unit pools by cumulative quantity; frozen reversed
+  outputs: a reversed output is frozen at the elements its reversal brings back, which return to the shared pool as a
+  line carrying the reversal's stock take, so the other outputs' attribution is unchanged and `Charged` leaves the
+  frozen value out; at close W_rem = 0 and the pools of units never output join the shared pool). Differences on actual-cost
+  outputs post one `CA` entry per date (inventory against WIP with the production reference) and a notice to the output
+  item's stream; an output's recognised value moves only with a change that posted, so one that could not post (no
+  stock line or inventory setup) stays a change for the next batch. A notice line that names no stock line of the
+  order is a bug and throws. **Abnormal loss** (IAS 2.16): per component line or operation with an `abnormalTolerancePercent`,
+  consumption (hours) above quantityPer × (1 + tolerance) × (output so far + W_rem) (+ setup hours) is valued at the
+  line's average consumed value and left out of the shared pool; each batch posts the change of the order's total
+  abnormal loss from WIP to the posting setup's `abnormalLossAccount`, both lines with the production reference. An
+  actual-cost order closed with no good output posts the rest of its WIP to abnormal loss (erratum E1); a standard
+  order leaves it to the variance settlement. For every standard output line the stream also keeps its **variances by
+  type**: material usage and labour and machine efficiency from the quantities and hours attributed like costs (shared
+  lines by the `round6` cumulative share, a unit's own lines such as its serial's controller to that unit) against the
+  cost sheet snapshot, material cost and the rate types as the rest per element, overhead as material plus
+  manufacturing overhead, subcontracting. The state keeps per-month marks (the last row and notice applied, by date),
+  the close date and the progress reports, so a settlement can compute "as of a period's end" (`ProductionCosting.AsOf`). Its event `production.cost-applied` goes to `manufacturing.production-cost-log/{company}:{order}`. Refusals:
+  `production.stale-batch`, `production.cost-up-to-date`, `production.source-pending`, and `period.not-open` only when no
+  period on or after a cost date accepts the command: like `cost.adjust`, each entry posts on its date or on the first
+  later day a period (open, or soft-closed allowing it) accepts `production.adjust-cost`.
+- **Fixed overhead at normal capacity** (IAS 2.13, decision 56): `overhead-rule.set` refuses two `fixed` rules that
+  share an expense account unless both filter on the same dimension with different values
+  (`overhead-rule.expense-accounts-invalid`, args `rule`); a set with the same `validFrom` as the latest version that
+  changes only the fixed-rule fields (behaviour, normal capacity, expense accounts, filter) replaces that version
+  instead of being refused as `overhead-rule.version-past`. Each time posting (and its reversal, negated) adds its
+  hours and absorbed amount per fixed rule to `production-overhead-hours/{company}:{rule}:{yyyy-MM}` (per order, in
+  ordinal order no. order; directory `production-overhead-hours-directory`; a reversal in a later month is a
+  correction there instead, #623), and its hours, labour, machine and
+  overhead per work center to `production-absorption/{company}:{yyyy-MM}:{workCenter}`.
+  F_actual (the expense accounts' balance in the month, `ProductionReads.ActualAsync`) excludes closing entries
+  (`ClosingEntries.Exclude`, [year-end close](../../specs/year-end-close.md), #71), so a year-end close posted in
+  December does not change December's actual fixed overhead. The module's other ledger reads (WIP by cost object, the
+  costing worker's reads by command) are left as they are: closing lines carry no cost object, and a re-read the close
+  triggers changes nothing.
+  `production.settle-fixed-overhead` (scope `cost.adjust`) computes A = min(rate × H, F_actual × H / max(H, N)),
+  E = rate × H − A, spreads E over the orders by hours with the cumulative rule, and posts only the change from the
+  previous settlement of the month: one `CA` entry on the month's last day, WIP per order (production reference)
+  against the rule's absorption account. It reads no order or posting (MF165): each order's change goes to its cost
+  inbox as a notice with source `overhead:{rule}:{yyyy-MM}`, which the cost stream adds as a shared manufacturing
+  overhead line (a deviation from the spec's "movement row of kind overhead-reduction", which would need the order's
+  movement counter). An order without a posting setup posts nothing, so the settlement records for it what it had
+  recorded before, not the new share, so Sum(reductions) can be less than E and the rest stays unposted (erratum E20);
+  the reductions are listed in ordinal order of the order number. `production.fixed-overhead-settled` goes to
+  `manufacturing.production-fixed-overhead/{company}:{rule}:{yyyy-MM}`, whose fold is the settlement state. A second
+  run on the same hours and F_actual is `production.cost-up-to-date`.
+- **Variance settlement** (`production.settle-variances`, scope `cost.adjust`; spec §9 *Variances*): for a standard
+  order and a month p, the variances of the standard outputs dated by p's end, as of p's end and cumulatively, less what
+  the settlements of months ≤ p posted, in one `CA` entry dated the month's last day (variance accounts of the
+  snapshotted posting setup against WIP, every line with the production reference). An order closed without good output
+  settles its whole charge to the rest types by element (MF105). The settlement records the order's **fingerprint**
+  (`{last row}:{last notice}` of the marks ≤ p); a second run on it is `production.cost-up-to-date`, and an earlier
+  unsettled month refuses `production.variance-previous-unsettled` (args `period`, `order`). `production.variances-settled`
+  goes to `manufacturing.production-variance/{company}:{order}`, whose fold is the settlement state. Every cost batch
+  on a standard order marks it in `production-variance-pending/{company}:{order}`; the settlement on the current
+  fingerprint clears it. It reads only the cost stream and its own settlements (MF165).
+- **`ProductionCostingWorker`** (actor `manufacturing.costing`; hosted by `ProductionCostingService`, which
+  `ManufacturingServer` registers through `IHostedModule` when the PostgreSQL kernel runs, the way the inventory
+  costing worker is hosted: event subscriber and lease `manufacturing.costing`, `ProductionCosting:PollInterval`,
+  default 100 ms, the kernel's explain service, transient failures retried 3 times, others skipped and logged): on every order event and on `cost.applied` that
+  notified an order, sends `production.adjust-cost` with ids derived from the order and the range (rows) or the notice
+  run, notices first while the order inbox's earliest pending date is before the next row (the same test as the
+  command's guard; notice runs are numbered in send order, not date order, spec erratum E14); on `production.fixed-overhead-settled` it runs the
+  orders of the rule's month; on `period.opened`, `period.soft-closed` and `period.reopened` it runs every order with
+  cost pending (a batch refused `period.not-open` may run now). With its optional `Explain` service set, after every command outside manufacturing it
+  re-reads `production.fixed-overhead-actual` and settles a settled month in an open period again when F_actual
+  changed (decision 83; id derived from rule, month, H and F_actual, normalised, and the number of settlements so
+  far, decision 96, so it never repeats after the inputs change and change back). Since #515 (erratum E86) it re-reads only the
+  (rule, month) pairs the command touched: per fixed-rule expense account, one explain of the lines that command
+  posted there (`BalanceTarget.CommandId`, through the journal's command index; ADR 0039), and takes their months. It
+  keeps no "newest line seen" mark, because entry ids are taken at insert while postings commit concurrently, so a line
+  can commit behind one already seen (E93). `period.opened` / `period.soft-closed` / `period.reopened` check every
+  settled month, as before. On `production.order-closed` it runs the order's
+  cost batches and then settles its variances oldest month first up to the close month (ids derived from order, month
+  and fingerprint).
+- **The period-end variance pass** (#597, decision 91; spec *Amendment: month-end settlement and the WIP row*, A1).
+  Workers have no clock, so `ProductionCostingWorker.SettleEndedPeriodsAsync(today)` is called by the host. For every
+  company the worker has handled an event of (plus, from the host, every company with a
+  `manufacturing.production-variance-pending-directory` state) and every order whose `production-variance-pending` row
+  is pending, in ordinal order no. order, it sends `production.settle-variances` for every unsettled month whose last
+  day is before `today`, oldest first, **released and closed orders alike**, under the close path's ids
+  (`VarianceCommandId`). It stops for an order at a month the order is still cost-pending for: the same rule as the
+  `production.cost-pending` blocker (`ProductionCloseBlockers.PendingDate`). `ProductionCostingService` runs it while
+  it holds its lease, at startup and every `ProductionCosting:PeriodEndPassInterval` (default 15 minutes; zero: no
+  pass at all), with the host's `TimeProvider` and each company's today in its time zone (`CompanyTime`), for every
+  tenant it serves (`TenancyGuard`) or has seen. So a long-running standard order no longer holds
+  `production.variance-unsettled` on every month close until it closes. Demo-data test hosts run with the interval at
+  zero; the demo engine drives the pass itself in every costing pass (#602).
+  The pending orders are read by listing the company's `production-variance-pending` rows (`IStateStore.ListStatesAsync`,
+  key prefix `{company}:`, pages of up to 500, until a page is empty) rather than reading the directory and then
+  each row one at a time (#602). The worker's internal `State` (for tests; it must be the same store as `Reads`) sets
+  the store; when it is null the worker uses `Reads` if it is a state store (both kernels are), else it falls back to
+  the directory read. Today and the list are read separately; each settlement rereads the order and uses a derived id. The directory's keys are never removed,
+  so reading one row at a time cost one database read per standard order ever settled, on every pass.
+- **Fixed overhead in the period-end pass** (#601, decision 95; spec *Amendment: the first fixed overhead settlement
+  in the period-end pass*). Before the variance settlements of a company, `SettleEndedPeriodsAsync` sends
+  `production.settle-fixed-overhead` for every (rule, ended month) that `production.overhead-unsettled` would list
+  (`FixedOverhead.UnsettledMonth`: hours and no settlement on them, so the first settlement and again on changed
+  hours), from the `production-overhead-hours` directory, oldest month first then rule, skipping hard-closed months.
+  F_actual is read from `production.fixed-overhead-actual` (`ProductionReads.ActualAsync`); no `Explain`, no fixed
+  part. The id is `SettlementCommandId(…, hours, actual, count)` (decision 96; `FixedOverheadSettlementState.Count`).
+  After a commit the pass runs the cost batches of the rule's orders, so the month's variance settlements include
+  the reductions. The host also lists companies with a `manufacturing.production-overhead-hours-directory` state.
+- **Corrections from later-month reversals** (#623, decision 97; spec *Amendment: fixed overhead on months with
+  reversed or negative hours*). `production.reverse-posting` of a time posting nets its fixed hours into the month's
+  row only when the reversal is in the posting's own month. A reversal of an earlier month's posting keeps its journal
+  entry (dated the reversal, at the original rate) but is recorded on the reversal month's row as a
+  `FixedOverheadCorrection` (`FixedOverheadHoursRow.Corrections`, per order and original month, positive hours and
+  amount), outside that month's H and the split of its excess; the original month's row and settlement are not
+  touched. `production.settle-fixed-overhead` for the reversal month computes per (order, original month) the return
+  as a slice of one cumulative curve, f(C) − f(C_before) with f(x) = round(R × min(x, h_o) / h_o)
+  (`FixedOverhead.Returns`: R and h_o the order's reduction and hours in the original month's
+  `FixedOverheadSettlementState`, C_before its corrected hours of that original month in the months between, settled or
+  not, C = C_before + this month's), so the months' returns add up to f(C_total) ≤ R whatever order they are settled
+  in. It posts the change since the last settlement with its reductions in the one `CA` entry dated the settled
+  month's last day (WIP +return per order; −return on the original month's version's absorption account, reductions
+  on the month's own; a notice of manufacturing overhead to the order; the entry is period-checked and numbered whenever
+  any line is non-zero, also when an order's WIP changes cancel; a change with no version's absorption account to post
+  on is refused `production.overhead-rule-not-fixed`), and records them (`FixedOverheadSettled.Returns`,
+  folded into `FixedOverheadSettlementState.Returns`). A month whose rule version is not `fixed` is still settled for
+  its returns (H 0, no cap, the pass sends F_actual 0) instead of being refused `production.overhead-rule-not-fixed`.
+  An order without a posting setup keeps its recorded return, and the comparisons use that
+  (`FixedOverhead.KeepRecorded`), so it never keeps a month unsettled. The handler's `production.cost-up-to-date`,
+  `FixedOverhead.UnsettledMonth` (the close blocker and the pass) and `production.absorption`'s `stale` status compare
+  (H, F_actual, current returns); a month with only corrections whose returns are all 0 needs no settlement. A re-settlement of the original month
+  that changes a reduction makes the correction month stale, and its next settlement posts the difference in its own
+  month. The pass and the worker's `production.fixed-overhead-settled` handler run the batches of the orders with
+  corrections too. Legacy rows: `FixedOverhead.Hours` counts an order below 0 hours as 0 hours and 0 amount. F_actual
+  below 0 stays refused (`production.fixed-overhead-actual-invalid`).
+- **Late costs on closed orders** (#598, decision 93; spec *Amendment: late costs on closed orders*, B1). After its
+  batch loop for an order, in every `HandleAsync` that runs one (also a redelivery, or the `production.cost-applied` of
+  a person's `production.adjust-cost`, whether or not the call committed a batch), the worker checks the order: if it
+  is **closed**, caught up (`ProductionCloseBlockers.PendingDate` is null) and has an unsettled month, it sends
+  `production.settle-variances` for every unsettled month, oldest first, under `VarianceCommandId`. On
+  `period.opened` / `soft-closed` / `reopened` it runs the same check for every closed order pending on
+  `production-variance-pending`, so a settlement refused by a period is retried. Released orders wait for the
+  period-end pass. A settlement's period refusal (`period.not-open`, `period.soft-closed`, `period.closed`) is reported
+  as `PeriodNotOpen`, its `production.cost-up-to-date` as `UpToDate` (cost batches still report only `period.not-open`
+  as `PeriodNotOpen`). The check is made in the batch loop's last read and again in each settlement round's snapshot. The worker still costs everything pending on an order
+  whenever any event of it wakes it, also on replay (decision 94).
+- **Close blockers** (`period.close-blockers`): `production.cost-pending`, an order whose first unprocessed cost row
+  (release, change and progress rows carry no cost) or earliest unapplied notice is dated in the period;
+  `production.overhead-unsettled` (subject the rule, args `rule`, `period`), a fixed rule with hours or non-zero returns in a
+  month of the period and no settlement on the current hours and returns; `production.variance-unsettled` (args `order`, `period`), a pending
+  standard order with a month up to the period's end whose fingerprint its settlements have not seen.
+
+- **Reservations** (I-M8, `ProductionReservations.cs`). `production.release-order` and `production.reopen-order` reserve
+  per planned component line with something open what the decision rule `manufacturing.reserve-material` answers
+  (see *Material reservation rule* below; built-in: min(open, available), planned lots first, then any lot at its
+  location), with `production.material-reserved` on the order carrying the shortage (never a refusal for want of
+  stock). `production.reserve` sets a line's reservation (refused `reservation.over-expected` with `open`,
+  `reservation.unavailable` with `available`); `production.release-reservation` sets it to 0. `production.change-order`
+  lowers a line to its new open quantity (draw-down, no rule) and raises a line below it by the rule (trigger
+  `change`); close and cancel release every line. A consumption may use its line's reservation and lowers it by what
+  it consumed; the lines of one command are checked together, each drawing its own component line's reservation down
+  in line order, accepted iff reserved ≤ on hand afterwards per lot and per item and location (erratum E88, #515); a consumption from another location releases the line's reservation at the line's own location
+  (M5, E67). The quantities live on Inventory's stock streams (`StockReservations`).
+- **Output lot attributes** (I-M7): a `production.post-output` line may state `lotAttributes` for the lot it creates
+  (a remnant); it is passed to Inventory's inbound line, which checks it as for a receipt.
+
+## Material reservation rule (#549)
+
+Spec [reservation-due-date-numbering-rules](../../specs/reservation-due-date-numbering-rules.md) §1 (RDN1–RDN28,
+RDN200–RDN202), [ADR 0041](../../adr/0041-replaceable-decision-rules.md) item 5. `ReservationRules.cs`.
+
+- **The rule.** Manufacturing declares the decision rule `manufacturing.reserve-material` on
+  `ManufacturingSlots.ReserveMaterial` (chained; request `manufacturing.reserve-material-request`, result
+  `manufacturing.reserve-material-result`). It decides one component line's reservation by lot; it never touches
+  another order's (first come, first served between orders stays, decision 21).
+- **Where it is asked.** `Reservations.ReserveAll` (release, reopen; trigger `release`/`reopen`) for every planned line
+  with something open, and `Reservations.Resize` (`production.change-order` of a released order; trigger `change`) for
+  a line whose reservation is below its new open quantity. Per line in line order, so each request sees the free stock
+  after the earlier lines of the same command (the one `StockReservations` instance). Not asked when a line is lowered
+  (draw-down, count cuts), by `production.reserve` and `production.release-reservation`, by close and cancel, for
+  unplanned lines, or for a line with nothing open.
+- **The request** (`ReservationFacts.Gather`): the order (number, output item, start, due and posting dates), the line
+  (item, location, expected, consumed, open), `Held` (the line's reservation; empty on release and reopen), the
+  order's planned lots of the line, `Free` (`StockReservations.Available` with the line's own reservation counted
+  back) and `Lots` (each lot on hand at the location, ordinal, with its on-hand and free). It reads nothing new: the
+  stock stream is the one `StockReservations` reads, so the read set grows only by `rule-binding/{company}:manufacturing.reserve-material`.
+- **The built-in rule** (`ReservationRules.BuiltIn`) is the old code: on release and reopen the planned lots first
+  (each up to its quantity and the lot's free less what earlier entries of the lot took; a lot planned twice is one
+  entry), then any lot up to min(open, free); on a change `Held` plus min(open − held, free − held) of any lot. Golden
+  test RDN200 pins it to the pre-#549 events.
+- **The check** (`ReservationRules.Check`, on a provider's answer): 1 each lot once, above 0, at most 6 decimals (also
+  a null list or entry); 2 a named lot on hand at the location; 3 within the lot's free; 4 the sum within min(open,
+  free); 5 on a change no lot below what the line held. A failure refuses the command `kernel.rule-result-invalid`.
+- **The answer** replaces the line's reservation (`StockReservations.Set`). `production.material-reserved` gains the
+  init member `Rule` (additive JSON): the bound provider's name when the rule was asked and the binding names one other
+  than `built-in`; null otherwise and on `production.reserve`.
+- **`manufacturing.reserve-none`** (`ReserveNoneProvider`, registered with `IModuleBuilder.Rule`): release and reopen
+  reserve nothing (full shortage), a change keeps `Held`. For a company whose outside allocator sets reservations with
+  `production.reserve`.
+- **Skill.** `skill.md` (shipped with the module) tells an agent to release by the rule, to use `production.reserve`
+  to set a line itself, and that changing the binding is a person's job.
+
+## Planned lots and sourceRef (planning P3, #492)
+
+Spec [planning](../../specs/planning.md) "Changes to other specs" (manufacturing.md, P3), errata PE33 and PE45.
+
+- `production.create-order` takes `plannedLots` (`componentLineNo`, `lot`, `quantity`) and `sourceRef` (at most 50
+  characters, `production.source-ref-invalid`, arg `max`). `PlannedLots.Check` refuses `production.planned-lot-invalid`
+  (always on `plannedLots[i].lot`) when the line does not exist, the lot has no stock of the
+  line's item at its location, the quantity is not above 0 with at most 6 decimals, or a line's planned lots add up to
+  more than its expected quantity. The order's own item may not be blocked (`item.blocked`, field `itemNo`); its
+  components are not checked for that (MRP73b, PE45).
+- `production.change-order` keeps a line's planned lots when the line keeps its number and item, trims them from the
+  last backwards to a lower expected quantity, and drops them when the line goes or its item changes. The handler
+  decides this (`PlannedLots.Kept`) and writes the kept lots on `production.order-changed` (`PlannedLots`, PE50); the
+  fold copies them and computes them only for events written before PE50, which lack the member.
+- Release and reopen reserve a line's planned lots first (each lot up to what it has available), then the rest of
+  the line without a lot. The record shows `sourceRef` and each line's planned lots; Planning's acceptance fills both
+  (`PLN-n/P-k`).
+- Planning's change proposals (spec [planning](../../specs/planning.md) C1, #610) change a draft order with
+  `production.change-order` and detect a concurrent change by the order's stream version (the number of events the
+  `production-order` stream holds), read with `IReadContext.GetWithVersion`. `ProductionOrderState` carries no version
+  counter: one added to the fold later would be missing from states already stored, so the stored and the replayed
+  states would differ (planning C1E2).
+
+## Co-products, alternatives and landed cost (M3, #516)
+
+What increment M3 adds (spec [manufacturing](../../specs/manufacturing.md) §4, §9, §13, errata E1–E41):
+
+- **BOM alternatives.** `bom.save-version`, `bom.certify` and `bom.close-version` take `alternative` (default `1`);
+  each alternative has its own version streams. An item's `defaultBomAlternative` (Inventory) picks the alternative
+  when `production.create-order` names none; `bomAlternative` on the order overrides it (`production.bom-missing` on
+  that field when it has no version valid on the date).
+- **Co-product BOMs.** A version may carry an `allocation`: the method (physical, ratio or sales value), the weights
+  per output and a dated sales-value price list; by-products carry a fixed value per unit. A co-product order is
+  created per `batches` (components and hours scaled by the batches); release snapshots the outputs' weights
+  (`production.order-released.outputWeights`; sales value uses the price list valid on the release date). The order's
+  `allocation` override is checked as the BOM's is (weights at least 0 and naming outputs; error field under
+  `allocation`). Release refuses a sales-value co-product with no price on the release date
+  (`production.co-product-price-missing`, args `item`, `date`, `order`).
+- **Changing a co-product order** (E39). `production.change-order` refuses `quantity` on a co-product order
+  (`production.co-product-quantity` on `quantity`) and takes `batches` instead: every output's planned quantity, the
+  planned components and the operations' hours are rescaled from the BOM and routing per batch, and
+  `production.order-changed.batches` updates the order's batches, so the allowances and abnormal loss count in the new
+  batches. `batches` on an order that is not a co-product order is `production.quantity-invalid`.
+- **The joint cost.** The production cost stream's `Attribute` shares the joint cost (charged material less the
+  by-products' fixed value) over the co-products by weight with the cumulative rule, total first and then split by
+  element (MF95, E35). A by-product is posted at its fixed value; when the by-products exceed the joint cost the order
+  carries the warning `production.byproduct-exceeds-joint`. Abnormal loss and the order-level usage and efficiency
+  variances are counted in batches and shared like the joint cost. The output entry merges the outputs' WIP credits
+  of one date into one WIP line.
+- **Standard co-products.** `standard-cost.roll-up` of a co-product BOM computes each co-product's per-unit standard
+  per element as round6(element × share ÷ quantity) from the per-batch joint cost less the by-product credit (E26)
+  and writes the batch sheet for every co-product. Each standard co-product is valued at its own active standard; a
+  later charge reaching the order becomes material cost variance per co-product, and
+  `production.settle-variances` of a co-product order posts each co-product's own variances (its cumulative less what
+  it already posted, recorded per item and type in `production.variances-settled.itemDeltas`) on the variance accounts
+  of the manufacturing posting setup of that co-product's product group, the WIP line on the order's (MF130, E37, E53+).
+  The items are those active now and every item posted before, so a co-product whose outputs were all reversed takes
+  its variances back; the per-type `posted` amounts are the sums of the item amounts, so the entry always balances, and
+  the entry posts whenever an item amount changes. A settlement without `itemDeltas` (before M3) counts as the primary
+  item's. The roll-up of a co-product BOM applies the order's overhead rules (the primary item's and its group's
+  `material-percent` on the batch's material, `per-unit` on every output's quantity per batch) to the joint cost, as
+  the postings do, and rolls a co-product used as a component with its primary item first when that item is in the run.
+- **Landed cost through the chain.** A charge on a receipt (Orders, Inventory) revalues the receipt's layer; its
+  consumed share reaches the order as a cost notice and goes on to the outputs' layers. The notes of the notices an
+  order applies are carried on to its outputs' notices, so explain of a COGS line lists every hop back to the
+  charge (MF125, E27; `CostNotes`). Only notice lines that changed a cost are sources; independent chains are joined by
+  `CostNotes.ChainSeparator` (`; `) and each gets the output's hop, so `CostNotes.Chains` then `CostNotes.Hops` give
+  one hop each; past `MaxLength` the oldest chains are dropped.
+
+## Cyclic production (M3b, #522)
+
+What increment M3b adds (spec [manufacturing](../../specs/manufacturing.md), "Cyclic production (M3b)", §13c MF210–MF229
+and MF260–MF267, change C-M5, errata E58–E64). A cycle is a strongly connected part of the production graph among
+average items (a standard item cuts every loop through it); its key is the lowest member.
+
+- **Provisional values.** `bom.save-version` takes `provisionalUnitCost` on the version (the default) and on each
+  output (wins); it is stored on the order's outputs at release. An output of a cycle member is a *cycle output*
+  (`ProductionPostedLine.CycleOutput`, `ProductionOutputCost.Cycle`): a `returned` output is valued cumulatively at its
+  component's unit value in the order so far; any other at the member stream's last settled unit cost (36 months back),
+  else the provisional, else refused `production.provisional-cost-missing` (`lines[i]`, arg `item`). An average output
+  is allowed for cycle members and for `returned` outputs (decision 62); an order may consume an item it returns.
+- **Cycle order index.** Every member consumption, cycle output and output of a cycle order writes
+  `inventory.cost-cycle-order-directory` keys `{company}:{memberItem}:{period}:{order}` (decisions 61 and 80);
+  `manufacturing.production-graph-directory` lists the graph rows so the cycles of a company can be found.
+- **Period pool** (decision 60, erratum E74). The production costing worker treats cycle outputs like by-products (fixed
+  at their current value). In an order with a cycle output, the co-product outputs dated in a month before its latest line
+  or output are valued as of that month's end: the order's lines, notice deltas and outputs dated by then, attributed by
+  the same rule month by month (`ProductionCosting.AsOf`). The rest is shared over this month's outputs and W_rem. Later
+  rows never change an earlier month's outputs, so the result does not depend on whether the worker ran before or after
+  the earlier month's settlement.
+- **Settlement** `cost.settle-cycle` (`CycleSettlement`, `CycleSystem`, scope `cost.adjust`). Per member stream
+  (item and location) Q_s c_s = K_s + terms: receipts and charges are known values, cycle outputs, member transfers and
+  follows lines are linear terms, a reversal of a period output cancels its source, and each cycle order's period pool
+  is shared by the attribution formula. Applied revaluation notices to a member stream dated inside the period count in
+  its K (E77). The order's abnormal loss (which the costing worker posts to the abnormal-loss account) leaves its pool,
+  so it is never capitalised or counted twice (E75). The abnormal loss, the close and the progress are read as of the
+  period's end (`ProductionCosting.PeriodEnd`), so a later abnormal hour or close never changes the period's system. The system is solved once per fingerprint in exact fractions (`Rational`, a
+  small BigInteger fraction type written for this; no floating point), pivoting on the first non-zero row, so the
+  result does not depend on member order. Rounding happens once: outbound lines cumulatively per stream, then each
+  order (returned outputs cumulatively, then sharing outputs), then the stream's closing value, whose rest goes to the
+  adjustment account. Changes are posted against the lines' current values in one `CA` entry dated the month's last
+  day, at most 1,000 line changes per run (the cursor continues; the stream rows and rests are saved with the last
+  page; outbound lines are valued by their cumulative position, so the cents do not depend on page splits). On the last
+  page the member streams' lines dated after the period are taken again once from the period-end pool plus the run's
+  total change, as the costing worker takes them (average rule, a fixed line of its own stream capped at the pool,
+  later revaluation notices in date order; a transfer-out keeps its value), and only the rest stays in the pool (MF226,
+  E76). A change on a sale's line (an outbound line with a party) also writes the `inventory.cogs-adjustment` record
+  that `cogs.adjustments` lists, as the costing worker's forwarded shares do (E78). The settlement emits `cost.cycle-settled` (with `Equations`, the text of each stream's and cycle output's
+  equation, for explain) on `inventory.cost-cycle-log`, saves `cost-cycle`, `cost-cycle-stream` and
+  `inventory.cost-cycle-line` (the cumulative change per stock line), emits Inventory's `cost.applied` with no lines and
+  a `PoolRevaluation` on each member stream (built by Inventory's `CycleCostEvents.PoolRevaluation`), and sends the cycle orders notices with source `cycle:{key}:{period}`
+  (notes `cycle-consumption`, `cycle-output` and `cycle-difference`), which the production costing worker applies
+  (it adjusts the orders named by the period's index rows when it sees `cost.cycle-settled`).
+- **Fingerprint.** SHA-256 of the system's text (streams with start values, Q, K and terms; line roles and external
+  values; orders' pools, D and outputs), the basis and the previous month's settlement fingerprint. The settlement's own
+  effects never change it (MF214); a late posting, notice, a resettled earlier month or a basis change does.
+- **Refusals**, in order: `cost.cycle-not-found`, period checks, `cost.cycle-history-too-long` (more than 24 open
+  periods of the cycle before this one, args `months`, `period`; E79: older periods are never ignored),
+  `cost.cycle-previous-unsettled` (not for the fallback), `cost.cycle-pending`, `cost.cycle-up-to-date`, then `cost.cycle-singular` or `cost.cycle-negative-cost`.
+  With `useFixedValues: true` cycle outputs take fixed values (last settled unit cost, else provisional, else
+  `cost.cycle-fixed-value-missing`), negative unit costs are floored at zero, an order with no other output sends what
+  its pool leaves to the cost difference account, and the reason is `singular`, `negative`, `previous` or `requested`.
+- **Close blocker** `cost.cycle-unsettled` (hard; reasons `not-run`, `stale`, `singular`, `negative`, `previous`,
+  `posting`; a history over 24 open periods shows as `previous`). **Worker plans** (`InventorySlots.CyclePlans`): the
+  oldest open month first (of the oldest 24), one plan per cycle; a fixed settlement made only because of an earlier
+  month goes back to solved once that month is settled, and only when the solved system is regular and non-negative,
+  so a run that would be refused is not sent again under the same id every pass.
+- **Reads** (`CycleReads`): `cost.cycles` (`?period`, default this month) lists each cycle with activity or a
+  settlement and its status and basis; `cost.cycle` (`?key&period`) lists each member stream's equation, solution,
+  start and closing value or `droppedOut`, and each cycle order's settled cycle-output values. For a key that is not a
+  cycle but lies on a loop cut by standard items it shows, per standard item, the information-only actual unit cost
+  (the loop solved with receipts at their stated values and outputs at their attributed actual), its standard and its
+  variance (PPV plus its outputs' variances) (decision 40). Nothing posts from it.
+- **Explain** (`CycleLineExplainer`): a line of a settlement entry names the cycle, the period and basis, the unit
+  costs it uses (fraction and round6) and the stream's equation (Q_s and the quantities of its terms); a WIP line also
+  the order's cycle outputs and their cost terms.
+- **Placement.** The contract types (`SettleCostCycle`, `CostCycleSettled`, the records and read rows) live in
+  Inventory (`CycleContracts.cs`); Manufacturing registers the handler, records, reads, close blocker, plan provider and
+  explainer and answers `InventorySlots.CycleMembers`.
+- Reversing an output whose stock lines have no standard item posts the take's difference to the order's WIP
+  (errata E18, E63), also for an average returned output.
+
+## Subcontracting (M4, #523)
+
+What increment M4 adds (spec [manufacturing](../../specs/manufacturing.md) §14, MF140–MF149, MF169, MF192, MF193,
+errata E43–E52 and E65). Code: `Subcontracting.cs`.
+
+- **The link.** Provides Orders' chained slot `purchase.subcontract-link` (`OrderSlots.SubcontractLink`,
+  `LinkProvider`); it keeps an earlier provider's refusals, so its checks always run. For the subcontract lines of `purchase.create-order` and `purchase.change-order` it checks that the
+  production order exists (`production.order-not-found`) and is released (`production.order-not-released`, both on
+  `lines[i].productionOrderNo`), that the operation exists and is at a subcontract work center
+  (`production.operation-not-subcontracted` on `lines[i].operationNo`), and that the purchase order's vendor is the work
+  center's (`production.subcontract-vendor-mismatch` on `vendorId`, arg `vendor`; a change checks unchanged lines only
+  for this when the vendor changes, E44). For receipts and their reversals: the order is not closed
+  (`production.order-closed`, suggesting `production.reopen-order`), the date not before the order's start or its last
+  row (`production.posting-before-order`, `production.backdated`, E47), and a receipt line's `forUnit` names an output
+  of the order with its tracking (`production.unit-invalid` on `lines[i].forUnit`, E43). The answer gives each line the
+  order's output item and its product posting group (whose order posting setup gives GRNI and the price-difference
+  account).
+- **Contributors** (Contribution.Records, see Kernel.Abstractions), after Orders' own: on `purchase.post-receipt` each
+  subcontract line puts its value into the order's WIP (the release snapshot's WIP account, the production order
+  reference, no party) against the line's GRNI with the vendor (and the source amount in a foreign currency); on
+  `purchase.reverse-receipt` the exact opposite on the reversal's date; on `purchase.post-invoice`,
+  `purchase.post-credit-memo` and `purchase.reverse-credit-memo` the difference D of a matched subcontract receipt line
+  (Orders' `purchase.receipt-invoiced` or, negated, `purchase.receipt-invoice-credited`) moves from the
+  price-difference account (with the vendor, E50) into WIP, open or closed (MF142, MF143). With a capitalisation account
+  in the manufacturing settings each of these also posts the by-nature pair: the price-difference account (services)
+  against capitalisation (decision 73). One movement row per order and document, kind `subcontract`, holds a
+  subcontracting cost line per receipt line (the receipt's `forUnit` as the line's unit; a reversal negated; a difference
+  with quantity 0), and the order's pending row is set, so the costing worker picks it up.
+- **Events** in the order stream: `production.subcontract-received` (MF140, MF193),
+  `production.subcontract-receipt-reversed` (E48; it also carries `forUnit`) and `production.subcontract-invoiced`
+  (E65: the difference, the document and its date). The order's fold adds the quantity to the operation's
+  `doneQuantity` (net of reversals) and the value to the order's posted pools, and moves `movements`, and `lastDate` for receipts and reversals only (a difference is dated by its invoice and never makes later postings backdated).
+- **Costing.** The production cost stream reads a `subcontract` row as cost lines on the subcontracting element (like a
+  time line with no hours); the standard output's variance on that element is the subcontracting variance (MF141). The
+  worker runs `production.adjust-cost` on the new events; on a closed order its difference is then settled at once by
+  the closed-order check, as every late cost is (MF143, #598).
+- **Proposals.** Query `production.subcontract-proposals` (MF148, E49): one row per subcontract operation of a released
+  order (`{orderNo}:{operationNo}`; item, work center, its vendor, quantity, the operation's subcontract price), where
+  quantity = the order's planned quantity less the subcontract lines of purchase orders not cancelled (drafts count)
+  naming the order and operation; rows with nothing left are left out. List index
+  `manufacturing.subcontract-proposals` over the released orders' operations with a subcontract price (O(page)), and
+  `manufacturing.subcontract-on-order` over the purchase orders, partitioned by the production order their subcontract
+  lines name (O(purchase orders of that order) per row).
+
+## Lot traceability (M5, #524)
+
+Spec [manufacturing](../../specs/manufacturing.md) §15 (MF150–MF159, MF170, MF182). The trace edges and the
+`lot.trace` read are Inventory's (Modules.Inventory, "Lot traceability"); they read the cost object
+(`production-order`) that consumption and output lines carry, so production genealogy needs nothing more here.
+Consumption's reservation draw-down follows erratum E67 (Reservations, above).
+
+## Read side
+
+- Lookup `work-center` (code, name).
+- Records `bom` and `routing` (id = item no.): every version with status, valid-from, lines or operations, and who
+  certified it. The `bom` record lists the versions of every alternative of the item (each with its `alternative`,
+  alternative 1 first); the `bom-version` lookup offers one option per alternative and version (the label names an
+  alternative other than 1).
+- Query `bom.where-used` (filter `componentItemNo`, an item picker): one row per certified BOM version that uses the
+  component, with the summed quantity; `openField` `itemNo` (a row opens the parent's BOM).
+- Web lists (#504, `ManufacturingListReads.cs`, docs/specs/operations-web.md): `bom.list`, `routing.list` (current
+  version, valid from, version count, `hasDraft`), `work-center.list` (kind, rates, subcontractor name; filters `kind`,
+  `blocked`) and `overhead-rule.list` (filter `basis`), with `work-center` and `overhead-rule` records. The `bom` and
+  `routing` records gain *Used in* (bom) and the version actions *Certify* / *Kinnita* (while a draft exists, hidden
+  `HasDraft`) and *Close version* / *Sulge versioon* (while a certified version exists, hidden `HasCertified`), each
+  prefilled with the item and picking the version in the form; lookups `bom-version` and `routing-version` (filters `itemNo`, `status`). Inventory's `cost-version`
+  record gets *Roll up* (`standard-cost.roll-up`, `versionCode` prefilled), whose `itemNos` are item references.
+  Views: the *Manufacturing* section (scope `manufacturing.setup`), each grid naming its bar filters; where-used says
+  `create: false`. Reads and views only: no command or event changed.
+- Record entities are `production-order` and `production-posting` (`ProductionReadNames.Order`/`Posting`): the
+  kernel allows only lowercase letters, digits and `-` in an entity, so the spec's `production.order` cannot be one.
+- Record `production-order` (`ProductionOrderReads`, MF175, MF182, MF240, MF241): header; components with expected,
+  consumed, the value of the material consumed (the cost lines' material element, actual), reserved (the order's
+  reservation rows on the stock streams) and shortage (open − reserved while released), with a `reservation.short`
+  warning per short line; operations with expected and actual hours; the outputs of the cost stream (document, lot or
+  serial, attributed by element, standard credit, variances by type); WIP by element (the cost lines less what the
+  outputs were attributed; unsettled standard variances stay on the outputs, `production.wip` has the ledger figure);
+  the posting documents in order; the genealogy, inputs and outputs by item, lot and serial, net of reversals. It reads
+  the order, its cost stream, its movement rows and its components' stock streams: O(lines of the order).
+- Production in the web (#517, docs/specs/production-web.md; reads and views only, no command or event changed):
+  - Query `production.order-list` (columns order no., item, description, location, status, start and due date,
+    quantity, output quantity; search order no., item, description; newest first; filters `status`, `itemNo`
+    (picker `item`), `locationCode` (picker `location`), range `startDate`): list index
+    `manufacturing.production-order-list` (company, status and item partitions): O(page) (MF181).
+  - Query `production.posting-list` (posting date desc, then number; filters `kind`, `orderNo` (picker
+    `production-order`), `itemNo` (picker `item`), `reversed`, range `postingDate`): its own list index; opens the
+    `production-posting` record.
+  - Query `production.wip` (open orders; `closed=true` the closed and cancelled ones; filter `orderNo`). Since #596
+    (decision 92) an order is listed **from its release on** (`ProductionWipEntryRow.Listed`: released or closed status, a cost
+    stream, or `CancelledAfterRelease` for an order cancelled while released, so rows written before #596 rebuild to the
+    same values, except an order cancelled while released, whose mark a rebuild sets). List index entries are written
+    when the row is written, so an order released before #596 without a cost stream appears once its row is written
+    again (when the worker applies its release row); none is lost after the worker has caught up, not from its first `production.adjust-cost`: an
+    order without a cost stream shows charged, attributed and WIP 0.00 and `costPending` true until the worker applies
+    its rows; a draft, and an order cancelled as a draft, is never listed. The projection
+    `manufacturing.production-wip-entry` writes the order's WIP entry on every order event and on
+    `production.cost-applied`, and adds up the variances each `production.variances-settled` posted, in a company
+    partition and `closed:true/false` partitions: O(page), per row the cost stream and the pending reads (no read of
+    the variance stream). Charged, attributed (actual-cost outputs at recognised value, standard outputs at posted value
+    plus the settled variances on the entry, plus abnormal loss) and WIP; a standard order closed without output
+    therefore shows its settled variances as attributed and no WIP (PW53, MF105).
+  - Query `production.wip-reconciliation` (scope `cost.adjust`, filter `differenceOnly`): per order (the same orders as
+    `production.wip`; one without a cost stream has charged and attributed 0.00, so its difference is its ledger WIP
+    while it is pending), paged by order no. descending over the WIP index, the cost stream's WIP (attributed as `production.wip`, from the entry's settled
+    variances) against the ledger's WIP lines with the production reference. Since #515 (errata E89, E90) the ledger side
+    is read per order on the page, by its production reference (`BalanceTarget.CostObject`, ADR 0039), so a page reads
+    O(its orders' entries) and WIP lines of other orders or without a reference are never read; an order with more
+    referenced entries on an account than `MaxLedgerPages` (an injected option, default 1,000) explain pages is refused
+    `production.wip-reconciliation-too-large` (args `order`, `account`). Unreferenced WIP has no row or total here.
+    With `differenceOnly` the page cannot know which orders differ before it builds them, so it builds a row (the cost
+    stream plus one ledger query per WIP account) for every order it scans until the page is full: with few differing
+    orders that is one query per order of the company, not per order shown.
+  - Query `production.unit-costs` (`orderNo` required, else `query.parameter-required`): per output line and unit, the
+    document, posting date, serial or lot, direct, shared and attributed cost, standard credit, variance, recognised,
+    whether on hand, the shipment and the customer's name; `openField` `documentNo` (MF177).
+  - Query `production.absorption` (filters `workCenterCode` and `ruleCode` (pickers), range `period`, default the last
+    12 months, at most 120): one row per work center and month (hours, labour, machine, overhead) and per fixed rule and
+    month (normal capacity, F_actual, volume variance, `settlement`), with `production.overhead-actual-changed` when
+    F_actual moved after the settlement; `openField` `ruleCode`.
+  - Query `production.fixed-overhead-actual` (filters `ruleCode`, `period` as `yyyy-MM` or a date): per expense account
+    of the fixed rule, its net movement in the month and the F_actual the settlement used.
+  - Query `stock.reservations` (registered here, entity `production-order`, `openField` `orderNo`): the reservation
+    rows of an order (order partition, by line, location and lot) or of an item (item partition, by location, creation sequence,
+    lot), pickers `item` and `location`.
+  - Record `production-order` (`ProductionOrderView`): header, components (expected, consumed, reserved, shortage,
+    open), operations, outputs (`produced`), inputs, cost by element, WIP, the posting documents and `[Warnings]`
+    `reservation.short` per short line (its next step is *Reserve material*, `production.reserve`, opened with the
+    order filled in). Its actions follow the status and the hidden flags: *Change* and *Change lines*, *Release*,
+    *Cancel order*, *Post consumption* (open lines prefilled), *Post time*, *Report progress*, *Post output*, *Reserve
+    material*, *Release reservation*, *Close*, *Reopen*, *Update cost* and *Settle variances*; related lists
+    *Postings*, *Unit costs* and *Reservations*. A pending cost (the worker has not caught up) offers *Update cost*
+    (`production.adjust-cost`, prefilled with the next cost version and sources). *Settle variances* is offered from
+    `variancesUnsettledFrom`: the oldest unsettled month that has ended, or for a closed order any unsettled month
+    (#598).
+  - Record `production-posting`: kind, order, posting date, reversed on, lines; *Reverse* while not reversed and the
+    order is open (hidden `orderOpen`: not closed and not cancelled).
+  - Lookups `production-order` (status in the detail), `production-component-line`, `production-operation` and
+    `production-output-line` (filter `orderNo`; the line number as the id, matched exactly or by item / work center),
+    `production-component-lot` (filters `orderNo`, `componentLineNo`; a lot's availability plus the line's own
+    reservation), and `overhead-rule`.
+  - The `overhead-rule` record gains *Absorption by month* and *Settle fixed overhead* (fixed rules only, hidden
+    `fixed`). The `item` record gains *Production orders* and *Reserved for production*.
+  - Views: the five grids of the *Manufacturing* section (*Production orders* 10 with *New production order*,
+    *Production postings* 20, *Work in progress* 30, *WIP reconciliation* 32 for `cost.adjust`, *Absorption* 35), each
+    naming the filters its query can show (LV50), and thin form views for every production command with the
+    line-number and lot pickers as field hints and, on `item.change-costing-method`, a query preview of
+    `item.costing-method-change-effect`.
+  - The M2 commands carry en/et labels on every member (nested ones too), references, options and hints;
+    `production.change-order`'s `components` and `operations` are `[KeepWhenEmpty]` (an empty grid keeps the stored
+    lines).
+
+- Explain (`ProductionLineExplainer`, MF178): a variance line of `production.settle-variances` names the type, the
+  order, its standard outputs' documents and the cost sheet's cost version, and per operation the hours and the actual
+  rate against the sheet's (`production.variances-settled` carries this as `Basis`, `VarianceBasis`; the cost version
+  comes from `production.order-released` `CostVersion` through the movement rows' detail).
+
+## Extension points
+
+- Provides `purchase.subcontract-link` (Orders) and contributes to `purchase.post-receipt`, `purchase.reverse-receipt`,
+  `purchase.post-invoice`, `purchase.post-credit-memo` and `purchase.reverse-credit-memo` (M4, above).
+- Fills `finance.account-uses` with use `wip`, which allows no direct posting.
+- Declares `manufacturing.registered` (chained, default false; this module answers true). A localization skips its
+  manufacturing setup steps without it.
+- Validates `item.update` and `record.restore-version` (above).
+- Adds `production.cost-pending`, `production.overhead-unsettled`, `production.variance-unsettled` and
+  `cost.cycle-unsettled` to `period.close-blockers`.
+- Provides `inventory.cycle-members` and `inventory.cycle-plans` (M3b).
+- Declares the decision rule `manufacturing.reserve-material` and registers its named provider
+  `manufacturing.reserve-none` (#549, above).
+
+**Number series rule (#549, [reservation, due date and numbering rules](../../specs/reservation-due-date-numbering-rules.md) Model §3).** This module's numbering sites ask the kernel's decision rule `numbering.series` through `Numbering.SeriesFor` and draw from the `ChosenSeries` it returns: `production.create-order` (kind `production.order`, MO; start date, location), the three production postings (`production.posting`, MP) and the cost documents of `production.adjust-cost`, `production.settle-variances`, `production.settle-fixed-overhead` and `cost.settle-cycle` (`cost.adjustment`, CA; asked only when a number is drawn). Unbound, every site draws from its default series as before; a bound provider may answer a checked member of the default's family (`{default}.{suffix}`).
+
+## Invariants
+
+- The graph rows equal an independent Tarjan oracle over the union of every certified version's edges in any
+  certification order, cycles only among non-standard items; closing versions changes no row
+  (`ProductionGraphPropertyTests`). Reads stay within what the new edges reach (`ReviewRulingsTests` R1). Replay rebuilds
+  identical state.
+- A certified version never changes (MF11). The roll-up is deterministic: the same inputs give the same entries,
+  marked unchanged (MF31). Simulate = commit (MF32).
+
+## Known limits and follow-ups
+
+- M4: a cost line shared over several outputs is split per output total first and then by element (MF95), so the
+  subcontracting element summed over the outputs can differ from the subcontract cost by a cent per output.
+- M2 (#151): production cost notices to output layers carry a note (order, unit, shared pool and attributed cost
+  before and after) that the explain of a forwarded COGS line shows (MF179). Costing part C in the
+  output items' layers is built (Modules.Inventory, "Costing part C"); `production.cost-applied` names the output
+  streams it sent notices to (`ICostDependants`), and its notices to one stock stream are numbered together
+  (`CostNotices.SendAll`).
+- The worker sends fixed overhead settlements (the period-end pass's and decision 83's) only when the host gives it an
+  explain service (the server's does). A month whose fixed-rule hours are all reversed after its settlement keeps
+  its orders on the hours row with 0 h, so the blocker and the pass list it and the pass settles it on H 0 (untested).
+  A reversal counts in its own month, so a January reversal of December hours gives January negative hours, which the
+  pass now settles automatically (pre-existing handler behaviour for H < 0; follow-up). After a settlement the pass
+  reads F_actual once more and settles again if a posting slipped in between.
+- Changing a cycle member to standard does not recompute the graph: the cycle stays recorded.
+- M3b limits: the cycle reads, the close blocker and the plan provider rebuild each open month's system, so their cost
+  grows with the open history and the stock movement rows (review M2 of #531; follow-up issue); abnormal loss on
+  member consumptions is not a linear term; transfers to streams
+  outside the cycle are external values; the settlement writes no `production-cost-row` state itself (concurrency with a
+  worker batch on a cycle order is caught by the order's notices); the loop read handles purchase receipts of standard
+  items (no charges on them).

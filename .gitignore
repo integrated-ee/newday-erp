@@ -1,0 +1,44 @@
+# .NET
+bin/
+obj/
+*.user
+*.suo
+.vs/
+TestResults/
+*.nupkg
+
+# Node / TypeScript
+node_modules/
+dist/
+*.tsbuildinfo
+
+# Rust / WebAssembly plugin builds
+target/
+*.wasm
+# Prebuilt spike plugins, committed so CI needs only the .NET SDK (rebuild: spikes/plugins/plugins/build.sh)
+!spikes/plugins/wasm/*.wasm
+
+# Editors and OS
+.vscode/*
+!.vscode/extensions.json
+.idea/
+.DS_Store
+Thumbs.db
+
+# Secrets and local settings
+.env
+.env.*
+appsettings.*.local.json
+*.pfx
+
+# Spike run output
+spikes/kernel/results/
+
+# Agent worktrees
+.claude/worktrees/
+
+# Local blob store of the dev server
+.data/
+
+# Built documentation site (tools/publish-docs.sh, #461)
+.docs-site/

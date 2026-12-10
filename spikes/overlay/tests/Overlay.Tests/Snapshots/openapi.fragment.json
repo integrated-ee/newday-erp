@@ -1,0 +1,675 @@
+{
+  "openapi": "3.1.0",
+  "info": {
+    "title": "New Day ERP commands (acme)",
+    "version": "20"
+  },
+  "paths": {
+    "/commands/customer.create": {
+      "post": {
+        "operationId": "customer_create",
+        "summary": "Create a customer.",
+        "parameters": [
+          {
+            "name": "simulate",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "boolean"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/CreateCustomer"
+              }
+            }
+          }
+        },
+        "responses": {
+          "202": {
+            "description": "Accepted"
+          },
+          "422": {
+            "description": "Refused",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "array",
+                  "items": {
+                    "$ref": "#/components/schemas/CommandError"
+                  }
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/commands/sales.post-invoice": {
+      "post": {
+        "operationId": "sales_post_invoice",
+        "summary": "Post a sales invoice for a customer.",
+        "parameters": [
+          {
+            "name": "simulate",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "boolean"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/PostSalesInvoice"
+              }
+            }
+          }
+        },
+        "responses": {
+          "202": {
+            "description": "Accepted"
+          },
+          "422": {
+            "description": "Refused",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "array",
+                  "items": {
+                    "$ref": "#/components/schemas/CommandError"
+                  }
+                }
+              }
+            }
+          }
+        }
+      }
+    }
+  },
+  "components": {
+    "schemas": {
+      "CreateCustomer": {
+        "type": "object",
+        "properties": {
+          "customerNo": {
+            "type": "string"
+          },
+          "name": {
+            "type": "string"
+          },
+          "vatNo": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "currency": {
+            "type": "string"
+          },
+          "custom": {
+            "type": "object",
+            "properties": {
+              "credit_limit": {
+                "type": "number",
+                "minimum": 0,
+                "maximum": 1000000,
+                "multipleOf": 0.01,
+                "x-scale": 2,
+                "title": "Credit limit",
+                "description": "Credit limit (et: Krediidilimiit)",
+                "x-labels": {
+                  "et": "Krediidilimiit",
+                  "en": "Credit limit"
+                },
+                "x-field-type": "money",
+                "x-placement": {
+                  "section": "finance",
+                  "order": 10
+                },
+                "x-field-version": 1,
+                "x-filterable": true
+              },
+              "payment_days": {
+                "type": "number",
+                "minimum": 0,
+                "maximum": 365,
+                "multipleOf": 1,
+                "x-scale": 0,
+                "title": "Payment terms (days)",
+                "description": "Payment terms (days) (et: Maksetähtaeg (päeva))",
+                "default": 14,
+                "x-labels": {
+                  "et": "Maksetähtaeg (päeva)",
+                  "en": "Payment terms (days)"
+                },
+                "x-field-type": "number",
+                "x-placement": {
+                  "section": "finance",
+                  "order": 20
+                },
+                "x-field-version": 1
+              },
+              "region": {
+                "type": "string",
+                "enum": [
+                  "north",
+                  "south",
+                  "east",
+                  "west"
+                ],
+                "x-options": [
+                  {
+                    "key": "north",
+                    "labels": {
+                      "et": "Põhi",
+                      "en": "North"
+                    }
+                  },
+                  {
+                    "key": "south",
+                    "labels": {
+                      "et": "Lõuna",
+                      "en": "South"
+                    }
+                  },
+                  {
+                    "key": "east",
+                    "labels": {
+                      "et": "Ida",
+                      "en": "East"
+                    }
+                  },
+                  {
+                    "key": "west",
+                    "labels": {
+                      "et": "Lääs",
+                      "en": "West"
+                    }
+                  }
+                ],
+                "title": "Region",
+                "description": "Region (et: Piirkond)",
+                "x-labels": {
+                  "et": "Piirkond",
+                  "en": "Region"
+                },
+                "x-field-type": "option",
+                "x-placement": {
+                  "section": "general",
+                  "order": 10
+                },
+                "x-field-version": 1,
+                "x-filterable": true
+              },
+              "industry_code": {
+                "type": "string",
+                "maxLength": 10,
+                "pattern": "^[A-Z][0-9]{2,5}$",
+                "title": "Industry code",
+                "description": "Industry code (et: Tegevusala kood)",
+                "x-labels": {
+                  "et": "Tegevusala kood",
+                  "en": "Industry code"
+                },
+                "x-field-type": "text",
+                "x-placement": {
+                  "section": "general",
+                  "order": 20
+                },
+                "x-field-version": 1
+              },
+              "key_account": {
+                "type": "boolean",
+                "title": "Key account",
+                "description": "Key account (et: Võtmeklient)",
+                "default": false,
+                "x-labels": {
+                  "et": "Võtmeklient",
+                  "en": "Key account"
+                },
+                "x-field-type": "yes-no",
+                "x-placement": {
+                  "section": "general",
+                  "order": 30
+                },
+                "x-field-version": 1
+              },
+              "contract_end": {
+                "type": "string",
+                "format": "date",
+                "pattern": "^[0-9]{4}-[0-9]{2}-[0-9]{2}$",
+                "title": "Contract end",
+                "description": "Contract end (et: Lepingu lõpp)",
+                "x-labels": {
+                  "et": "Lepingu lõpp",
+                  "en": "Contract end"
+                },
+                "x-field-type": "date",
+                "x-placement": {
+                  "section": "general",
+                  "order": 40
+                },
+                "x-field-version": 1,
+                "x-filterable": true
+              },
+              "parent_customer": {
+                "type": "string",
+                "minLength": 1,
+                "maxLength": 64,
+                "x-link": "customer",
+                "title": "Parent company",
+                "description": "Parent company (et: Emaettevõte)",
+                "x-labels": {
+                  "et": "Emaettevõte",
+                  "en": "Parent company"
+                },
+                "x-field-type": "link",
+                "x-placement": {
+                  "section": "general",
+                  "order": 50
+                },
+                "x-field-version": 1
+              },
+              "notes": {
+                "type": "string",
+                "maxLength": 500,
+                "title": "Notes",
+                "description": "Notes (et: Märkused)",
+                "x-labels": {
+                  "et": "Märkused",
+                  "en": "Notes"
+                },
+                "x-field-type": "text",
+                "x-placement": {
+                  "section": "other",
+                  "order": 10
+                },
+                "x-field-version": 1
+              }
+            },
+            "additionalProperties": false,
+            "required": [
+              "industry_code"
+            ],
+            "x-custom-fields": "customer"
+          }
+        },
+        "required": [
+          "customerNo",
+          "name",
+          "vatNo",
+          "currency",
+          "custom"
+        ],
+        "additionalProperties": false,
+        "title": "customer.create",
+        "description": "Create a customer.",
+        "x-schema-version": 20
+      },
+      "PostSalesInvoice": {
+        "type": "object",
+        "properties": {
+          "customerNo": {
+            "type": "string"
+          },
+          "postingDate": {
+            "type": "string",
+            "format": "date"
+          },
+          "currency": {
+            "type": "string"
+          },
+          "lines": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "properties": {
+                "itemNo": {
+                  "type": "string"
+                },
+                "description": {
+                  "type": "string"
+                },
+                "quantity": {
+                  "type": "number"
+                },
+                "unitPrice": {
+                  "type": "number"
+                },
+                "custom": {
+                  "type": [
+                    "object",
+                    "null"
+                  ],
+                  "properties": {
+                    "warranty_months": {
+                      "type": "number",
+                      "minimum": 0,
+                      "maximum": 120,
+                      "multipleOf": 1,
+                      "x-scale": 0,
+                      "title": "Warranty (months)",
+                      "description": "Warranty (months) (et: Garantii (kuud))",
+                      "x-labels": {
+                        "et": "Garantii (kuud)",
+                        "en": "Warranty (months)"
+                      },
+                      "x-field-type": "number",
+                      "x-placement": {
+                        "section": "line",
+                        "order": 10
+                      },
+                      "x-field-version": 1
+                    },
+                    "serial_no": {
+                      "type": "string",
+                      "maxLength": 30,
+                      "title": "Serial number",
+                      "description": "Serial number (et: Seerianumber)",
+                      "x-labels": {
+                        "et": "Seerianumber",
+                        "en": "Serial number"
+                      },
+                      "x-field-type": "text",
+                      "x-placement": {
+                        "section": "line",
+                        "order": 20
+                      },
+                      "x-field-version": 1
+                    },
+                    "batch_item": {
+                      "type": "string",
+                      "minLength": 1,
+                      "maxLength": 64,
+                      "x-link": "item",
+                      "title": "Batch item",
+                      "description": "Batch item (et: Partii artikkel)",
+                      "x-labels": {
+                        "et": "Partii artikkel",
+                        "en": "Batch item"
+                      },
+                      "x-field-type": "link",
+                      "x-placement": {
+                        "section": "line",
+                        "order": 30
+                      },
+                      "x-field-version": 1
+                    },
+                    "gift": {
+                      "type": "boolean",
+                      "title": "Gift",
+                      "description": "Gift (et: Kingitus)",
+                      "default": false,
+                      "x-labels": {
+                        "et": "Kingitus",
+                        "en": "Gift"
+                      },
+                      "x-field-type": "yes-no",
+                      "x-placement": {
+                        "section": "line",
+                        "order": 40
+                      },
+                      "x-field-version": 1
+                    },
+                    "color": {
+                      "type": "string",
+                      "enum": [
+                        "red",
+                        "green",
+                        "blue"
+                      ],
+                      "x-options": [
+                        {
+                          "key": "red",
+                          "labels": {
+                            "et": "Punane",
+                            "en": "Red"
+                          }
+                        },
+                        {
+                          "key": "green",
+                          "labels": {
+                            "et": "Roheline",
+                            "en": "Green"
+                          }
+                        },
+                        {
+                          "key": "blue",
+                          "labels": {
+                            "et": "Sinine",
+                            "en": "Blue"
+                          }
+                        }
+                      ],
+                      "title": "Colour",
+                      "description": "Colour (et: Värv)",
+                      "x-labels": {
+                        "et": "Värv",
+                        "en": "Colour"
+                      },
+                      "x-field-type": "option",
+                      "x-placement": {
+                        "section": "line",
+                        "order": 50
+                      },
+                      "x-field-version": 1
+                    },
+                    "measured_weight": {
+                      "type": "number",
+                      "minimum": 0,
+                      "maximum": 100000,
+                      "multipleOf": 0.001,
+                      "x-scale": 3,
+                      "title": "Measured weight (kg)",
+                      "description": "Measured weight (kg) (et: Mõõdetud kaal (kg))",
+                      "x-labels": {
+                        "et": "Mõõdetud kaal (kg)",
+                        "en": "Measured weight (kg)"
+                      },
+                      "x-field-type": "number",
+                      "x-placement": {
+                        "section": "line",
+                        "order": 60
+                      },
+                      "x-field-version": 1
+                    }
+                  },
+                  "additionalProperties": false,
+                  "x-custom-fields": "sales-invoice-line"
+                }
+              },
+              "required": [
+                "itemNo",
+                "description",
+                "quantity",
+                "unitPrice"
+              ],
+              "additionalProperties": false
+            }
+          },
+          "custom": {
+            "type": [
+              "object",
+              "null"
+            ],
+            "properties": {
+              "freight": {
+                "type": "number",
+                "minimum": 0,
+                "maximum": 1000000000000000,
+                "multipleOf": 0.01,
+                "x-scale": 2,
+                "title": "Freight",
+                "description": "Freight (et: Veokulu)",
+                "x-labels": {
+                  "et": "Veokulu",
+                  "en": "Freight"
+                },
+                "x-field-type": "money",
+                "x-placement": {
+                  "section": "finance",
+                  "order": 10
+                },
+                "x-field-version": 1
+              },
+              "project_code": {
+                "type": "string",
+                "maxLength": 20,
+                "title": "Project code",
+                "description": "Project code (et: Projekti kood)",
+                "x-labels": {
+                  "et": "Projekti kood",
+                  "en": "Project code"
+                },
+                "x-field-type": "text",
+                "x-placement": {
+                  "section": "general",
+                  "order": 10
+                },
+                "x-field-version": 1
+              },
+              "delivery_date": {
+                "type": "string",
+                "format": "date",
+                "pattern": "^[0-9]{4}-[0-9]{2}-[0-9]{2}$",
+                "title": "Delivery date",
+                "description": "Delivery date (et: Tarnekuupäev)",
+                "x-labels": {
+                  "et": "Tarnekuupäev",
+                  "en": "Delivery date"
+                },
+                "x-field-type": "date",
+                "x-placement": {
+                  "section": "general",
+                  "order": 20
+                },
+                "x-field-version": 1
+              },
+              "po_reference": {
+                "type": "string",
+                "maxLength": 35,
+                "title": "PO reference",
+                "description": "PO reference (et: Ostutellimuse viide)",
+                "x-labels": {
+                  "et": "Ostutellimuse viide",
+                  "en": "PO reference"
+                },
+                "x-field-type": "text",
+                "x-placement": {
+                  "section": "general",
+                  "order": 30
+                },
+                "x-field-version": 1
+              },
+              "approved": {
+                "type": "boolean",
+                "title": "Approved",
+                "description": "Approved (et: Kinnitatud)",
+                "x-labels": {
+                  "et": "Kinnitatud",
+                  "en": "Approved"
+                },
+                "x-field-type": "yes-no",
+                "x-placement": {
+                  "section": "general",
+                  "order": 40
+                },
+                "x-field-version": 1
+              },
+              "discount_reason": {
+                "type": "string",
+                "enum": [
+                  "volume",
+                  "loyalty",
+                  "damage"
+                ],
+                "x-options": [
+                  {
+                    "key": "volume",
+                    "labels": {
+                      "et": "Kogus",
+                      "en": "Volume"
+                    }
+                  },
+                  {
+                    "key": "loyalty",
+                    "labels": {
+                      "et": "Lojaalsus",
+                      "en": "Loyalty"
+                    }
+                  },
+                  {
+                    "key": "damage",
+                    "labels": {
+                      "et": "Kahjustus",
+                      "en": "Damage"
+                    }
+                  }
+                ],
+                "title": "Discount reason",
+                "description": "Discount reason (et: Allahindluse põhjus)",
+                "x-labels": {
+                  "et": "Allahindluse põhjus",
+                  "en": "Discount reason"
+                },
+                "x-field-type": "option",
+                "x-placement": {
+                  "section": "general",
+                  "order": 50
+                },
+                "x-field-version": 1
+              }
+            },
+            "additionalProperties": false,
+            "x-custom-fields": "sales-invoice"
+          }
+        },
+        "required": [
+          "customerNo",
+          "postingDate",
+          "currency",
+          "lines"
+        ],
+        "additionalProperties": false,
+        "title": "sales.post-invoice",
+        "description": "Post a sales invoice for a customer.",
+        "x-schema-version": 20
+      },
+      "CommandError": {
+        "type": "object",
+        "properties": {
+          "code": {
+            "type": "string"
+          },
+          "field": {
+            "type": "string"
+          },
+          "rule": {
+            "type": "string"
+          },
+          "suggestedCommand": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "default": null
+          }
+        },
+        "required": [
+          "code",
+          "field",
+          "rule"
+        ],
+        "additionalProperties": false
+      }
+    }
+  }
+}

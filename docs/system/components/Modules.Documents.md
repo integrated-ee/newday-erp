@@ -1,0 +1,260 @@
+# Documents and Inbox (`src/NewDay.Modules.Documents`)
+
+> Turns posted sales documents into PDF/A-3b files, stores files, emails documents and takes in incoming files. The
+> project holds two hosted modules. `documents` owns document templates, rendering (Fluid Liquid templates converted
+> to PDF by Gotenberg), the issue snapshot that makes a document "as posted", attachments and uploads, the
+> content-addressed content store and document email. `inbox` takes in files from mailboxes and uploads, classifies
+> them and hands them on to the module that reads them (e-invoices, bank statements). Rendering and sending run in
+> workers outside the command path. The commands only record what the workers did. Country-neutral: country templates
+> come from localization modules through `ISystemTemplateSource`.
+
+**Specs:** [slice-2/documents.md](../../specs/slice-2/documents.md) (D*),
+[documents-as-posted.md](../../specs/documents-as-posted.md), [file-upload.md](../../specs/file-upload.md) (FU*),
+[slice-4/email.md](../../specs/slice-4/email.md) (E*),
+[slice-4/inbound-channels.md](../../specs/slice-4/inbound-channels.md) (IN*),
+[slice-4/inbox-hand-on.md](../../specs/slice-4/inbox-hand-on.md),
+[slice-4/seller-master-data.md](../../specs/slice-4/seller-master-data.md) (SM*),
+[company-time-zone.md](../../specs/slice-4/company-time-zone.md) (Z42),
+[standalone-credit-memos.md](../../specs/standalone-credit-memos.md) (SCM45),
+[provenance-and-activity-log.md](../../specs/provenance-and-activity-log.md),
+[generated-module-routes.md](../../specs/generated-module-routes.md).
+**Reference:** [documents](../reference/documents.md), [inbox](../reference/inbox.md) (generated).
+
+## Concepts
+
+- **Document type**: `sales-invoice` or `sales-credit-memo`. No other types render today. Languages are `en` and
+  `et`. The template contract version is `1.0.0`.
+- **Template**: a versioned record with code, name, document type, language, body (max 128 KiB), header and footer
+  (max 16 KiB each). Code: 1–64 characters, lowercase letters, digits, `-` and `.`.
+- **System template**: a built-in template from an `ISystemTemplateSource`. The module ships
+  `system.sales-invoice.en` and `system.sales-credit-memo.en` (`NeutralTemplates`). `Localization.EE` adds country
+  templates.
+- **Issue snapshot**: `documents.document-issued`, written in the same decision as the posting. It holds the seller
+  and customer details as they were when the document was posted. The PDF is rendered from this snapshot, not from
+  current master data (spec documents-as-posted).
+- **Rendered version**: each render of a document is a numbered version with the SHA-256 of its HTML and the PDF stored
+  as an attachment with source `Rendered`.
+- **Attachment**: a file linked to any record (`{kind}:{key}`), stored once per company by content hash.
+- **Inbox item**: one received file with its channel (`Mailbox`, `FileDrop`, `Upload`), kind (`e-invoice`,
+  `bank-statement`, `other`, `unreadable`, `too-large`), provenance and status.
+
+## Streams and state
+
+| Stream / record | Kind | State |
+|---|---|---|
+| `documents.template/{company}:{code}` | versioned record (record version = template version) | `DocumentTemplateState` |
+| `documents.template-selection/{company}:{type}:{lang}` | record | the company's template for a type and language |
+| `documents.party-template/{company}:{customerId}:{type}` | record | the template pinned for one customer |
+| `documents.company-profile/{company}` | record | default language, plus legacy seller fields (read only by the upgrade) |
+| `documents.document/{company}:{type}:{no}` | event stream | `DocumentRenderState`: versions, last failure, render requests, pending request |
+| `documents.issued/{company}:{type}:{no}` | event stream | the `documents.document-issued` snapshot |
+| `documents.attachments/{company}:{escaped record}` | event stream | attachments of one record |
+| `email.message/{company}:{messageId}` | event stream | one outgoing message and its status |
+| `email.daily/{company}:{yyyy-MM-dd}` | event stream | sends counted per UTC day |
+| `email.address/{company}:{escaped normalized address}` | event stream | flags on a recipient address |
+| `inbox.item/{company}:{itemId}` | event stream | one inbox item |
+| `inbox.mailbox/{company}` | event stream | the company's assigned inbound address |
+
+Read models: `documents.attachments` (by id), `documents.attachments-by-record` (key
+`{companyN}|{record}|{ticks}|{id}`), `email.messages`, `email.open`, list index `inbox.item-list` (v2).
+
+**Content store** (`ContentStore`): blob container `t-{tenantN}`, blob name `c-{companyN}/sha256/{2 hex}/{64 hex}`.
+Write-once, deduplicated per company, the hash is checked again on read. Content source kind `file`, reference
+`sha256:{hex}`. Blobs go through the platform `IBlobStore` (local implementation by default).
+
+## Commands
+
+The error codes per command are in the reference pages. The main rules:
+
+| Command | What it does | Notable errors |
+|---|---|---|
+| `documents.define-template` | Checks the template (syntax, contract fields, limits) and saves the next version. | `template.syntax`, `template.unknown-field`, `template.limit-exceeded`, `template.filter-not-allowed`, `template.timestamp-not-allowed`, `template.too-large`, `template.code-invalid`, `template.name-required`, `template.body-required`, `template.unknown-document-type`, `template.language-unsupported`, `template.contract-version-unsupported` |
+| `documents.activate-template-version` | Makes a template version the company's template for its type and language. | `template.not-found`, `template.version-not-found` |
+| `documents.set-template-for-party` | Pins a template to one customer for a type. | `document.unknown-customer`, `template.wrong-document-type` |
+| `documents.set-company-profile` | Sets the default document language. Needs a reason. | `document-profile.seller-moved` when legacy seller fields are sent (suggests `company.set-details`) |
+| `documents.request-render` | Asks for a new rendered version of a posted document. | `document.unknown-document`, `document.credit-memo-not-issued` (standalone credit memo not posted), `document.render-pending`, `document.reason-required` (a version already exists) |
+| `documents.record-rendering` (internal) | Records a finished render: `documents.document-rendered` plus `attachment.added` (source `Rendered`). | `document.already-rendered`, `attachment.sha256-invalid`, length over 50 MiB |
+| `documents.record-render-failure` (internal) | Records a failed render. | |
+| `attachment.add` | Links a stored file to a record. The attachment id is the command id. | `attachment.sha256-invalid`, `.file-name-invalid`, `.media-type-invalid`, `.media-type-not-allowed`, `.length-invalid` (1 to 52,428,800 bytes), `.record-invalid`, `.source-reserved` (`Rendered`), `.duplicate` |
+| `attachment.remove` | Compensating command for `attachment.add`. | `attachment.not-found`, `attachment.rendered-document` |
+| `email.send` | Queues a rendered document for email. Persons only. | `email.person-only`, `document.unknown-document`, `email.document-not-rendered`, `email.recipient-required`, `email.address-invalid`, `email.address-suppressed`, `email.message-too-long` (2000 characters) |
+| `email.record-sent`, `email.record-failure`, `email.record-delivery-status` (internal) | Record what the email worker or a provider reported. | |
+| `email.clear-address-flag` | Clears a flag on a recipient address. Needs a reason. | `email.address-not-flagged` |
+| `inbox.receive` | Records a received file. The item id is derived from tenant, company and SHA-256. | `inbox.duplicate`, `inbox.sha256-invalid`, `.length-invalid`, `.file-name-invalid`, `.media-type-not-allowed`, `.received-at-invalid`, `.provenance-invalid`, `.classification-invalid` |
+| `inbox.complete` | Marks the item done and links the record made from it. | `inbox.record-invalid` |
+| `inbox.dismiss` | Dismisses an item. Needs a reason. | |
+| `inbox.reopen` | Compensating command for complete and dismiss. | `inbox.item-already-new` |
+| `inbox.assign-address` | Sets the company's inbound address once. | `inbox.address-assigned` |
+| `inbox.record-hand-on-refusal` (internal) | Records that the reading module refused the file. | `inbox.hand-on-mismatch`, `.hand-on-invalid`, `.content-missing`, `.content-damaged`, `.hand-on-failed` |
+
+**Validators and contributors on Sales commands:**
+
+- `IssueGuard` (validator on `sales.post-invoice` and `sales.post-credit-memo`) refuses with
+  `documents.seller-details-required` while the legacy seller in the company profile has not been copied to the
+  company details.
+- `DocumentIssues.InvoiceIssue` and `CreditMemoIssue` (contributors) add `documents.document-issued` to the
+  posting's own decision. The snapshot commits with the posting or not at all.
+
+No ledger postings.
+
+## Events
+
+| Event | Stream |
+|---|---|
+| `documents.document-issued` | `documents.issued/...` |
+| `documents.render-requested`, `documents.document-rendered` (version, HTML SHA-256, time zone, ...), `documents.document-render-failed` | `documents.document/...` |
+| `attachment.added`, `attachment.removed` | `documents.attachments/...` |
+| `email.requested`, `email.sent`, `email.failed`, `email.delivery-status-recorded` | `email.message/...` |
+| `email.send-counted` | `email.daily/...` |
+| `email.address-flagged` (hard bounce, complaint or suppressed), `email.address-flag-cleared` | `email.address/...` |
+| `inbox.item-received`, `inbox.item-completed`, `inbox.item-dismissed`, `inbox.item-reopened`, `inbox.hand-on-refused` | `inbox.item/...` |
+| `inbox.address-assigned` | `inbox.mailbox/...` |
+
+Email statuses: `requested`, `sent`, `delivered`, `soft-bounce`, `hard-bounce`, `complaint`, `suppressed`,
+`failed`.
+
+Consumers: the render worker reads `sales.invoice-posted`, `sales.credit-memo-posted` and
+`documents.render-requested`. E-invoicing and Banking read inbox items through the hand-on service.
+
+## Read side
+
+`DocumentRoutes` declares the status, preview and content routes once (`EndpointContract`); `DocumentsServer` maps them
+with `MapContract`, which checks the route operation first, and each is an MCP read tool that runs the route's own
+handler (spec [mcp-parity](../../specs/mcp-parity.md) decision 6): `get_document_status`, `preview_document` and
+`get_attachment_content` (the two file routes answer an embedded resource).
+
+| Route | Operation / scope | What it does |
+|---|---|---|
+| `GET /documents/{type}/{no}` | member operation `documents.read` | render status and versions as a `DocumentStatusResponse` (pending: `status` and `versions` only; failed: also `error`; rendered: the latest version's fields, `reason` written even when null, times UTC in the round-trip format) |
+| `POST /documents/{type}/{no}/preview` | `documents.preview` (scope `documents.write`, and a role whose patterns cover it: the seeded Bookkeeping set holds it); with `templateCode`, also `documents.admin` | body `DocumentPreviewRequest` (`format` pdf (default) or html, `templateCode`, `language`, `renderTime`); renders HTML or PDF without saving. 404 unknown document, 503 renderer unavailable, 422 otherwise |
+| `POST /attachments/content` | `attachment.upload`, `documents.write` | multipart upload, max 50 MiB. Media type is detected from the bytes (PDF, PNG, JPEG, TIFF, XML, CSV; never HTML or SVG). The file name is cleaned. 201 new, 200 duplicate |
+| `GET /attachments/{id}/content` | member operation `documents.read` | file bytes; content not from the render worker is refused to agents (403 `read.untrusted-content`) |
+| `POST /files` | `files.upload`, `inbox.write` | upload into the inbox (channel `Upload`) |
+| `GET /inbox/{itemId}/content` | | the item's file |
+
+`MultipartUpload` allows 4 concurrent uploads and waits up to 30 s for a slot, then answers 503 `upload.busy` with
+`Retry-After: 10`. Banking's statement upload uses it too (`InternalsVisibleTo NewDay.Modules.Banking`).
+
+`POST /files` (`InboxRoutes.UploadFile`, MCP tool `upload_inbox_file`, renamed from `upload_file`) and
+`POST /attachments/content` (`DocumentRoutes.AttachmentContentUpload`, tool `upload_attachment_content`, no reason) are
+declared `EndpointContract`s with an `Upload` and mapped with `MapContract` (#578): the endpoint filter checks the
+operation before the body is read, which replaced the routes' own `MultipartUpload.Denied` check. So a caller who is
+not a member of the company now gets the operation's refusal (403 from the access policy) before the read access
+check that answered it before. An MCP tool call sends
+them the same multipart body as REST (Contracts.md).
+
+Queries and views: `attachment.list` (filter by record), `email.list`, query and view `inbox.items`, record view
+`inbox-item`. `EmailQueueSource` (an `IQueueSource`) puts messages "not sent yet" after 30 minutes into the work
+queue.
+
+## Extension points
+
+| Slot / hook | Role |
+|---|---|
+| `ISystemTemplateSource` | Filled by `DocumentsModule` (neutral templates) and by localizations (`Localization.EE`). |
+| `IInboundClassifierSource` | Filled by `BankModule` and `EInvoicingModule`. Decides an inbox item's kind. `InboundXml` reads the first 64 KiB with DTDs off. |
+| `InboxHandOnService.Add` | E-invoicing registers subscriber `e-invoicing.inbox` → `e-invoice.receive`. Banking registers `bank.inbox` → `bank-import.propose`. |
+| `IPdfRenderer` | `GotenbergPdfRenderer`. |
+| `IInboundMailProvider` | `LocalInboundMailProvider` (in memory). No real mailbox provider yet. |
+| `IEmailTransport` | `SmtpEmailTransport` (MailKit, MIT): StartTls, Tls or None. |
+
+**Template selection** (`TemplateSelector`, spec D9). L = the customer's language, else the profile default, else
+`en`. D = the profile default, else `en`. First match wins:
+
+1. The template pinned for the customer.
+2. The company's template for (type, L), then (type, D).
+3. System template (type, L, country), then (type, L, neutral).
+4. System template (type, D, country), then (type, D, neutral).
+5. System template (type, `en`, neutral).
+
+**Template engine** (`TemplateEngine`, Fluid). Output is HTML-encoded. Filters: `money`, `price`, `number`,
+`quantity`, `percent`, `date`. `raw` and filters that grow output are refused. `TemplateContractCheck` allows nesting
+up to 100 and ranges up to 10,000. A render has 5 s and a 256 MiB allocation cap. The page's Content-Security-Policy
+blocks scripts and network. Font: Roboto (Apache-2.0).
+
+## Workers and integrations
+
+**`DocumentsWorker`** (hosted service). Subscriber `documents.render` under a `SubscriberLease`, so one instance runs.
+Polls every `Documents:PollInterval` (default 2 s). Does not start without `Gotenberg:Url` or without a
+`PostgresKernel`. At start it runs `SellerDetailsUpgrade` (actor `seller-details-upgrade`), which copies a legacy
+profile seller into `company.set-details`.
+
+**`DocumentRenderWorker`** (actor `documents.render`, system). For each trigger it builds the model from the issue
+snapshot (or the current seller when no snapshot exists), selects the template, renders HTML at the commit time in the
+company time zone, converts it to PDF and stores it in the content store, then sends `documents.record-rendering`.
+Command ids are version-8 GUIDs derived from the trigger's stream and version, so redelivery cannot render twice.
+
+**`RenderRetries`**: transient failures retry until they pass. A renderer rejection gets 2 attempts, other failures 5
+(`Documents:MaxAttempts`). Then `documents.record-render-failure` with `renderer.rejected` or
+`document.render-error`. Attempts are counted in memory.
+
+**`GotenbergPdfRenderer`**: `POST /forms/chromium/convert/html` with `pdfa=PDF/A-3b`, A4. `GET /version` is the
+health check.
+
+**`DocumentEmailWorker`** (actor `documents.email`, subscriber `documents.email`). Sends `email.requested`
+messages with the PDF attached. Limit 200 messages per company per UTC day; over the limit a message is held. The
+Message-ID is `{id}@{sender domain}`.
+
+**`EmailWorkerService`**: every minute it sweeps `email.open` under an advisory lock. Deferred (4xx) and held
+messages retry with backoff. After 5 attempts the message fails. Needs `Email:Smtp:Host` and `Email:From`. Without a
+host nothing is sent.
+
+**`InboxMailboxService`** (every `Inbox:PollInterval`, default 1 min), for every tenant the host's `TenancyGuard`
+returns (none while the one-tenant-per-database check fails, #449). Assigns addresses
+`{prefix}.{slug}-{suffix}@{domain}` (defaults `invoices`, `in.localhost`). `InboundMailWorker` (actor
+`inbox.mailbox`) turns each message attachment into `inbox.receive`. After 5 failed attempts it records the message
+as an `unreadable` item. The mail subject and body are never read (design rule 7).
+
+**`InboxHandOnService`**: per registered subscriber, hands new items of its kind to the reading module's command. At
+most 10 attempts, backoff doubling up to 5 minutes, at most 50 recorded errors. The sender counts as authenticated
+when DMARC passed or a person uploaded the file.
+
+**Inbox limits**: file 25 MiB; classification reads up to 10 MiB; statement parsing up to 5 MiB; raw mail message up
+to 30 MiB; message id up to 255 characters. `InboundMediaTypes` detects the type from the bytes; `message/rfc822` is
+allowed for the mailbox channel only. `FileDrop` exists as a channel but has no worker.
+
+## Invariants
+
+| Invariant | Proved by |
+|---|---|
+| The document model equals the posting | `DocumentPropertyTests.Property_the_model_equals_the_posting` |
+| Rendering is deterministic and encodes descriptions; the same content renders to the same hash | `DocumentPropertyTests`, `GoldenTests`, `TemplateEngineTests`, `InjectionTests` |
+| The content hash is the SHA-256 of page, header and footer | `DocumentPropertyTests` |
+| Each document renders exactly once however often events are redelivered | `DocumentPropertyTests`, `RenderWorkerTests` |
+| Replay rebuilds documents and attachments | `DocumentPropertyTests` |
+| A render depends only on the log up to the document's posting | `AsPostedPropertyTests.Property_a_render_depends_only_on_the_log_up_to_the_documents_posting`, `AsPostedGoldenTests` |
+| Template selection follows the fallback order | `TemplateSelectionTests` |
+| Content is write-once and verified on read | `ContentStoreTests` |
+| Inbox duplicates are found by hash, exactly when the content already has an item; provenance is recorded | `InboxPropertyTests`, `InboxPostgresTests` |
+| Hand-on happens at most once, in any order, simulate equals commit, never after a person completed the item | `HandOnPropertyTests`, `HandOnPostgresTests` |
+| Email commands simulate as they commit; the worker sends each message once | `EmailPropertyTests`, the `Email/*` tests |
+| A bad mail message ends as an unreadable item, never a stuck worker | `PoisonMailTests`, `MailboxTests` |
+
+Other tests: `GotenbergRendererTests`, `AttachmentTests`, `AttachmentUpload*Tests`, `SellerDetailsUpgradeTests`.
+
+## Person texts in documents (#508)
+
+Spec [invoice-line-person-names](../../specs/invoice-line-person-names.md).
+
+- `DocumentLine.Description` is the display text of the posted line (`SalesLineText.Display`). A line with a person
+  text also carries `ItemName` (the posted plaintext description) and `PersonText`, which the e-invoice builder uses;
+  both are null otherwise, so models without person texts are unchanged.
+- `ContentStore.PinAsync` / `PinnedAsync`: a write-once name to content pointer (`c-{company}/pins/{name}`), used by
+  the e-invoice worker to resend an attempt's bytes.
+
+## Untrusted file names and content (#576)
+
+Spec [agent-redaction](../../specs/agent-redaction.md). Inbox file names, senders, recipients and message ids, the `ReceiveInboundFile` command, attachment file
+names (`AttachmentInfo`, `AttachmentRow`, `AttachmentAdded`, `AddAttachment`) and delivery details are
+`[UntrustedText]` (the row types' `FileName` became nullable). `GET` of an inbox item's content and of an attachment that
+was not rendered by the system are refused for a redacted reader with 403 `read.untrusted-content` (`source` is the
+channel: mailbox, file-drop or upload). Inbound mail and the hand-on store the e-mail source id via
+`SourceIds.OfEmail`. `UploadedContent` is a public top-level record whose `FileName` is `[AgentVisible]`.
+
+## Known limits and follow-ups
+
+- Only sales invoices and credit memos render. Quotes, orders and purchase documents have no printable document.
+- No provider delivery-report adapter or webhook exists. `email.record-delivery-status` is only callable directly.
+- `FileDrop` has no worker; the only mailbox provider is the in-memory local one.
+- Render attempts are counted in memory and restart from zero when the worker restarts.
+- `documents.company-profile` still carries the legacy seller fields; they are read only by `SellerDetailsUpgrade`.

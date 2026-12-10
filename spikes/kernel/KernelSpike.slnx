@@ -1,0 +1,16 @@
+<Solution>
+  <Folder Name="/src/">
+    <Project Path="src/Spike.Cli/Spike.Cli.csproj" />
+    <Project Path="src/Spike.Harness/Spike.Harness.csproj" />
+    <Project Path="src/Spike.Model/Spike.Model.csproj" />
+    <Project Path="src/Spike.Paths/Spike.Paths.csproj" />
+    <Project Path="src/Spike.Simulate/Spike.Simulate.csproj" />
+  </Folder>
+  <Folder Name="/plugins/">
+    <Project Path="../plugins/src/PluginSpike.Host/PluginSpike.Host.csproj" />
+    <Project Path="../plugins/src/PluginSpike.Policy/PluginSpike.Policy.csproj" />
+  </Folder>
+  <Folder Name="/tests/">
+    <Project Path="tests/Spike.Tests/Spike.Tests.csproj" />
+  </Folder>
+</Solution>

@@ -1,0 +1,166 @@
+{
+  "type": "object",
+  "properties": {
+    "entity": {
+      "type": "string"
+    },
+    "name": {
+      "type": "string"
+    },
+    "labels": {
+      "type": "object",
+      "properties": {
+        "et": {
+          "type": "string"
+        },
+        "en": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "et",
+        "en"
+      ],
+      "additionalProperties": false
+    },
+    "type": {
+      "enum": [
+        "text",
+        "number",
+        "money",
+        "date",
+        "yes-no",
+        "option",
+        "link"
+      ]
+    },
+    "constraints": {
+      "type": [
+        "object",
+        "null"
+      ],
+      "properties": {
+        "required": {
+          "type": "boolean",
+          "default": false
+        },
+        "maxLength": {
+          "type": [
+            "integer",
+            "null"
+          ],
+          "default": null
+        },
+        "pattern": {
+          "type": [
+            "string",
+            "null"
+          ],
+          "default": null
+        },
+        "min": {
+          "type": [
+            "number",
+            "null"
+          ],
+          "default": null
+        },
+        "max": {
+          "type": [
+            "number",
+            "null"
+          ],
+          "default": null
+        },
+        "scale": {
+          "type": [
+            "integer",
+            "null"
+          ],
+          "default": null
+        }
+      },
+      "additionalProperties": false,
+      "default": null
+    },
+    "default": {
+      "default": null
+    },
+    "placement": {
+      "type": [
+        "object",
+        "null"
+      ],
+      "properties": {
+        "section": {
+          "type": "string"
+        },
+        "order": {
+          "type": "integer"
+        }
+      },
+      "required": [
+        "section",
+        "order"
+      ],
+      "additionalProperties": false,
+      "default": null
+    },
+    "options": {
+      "type": [
+        "array",
+        "null"
+      ],
+      "items": {
+        "type": "object",
+        "properties": {
+          "key": {
+            "type": "string"
+          },
+          "labels": {
+            "type": "object",
+            "properties": {
+              "et": {
+                "type": "string"
+              },
+              "en": {
+                "type": "string"
+              }
+            },
+            "required": [
+              "et",
+              "en"
+            ],
+            "additionalProperties": false
+          }
+        },
+        "required": [
+          "key",
+          "labels"
+        ],
+        "additionalProperties": false
+      },
+      "default": null
+    },
+    "linkTo": {
+      "type": [
+        "string",
+        "null"
+      ],
+      "default": null
+    },
+    "filterable": {
+      "type": "boolean",
+      "default": false
+    }
+  },
+  "required": [
+    "entity",
+    "name",
+    "labels",
+    "type"
+  ],
+  "additionalProperties": false,
+  "title": "schema.add-field",
+  "description": "Add a custom field to an entity for this tenant."
+}

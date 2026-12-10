@@ -1,0 +1,63 @@
+<Solution>
+  <Folder Name="/src/">
+    <Project Path="src/NewDay.AppHost/NewDay.AppHost.csproj" />
+    <Project Path="src/NewDay.Contracts/NewDay.Contracts.csproj" />
+    <Project Path="src/NewDay.Host/NewDay.Host.csproj" />
+    <Project Path="src/NewDay.Kernel.Abstractions/NewDay.Kernel.Abstractions.csproj" />
+    <Project Path="src/NewDay.Kernel.Testing/NewDay.Kernel.Testing.csproj" />
+    <Project Path="src/NewDay.Kernel/NewDay.Kernel.csproj" />
+    <Project Path="src/NewDay.Localization.EE/NewDay.Localization.EE.csproj" />
+    <Project Path="src/NewDay.Localization.EU/NewDay.Localization.EU.csproj" />
+    <Project Path="src/NewDay.Modules.Banking/NewDay.Modules.Banking.csproj" />
+    <Project Path="src/NewDay.Modules.Contracts/NewDay.Modules.Contracts.csproj" />
+    <Project Path="src/NewDay.Modules.Crm/NewDay.Modules.Crm.csproj" />
+    <Project Path="src/NewDay.Modules.EInvoicing/NewDay.Modules.EInvoicing.csproj" />
+    <Project Path="src/NewDay.Modules.Finance/NewDay.Modules.Finance.csproj" />
+    <Project Path="src/NewDay.Modules.Inventory/NewDay.Modules.Inventory.csproj" />
+    <Project Path="src/NewDay.Modules.Orders/NewDay.Modules.Orders.csproj" />
+    <Project Path="src/NewDay.Modules.Ledger/NewDay.Modules.Ledger.csproj" />
+    <Project Path="src/NewDay.Modules.Manufacturing/NewDay.Modules.Manufacturing.csproj" />
+    <Project Path="src/NewDay.Modules.Planning/NewDay.Modules.Planning.csproj" />
+    <Project Path="src/NewDay.Modules.Documents/NewDay.Modules.Documents.csproj" />
+    <Project Path="src/NewDay.Modules.Payments/NewDay.Modules.Payments.csproj" />
+    <Project Path="src/NewDay.Modules.Projects/NewDay.Modules.Projects.csproj" />
+    <Project Path="src/NewDay.Modules.Purchasing/NewDay.Modules.Purchasing.csproj" />
+    <Project Path="src/NewDay.Modules.Reporting/NewDay.Modules.Reporting.csproj" />
+    <Project Path="src/NewDay.Modules.Sales/NewDay.Modules.Sales.csproj" />
+    <Project Path="src/NewDay.Modules.TaxReturns/NewDay.Modules.TaxReturns.csproj" />
+    <Project Path="src/NewDay.Server/NewDay.Server.csproj" />
+    <Project Path="src/NewDay.ServiceDefaults/NewDay.ServiceDefaults.csproj" />
+  </Folder>
+  <Folder Name="/tests/">
+    <Project Path="tests/NewDay.Architecture.Tests/NewDay.Architecture.Tests.csproj" />
+    <Project Path="tests/NewDay.Contracts.Tests/NewDay.Contracts.Tests.csproj" />
+    <Project Path="tests/NewDay.DemoData.Tests/NewDay.DemoData.Tests.csproj" />
+    <Project Path="tests/NewDay.Host.Tests/NewDay.Host.Tests.csproj" />
+    <Project Path="tests/NewDay.Kernel.Postgres.Tests/NewDay.Kernel.Postgres.Tests.csproj" />
+    <Project Path="tests/NewDay.Kernel.Tests/NewDay.Kernel.Tests.csproj" />
+    <Project Path="tests/NewDay.Localization.EE.Tests/NewDay.Localization.EE.Tests.csproj" />
+    <Project Path="tests/NewDay.Localization.EU.Tests/NewDay.Localization.EU.Tests.csproj" />
+    <Project Path="tests/NewDay.Modules.Banking.Tests/NewDay.Modules.Banking.Tests.csproj" />
+    <Project Path="tests/NewDay.Modules.Documents.Tests/NewDay.Modules.Documents.Tests.csproj" />
+    <Project Path="tests/NewDay.Modules.Contracts.Tests/NewDay.Modules.Contracts.Tests.csproj" />
+    <Project Path="tests/NewDay.Modules.Documents.Inbox.Tests/NewDay.Modules.Documents.Inbox.Tests.csproj" />
+    <Project Path="tests/NewDay.Modules.Crm.Tests/NewDay.Modules.Crm.Tests.csproj" />
+    <Project Path="tests/NewDay.Modules.EInvoicing.Tests/NewDay.Modules.EInvoicing.Tests.csproj" />
+    <Project Path="tests/NewDay.Modules.Finance.Tests/NewDay.Modules.Finance.Tests.csproj" />
+    <Project Path="tests/NewDay.Modules.Inventory.Tests/NewDay.Modules.Inventory.Tests.csproj" />
+    <Project Path="tests/NewDay.Modules.Ledger.Tests/NewDay.Modules.Ledger.Tests.csproj" />
+    <Project Path="tests/NewDay.Modules.Manufacturing.Tests/NewDay.Modules.Manufacturing.Tests.csproj" />
+    <Project Path="tests/NewDay.Modules.Orders.Tests/NewDay.Modules.Orders.Tests.csproj" />
+    <Project Path="tests/NewDay.Modules.Payments.Tests/NewDay.Modules.Payments.Tests.csproj" />
+    <Project Path="tests/NewDay.Modules.Planning.Tests/NewDay.Modules.Planning.Tests.csproj" />
+    <Project Path="tests/NewDay.Modules.Projects.Tests/NewDay.Modules.Projects.Tests.csproj" />
+    <Project Path="tests/NewDay.Modules.Purchasing.Tests/NewDay.Modules.Purchasing.Tests.csproj" />
+    <Project Path="tests/NewDay.Modules.Reporting.Tests/NewDay.Modules.Reporting.Tests.csproj" />
+    <Project Path="tests/NewDay.Modules.Sales.Tests/NewDay.Modules.Sales.Tests.csproj" />
+    <Project Path="tests/NewDay.Modules.TaxReturns.Tests/NewDay.Modules.TaxReturns.Tests.csproj" />
+  </Folder>
+  <Folder Name="/tools/">
+    <Project Path="tools/NewDay.DemoData/NewDay.DemoData.csproj" />
+    <Project Path="tools/NewDay.E2EHost/NewDay.E2EHost.csproj" />
+  </Folder>
+</Solution>

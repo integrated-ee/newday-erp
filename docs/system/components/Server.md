@@ -1,0 +1,146 @@
+# Server (`src/NewDay.Server`)
+
+> The executable and composition root. It picks the modules and country packs this distribution ships, registers the
+> channels and scheduled inputs that need concrete implementations (e-invoice operator, tax authority, exchange rates),
+> seeds the demo company in development, and runs the [Host](Host.md). It is the only product project that names
+> country packs (`NewDay.Localization.EE`, `NewDay.Localization.EU`) and business modules. It holds no domain logic.
+> Locally it is started by `NewDay.AppHost` (.NET Aspire) with the shared `NewDay.ServiceDefaults`; those two have no
+> pages of their own and are described here.
+
+**Specs:** [slice-2/currencies](../../specs/slice-2/currencies.md) (X57 exchange rate sources, X66 the `ecb-rates`
+schedule), [slice-3/tax-returns](../../specs/slice-3/tax-returns.md) (K56 filing channels),
+[slice-3/e-invoicing](../../specs/slice-3/e-invoicing.md) (local operator),
+[slice-4/contracts](../../specs/slice-4/contracts.md) (C32 scheduled billing),
+[slice-2/purchases](../../specs/slice-2/purchases.md) (P59, P60 demo vendors and pack upgrade),
+[vat-from-item](../../specs/vat-from-item.md), [vat-treatment-person-only](../../specs/vat-treatment-person-only.md).
+**ADRs:** [0001 solution foundation](../../adr/0001-solution-foundation.md),
+[0008 slice 1 read surface](../../adr/0008-slice1-read-surface.md) (item 9: demo seed environments).
+**Reference:** none of its own; the commands are the modules' (see [reference](../reference/README.md)).
+
+## Concepts
+
+- **Distribution**: the list of modules one server build ships, in hook order (`Distribution.Modules()`). The contract
+  drift test generates `contracts/` from the same list, so the checked-in contracts are the shipped ones.
+- **Composition root**: `ServerApp.Build` — the host builder plus what only the executable may decide.
+- **Demo company**: the Estonian company `DevTenant.DemoCompanyId` in the dev tenant, created through ordinary kernel
+  plans.
+- **Local stand-ins**: the e-invoice operator (`LocalOperatorChannel`), the tax authority channel
+  (`LocalEmtaFilingChannel`) and fixed exchange rates (`FixedExchangeRateSource`), used without network or credentials.
+
+## Streams and state
+
+None of its own. The demo seed writes through the kernel only (plans from `EstonianDemoCompany` in
+`NewDay.Localization.EE`).
+
+## Commands
+
+None of its own. The demo seed executes these plans (all idempotent: a restart is a duplicate):
+
+| Plan | Actor | What it does |
+|---|---|---|
+| `EstonianDemoCompany.Plan` | system (`seed`) | Creates the company, its current fiscal year and the Estonian pack. On `company-exists`, it probes earlier years with simulate (up to 10 back, stopping at the first year without `company-fiscal-year-gap`) and opens each year up to today. |
+| `CurrentPackPlan` | system | Upgrades a company on an older Estonian pack (P60); `setup-pack-already-applied` means up to date. |
+| `EuPackPlan` | `admin@dev`, scope `setup.admin` | The EU pack and its daily `ecb-rates` schedule (X66). Runs as a person because a schedule runs as the principal who saved it. |
+| `EInvoicingPlan` | `admin@dev`, scope `setup.admin` | E-invoicing through the local operator. |
+| `DemoDataPlan` | `admin@dev` | Demo customers and a USD rate (R1). |
+| `DemoVendorsPlan` | `admin@dev` | Demo vendors (P59). |
+| `DemoTreatmentsPlans` | `admin@dev` | One plan per demo party: its VAT treatment. Only a person puts a treatment in effect (vat-treatment-person-only decision 11). |
+| `DemoProjectsPlan` | system | Calendar, resources, WIP accounts and setup, and a project for the first demo customer (services J68). |
+
+Plans run as `admin@dev` carry the provenance reason "Development seed of the demo company." (a person's settings need a
+reason). A plan refused because an earlier seed version created the data is logged as a warning (event 5711), not
+retried.
+
+## Events
+
+None.
+
+## Read side
+
+None of its own.
+
+## Extension points
+
+The server fills the provider slots that need concrete, environment-dependent implementations:
+
+| Slot | Registered | Rule |
+|---|---|---|
+| `IEInvoiceChannel` | `LocalOperatorChannel` with the demo company (`12345678`) and demo customers in its receiver register | In Development, or with `EInvoicing:UseLocalOperator=true` (which the AppHost sets). Otherwise none: the e-invoicing worker logs that no channel exists. |
+| `ITaxFilingChannel` | `LocalEmtaFilingChannel` | In Development and Testing, or with `TaxFiling:UseLocalAuthority=true`. Otherwise none, so a filing is recorded as failed with `channel-unavailable`. |
+| `IScheduledInput` for the rate import | `ExchangeRateImportInput` over `Distribution.ExchangeRateSources` | `ExchangeRates:Ecb:Url` set → `EcbExchangeRateSource` (daily feed plus `eurofxref-hist-90d.xml`, HTTP client with 30 s timeout and a size cap). Else in Development or with `ExchangeRates:UseFixed=true` → fixed local rates recorded with source `fixed`, never `ECB`. Else start-up fails. Checked at start-up, so a bad URL stops the server. |
+| `IScheduledInput` | `RecurringJournalInput` | always |
+| `IScheduledInput` | `ContractBillingInput` | always; the billing date is the occurrence's date (C32) |
+| `IScheduledInput` | `PlanningProposalsInput` | always; reads `planning.proposals` over a `ReadScope` of the occurrence's company (committed state, read models, history, the company's decision rules, today = the occurrence's date), planning P3 / PE40 |
+
+Modules in hook order (`Distribution.Modules()`): Finance, Sales, CRM, Purchasing, TaxReturns, Payments,
+PurchasePayments, Projects, Bank, Ledger, Contracts, Documents, Reporting, Home, Inbox, EInvoicing, Scheduler,
+FeatureFlags, Policy, ActivityLog, CustomFields, Inventory (#140), Orders (#139), Manufacturing (#150), Planning (#492), the EU localization, the Estonian localization, Identity, System.
+
+**Clock (#406, [demo data spec](../../specs/demo-data.md) 2.3, DD27).** `ServerApp.Build(args, TimeProvider? timeProvider = null)`:
+null keeps `TimeProvider.System`; a clock passed in code replaces the host's `TimeProvider` service, which the kernel
+commits with. Only code can pass one (the demo data generator's embedded host); `Program.cs` calls `ServerApp.Build(args)`
+and no configuration key changes the clock. The demo company seed now asks the host's `DemoDataAllowance` (the rule
+`DemoData.Allowed` moved to Host) whether to seed.
+
+## Workers and integrations
+
+- **`DemoCompanySeed`** (hosted service, once at start). Runs only where `Enabled` says: Development and Testing while
+  `Identity:SeedDevTenant` is on (default on); Staging only with `Seed:DemoData=true`; never elsewhere. The demo
+  parties, projects and treatments are skipped when `Seed:DemoData=false`. Retries 5 times with a growing delay (the
+  database may still be starting), then logs and gives up without stopping the server. Log events 5701–5712.
+- **`migrate` mode** (`Program.cs`): `NewDay.Server migrate` reads only environment variables and the command line,
+  needs `ConnectionStrings:newday` as the owner role and, for the app role, `Database:AppRole` and
+  `Secrets:db-app-password`. It waits up to about three minutes for the database (36 × 5 s, also on PostgreSQL
+  `57P03`), runs `NewDayDatabase.MigrateAsync` (see [Host](Host.md)) and exits. A deployment runs it before the server,
+  which then runs with `Database:MigrateOnStartup=false`.
+- **Docker** (`src/NewDay.Server/Dockerfile`, build context the repository root): .NET 10 SDK publish, then the
+  `aspnet:10.0` runtime image as the non-root `app` user on port 8080. `dotnet NewDay.Server.dll migrate` runs the
+  migrations from the same image. Each module's agent skill is in the output as `skills/<project name>/skill.md`
+  (#685): files that projects copy to the output must not share a path, or the publish fails, and an architecture
+  test (`OutputFileCollisionTests`) checks the project files for it. Nothing reads the skills at run time yet.
+  `/app/licenses/` holds `LICENSE`, `THIRD-PARTY-NOTICES.md`, `LICENSE-Roboto.txt` and `THIRD-PARTY-LICENSES.txt`
+  (#658): the licence and notice files of every NuGet package that ships, written by `tools/third-party-notices.py`
+  next to this project and checked in local CI with the notices.
+- **Local run without Aspire**: `launchSettings.json` profile `http` on `http://localhost:5180`, Development.
+  `appsettings.Development.json` turns on the fake Entra ID with two directories (Contoso: three users, one disabled;
+  Fabrikam: two users, one with an unverified email) for trying Entra sign-in and invitations locally.
+- **End-to-end host**: `ServerApp` is public so `tools/NewDay.E2EHost` runs exactly the shipped server on a throwaway
+  database (used by `web` `npm run test:e2e:real`).
+
+### AppHost (`src/NewDay.AppHost`)
+
+The local development topology, started with `aspire run` or `dotnet run --project src/NewDay.AppHost` (Aspire SDK
+13.6.5; DCP and the dashboard come from NuGet, so no Aspire CLI is needed). It needs only Docker:
+
+| Resource | What |
+|---|---|
+| `postgres` | PostgreSQL 17 with the data volume `newday-postgres-data`; database `newday` (password in the AppHost's user secrets) |
+| `gotenberg` | `gotenberg/gotenberg:8`, HTML to PDF/A, JavaScript off, Chromium may load only `file:///tmp/` |
+| `mailpit` | `axllent/mailpit:v1`, SMTP 1025 without TLS, web UI 8025; catches every email |
+| `server` | `NewDay.Server` with the database reference, `Gotenberg__Url`, `Email__Smtp__*` (security `None`), `Email__From=invoices@newday.test`, `EInvoicing__UseLocalOperator=true`; health check `/health` |
+| `web` | the Vite app in `web/` on fixed port 5173 (the token service registers `http://localhost:5173/signin-callback`), referencing the server; `NEWDAY_MOCK=1` when `Web:UseMock=true` |
+
+The dashboard runs on `http://localhost:15180`. No Azure resource is declared.
+
+### ServiceDefaults (`src/NewDay.ServiceDefaults`)
+
+`AddServiceDefaults()` (called first by `NewDayHost.CreateBuilder`): OpenTelemetry logs (formatted messages and
+scopes), metrics (ASP.NET Core, HTTP client, runtime) and traces (ASP.NET Core without `/health` and `/alive`, HTTP
+client), exported over OTLP only when `OTEL_EXPORTER_OTLP_ENDPOINT` is set (the Aspire dashboard locally, any collector
+elsewhere), and a `self` health check tagged `live`. `MapDefaultEndpoints()` maps `/health` (every check) and `/alive`
+(only `live` checks). No cloud-specific code. It also registers one process-wide `Microsoft.AspNetCore`
+`ActivitySource` instance, so a stopping host cannot dispose it while another host in the same process starts (#502).
+
+## Invariants
+
+- The server is the only product project that names business modules and country packs; the host and platform
+  projects reference none (`ModuleHookArchitectureTests`, `CountryNeutralityTests`).
+- Nothing needs Azure to start or test (`NoAzureDependencyTests`); the AppHost topology is checked by `AppHostTests` and
+  `WebAppTopologyTests` in `NewDay.Host.Tests`.
+- The checked-in contracts are generated from `Distribution.Modules()` (`ContractDriftTests` in `NewDay.Contracts.Tests`; regenerate with
+  `NEWDAY_UPDATE_CONTRACTS=1 dotnet test tests/NewDay.Contracts.Tests`).
+
+## Known limits and follow-ups
+
+- No real e-invoice operator or tax authority channel is registered yet; outside development both are absent.
+- The demo seed is Estonian only (`EstonianDemoCompany`).

@@ -1,0 +1,17 @@
+<Project Sdk="Microsoft.NET.Sdk">
+
+  <PropertyGroup>
+    <Description>Sales module: customers, sales invoices and credit memos. Country-neutral; posts through the finance setup, tax engine and exchange rates.</Description>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <ProjectReference Include="..\NewDay.Kernel.Abstractions\NewDay.Kernel.Abstractions.csproj" />
+    <ProjectReference Include="..\NewDay.Modules.Finance\NewDay.Modules.Finance.csproj" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <!-- The module skill (reservation-due-date-numbering-rules Model §4) ships with the module's output, as Orders' does. -->
+    <None Include="skill.md" Link="skills\$(MSBuildProjectName)\skill.md" CopyToOutputDirectory="PreserveNewest" Pack="true" PackagePath="" />
+  </ItemGroup>
+
+</Project>

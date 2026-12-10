@@ -1,0 +1,18 @@
+<Project Sdk="Microsoft.NET.Sdk">
+
+  <PropertyGroup>
+    <Description>Inventory module: items, locations and bins, the inventory posting setup, stock receipts and issues at a provisional average cost, lots and serials, reversal and the stock ledger; average and FIFO costing by the costing worker. Country-neutral.</Description>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <!-- The module's server edge (the costing worker, docs/specs/costing.md) plugs into the host through IHostedModule. -->
+    <FrameworkReference Include="Microsoft.AspNetCore.App" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <ProjectReference Include="..\NewDay.Host\NewDay.Host.csproj" />
+    <ProjectReference Include="..\NewDay.Kernel.Abstractions\NewDay.Kernel.Abstractions.csproj" />
+    <ProjectReference Include="..\NewDay.Modules.Finance\NewDay.Modules.Finance.csproj" />
+  </ItemGroup>
+
+</Project>

@@ -1,0 +1,62 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<vatDeclaration>
+  <taxPayerRegCode>12345678</taxPayerRegCode>
+  <year>2025</year>
+  <month>6</month>
+  <declarationType>1</declarationType>
+  <version>KMD5</version>
+  <declarationBody>
+    <noSales>false</noSales>
+    <noPurchases>false</noPurchases>
+    <sumPerPartnerSales>false</sumPerPartnerSales>
+    <sumPerPartnerPurchases>false</sumPerPartnerPurchases>
+    <transactions22>2600.00</transactions22>
+    <transactions9>500.00</transactions9>
+    <transactions13>300.00</transactions13>
+    <transactionsZeroVat>800.00</transactionsZeroVat>
+    <euSupplyInclGoodsAndServicesZeroVat>800.00</euSupplyInclGoodsAndServicesZeroVat>
+    <inputVatTotal>418.00</inputVatTotal>
+    <euAcquisitionsGoodsAndServicesTotal>400.00</euAcquisitionsGoodsAndServicesTotal>
+  </declarationBody>
+  <salesAnnex>
+    <saleLine>
+      <buyerRegCode>10000001</buyerRegCode>
+      <buyerName>Acme OÜ</buyerName>
+      <invoiceNumber>SI-61</invoiceNumber>
+      <invoiceDate>2025-06-10</invoiceDate>
+      <invoiceSum>2000.00</invoiceSum>
+      <taxRate>22</taxRate>
+      <sumForRateInPeriod>2000.00</sumForRateInPeriod>
+    </saleLine>
+    <saleLine>
+      <buyerRegCode>10000001</buyerRegCode>
+      <buyerName>Acme OÜ</buyerName>
+      <invoiceNumber>SI-62</invoiceNumber>
+      <invoiceDate>2025-06-12</invoiceDate>
+      <invoiceSum>500.00</invoiceSum>
+      <taxRate>22</taxRate>
+      <sumForRateInPeriod>200.00</sumForRateInPeriod>
+      <comments>03</comments>
+    </saleLine>
+    <saleLine>
+      <buyerRegCode>10000001</buyerRegCode>
+      <buyerName>Acme OÜ</buyerName>
+      <invoiceNumber>SI-62</invoiceNumber>
+      <invoiceDate>2025-06-12</invoiceDate>
+      <invoiceSum>500.00</invoiceSum>
+      <taxRate>13</taxRate>
+      <sumForRateInPeriod>300.00</sumForRateInPeriod>
+      <comments>03</comments>
+    </saleLine>
+  </salesAnnex>
+  <purchasesAnnex>
+    <purchaseLine>
+      <sellerRegCode>10000002</sellerRegCode>
+      <sellerName>Kontoritarbed OÜ</sellerName>
+      <invoiceNumber>A-2001</invoiceNumber>
+      <invoiceDate>2025-06-05</invoiceDate>
+      <invoiceSumVat>1830.00</invoiceSumVat>
+      <vatInPeriod>330.00</vatInPeriod>
+    </purchaseLine>
+  </purchasesAnnex>
+</vatDeclaration>

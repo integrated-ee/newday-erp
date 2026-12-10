@@ -1,0 +1,251 @@
+namespace NewDay.Kernel;
+
+/// <summary>
+/// Decides a command. A handler is a pure function (design rule 2): the command and what it reads
+/// through the <see cref="IReadContext"/> in, a <see cref="Decision"/> out. No I/O, no clock, no randomness,
+/// no static mutable state. The kernel may run it more than once for one command (simulation, rerun
+/// after a read-set conflict) and relies on getting the same decision from the same reads.
+/// <para>Runs as: defaulters → validators → handler → number draw → contributors.</para>
+/// </summary>
+/// <typeparam name="TCommand">The command type.</typeparam>
+public interface ICommandHandler<in TCommand>
+    where TCommand : Command
+{
+    /// <summary>Decides the command.</summary>
+    /// <param name="command">The command, after defaulters ran.</param>
+    /// <param name="reads">The read context.</param>
+    Decision Handle(TCommand command, IReadContext reads);
+}
+
+/// <summary>
+/// Fills in defaults before validation, e.g. a payment term from the customer card. Pure; returns
+/// the command unchanged or a copy (<c>command with { ... }</c>). Defaulters must not change the
+/// <see cref="Command.CommandId"/>. Every registered defaulter runs, in registration order.
+/// </summary>
+/// <typeparam name="TCommand">The command type.</typeparam>
+public interface ICommandDefaulter<TCommand>
+    where TCommand : Command
+{
+    /// <summary>Returns the command with defaults applied.</summary>
+    /// <param name="command">The command so far.</param>
+    /// <param name="reads">The read context.</param>
+    TCommand Default(TCommand command, IReadContext reads);
+}
+
+/// <summary>
+/// Checks a command before the handler runs and returns every problem found. Pure. Every
+/// registered validator runs; if any returns an error the handler does not run and the command is
+/// refused with all errors.
+/// </summary>
+/// <typeparam name="TCommand">The command type.</typeparam>
+public interface ICommandValidator<in TCommand>
+    where TCommand : Command
+{
+    /// <summary>Validates the command; an empty result means valid.</summary>
+    /// <param name="command">The command, after defaulters ran.</param>
+    /// <param name="reads">The read context.</param>
+    IEnumerable<TypedError> Validate(TCommand command, IReadContext reads);
+}
+
+/// <summary>
+/// Adds to a handler's accepted decision, e.g. a localization module adding a country-specific event
+/// or an extra journal entry. Pure. Runs after the number draw, so it sees document numbers.
+/// Contributors can add or refuse, never remove what the handler decided.
+/// </summary>
+/// <typeparam name="TCommand">The command type.</typeparam>
+public interface IContributor<in TCommand>
+    where TCommand : Command
+{
+    /// <summary>Returns what to add to the decision.</summary>
+    /// <param name="command">The command.</param>
+    /// <param name="decision">The handler's final decision (and earlier contributions).</param>
+    /// <param name="reads">The read context.</param>
+    Contribution Contribute(TCommand command, Decision decision, IReadContext reads);
+}
+
+/// <summary>What a contributor adds: events, journal entries, record versions, or errors that refuse the command.</summary>
+/// <param name="Events">Events to append after the handler's.</param>
+/// <param name="JournalEntries">Entries to post after the handler's.</param>
+/// <param name="Errors">Errors; any error refuses the whole command.</param>
+public sealed record Contribution(
+    IReadOnlyList<EmittedEvent> Events,
+    IReadOnlyList<JournalEntry> JournalEntries,
+    IReadOnlyList<TypedError> Errors)
+{
+    /// <summary>Adds nothing.</summary>
+    public static Contribution None { get; } = new([], [], []);
+
+    /// <summary>
+    /// Versions of the contributing module's own records to save after the handler's (e.g. Manufacturing's production
+    /// movement row of a subcontract receipt, docs/specs/manufacturing.md M4). The kernel checks them as it checks a
+    /// handler's: only into registered record categories, never the kernel's.
+    /// </summary>
+    public IReadOnlyList<RecordWrite> Records { get; init; } = [];
+}
+
+/// <summary>How a provider slot combines its providers.</summary>
+public enum SlotMode
+{
+    /// <summary>Exactly one provider answers, e.g. the tax engine of the company's country. Two providers is a configuration error.</summary>
+    Exclusive,
+
+    /// <summary>Every provider runs in registration order, each refining the previous result, starting from the slot's initial value.</summary>
+    Chained,
+}
+
+/// <summary>
+/// A named extension point where the core asks installed modules for a value it must not decide
+/// itself, e.g. the VAT treatment of a line or the e-invoice format. This is how a country-neutral
+/// core gets country behaviour: the core declares the slot, a localization module fills it.
+/// Declare a slot once as a static field of the module that owns it.
+/// </summary>
+/// <typeparam name="TRequest">What the caller passes.</typeparam>
+/// <typeparam name="TResult">What the providers return.</typeparam>
+public sealed class ProviderSlot<TRequest, TResult>
+{
+    private readonly Func<TRequest, TResult>? _initial;
+
+    // The result check of a decision rule (docs/specs/rule-bindings.md decision 7); null when none is declared.
+    private readonly Func<TRequest, TResult, string?>? _check;
+
+    private ProviderSlot(string name, SlotMode mode, Func<TRequest, TResult>? initial, Func<TRequest, TResult, string?>? check = null)
+    {
+        _check = check;
+        if (!ContractNameAttribute.IsValid(name))
+        {
+            throw new ArgumentException($"Slot name '{name}' must look like a contract name, e.g. 'finance.vat-treatment'.", nameof(name));
+        }
+
+        Name = name;
+        Mode = mode;
+        _initial = initial;
+    }
+
+    /// <summary>The slot's stable name, e.g. <c>finance.vat-treatment</c>.</summary>
+    public string Name { get; }
+
+    /// <summary>How providers combine.</summary>
+    public SlotMode Mode { get; }
+
+    internal static ProviderSlot<TRequest, TResult> Create(string name, SlotMode mode, Func<TRequest, TResult>? initial, Func<TRequest, TResult, string?>? check = null) =>
+        new(name, mode, initial, check);
+
+    /// <summary>
+    /// Checks a provider's result (docs/specs/rule-bindings.md decision 7): null when no check is declared or the result
+    /// passes, otherwise the problem in English. Never applied to the initial value.
+    /// </summary>
+    /// <param name="request">The request.</param>
+    /// <param name="result">A provider step's result.</param>
+    public string? Check(TRequest request, TResult result) => _check?.Invoke(request, result);
+
+    /// <summary>The starting value of a chained slot.</summary>
+    /// <param name="request">The request.</param>
+    public TResult Initial(TRequest request) =>
+        _initial is null ? throw new InvalidOperationException($"Slot '{Name}' is exclusive and has no initial value.") : _initial(request);
+
+    /// <inheritdoc />
+    public override string ToString() => Name;
+}
+
+/// <summary>Declares provider slots.</summary>
+public static class ProviderSlot
+{
+    /// <summary>Declares a slot exactly one provider fills.</summary>
+    /// <typeparam name="TRequest">What the caller passes.</typeparam>
+    /// <typeparam name="TResult">What the provider returns.</typeparam>
+    /// <param name="name">The slot name, e.g. <c>finance.vat-treatment</c>.</param>
+    public static ProviderSlot<TRequest, TResult> Exclusive<TRequest, TResult>(string name) =>
+        ProviderSlot<TRequest, TResult>.Create(name, SlotMode.Exclusive, null);
+
+    /// <summary>Declares a slot every provider refines in turn, starting from <paramref name="initial"/>.</summary>
+    /// <typeparam name="TRequest">What the caller passes.</typeparam>
+    /// <typeparam name="TResult">What the providers return.</typeparam>
+    /// <param name="name">The slot name.</param>
+    /// <param name="initial">The value before any provider ran; also the result when none is installed.</param>
+    /// <param name="check">
+    /// Optional check of every provider step's result (docs/specs/rule-bindings.md decision 7): null when acceptable,
+    /// otherwise the problem in English. Never applied to <paramref name="initial"/>.
+    /// </param>
+    public static ProviderSlot<TRequest, TResult> Chained<TRequest, TResult>(string name, Func<TRequest, TResult> initial, Func<TRequest, TResult, string?>? check = null) =>
+        ProviderSlot<TRequest, TResult>.Create(name, SlotMode.Chained, initial ?? throw new ArgumentNullException(nameof(initial)), check);
+}
+
+/// <summary>Fills an exclusive <see cref="ProviderSlot{TRequest, TResult}"/>. Pure.</summary>
+/// <typeparam name="TRequest">The slot's request type.</typeparam>
+/// <typeparam name="TResult">The slot's result type.</typeparam>
+public interface IProvider<in TRequest, out TResult>
+{
+    /// <summary>Answers the request.</summary>
+    /// <param name="request">The request.</param>
+    /// <param name="reads">The read context of the command being decided.</param>
+    TResult Provide(TRequest request, IReadContext reads);
+}
+
+/// <summary>One step of a chained <see cref="ProviderSlot{TRequest, TResult}"/>. Pure.</summary>
+/// <typeparam name="TRequest">The slot's request type.</typeparam>
+/// <typeparam name="TResult">The slot's result type.</typeparam>
+public interface IChainedProvider<in TRequest, TResult>
+{
+    /// <summary>Refines the result so far.</summary>
+    /// <param name="request">The request.</param>
+    /// <param name="previous">The result of the previous provider, or the slot's initial value.</param>
+    /// <param name="reads">The read context of the command being decided.</param>
+    TResult Provide(TRequest request, TResult previous, IReadContext reads);
+}
+
+/// <summary>Thrown by <see cref="IReadContext.Provide{TRequest, TResult}"/> when an exclusive slot has no provider; the kernel turns it into <see cref="KernelErrorCodes.NoProvider"/>.</summary>
+public sealed class MissingProviderException : Exception
+{
+    /// <summary>Creates the exception.</summary>
+    public MissingProviderException()
+    {
+    }
+
+    /// <summary>Creates the exception for a slot.</summary>
+    /// <param name="message">The message, naming the slot.</param>
+    public MissingProviderException(string message)
+        : base(message)
+    {
+    }
+
+    /// <summary>Creates the exception with an inner exception.</summary>
+    /// <param name="message">The message.</param>
+    /// <param name="innerException">The cause.</param>
+    public MissingProviderException(string message, Exception innerException)
+        : base(message, innerException)
+    {
+    }
+}
+
+/// <summary>
+/// Reacts to an event inside the same transaction by returning follow-up commands, which the kernel
+/// runs as further steps of the same atomic unit (e.g. an invoice posting that also applies an
+/// open prepayment). Pure. Simulation runs sync reactors too, so a simulation shows the follow-ups.
+/// </summary>
+/// <typeparam name="TEvent">The event type.</typeparam>
+public interface ISyncReactor<in TEvent>
+    where TEvent : Event
+{
+    /// <summary>Returns follow-up commands; their ids must be derived deterministically from the event (e.g. a name-based GUID).</summary>
+    /// <param name="event">The event just decided.</param>
+    /// <param name="reads">A read context that sees the state including the event.</param>
+    IEnumerable<Command> React(TEvent @event, IReadContext reads);
+}
+
+/// <summary>
+/// Reacts to a committed event after its transaction, e.g. sending an e-invoice or notifying an agent.
+/// It may do I/O. It is delivered at least once, in commit order for events of a common stream, and
+/// must be idempotent: any command it issues uses an id derived from the event, so a redelivery is
+/// recognised as a duplicate. Not run during simulation.
+/// </summary>
+/// <typeparam name="TEvent">The event type.</typeparam>
+public interface IAsyncReactor<TEvent>
+    where TEvent : Event
+{
+    /// <summary>Handles one committed event.</summary>
+    /// <param name="event">The event.</param>
+    /// <param name="recorded">Where and when it was committed.</param>
+    /// <param name="kernel">The kernel, for follow-up commands.</param>
+    /// <param name="cancellationToken">Cancels the reaction.</param>
+    Task ReactAsync(TEvent @event, RecordedEvent recorded, IKernel kernel, CancellationToken cancellationToken);
+}

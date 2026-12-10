@@ -1,0 +1,25 @@
+<Project Sdk="Microsoft.NET.Sdk">
+
+  <ItemGroup>
+    <ProjectReference Include="..\..\src\NewDay.Kernel\NewDay.Kernel.csproj" />
+    <ProjectReference Include="..\..\src\NewDay.Kernel.Testing\NewDay.Kernel.Testing.csproj" />
+    <ProjectReference Include="..\..\src\NewDay.Modules.Finance\NewDay.Modules.Finance.csproj" />
+    <ProjectReference Include="..\..\src\NewDay.Modules.Sales\NewDay.Modules.Sales.csproj" />
+    <ProjectReference Include="..\..\src\NewDay.Modules.Purchasing\NewDay.Modules.Purchasing.csproj" />
+    <ProjectReference Include="..\..\src\NewDay.Modules.TaxReturns\NewDay.Modules.TaxReturns.csproj" />
+    <ProjectReference Include="..\..\src\NewDay.Localization.EU\NewDay.Localization.EU.csproj" />
+    <ProjectReference Include="..\..\src\NewDay.Localization.EE\NewDay.Localization.EE.csproj" />
+    <ProjectReference Include="..\..\src\NewDay.Server\NewDay.Server.csproj" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <!-- KMD golden files (spec slice-3/tax-returns K47, K48): approved output, compared byte for byte. -->
+    <None Include="Golden\**\*.xml" CopyToOutputDirectory="PreserveNewest" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <!-- The Estonian pack at each older version (auto-pack-updates section 10), for the press rate of EE pack v20 (PP9). -->
+    <Compile Include="..\NewDay.Localization.EE.Tests\PackHistory\EstonianPackHistory.cs" Link="EstonianPackHistory.cs" />
+  </ItemGroup>
+
+</Project>

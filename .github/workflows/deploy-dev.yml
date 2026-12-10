@@ -1,0 +1,61 @@
+name: deploy-dev
+
+# Deploys main to the dev environment in Azure (app.dev / api.dev.newdayerp.com) when started by hand:
+# build both images, push them to the dev registry, run the migrations as the owner role, update the apps.
+# It deploys the head of main whether or not CI passed there: whoever starts it checks that first.
+# It does not start by itself (#654): a copy of this repository has no environment to deploy to. To deploy
+# every push to main that passes CI again: give the ci workflow a push trigger on main; add a workflow_run
+# trigger on ci here (types: completed, branches: main); let the job run only when that run succeeded and was
+# a push; and check out github.event.workflow_run.head_sha, the commit CI tested (github.sha is then the
+# newest commit on main, not that one).
+# Azure sign-in is OpenID Connect federation with the Entra app 'newdayerp-dev-deploy' (subject: this
+# repo's main branch); there is no client secret. Its rights: a custom deployer role on rg-newdayerp-dev
+# and AcrPush on the registry. Infrastructure changes are deployed by a person with infra/dev/deploy.sh.
+on:
+  workflow_dispatch:
+
+# One deployment at a time: a run started during a rollout waits for it rather than cancelling it halfway.
+concurrency:
+  group: deploy-dev
+  cancel-in-progress: false
+
+permissions:
+  contents: read
+  id-token: write
+
+jobs:
+  deploy:
+    # Only main.
+    if: github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    timeout-minutes: 40
+    env:
+      # Identifiers, not secrets (repository variables).
+      AZURE_CLIENT_ID: ${{ vars.AZURE_CLIENT_ID }}
+      AZURE_TENANT_ID: ${{ vars.AZURE_TENANT_ID }}
+      AZURE_SUBSCRIPTION_ID: ${{ vars.AZURE_SUBSCRIPTION_ID }}
+    steps:
+      # The head of main.
+      # Actions pinned to commits: this job can obtain an Azure token.
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
+        with:
+          ref: ${{ github.sha }}
+          persist-credentials: false
+
+      - uses: azure/login@a457da9ea143d694b1b9c7c869ebb04ebe844ef5 # v2.3.0
+        with:
+          client-id: ${{ vars.AZURE_CLIENT_ID }}
+          tenant-id: ${{ vars.AZURE_TENANT_ID }}
+          subscription-id: ${{ vars.AZURE_SUBSCRIPTION_ID }}
+
+      - name: Build and push images
+        id: images
+        run: |
+          set -euo pipefail
+          sha="$(git rev-parse HEAD)"
+          mapfile -t images < <(infra/dev/build-images.sh "${sha::12}")
+          echo "server=${images[0]}" >> "$GITHUB_OUTPUT"
+          echo "web=${images[1]}" >> "$GITHUB_OUTPUT"
+
+      - name: Migrate and roll out
+        run: infra/dev/release.sh "${{ steps.images.outputs.server }}" "${{ steps.images.outputs.web }}"

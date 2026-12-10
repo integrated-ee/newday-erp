@@ -1,0 +1,6 @@
+<Project>
+  <!-- The spikes pin versions in each project; this stops the repo-root central package management from applying here. -->
+  <PropertyGroup>
+    <ManagePackageVersionsCentrally>false</ManagePackageVersionsCentrally>
+  </PropertyGroup>
+</Project>

@@ -1,0 +1,129 @@
+using Microsoft.Extensions.DependencyInjection.Extensions;
+using NewDay.Host;
+using NewDay.Host.Identity;
+using NewDay.Kernel;
+using NewDay.Localization.EE;
+using NewDay.Localization.EU;
+using NewDay.Modules.Contracts;
+using NewDay.Modules.EInvoicing;
+using NewDay.Modules.Finance;
+using NewDay.Modules.Ledger;
+using NewDay.Modules.Planning;
+
+namespace NewDay.Server;
+
+/// <summary>
+/// The server as Program.cs runs it: the shipped modules (<see cref="Distribution"/>), the demo company
+/// seed and the mapped surfaces. Public so the end-to-end host (tools/NewDay.E2EHost) runs exactly the
+/// server that ships, on a throwaway database.
+/// </summary>
+public static class ServerApp
+{
+    /// <summary>Builds the server.</summary>
+    /// <param name="args">Command-line arguments (configuration overrides such as <c>--urls</c>).</param>
+    /// <param name="timeProvider">
+    /// The clock the kernel commits with; null for <see cref="TimeProvider.System"/>. Only code can pass one (the demo data
+    /// generator's embedded host, docs/specs/demo-data.md 2.3); no configuration key changes it (DD27).
+    /// </param>
+    public static WebApplication Build(string[] args, TimeProvider? timeProvider = null)
+    {
+        var builder = NewDayHost.CreateBuilder(args, Distribution.Modules());
+        if (timeProvider is not null)
+        {
+            builder.Services.RemoveAll<TimeProvider>();
+            builder.Services.AddSingleton(timeProvider);
+        }
+
+        builder.Services.AddHostedService<DemoCompanySeed>();
+
+        // The Estonian e-invoice operator's local stand-in (decision: only in Development or with
+        // EInvoicing:UseLocalOperator=true, which aspire run sets): no network, no credentials. Elsewhere no channel is
+        // registered until the real operator connection exists, and the e-invoicing worker says so in the log.
+        if (UsesLocalOperator(builder.Environment, builder.Configuration))
+        {
+            builder.Services.AddSingleton<IEInvoiceChannel>(_ => LocalOperator());
+        }
+
+        // The scheduled rate import fetches from the configured sources (spec X57): the real ECB feed with
+        // ExchangeRates:Ecb:Url, fixed local rates only in Development or with ExchangeRates:UseFixed. Checked now, so a
+        // missing or malformed setting stops startup instead of failing every night.
+        _ = Distribution.ExchangeRateSources(builder.Configuration, () => new HttpClient(), builder.Environment);
+        builder.Services.AddHttpClient(nameof(ExchangeRateImportInput), http =>
+        {
+            http.Timeout = TimeSpan.FromSeconds(30);
+            http.MaxResponseContentBufferSize = EcbExchangeRateSource.MaxDocumentBytes;
+        });
+        builder.Services.AddSingleton<IScheduledInput>(services =>
+        {
+            var factory = services.GetRequiredService<IHttpClientFactory>();
+            return new ExchangeRateImportInput(Distribution.ExchangeRateSources(
+                services.GetRequiredService<IConfiguration>(),
+                () => factory.CreateClient(nameof(ExchangeRateImportInput)),
+                services.GetRequiredService<IHostEnvironment>()));
+        });
+        // The filing worker submits electronic tax filings through these (spec slice-3/tax-returns K56): only the local
+        // fake of the tax authority's channel, in Development and Testing or with TaxFiling:UseLocalAuthority.
+        foreach (var channel in Distribution.TaxFilingChannels(builder.Configuration, builder.Environment))
+        {
+            builder.Services.AddSingleton(channel);
+        }
+
+        builder.Services.AddSingleton<IScheduledInput, RecurringJournalInput>();
+        // Scheduled contract billing (spec contracts C32): the billing date is the occurrence's date; no I/O.
+        builder.Services.AddSingleton<IScheduledInput>(new ContractBillingInput());
+        // Scheduled proposal sets (spec planning P3, erratum PE40): the plan of the step's scope read on the occurrence's
+        // date over committed state, with the company's decision rules; no I/O beyond the kernel.
+        builder.Services.AddSingleton<IScheduledInput>(services => new PlanningProposalsInput(request => PlanningReadScope(services, request)));
+
+        var app = builder.Build();
+        app.MapNewDay();
+        return app;
+    }
+
+    /// <summary>
+    /// The read scope of a scheduled occurrence's company for <see cref="PlanningProposalsInput"/>: the kernel's committed
+    /// state, its read models and history, the company's decision rules, and the occurrence's date as today.
+    /// </summary>
+    private static ReadScope PlanningReadScope(IServiceProvider services, ScheduledInputRequest request)
+    {
+        var kernel = services.GetRequiredService<IKernel>();
+        var catalog = services.GetRequiredService<ModuleCatalog>();
+        var state = services.GetService<IStateStore>() ?? (IStateStore)kernel;
+        var readModels = services.GetService<IReadModelStore>() ?? (IReadModelStore)kernel;
+        var history = services.GetService<IKernelHistory>() ?? (IKernelHistory)kernel;
+        return new ReadScope(request.Context.Tenant, request.Context.Company, state, readModels, new ExplainService(catalog, history))
+        {
+            Today = request.OccurrenceDate,
+            Reader = request.Context.Actor,
+            Services = services,
+            Committed = kernel as ICommittedReads ?? state as ICommittedReads,
+            Rules = ReadSideRules.For(catalog, state, request.Context),
+        };
+    }
+
+    /// <summary>Configuration key that registers the local e-invoice operator outside Development.</summary>
+    public const string UseLocalOperatorKey = "EInvoicing:UseLocalOperator";
+
+    /// <summary>Whether the local e-invoice operator stands in for the real one: in Development, or with <see cref="UseLocalOperatorKey"/> true.</summary>
+    /// <param name="environment">The host environment.</param>
+    /// <param name="configuration">The configuration.</param>
+    public static bool UsesLocalOperator(IHostEnvironment environment, IConfiguration configuration)
+    {
+        ArgumentNullException.ThrowIfNull(environment);
+        ArgumentNullException.ThrowIfNull(configuration);
+        return environment.IsDevelopment() || configuration.GetValue<bool?>(UseLocalOperatorKey) == true;
+    }
+
+    /// <summary>The local operator with the demo company and its demo customers in the receiver register, so a posted demo invoice goes out.</summary>
+    private static LocalOperatorChannel LocalOperator()
+    {
+        var channel = new LocalOperatorChannel();
+        channel.RegisterReceiver("12345678");
+        foreach (var customer in EstonianDemoCompany.Customers(DevTenant.DemoCompanyId))
+        {
+            channel.RegisterReceiver(customer.RegistrationNumber);
+        }
+
+        return channel;
+    }
+}

@@ -1,0 +1,22 @@
+<Project Sdk="Microsoft.NET.Sdk">
+
+  <PropertyGroup>
+    <Description>E-invoicing module: the EN 16931 model of posted sales documents, its business-rule check, format and channel extension points, sending after posting and receiving into inbound e-invoices a person turns into purchase invoices. Country-neutral; formats and channels plug in from localization modules (spec docs/specs/slice-3/e-invoicing.md).</Description>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <!-- The module's server edge (the outbound and polling worker) plugs into the host through IHostedModule (#263). -->
+    <FrameworkReference Include="Microsoft.AspNetCore.App" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <ProjectReference Include="..\NewDay.Host\NewDay.Host.csproj" />
+    <ProjectReference Include="..\NewDay.Kernel.Abstractions\NewDay.Kernel.Abstractions.csproj" />
+    <ProjectReference Include="..\NewDay.Modules.Finance\NewDay.Modules.Finance.csproj" />
+    <ProjectReference Include="..\NewDay.Modules.Sales\NewDay.Modules.Sales.csproj" />
+    <ProjectReference Include="..\NewDay.Modules.Payments\NewDay.Modules.Payments.csproj" />
+    <ProjectReference Include="..\NewDay.Modules.Purchasing\NewDay.Modules.Purchasing.csproj" />
+    <ProjectReference Include="..\NewDay.Modules.Documents\NewDay.Modules.Documents.csproj" />
+  </ItemGroup>
+
+</Project>

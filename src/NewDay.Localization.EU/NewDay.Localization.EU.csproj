@@ -1,0 +1,14 @@
+<Project Sdk="Microsoft.NET.Sdk">
+
+  <PropertyGroup>
+    <Description>EU localization pack: rules shared by EU member states (VAT directive, EN 16931 e-invoicing, VIES, ECB rates, ISO 20022 bank files). Country packs build on it.</Description>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <ProjectReference Include="..\NewDay.Kernel.Abstractions\NewDay.Kernel.Abstractions.csproj" />
+    <ProjectReference Include="..\NewDay.Modules.EInvoicing\NewDay.Modules.EInvoicing.csproj" />
+    <ProjectReference Include="..\NewDay.Modules.Finance\NewDay.Modules.Finance.csproj" />
+    <ProjectReference Include="..\NewDay.Modules.Banking\NewDay.Modules.Banking.csproj" />
+  </ItemGroup>
+
+</Project>

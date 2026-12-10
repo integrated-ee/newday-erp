@@ -1,0 +1,285 @@
+using System.Collections.Concurrent;
+using Microsoft.Extensions.Configuration;
+using Microsoft.Extensions.DependencyInjection;
+using Microsoft.Extensions.Hosting;
+using Microsoft.Extensions.Logging;
+using NewDay.Host;
+using NewDay.Host.Identity;
+using NewDay.Kernel;
+using NewDay.Kernel.Postgres;
+using Npgsql;
+
+namespace NewDay.Modules.Inventory;
+
+/// <summary>
+/// The inventory module's server edge (docs/specs/costing.md, "The worker"; reached through <see cref="IHostedModule"/>):
+/// runs <see cref="CostingWorker"/> after commit when the PostgreSQL kernel runs.
+/// </summary>
+public static class InventoryServer
+{
+    /// <summary>Configuration key of the costing worker's wait between empty polls (a <see cref="TimeSpan"/>; default 100 ms).</summary>
+    public const string PollIntervalKey = "Costing:PollInterval";
+
+    /// <summary>The default wait between empty polls.</summary>
+    public static readonly TimeSpan DefaultPollInterval = TimeSpan.FromMilliseconds(100);
+
+    /// <summary>
+    /// Configuration key of the wait between the costing service's cycle settlement passes (a <see cref="TimeSpan"/>;
+    /// default <see cref="DefaultCyclePassInterval"/>; zero turns the pass off).
+    /// </summary>
+    public const string CyclePassIntervalKey = "Costing:CyclePassInterval";
+
+    /// <summary>The default wait between cycle settlement passes.</summary>
+    public static readonly TimeSpan DefaultCyclePassInterval = TimeSpan.FromMinutes(15);
+
+    /// <summary>Registers the costing service when the PostgreSQL kernel runs.</summary>
+    /// <param name="services">The services.</param>
+    /// <param name="context">The host context.</param>
+    internal static void AddServices(IServiceCollection services, HostedModuleContext context)
+    {
+        if (context.HasDatabase)
+        {
+            services.AddHostedService<CostingService>();
+        }
+    }
+}
+
+/// <summary>
+/// Delivers committed events to the <see cref="CostingWorker"/> of the tenant whose command committed them (from its audit
+/// record), through the event subscriber <c>inventory.costing</c>, which keeps its position, one instance at a time under
+/// the lease of the same name, at least once: the worker's batches are idempotent and guarded by version. While it holds
+/// the lease it also runs the period-end cycle settlement pass (docs/specs/manufacturing.md, "Cyclic production (M3b)",
+/// erratum E61) at startup and every <see cref="InventoryServer.CyclePassIntervalKey"/>: for every tenant it serves and
+/// every company with cycle activity, <see cref="CostingWorker.SettleCyclesAsync(DateTimeOffset, IReadOnlyCollection{CompanyId}, CancellationToken)"/>
+/// with each company's today in its time zone. The settlements' ids are derived, so a repeated pass is a duplicate.
+/// </summary>
+internal sealed partial class CostingService(IServiceProvider services, ILogger<CostingService> logger) : BackgroundService
+{
+    /// <summary>The subscriber's and the lease's name.</summary>
+    public const string SubscriberName = "inventory.costing";
+
+    /// <summary>Attempts per event for a transient failure (a kernel conflict, a database error) before it is skipped.</summary>
+    public const int TransientAttempts = 3;
+
+    private readonly ConcurrentDictionary<TenantId, CostingWorker> _workers = new();
+
+    /// <summary>Failed attempts per event (its stream and version), in memory: after a restart an event gets its attempts again.</summary>
+    private readonly ConcurrentDictionary<(StreamId Stream, long Version), int> _failures = new();
+
+    protected override async Task ExecuteAsync(CancellationToken stoppingToken)
+    {
+        if (services.GetService<IKernel>() is not PostgresKernel kernel)
+        {
+            return;
+        }
+
+        var configuration = services.GetService<IConfiguration>();
+        var dataSource = services.GetRequiredService<NpgsqlDataSource>();
+        var subscriber = kernel.Subscriber(SubscriberName);
+        var interval = configuration?.GetValue<TimeSpan?>(InventoryServer.PollIntervalKey) ?? InventoryServer.DefaultPollInterval;
+        var cyclePass = configuration?.GetValue<TimeSpan?>(InventoryServer.CyclePassIntervalKey) ?? InventoryServer.DefaultCyclePassInterval;
+        try
+        {
+            await using var lease = await SubscriberLease.AcquireAsync(dataSource, SubscriberName, interval, stoppingToken).ConfigureAwait(false);
+            var cycles = cyclePass > TimeSpan.Zero ? CyclePassLoopAsync(kernel, cyclePass, stoppingToken) : Task.CompletedTask;
+            var failures = 0;
+            while (!stoppingToken.IsCancellationRequested)
+            {
+                try
+                {
+                    await subscriber.RunAsync(
+                        async (recorded, ct) =>
+                        {
+                            await HandleAsync(kernel, recorded, ct).ConfigureAwait(false);
+                            failures = 0;
+                        },
+                        interval,
+                        stoppingToken).ConfigureAwait(false);
+                }
+                catch (Exception e) when (!stoppingToken.IsCancellationRequested)
+                {
+                    // A background service that lets an exception out stops the host: log, back off, deliver the event again.
+                    failures++;
+                    LogFailed(logger, failures, e);
+                    await Task.Delay(Backoff(interval, failures), stoppingToken).ConfigureAwait(false);
+                }
+            }
+
+            await cycles.ConfigureAwait(false);
+        }
+        catch (OperationCanceledException) when (stoppingToken.IsCancellationRequested)
+        {
+            // Stopping.
+        }
+    }
+
+    /// <summary>The cycle settlement pass at once, then every <paramref name="every"/>, until stopping; a failed pass is logged and the next tick tries again.</summary>
+    private async Task CyclePassLoopAsync(PostgresKernel kernel, TimeSpan every, CancellationToken stoppingToken)
+    {
+        var time = services.GetService<TimeProvider>() ?? TimeProvider.System;
+        try
+        {
+            await Task.Yield();
+            using var timer = new PeriodicTimer(every, time);
+            do
+            {
+                try
+                {
+                    await CyclePassAsync(kernel, time.GetUtcNow(), stoppingToken).ConfigureAwait(false);
+                }
+                catch (Exception e) when (!stoppingToken.IsCancellationRequested)
+                {
+                    // A background service that lets an exception out stops the host; the settlements' ids are derived.
+                    LogCyclePassFailed(logger, e);
+                }
+            }
+            while (await timer.WaitForNextTickAsync(stoppingToken).ConfigureAwait(false));
+        }
+        catch (OperationCanceledException) when (stoppingToken.IsCancellationRequested)
+        {
+            // Stopping.
+        }
+    }
+
+    /// <summary>One pass: every tenant served (and every tenant seen), every company with cycle activity.</summary>
+    private async Task CyclePassAsync(PostgresKernel kernel, DateTimeOffset now, CancellationToken cancellationToken)
+    {
+        var tenants = new HashSet<TenantId>(_workers.Keys);
+        if (services.GetService<TenancyGuard>() is { } tenancy)
+        {
+            // None while the identity store holds more than one tenant outside Development and Testing (#449).
+            tenants.UnionWith((await tenancy.TenantsToServeAsync("The cycle settlement pass", cancellationToken).ConfigureAwait(false)).Select(t => new TenantId(t)));
+        }
+
+        foreach (var tenant in tenants)
+        {
+            var worker = _workers.GetOrAdd(tenant, t => new CostingWorker(kernel, kernel, t));
+            var companies = await CycleCompaniesAsync(kernel, tenant, cancellationToken).ConfigureAwait(false);
+            foreach (var attempt in await worker.SettleCyclesAsync(now, companies, cancellationToken).ConfigureAwait(false))
+            {
+                if (attempt.Outcome == CostBatchOutcome.Refused)
+                {
+                    LogCycleRefused(logger, attempt.CycleKey, attempt.Period, attempt.Error?.Code ?? "?", attempt.Error?.Message ?? "");
+                }
+                else
+                {
+                    LogCycleOutcome(logger, attempt.Outcome, attempt.CycleKey, attempt.Period);
+                }
+            }
+        }
+    }
+
+    /// <summary>
+    /// The companies with a cycle order index row (<see cref="InventoryM3bStreams.CostCycleOrderCategory"/>, keys
+    /// <c>{company}:...</c>): one read per company, skipping to the next company's keys.
+    /// </summary>
+    private static async Task<IReadOnlyCollection<CompanyId>> CycleCompaniesAsync(PostgresKernel kernel, TenantId tenant, CancellationToken cancellationToken)
+    {
+        var companies = new List<CompanyId>();
+        string? after = null;
+        while (true)
+        {
+            var page = await kernel.ListStatesAsync(tenant, InventoryM3bStreams.CostCycleOrderCategory, "", after, 1, cancellationToken).ConfigureAwait(false);
+            if (page.Count == 0)
+            {
+                return companies;
+            }
+
+            var prefix = page[0].Stream.Key.Split(':')[0];
+            if (Guid.TryParse(prefix, System.Globalization.CultureInfo.InvariantCulture, out var id))
+            {
+                companies.Add(new CompanyId(id));
+            }
+
+            // ';' follows ':' in ordinal order: the next key after every "{company}:..." key.
+            after = prefix + ";";
+        }
+    }
+
+    private static TimeSpan Backoff(TimeSpan interval, int failures) =>
+        TimeSpan.FromTicks(Math.Min(Math.Max(interval.Ticks, 1) * Math.Clamp(failures, 1, 1000), TimeSpan.FromMinutes(1).Ticks));
+
+    private async Task HandleAsync(PostgresKernel kernel, RecordedEvent recorded, CancellationToken cancellationToken)
+    {
+        if (recorded.Event is not (StockMovementPosted or CostApplied or ICostDependants or PeriodOpened or PeriodSoftClosed or PeriodReopened))
+        {
+            return;
+        }
+
+        var audit = await kernel.FindAuditAsync(default, [recorded.CommandId], cancellationToken).ConfigureAwait(false);
+        if (audit.Count == 0)
+        {
+            LogNoAudit(logger, recorded.ContractName, recorded.Stream.ToString(), recorded.CommandId);
+            return;
+        }
+
+        var worker = _workers.GetOrAdd(audit[0].Tenant, t => new CostingWorker(kernel, kernel, t));
+        IReadOnlyList<CostBatchAttempt> attempts;
+        try
+        {
+            attempts = await worker.HandleAsync(recorded, cancellationToken).ConfigureAwait(false);
+            _failures.TryRemove((recorded.Stream, recorded.Version), out _);
+        }
+        catch (Exception e) when (!(e is OperationCanceledException && cancellationToken.IsCancellationRequested))
+        {
+            // A poison event must not hold the subscriber (every item and tenant behind it): a transient failure is
+            // delivered again (the caller backs off) up to TransientAttempts times, any other failure is skipped at once.
+            // A skipped item and location stays cost pending, so the close still shows it; its next movement or a period
+            // event tries it again.
+            var failures = _failures.AddOrUpdate((recorded.Stream, recorded.Version), 1, (_, n) => n + 1);
+            if (IsTransient(e) && failures < TransientAttempts)
+            {
+                throw;
+            }
+
+            _failures.TryRemove((recorded.Stream, recorded.Version), out _);
+            var failed = e as CostingFailedException;
+            LogSkipped(logger, failed?.ItemNo ?? "?", failed?.LocationCode ?? "?", recorded.ContractName, recorded.Position, failures, e.InnerException is { } inner && failed is not null ? inner : e);
+            return;
+        }
+
+        foreach (var attempt in attempts)
+        {
+            if (attempt.Outcome == CostBatchOutcome.Refused)
+            {
+                LogRefused(logger, attempt.ItemNo, attempt.LocationCode, attempt.FromVersion, attempt.ToVersion, attempt.Error?.Code ?? "?", attempt.Error?.Message ?? "");
+            }
+            else
+            {
+                LogOutcome(logger, attempt.Outcome, attempt.ItemNo, attempt.LocationCode, attempt.FromVersion, attempt.ToVersion);
+            }
+        }
+    }
+
+    /// <summary>A kernel conflict or a database error, also when wrapped: it may pass on the next delivery.</summary>
+    private static bool IsTransient(Exception exception) => exception switch
+    {
+        KernelConflictException or NpgsqlException => true,
+        { InnerException: { } inner } when !ReferenceEquals(inner, exception) => IsTransient(inner),
+        _ => false,
+    };
+
+    [LoggerMessage(EventId = 5305, Level = LogLevel.Error, Message = "Costing: {Item} at {Location} failed on {ContractName} at log position {Position} ({Attempts} attempt(s)); the event is skipped and the item stays cost pending until its next movement or a period event")]
+    private static partial void LogSkipped(ILogger logger, string item, string location, string contractName, long position, int attempts, Exception exception);
+
+    [LoggerMessage(EventId = 5301, Level = LogLevel.Debug, Message = "Costing: {Outcome} for {Item} at {Location}, versions {From}–{To}")]
+    private static partial void LogOutcome(ILogger logger, CostBatchOutcome outcome, string item, string location, long from, long to);
+
+    [LoggerMessage(EventId = 5302, Level = LogLevel.Warning, Message = "Costing: cost.adjust for {Item} at {Location}, versions {From}–{To}, was refused {Code} ({Message}); it stays pending until the next movement or period event")]
+    private static partial void LogRefused(ILogger logger, string item, string location, long from, long to, string code, string message);
+
+    [LoggerMessage(EventId = 5303, Level = LogLevel.Error, Message = "Costing: the worker failed ({Failures} in a row); the event is delivered again after a pause")]
+    private static partial void LogFailed(ILogger logger, int failures, Exception exception);
+
+    [LoggerMessage(EventId = 5306, Level = LogLevel.Information, Message = "Costing: cost.settle-cycle {Outcome} for cycle {Cycle}, period {Period}")]
+    private static partial void LogCycleOutcome(ILogger logger, CostBatchOutcome outcome, string cycle, string period);
+
+    [LoggerMessage(EventId = 5307, Level = LogLevel.Warning, Message = "Costing: cost.settle-cycle for cycle {Cycle}, period {Period}, was refused {Code} ({Message}); the close stays blocked until it settles")]
+    private static partial void LogCycleRefused(ILogger logger, string cycle, string period, string code, string message);
+
+    [LoggerMessage(EventId = 5308, Level = LogLevel.Error, Message = "Costing: the cycle settlement pass failed; the next tick tries again")]
+    private static partial void LogCyclePassFailed(ILogger logger, Exception exception);
+
+    [LoggerMessage(EventId = 5304, Level = LogLevel.Warning, Message = "Costing: no audit record for {ContractName} in {Stream} (command {CommandId}); its tenant is unknown, so it is not costed")]
+    private static partial void LogNoAudit(ILogger logger, string contractName, string stream, Guid commandId);
+}

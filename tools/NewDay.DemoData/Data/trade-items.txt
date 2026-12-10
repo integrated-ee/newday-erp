@@ -1,0 +1,151 @@
+# Item descriptions of trading-company@1, by group (docs/specs/demo-data.md 4.7): generic product words, no brand names.
+CBL|USB-C cable 1 m
+CBL|USB-C cable 2 m
+CBL|USB-A to USB-C cable 1 m
+CBL|USB-A to micro-USB cable 1 m
+CBL|HDMI cable 1.5 m
+CBL|HDMI cable 3 m
+CBL|DisplayPort cable 2 m
+CBL|Mini DisplayPort to HDMI adapter
+CBL|USB-C to HDMI adapter
+CBL|USB-C to DisplayPort adapter
+CBL|USB-C to VGA adapter
+CBL|USB-C to Ethernet adapter
+CBL|USB-A to Ethernet adapter
+CBL|Network cable Cat6 1 m
+CBL|Network cable Cat6 2 m
+CBL|Network cable Cat6 5 m
+CBL|Network cable Cat6 10 m
+CBL|Patch cable Cat6a 0.5 m
+CBL|Extension cord 3 sockets 1.5 m
+CBL|Extension cord 5 sockets 3 m
+CBL|Power cable C13 1.8 m
+CBL|Power cable C5 1.8 m
+CBL|Audio cable 3.5 mm 1 m
+CBL|Audio splitter 3.5 mm
+CBL|USB extension cable 2 m
+CBL|USB hub 4 ports
+CBL|Lightning cable 1 m
+CBL|Magnetic charging cable 1 m
+CBL|Cable ties 100 pcs
+CBL|Cable sleeve 2 m
+CBL|Cable clips 20 pcs
+CBL|Travel adapter EU-UK
+CBL|Travel adapter EU-US
+CBL|Car charger dual USB
+CBL|Wall charger USB-C 20 W
+CBL|Wall charger USB-C 65 W
+CBL|Optical audio cable 2 m
+CBL|Serial to USB adapter
+CBL|SATA to USB adapter
+CBL|Coaxial antenna cable 3 m
+PER|Wireless mouse
+PER|Wired mouse
+PER|Ergonomic vertical mouse
+PER|Wireless keyboard
+PER|Wired keyboard
+PER|Compact keyboard
+PER|Keyboard and mouse set
+PER|Mouse pad
+PER|Gel wrist rest
+PER|USB headset mono
+PER|USB headset stereo
+PER|Bluetooth headset
+PER|Wired earphones
+PER|Web camera HD
+PER|Web camera Full HD
+PER|Conference speakerphone
+PER|Laptop stand
+PER|Monitor arm single
+PER|Document camera
+PER|Presentation clicker
+PER|Numeric keypad
+PER|Drawing tablet small
+PER|USB microphone
+PER|Bluetooth speaker
+PER|Card reader
+PER|Laptop cooling pad
+PER|Privacy filter 14 inch
+PER|Privacy filter 24 inch
+PER|Laptop sleeve 14 inch
+PER|Laptop backpack
+PER|Laptop lock cable
+PER|Footrest
+PER|Desk lamp LED
+PER|Phone holder for desk
+PER|Barcode scanner
+STO|USB flash drive 32 GB
+STO|USB flash drive 64 GB
+STO|USB flash drive 128 GB
+STO|USB flash drive 256 GB
+STO|Memory card 64 GB
+STO|Memory card 128 GB
+STO|Memory card 256 GB
+STO|External drive 1 TB
+STO|External drive 2 TB
+STO|Portable SSD 500 GB
+STO|Portable SSD 1 TB
+STO|Portable SSD 2 TB
+STO|Internal SSD 500 GB
+STO|Internal SSD 1 TB
+STO|Internal NVMe SSD 1 TB
+STO|Internal NVMe SSD 2 TB
+STO|Drive enclosure 2.5 inch
+STO|Drive enclosure NVMe
+STO|Blank DVD 10 pcs
+STO|Memory card reader multi
+OFF|Copy paper A4 80 g
+OFF|Copy paper A4 recycled
+OFF|Copy paper A3 80 g
+OFF|Notebook A5 lined
+OFF|Notebook A4 squared
+OFF|Sticky notes 76 x 76
+OFF|Sticky notes assorted
+OFF|Ballpoint pens blue
+OFF|Ballpoint pens black
+OFF|Gel pens assorted
+OFF|Highlighters assorted
+OFF|Whiteboard markers
+OFF|Permanent markers
+OFF|Pencils HB
+OFF|Erasers
+OFF|Staples 24/6
+OFF|Stapler
+OFF|Paper clips
+OFF|Binder clips assorted
+OFF|Ring binder A4
+OFF|Lever arch file A4
+OFF|Plastic sleeves A4
+OFF|Envelopes C5
+OFF|Envelopes C4
+OFF|Labels A4 65 per sheet
+OFF|Shipping labels
+OFF|Packing tape
+OFF|Correction tape
+OFF|Scissors
+OFF|Desk organiser
+CON|Batteries AA alkaline
+CON|Batteries AAA alkaline
+CON|Batteries AA rechargeable
+CON|Button cells CR2032
+CON|Toner cartridge black
+CON|Toner cartridge cyan
+CON|Toner cartridge magenta
+CON|Toner cartridge yellow
+CON|Ink cartridge black
+CON|Label printer tape
+DSP|Monitor 24 inch
+DSP|Monitor 27 inch
+DSP|Monitor 27 inch QHD
+DSP|Monitor 32 inch 4K
+DSP|Portable monitor 15 inch
+DSP|USB-C docking station
+DSP|Thunderbolt docking station
+DSP|Docking station dual display
+DSP|Conference camera
+DSP|Interactive display 55 inch
+DSP|Projector Full HD
+DSP|Projector short throw
+DSP|Monitor 34 inch curved
+DSP|Monitor 24 inch touch
+DSP|KVM switch dual display

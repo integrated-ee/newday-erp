@@ -1,0 +1,65 @@
+<Project Sdk="Microsoft.NET.Sdk">
+
+  <!--
+    Planning (MRP) P1 (#492), tests first. The module NewDay.Modules.Planning does not exist yet: its public surface is
+    stubbed in Stubs/PlanningP1.Stubs.cs (namespace NewDay.Modules.Planning). The implementation creates
+    src/NewDay.Modules.Planning, adds the ProjectReference below, and deletes each stub type it moves (a type in both
+    places is CS0436, an error). SIGNATURES.md is the index of the surface.
+    P2 (#492): Stubs/PlanningP2.Stubs.cs stubs SetCutPattern and CutPatternPiece the same way; the P2 implementation moves
+    them to src/NewDay.Modules.Planning and deletes the stub file.
+  -->
+
+  <ItemGroup>
+    <PackageReference Include="CsCheck" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <ProjectReference Include="..\..\src\NewDay.Kernel\NewDay.Kernel.csproj" />
+    <ProjectReference Include="..\..\src\NewDay.Kernel.Testing\NewDay.Kernel.Testing.csproj" />
+    <ProjectReference Include="..\..\src\NewDay.Modules.Finance\NewDay.Modules.Finance.csproj" />
+    <ProjectReference Include="..\..\src\NewDay.Modules.Ledger\NewDay.Modules.Ledger.csproj" />
+    <ProjectReference Include="..\..\src\NewDay.Modules.Payments\NewDay.Modules.Payments.csproj" />
+    <ProjectReference Include="..\..\src\NewDay.Modules.Purchasing\NewDay.Modules.Purchasing.csproj" />
+    <ProjectReference Include="..\..\src\NewDay.Modules.Sales\NewDay.Modules.Sales.csproj" />
+    <ProjectReference Include="..\..\src\NewDay.Modules.Inventory\NewDay.Modules.Inventory.csproj" />
+    <ProjectReference Include="..\..\src\NewDay.Modules.Orders\NewDay.Modules.Orders.csproj" />
+    <ProjectReference Include="..\..\src\NewDay.Modules.Manufacturing\NewDay.Modules.Manufacturing.csproj" />
+    <ProjectReference Include="..\..\src\NewDay.Localization.EU\NewDay.Localization.EU.csproj" />
+    <ProjectReference Include="..\..\src\NewDay.Localization.EE\NewDay.Localization.EE.csproj" />
+    <ProjectReference Include="..\..\src\NewDay.Modules.Planning\NewDay.Modules.Planning.csproj" />
+  </ItemGroup>
+
+  <!-- MRP43 / MRP84: the repository layout and the country-term scanner of the architecture tests. -->
+  <ItemGroup>
+    <Compile Include="..\NewDay.Architecture.Tests\Repo.cs" Link="Architecture\Repo.cs" />
+    <Compile Include="..\NewDay.Architecture.Tests\CountryTerms.cs" Link="Architecture\CountryTerms.cs" />
+  </ItemGroup>
+
+  <!--
+    Price rules (docs/specs/price-rules.md, #549): the orders givens (G-PRICE), G-TOY-PRICE and the price rule kit of the
+    orders tests, for the scenarios with Planning's planning.sourcing-price and planning acceptance (PriceRules/). The
+  -->
+  <ItemGroup>
+    <Compile Include="..\NewDay.Modules.Orders.Tests\OrdersTestData.cs" Link="PriceRules\Kits\OrdersTestData.cs" />
+    <Compile Include="..\NewDay.Modules.Orders.Tests\O2\SalesOrdersTestData.cs" Link="PriceRules\Kits\SalesOrdersTestData.cs" />
+    <Compile Include="..\NewDay.Modules.Orders.Tests\PriceRules\PendingPrice.cs" Link="PriceRules\Kits\PendingPrice.cs" />
+    <Compile Include="..\NewDay.Modules.Orders.Tests\PriceRules\PriceToys.cs" Link="PriceRules\Kits\PriceToys.cs" />
+    <Compile Include="..\NewDay.Modules.Orders.Tests\PriceRules\PriceKit.cs" Link="PriceRules\Kits\PriceKit.cs" />
+  </ItemGroup>
+
+  <!--
+    The givens of manufacturing.md (M1, M2, M3: G-STOCK, G-COIL, G-DOOR) are reused as they are, with the costing worker
+    harness they build on, so G-PLAN is built by the same commands as the manufacturing scenarios.
+  -->
+  <ItemGroup>
+    <Compile Include="..\NewDay.Modules.Inventory.Tests\B\CostingHarness.cs" Link="Kits\CostingHarness.cs" />
+    <Compile Include="..\NewDay.Modules.Inventory.Tests\B\CostingChecks.cs" Link="Kits\CostingChecks.cs" />
+    <Compile Include="..\NewDay.Modules.Manufacturing.Tests\M1\ManufacturingTestData.cs" Link="Kits\ManufacturingTestData.cs" />
+    <Compile Include="..\NewDay.Modules.Manufacturing.Tests\M2\M2TestData.cs" Link="Kits\M2TestData.cs" />
+    <Compile Include="..\NewDay.Modules.Manufacturing.Tests\M2\PendingMembers.cs" Link="Kits\PendingMembers.cs" />
+    <Compile Include="..\NewDay.Modules.Manufacturing.Tests\M2\ManufacturingHarness.cs" Link="Kits\ManufacturingHarness.cs" />
+    <Compile Include="..\NewDay.Modules.Manufacturing.Tests\M3\M3TestData.cs" Link="Kits\M3TestData.cs" />
+    <Compile Include="..\NewDay.Modules.Manufacturing.Tests\M3\M3PendingMembers.cs" Link="Kits\M3PendingMembers.cs" />
+  </ItemGroup>
+
+</Project>

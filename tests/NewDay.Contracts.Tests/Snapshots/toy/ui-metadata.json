@@ -1,0 +1,2245 @@
+{
+  "version": "sha256:e4fbffa522c20736",
+  "languages": [
+    "en",
+    "de",
+    "et"
+  ],
+  "commands": [
+    {
+      "name": "toy.deposit",
+      "module": "toy",
+      "tool": "toy_deposit",
+      "labels": {
+        "en": "Deposit",
+        "et": "Sissemakse"
+      },
+      "hints": {
+        "en": "Deposits money into an account."
+      },
+      "schema": {
+        "title": "Deposit",
+        "description": "Deposits money into an account.",
+        "x-contract": "toy.deposit",
+        "x-module": "toy",
+        "type": "object",
+        "properties": {
+          "accountNo": {
+            "title": "Account no.",
+            "type": "string",
+            "x-labels": {
+              "en": "Account no.",
+              "et": "Konto nr"
+            }
+          },
+          "amount": {
+            "title": "Amount",
+            "type": "number",
+            "multipleOf": 0.01,
+            "x-scale": 2,
+            "x-labels": {
+              "en": "Amount"
+            }
+          },
+          "note": {
+            "title": "Note",
+            "description": "Shown on the statement.",
+            "type": [
+              "string",
+              "null"
+            ],
+            "default": null,
+            "x-labels": {
+              "en": "Note"
+            },
+            "x-hints": {
+              "en": "Shown on the statement.",
+              "et": "Kuvatakse väljavõttel."
+            }
+          },
+          "commandId": {
+            "title": "Command id",
+            "description": "Idempotency key: a new UUID for each intent, reused unchanged when the same command is retried.",
+            "type": "string",
+            "format": "uuid",
+            "x-labels": {
+              "en": "Command id"
+            },
+            "x-hints": {
+              "en": "Idempotency key: a new UUID for each intent, reused unchanged when the same command is retried."
+            }
+          }
+        },
+        "required": [
+          "accountNo",
+          "amount",
+          "commandId"
+        ],
+        "additionalProperties": false,
+        "x-labels": {
+          "en": "Deposit",
+          "et": "Sissemakse"
+        },
+        "x-hints": {
+          "en": "Deposits money into an account."
+        }
+      },
+      "fields": [
+        {
+          "path": "accountNo",
+          "kind": "text",
+          "required": true,
+          "nullable": false,
+          "labels": {
+            "en": "Account no.",
+            "et": "Konto nr"
+          },
+          "hints": {},
+          "scale": null,
+          "options": null
+        },
+        {
+          "path": "amount",
+          "kind": "number",
+          "required": true,
+          "nullable": false,
+          "labels": {
+            "en": "Amount"
+          },
+          "hints": {},
+          "scale": 2,
+          "options": null
+        },
+        {
+          "path": "note",
+          "kind": "text",
+          "required": false,
+          "nullable": true,
+          "labels": {
+            "en": "Note"
+          },
+          "hints": {
+            "en": "Shown on the statement.",
+            "et": "Kuvatakse väljavõttel."
+          },
+          "scale": null,
+          "options": null
+        }
+      ]
+    },
+    {
+      "name": "toy.issue-invoice",
+      "module": "toy",
+      "tool": "toy_issue_invoice",
+      "labels": {
+        "en": "Issue invoice",
+        "et": "Arve väljastamine"
+      },
+      "hints": {
+        "en": "Issues an invoice numbered from the toy-invoice series."
+      },
+      "schema": {
+        "title": "Issue invoice",
+        "description": "Issues an invoice numbered from the toy-invoice series.",
+        "x-contract": "toy.issue-invoice",
+        "x-module": "toy",
+        "type": "object",
+        "properties": {
+          "accountNo": {
+            "title": "Account no.",
+            "type": "string",
+            "x-labels": {
+              "en": "Account no.",
+              "et": "Konto nr"
+            }
+          },
+          "invoiceDate": {
+            "title": "Invoice date",
+            "type": "string",
+            "format": "date",
+            "x-labels": {
+              "en": "Invoice date"
+            }
+          },
+          "lines": {
+            "title": "Lines",
+            "type": "array",
+            "items": {
+              "type": "object",
+              "properties": {
+                "description": {
+                  "title": "Line text",
+                  "type": "string",
+                  "x-labels": {
+                    "en": "Line text",
+                    "et": "Rea tekst"
+                  }
+                },
+                "quantity": {
+                  "title": "Quantity",
+                  "type": "number",
+                  "multipleOf": 0.001,
+                  "x-scale": 3,
+                  "x-labels": {
+                    "en": "Quantity"
+                  }
+                },
+                "unitPrice": {
+                  "title": "Unit price",
+                  "type": "number",
+                  "multipleOf": 0.01,
+                  "x-scale": 2,
+                  "x-labels": {
+                    "en": "Unit price"
+                  }
+                }
+              },
+              "required": [
+                "description",
+                "quantity",
+                "unitPrice"
+              ],
+              "additionalProperties": false
+            },
+            "x-labels": {
+              "en": "Lines"
+            }
+          },
+          "commandId": {
+            "title": "Command id",
+            "description": "Idempotency key: a new UUID for each intent, reused unchanged when the same command is retried.",
+            "type": "string",
+            "format": "uuid",
+            "x-labels": {
+              "en": "Command id"
+            },
+            "x-hints": {
+              "en": "Idempotency key: a new UUID for each intent, reused unchanged when the same command is retried."
+            }
+          }
+        },
+        "required": [
+          "accountNo",
+          "invoiceDate",
+          "lines",
+          "commandId"
+        ],
+        "additionalProperties": false,
+        "x-labels": {
+          "en": "Issue invoice",
+          "et": "Arve väljastamine"
+        },
+        "x-hints": {
+          "en": "Issues an invoice numbered from the toy-invoice series."
+        }
+      },
+      "fields": [
+        {
+          "path": "accountNo",
+          "kind": "text",
+          "required": true,
+          "nullable": false,
+          "labels": {
+            "en": "Account no.",
+            "et": "Konto nr"
+          },
+          "hints": {},
+          "scale": null,
+          "options": null
+        },
+        {
+          "path": "invoiceDate",
+          "kind": "date",
+          "required": true,
+          "nullable": false,
+          "labels": {
+            "en": "Invoice date"
+          },
+          "hints": {},
+          "scale": null,
+          "options": null
+        },
+        {
+          "path": "lines",
+          "kind": "array",
+          "required": true,
+          "nullable": false,
+          "labels": {
+            "en": "Lines"
+          },
+          "hints": {},
+          "scale": null,
+          "options": null
+        },
+        {
+          "path": "lines[].description",
+          "kind": "text",
+          "required": true,
+          "nullable": false,
+          "labels": {
+            "en": "Line text",
+            "et": "Rea tekst"
+          },
+          "hints": {},
+          "scale": null,
+          "options": null
+        },
+        {
+          "path": "lines[].quantity",
+          "kind": "number",
+          "required": true,
+          "nullable": false,
+          "labels": {
+            "en": "Quantity"
+          },
+          "hints": {},
+          "scale": 3,
+          "options": null
+        },
+        {
+          "path": "lines[].unitPrice",
+          "kind": "number",
+          "required": true,
+          "nullable": false,
+          "labels": {
+            "en": "Unit price"
+          },
+          "hints": {},
+          "scale": 2,
+          "options": null
+        }
+      ]
+    },
+    {
+      "name": "toy.open-account",
+      "module": "toy",
+      "tool": "toy_open_account",
+      "labels": {
+        "en": "Open account",
+        "et": "Ava konto"
+      },
+      "hints": {},
+      "schema": {
+        "title": "Open account",
+        "x-contract": "toy.open-account",
+        "x-module": "toy",
+        "type": "object",
+        "properties": {
+          "accountNo": {
+            "title": "Account no.",
+            "type": "string",
+            "x-labels": {
+              "en": "Account no.",
+              "et": "Konto nr"
+            }
+          },
+          "name": {
+            "title": "Name",
+            "type": "string",
+            "x-labels": {
+              "en": "Name",
+              "et": "Nimi"
+            }
+          },
+          "kind": {
+            "title": "Kind",
+            "enum": [
+              "current",
+              "savings-plus"
+            ],
+            "x-labels": {
+              "en": "Kind"
+            }
+          },
+          "commandId": {
+            "title": "Command id",
+            "description": "Idempotency key: a new UUID for each intent, reused unchanged when the same command is retried.",
+            "type": "string",
+            "format": "uuid",
+            "x-labels": {
+              "en": "Command id"
+            },
+            "x-hints": {
+              "en": "Idempotency key: a new UUID for each intent, reused unchanged when the same command is retried."
+            }
+          }
+        },
+        "required": [
+          "accountNo",
+          "name",
+          "kind",
+          "commandId"
+        ],
+        "additionalProperties": false,
+        "x-labels": {
+          "en": "Open account",
+          "et": "Ava konto"
+        }
+      },
+      "fields": [
+        {
+          "path": "accountNo",
+          "kind": "text",
+          "required": true,
+          "nullable": false,
+          "labels": {
+            "en": "Account no.",
+            "et": "Konto nr"
+          },
+          "hints": {},
+          "scale": null,
+          "options": null
+        },
+        {
+          "path": "name",
+          "kind": "text",
+          "required": true,
+          "nullable": false,
+          "labels": {
+            "en": "Name",
+            "et": "Nimi"
+          },
+          "hints": {},
+          "scale": null,
+          "options": null
+        },
+        {
+          "path": "kind",
+          "kind": "enum",
+          "required": true,
+          "nullable": false,
+          "labels": {
+            "en": "Kind"
+          },
+          "hints": {},
+          "scale": null,
+          "options": [
+            "current",
+            "savings-plus"
+          ]
+        }
+      ]
+    }
+  ],
+  "events": [
+    {
+      "name": "toy.account-opened",
+      "module": "toy",
+      "labels": {
+        "en": "Account opened"
+      },
+      "hints": {},
+      "schema": {
+        "title": "Account opened",
+        "x-contract": "toy.account-opened",
+        "x-module": "toy",
+        "type": "object",
+        "properties": {
+          "accountNo": {
+            "title": "Account no",
+            "type": "string",
+            "x-labels": {
+              "en": "Account no"
+            }
+          },
+          "name": {
+            "title": "Name",
+            "type": "string",
+            "x-labels": {
+              "en": "Name"
+            }
+          },
+          "kind": {
+            "title": "Kind",
+            "enum": [
+              "current",
+              "savings-plus"
+            ],
+            "x-labels": {
+              "en": "Kind"
+            }
+          }
+        },
+        "required": [
+          "accountNo",
+          "name",
+          "kind"
+        ],
+        "additionalProperties": false,
+        "x-labels": {
+          "en": "Account opened"
+        }
+      }
+    },
+    {
+      "name": "toy.deposited",
+      "module": "toy",
+      "labels": {
+        "en": "Deposited",
+        "de": "Eingezahlt"
+      },
+      "hints": {},
+      "schema": {
+        "title": "Deposited",
+        "x-contract": "toy.deposited",
+        "x-module": "toy",
+        "type": "object",
+        "properties": {
+          "accountNo": {
+            "title": "Account no",
+            "type": "string",
+            "x-labels": {
+              "en": "Account no"
+            }
+          },
+          "amount": {
+            "title": "Amount",
+            "type": "number",
+            "x-labels": {
+              "en": "Amount"
+            }
+          },
+          "note": {
+            "title": "Note",
+            "type": [
+              "string",
+              "null"
+            ],
+            "x-labels": {
+              "en": "Note"
+            }
+          }
+        },
+        "required": [
+          "accountNo",
+          "amount",
+          "note"
+        ],
+        "additionalProperties": false,
+        "x-labels": {
+          "en": "Deposited",
+          "de": "Eingezahlt"
+        }
+      }
+    },
+    {
+      "name": "toy.invoice-issued",
+      "module": "toy",
+      "labels": {
+        "en": "Invoice issued"
+      },
+      "hints": {},
+      "schema": {
+        "title": "Invoice issued",
+        "x-contract": "toy.invoice-issued",
+        "x-module": "toy",
+        "type": "object",
+        "properties": {
+          "invoiceNo": {
+            "title": "Invoice no",
+            "type": "string",
+            "x-labels": {
+              "en": "Invoice no"
+            }
+          },
+          "accountNo": {
+            "title": "Account no",
+            "type": "string",
+            "x-labels": {
+              "en": "Account no"
+            }
+          },
+          "invoiceDate": {
+            "title": "Invoice date",
+            "type": "string",
+            "format": "date",
+            "x-labels": {
+              "en": "Invoice date"
+            }
+          },
+          "total": {
+            "title": "Total",
+            "type": "number",
+            "x-labels": {
+              "en": "Total"
+            }
+          }
+        },
+        "required": [
+          "invoiceNo",
+          "accountNo",
+          "invoiceDate",
+          "total"
+        ],
+        "additionalProperties": false,
+        "x-labels": {
+          "en": "Invoice issued"
+        }
+      }
+    }
+  ],
+  "rules": [
+    {
+      "slot": "numbering.series",
+      "module": "kernel",
+      "labels": {
+        "en": "Number series choice",
+        "et": "Numbriseeria valik"
+      },
+      "descriptions": {
+        "en": "Which number series a new document draws from. Built-in: the document's default series.",
+        "et": "Millisest numbriseeriast uus dokument numbri saab. Sisseehitatud reegel: dokumendi vaikeseeria."
+      },
+      "request": "numbering.series-request",
+      "result": "numbering.series-result",
+      "providers": []
+    }
+  ],
+  "queries": [
+    {
+      "name": "activity.list",
+      "label": {
+        "en": "Activity log",
+        "et": "Tegevuslogi"
+      },
+      "entity": "activity",
+      "columns": [
+        {
+          "name": "id",
+          "type": "text",
+          "required": true,
+          "label": {
+            "en": "Id"
+          },
+          "hints": {
+            "hidden": true
+          }
+        },
+        {
+          "name": "committedAt",
+          "type": "text",
+          "required": true,
+          "label": {
+            "en": "When",
+            "et": "Aeg"
+          }
+        },
+        {
+          "name": "committedOn",
+          "type": "date",
+          "required": true,
+          "label": {
+            "en": "Date",
+            "et": "Kuupäev"
+          },
+          "hints": {
+            "hidden": true
+          }
+        },
+        {
+          "name": "actorKind",
+          "type": "enum",
+          "required": true,
+          "label": {
+            "en": "Actor kind",
+            "et": "Tegija liik"
+          },
+          "options": [
+            {
+              "value": "person",
+              "label": {
+                "en": "Person",
+                "et": "Isik"
+              }
+            },
+            {
+              "value": "agent",
+              "label": {
+                "en": "AI agent",
+                "et": "AI-agent"
+              }
+            },
+            {
+              "value": "plugin",
+              "label": {
+                "en": "Integration",
+                "et": "Liidestus"
+              }
+            },
+            {
+              "value": "system",
+              "label": {
+                "en": "System",
+                "et": "Süsteem"
+              }
+            }
+          ]
+        },
+        {
+          "name": "actorId",
+          "type": "text",
+          "required": true,
+          "label": {
+            "en": "Actor",
+            "et": "Tegija"
+          },
+          "hints": {
+            "actor": {
+              "kindField": "actorKind"
+            }
+          }
+        },
+        {
+          "name": "onBehalfOfId",
+          "type": "text",
+          "required": false,
+          "label": {
+            "en": "On behalf of",
+            "et": "Kelle nimel"
+          }
+        },
+        {
+          "name": "command",
+          "type": "enum",
+          "required": true,
+          "label": {
+            "en": "Command",
+            "et": "Käsk"
+          },
+          "options": [
+            {
+              "value": "approval.approve",
+              "label": {
+                "en": "Approve",
+                "et": "Kinnita"
+              }
+            },
+            {
+              "value": "approval.reject",
+              "label": {
+                "en": "Reject",
+                "et": "Lükka tagasi"
+              }
+            },
+            {
+              "value": "approval.request",
+              "label": {
+                "en": "Request approval",
+                "et": "Taotle kinnitust"
+              }
+            },
+            {
+              "value": "feature.disable",
+              "label": {
+                "en": "Turn off feature",
+                "et": "Lülita funktsioon välja"
+              }
+            },
+            {
+              "value": "feature.enable",
+              "label": {
+                "en": "Turn on feature",
+                "et": "Lülita funktsioon sisse"
+              }
+            },
+            {
+              "value": "notice.dismiss",
+              "label": {
+                "en": "Dismiss notice",
+                "et": "Sulge teade"
+              }
+            },
+            {
+              "value": "number-series.define",
+              "label": {
+                "en": "Define number series",
+                "et": "Määra numbriseeria"
+              }
+            },
+            {
+              "value": "period.close",
+              "label": {
+                "en": "Close period",
+                "et": "Sulge periood"
+              }
+            },
+            {
+              "value": "period.open",
+              "label": {
+                "en": "Open period"
+              }
+            },
+            {
+              "value": "period.reopen",
+              "label": {
+                "en": "Reopen period",
+                "et": "Ava periood uuesti"
+              }
+            },
+            {
+              "value": "period.soft-close",
+              "label": {
+                "en": "Soft close period"
+              }
+            },
+            {
+              "value": "person-data.erase",
+              "label": {
+                "en": "Erase personal data",
+                "et": "Kustuta isikuandmed"
+              }
+            },
+            {
+              "value": "person-data.export",
+              "label": {
+                "en": "Export personal data",
+                "et": "Ekspordi isikuandmed"
+              }
+            },
+            {
+              "value": "policy.update",
+              "label": {
+                "en": "Change policy",
+                "et": "Muuda poliitikat"
+              }
+            },
+            {
+              "value": "record.restore-version",
+              "label": {
+                "en": "Restore record version"
+              }
+            },
+            {
+              "value": "release-ring.set",
+              "label": {
+                "en": "Set release ring",
+                "et": "Määra uuenduste laine"
+              }
+            },
+            {
+              "value": "rule-binding.set",
+              "label": {
+                "en": "Choose rule provider",
+                "et": "Vali reegli pakkuja"
+              }
+            },
+            {
+              "value": "schedule.create",
+              "label": {
+                "en": "Create schedule",
+                "et": "Loo ajakava"
+              }
+            },
+            {
+              "value": "schedule.pause",
+              "label": {
+                "en": "Pause schedule",
+                "et": "Peata ajakava"
+              }
+            },
+            {
+              "value": "schedule.record-run",
+              "label": {
+                "en": "Record schedule run"
+              }
+            },
+            {
+              "value": "schedule.resume",
+              "label": {
+                "en": "Resume schedule",
+                "et": "Jätka ajakava"
+              }
+            },
+            {
+              "value": "schedule.update",
+              "label": {
+                "en": "Change schedule",
+                "et": "Muuda ajakava"
+              }
+            },
+            {
+              "value": "schema.add-field",
+              "label": {
+                "en": "Add custom field",
+                "et": "Lisa lisaväli"
+              }
+            },
+            {
+              "value": "schema.remove-field",
+              "label": {
+                "en": "Remove custom field",
+                "et": "Eemalda lisaväli"
+              }
+            },
+            {
+              "value": "schema.update-field",
+              "label": {
+                "en": "Change custom field",
+                "et": "Muuda lisavälja"
+              }
+            },
+            {
+              "value": "toy.deposit",
+              "label": {
+                "en": "Deposit",
+                "et": "Sissemakse"
+              }
+            },
+            {
+              "value": "toy.issue-invoice",
+              "label": {
+                "en": "Issue invoice",
+                "et": "Arve väljastamine"
+              }
+            },
+            {
+              "value": "toy.open-account",
+              "label": {
+                "en": "Open account",
+                "et": "Ava konto"
+              }
+            }
+          ]
+        },
+        {
+          "name": "record",
+          "type": "text",
+          "required": false,
+          "label": {
+            "en": "Record",
+            "et": "Kirje"
+          },
+          "hints": {
+            "recordLink": true
+          }
+        },
+        {
+          "name": "documentNo",
+          "type": "text",
+          "required": false,
+          "label": {
+            "en": "Document",
+            "et": "Dokument"
+          },
+          "hints": {
+            "explain": {
+              "kind": "document",
+              "numberField": "documentNo"
+            }
+          }
+        },
+        {
+          "name": "reason",
+          "type": "text",
+          "required": false,
+          "label": {
+            "en": "Reason",
+            "et": "Põhjus"
+          },
+          "untrusted": true
+        },
+        {
+          "name": "hasReason",
+          "type": "enum",
+          "required": true,
+          "label": {
+            "en": "Has reason",
+            "et": "Põhjusega"
+          },
+          "options": [
+            {
+              "value": "true",
+              "label": {
+                "en": "Yes",
+                "et": "Jah"
+              }
+            },
+            {
+              "value": "false",
+              "label": {
+                "en": "No",
+                "et": "Ei"
+              }
+            }
+          ]
+        },
+        {
+          "name": "sources",
+          "type": "lines",
+          "required": true,
+          "label": {
+            "en": "Sources",
+            "et": "Allikad"
+          },
+          "fields": [
+            {
+              "name": "kind",
+              "type": "text",
+              "required": true,
+              "label": {
+                "en": "Kind"
+              }
+            },
+            {
+              "name": "id",
+              "type": "text",
+              "required": true,
+              "label": {
+                "en": "Id"
+              }
+            },
+            {
+              "name": "label",
+              "type": "text",
+              "required": false,
+              "label": {
+                "en": "Label"
+              },
+              "untrusted": true
+            }
+          ]
+        },
+        {
+          "name": "warnings",
+          "type": "lines",
+          "required": true,
+          "label": {
+            "en": "Warnings",
+            "et": "Hoiatused"
+          },
+          "hints": {
+            "warnings": true
+          }
+        },
+        {
+          "name": "hasWarnings",
+          "type": "enum",
+          "required": true,
+          "label": {
+            "en": "Has warnings",
+            "et": "Hoiatustega"
+          },
+          "options": [
+            {
+              "value": "true",
+              "label": {
+                "en": "Yes",
+                "et": "Jah"
+              }
+            },
+            {
+              "value": "false",
+              "label": {
+                "en": "No",
+                "et": "Ei"
+              }
+            }
+          ]
+        }
+      ],
+      "filters": [
+        "actorKind",
+        "actorId",
+        "onBehalfOfId",
+        "command",
+        "record",
+        "hasReason",
+        "hasWarnings"
+      ],
+      "search": [],
+      "sortable": [],
+      "ranges": [
+        "committedOn"
+      ],
+      "filterLookups": {}
+    }
+  ],
+  "messages": {
+    "errors": {
+      "approval.command-already-pending": {
+        "message": {
+          "en": "This action already waits for approval ({approvalId}).",
+          "et": "See toiming ootab juba kinnitust ({approvalId})."
+        },
+        "nextStep": {
+          "en": "Wait for the approval, or give the action a new id.",
+          "et": "Oota kinnitust või anna toimingule uus tunnus."
+        }
+      },
+      "approval.facts-changed": {
+        "message": {
+          "en": "The figures this approval was asked for have changed: {fact} of {command:command} is no longer what you saw.",
+          "et": "Selle kinnitamise aluseks olnud näitajad on muutunud: käsu {command:command} {fact} ei ole enam see, mida nägid."
+        },
+        "nextStep": {
+          "en": "Reject this approval and ask for a new one.",
+          "et": "Lükka kinnitamine tagasi ja küsi uus."
+        }
+      },
+      "approval.follow-ups-changed": {
+        "message": {
+          "en": "The commands this approval would run are no longer the ones you saw: {command:command} ({change}).",
+          "et": "Käsud, mida see kinnitus käivitaks, ei ole enam need, mida nägid: {command:command} ({change})."
+        },
+        "nextStep": {
+          "en": "Reject this approval and ask for a new one.",
+          "et": "Lükka see kinnitus tagasi ja palu uut."
+        }
+      },
+      "approval.not-found": {
+        "message": {
+          "en": "There is no such approval.",
+          "et": "Sellist kinnitust pole."
+        }
+      },
+      "approval.not-pending": {
+        "message": {
+          "en": "This approval is no longer waiting ({status}).",
+          "et": "See kinnitus ei oota enam ({status})."
+        }
+      },
+      "approval.note-required": {
+        "message": {
+          "en": "Say why in the note.",
+          "et": "Kirjuta põhjus märkusesse."
+        }
+      },
+      "approval.note-too-long": {
+        "message": {
+          "en": "The note may be at most 500 characters.",
+          "et": "Märkus võib olla kuni 500 märki."
+        }
+      },
+      "approval.person-required": {
+        "message": {
+          "en": "Only a person can approve or reject.",
+          "et": "Kinnitada või tagasi lükata saab ainult inimene."
+        }
+      },
+      "approval.rejected": {
+        "message": {
+          "en": "This plan was rejected ({reason}).",
+          "et": "See plaan lükati tagasi ({reason})."
+        },
+        "nextStep": {
+          "en": "Make a new plan.",
+          "et": "Koosta uus plaan."
+        }
+      },
+      "approval.self-approval": {
+        "message": {
+          "en": "You cannot approve your own request.",
+          "et": "Oma taotlust ei saa ise kinnitada."
+        },
+        "nextStep": {
+          "en": "Ask another person to approve it.",
+          "et": "Palu kinnitust teiselt inimeselt."
+        }
+      },
+      "auth.company-required": {
+        "message": {
+          "en": "Choose a company first.",
+          "et": "Vali kõigepealt ettevõte."
+        }
+      },
+      "auth.internal-command": {
+        "message": {
+          "en": "Only the system itself runs this action.",
+          "et": "Seda toimingut käivitab ainult süsteem ise."
+        }
+      },
+      "auth.missing-scope": {
+        "message": {
+          "en": "You do not have permission to {command:command} ({scope:scope}). Ask an administrator of this company to give it to you.",
+          "et": "Sul pole õigust toimingule {command:command} ({scope:scope}). Palu seda selle ettevõtte administraatorilt."
+        }
+      },
+      "auth.no-access-policy": {
+        "message": {
+          "en": "The server refuses every command because no access rules are set up.",
+          "et": "Server keeldub kõigist käskudest, sest juurdepääsureeglid on seadistamata."
+        }
+      },
+      "auth.no-membership": {
+        "message": {
+          "en": "You no longer have access to this organisation.",
+          "et": "Sul pole enam juurdepääsu sellele organisatsioonile."
+        }
+      },
+      "auth.not-permitted": {
+        "message": {
+          "en": "Your role in this company does not allow this action. Ask an administrator of this company.",
+          "et": "Sinu roll selles ettevõttes ei luba seda toimingut. Pöördu selle ettevõtte administraatori poole."
+        }
+      },
+      "auth.unauthenticated": {
+        "message": {
+          "en": "Sign in to continue.",
+          "et": "Jätkamiseks logi sisse."
+        }
+      },
+      "auth.unknown-command": {
+        "message": {
+          "en": "Nobody can be allowed to run this action.",
+          "et": "Seda toimingut ei saa kellelegi lubada."
+        }
+      },
+      "contract.invalid-payload": {
+        "message": {
+          "en": "The input does not fit this command.",
+          "et": "Sisend ei sobi selle käsu jaoks."
+        }
+      },
+      "contract.kernel-unavailable": {
+        "message": {
+          "en": "The server is not ready yet. Try again shortly.",
+          "et": "Server pole veel valmis. Proovi varsti uuesti."
+        }
+      },
+      "contract.unchecked-route": {
+        "message": {
+          "en": "This read is not available to agents on this server.",
+          "et": "See päring pole selles serveris agentidele saadaval."
+        }
+      },
+      "contract.unknown-command": {
+        "message": {
+          "en": "There is no such command.",
+          "et": "Sellist käsku pole."
+        }
+      },
+      "contract.unsupported-media-type": {
+        "message": {
+          "en": "The request must be sent as JSON.",
+          "et": "Päring tuleb saata JSON-vormingus."
+        }
+      },
+      "demo.not-allowed": {
+        "message": {
+          "en": "This server does not take demo data.",
+          "et": "See server demoandmeid vastu ei võta."
+        }
+      },
+      "explain.not-available": {
+        "message": {
+          "en": "Explanations are not available on this server.",
+          "et": "Selles serveris selgitusi pole."
+        }
+      },
+      "explain.not-found": {
+        "message": {
+          "en": "Nothing to explain: there is no such entry.",
+          "et": "Selgitust ei leitud: sellist kirjet pole."
+        }
+      },
+      "feature.invalid-name": {
+        "message": {
+          "en": "A feature name has lowercase letters, digits, hyphens and dots, and at most 64 characters.",
+          "et": "Funktsiooni nimes võivad olla väiketähed, numbrid, sidekriipsud ja punktid, kokku kuni 64 märki."
+        },
+        "nextStep": {
+          "en": "Check the feature name.",
+          "et": "Kontrolli funktsiooni nime."
+        }
+      },
+      "feature.needs-person": {
+        "message": {
+          "en": "Only a person can turn features on or off.",
+          "et": "Funktsioone saab sisse ja välja lülitada ainult inimene."
+        },
+        "nextStep": {
+          "en": "Ask an administrator to do it.",
+          "et": "Palu seda teha administraatoril."
+        }
+      },
+      "feature.not-enabled": {
+        "message": {
+          "en": "{command:command} is part of the preview feature {feature}, which is not turned on for your organisation.",
+          "et": "{command:command} kuulub eelvaate funktsiooni {feature} juurde, mis pole sinu organisatsioonil sisse lülitatud."
+        },
+        "nextStep": {
+          "en": "An administrator can turn the feature on.",
+          "et": "Administraator saab funktsiooni sisse lülitada."
+        }
+      },
+      "feature.restore-not-supported": {
+        "message": {
+          "en": "Features and the release ring are not set back to an earlier version; turn features on or off instead.",
+          "et": "Funktsioone ja uuenduste lainet ei taastata varasemast versioonist; lülita funktsioone hoopis sisse või välja."
+        },
+        "nextStep": {
+          "en": "Turn the feature on or off.",
+          "et": "Lülita funktsioon sisse või välja."
+        }
+      },
+      "kernel.add-only-plan-invalid": {
+        "message": {
+          "en": "An add-only plan must start with a command made for it.",
+          "et": "Lisamisplaan peab algama selleks mõeldud käsuga."
+        }
+      },
+      "kernel.add-only-plan-required": {
+        "message": {
+          "en": "This command runs only as the first step of an add-only plan.",
+          "et": "See käsk käivitub vaid lisamisplaani esimese sammuna."
+        }
+      },
+      "kernel.add-only-violation": {
+        "message": {
+          "en": "An automatic update may only add records; this step would change existing data, post or draw a number.",
+          "et": "Automaatne uuendus tohib ainult kirjeid lisada; see samm muudaks olemasolevaid andmeid, kirjendaks või võtaks numbri."
+        }
+      },
+      "kernel.closing-entry-not-allowed": {
+        "message": {
+          "en": "{command} may not post a closing entry.",
+          "et": "{command} ei tohi sulgemiskannet postitada."
+        },
+        "nextStep": {
+          "en": "Close the year with the year-end close, or post this entry without the closing mark.",
+          "et": "Sulge aasta aastalõpu sulgemisega või postita see kanne ilma sulgemismärgita."
+        }
+      },
+      "kernel.command-id-reused": {
+        "message": {
+          "en": "This command id was already used for another command.",
+          "et": "Seda käsu tunnust on juba kasutatud teise käsu jaoks."
+        }
+      },
+      "kernel.governance-not-follow-up": {
+        "message": {
+          "en": "{command:command} runs only when a person asks for it, never as a command that another command adds.",
+          "et": "{command:command} käivitub ainult siis, kui inimene seda palub, mitte kunagi teise käsu lisatud käsuna."
+        }
+      },
+      "kernel.invalid-index-key": {
+        "message": {
+          "en": "A module tried to list a record under an invalid key.",
+          "et": "Moodul püüdis kirje loendisse lisada vigase võtmega."
+        }
+      },
+      "kernel.invalid-plan": {
+        "message": {
+          "en": "The plan is empty or too long.",
+          "et": "Plaan on tühi või liiga pikk."
+        }
+      },
+      "kernel.invalid-projection-key": {
+        "message": {
+          "en": "A module tried to save a row under an invalid key.",
+          "et": "Moodul püüdis salvestada rida vigase võtmega."
+        }
+      },
+      "kernel.no-provider": {
+        "message": {
+          "en": "No installed module provides what this command needs.",
+          "et": "Ükski paigaldatud moodul ei paku seda, mida see käsk vajab."
+        }
+      },
+      "kernel.policy-facts-failed": {
+        "message": {
+          "en": "The policy figures of {command:command} could not be computed ({facts}). Nothing was saved.",
+          "et": "Käsu {command:command} poliitika näitajaid ei õnnestunud arvutada ({facts}). Midagi ei salvestatud."
+        }
+      },
+      "kernel.reason-required": {
+        "message": {
+          "en": "A reason is required: say why this is done.",
+          "et": "Põhjus on kohustuslik: kirjuta, miks seda tehakse."
+        },
+        "nextStep": {
+          "en": "Run it again with a reason: say why in the Reason field.",
+          "et": "Käivita uuesti koos põhjusega: kirjuta väljale Põhjus, miks seda teed."
+        }
+      },
+      "kernel.recent-sign-in-required": {
+        "message": {
+          "en": "This action needs a recent sign-in.",
+          "et": "See toiming nõuab hiljutist sisselogimist."
+        }
+      },
+      "kernel.reserved-id": {
+        "message": {
+          "en": "This id is reserved for the system.",
+          "et": "See tunnus on süsteemi jaoks reserveeritud."
+        }
+      },
+      "kernel.reserved-stream": {
+        "message": {
+          "en": "Only the system's own commands may change this data.",
+          "et": "Neid andmeid saavad muuta ainult süsteemi enda käsud."
+        }
+      },
+      "kernel.rule-company-mismatch": {
+        "message": {
+          "en": "A decision rule was asked for another company than this one.",
+          "et": "Otsustusreeglit küsiti teise ettevõtte kohta kui see."
+        }
+      },
+      "kernel.rule-provider-failed": {
+        "message": {
+          "en": "The company's rule {slot} could not be answered: {provider} failed.",
+          "et": "Ettevõtte reeglile {slot} ei saadud vastust: {provider} ebaõnnestus."
+        },
+        "nextStep": {
+          "en": "Choose another provider or the built-in rule.",
+          "et": "Vali teine pakkuja või sisseehitatud reegel."
+        }
+      },
+      "kernel.rule-provider-missing": {
+        "message": {
+          "en": "The company's rule {slot} is answered by {provider}, which is not installed.",
+          "et": "Ettevõtte reeglile {slot} vastab {provider}, mis pole paigaldatud."
+        },
+        "nextStep": {
+          "en": "Choose another provider or the built-in rule.",
+          "et": "Vali teine pakkuja või sisseehitatud reegel."
+        }
+      },
+      "kernel.rule-reads-exceeded": {
+        "message": {
+          "en": "Answering the rule {slot} would read more than {max:number} records ({provider} reads too much).",
+          "et": "Reeglile {slot} vastamine loeks rohkem kui {max:number} kirjet ({provider} loeb liiga palju)."
+        },
+        "nextStep": {
+          "en": "Choose another provider or the built-in rule.",
+          "et": "Vali teine pakkuja või sisseehitatud reegel."
+        }
+      },
+      "kernel.rule-result-invalid": {
+        "message": {
+          "en": "The company's rule {slot} got an answer from {provider} that is not valid: {problem}",
+          "et": "Ettevõtte reegel {slot} sai pakkujalt {provider} vigase vastuse: {problem}"
+        },
+        "nextStep": {
+          "en": "Choose another provider or the built-in rule.",
+          "et": "Vali teine pakkuja või sisseehitatud reegel."
+        }
+      },
+      "kernel.step-up-in-follow-up": {
+        "message": {
+          "en": "This action needs a recent sign-in and cannot run as a follow-up of another command.",
+          "et": "See toiming nõuab hiljutist sisselogimist ega saa käivituda teise käsu järeltoiminguna."
+        }
+      },
+      "kernel.unbalanced-entry": {
+        "message": {
+          "en": "The journal entry does not balance.",
+          "et": "Kanne ei ole tasakaalus."
+        }
+      },
+      "kernel.unknown-command": {
+        "message": {
+          "en": "There is no such command.",
+          "et": "Sellist käsku pole."
+        }
+      },
+      "kernel.unknown-event": {
+        "message": {
+          "en": "A module produced an event that is not registered.",
+          "et": "Moodul tekitas registreerimata sündmuse."
+        }
+      },
+      "kernel.unknown-number-series": {
+        "message": {
+          "en": "The number series does not exist.",
+          "et": "Sellist numbriseeriat pole."
+        }
+      },
+      "kernel.wrong-stream-kind": {
+        "message": {
+          "en": "A module tried to save data the wrong way.",
+          "et": "Moodul püüdis andmeid valel viisil salvestada."
+        }
+      },
+      "lookup.not-found": {
+        "message": {
+          "en": "There is nothing to choose from for this field.",
+          "et": "Selle välja jaoks pole valikuid."
+        }
+      },
+      "notice.not-found": {
+        "message": {
+          "en": "There is no such notice.",
+          "et": "Sellist teadet pole."
+        }
+      },
+      "notice.not-open": {
+        "message": {
+          "en": "This notice is already dismissed.",
+          "et": "See teade on juba suletud."
+        }
+      },
+      "notice.person-required": {
+        "message": {
+          "en": "Only a person can dismiss a notice.",
+          "et": "Teadet saab sulgeda ainult inimene."
+        }
+      },
+      "number-series.exists": {
+        "message": {
+          "en": "The company already has a number series with this code.",
+          "et": "Ettevõttel on selle koodiga numbriseeria juba olemas."
+        }
+      },
+      "number-series.invalid-code": {
+        "message": {
+          "en": "The number series code is not valid.",
+          "et": "Numbriseeria kood ei sobi."
+        }
+      },
+      "number-series.invalid-format": {
+        "message": {
+          "en": "The number format is not valid.",
+          "et": "Numbri vorming ei sobi."
+        }
+      },
+      "number-series.prefix-collides": {
+        "message": {
+          "en": "The prefix can give the same numbers as series {series}.",
+          "et": "Eesliide võib anda samu numbreid kui seeria {series}."
+        }
+      },
+      "number-series.prefixes-not-indexed": {
+        "message": {
+          "en": "The company's number series are being indexed; try again in a moment.",
+          "et": "Ettevõtte numbriseeriaid indekseeritakse; proovi hetke pärast uuesti."
+        }
+      },
+      "period.already-closed": {
+        "message": {
+          "en": "The period {from:date}–{to:date} is already closed.",
+          "et": "Periood {from:date}–{to:date} on juba suletud."
+        },
+        "nextStep": {
+          "en": "Reopen the period {from:date}–{to:date} first.",
+          "et": "Ava periood {from:date}–{to:date} kõigepealt uuesti."
+        }
+      },
+      "period.already-open": {
+        "message": {
+          "en": "The period {from:date}–{to:date} is already open.",
+          "et": "Periood {from:date}–{to:date} on juba avatud."
+        }
+      },
+      "period.close-blocked": {
+        "message": {
+          "en": "The period {from:date}–{to:date} cannot be closed yet: {count} close step(s) are not done.",
+          "et": "Perioodi {from:date}–{to:date} ei saa veel sulgeda: {count} sulgemise sammu on tegemata."
+        },
+        "nextStep": {
+          "en": "Do the steps listed with it, then close the period again.",
+          "et": "Tee koos sellega loetletud sammud ja sulge siis periood uuesti."
+        }
+      },
+      "period.closed": {
+        "message": {
+          "en": "The period {from:date}–{to:date} is closed; nothing can be posted on {date:date}.",
+          "et": "Periood {from:date}–{to:date} on suletud; kuupäevale {date:date} ei saa midagi kirjendada."
+        },
+        "nextStep": {
+          "en": "Reopen the period {from:date}–{to:date}[, or use {firstOpen:date}, the first open date after it].",
+          "et": "Ava periood {from:date}–{to:date} uuesti[ või kasuta kuupäeva {firstOpen:date}, mis on esimene avatud kuupäev pärast seda]."
+        }
+      },
+      "period.invalid-range": {
+        "message": {
+          "en": "The period ends before it starts.",
+          "et": "Periood lõpeb enne, kui algab."
+        }
+      },
+      "period.not-found": {
+        "message": {
+          "en": "No period starts on {date:date}.",
+          "et": "Kuupäeval {date:date} ei alga ühtegi perioodi."
+        },
+        "nextStep": {
+          "en": "Give the first day of an existing period, or open the fiscal year that covers {date:date}.",
+          "et": "Sisesta olemasoleva perioodi esimene päev või ava majandusaasta, mis hõlmab kuupäeva {date:date}."
+        }
+      },
+      "period.not-open": {
+        "message": {
+          "en": "No open accounting period covers {date:date}.",
+          "et": "Kuupäeva {date:date} jaoks pole avatud raamatupidamisperioodi."
+        },
+        "nextStep": {
+          "en": "Open the fiscal year that covers {date:date}[, or use {firstOpen:date}, the first open date after it].",
+          "et": "Ava majandusaasta, mis hõlmab kuupäeva {date:date}[ või kasuta kuupäeva {firstOpen:date}, mis on esimene avatud kuupäev pärast seda]."
+        }
+      },
+      "period.overlaps": {
+        "message": {
+          "en": "The period overlaps an existing period.",
+          "et": "Periood kattub olemasoleva perioodiga."
+        }
+      },
+      "period.soft-closed": {
+        "message": {
+          "en": "The period {from:date}–{to:date} is partly closed, and this action cannot post on {date:date}.",
+          "et": "Periood {from:date}–{to:date} on osaliselt suletud ja see toiming ei saa kuupäevale {date:date} kirjendada."
+        },
+        "nextStep": {
+          "en": "Reopen the period {from:date}–{to:date}[, or use {firstOpen:date}, the first open date after it].",
+          "et": "Ava periood {from:date}–{to:date} uuesti[ või kasuta kuupäeva {firstOpen:date}, mis on esimene avatud kuupäev pärast seda]."
+        }
+      },
+      "personal-data.already-erased": {
+        "message": {
+          "en": "This person's data has already been erased.",
+          "et": "Selle isiku andmed on juba kustutatud."
+        }
+      },
+      "personal-data.erasure-log-missing": {
+        "message": {
+          "en": "Erasure is not set up on this server.",
+          "et": "Kustutamine pole selles serveris seadistatud."
+        }
+      },
+      "personal-data.in-ledger-text": {
+        "message": {
+          "en": "A ledger text would contain personal data.",
+          "et": "Pearaamatu tekst sisaldaks isikuandmeid."
+        }
+      },
+      "personal-data.in-list-index": {
+        "message": {
+          "en": "A list index would contain personal data.",
+          "et": "Loendi indeks sisaldaks isikuandmeid."
+        }
+      },
+      "personal-data.in-warning": {
+        "message": {
+          "en": "A warning would contain personal data.",
+          "et": "Hoiatus sisaldaks isikuandmeid."
+        }
+      },
+      "personal-data.legal-person": {
+        "message": {
+          "en": "This is a company, not a natural person; its data is not erased.",
+          "et": "See on ettevõte, mitte füüsiline isik; selle andmeid ei kustutata."
+        }
+      },
+      "personal-data.no-subjects": {
+        "message": {
+          "en": "Name at least one person whose data to handle.",
+          "et": "Nimeta vähemalt üks isik, kelle andmeid käsitleda."
+        }
+      },
+      "personal-data.not-due": {
+        "message": {
+          "en": "This person's document data is not due for shredding.",
+          "et": "Selle isiku dokumendiandmete hävitamise aeg pole veel käes."
+        },
+        "nextStep": {
+          "en": "Wait until the day after the retention period ends; the daily maintenance shreds the key then.",
+          "et": "Oota säilitustähtajale järgneva päevani; igapäevane hooldus hävitab võtme siis."
+        }
+      },
+      "personal-data.open-balance": {
+        "message": {
+          "en": "This person still has an open balance of {balance:amount}; settle it before erasing the data.",
+          "et": "Sellel isikul on veel avatud saldo {balance:amount}; tasakaalusta see enne andmete kustutamist."
+        }
+      },
+      "personal-data.person-required": {
+        "message": {
+          "en": "Only a person can erase or export personal data.",
+          "et": "Isikuandmeid saab kustutada või eksportida ainult inimene."
+        }
+      },
+      "personal-data.subject-erased": {
+        "message": {
+          "en": "This person's data was erased; nothing new can be recorded about them.",
+          "et": "Selle isiku andmed on kustutatud; tema kohta ei saa midagi uut salvestada."
+        }
+      },
+      "personal-data.unknown-subject": {
+        "message": {
+          "en": "No personal data is held about this person.",
+          "et": "Selle isiku kohta isikuandmeid ei hoita."
+        }
+      },
+      "policy.actor-kind-invalid": {
+        "message": {
+          "en": "A rule applies to people, agents or plugins only.",
+          "et": "Reegel saab kehtida ainult inimestele, agentidele või pistikprogrammidele."
+        },
+        "nextStep": {
+          "en": "Choose person, agent or plugin.",
+          "et": "Vali inimene, agent või pistikprogramm."
+        }
+      },
+      "policy.command-exempt": {
+        "message": {
+          "en": "Policies do not apply to this command.",
+          "et": "Poliitikad sellele käsule ei kehti."
+        },
+        "nextStep": {
+          "en": "Remove the rule.",
+          "et": "Eemalda reegel."
+        }
+      },
+      "policy.command-unknown": {
+        "message": {
+          "en": "No installed command matches this rule.",
+          "et": "Sellele reeglile ei vasta ükski paigaldatud käsk."
+        },
+        "nextStep": {
+          "en": "Pick a command from the list, a module followed by .*, or *.",
+          "et": "Vali käsk loendist, moodul koos .* või *."
+        }
+      },
+      "policy.condition-failed": {
+        "message": {
+          "en": "A policy condition could not be checked, so the action was not run.",
+          "et": "Poliitika tingimust ei õnnestunud kontrollida, seega toimingut ei käivitatud."
+        },
+        "nextStep": {
+          "en": "Ask an administrator to correct the policy.",
+          "et": "Palu administraatoril poliitikat parandada."
+        }
+      },
+      "policy.condition-invalid": {
+        "message": {
+          "en": "The condition is not valid for this command.",
+          "et": "Tingimus ei sobi selle käsuga."
+        },
+        "nextStep": {
+          "en": "Correct the condition; write amounts with a decimal point, e.g. 2000.0.",
+          "et": "Paranda tingimus; kirjuta summad punktiga, nt 2000.0."
+        }
+      },
+      "policy.condition-needs-command": {
+        "message": {
+          "en": "A condition needs a rule for one command.",
+          "et": "Tingimus nõuab ühe käsu reeglit."
+        },
+        "nextStep": {
+          "en": "Name one command, or remove the condition.",
+          "et": "Nimeta üks käsk või eemalda tingimus."
+        }
+      },
+      "policy.condition-not-allowed": {
+        "message": {
+          "en": "This condition uses something policies do not allow.",
+          "et": "See tingimus kasutab midagi, mida poliitikad ei luba."
+        },
+        "nextStep": {
+          "en": "Compare fields directly, without lists, regular expressions or very long conditions.",
+          "et": "Võrdle välju otse, ilma loendite, regulaaravaldiste ja väga pikkade tingimusteta."
+        }
+      },
+      "policy.person-required": {
+        "message": {
+          "en": "Only a person can change the policy.",
+          "et": "Poliitikat saab muuta ainult inimene."
+        },
+        "nextStep": {
+          "en": "Ask a person with company setup rights.",
+          "et": "Palu seda inimeselt, kellel on ettevõtte seadistamise õigus."
+        }
+      },
+      "policy.restore-through-update": {
+        "message": {
+          "en": "The policy is set back by changing it again.",
+          "et": "Poliitika taastatakse seda uuesti muutes."
+        },
+        "nextStep": {
+          "en": "Change the policy with the earlier rules.",
+          "et": "Muuda poliitikat varasemate reeglitega."
+        }
+      },
+      "policy.rule-code-invalid": {
+        "message": {
+          "en": "A rule code may have only lowercase letters, digits and hyphens (at most 50).",
+          "et": "Reegli koodis võivad olla ainult väiketähed, numbrid ja sidekriipsud (kuni 50)."
+        },
+        "nextStep": {
+          "en": "Correct the code.",
+          "et": "Paranda kood."
+        }
+      },
+      "policy.rule-duplicate": {
+        "message": {
+          "en": "Two rules have the same code.",
+          "et": "Kahel reeglil on sama kood."
+        },
+        "nextStep": {
+          "en": "Give each rule its own code.",
+          "et": "Anna igale reeglile oma kood."
+        }
+      },
+      "policy.suggest-only": {
+        "message": {
+          "en": "This action is only a suggestion for you ({command:command}); a person has to run it.",
+          "et": "See toiming on sinu jaoks ainult ettepanek ({command:command}); selle peab käivitama inimene."
+        },
+        "nextStep": {
+          "en": "Show the proposal to a person.",
+          "et": "Näita ettepanekut inimesele."
+        }
+      },
+      "principal.not-found": {
+        "message": {
+          "en": "There is no such user or agent.",
+          "et": "Sellist kasutajat ega agenti pole."
+        }
+      },
+      "provenance.duplicate-source": {
+        "message": {
+          "en": "The same source is named twice.",
+          "et": "Sama allikas on nimetatud kaks korda."
+        }
+      },
+      "provenance.invalid-reason": {
+        "message": {
+          "en": "The reason must be plain text of at most 1000 characters.",
+          "et": "Põhjus peab olema lihttekst ja kuni 1000 märki pikk."
+        }
+      },
+      "provenance.too-many-sources": {
+        "message": {
+          "en": "Name at most 20 sources.",
+          "et": "Nimeta kuni 20 allikat."
+        }
+      },
+      "provenance.unknown-source": {
+        "message": {
+          "en": "There is no such source in this company.",
+          "et": "Selles ettevõttes sellist allikat pole."
+        }
+      },
+      "provenance.unknown-source-kind": {
+        "message": {
+          "en": "This kind of source cannot be named here.",
+          "et": "Sellist allika liiki ei saa siin nimetada."
+        }
+      },
+      "query.invalid-filter": {
+        "message": {
+          "en": "This filter value is not valid for the list.",
+          "et": "See filtri väärtus ei sobi loendile."
+        }
+      },
+      "query.invalid-paging": {
+        "message": {
+          "en": "The page size or position in the list is not valid.",
+          "et": "Loendi lehe suurus või asukoht ei sobi."
+        }
+      },
+      "query.invalid-sort": {
+        "message": {
+          "en": "The list cannot be sorted by this column.",
+          "et": "Loendit ei saa selle veeru järgi sortida."
+        }
+      },
+      "query.not-found": {
+        "message": {
+          "en": "There is no such list.",
+          "et": "Sellist loendit pole."
+        }
+      },
+      "query.repeated-filter": {
+        "message": {
+          "en": "The same filter is given more than once.",
+          "et": "Sama filter on antud mitu korda."
+        }
+      },
+      "query.unknown-filter": {
+        "message": {
+          "en": "The list cannot be filtered by this field.",
+          "et": "Loendit ei saa selle välja järgi filtreerida."
+        }
+      },
+      "read.not-available": {
+        "message": {
+          "en": "The server cannot read data right now.",
+          "et": "Server ei saa praegu andmeid lugeda."
+        }
+      },
+      "read.too-many-rows": {
+        "message": {
+          "en": "The list has too many rows to show at once. Narrow it with a filter.",
+          "et": "Loendis on korraga näitamiseks liiga palju ridu. Kitsenda seda filtriga."
+        }
+      },
+      "read.untrusted-content": {
+        "message": {
+          "en": "This file came from outside ({source}) and is shown to people only. Work from the record's fields.",
+          "et": "See fail tuli väljastpoolt ({source}) ja seda näidatakse ainult inimestele. Kasuta kirje välju."
+        }
+      },
+      "record.not-a-record": {
+        "message": {
+          "en": "This is not a record with versions.",
+          "et": "See pole versioonidega kirje."
+        }
+      },
+      "record.not-found": {
+        "message": {
+          "en": "The record does not exist.",
+          "et": "Sellist kirjet pole."
+        }
+      },
+      "record.version-not-found": {
+        "message": {
+          "en": "This version of the record does not exist.",
+          "et": "Kirje sellist versiooni pole."
+        }
+      },
+      "release-ring.invalid": {
+        "message": {
+          "en": "Choose one of the release rings: canary, early or general.",
+          "et": "Vali üks uuenduste lainetest: esimene, varajane või üldine."
+        }
+      },
+      "release-ring.needs-person": {
+        "message": {
+          "en": "Only a person can choose the release ring.",
+          "et": "Uuenduste laine saab valida ainult inimene."
+        },
+        "nextStep": {
+          "en": "Ask an administrator to do it.",
+          "et": "Palu seda teha administraatoril."
+        }
+      },
+      "rule-binding.needs-person": {
+        "message": {
+          "en": "Only a person can choose who answers a decision rule.",
+          "et": "Otsustusreegli vastajat saab valida ainult inimene."
+        },
+        "nextStep": {
+          "en": "Ask an administrator to do it.",
+          "et": "Palu seda teha administraatoril."
+        }
+      },
+      "rule-binding.provider-unknown": {
+        "message": {
+          "en": "{provider} is not a provider of the rule {slot}.",
+          "et": "{provider} ei ole reegli {slot} pakkuja."
+        },
+        "nextStep": {
+          "en": "Choose the built-in rule or one of: {known}.",
+          "et": "Vali sisseehitatud reegel või üks neist: {known}."
+        }
+      },
+      "rule-binding.reason-too-long": {
+        "message": {
+          "en": "The reason may have at most {max:number} characters.",
+          "et": "Põhjuses võib olla kuni {max:number} märki."
+        },
+        "nextStep": {
+          "en": "Shorten the reason.",
+          "et": "Lühenda põhjust."
+        }
+      },
+      "rule-binding.restore-not-supported": {
+        "message": {
+          "en": "A rule binding is not set back to an earlier version; choose the provider again instead.",
+          "et": "Reeglisidet ei taastata varasemaks versiooniks; vali pakkuja uuesti."
+        },
+        "nextStep": {
+          "en": "Choose the provider the earlier version named.",
+          "et": "Vali pakkuja, mida varasem versioon nimetas."
+        }
+      },
+      "rule-binding.slot-not-bindable": {
+        "message": {
+          "en": "{slot} is not a decision rule; a company cannot choose who answers it.",
+          "et": "{slot} pole otsustusreegel; ettevõte ei saa selle vastajat valida."
+        },
+        "nextStep": {
+          "en": "Choose one of the decision rules on the System page.",
+          "et": "Vali üks otsustusreeglitest süsteemi lehel."
+        }
+      },
+      "rule-binding.slot-unknown": {
+        "message": {
+          "en": "No installed module has a rule {slot}.",
+          "et": "Ühelgi paigaldatud moodulil pole reeglit {slot}."
+        },
+        "nextStep": {
+          "en": "Check the rule name.",
+          "et": "Kontrolli reegli nime."
+        }
+      },
+      "schedule.code-invalid": {
+        "message": {
+          "en": "The schedule code may have only lowercase letters, digits and hyphens (at most 50).",
+          "et": "Ajakava koodis võivad olla ainult väiketähed, numbrid ja sidekriipsud (kuni 50)."
+        }
+      },
+      "schedule.command-not-schedulable": {
+        "message": {
+          "en": "A step names a command that cannot be scheduled.",
+          "et": "Samm viitab käsule, mida ei saa ajastada."
+        }
+      },
+      "schedule.duplicate": {
+        "message": {
+          "en": "A schedule with this code already exists.",
+          "et": "Selle koodiga ajakava on juba olemas."
+        },
+        "nextStep": {
+          "en": "Change the existing schedule instead.",
+          "et": "Muuda hoopis olemasolevat ajakava."
+        }
+      },
+      "schedule.invalid-arguments": {
+        "message": {
+          "en": "The arguments of a step do not fit its command.",
+          "et": "Sammu argumendid ei sobi selle käsuga."
+        }
+      },
+      "schedule.invalid-recurrence": {
+        "message": {
+          "en": "The repetition rule is not a valid cron expression.",
+          "et": "Kordumise reegel pole kehtiv cron-avaldis."
+        }
+      },
+      "schedule.invalid-time-zone": {
+        "message": {
+          "en": "The time zone is not known.",
+          "et": "Ajavöönd on tundmatu."
+        }
+      },
+      "schedule.name-required": {
+        "message": {
+          "en": "The schedule needs a name.",
+          "et": "Ajakaval peab olema nimi."
+        }
+      },
+      "schedule.no-steps": {
+        "message": {
+          "en": "The schedule has no steps.",
+          "et": "Ajakaval pole ühtegi sammu."
+        }
+      },
+      "schedule.not-found": {
+        "message": {
+          "en": "There is no schedule with this code.",
+          "et": "Selle koodiga ajakava pole."
+        },
+        "nextStep": {
+          "en": "Create the schedule first.",
+          "et": "Loo kõigepealt ajakava."
+        }
+      },
+      "schedule.occurrence-already-recorded": {
+        "message": {
+          "en": "This run of the schedule is already recorded.",
+          "et": "See ajakava käivitus on juba kirjas."
+        }
+      },
+      "schedule.paused": {
+        "message": {
+          "en": "The schedule is paused.",
+          "et": "Ajakava on peatatud."
+        },
+        "nextStep": {
+          "en": "Resume the schedule; its next run then takes place.",
+          "et": "Jätka ajakava; siis toimub selle järgmine käivitus."
+        }
+      },
+      "schedule.restore-not-supported": {
+        "message": {
+          "en": "A schedule cannot be set back to an earlier version this way.",
+          "et": "Ajakava ei saa sel viisil varasemale versioonile taastada."
+        },
+        "nextStep": {
+          "en": "Change the schedule to what the earlier version had.",
+          "et": "Muuda ajakava selliseks, nagu see varasemas versioonis oli."
+        }
+      },
+      "schedule.scope-not-granted": {
+        "message": {
+          "en": "A step needs a permission the schedule was not given.",
+          "et": "Samm vajab õigust, mida ajakavale pole antud."
+        },
+        "nextStep": {
+          "en": "Save the schedule again as a user who has the permissions its steps need.",
+          "et": "Salvesta ajakava uuesti kasutajana, kellel on sammude jaoks vajalikud õigused."
+        }
+      },
+      "schedule.step-invalid": {
+        "message": {
+          "en": "A step is missing a value its command requires.",
+          "et": "Sammul puudub väärtus, mida selle käsk nõuab."
+        }
+      },
+      "schedule.unknown-command": {
+        "message": {
+          "en": "A step names a command that does not exist.",
+          "et": "Samm viitab käsule, mida pole."
+        }
+      },
+      "schema.field-exists": {
+        "message": {
+          "en": "The entity already has a field {name}.",
+          "et": "Olemil on väli {name} juba olemas."
+        }
+      },
+      "schema.field-not-found": {
+        "message": {
+          "en": "There is no field {name}.",
+          "et": "Välja {name} pole."
+        }
+      },
+      "schema.field-removed": {
+        "message": {
+          "en": "The custom field {name} was removed and takes no new values.",
+          "et": "Lisaväli {name} on eemaldatud ega võta uusi väärtusi."
+        }
+      },
+      "schema.field-set-too-large": {
+        "message": {
+          "en": "The entity's custom fields would take too much space; use fewer options or shorter labels.",
+          "et": "Olemi lisaväljad võtaksid liiga palju ruumi; kasuta vähem valikuid või lühemaid nimetusi."
+        }
+      },
+      "schema.invalid-default": {
+        "message": {
+          "en": "The default value is not valid for this field.",
+          "et": "Vaikeväärtus ei sobi sellele väljale."
+        }
+      },
+      "schema.invalid-field-name": {
+        "message": {
+          "en": "A field name has lowercase letters, digits and '_', starts with a letter and has at most 40 characters.",
+          "et": "Välja nimes on väiketähed, numbrid ja '_', see algab tähega ja on kuni 40 märki pikk."
+        }
+      },
+      "schema.invalid-label": {
+        "message": {
+          "en": "A label is not valid.",
+          "et": "Nimetus pole korrektne."
+        }
+      },
+      "schema.invalid-option": {
+        "message": {
+          "en": "An option is not valid.",
+          "et": "Valik pole korrektne."
+        }
+      },
+      "schema.invalid-range": {
+        "message": {
+          "en": "The rule's value is out of range.",
+          "et": "Reegli väärtus on lubatud vahemikust väljas."
+        }
+      },
+      "schema.label-required": {
+        "message": {
+          "en": "The field needs an English label.",
+          "et": "Väljal peab olema ingliskeelne nimetus."
+        }
+      },
+      "schema.link-target-unknown": {
+        "message": {
+          "en": "A link field needs an entity to link to.",
+          "et": "Viiteväli vajab olemit, millele viidata."
+        }
+      },
+      "schema.needs-person": {
+        "message": {
+          "en": "Only a person can change custom fields.",
+          "et": "Lisavälju saab muuta ainult inimene."
+        }
+      },
+      "schema.option-removed": {
+        "message": {
+          "en": "An option cannot be removed: stored values use it.",
+          "et": "Valikut ei saa eemaldada: salvestatud väärtused kasutavad seda."
+        }
+      },
+      "schema.options-required": {
+        "message": {
+          "en": "An option list needs at least one option.",
+          "et": "Valikloendil peab olema vähemalt üks valik."
+        }
+      },
+      "schema.rule-not-for-type": {
+        "message": {
+          "en": "This rule does not apply to a field of this type.",
+          "et": "See reegel ei kehti seda tüüpi väljale."
+        }
+      },
+      "schema.too-many-fields": {
+        "message": {
+          "en": "The entity has as many custom fields as it may have.",
+          "et": "Olemil on juba lubatud arv lisavälju."
+        }
+      },
+      "schema.too-many-labels": {
+        "message": {
+          "en": "Labels can be given in at most 20 languages.",
+          "et": "Nimetusi saab anda kuni 20 keeles."
+        }
+      },
+      "schema.too-many-options": {
+        "message": {
+          "en": "A field can have at most 200 options.",
+          "et": "Väljal võib olla kuni 200 valikut."
+        }
+      },
+      "schema.unknown-entity": {
+        "message": {
+          "en": "Custom fields cannot be added to {entity}.",
+          "et": "Olemile {entity} ei saa lisavälju lisada."
+        }
+      },
+      "schema.unknown-field": {
+        "message": {
+          "en": "There is no custom field {name}.",
+          "et": "Lisavälja {name} pole."
+        },
+        "nextStep": {
+          "en": "A setup administrator can add the field.",
+          "et": "Seadistuse administraator saab välja lisada."
+        }
+      },
+      "schema.value-out-of-range": {
+        "message": {
+          "en": "The value of {name} is out of range.",
+          "et": "Välja {name} väärtus on lubatud vahemikust väljas."
+        }
+      },
+      "schema.value-required": {
+        "message": {
+          "en": "{name} is required.",
+          "et": "{name} on kohustuslik."
+        }
+      },
+      "schema.value-too-long": {
+        "message": {
+          "en": "The value of {name} is too long.",
+          "et": "Välja {name} väärtus on liiga pikk."
+        }
+      },
+      "schema.value-too-many-decimals": {
+        "message": {
+          "en": "The value of {name} has too many decimals.",
+          "et": "Välja {name} väärtusel on liiga palju kümnendkohti."
+        }
+      },
+      "schema.value-unknown-option": {
+        "message": {
+          "en": "The value of {name} is not one of its options.",
+          "et": "Välja {name} väärtus ei ole üks selle valikutest."
+        }
+      },
+      "schema.value-wrong-type": {
+        "message": {
+          "en": "The value of {name} is not a valid {type}.",
+          "et": "Välja {name} väärtus ei ole sobiv ({type})."
+        }
+      }
+    },
+    "facts": {},
+    "values": {},
+    "scopes": {}
+  },
+  "limits": {
+    "planMaxSteps": 250
+  }
+}

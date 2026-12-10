@@ -1,0 +1,27 @@
+<Project Sdk="Microsoft.NET.Sdk">
+
+  <PropertyGroup>
+    <Description>Bank module: company bank accounts, bank statement import (typed lines from pluggable formats), deterministic matching proposals confirmed through the payment commands, and payment files built from payments made to confirmed vendor bank accounts. Country-neutral; ISO 20022 formats live in Localization.EU.</Description>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <!-- The module's server edge (statement upload, payment file download) plugs into the host through IHostedModule (#263). -->
+    <FrameworkReference Include="Microsoft.AspNetCore.App" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <!-- The module skill (bank-entry-rules BER72) ships with the module's output, as Orders' and Planning's do. -->
+    <None Include="skill.md" Link="skills\$(MSBuildProjectName)\skill.md" CopyToOutputDirectory="PreserveNewest" Pack="true" PackagePath="" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <ProjectReference Include="..\NewDay.Host\NewDay.Host.csproj" />
+    <ProjectReference Include="..\NewDay.Kernel.Abstractions\NewDay.Kernel.Abstractions.csproj" />
+    <ProjectReference Include="..\NewDay.Modules.Finance\NewDay.Modules.Finance.csproj" />
+    <ProjectReference Include="..\NewDay.Modules.Payments\NewDay.Modules.Payments.csproj" />
+    <ProjectReference Include="..\NewDay.Modules.Purchasing\NewDay.Modules.Purchasing.csproj" />
+    <ProjectReference Include="..\NewDay.Modules.Sales\NewDay.Modules.Sales.csproj" />
+    <ProjectReference Include="..\NewDay.Modules.Documents\NewDay.Modules.Documents.csproj" />
+  </ItemGroup>
+
+</Project>

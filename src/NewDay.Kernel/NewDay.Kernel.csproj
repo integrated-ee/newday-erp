@@ -1,0 +1,24 @@
+<Project Sdk="Microsoft.NET.Sdk">
+
+  <PropertyGroup>
+    <Description>The kernel: module catalog, the pure plan runner shared by every kernel implementation, and the PostgreSQL kernel (namespace NewDay.Kernel.Postgres): event store, projections, two-phase execution with read-set validation, universal journal with balance and append-only guards, periods, gapless number series and high-water-mark subscribers.</Description>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <ProjectReference Include="..\NewDay.Kernel.Abstractions\NewDay.Kernel.Abstractions.csproj" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <PackageReference Include="BouncyCastle.Cryptography" />
+    <PackageReference Include="Cel.NET" />
+    <PackageReference Include="Cronos" />
+    <PackageReference Include="Npgsql" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <InternalsVisibleTo Include="NewDay.Kernel.Tests" />
+    <InternalsVisibleTo Include="NewDay.Kernel.Postgres.Tests" />
+    <InternalsVisibleTo Include="NewDay.Kernel.Testing" />
+  </ItemGroup>
+
+</Project>

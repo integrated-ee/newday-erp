@@ -1,0 +1,21 @@
+<Project Sdk="Aspire.AppHost.Sdk/13.6.5">
+
+  <PropertyGroup>
+    <OutputType>Exe</OutputType>
+    <Description>.NET Aspire app host for local development: PostgreSQL 17, Gotenberg, Mailpit, the server, the web app and the Aspire dashboard. No Azure resources.</Description>
+    <UserSecretsId>newday-apphost-2b7d9a40</UserSecretsId>
+    <GenerateDocumentationFile>false</GenerateDocumentationFile>
+    <!-- DCP and the dashboard come from NuGet packages, so `dotnet run` and CI need no Aspire CLI install. `aspire run` works too. -->
+    <NoWarn>$(NoWarn);ASPIRE010</NoWarn>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <PackageReference Include="Aspire.Hosting.JavaScript" />
+    <PackageReference Include="Aspire.Hosting.PostgreSQL" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <ProjectReference Include="..\NewDay.Server\NewDay.Server.csproj" />
+  </ItemGroup>
+
+</Project>

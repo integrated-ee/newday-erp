@@ -1,0 +1,33 @@
+<Project Sdk="Microsoft.NET.Sdk">
+
+  <PropertyGroup>
+    <Description>Documents module: versioned Liquid templates, the document models of posted documents (party snapshot and payment reference as posted), rendering to PDF/A after posting, and attachments stored by content hash. Country-neutral; country templates plug in through ISystemTemplateSource.</Description>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <!-- The module's server edge (routes, render worker) plugs into the host through IHostedModule (#263). -->
+    <FrameworkReference Include="Microsoft.AspNetCore.App" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <ProjectReference Include="..\NewDay.Host\NewDay.Host.csproj" />
+    <ProjectReference Include="..\NewDay.Kernel.Abstractions\NewDay.Kernel.Abstractions.csproj" />
+    <ProjectReference Include="..\NewDay.Modules.Finance\NewDay.Modules.Finance.csproj" />
+    <ProjectReference Include="..\NewDay.Modules.Payments\NewDay.Modules.Payments.csproj" />
+    <ProjectReference Include="..\NewDay.Modules.Sales\NewDay.Modules.Sales.csproj" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <!-- Liquid templates (MIT). -->
+    <PackageReference Include="Fluid.Core" />
+    <!-- SMTP for email (MIT; brings MimeKit MIT and BouncyCastle.Cryptography MIT). -->
+    <PackageReference Include="MailKit" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <!-- Roboto 2.138 (Apache-2.0, LICENSE-Roboto.txt): embedded in every PDF, covers Latin Extended-A. -->
+    <EmbeddedResource Include="Fonts\*.ttf" LogicalName="NewDay.Modules.Documents.Fonts.%(Filename)%(Extension)" />
+    <None Include="Fonts\LICENSE-Roboto.txt" CopyToOutputDirectory="PreserveNewest" CopyToPublishDirectory="PreserveNewest" Link="licenses\LICENSE-Roboto.txt" />
+  </ItemGroup>
+
+</Project>

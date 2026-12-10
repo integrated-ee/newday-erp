@@ -1,0 +1,83 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<vatDeclaration>
+  <taxPayerRegCode>12345678</taxPayerRegCode>
+  <year>2026</year>
+  <month>11</month>
+  <declarationType>1</declarationType>
+  <version>KMD6</version>
+  <declarationBody>
+    <noSales>false</noSales>
+    <noPurchases>false</noPurchases>
+    <sumPerPartnerSales>false</sumPerPartnerSales>
+    <sumPerPartnerPurchases>false</sumPerPartnerPurchases>
+    <transactions24>3700.00</transactions24>
+    <transactions9>100.00</transactions9>
+    <transactionsZeroVat>2600.00</transactionsZeroVat>
+    <euSupplyInclGoodsAndServicesZeroVat>1300.00</euSupplyInclGoodsAndServicesZeroVat>
+    <euSupplyGoodsZeroVat>1000.00</euSupplyGoodsZeroVat>
+    <exportZeroVat>1000.00</exportZeroVat>
+    <inputVatTotal>609.60</inputVatTotal>
+    <euAcquisitionsGoodsAndServicesTotal>1200.00</euAcquisitionsGoodsAndServicesTotal>
+    <euAcquisitionsGoods>1000.00</euAcquisitionsGoods>
+    <acquisitionOtherGoodsAndServicesTotal>100.00</acquisitionOtherGoodsAndServicesTotal>
+    <supplyExemptFromTax>200.00</supplyExemptFromTax>
+  </declarationBody>
+  <salesAnnex>
+    <saleLine>
+      <buyerRegCode>10000001</buyerRegCode>
+      <buyerName>Acme OÜ</buyerName>
+      <invoiceNumber>SI-1</invoiceNumber>
+      <invoiceDate>2026-11-05</invoiceDate>
+      <invoiceSum>350.00</invoiceSum>
+      <taxRate>24</taxRate>
+      <sumForRateInPeriod>350.00</sumForRateInPeriod>
+    </saleLine>
+    <saleLine>
+      <buyerRegCode>10000001</buyerRegCode>
+      <buyerName>Acme OÜ</buyerName>
+      <invoiceNumber>SI-2</invoiceNumber>
+      <invoiceDate>2026-11-12</invoiceDate>
+      <invoiceSum>1600.00</invoiceSum>
+      <taxRate>24</taxRate>
+      <sumForRateInPeriod>1500.00</sumForRateInPeriod>
+      <comments>03</comments>
+    </saleLine>
+    <saleLine>
+      <buyerRegCode>10000001</buyerRegCode>
+      <buyerName>Acme OÜ</buyerName>
+      <invoiceNumber>SI-2</invoiceNumber>
+      <invoiceDate>2026-11-12</invoiceDate>
+      <invoiceSum>1600.00</invoiceSum>
+      <taxRate>9</taxRate>
+      <sumForRateInPeriod>100.00</sumForRateInPeriod>
+      <comments>03</comments>
+    </saleLine>
+    <saleLine>
+      <buyerRegCode>10000001</buyerRegCode>
+      <buyerName>Acme OÜ</buyerName>
+      <invoiceNumber>SC-1</invoiceNumber>
+      <invoiceDate>2026-11-26</invoiceDate>
+      <invoiceSum>-350.00</invoiceSum>
+      <taxRate>24</taxRate>
+      <sumForRateInPeriod>-350.00</sumForRateInPeriod>
+    </saleLine>
+  </salesAnnex>
+  <purchasesAnnex>
+    <purchaseLine>
+      <sellerRegCode>10000002</sellerRegCode>
+      <sellerName>Kontoritarbed OÜ</sellerName>
+      <invoiceNumber>A-1001</invoiceNumber>
+      <invoiceDate>2026-11-03</invoiceDate>
+      <invoiceSumVat>421.60</invoiceSumVat>
+      <vatInPeriod>81.60</vatInPeriod>
+    </purchaseLine>
+    <purchaseLine>
+      <sellerRegCode>10000002</sellerRegCode>
+      <sellerName>Kontoritarbed OÜ</sellerName>
+      <invoiceNumber>A-1002</invoiceNumber>
+      <invoiceDate>2026-11-16</invoiceDate>
+      <invoiceSumVat>1116.00</invoiceSumVat>
+      <vatInPeriod>216.00</vatInPeriod>
+    </purchaseLine>
+  </purchasesAnnex>
+</vatDeclaration>

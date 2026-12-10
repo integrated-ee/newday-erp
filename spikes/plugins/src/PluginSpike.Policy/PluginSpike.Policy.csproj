@@ -1,0 +1,11 @@
+﻿<Project Sdk="Microsoft.NET.Sdk">
+
+  <ItemGroup>
+    <!-- CEL: a C# port of cel-java, with the static type checker. Apache-2.0. -->
+    <PackageReference Include="Cel.NET" Version="2.3.1" />
+    <!-- JsonLogic (json-everything): 5.5.0 is the last MIT release. 6.x binaries ship under the
+         Open Source Maintenance Fee EULA (a fee for revenue-generating users). -->
+    <PackageReference Include="JsonLogic" Version="5.5.0" />
+  </ItemGroup>
+
+</Project>

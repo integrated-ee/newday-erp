@@ -1,0 +1,181 @@
+# Kernel.Testing (`src/NewDay.Kernel.Testing`)
+
+> The test kit every module's tests use: a complete in-memory kernel, the given/when/then `Scenario` DSL that
+> simulates and executes every plan, property-test helpers on CsCheck that check the ledger, audit and replay
+> invariants over random command sequences, read-cost probes, and a PostgreSQL 17 Testcontainers fixture. It is
+> test-framework neutral (assertions throw `ScenarioFailedException`). It ships in no product: only projects under
+> `tests/` reference it. Depends on [Kernel](Kernel.md) (with `InternalsVisibleTo`), CsCheck (Apache-2.0), Npgsql and
+> Testcontainers.PostgreSql (MIT).
+
+**Specs:** [paged-read-models](../../specs/paged-read-models.md) (L10, L20, L24), [balance-projection](../../specs/balance-projection.md)
+(BP13–BP24), [explain-palette-et](../../specs/explain-palette-et.md) decision 7 (next steps),
+[provenance-and-activity-log](../../specs/provenance-and-activity-log.md) (test reason).
+**ADRs:** [0001 solution foundation](../../adr/0001-solution-foundation.md), [0016](../../adr/0016-ui-texts-as-code-attributes.md).
+**Reference:** none (no contracts).
+
+## Concepts
+
+- **`InMemoryKernel`**: the whole kernel in memory. It runs the same `PlanRunner` as `PostgresKernel`, so a module that
+  passes here differs from production only in storage and concurrency. Commands run one at a time under a lock.
+- **`Scenario`**: given events or commands, when a plan runs, then events, journal lines, numbers, state or a refusal.
+- **`TestContexts`**: fixed tenant `…00a1`, company `…00c1`, person `test-user` with reason `"test"`; `AgentForUser`,
+  `WithoutReason`, `SignedIn(at)` for step-up commands.
+- **`KernelProperties`**: random sequences of plans with the kernel invariants checked after each one. With
+  `warnings:` (a `WarningRule` table, #324) every simulated and executed result's warnings must be listed with an arg
+  of each listed kind (`ShippedWarnings.Violation`) and have their texts in every language
+  (`WarningAssert.EveryWarningIsListedWithItsTexts`).
+- **`ShippedWarnings`** (#324): the table of every warning code the shipped modules emit with each arg's
+  `WarningArgKind` (spec command-warnings section 8): warnings name parties by kind, id and number only, never by name.
+  Planning P3 adds `planning.proposal-skipped` (`id` a code, `reason` `no-vendor` or `depends-on-skipped`).
+- **`WarningFixtureModule`** (`warnfx`, #324): a self-contained module for warning tests: accounts
+  `warn-account/{no}`, `warnfx.open-account` and `warnfx.deposit` (warns above 1 000 and 10 000, may draw a receipt of
+  series `WR` and ask a sync-reactor follow-up with a derived id), shared by the kernel, PostgreSQL and host tests.
+- **`PostgresFixture`**: a throwaway `postgres:17` server shared by every fixture of a test process (one container
+  per test assembly), or one of its own (`OwnServer`); one database per test.
+
+## Streams and state
+
+`InMemoryKernel` keeps everything a PostgreSQL database would: streams with state and version, the event log, the
+journal, number series per company (or a test-setup series shared by every company when `company` is null), the
+record versions, synchronous projection rows, list index entries, asynchronous read model rows (folded right after
+each commit, so a test reads them at once), the balance projection, committed plans and commands with their
+fingerprints, audit records, and personal-data references. Personal-data keys and the erasure log are in memory too
+(`InMemoryPersonalDataKeyStore`, `InMemoryPersonalDataErasureLog`; share one log between kernels to model a restore).
+
+Test-only setters: `Seed(stream, events)` appends events without a command, `DefineNumberSeries(definition,
+lastSequence, company)` defines a series directly. Inspectors: `State<T>(stream)`, `Streams()` (in stream order, `KernelRebuild.InStreamOrder`), `NumberSeries()`,
+`Log`, `Journal`, `Audit`, `RecordVersions`, `Replay()` (a new kernel folded from this one's log, with records,
+journal, audit and committed plans copied), `RebuildReadModel(name)`, `Explainer()` (an `ExplainService` over it).
+
+The kernel records the tenant whose command first wrote each stream (`Replay()` keeps the record), and
+`ListStatesAsync` lists only the streams of the tenant asked for, as the PostgreSQL kernel's tenant-scoped read does. A
+seeded stream (`Seed`) has no tenant and is listed for every tenant (#505, the pack update runner's tenant test). Other reads are not
+partitioned by tenant.
+
+Differences from production, on purpose: no concurrency, so phase-2 conflicts cannot happen, but every committed read
+set is validated against the unchanged state it was decided on, and a read set the PostgreSQL kernel could not
+validate fails the test (`InMemoryKernel.Run`). `IAsyncReactor`s are not run; test them directly. A step an approval
+runs whose id an earlier plan committed is refused `kernel.command-id-reused`, as on PostgreSQL (#562 decision 5);
+any other follow-up that reuses a committed id still throws.
+
+## Commands
+
+None of its own. It runs any catalog's commands, the kernel built-ins included.
+
+## Events
+
+None.
+
+## Read side
+
+`InMemoryKernel` implements every read interface the kernel does: `IKernelHistory`, `IStateStore`, `IReadModelStore`,
+`ICommittedReads`, `IPersonalDataExport`, `IPersonalDataMaintenance` (and `IPlanLimits`, at
+`CommandPlan.DefaultMaxSteps`), so read endpoints, explain and history can be
+tested without a database. Two wrappers count what reads take:
+
+- `CountingStateStore` and `PagedReadProbe.AllAsync`: page through a list query or lookup and fail when a page reads
+  more than about one state per row (O(page)), e.g. `tests/NewDay.Modules.Purchasing.Tests/PagedPurchaseListTests.cs`.
+  Its read scope sets `ReadScope.Committed` to the kernel, as the read endpoints do, so a query that asks a provider
+  slot reads committed state behind the counting store.
+- `CountingKernelHistory`: counts entries, audit records, events, record versions and balance rows a balance read
+  takes, for the bounds of the balance projection spec.
+
+## Extension points
+
+None.
+
+## Workers and integrations
+
+`PostgresFixture` gives each test its own database (`CreateDatabaseAsync`, idle connections pruned after 2 s) on a
+Testcontainers PostgreSQL 17 server (#462):
+
+- **Shared server (default).** The first fixture of a test process starts one server (`max_connections` 1000,
+  `SharedMaxConnections`); every other fixture of the process uses it, and disposing a fixture leaves it running. It is
+  removed at process exit (a best-effort handler, and Testcontainers' Ryuk once the process is gone). So a test
+  assembly starts one container, not one per class; tests still never share a database. A failed start is given to
+  the fixtures of the next 30 s, then the next fixture tries again.
+- **Own server.** A fixture that overrides `OwnServer` (true) starts and removes a server of its own, e.g.
+  `OwnPostgresServer` in `NewDay.Kernel.Postgres.Tests` for the personal-data tests that read the server log.
+  `ServerLogAsync` returns that log (PD8, PD32: no personal data reached it) and refuses on the shared server, whose
+  log holds every other test's statements.
+- **Port on 127.0.0.1 only.** `StartServerAsync(configure)` publishes the container's port on `127.0.0.1`
+  (`HostAddress`), not on every address as Testcontainers does by default. Published on every address, Docker Desktop
+  on macOS gave containers host ports that a process on the Mac already listened on at 127.0.0.1 (another test's HTTP
+  listener, another tool), and Npgsql connecting to 127.0.0.1 reached that process ("Received unknown response H for
+  SSLRequest", or a connect timeout). On 127.0.0.1 itself the operating system refuses the collision both ways:
+  Docker picks another port, and no later listener can bind the container's. `StartServerAsync` also probes the port
+  (`ProbeAsync`: `SELECT 1`, 5 s timeout, three tries) and replaces a container that fails it, up to three times; when
+  `CreateDatabaseAsync` cannot connect, it probes again and names #462 if something else answers. Fixtures with their
+  own server settings (the `pg_stat_statements` servers of the read-cost tests) start through `StartServerAsync` and
+  honour `NEWDAY_SKIP_POSTGRES_TESTS` (`SkipRequested`, `Unavailable()`) too. The Docker daemon must be local, as
+  everywhere in this project.
+
+With `NEWDAY_SKIP_POSTGRES_TESTS=1` no container is started and every use throws xUnit's dynamic-skip token, so fast
+local CI (`tools/local-ci.sh --fast`) skips the database tests when a change touches no PostgreSQL code.
+
+## How tests are written with it
+
+**Scenario tests** (the spec's given/when/then). `When` builds a fresh `InMemoryKernel`, applies the givens, then
+simulates the plan, checks the simulation changed nothing, executes it and fails if the two results differ, so every
+scenario also proves the command can be simulated (design rule 3):
+
+```csharp
+Scenario.For(new ToyModule())
+    .Given(Account("A1"), new AccountOpened("A1", "Alice"))
+    .When(new Deposit(Id(), "A1", 100m))
+    .ThenEventsIn(Account("A1"), new Deposited("A1", 100m))
+    .ThenLines(("1000", 100m), ("2000", -100m))
+    .ThenLedgerBalances();
+```
+
+Givens: `Given(stream, events)`, `GivenNumberSeries(code, prefix, width, last)`, `GivenExecuted(commands)` (each must
+succeed), `GivenExecutedAs(context, commands)`; `As(context)` changes who runs the plan. Assertions: `ThenEvents`,
+`ThenEventsIn`, `ThenNoEvents`, `ThenJournal`, `ThenLines` (account, amount; debit positive), `ThenNumbers`,
+`ThenRefused(code, field)`, `ThenState`, `ThenLedgerBalances`; `Kernel`, `Simulated` and `Executed` are open for
+custom checks. A test's toy module draws numbers from a series it names with `Decision.WithNumber(string, …)` and
+`WithNumbers(IReadOnlyList<string>, …)` (`TestDecisions`, C# static extension members; #549): product code draws only
+with a `ChosenSeries` from `Numbering.SeriesFor`, and no product project references this kit. Module tests usually wrap a shared start (`Scenario.For(AllModules()).GivenExecuted(NewCompany(),
+ApplyPack())`), as in `tests/NewDay.Modules.Purchasing.Tests/PurchaseTestData.cs`. About 130 `Scenario.For` uses
+exist in `tests/`.
+
+**Property tests** (the invariants). `KernelProperties.Check(newKernel, commandGen, invariant)` or
+`CheckSequences(newKernel, sequencesGen, invariant)` runs random sequences of plans (default 200 iterations, up to 25
+plans of up to 3 commands). For each plan: simulate equals execute, a refused plan changes nothing, one audit record
+per committed step (none for simulations, refusals and duplicates), and every refusal that suggests a command has a
+next step in every language (`NextStepAssert`). At the end: every journal entry is audited (`AuditAssert`), every entry
+balances and the trial balance is zero (`LedgerAssert`), replaying the log rebuilds identical state (`ReplayAssert`),
+then the module's own `invariant` (e.g. receivables account = sum of open items). CsCheck shrinks a failure and prints
+a seed. Examples: `tests/NewDay.Kernel.Tests/PropertyTests.cs`, `tests/NewDay.Modules.Payments.Tests/RefundPropertyTests.cs`.
+
+**PostgreSQL tests** (parity and concurrency). Derive a fixture, `public sealed class Postgres : PostgresFixture,
+IAsyncLifetime;`, use `IClassFixture<Postgres>`, create a database per test and a `PostgresKernel` on it. The common
+pattern runs the same fixed-id script on an `InMemoryKernel` and a `PostgresKernel` with one fixed clock and compares
+the results, e.g. `tests/NewDay.Modules.Payments.Tests/PaymentsPostgresTests.cs`; the kernel's own
+`ParityPropertyTests` does this for random sequences.
+
+## Invariants
+
+The helpers are the invariants' proof for every module: `LedgerAssert.Balanced`, `ReplayAssert.RebuildsIdenticalState`,
+`AuditAssert.EveryEntryAudited`, `NextStepAssert.EveryRefusalWithASuggestionHasANextStep`, and simulate-equals-execute
+in `Scenario.SimulateThenExecute`. The kit itself is tested in `tests/NewDay.Kernel.Tests` (`ScenarioTests`,
+`PropertyTests.The_property_helper_catches_a_projection_that_does_not_replay`, `NextStepRuntimeCheckTests`,
+`PostgresFixtureTests`, `PostgresFixturePruningTests`).
+
+## Versioned projection rows (#151)
+
+`InMemoryKernel` keeps each folded version of a row of a synchronous projection registered with `keepVersions` in its
+version index, as PostgreSQL keeps it in `projection_row_version` (ADR 0036), so `LoadVersion` returns it; a fold to
+null is kept too, with a null state.
+
+## Closing entries (#71)
+
+The in-memory kernel keys its balance projection by the closing mark as PostgreSQL does, and its state view
+implements `ILedgerBalanceView`: `LedgerBalances` sums the company's (and tenant's) journal, so
+`IReadContext.LedgerBalances` and its commit-time re-check behave as on PostgreSQL. `Replay()` takes the mark from
+each entry ([year-end close](../../specs/year-end-close.md), ADR 0040).
+
+## Known limits and follow-ups
+
+- No concurrency in memory: races are tested only on PostgreSQL.
+- Async reactors are not run by `InMemoryKernel`.
+- `LedgerAssert.TrialBalance` covers the primary ledger only.

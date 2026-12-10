@@ -1,0 +1,39 @@
+<Project Sdk="Microsoft.NET.Sdk">
+
+  <ItemGroup>
+    <PackageReference Include="CsCheck" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <ProjectReference Include="..\..\src\NewDay.Kernel\NewDay.Kernel.csproj" />
+    <ProjectReference Include="..\..\src\NewDay.Kernel.Testing\NewDay.Kernel.Testing.csproj" />
+    <ProjectReference Include="..\..\src\NewDay.Modules.Finance\NewDay.Modules.Finance.csproj" />
+    <ProjectReference Include="..\..\src\NewDay.Modules.Ledger\NewDay.Modules.Ledger.csproj" />
+    <ProjectReference Include="..\..\src\NewDay.Modules.Payments\NewDay.Modules.Payments.csproj" />
+    <ProjectReference Include="..\..\src\NewDay.Modules.Purchasing\NewDay.Modules.Purchasing.csproj" />
+    <ProjectReference Include="..\..\src\NewDay.Modules.Sales\NewDay.Modules.Sales.csproj" />
+    <ProjectReference Include="..\..\src\NewDay.Modules.Inventory\NewDay.Modules.Inventory.csproj" />
+    <ProjectReference Include="..\..\src\NewDay.Modules.Orders\NewDay.Modules.Orders.csproj" />
+    <ProjectReference Include="..\..\src\NewDay.Modules.Manufacturing\NewDay.Modules.Manufacturing.csproj" />
+    <ProjectReference Include="..\..\src\NewDay.Localization.EU\NewDay.Localization.EU.csproj" />
+    <ProjectReference Include="..\..\src\NewDay.Localization.EE\NewDay.Localization.EE.csproj" />
+  </ItemGroup>
+
+  <!-- MF196 reuses the repository layout and the country-term scanner of the architecture tests. -->
+  <ItemGroup>
+    <Compile Include="..\NewDay.Architecture.Tests\Repo.cs" Link="Architecture\Repo.cs" />
+    <Compile Include="..\NewDay.Architecture.Tests\CountryTerms.cs" Link="Architecture\CountryTerms.cs" />
+  </ItemGroup>
+
+  <!-- MF47: the costing worker harness and checks of costing part B (#141), run over standard streams (C-M1). -->
+  <ItemGroup>
+    <Compile Include="..\NewDay.Modules.Inventory.Tests\B\CostingHarness.cs" Link="B\CostingHarness.cs" />
+    <Compile Include="..\NewDay.Modules.Inventory.Tests\B\CostingChecks.cs" Link="B\CostingChecks.cs" />
+  </ItemGroup>
+
+  <!-- #515 E91: a database written by main before #515 (Perf515/CostRowUpgradePostgresTests). -->
+  <ItemGroup>
+    <None Include="Perf515\Fixtures\*.json.gz" CopyToOutputDirectory="PreserveNewest" />
+  </ItemGroup>
+
+</Project>

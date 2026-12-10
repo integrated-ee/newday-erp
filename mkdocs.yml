@@ -1,0 +1,37 @@
+# The private documentation site at docs.newdayerp.com (#461). Built by tools/publish-docs.sh from docs/;
+# MkDocs (BSD-2) and mkdocs-material (MIT) are build-time tools only (tools/requirements-docs.txt).
+site_name: New Day ERP — documentation
+site_url: https://docs.newdayerp.com/
+docs_dir: docs
+site_dir: .docs-site
+repo_url: https://github.com/integrated-ee/newdayerp
+exclude_docs: |
+  design/screenshots/
+  spikes/results/
+theme:
+  name: material
+  features:
+    - navigation.tabs
+    - navigation.sections
+    - navigation.indexes
+    - navigation.top
+    - search.highlight
+    - content.code.copy
+  palette:
+    - scheme: default
+      toggle: { icon: material/brightness-7, name: Dark mode }
+    - scheme: slate
+      toggle: { icon: material/brightness-4, name: Light mode }
+markdown_extensions:
+  - tables
+  - admonition
+  - attr_list
+  - toc: { permalink: true }
+  - pymdownx.superfences
+  - pymdownx.details
+validation:
+  links:
+    not_found: info
+    unrecognized_links: info
+    absolute_links: info
+  omitted_files: info

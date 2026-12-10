@@ -1,0 +1,12 @@
+﻿<Project Sdk="Microsoft.NET.Sdk">
+
+  <PropertyGroup>
+    <OutputType>Exe</OutputType>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <ProjectReference Include="..\PluginSpike.Host\PluginSpike.Host.csproj" />
+    <ProjectReference Include="..\PluginSpike.Policy\PluginSpike.Policy.csproj" />
+  </ItemGroup>
+
+</Project>

@@ -1,0 +1,5281 @@
+{
+  "openapi": "3.1.0",
+  "info": {
+    "title": "New Day ERP",
+    "version": "sha256:e4fbffa522c20736",
+    "description": "Every state change is a typed command. Each command can be simulated before it is executed; both return the same result shape."
+  },
+  "paths": {
+    "/commands/toy.deposit": {
+      "post": {
+        "operationId": "toy_deposit",
+        "summary": "Deposit",
+        "description": "Deposits money into an account. Executes and commits the command.",
+        "tags": [
+          "toy"
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/toy.deposit"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Executed (or the stored result of an earlier execution with the same commandId).",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/CommandResult"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "The input is not valid JSON or does not match the schema (contract.invalid-payload), or names an unknown command in a plan.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Not signed in (auth.unauthenticated).",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "The caller may not use the command.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "No such command (contract.unknown-command).",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Refused: the result carries the typed errors; nothing was committed.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/CommandResult"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "No kernel is configured (contract.kernel-unavailable).",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/commands/toy.deposit/simulate": {
+      "post": {
+        "operationId": "toy_deposit_simulate",
+        "summary": "Deposit (simulate)",
+        "description": "Simulates the command: the same result an execution would give now. Nothing is written; numbers are previewed, not consumed.",
+        "tags": [
+          "toy"
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/toy.deposit"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Simulated; nothing was written.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/CommandResult"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "The input is not valid JSON or does not match the schema (contract.invalid-payload), or names an unknown command in a plan.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Not signed in (auth.unauthenticated).",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "The caller may not use the command.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "No such command (contract.unknown-command).",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Refused: the result carries the typed errors; nothing was committed.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/CommandResult"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "No kernel is configured (contract.kernel-unavailable).",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/commands/toy.issue-invoice": {
+      "post": {
+        "operationId": "toy_issue_invoice",
+        "summary": "Issue invoice",
+        "description": "Issues an invoice numbered from the toy-invoice series. Executes and commits the command.",
+        "tags": [
+          "toy"
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/toy.issue-invoice"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Executed (or the stored result of an earlier execution with the same commandId).",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/CommandResult"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "The input is not valid JSON or does not match the schema (contract.invalid-payload), or names an unknown command in a plan.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Not signed in (auth.unauthenticated).",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "The caller may not use the command.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "No such command (contract.unknown-command).",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Refused: the result carries the typed errors; nothing was committed.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/CommandResult"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "No kernel is configured (contract.kernel-unavailable).",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/commands/toy.issue-invoice/simulate": {
+      "post": {
+        "operationId": "toy_issue_invoice_simulate",
+        "summary": "Issue invoice (simulate)",
+        "description": "Simulates the command: the same result an execution would give now. Nothing is written; numbers are previewed, not consumed.",
+        "tags": [
+          "toy"
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/toy.issue-invoice"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Simulated; nothing was written.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/CommandResult"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "The input is not valid JSON or does not match the schema (contract.invalid-payload), or names an unknown command in a plan.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Not signed in (auth.unauthenticated).",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "The caller may not use the command.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "No such command (contract.unknown-command).",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Refused: the result carries the typed errors; nothing was committed.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/CommandResult"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "No kernel is configured (contract.kernel-unavailable).",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/commands/toy.open-account": {
+      "post": {
+        "operationId": "toy_open_account",
+        "summary": "Open account",
+        "description": "Open account. Executes and commits the command.",
+        "tags": [
+          "toy"
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/toy.open-account"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Executed (or the stored result of an earlier execution with the same commandId).",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/CommandResult"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "The input is not valid JSON or does not match the schema (contract.invalid-payload), or names an unknown command in a plan.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Not signed in (auth.unauthenticated).",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "The caller may not use the command.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "No such command (contract.unknown-command).",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Refused: the result carries the typed errors; nothing was committed.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/CommandResult"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "No kernel is configured (contract.kernel-unavailable).",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/commands/toy.open-account/simulate": {
+      "post": {
+        "operationId": "toy_open_account_simulate",
+        "summary": "Open account (simulate)",
+        "description": "Simulates the command: the same result an execution would give now. Nothing is written; numbers are previewed, not consumed.",
+        "tags": [
+          "toy"
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/toy.open-account"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Simulated; nothing was written.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/CommandResult"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "The input is not valid JSON or does not match the schema (contract.invalid-payload), or names an unknown command in a plan.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Not signed in (auth.unauthenticated).",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "The caller may not use the command.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "No such command (contract.unknown-command).",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Refused: the result carries the typed errors; nothing was committed.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/CommandResult"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "No kernel is configured (contract.kernel-unavailable).",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/simulate": {
+      "post": {
+        "operationId": "simulate",
+        "summary": "Simulate a plan",
+        "description": "Simulates commands in order; later steps see earlier ones. Nothing is written.",
+        "tags": [
+          "plans"
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/PlanRequest"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Simulated; nothing was written.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/CommandResult"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "The input is not valid JSON or does not match the schema (contract.invalid-payload), or names an unknown command in a plan.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Not signed in (auth.unauthenticated).",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "The caller may not use the command.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "No such command (contract.unknown-command).",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Refused: the result carries the typed errors; nothing was committed.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/CommandResult"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "No kernel is configured (contract.kernel-unavailable).",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/plans": {
+      "post": {
+        "operationId": "execute_plan",
+        "summary": "Execute a plan",
+        "description": "Executes commands in order and commits them together, or not at all.",
+        "tags": [
+          "plans"
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/PlanRequest"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Executed.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/CommandResult"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "The input is not valid JSON or does not match the schema (contract.invalid-payload), or names an unknown command in a plan.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Not signed in (auth.unauthenticated).",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "The caller may not use the command.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "No such command (contract.unknown-command).",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Refused: the result carries the typed errors; nothing was committed.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/CommandResult"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "No kernel is configured (contract.kernel-unavailable).",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/explain": {
+      "post": {
+        "operationId": "explain",
+        "summary": "Explain a number",
+        "description": "The journal entries behind a balance, an entry, a line or a document, each with the command, who issued it (and for whom), when, and its evidence. Reasons and source labels are returned only to a person who sets includeFreeText.",
+        "tags": [
+          "explain"
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ExplainRequest"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "The explanation.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ExplanationResponse"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "The body does not match the explain request (contract.invalid-payload), or no company is named (auth.company-required).",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Not signed in (auth.unauthenticated).",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "The caller may not read the books of this company.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "No such entry, line or document in the caller's company (explain.not-found).",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "415": {
+            "description": "The body is not JSON (contract.unsupported-media-type).",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "No explain service is configured (explain.not-available).",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/companies": {
+      "get": {
+        "operationId": "list_companies",
+        "summary": "Companies",
+        "description": "The companies the signed-in caller may work in, by name.",
+        "tags": [
+          "read"
+        ],
+        "responses": {
+          "200": {
+            "description": "Companies.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "array",
+                  "items": {
+                    "$ref": "#/components/schemas/CompanyResponse"
+                  }
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Not signed in (auth.unauthenticated).",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "No kernel is configured on this server (read.not-available).",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/queue": {
+      "get": {
+        "operationId": "get_queue",
+        "summary": "Home queue",
+        "description": "Proposals and exceptions waiting for a person in the caller's company, newest first, paged with limit and after; the X-Next-After header carries the next page's cursor.",
+        "tags": [
+          "read"
+        ],
+        "parameters": [
+          {
+            "name": "limit",
+            "in": "query",
+            "required": false,
+            "description": "Rows per page, 1 to 500 (default 100).",
+            "schema": {
+              "type": "integer"
+            }
+          },
+          {
+            "name": "after",
+            "in": "query",
+            "required": false,
+            "description": "The cursor of the next page: the previous page's next (over REST the X-Next-After header).",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Home queue.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "array",
+                  "items": {
+                    "$ref": "#/components/schemas/QueueItemResponse"
+                  }
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "A bad limit or cursor (query.invalid-paging), or no company is named (auth.company-required).",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Not signed in (auth.unauthenticated).",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "The caller may not read the books of this company (auth.not-permitted).",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/queries/{name}": {
+      "get": {
+        "operationId": "query",
+        "summary": "Query a list",
+        "description": "Rows of a list (e.g. customer.list), filtered by equality on the query's filters (?customerId=…, a status one of its column's options), searched with q, ordered with sort, limited to date ranges with ?{field}From=yyyy-MM-dd and ?{field}To=yyyy-MM-dd and amount ranges with ?{field}From=-12.40 (both inclusive, either left out), and paged with limit and after; the X-Next-After header carries the next page's cursor. The columns and each query's search, sortable, defaultSort, filters and ranges are in the UI metadata's queries.",
+        "tags": [
+          "read"
+        ],
+        "parameters": [
+          {
+            "name": "name",
+            "in": "path",
+            "required": true,
+            "description": "The query, e.g. customer.list.",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "filters",
+            "in": "query",
+            "required": false,
+            "description": "The query's filters and ranges by name as query parameters, e.g. ?status=open or ?bookingDateFrom=2026-11-01; several values of one filter repeat it (?status=open&status=paid). GET /contracts lists each query's filters and ranges.",
+            "style": "form",
+            "explode": true,
+            "schema": {
+              "type": "object",
+              "additionalProperties": {
+                "type": "string"
+              }
+            }
+          },
+          {
+            "name": "q",
+            "in": "query",
+            "required": false,
+            "description": "Search text: rows one of whose searchable columns has a word starting with it, case-insensitive. Only on a query with searchable columns.",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "sort",
+            "in": "query",
+            "required": false,
+            "description": "One sortable column: {field} ascending or -{field} descending, e.g. -postingDate. Without it the query's default sort.",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "limit",
+            "in": "query",
+            "required": false,
+            "description": "Rows per page, 1 to 500 (default 100).",
+            "schema": {
+              "type": "integer"
+            }
+          },
+          {
+            "name": "after",
+            "in": "query",
+            "required": false,
+            "description": "The cursor of the next page: the previous page's next (over REST the X-Next-After header).",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Query a list.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "array",
+                  "items": {
+                    "type": "object"
+                  }
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Not a filter of this query (query.unknown-filter), a sort it cannot do (query.invalid-sort), a filter value it cannot take, a date not yyyy-MM-dd or an amount that is not a number (query.invalid-filter), a bad limit or cursor (query.invalid-paging), or no company named (auth.company-required).",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Not signed in (auth.unauthenticated).",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "The caller may not read the books of this company (auth.not-permitted).",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "No such query (query.not-found).",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "No kernel is configured on this server (read.not-available).",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/records/{entity}/{id}": {
+      "get": {
+        "operationId": "get_record",
+        "summary": "Read a record",
+        "description": "One record of the caller's company (a customer, a posted invoice or credit memo): its stream, version and values. The fields are in the UI metadata's records.",
+        "tags": [
+          "read"
+        ],
+        "parameters": [
+          {
+            "name": "entity",
+            "in": "path",
+            "required": true,
+            "description": "The record type, e.g. customer or sales-invoice.",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "description": "The record's id, e.g. a customer id or SI-1.",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Read a record.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/RecordResponse"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "No company is named (auth.company-required): send X-Company-Id.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Not signed in (auth.unauthenticated).",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "The caller may not read the books of this company (auth.not-permitted).",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "No such record in this company (record.not-found).",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "No kernel is configured on this server (read.not-available).",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/lookup/{entity}": {
+      "get": {
+        "operationId": "lookup",
+        "summary": "Look up values",
+        "description": "The options of a reference field of the caller's company whose id, label or detail matches q, narrowed by the lookup's equality filters (?partyId=…); the UI metadata's lookups list each lookup's filters. Any other parameter but q and limit is refused (query.unknown-filter), so an unfiltered list is never taken for a filtered one.",
+        "tags": [
+          "read"
+        ],
+        "parameters": [
+          {
+            "name": "entity",
+            "in": "path",
+            "required": true,
+            "description": "The referenced entity, e.g. customer-posting-group.",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "q",
+            "in": "query",
+            "required": false,
+            "description": "Search text.",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "limit",
+            "in": "query",
+            "required": false,
+            "description": "Options, 1 to 100 (default 20).",
+            "schema": {
+              "type": "integer"
+            }
+          },
+          {
+            "name": "filters",
+            "in": "query",
+            "required": false,
+            "description": "The lookup's filters by name as query parameters, each once, e.g. ?partyId=… on open-item; GET /contracts lists each lookup's filters.",
+            "style": "form",
+            "explode": true,
+            "schema": {
+              "type": "object",
+              "additionalProperties": {
+                "type": "string"
+              }
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Look up values.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "array",
+                  "items": {
+                    "$ref": "#/components/schemas/LookupOptionResponse"
+                  }
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Not a filter of this lookup (query.unknown-filter), a filter given twice (query.repeated-filter), a bad limit (query.invalid-paging), or no company named (auth.company-required).",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Not signed in (auth.unauthenticated).",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "The caller may not read the books of this company (auth.not-permitted).",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "No such lookup (lookup.not-found).",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "No kernel is configured on this server (read.not-available).",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/principals/{id}": {
+      "get": {
+        "operationId": "get_principal",
+        "summary": "Principal",
+        "description": "Who a person, agent or integration of the caller's tenant is, for display: name, email, and for an agent the person it acts for.",
+        "tags": [
+          "read"
+        ],
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "description": "The principal id, as explain and history write actors.",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Principal.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PrincipalResponse"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "No company is named (auth.company-required): send X-Company-Id.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Not signed in (auth.unauthenticated).",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "The caller may not read the books of this company (auth.not-permitted).",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "No such principal in the caller's tenant (principal.not-found).",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/history/{category}/{key}": {
+      "get": {
+        "operationId": "get_history",
+        "summary": "Record history",
+        "description": "Every change of a record (its event stream), oldest first, with the command, who, when, and the state before and after. Reasons are returned only to a person who sets includeFreeText.",
+        "tags": [
+          "read"
+        ],
+        "parameters": [
+          {
+            "name": "category",
+            "in": "path",
+            "required": true,
+            "description": "The stream category, e.g. customer.",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "key",
+            "in": "path",
+            "required": true,
+            "description": "The record's key in its category.",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "includeFreeText",
+            "in": "query",
+            "required": false,
+            "description": "True to include the commands' reasons (people only).",
+            "schema": {
+              "type": "boolean"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Record history.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HistoryResponse"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Not a valid stream id or includeFreeText (contract.invalid-payload), or no company is named (auth.company-required).",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Not signed in (auth.unauthenticated).",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "The caller may not read the records of this company.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "The record belongs to another company (explain.not-found).",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "No history service is configured (explain.not-available).",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/views": {
+      "get": {
+        "operationId": "list_views",
+        "summary": "Views",
+        "description": "The installed modules' views: designed layouts and lists as JSON objects.",
+        "tags": [
+          "read"
+        ],
+        "responses": {
+          "200": {
+            "description": "Views.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "array",
+                  "items": {
+                    "type": "object"
+                  }
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Not signed in.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/me/commands": {
+      "get": {
+        "operationId": "list_my_commands",
+        "summary": "My commands",
+        "description": "The names of the commands the signed-in caller may run in the company of X-Company-Id, as the command access check decides them (simulate and execute check the same), in ordinal order. Empty in a company where the caller has no role.",
+        "tags": [
+          "read"
+        ],
+        "responses": {
+          "200": {
+            "description": "My commands.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/MyCommandsResponse"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "No company is named (auth.company-required): send X-Company-Id.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Not signed in.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/contracts": {
+      "get": {
+        "operationId": "get_contracts",
+        "summary": "UI metadata",
+        "description": "Labels, hints, fields and schemas of every command and event, for the caller's tenant.",
+        "tags": [
+          "contracts"
+        ],
+        "responses": {
+          "200": {
+            "description": "The UI metadata.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Not signed in.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          }
+        }
+      }
+    }
+  },
+  "components": {
+    "schemas": {
+      "CommandResult": {
+        "type": "object",
+        "properties": {
+          "planId": {
+            "title": "Plan id",
+            "type": "string",
+            "format": "uuid",
+            "x-labels": {
+              "en": "Plan id"
+            }
+          },
+          "mode": {
+            "title": "Mode",
+            "enum": [
+              "simulate",
+              "execute"
+            ],
+            "x-labels": {
+              "en": "Mode"
+            }
+          },
+          "committed": {
+            "title": "Committed",
+            "type": "boolean",
+            "x-labels": {
+              "en": "Committed"
+            }
+          },
+          "duplicate": {
+            "title": "Duplicate",
+            "type": "boolean",
+            "x-labels": {
+              "en": "Duplicate"
+            }
+          },
+          "succeeded": {
+            "title": "Succeeded",
+            "type": "boolean",
+            "x-labels": {
+              "en": "Succeeded"
+            }
+          },
+          "steps": {
+            "title": "Steps",
+            "type": "array",
+            "items": {
+              "type": "object",
+              "properties": {
+                "command": {
+                  "title": "Command",
+                  "type": "string",
+                  "x-labels": {
+                    "en": "Command"
+                  }
+                },
+                "commandId": {
+                  "title": "Command id",
+                  "type": "string",
+                  "format": "uuid",
+                  "x-labels": {
+                    "en": "Command id"
+                  }
+                },
+                "succeeded": {
+                  "title": "Succeeded",
+                  "type": "boolean",
+                  "x-labels": {
+                    "en": "Succeeded"
+                  }
+                },
+                "events": {
+                  "title": "Events",
+                  "type": "array",
+                  "items": {
+                    "type": "object",
+                    "properties": {
+                      "stream": {
+                        "title": "Stream",
+                        "type": "string",
+                        "x-labels": {
+                          "en": "Stream"
+                        }
+                      },
+                      "type": {
+                        "title": "Type",
+                        "type": "string",
+                        "x-labels": {
+                          "en": "Type"
+                        }
+                      },
+                      "data": {
+                        "title": "Data",
+                        "x-labels": {
+                          "en": "Data"
+                        }
+                      },
+                      "redacted": {
+                        "title": "Redacted",
+                        "type": [
+                          "array",
+                          "null"
+                        ],
+                        "items": {
+                          "type": "string"
+                        },
+                        "x-labels": {
+                          "en": "Redacted"
+                        }
+                      }
+                    },
+                    "required": [
+                      "stream",
+                      "type",
+                      "data"
+                    ],
+                    "additionalProperties": false
+                  },
+                  "x-labels": {
+                    "en": "Events"
+                  }
+                },
+                "journalEntries": {
+                  "title": "Journal entries",
+                  "type": "array",
+                  "items": {
+                    "type": "object",
+                    "properties": {
+                      "postingDate": {
+                        "title": "Posting date",
+                        "type": "string",
+                        "format": "date",
+                        "x-labels": {
+                          "en": "Posting date"
+                        }
+                      },
+                      "documentNo": {
+                        "title": "Document no",
+                        "type": [
+                          "string",
+                          "null"
+                        ],
+                        "x-labels": {
+                          "en": "Document no"
+                        }
+                      },
+                      "description": {
+                        "title": "Description",
+                        "type": [
+                          "string",
+                          "null"
+                        ],
+                        "x-labels": {
+                          "en": "Description"
+                        }
+                      },
+                      "currency": {
+                        "title": "Currency",
+                        "type": "string",
+                        "x-labels": {
+                          "en": "Currency"
+                        }
+                      },
+                      "lines": {
+                        "title": "Lines",
+                        "type": "array",
+                        "items": {
+                          "type": "object",
+                          "properties": {
+                            "account": {
+                              "title": "Account",
+                              "type": "string",
+                              "x-labels": {
+                                "en": "Account"
+                              }
+                            },
+                            "amount": {
+                              "title": "Amount",
+                              "type": "number",
+                              "x-labels": {
+                                "en": "Amount"
+                              }
+                            },
+                            "dimensions": {
+                              "title": "Dimensions",
+                              "type": "object",
+                              "properties": {
+                                "global1": {
+                                  "title": "Global 1",
+                                  "type": [
+                                    "string",
+                                    "null"
+                                  ],
+                                  "default": null,
+                                  "x-labels": {
+                                    "en": "Global 1"
+                                  }
+                                },
+                                "global2": {
+                                  "title": "Global 2",
+                                  "type": [
+                                    "string",
+                                    "null"
+                                  ],
+                                  "default": null,
+                                  "x-labels": {
+                                    "en": "Global 2"
+                                  }
+                                },
+                                "global3": {
+                                  "title": "Global 3",
+                                  "type": [
+                                    "string",
+                                    "null"
+                                  ],
+                                  "default": null,
+                                  "x-labels": {
+                                    "en": "Global 3"
+                                  }
+                                },
+                                "global4": {
+                                  "title": "Global 4",
+                                  "type": [
+                                    "string",
+                                    "null"
+                                  ],
+                                  "default": null,
+                                  "x-labels": {
+                                    "en": "Global 4"
+                                  }
+                                },
+                                "dimensionSetId": {
+                                  "title": "Dimension set id",
+                                  "type": "integer",
+                                  "default": 0,
+                                  "x-labels": {
+                                    "en": "Dimension set id"
+                                  }
+                                }
+                              },
+                              "additionalProperties": false,
+                              "x-labels": {
+                                "en": "Dimensions"
+                              }
+                            },
+                            "taxDate": {
+                              "title": "Tax date",
+                              "type": [
+                                "string",
+                                "null"
+                              ],
+                              "format": "date",
+                              "default": null,
+                              "x-labels": {
+                                "en": "Tax date"
+                              }
+                            },
+                            "sourceAmount": {
+                              "title": "Source amount",
+                              "type": [
+                                "number",
+                                "null"
+                              ],
+                              "default": null,
+                              "x-labels": {
+                                "en": "Source amount"
+                              }
+                            },
+                            "sourceCurrency": {
+                              "title": "Source currency",
+                              "type": [
+                                "string",
+                                "null"
+                              ],
+                              "default": null,
+                              "x-labels": {
+                                "en": "Source currency"
+                              }
+                            },
+                            "ledger": {
+                              "title": "Ledger",
+                              "type": [
+                                "string",
+                                "null"
+                              ],
+                              "default": null,
+                              "x-labels": {
+                                "en": "Ledger"
+                              }
+                            },
+                            "description": {
+                              "title": "Description",
+                              "type": [
+                                "string",
+                                "null"
+                              ],
+                              "default": null,
+                              "x-labels": {
+                                "en": "Description"
+                              }
+                            },
+                            "accountName": {
+                              "title": "Account name",
+                              "type": [
+                                "string",
+                                "null"
+                              ],
+                              "default": null,
+                              "x-labels": {
+                                "en": "Account name"
+                              }
+                            }
+                          },
+                          "required": [
+                            "account",
+                            "amount",
+                            "dimensions"
+                          ],
+                          "additionalProperties": false
+                        },
+                        "x-labels": {
+                          "en": "Lines"
+                        }
+                      },
+                      "closing": {
+                        "title": "Closing",
+                        "type": "boolean",
+                        "default": false,
+                        "x-labels": {
+                          "en": "Closing"
+                        }
+                      }
+                    },
+                    "required": [
+                      "postingDate",
+                      "documentNo",
+                      "description",
+                      "currency",
+                      "lines"
+                    ],
+                    "additionalProperties": false
+                  },
+                  "x-labels": {
+                    "en": "Journal entries"
+                  }
+                },
+                "numbers": {
+                  "title": "Numbers",
+                  "type": "array",
+                  "items": {
+                    "type": "object",
+                    "properties": {
+                      "series": {
+                        "title": "Series",
+                        "type": "string",
+                        "x-labels": {
+                          "en": "Series"
+                        }
+                      },
+                      "sequence": {
+                        "title": "Sequence",
+                        "type": "integer",
+                        "x-labels": {
+                          "en": "Sequence"
+                        }
+                      },
+                      "value": {
+                        "title": "Value",
+                        "type": "string",
+                        "x-labels": {
+                          "en": "Value"
+                        }
+                      }
+                    },
+                    "required": [
+                      "series",
+                      "sequence",
+                      "value"
+                    ],
+                    "additionalProperties": false
+                  },
+                  "x-labels": {
+                    "en": "Numbers"
+                  }
+                },
+                "errors": {
+                  "title": "Errors",
+                  "type": "array",
+                  "items": {
+                    "type": "object",
+                    "properties": {
+                      "code": {
+                        "title": "Code",
+                        "type": "string",
+                        "x-labels": {
+                          "en": "Code"
+                        }
+                      },
+                      "message": {
+                        "title": "Message",
+                        "type": "string",
+                        "x-labels": {
+                          "en": "Message"
+                        }
+                      },
+                      "field": {
+                        "title": "Field",
+                        "type": [
+                          "string",
+                          "null"
+                        ],
+                        "default": null,
+                        "x-labels": {
+                          "en": "Field"
+                        }
+                      },
+                      "rule": {
+                        "title": "Rule",
+                        "type": [
+                          "string",
+                          "null"
+                        ],
+                        "default": null,
+                        "x-labels": {
+                          "en": "Rule"
+                        }
+                      },
+                      "suggestion": {
+                        "title": "Suggestion",
+                        "type": [
+                          "object",
+                          "null"
+                        ],
+                        "properties": {
+                          "command": {
+                            "title": "Command",
+                            "type": "string",
+                            "x-labels": {
+                              "en": "Command"
+                            }
+                          },
+                          "reason": {
+                            "title": "Reason",
+                            "type": "string",
+                            "x-labels": {
+                              "en": "Reason"
+                            }
+                          }
+                        },
+                        "required": [
+                          "command",
+                          "reason"
+                        ],
+                        "additionalProperties": false,
+                        "default": null,
+                        "x-labels": {
+                          "en": "Suggestion"
+                        }
+                      },
+                      "args": {
+                        "title": "Args",
+                        "type": [
+                          "object",
+                          "null"
+                        ],
+                        "additionalProperties": {
+                          "type": "string"
+                        },
+                        "default": null,
+                        "x-labels": {
+                          "en": "Args"
+                        }
+                      }
+                    },
+                    "required": [
+                      "code",
+                      "message"
+                    ],
+                    "additionalProperties": false
+                  },
+                  "x-labels": {
+                    "en": "Errors"
+                  }
+                },
+                "records": {
+                  "title": "Records",
+                  "type": "array",
+                  "items": {
+                    "type": "object",
+                    "properties": {
+                      "record": {
+                        "title": "Record",
+                        "type": "string",
+                        "x-labels": {
+                          "en": "Record"
+                        }
+                      },
+                      "version": {
+                        "title": "Version",
+                        "type": "integer",
+                        "x-labels": {
+                          "en": "Version"
+                        }
+                      },
+                      "data": {
+                        "title": "Data",
+                        "x-labels": {
+                          "en": "Data"
+                        }
+                      },
+                      "redacted": {
+                        "title": "Redacted",
+                        "type": [
+                          "array",
+                          "null"
+                        ],
+                        "items": {
+                          "type": "string"
+                        },
+                        "x-labels": {
+                          "en": "Redacted"
+                        }
+                      }
+                    },
+                    "required": [
+                      "record",
+                      "version",
+                      "data"
+                    ],
+                    "additionalProperties": false
+                  },
+                  "x-labels": {
+                    "en": "Records"
+                  }
+                },
+                "warnings": {
+                  "title": "Warnings",
+                  "type": "array",
+                  "items": {
+                    "type": "object",
+                    "properties": {
+                      "code": {
+                        "title": "Code",
+                        "type": "string",
+                        "x-labels": {
+                          "en": "Code"
+                        }
+                      },
+                      "message": {
+                        "title": "Message",
+                        "type": "string",
+                        "x-labels": {
+                          "en": "Message"
+                        }
+                      },
+                      "field": {
+                        "title": "Field",
+                        "type": [
+                          "string",
+                          "null"
+                        ],
+                        "default": null,
+                        "x-labels": {
+                          "en": "Field"
+                        }
+                      },
+                      "rule": {
+                        "title": "Rule",
+                        "type": [
+                          "string",
+                          "null"
+                        ],
+                        "default": null,
+                        "x-labels": {
+                          "en": "Rule"
+                        }
+                      },
+                      "suggestion": {
+                        "title": "Suggestion",
+                        "type": [
+                          "object",
+                          "null"
+                        ],
+                        "properties": {
+                          "command": {
+                            "title": "Command",
+                            "type": "string",
+                            "x-labels": {
+                              "en": "Command"
+                            }
+                          },
+                          "reason": {
+                            "title": "Reason",
+                            "type": "string",
+                            "x-labels": {
+                              "en": "Reason"
+                            }
+                          }
+                        },
+                        "required": [
+                          "command",
+                          "reason"
+                        ],
+                        "additionalProperties": false,
+                        "default": null,
+                        "x-labels": {
+                          "en": "Suggestion"
+                        }
+                      },
+                      "args": {
+                        "title": "Args",
+                        "type": [
+                          "object",
+                          "null"
+                        ],
+                        "additionalProperties": {
+                          "type": "string"
+                        },
+                        "default": null,
+                        "x-labels": {
+                          "en": "Args"
+                        }
+                      }
+                    },
+                    "required": [
+                      "code",
+                      "message"
+                    ],
+                    "additionalProperties": false
+                  },
+                  "x-labels": {
+                    "en": "Warnings"
+                  }
+                }
+              },
+              "required": [
+                "command",
+                "commandId",
+                "succeeded",
+                "events",
+                "journalEntries",
+                "numbers",
+                "errors",
+                "records",
+                "warnings"
+              ],
+              "additionalProperties": false
+            },
+            "x-labels": {
+              "en": "Steps"
+            }
+          },
+          "errors": {
+            "title": "Errors",
+            "type": "array",
+            "items": {
+              "type": "object",
+              "properties": {
+                "code": {
+                  "title": "Code",
+                  "type": "string",
+                  "x-labels": {
+                    "en": "Code"
+                  }
+                },
+                "message": {
+                  "title": "Message",
+                  "type": "string",
+                  "x-labels": {
+                    "en": "Message"
+                  }
+                },
+                "field": {
+                  "title": "Field",
+                  "type": [
+                    "string",
+                    "null"
+                  ],
+                  "default": null,
+                  "x-labels": {
+                    "en": "Field"
+                  }
+                },
+                "rule": {
+                  "title": "Rule",
+                  "type": [
+                    "string",
+                    "null"
+                  ],
+                  "default": null,
+                  "x-labels": {
+                    "en": "Rule"
+                  }
+                },
+                "suggestion": {
+                  "title": "Suggestion",
+                  "type": [
+                    "object",
+                    "null"
+                  ],
+                  "properties": {
+                    "command": {
+                      "title": "Command",
+                      "type": "string",
+                      "x-labels": {
+                        "en": "Command"
+                      }
+                    },
+                    "reason": {
+                      "title": "Reason",
+                      "type": "string",
+                      "x-labels": {
+                        "en": "Reason"
+                      }
+                    }
+                  },
+                  "required": [
+                    "command",
+                    "reason"
+                  ],
+                  "additionalProperties": false,
+                  "default": null,
+                  "x-labels": {
+                    "en": "Suggestion"
+                  }
+                },
+                "args": {
+                  "title": "Args",
+                  "type": [
+                    "object",
+                    "null"
+                  ],
+                  "additionalProperties": {
+                    "type": "string"
+                  },
+                  "default": null,
+                  "x-labels": {
+                    "en": "Args"
+                  }
+                }
+              },
+              "required": [
+                "code",
+                "message"
+              ],
+              "additionalProperties": false
+            },
+            "x-labels": {
+              "en": "Errors"
+            }
+          },
+          "warnings": {
+            "title": "Warnings",
+            "type": "array",
+            "items": {
+              "type": "object",
+              "properties": {
+                "code": {
+                  "title": "Code",
+                  "type": "string",
+                  "x-labels": {
+                    "en": "Code"
+                  }
+                },
+                "message": {
+                  "title": "Message",
+                  "type": "string",
+                  "x-labels": {
+                    "en": "Message"
+                  }
+                },
+                "field": {
+                  "title": "Field",
+                  "type": [
+                    "string",
+                    "null"
+                  ],
+                  "default": null,
+                  "x-labels": {
+                    "en": "Field"
+                  }
+                },
+                "rule": {
+                  "title": "Rule",
+                  "type": [
+                    "string",
+                    "null"
+                  ],
+                  "default": null,
+                  "x-labels": {
+                    "en": "Rule"
+                  }
+                },
+                "suggestion": {
+                  "title": "Suggestion",
+                  "type": [
+                    "object",
+                    "null"
+                  ],
+                  "properties": {
+                    "command": {
+                      "title": "Command",
+                      "type": "string",
+                      "x-labels": {
+                        "en": "Command"
+                      }
+                    },
+                    "reason": {
+                      "title": "Reason",
+                      "type": "string",
+                      "x-labels": {
+                        "en": "Reason"
+                      }
+                    }
+                  },
+                  "required": [
+                    "command",
+                    "reason"
+                  ],
+                  "additionalProperties": false,
+                  "default": null,
+                  "x-labels": {
+                    "en": "Suggestion"
+                  }
+                },
+                "args": {
+                  "title": "Args",
+                  "type": [
+                    "object",
+                    "null"
+                  ],
+                  "additionalProperties": {
+                    "type": "string"
+                  },
+                  "default": null,
+                  "x-labels": {
+                    "en": "Args"
+                  }
+                }
+              },
+              "required": [
+                "code",
+                "message"
+              ],
+              "additionalProperties": false
+            },
+            "x-labels": {
+              "en": "Warnings"
+            }
+          },
+          "policy": {
+            "title": "Policy",
+            "type": [
+              "object",
+              "null"
+            ],
+            "properties": {
+              "level": {
+                "title": "Level",
+                "enum": [
+                  "suggest-only",
+                  "approval-required",
+                  "auto-run-with-notice",
+                  "auto-run-silent"
+                ],
+                "x-labels": {
+                  "en": "Level"
+                }
+              },
+              "rule": {
+                "title": "Rule",
+                "type": [
+                  "string",
+                  "null"
+                ],
+                "x-labels": {
+                  "en": "Rule"
+                }
+              },
+              "policyVersion": {
+                "title": "Policy version",
+                "type": [
+                  "integer",
+                  "null"
+                ],
+                "x-labels": {
+                  "en": "Policy version"
+                }
+              },
+              "consequenceClass": {
+                "title": "Consequence class",
+                "type": "boolean",
+                "x-labels": {
+                  "en": "Consequence class"
+                }
+              },
+              "approvalId": {
+                "title": "Approval id",
+                "type": [
+                  "string",
+                  "null"
+                ],
+                "format": "uuid",
+                "x-labels": {
+                  "en": "Approval id"
+                }
+              },
+              "noticeId": {
+                "title": "Notice id",
+                "type": [
+                  "string",
+                  "null"
+                ],
+                "format": "uuid",
+                "x-labels": {
+                  "en": "Notice id"
+                }
+              },
+              "followUp": {
+                "title": "Follow up",
+                "type": [
+                  "object",
+                  "null"
+                ],
+                "properties": {
+                  "command": {
+                    "title": "Command",
+                    "type": "string",
+                    "x-labels": {
+                      "en": "Command"
+                    }
+                  },
+                  "commandId": {
+                    "title": "Command id",
+                    "type": "string",
+                    "format": "uuid",
+                    "x-labels": {
+                      "en": "Command id"
+                    }
+                  },
+                  "followUpOf": {
+                    "title": "Follow up of",
+                    "type": "string",
+                    "x-labels": {
+                      "en": "Follow up of"
+                    }
+                  }
+                },
+                "required": [
+                  "command",
+                  "commandId",
+                  "followUpOf"
+                ],
+                "additionalProperties": false,
+                "default": null,
+                "x-labels": {
+                  "en": "Follow up"
+                }
+              }
+            },
+            "required": [
+              "level",
+              "rule",
+              "policyVersion",
+              "consequenceClass",
+              "approvalId",
+              "noticeId"
+            ],
+            "additionalProperties": false,
+            "default": null,
+            "x-labels": {
+              "en": "Policy"
+            }
+          }
+        },
+        "required": [
+          "planId",
+          "mode",
+          "committed",
+          "duplicate",
+          "succeeded",
+          "steps",
+          "errors",
+          "warnings"
+        ],
+        "additionalProperties": false
+      },
+      "PlanRequest": {
+        "type": "object",
+        "properties": {
+          "steps": {
+            "title": "Steps",
+            "description": "The commands, in order. Later steps see the effects of earlier ones.",
+            "type": "array",
+            "items": {
+              "type": "object",
+              "properties": {
+                "command": {
+                  "title": "Command",
+                  "description": "The command's contract name, e.g. sales.post-invoice, or its tool name.",
+                  "type": "string",
+                  "x-labels": {
+                    "en": "Command"
+                  },
+                  "x-hints": {
+                    "en": "The command's contract name, e.g. sales.post-invoice, or its tool name."
+                  }
+                },
+                "input": {
+                  "title": "Input",
+                  "description": "The command's input, exactly as the command's own tool schema describes it, including its commandId.",
+                  "x-labels": {
+                    "en": "Input"
+                  },
+                  "x-hints": {
+                    "en": "The command's input, exactly as the command's own tool schema describes it, including its commandId."
+                  }
+                }
+              },
+              "required": [
+                "command",
+                "input"
+              ],
+              "additionalProperties": false
+            },
+            "x-labels": {
+              "en": "Steps"
+            },
+            "x-hints": {
+              "en": "The commands, in order. Later steps see the effects of earlier ones."
+            }
+          },
+          "planId": {
+            "title": "Plan id",
+            "description": "Idempotency key of the whole plan; leave it null to use the first command's id.",
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "uuid",
+            "default": null,
+            "x-labels": {
+              "en": "Plan id"
+            },
+            "x-hints": {
+              "en": "Idempotency key of the whole plan; leave it null to use the first command's id."
+            }
+          },
+          "provenance": {
+            "$ref": "#/components/schemas/Provenance"
+          }
+        },
+        "required": [
+          "steps"
+        ],
+        "additionalProperties": false
+      },
+      "ErrorResponse": {
+        "type": "object",
+        "properties": {
+          "errors": {
+            "title": "Errors",
+            "type": "array",
+            "items": {
+              "type": "object",
+              "properties": {
+                "code": {
+                  "title": "Code",
+                  "type": "string",
+                  "x-labels": {
+                    "en": "Code"
+                  }
+                },
+                "message": {
+                  "title": "Message",
+                  "type": "string",
+                  "x-labels": {
+                    "en": "Message"
+                  }
+                },
+                "field": {
+                  "title": "Field",
+                  "type": [
+                    "string",
+                    "null"
+                  ],
+                  "default": null,
+                  "x-labels": {
+                    "en": "Field"
+                  }
+                },
+                "rule": {
+                  "title": "Rule",
+                  "type": [
+                    "string",
+                    "null"
+                  ],
+                  "default": null,
+                  "x-labels": {
+                    "en": "Rule"
+                  }
+                },
+                "suggestion": {
+                  "title": "Suggestion",
+                  "type": [
+                    "object",
+                    "null"
+                  ],
+                  "properties": {
+                    "command": {
+                      "title": "Command",
+                      "type": "string",
+                      "x-labels": {
+                        "en": "Command"
+                      }
+                    },
+                    "reason": {
+                      "title": "Reason",
+                      "type": "string",
+                      "x-labels": {
+                        "en": "Reason"
+                      }
+                    }
+                  },
+                  "required": [
+                    "command",
+                    "reason"
+                  ],
+                  "additionalProperties": false,
+                  "default": null,
+                  "x-labels": {
+                    "en": "Suggestion"
+                  }
+                },
+                "args": {
+                  "title": "Args",
+                  "type": [
+                    "object",
+                    "null"
+                  ],
+                  "additionalProperties": {
+                    "type": "string"
+                  },
+                  "default": null,
+                  "x-labels": {
+                    "en": "Args"
+                  }
+                }
+              },
+              "required": [
+                "code",
+                "message"
+              ],
+              "additionalProperties": false
+            },
+            "x-labels": {
+              "en": "Errors"
+            }
+          }
+        },
+        "required": [
+          "errors"
+        ],
+        "additionalProperties": false
+      },
+      "TypedError": {
+        "type": "object",
+        "properties": {
+          "code": {
+            "title": "Code",
+            "type": "string",
+            "x-labels": {
+              "en": "Code"
+            }
+          },
+          "message": {
+            "title": "Message",
+            "type": "string",
+            "x-labels": {
+              "en": "Message"
+            }
+          },
+          "field": {
+            "title": "Field",
+            "type": [
+              "string",
+              "null"
+            ],
+            "default": null,
+            "x-labels": {
+              "en": "Field"
+            }
+          },
+          "rule": {
+            "title": "Rule",
+            "type": [
+              "string",
+              "null"
+            ],
+            "default": null,
+            "x-labels": {
+              "en": "Rule"
+            }
+          },
+          "suggestion": {
+            "title": "Suggestion",
+            "type": [
+              "object",
+              "null"
+            ],
+            "properties": {
+              "command": {
+                "title": "Command",
+                "type": "string",
+                "x-labels": {
+                  "en": "Command"
+                }
+              },
+              "reason": {
+                "title": "Reason",
+                "type": "string",
+                "x-labels": {
+                  "en": "Reason"
+                }
+              }
+            },
+            "required": [
+              "command",
+              "reason"
+            ],
+            "additionalProperties": false,
+            "default": null,
+            "x-labels": {
+              "en": "Suggestion"
+            }
+          },
+          "args": {
+            "title": "Args",
+            "type": [
+              "object",
+              "null"
+            ],
+            "additionalProperties": {
+              "type": "string"
+            },
+            "default": null,
+            "x-labels": {
+              "en": "Args"
+            }
+          }
+        },
+        "required": [
+          "code",
+          "message"
+        ],
+        "additionalProperties": false
+      },
+      "ExplainRequest": {
+        "type": "object",
+        "properties": {
+          "target": {
+            "title": "Target",
+            "type": "object",
+            "required": [
+              "kind"
+            ],
+            "anyOf": [
+              {
+                "properties": {
+                  "kind": {
+                    "const": "balance"
+                  },
+                  "account": {
+                    "title": "Account",
+                    "type": [
+                      "string",
+                      "null"
+                    ],
+                    "default": null,
+                    "x-labels": {
+                      "en": "Account"
+                    }
+                  },
+                  "party": {
+                    "title": "Party",
+                    "type": [
+                      "object",
+                      "null"
+                    ],
+                    "properties": {
+                      "kind": {
+                        "title": "Kind",
+                        "type": "string",
+                        "x-labels": {
+                          "en": "Kind"
+                        }
+                      },
+                      "id": {
+                        "title": "Id",
+                        "type": "string",
+                        "x-labels": {
+                          "en": "Id"
+                        }
+                      }
+                    },
+                    "required": [
+                      "kind",
+                      "id"
+                    ],
+                    "additionalProperties": false,
+                    "default": null,
+                    "x-labels": {
+                      "en": "Party"
+                    }
+                  },
+                  "from": {
+                    "title": "From",
+                    "type": [
+                      "string",
+                      "null"
+                    ],
+                    "format": "date",
+                    "default": null,
+                    "x-labels": {
+                      "en": "From"
+                    }
+                  },
+                  "to": {
+                    "title": "To",
+                    "type": [
+                      "string",
+                      "null"
+                    ],
+                    "format": "date",
+                    "default": null,
+                    "x-labels": {
+                      "en": "To"
+                    }
+                  },
+                  "stock": {
+                    "title": "Stock",
+                    "type": [
+                      "object",
+                      "null"
+                    ],
+                    "properties": {
+                      "item": {
+                        "title": "Item",
+                        "type": "string",
+                        "x-labels": {
+                          "en": "Item"
+                        }
+                      },
+                      "location": {
+                        "title": "Location",
+                        "type": "string",
+                        "x-labels": {
+                          "en": "Location"
+                        }
+                      }
+                    },
+                    "required": [
+                      "item",
+                      "location"
+                    ],
+                    "additionalProperties": false,
+                    "default": null,
+                    "x-labels": {
+                      "en": "Stock"
+                    }
+                  },
+                  "costObject": {
+                    "title": "Cost object",
+                    "type": [
+                      "object",
+                      "null"
+                    ],
+                    "properties": {
+                      "kind": {
+                        "title": "Kind",
+                        "type": "string",
+                        "x-labels": {
+                          "en": "Kind"
+                        }
+                      },
+                      "id": {
+                        "title": "Id",
+                        "type": "string",
+                        "x-labels": {
+                          "en": "Id"
+                        }
+                      }
+                    },
+                    "required": [
+                      "kind",
+                      "id"
+                    ],
+                    "additionalProperties": false,
+                    "default": null,
+                    "x-labels": {
+                      "en": "Cost object"
+                    }
+                  },
+                  "commandId": {
+                    "title": "Command id",
+                    "type": [
+                      "string",
+                      "null"
+                    ],
+                    "format": "uuid",
+                    "default": null,
+                    "x-labels": {
+                      "en": "Command id"
+                    }
+                  },
+                  "closingEntries": {
+                    "title": "Closing entries",
+                    "enum": [
+                      "include",
+                      "exclude",
+                      "only"
+                    ],
+                    "default": "include",
+                    "x-labels": {
+                      "en": "Closing entries"
+                    }
+                  }
+                },
+                "additionalProperties": false
+              },
+              {
+                "properties": {
+                  "kind": {
+                    "const": "entry"
+                  },
+                  "sequence": {
+                    "title": "Sequence",
+                    "type": "integer",
+                    "x-labels": {
+                      "en": "Sequence"
+                    }
+                  }
+                },
+                "required": [
+                  "sequence"
+                ],
+                "additionalProperties": false
+              },
+              {
+                "properties": {
+                  "kind": {
+                    "const": "line"
+                  },
+                  "sequence": {
+                    "title": "Sequence",
+                    "type": "integer",
+                    "x-labels": {
+                      "en": "Sequence"
+                    }
+                  },
+                  "line": {
+                    "title": "Line",
+                    "type": "integer",
+                    "x-labels": {
+                      "en": "Line"
+                    }
+                  }
+                },
+                "required": [
+                  "sequence",
+                  "line"
+                ],
+                "additionalProperties": false
+              },
+              {
+                "properties": {
+                  "kind": {
+                    "const": "document"
+                  },
+                  "documentNo": {
+                    "title": "Document no",
+                    "type": "string",
+                    "x-labels": {
+                      "en": "Document no"
+                    }
+                  }
+                },
+                "required": [
+                  "documentNo"
+                ],
+                "additionalProperties": false
+              }
+            ],
+            "additionalProperties": false,
+            "x-labels": {
+              "en": "Target"
+            }
+          },
+          "maxEntries": {
+            "title": "Max entries",
+            "type": "integer",
+            "default": 200,
+            "x-labels": {
+              "en": "Max entries"
+            }
+          },
+          "after": {
+            "title": "After",
+            "type": [
+              "integer",
+              "null"
+            ],
+            "default": null,
+            "x-labels": {
+              "en": "After"
+            }
+          },
+          "includeFreeText": {
+            "title": "Include free text",
+            "type": "boolean",
+            "default": false,
+            "x-labels": {
+              "en": "Include free text"
+            }
+          }
+        },
+        "required": [
+          "target"
+        ],
+        "additionalProperties": false
+      },
+      "ExplanationResponse": {
+        "type": "object",
+        "properties": {
+          "target": {
+            "title": "Target",
+            "type": "object",
+            "required": [
+              "kind"
+            ],
+            "anyOf": [
+              {
+                "properties": {
+                  "kind": {
+                    "const": "balance"
+                  },
+                  "account": {
+                    "title": "Account",
+                    "type": [
+                      "string",
+                      "null"
+                    ],
+                    "default": null,
+                    "x-labels": {
+                      "en": "Account"
+                    }
+                  },
+                  "party": {
+                    "title": "Party",
+                    "type": [
+                      "object",
+                      "null"
+                    ],
+                    "properties": {
+                      "kind": {
+                        "title": "Kind",
+                        "type": "string",
+                        "x-labels": {
+                          "en": "Kind"
+                        }
+                      },
+                      "id": {
+                        "title": "Id",
+                        "type": "string",
+                        "x-labels": {
+                          "en": "Id"
+                        }
+                      }
+                    },
+                    "required": [
+                      "kind",
+                      "id"
+                    ],
+                    "additionalProperties": false,
+                    "default": null,
+                    "x-labels": {
+                      "en": "Party"
+                    }
+                  },
+                  "from": {
+                    "title": "From",
+                    "type": [
+                      "string",
+                      "null"
+                    ],
+                    "format": "date",
+                    "default": null,
+                    "x-labels": {
+                      "en": "From"
+                    }
+                  },
+                  "to": {
+                    "title": "To",
+                    "type": [
+                      "string",
+                      "null"
+                    ],
+                    "format": "date",
+                    "default": null,
+                    "x-labels": {
+                      "en": "To"
+                    }
+                  },
+                  "stock": {
+                    "title": "Stock",
+                    "type": [
+                      "object",
+                      "null"
+                    ],
+                    "properties": {
+                      "item": {
+                        "title": "Item",
+                        "type": "string",
+                        "x-labels": {
+                          "en": "Item"
+                        }
+                      },
+                      "location": {
+                        "title": "Location",
+                        "type": "string",
+                        "x-labels": {
+                          "en": "Location"
+                        }
+                      }
+                    },
+                    "required": [
+                      "item",
+                      "location"
+                    ],
+                    "additionalProperties": false,
+                    "default": null,
+                    "x-labels": {
+                      "en": "Stock"
+                    }
+                  },
+                  "costObject": {
+                    "title": "Cost object",
+                    "type": [
+                      "object",
+                      "null"
+                    ],
+                    "properties": {
+                      "kind": {
+                        "title": "Kind",
+                        "type": "string",
+                        "x-labels": {
+                          "en": "Kind"
+                        }
+                      },
+                      "id": {
+                        "title": "Id",
+                        "type": "string",
+                        "x-labels": {
+                          "en": "Id"
+                        }
+                      }
+                    },
+                    "required": [
+                      "kind",
+                      "id"
+                    ],
+                    "additionalProperties": false,
+                    "default": null,
+                    "x-labels": {
+                      "en": "Cost object"
+                    }
+                  },
+                  "commandId": {
+                    "title": "Command id",
+                    "type": [
+                      "string",
+                      "null"
+                    ],
+                    "format": "uuid",
+                    "default": null,
+                    "x-labels": {
+                      "en": "Command id"
+                    }
+                  },
+                  "closingEntries": {
+                    "title": "Closing entries",
+                    "enum": [
+                      "include",
+                      "exclude",
+                      "only"
+                    ],
+                    "default": "include",
+                    "x-labels": {
+                      "en": "Closing entries"
+                    }
+                  }
+                },
+                "additionalProperties": false
+              },
+              {
+                "properties": {
+                  "kind": {
+                    "const": "entry"
+                  },
+                  "sequence": {
+                    "title": "Sequence",
+                    "type": "integer",
+                    "x-labels": {
+                      "en": "Sequence"
+                    }
+                  }
+                },
+                "required": [
+                  "sequence"
+                ],
+                "additionalProperties": false
+              },
+              {
+                "properties": {
+                  "kind": {
+                    "const": "line"
+                  },
+                  "sequence": {
+                    "title": "Sequence",
+                    "type": "integer",
+                    "x-labels": {
+                      "en": "Sequence"
+                    }
+                  },
+                  "line": {
+                    "title": "Line",
+                    "type": "integer",
+                    "x-labels": {
+                      "en": "Line"
+                    }
+                  }
+                },
+                "required": [
+                  "sequence",
+                  "line"
+                ],
+                "additionalProperties": false
+              },
+              {
+                "properties": {
+                  "kind": {
+                    "const": "document"
+                  },
+                  "documentNo": {
+                    "title": "Document no",
+                    "type": "string",
+                    "x-labels": {
+                      "en": "Document no"
+                    }
+                  }
+                },
+                "required": [
+                  "documentNo"
+                ],
+                "additionalProperties": false
+              }
+            ],
+            "additionalProperties": false,
+            "x-labels": {
+              "en": "Target"
+            }
+          },
+          "amount": {
+            "title": "Amount",
+            "type": "number",
+            "x-labels": {
+              "en": "Amount"
+            }
+          },
+          "currency": {
+            "title": "Currency",
+            "type": [
+              "string",
+              "null"
+            ],
+            "x-labels": {
+              "en": "Currency"
+            }
+          },
+          "entryCount": {
+            "title": "Entry count",
+            "type": "integer",
+            "x-labels": {
+              "en": "Entry count"
+            }
+          },
+          "truncated": {
+            "title": "Truncated",
+            "type": "boolean",
+            "x-labels": {
+              "en": "Truncated"
+            }
+          },
+          "entries": {
+            "title": "Entries",
+            "type": "array",
+            "items": {
+              "type": "object",
+              "properties": {
+                "sequence": {
+                  "title": "Sequence",
+                  "type": "integer",
+                  "x-labels": {
+                    "en": "Sequence"
+                  }
+                },
+                "postingDate": {
+                  "title": "Posting date",
+                  "type": "string",
+                  "format": "date",
+                  "x-labels": {
+                    "en": "Posting date"
+                  }
+                },
+                "documentNo": {
+                  "title": "Document no",
+                  "type": [
+                    "string",
+                    "null"
+                  ],
+                  "x-labels": {
+                    "en": "Document no"
+                  }
+                },
+                "description": {
+                  "title": "Description",
+                  "type": [
+                    "string",
+                    "null"
+                  ],
+                  "x-labels": {
+                    "en": "Description"
+                  }
+                },
+                "amount": {
+                  "title": "Amount",
+                  "type": "number",
+                  "x-labels": {
+                    "en": "Amount"
+                  }
+                },
+                "lines": {
+                  "title": "Lines",
+                  "type": "array",
+                  "items": {
+                    "type": "object",
+                    "properties": {
+                      "index": {
+                        "title": "Index",
+                        "type": "integer",
+                        "x-labels": {
+                          "en": "Index"
+                        }
+                      },
+                      "account": {
+                        "title": "Account",
+                        "type": "string",
+                        "x-labels": {
+                          "en": "Account"
+                        }
+                      },
+                      "amount": {
+                        "title": "Amount",
+                        "type": "number",
+                        "x-labels": {
+                          "en": "Amount"
+                        }
+                      },
+                      "currency": {
+                        "title": "Currency",
+                        "type": "string",
+                        "x-labels": {
+                          "en": "Currency"
+                        }
+                      },
+                      "description": {
+                        "title": "Description",
+                        "type": [
+                          "string",
+                          "null"
+                        ],
+                        "x-labels": {
+                          "en": "Description"
+                        }
+                      },
+                      "party": {
+                        "title": "Party",
+                        "type": [
+                          "object",
+                          "null"
+                        ],
+                        "properties": {
+                          "kind": {
+                            "title": "Kind",
+                            "type": "string",
+                            "x-labels": {
+                              "en": "Kind"
+                            }
+                          },
+                          "id": {
+                            "title": "Id",
+                            "type": "string",
+                            "x-labels": {
+                              "en": "Id"
+                            }
+                          }
+                        },
+                        "required": [
+                          "kind",
+                          "id"
+                        ],
+                        "additionalProperties": false,
+                        "x-labels": {
+                          "en": "Party"
+                        }
+                      },
+                      "taxDate": {
+                        "title": "Tax date",
+                        "type": [
+                          "string",
+                          "null"
+                        ],
+                        "format": "date",
+                        "x-labels": {
+                          "en": "Tax date"
+                        }
+                      },
+                      "sourceAmount": {
+                        "title": "Source amount",
+                        "type": [
+                          "number",
+                          "null"
+                        ],
+                        "x-labels": {
+                          "en": "Source amount"
+                        }
+                      },
+                      "sourceCurrency": {
+                        "title": "Source currency",
+                        "type": [
+                          "string",
+                          "null"
+                        ],
+                        "x-labels": {
+                          "en": "Source currency"
+                        }
+                      },
+                      "dimensions": {
+                        "title": "Dimensions",
+                        "type": "object",
+                        "properties": {
+                          "global1": {
+                            "title": "Global 1",
+                            "type": [
+                              "string",
+                              "null"
+                            ],
+                            "default": null,
+                            "x-labels": {
+                              "en": "Global 1"
+                            }
+                          },
+                          "global2": {
+                            "title": "Global 2",
+                            "type": [
+                              "string",
+                              "null"
+                            ],
+                            "default": null,
+                            "x-labels": {
+                              "en": "Global 2"
+                            }
+                          },
+                          "global3": {
+                            "title": "Global 3",
+                            "type": [
+                              "string",
+                              "null"
+                            ],
+                            "default": null,
+                            "x-labels": {
+                              "en": "Global 3"
+                            }
+                          },
+                          "global4": {
+                            "title": "Global 4",
+                            "type": [
+                              "string",
+                              "null"
+                            ],
+                            "default": null,
+                            "x-labels": {
+                              "en": "Global 4"
+                            }
+                          },
+                          "dimensionSetId": {
+                            "title": "Dimension set id",
+                            "type": "integer",
+                            "default": 0,
+                            "x-labels": {
+                              "en": "Dimension set id"
+                            }
+                          }
+                        },
+                        "additionalProperties": false,
+                        "x-labels": {
+                          "en": "Dimensions"
+                        }
+                      },
+                      "facts": {
+                        "title": "Facts",
+                        "type": "array",
+                        "items": {
+                          "type": "object",
+                          "properties": {
+                            "code": {
+                              "title": "Code",
+                              "type": "string",
+                              "x-labels": {
+                                "en": "Code"
+                              }
+                            },
+                            "label": {
+                              "title": "Label",
+                              "type": "string",
+                              "x-labels": {
+                                "en": "Label"
+                              }
+                            },
+                            "value": {
+                              "title": "Value",
+                              "type": "string",
+                              "x-labels": {
+                                "en": "Value"
+                              }
+                            },
+                            "source": {
+                              "title": "Source",
+                              "type": [
+                                "string",
+                                "null"
+                              ],
+                              "x-labels": {
+                                "en": "Source"
+                              }
+                            }
+                          },
+                          "required": [
+                            "code",
+                            "label",
+                            "value",
+                            "source"
+                          ],
+                          "additionalProperties": false
+                        },
+                        "x-labels": {
+                          "en": "Facts"
+                        }
+                      },
+                      "accountName": {
+                        "title": "Account name",
+                        "type": [
+                          "string",
+                          "null"
+                        ],
+                        "default": null,
+                        "x-labels": {
+                          "en": "Account name"
+                        }
+                      },
+                      "stock": {
+                        "title": "Stock",
+                        "type": [
+                          "object",
+                          "null"
+                        ],
+                        "properties": {
+                          "item": {
+                            "title": "Item",
+                            "type": "string",
+                            "x-labels": {
+                              "en": "Item"
+                            }
+                          },
+                          "location": {
+                            "title": "Location",
+                            "type": "string",
+                            "x-labels": {
+                              "en": "Location"
+                            }
+                          }
+                        },
+                        "required": [
+                          "item",
+                          "location"
+                        ],
+                        "additionalProperties": false,
+                        "default": null,
+                        "x-labels": {
+                          "en": "Stock"
+                        }
+                      },
+                      "closing": {
+                        "title": "Closing",
+                        "type": "boolean",
+                        "default": false,
+                        "x-labels": {
+                          "en": "Closing"
+                        }
+                      }
+                    },
+                    "required": [
+                      "index",
+                      "account",
+                      "amount",
+                      "currency",
+                      "description",
+                      "party",
+                      "taxDate",
+                      "sourceAmount",
+                      "sourceCurrency",
+                      "dimensions",
+                      "facts"
+                    ],
+                    "additionalProperties": false
+                  },
+                  "x-labels": {
+                    "en": "Lines"
+                  }
+                },
+                "command": {
+                  "title": "Command",
+                  "type": "object",
+                  "properties": {
+                    "commandId": {
+                      "title": "Command id",
+                      "type": "string",
+                      "format": "uuid",
+                      "x-labels": {
+                        "en": "Command id"
+                      }
+                    },
+                    "command": {
+                      "title": "Command",
+                      "type": "string",
+                      "x-labels": {
+                        "en": "Command"
+                      }
+                    },
+                    "planId": {
+                      "title": "Plan id",
+                      "type": "string",
+                      "format": "uuid",
+                      "x-labels": {
+                        "en": "Plan id"
+                      }
+                    },
+                    "actor": {
+                      "title": "Actor",
+                      "type": "object",
+                      "properties": {
+                        "id": {
+                          "title": "Id",
+                          "type": "string",
+                          "x-labels": {
+                            "en": "Id"
+                          }
+                        },
+                        "kind": {
+                          "title": "Kind",
+                          "enum": [
+                            "person",
+                            "agent",
+                            "plugin",
+                            "system"
+                          ],
+                          "x-labels": {
+                            "en": "Kind"
+                          }
+                        }
+                      },
+                      "required": [
+                        "id",
+                        "kind"
+                      ],
+                      "additionalProperties": false,
+                      "x-labels": {
+                        "en": "Actor"
+                      }
+                    },
+                    "onBehalfOf": {
+                      "title": "On behalf of",
+                      "type": [
+                        "object",
+                        "null"
+                      ],
+                      "properties": {
+                        "id": {
+                          "title": "Id",
+                          "type": "string",
+                          "x-labels": {
+                            "en": "Id"
+                          }
+                        },
+                        "kind": {
+                          "title": "Kind",
+                          "enum": [
+                            "person",
+                            "agent",
+                            "plugin",
+                            "system"
+                          ],
+                          "x-labels": {
+                            "en": "Kind"
+                          }
+                        }
+                      },
+                      "required": [
+                        "id",
+                        "kind"
+                      ],
+                      "additionalProperties": false,
+                      "x-labels": {
+                        "en": "On behalf of"
+                      }
+                    },
+                    "committedAt": {
+                      "title": "Committed at",
+                      "type": "string",
+                      "format": "date-time",
+                      "x-labels": {
+                        "en": "Committed at"
+                      }
+                    },
+                    "reason": {
+                      "title": "Reason",
+                      "type": [
+                        "string",
+                        "null"
+                      ],
+                      "x-labels": {
+                        "en": "Reason"
+                      }
+                    },
+                    "sources": {
+                      "title": "Sources",
+                      "type": "array",
+                      "items": {
+                        "type": "object",
+                        "properties": {
+                          "kind": {
+                            "title": "Kind",
+                            "type": "string",
+                            "x-labels": {
+                              "en": "Kind"
+                            }
+                          },
+                          "id": {
+                            "title": "Id",
+                            "type": "string",
+                            "x-labels": {
+                              "en": "Id"
+                            }
+                          },
+                          "contentHash": {
+                            "title": "Content hash",
+                            "type": [
+                              "string",
+                              "null"
+                            ],
+                            "default": null,
+                            "x-labels": {
+                              "en": "Content hash"
+                            }
+                          },
+                          "label": {
+                            "title": "Label",
+                            "type": [
+                              "string",
+                              "null"
+                            ],
+                            "default": null,
+                            "x-labels": {
+                              "en": "Label"
+                            }
+                          }
+                        },
+                        "required": [
+                          "kind",
+                          "id"
+                        ],
+                        "additionalProperties": false
+                      },
+                      "x-labels": {
+                        "en": "Sources"
+                      }
+                    },
+                    "policyDecisions": {
+                      "title": "Policy decisions",
+                      "type": "array",
+                      "items": {
+                        "type": "object",
+                        "properties": {
+                          "policy": {
+                            "title": "Policy",
+                            "type": "string",
+                            "x-labels": {
+                              "en": "Policy"
+                            }
+                          },
+                          "outcome": {
+                            "title": "Outcome",
+                            "enum": [
+                              "allow",
+                              "require-approval",
+                              "deny"
+                            ],
+                            "x-labels": {
+                              "en": "Outcome"
+                            }
+                          },
+                          "reason": {
+                            "title": "Reason",
+                            "type": [
+                              "string",
+                              "null"
+                            ],
+                            "default": null,
+                            "x-labels": {
+                              "en": "Reason"
+                            }
+                          },
+                          "approver": {
+                            "title": "Approver",
+                            "type": [
+                              "object",
+                              "null"
+                            ],
+                            "properties": {
+                              "id": {
+                                "title": "Id",
+                                "type": "string",
+                                "x-labels": {
+                                  "en": "Id"
+                                }
+                              },
+                              "kind": {
+                                "title": "Kind",
+                                "enum": [
+                                  "person",
+                                  "agent",
+                                  "plugin",
+                                  "system"
+                                ],
+                                "x-labels": {
+                                  "en": "Kind"
+                                }
+                              }
+                            },
+                            "required": [
+                              "id",
+                              "kind"
+                            ],
+                            "additionalProperties": false,
+                            "default": null,
+                            "x-labels": {
+                              "en": "Approver"
+                            }
+                          }
+                        },
+                        "required": [
+                          "policy",
+                          "outcome"
+                        ],
+                        "additionalProperties": false
+                      },
+                      "x-labels": {
+                        "en": "Policy decisions"
+                      }
+                    },
+                    "reads": {
+                      "title": "Reads",
+                      "type": "array",
+                      "items": {
+                        "type": "object",
+                        "properties": {
+                          "kind": {
+                            "title": "Kind",
+                            "enum": [
+                              "version",
+                              "value",
+                              "number",
+                              "ledger-balance"
+                            ],
+                            "x-labels": {
+                              "en": "Kind"
+                            }
+                          },
+                          "stream": {
+                            "title": "Stream",
+                            "type": "string",
+                            "x-labels": {
+                              "en": "Stream"
+                            }
+                          },
+                          "version": {
+                            "title": "Version",
+                            "type": [
+                              "integer",
+                              "null"
+                            ],
+                            "x-labels": {
+                              "en": "Version"
+                            }
+                          },
+                          "value": {
+                            "title": "Value",
+                            "type": [
+                              "string",
+                              "null"
+                            ],
+                            "x-labels": {
+                              "en": "Value"
+                            }
+                          },
+                          "planStep": {
+                            "title": "Plan step",
+                            "type": [
+                              "integer",
+                              "null"
+                            ],
+                            "x-labels": {
+                              "en": "Plan step"
+                            }
+                          }
+                        },
+                        "required": [
+                          "kind",
+                          "stream",
+                          "version",
+                          "value",
+                          "planStep"
+                        ],
+                        "additionalProperties": false
+                      },
+                      "x-labels": {
+                        "en": "Reads"
+                      }
+                    },
+                    "events": {
+                      "title": "Events",
+                      "type": "array",
+                      "items": {
+                        "type": "object",
+                        "properties": {
+                          "stream": {
+                            "title": "Stream",
+                            "type": "string",
+                            "x-labels": {
+                              "en": "Stream"
+                            }
+                          },
+                          "version": {
+                            "title": "Version",
+                            "type": "integer",
+                            "x-labels": {
+                              "en": "Version"
+                            }
+                          },
+                          "type": {
+                            "title": "Type",
+                            "type": "string",
+                            "x-labels": {
+                              "en": "Type"
+                            }
+                          }
+                        },
+                        "required": [
+                          "stream",
+                          "version",
+                          "type"
+                        ],
+                        "additionalProperties": false
+                      },
+                      "x-labels": {
+                        "en": "Events"
+                      }
+                    },
+                    "warnings": {
+                      "title": "Warnings",
+                      "type": "array",
+                      "items": {
+                        "$ref": "#/components/schemas/TypedError"
+                      },
+                      "x-labels": {
+                        "en": "Warnings"
+                      }
+                    }
+                  },
+                  "required": [
+                    "commandId",
+                    "command",
+                    "planId",
+                    "actor",
+                    "onBehalfOf",
+                    "committedAt",
+                    "reason",
+                    "sources",
+                    "policyDecisions",
+                    "reads",
+                    "events",
+                    "warnings"
+                  ],
+                  "additionalProperties": false,
+                  "x-labels": {
+                    "en": "Command"
+                  }
+                },
+                "closing": {
+                  "title": "Closing",
+                  "type": "boolean",
+                  "default": false,
+                  "x-labels": {
+                    "en": "Closing"
+                  }
+                }
+              },
+              "required": [
+                "sequence",
+                "postingDate",
+                "documentNo",
+                "description",
+                "amount",
+                "lines",
+                "command"
+              ],
+              "additionalProperties": false
+            },
+            "x-labels": {
+              "en": "Entries"
+            }
+          },
+          "stockBalances": {
+            "title": "Stock balances",
+            "type": [
+              "object",
+              "null"
+            ],
+            "properties": {
+              "account": {
+                "title": "Account",
+                "type": "string",
+                "x-labels": {
+                  "en": "Account"
+                }
+              },
+              "byStock": {
+                "title": "By stock",
+                "type": "array",
+                "items": {
+                  "type": "object",
+                  "properties": {
+                    "stock": {
+                      "title": "Stock",
+                      "type": "object",
+                      "properties": {
+                        "item": {
+                          "title": "Item",
+                          "type": "string",
+                          "x-labels": {
+                            "en": "Item"
+                          }
+                        },
+                        "location": {
+                          "title": "Location",
+                          "type": "string",
+                          "x-labels": {
+                            "en": "Location"
+                          }
+                        }
+                      },
+                      "required": [
+                        "item",
+                        "location"
+                      ],
+                      "additionalProperties": false,
+                      "x-labels": {
+                        "en": "Stock"
+                      }
+                    },
+                    "amount": {
+                      "title": "Amount",
+                      "type": "number",
+                      "x-labels": {
+                        "en": "Amount"
+                      }
+                    }
+                  },
+                  "required": [
+                    "stock",
+                    "amount"
+                  ],
+                  "additionalProperties": false
+                },
+                "x-labels": {
+                  "en": "By stock"
+                }
+              },
+              "unreferenced": {
+                "title": "Unreferenced",
+                "type": "number",
+                "x-labels": {
+                  "en": "Unreferenced"
+                }
+              }
+            },
+            "required": [
+              "account",
+              "byStock",
+              "unreferenced"
+            ],
+            "additionalProperties": false,
+            "default": null,
+            "x-labels": {
+              "en": "Stock balances"
+            }
+          }
+        },
+        "required": [
+          "target",
+          "amount",
+          "currency",
+          "entryCount",
+          "truncated",
+          "entries"
+        ],
+        "additionalProperties": false
+      },
+      "HistoryResponse": {
+        "type": "object",
+        "properties": {
+          "record": {
+            "title": "Record",
+            "type": "string",
+            "x-labels": {
+              "en": "Record"
+            }
+          },
+          "version": {
+            "title": "Version",
+            "type": "integer",
+            "x-labels": {
+              "en": "Version"
+            }
+          },
+          "changes": {
+            "title": "Changes",
+            "type": "array",
+            "items": {
+              "type": "object",
+              "properties": {
+                "fromVersion": {
+                  "title": "From version",
+                  "type": "integer",
+                  "x-labels": {
+                    "en": "From version"
+                  }
+                },
+                "toVersion": {
+                  "title": "To version",
+                  "type": "integer",
+                  "x-labels": {
+                    "en": "To version"
+                  }
+                },
+                "commandId": {
+                  "title": "Command id",
+                  "type": [
+                    "string",
+                    "null"
+                  ],
+                  "format": "uuid",
+                  "x-labels": {
+                    "en": "Command id"
+                  }
+                },
+                "command": {
+                  "title": "Command",
+                  "type": [
+                    "string",
+                    "null"
+                  ],
+                  "x-labels": {
+                    "en": "Command"
+                  }
+                },
+                "actor": {
+                  "title": "Actor",
+                  "type": [
+                    "object",
+                    "null"
+                  ],
+                  "properties": {
+                    "id": {
+                      "title": "Id",
+                      "type": "string",
+                      "x-labels": {
+                        "en": "Id"
+                      }
+                    },
+                    "kind": {
+                      "title": "Kind",
+                      "enum": [
+                        "person",
+                        "agent",
+                        "plugin",
+                        "system"
+                      ],
+                      "x-labels": {
+                        "en": "Kind"
+                      }
+                    }
+                  },
+                  "required": [
+                    "id",
+                    "kind"
+                  ],
+                  "additionalProperties": false,
+                  "x-labels": {
+                    "en": "Actor"
+                  }
+                },
+                "onBehalfOf": {
+                  "title": "On behalf of",
+                  "type": [
+                    "object",
+                    "null"
+                  ],
+                  "properties": {
+                    "id": {
+                      "title": "Id",
+                      "type": "string",
+                      "x-labels": {
+                        "en": "Id"
+                      }
+                    },
+                    "kind": {
+                      "title": "Kind",
+                      "enum": [
+                        "person",
+                        "agent",
+                        "plugin",
+                        "system"
+                      ],
+                      "x-labels": {
+                        "en": "Kind"
+                      }
+                    }
+                  },
+                  "required": [
+                    "id",
+                    "kind"
+                  ],
+                  "additionalProperties": false,
+                  "x-labels": {
+                    "en": "On behalf of"
+                  }
+                },
+                "reason": {
+                  "title": "Reason",
+                  "type": [
+                    "string",
+                    "null"
+                  ],
+                  "x-labels": {
+                    "en": "Reason"
+                  }
+                },
+                "at": {
+                  "title": "At",
+                  "type": "string",
+                  "format": "date-time",
+                  "x-labels": {
+                    "en": "At"
+                  }
+                },
+                "events": {
+                  "title": "Events",
+                  "type": "array",
+                  "items": {
+                    "type": "string"
+                  },
+                  "x-labels": {
+                    "en": "Events"
+                  }
+                },
+                "before": {
+                  "title": "Before",
+                  "x-labels": {
+                    "en": "Before"
+                  }
+                },
+                "after": {
+                  "title": "After",
+                  "x-labels": {
+                    "en": "After"
+                  }
+                },
+                "fields": {
+                  "title": "Fields",
+                  "type": "array",
+                  "items": {
+                    "type": "object",
+                    "properties": {
+                      "field": {
+                        "title": "Field",
+                        "type": "string",
+                        "x-labels": {
+                          "en": "Field"
+                        }
+                      },
+                      "before": {
+                        "title": "Before",
+                        "type": [
+                          "string",
+                          "null"
+                        ],
+                        "x-labels": {
+                          "en": "Before"
+                        }
+                      },
+                      "after": {
+                        "title": "After",
+                        "type": [
+                          "string",
+                          "null"
+                        ],
+                        "x-labels": {
+                          "en": "After"
+                        }
+                      }
+                    },
+                    "required": [
+                      "field",
+                      "before",
+                      "after"
+                    ],
+                    "additionalProperties": false
+                  },
+                  "x-labels": {
+                    "en": "Fields"
+                  }
+                },
+                "warnings": {
+                  "title": "Warnings",
+                  "type": "array",
+                  "items": {
+                    "$ref": "#/components/schemas/TypedError"
+                  },
+                  "x-labels": {
+                    "en": "Warnings"
+                  }
+                },
+                "redacted": {
+                  "title": "Redacted",
+                  "type": [
+                    "array",
+                    "null"
+                  ],
+                  "items": {
+                    "type": "string"
+                  },
+                  "x-labels": {
+                    "en": "Redacted"
+                  }
+                }
+              },
+              "required": [
+                "fromVersion",
+                "toVersion",
+                "commandId",
+                "command",
+                "actor",
+                "onBehalfOf",
+                "reason",
+                "at",
+                "events",
+                "before",
+                "after",
+                "fields",
+                "warnings"
+              ],
+              "additionalProperties": false
+            },
+            "x-labels": {
+              "en": "Changes"
+            }
+          }
+        },
+        "required": [
+          "record",
+          "version",
+          "changes"
+        ],
+        "additionalProperties": false
+      },
+      "CompanyResponse": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "title": "Id",
+            "type": "string",
+            "format": "uuid",
+            "x-labels": {
+              "en": "Id"
+            }
+          },
+          "name": {
+            "title": "Name",
+            "type": "string",
+            "x-labels": {
+              "en": "Name"
+            }
+          },
+          "registrationNumber": {
+            "title": "Registration number",
+            "type": [
+              "string",
+              "null"
+            ],
+            "x-labels": {
+              "en": "Registration number"
+            }
+          },
+          "baseCurrency": {
+            "title": "Base currency",
+            "type": "string",
+            "x-labels": {
+              "en": "Base currency"
+            }
+          },
+          "country": {
+            "title": "Country",
+            "type": "string",
+            "x-labels": {
+              "en": "Country"
+            }
+          },
+          "timeZone": {
+            "title": "Time zone",
+            "type": [
+              "string",
+              "null"
+            ],
+            "default": null,
+            "x-labels": {
+              "en": "Time zone"
+            }
+          }
+        },
+        "required": [
+          "id",
+          "name",
+          "registrationNumber",
+          "baseCurrency",
+          "country"
+        ],
+        "additionalProperties": false
+      },
+      "RecordResponse": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "title": "Id",
+            "type": "string",
+            "x-labels": {
+              "en": "Id"
+            }
+          },
+          "entity": {
+            "title": "Entity",
+            "type": "string",
+            "x-labels": {
+              "en": "Entity"
+            }
+          },
+          "stream": {
+            "title": "Stream",
+            "type": "string",
+            "x-labels": {
+              "en": "Stream"
+            }
+          },
+          "version": {
+            "title": "Version",
+            "type": "integer",
+            "x-labels": {
+              "en": "Version"
+            }
+          },
+          "values": {
+            "title": "Values",
+            "x-labels": {
+              "en": "Values"
+            }
+          },
+          "redacted": {
+            "title": "Redacted",
+            "type": [
+              "array",
+              "null"
+            ],
+            "items": {
+              "type": "string"
+            },
+            "x-labels": {
+              "en": "Redacted"
+            }
+          }
+        },
+        "required": [
+          "id",
+          "entity",
+          "stream",
+          "version",
+          "values"
+        ],
+        "additionalProperties": false
+      },
+      "LookupOptionResponse": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "title": "Id",
+            "type": "string",
+            "x-labels": {
+              "en": "Id"
+            }
+          },
+          "label": {
+            "title": "Label",
+            "type": "string",
+            "x-labels": {
+              "en": "Label"
+            }
+          },
+          "detail": {
+            "title": "Detail",
+            "type": [
+              "string",
+              "null"
+            ],
+            "x-labels": {
+              "en": "Detail"
+            }
+          }
+        },
+        "required": [
+          "id",
+          "label",
+          "detail"
+        ],
+        "additionalProperties": false
+      },
+      "QueueItemResponse": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "title": "Id",
+            "type": "string",
+            "x-labels": {
+              "en": "Id"
+            }
+          },
+          "title": {
+            "title": "Title",
+            "type": "string",
+            "x-labels": {
+              "en": "Title"
+            }
+          },
+          "command": {
+            "title": "Command",
+            "type": [
+              "string",
+              "null"
+            ],
+            "x-labels": {
+              "en": "Command"
+            }
+          },
+          "actor": {
+            "title": "Actor",
+            "type": "object",
+            "properties": {
+              "kind": {
+                "title": "Kind",
+                "type": "string",
+                "x-labels": {
+                  "en": "Kind"
+                }
+              },
+              "name": {
+                "title": "Name",
+                "type": "string",
+                "x-labels": {
+                  "en": "Name"
+                }
+              }
+            },
+            "required": [
+              "kind",
+              "name"
+            ],
+            "additionalProperties": false,
+            "x-labels": {
+              "en": "Actor"
+            }
+          },
+          "createdAt": {
+            "title": "Created at",
+            "type": "string",
+            "format": "date-time",
+            "x-labels": {
+              "en": "Created at"
+            }
+          },
+          "status": {
+            "title": "Status",
+            "type": "string",
+            "x-labels": {
+              "en": "Status"
+            }
+          }
+        },
+        "required": [
+          "id",
+          "title",
+          "command",
+          "actor",
+          "createdAt",
+          "status"
+        ],
+        "additionalProperties": false
+      },
+      "PrincipalResponse": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "title": "Id",
+            "type": "string",
+            "x-labels": {
+              "en": "Id"
+            }
+          },
+          "kind": {
+            "title": "Kind",
+            "type": "string",
+            "x-labels": {
+              "en": "Kind"
+            }
+          },
+          "name": {
+            "title": "Name",
+            "type": "string",
+            "x-labels": {
+              "en": "Name"
+            }
+          },
+          "email": {
+            "title": "Email",
+            "type": [
+              "string",
+              "null"
+            ],
+            "x-labels": {
+              "en": "Email"
+            }
+          },
+          "onBehalfOf": {
+            "title": "On behalf of",
+            "type": [
+              "object",
+              "null"
+            ],
+            "properties": {
+              "id": {
+                "title": "Id",
+                "type": "string",
+                "x-labels": {
+                  "en": "Id"
+                }
+              },
+              "kind": {
+                "title": "Kind",
+                "type": "string",
+                "x-labels": {
+                  "en": "Kind"
+                }
+              },
+              "name": {
+                "title": "Name",
+                "type": "string",
+                "x-labels": {
+                  "en": "Name"
+                }
+              },
+              "email": {
+                "title": "Email",
+                "type": [
+                  "string",
+                  "null"
+                ],
+                "x-labels": {
+                  "en": "Email"
+                }
+              }
+            },
+            "required": [
+              "id",
+              "kind",
+              "name",
+              "email"
+            ],
+            "additionalProperties": false,
+            "x-labels": {
+              "en": "On behalf of"
+            }
+          }
+        },
+        "required": [
+          "id",
+          "kind",
+          "name",
+          "email",
+          "onBehalfOf"
+        ],
+        "additionalProperties": false
+      },
+      "MyCommandsResponse": {
+        "type": "object",
+        "properties": {
+          "commands": {
+            "title": "Commands",
+            "type": "array",
+            "items": {
+              "type": "string"
+            },
+            "x-labels": {
+              "en": "Commands"
+            }
+          }
+        },
+        "required": [
+          "commands"
+        ],
+        "additionalProperties": false
+      },
+      "Provenance": {
+        "type": "object",
+        "title": "Provenance",
+        "description": "Why the command is run and which records and inputs it is based on. Kept in the audit trail and the activity log; never used to decide the command. An agent always gives a reason.",
+        "additionalProperties": false,
+        "properties": {
+          "reason": {
+            "type": "string",
+            "maxLength": 1000,
+            "description": "Why this is done, in plain text (line breaks allowed)."
+          },
+          "sources": {
+            "type": "array",
+            "maxItems": 20,
+            "description": "The records and inputs the command is based on, in order; each must exist in the company.",
+            "items": {
+              "type": "object",
+              "additionalProperties": false,
+              "required": [
+                "kind",
+                "id"
+              ],
+              "properties": {
+                "kind": {
+                  "type": "string",
+                  "description": "What the source is: a record entity (as in GET /records/{entity}/{id}) or an input kind such as bank-entry or file."
+                },
+                "id": {
+                  "type": "string",
+                  "minLength": 1,
+                  "maxLength": 200,
+                  "description": "The source's id within its kind, e.g. a customer id or SI-1."
+                }
+              }
+            }
+          }
+        }
+      },
+      "toy.deposit": {
+        "title": "Deposit",
+        "description": "Deposits money into an account.",
+        "x-contract": "toy.deposit",
+        "x-module": "toy",
+        "type": "object",
+        "properties": {
+          "accountNo": {
+            "title": "Account no.",
+            "type": "string",
+            "x-labels": {
+              "en": "Account no.",
+              "et": "Konto nr"
+            }
+          },
+          "amount": {
+            "title": "Amount",
+            "type": "number",
+            "multipleOf": 0.01,
+            "x-scale": 2,
+            "x-labels": {
+              "en": "Amount"
+            }
+          },
+          "note": {
+            "title": "Note",
+            "description": "Shown on the statement.",
+            "type": [
+              "string",
+              "null"
+            ],
+            "default": null,
+            "x-labels": {
+              "en": "Note"
+            },
+            "x-hints": {
+              "en": "Shown on the statement.",
+              "et": "Kuvatakse väljavõttel."
+            }
+          },
+          "commandId": {
+            "title": "Command id",
+            "description": "Idempotency key: a new UUID for each intent, reused unchanged when the same command is retried.",
+            "type": "string",
+            "format": "uuid",
+            "x-labels": {
+              "en": "Command id"
+            },
+            "x-hints": {
+              "en": "Idempotency key: a new UUID for each intent, reused unchanged when the same command is retried."
+            }
+          },
+          "provenance": {
+            "$ref": "#/components/schemas/Provenance"
+          }
+        },
+        "required": [
+          "accountNo",
+          "amount",
+          "commandId"
+        ],
+        "additionalProperties": false,
+        "x-labels": {
+          "en": "Deposit",
+          "et": "Sissemakse"
+        },
+        "x-hints": {
+          "en": "Deposits money into an account."
+        }
+      },
+      "toy.issue-invoice": {
+        "title": "Issue invoice",
+        "description": "Issues an invoice numbered from the toy-invoice series.",
+        "x-contract": "toy.issue-invoice",
+        "x-module": "toy",
+        "type": "object",
+        "properties": {
+          "accountNo": {
+            "title": "Account no.",
+            "type": "string",
+            "x-labels": {
+              "en": "Account no.",
+              "et": "Konto nr"
+            }
+          },
+          "invoiceDate": {
+            "title": "Invoice date",
+            "type": "string",
+            "format": "date",
+            "x-labels": {
+              "en": "Invoice date"
+            }
+          },
+          "lines": {
+            "title": "Lines",
+            "type": "array",
+            "items": {
+              "type": "object",
+              "properties": {
+                "description": {
+                  "title": "Line text",
+                  "type": "string",
+                  "x-labels": {
+                    "en": "Line text",
+                    "et": "Rea tekst"
+                  }
+                },
+                "quantity": {
+                  "title": "Quantity",
+                  "type": "number",
+                  "multipleOf": 0.001,
+                  "x-scale": 3,
+                  "x-labels": {
+                    "en": "Quantity"
+                  }
+                },
+                "unitPrice": {
+                  "title": "Unit price",
+                  "type": "number",
+                  "multipleOf": 0.01,
+                  "x-scale": 2,
+                  "x-labels": {
+                    "en": "Unit price"
+                  }
+                }
+              },
+              "required": [
+                "description",
+                "quantity",
+                "unitPrice"
+              ],
+              "additionalProperties": false
+            },
+            "x-labels": {
+              "en": "Lines"
+            }
+          },
+          "commandId": {
+            "title": "Command id",
+            "description": "Idempotency key: a new UUID for each intent, reused unchanged when the same command is retried.",
+            "type": "string",
+            "format": "uuid",
+            "x-labels": {
+              "en": "Command id"
+            },
+            "x-hints": {
+              "en": "Idempotency key: a new UUID for each intent, reused unchanged when the same command is retried."
+            }
+          },
+          "provenance": {
+            "$ref": "#/components/schemas/Provenance"
+          }
+        },
+        "required": [
+          "accountNo",
+          "invoiceDate",
+          "lines",
+          "commandId"
+        ],
+        "additionalProperties": false,
+        "x-labels": {
+          "en": "Issue invoice",
+          "et": "Arve väljastamine"
+        },
+        "x-hints": {
+          "en": "Issues an invoice numbered from the toy-invoice series."
+        }
+      },
+      "toy.open-account": {
+        "title": "Open account",
+        "x-contract": "toy.open-account",
+        "x-module": "toy",
+        "type": "object",
+        "properties": {
+          "accountNo": {
+            "title": "Account no.",
+            "type": "string",
+            "x-labels": {
+              "en": "Account no.",
+              "et": "Konto nr"
+            }
+          },
+          "name": {
+            "title": "Name",
+            "type": "string",
+            "x-labels": {
+              "en": "Name",
+              "et": "Nimi"
+            }
+          },
+          "kind": {
+            "title": "Kind",
+            "enum": [
+              "current",
+              "savings-plus"
+            ],
+            "x-labels": {
+              "en": "Kind"
+            }
+          },
+          "commandId": {
+            "title": "Command id",
+            "description": "Idempotency key: a new UUID for each intent, reused unchanged when the same command is retried.",
+            "type": "string",
+            "format": "uuid",
+            "x-labels": {
+              "en": "Command id"
+            },
+            "x-hints": {
+              "en": "Idempotency key: a new UUID for each intent, reused unchanged when the same command is retried."
+            }
+          },
+          "provenance": {
+            "$ref": "#/components/schemas/Provenance"
+          }
+        },
+        "required": [
+          "accountNo",
+          "name",
+          "kind",
+          "commandId"
+        ],
+        "additionalProperties": false,
+        "x-labels": {
+          "en": "Open account",
+          "et": "Ava konto"
+        }
+      },
+      "numbering.series-request": {
+        "title": "Number series request",
+        "x-contract": "numbering.series-request",
+        "x-module": "kernel",
+        "type": "object",
+        "properties": {
+          "company": {
+            "title": "Company",
+            "type": "object",
+            "properties": {
+              "value": {
+                "title": "Value",
+                "type": "string",
+                "format": "uuid",
+                "x-labels": {
+                  "en": "Value"
+                }
+              }
+            },
+            "additionalProperties": false,
+            "x-labels": {
+              "en": "Company"
+            }
+          },
+          "documentKind": {
+            "title": "Document kind",
+            "type": "string",
+            "x-labels": {
+              "en": "Document kind"
+            }
+          },
+          "defaultSeries": {
+            "title": "Default series",
+            "type": "string",
+            "x-labels": {
+              "en": "Default series"
+            }
+          },
+          "command": {
+            "title": "Command",
+            "type": "string",
+            "x-labels": {
+              "en": "Command"
+            }
+          },
+          "documentDate": {
+            "title": "Document date",
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "date",
+            "x-labels": {
+              "en": "Document date"
+            }
+          },
+          "postingDate": {
+            "title": "Posting date",
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "date",
+            "x-labels": {
+              "en": "Posting date"
+            }
+          },
+          "party": {
+            "title": "Party",
+            "type": [
+              "object",
+              "null"
+            ],
+            "properties": {
+              "kind": {
+                "title": "Kind",
+                "type": "string",
+                "x-labels": {
+                  "en": "Kind"
+                }
+              },
+              "id": {
+                "title": "Id",
+                "type": "string",
+                "x-labels": {
+                  "en": "Id"
+                }
+              }
+            },
+            "required": [
+              "kind",
+              "id"
+            ],
+            "additionalProperties": false,
+            "x-labels": {
+              "en": "Party"
+            }
+          },
+          "locationCode": {
+            "title": "Location code",
+            "type": [
+              "string",
+              "null"
+            ],
+            "x-labels": {
+              "en": "Location code"
+            }
+          },
+          "currency": {
+            "title": "Currency",
+            "type": [
+              "string",
+              "null"
+            ],
+            "x-labels": {
+              "en": "Currency"
+            }
+          }
+        },
+        "required": [
+          "company",
+          "documentKind",
+          "defaultSeries",
+          "command",
+          "documentDate",
+          "postingDate",
+          "party",
+          "locationCode",
+          "currency"
+        ],
+        "additionalProperties": false,
+        "x-labels": {
+          "en": "Number series request"
+        }
+      },
+      "numbering.series-result": {
+        "title": "Number series result",
+        "x-contract": "numbering.series-result",
+        "x-module": "kernel",
+        "type": "object",
+        "properties": {
+          "series": {
+            "title": "Series",
+            "type": "string",
+            "x-labels": {
+              "en": "Series"
+            }
+          }
+        },
+        "required": [
+          "series"
+        ],
+        "additionalProperties": false,
+        "x-labels": {
+          "en": "Number series result"
+        }
+      }
+    }
+  }
+}

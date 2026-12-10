@@ -1,0 +1,1758 @@
+import { IconChevronDown, IconChevronUp, IconPlus, IconTrash } from '@tabler/icons-react';
+import { flushSync } from 'react-dom';
+import { useCallback, useContext, useEffect, useId, useLayoutEffect, useMemo, useRef, useState, type FormEvent, type KeyboardEvent, type RefObject } from 'react';
+import type { CommandMeta, CommandResult, FieldMeta, LocalizedText, RecordMeta, SuggestedCommand, TypedError } from '../contracts/types';
+import { browserTimeZone, companyToday } from '../format/date';
+import { formatDecimal, isCanonicalDecimal } from '../format/decimal';
+import { recordForStreams } from '../records/recordModel';
+import { useI18n } from '../i18n';
+import { PriceRuleMarker } from '../records/PriceRuleMarker';
+import { EventLabelsContext, localizeError, ServerTextContext } from '../i18n/serverText';
+import { ATTACHMENT_ADD, canUpload, FileDropZone, UploadList, useFileUploads, type StoredUpload } from '../records/AttachmentUpload';
+import { foldText } from '../shell/paletteSearch';
+import {
+  DateWidget,
+  ErrorDisplay,
+  FormSection,
+  JournalLinesTable,
+  LookupWidget,
+  MoneyWidget,
+  MultiLookupWidget,
+  NumberWidget,
+  Tag,
+  TextWidget,
+  type LookupOption,
+} from '../widgets';
+import { FieldShell } from '../widgets/FieldShell';
+import { NO_AUTOFILL } from '../widgets/noAutofill';
+import { columnHeader } from '../widgets/Grid';
+import { WarningList, warningFieldLabel } from '../widgets/WarningList';
+import { CheckboxGroupWidget, DateListWidget } from '../widgets/ListWidgets';
+import { ExactLookup } from './ExactLookup';
+import { QueryPreviewPanel } from './QueryPreviewPanel';
+import { widgetFor } from './catalog';
+import { mapErrorsToFields, normalizeFieldPath } from './errors';
+import { debitCreditBlock, debitCreditChild, debitCreditOf, debitCreditTotals, hasBoth, withDebitCredit } from './debitCredit';
+import { buildPayload, CREDIT_KEY, DEBIT_KEY, emptyLine, initialValues, newId, ROW_KEY, type FormValues } from './formValues';
+import { layoutForm, type LayoutItem } from './layout';
+import type { FormRendererProps } from './rendererTypes';
+import { applyFieldHints } from './fieldHints';
+import { resolveLookupFilter } from './lookupFilter';
+import { lineColumns } from './lineColumns';
+import { landingAfterCommit, type CommitLanding } from '../shell/landing';
+import { validateView, type ViewDefinition, type ViewTotal, type ViewPreviewList } from './viewDefinition';
+
+/** The options a line-number picker reads to show a prefilled line: the lookup's most (LookupDefinition.MaxLimit). */
+const EXACT_LOOKUP_LIMIT = 100;
+
+/** Measures the width available to the form; 1280 where it cannot be measured (tests, SSR). */
+function useContainerWidth(fixed: number | undefined) {
+  const ref = useRef<HTMLDivElement>(null);
+  const [width, setWidth] = useState(fixed ?? 1280);
+  useLayoutEffect(() => {
+    if (fixed !== undefined) {
+      setWidth(fixed);
+      return;
+    }
+    const element = ref.current;
+    if (!element || typeof ResizeObserver === 'undefined') return;
+    const observer = new ResizeObserver((entries) => {
+      const measured = entries[0]?.contentRect.width;
+      if (measured) setWidth(measured);
+    });
+    observer.observe(element);
+    return () => observer.disconnect();
+  }, [fixed]);
+  return [ref, width] as const;
+}
+
+/**
+ * Whether the Simulation panel has wrapped below the form (#222): the flex row wraps when the form's content
+ * and the panel's minimum do not fit side by side, which CSS cannot report, so it is measured. Compared
+ * horizontally, because the panel is sticky and moves vertically while scrolling.
+ */
+function usePreviewStacked(enabled: boolean, mainRef: RefObject<HTMLDivElement | null>) {
+  const layoutRef = useRef<HTMLDivElement>(null);
+  const previewRef = useRef<HTMLElement>(null);
+  const [stacked, setStacked] = useState(false);
+  useLayoutEffect(() => {
+    const layout = layoutRef.current;
+    if (!enabled || !layout || typeof ResizeObserver === 'undefined') return;
+    const check = () => {
+      const main = mainRef.current;
+      const preview = previewRef.current;
+      if (main && preview) setStacked(preview.getBoundingClientRect().left < main.getBoundingClientRect().right);
+    };
+    check();
+    const observer = new ResizeObserver(check);
+    observer.observe(layout);
+    if (mainRef.current) observer.observe(mainRef.current);
+    return () => observer.disconnect();
+  }, [enabled, mainRef]);
+  return { layoutRef, previewRef, stacked };
+}
+
+const domId = (command: string, path: string) => `f-${command}-${path}`.replace(/[^a-zA-Z0-9_-]/g, '-');
+
+interface PreviewState {
+  running: boolean;
+  result: CommandResult | null;
+}
+
+/** A committed posting whose source documents could not all be linked (spec file-upload FU39). */
+interface Unlinked {
+  result: CommandResult;
+  /** The posted number, for the alert. */
+  number: string;
+  failures: { item: StoredUpload; reason: string }[];
+}
+
+/** Renders a command as a form from metadata or a designed view, with live simulate and typed errors. */
+export function FormRenderer({
+  command: contractCommand,
+  view,
+  client,
+  companyId,
+  currency,
+  timeZone,
+  browserZoneNote = false,
+  width: fixedWidth,
+  initialValues: given,
+  lockedFields,
+  onSuggestion,
+  commandLabel,
+  onDone,
+  simulateDelay = 150,
+  simulateOnOpen = false,
+  records,
+  onOpenRecord,
+  queries,
+  onLanding,
+  landingOrigin,
+  onDirtyChange,
+  autoFocus = true,
+  documents,
+}: FormRendererProps) {
+  const { t, text, locale } = useI18n();
+  const serverText = useContext(ServerTextContext);
+  const [containerRef, width] = useContainerWidth(fixedWidth);
+  // Date shortcuts resolve against the company's today (#222); without a company time zone, the browser's.
+  const today = companyToday(timeZone);
+
+  // A query preview's query is checked only when the catalog's queries are known (production-web.md mechanism 5).
+  const viewIssues = useMemo(
+    () => (view ? validateView(queries ? view : { ...view, queryPreview: undefined }, { version: '', commands: [contractCommand], queries: queries ? [...queries] : [] }) : []),
+    [view, contractCommand, queries],
+  );
+  const usableView = view && viewIssues.length === 0 ? view : undefined;
+  // A line-number picker's options per scope (entity, company, filters), fetched once and shared by every row of the
+  // form (production-web.md mechanism 6, PW116); a failed fetch is forgotten so the next row asks again.
+  const exactOptions = useRef(new Map<string, Promise<LookupOption[]>>());
+  // The command as the designed view shows it (lookups and money the generated metadata does not say yet).
+  const command = useMemo(() => applyFieldHints(contractCommand, usableView), [contractCommand, usableView]);
+  // A command that needs a reason (spec provenance-and-activity-log PV51-PV54): its own reason member is required on the
+  // form (asked once, sent in the member); otherwise the form asks for a Reason that travels as provenance.reason. The
+  // reason never holds the preview back: a simulation without one only warns (open question 8).
+  const reasonMember = command.requiresReason ? command.reasonField : undefined;
+  const asksReason = command.requiresReason === true && reasonMember === undefined;
+  const formCommand = useMemo(
+    () => (reasonMember ? { ...command, fields: command.fields.map((f) => (f.name === reasonMember ? { ...f, required: true } : f)) } : command),
+    [command, reasonMember],
+  );
+  const layout = useMemo(() => layoutForm(formCommand, { width, view: usableView }), [formCommand, width, usableView]);
+  /** A warning's field label in the UI language (spec command-warnings decision 14): the preview and the result page. */
+  const warningLabel = (warning: TypedError) => {
+    const label = warningFieldLabel(formCommand.fields, warning.field);
+    return label ? text(label) : undefined;
+  };
+  // Lines whose signed amount the view enters as Debit and Credit (spec general-journal-ui §3).
+  const debitCredit = useMemo(
+    () =>
+      command.fields.flatMap((field) => {
+        const child = debitCreditChild(field, usableView);
+        return child ? [{ lines: field.name, amount: child.name }] : [];
+      }),
+    [command, usableView],
+  );
+  /** Why Post is off for these values: a row with both a debit and a credit, or a difference that is not 0.00 (GJU34, GJU36). */
+  const postBlock = (values: FormValues) =>
+    debitCredit.map((d) => debitCreditBlock(Array.isArray(values[d.lines]) ? (values[d.lines] as FormValues[]) : [], d.amount)).find((b) => b !== null) ?? null;
+  // A flow that opens prefilled to be simulated (a credit memo) always has the preview.
+  const previewEnabled = command.simulate && (simulateOnOpen || usableView?.preview !== undefined || command.fields.some((f) => f.type === 'lines'));
+  // A command that posts nothing (a quote) previews its totals only: no journal table.
+  const journalPreview = usableView?.preview !== 'totals';
+  const { layoutRef, previewRef, stacked } = usePreviewStacked(previewEnabled, containerRef);
+  // Source documents (spec file-upload FU35-FU41): uploaded as chosen, linked right after the posting commits.
+  const takesFiles = usableView?.kind === 'form' && usableView.attachments === true && canUpload(documents);
+  const uploads = useFileUploads({ documents, companyId, dedupe: true });
+  /** A committed posting whose files could not all be linked (FU39): never posted again, only linked again. */
+  const [unlinked, setUnlinked] = useState<Unlinked | null>(null);
+  /** Post waits while a file uploads, while a failed or refused file is listed (FU43), and after a commit whose files are not linked (FU39). */
+  const filesHold = takesFiles && (uploads.busy || uploads.blocked || unlinked !== null);
+
+  const startValues = () => withViewDefaults(command, usableView, withCurrencyDefault(command, initialValues(command, given), currency, given), given, today);
+  const [values, setValues] = useState<FormValues>(startValues);
+  // What the form opened with (defaults and prefills included): a `nullClears` field is sent only when it
+  // differs (review B1 of #255), and a form whose values differ from it is dirty (#237).
+  const opened = useRef(values);
+  const valuesRef = useRef(values);
+  const ids = useRef<Record<string, string>>({});
+  const freshIds = useCallback(() => {
+    ids.current = Object.fromEntries(command.fields.filter((f) => f.type === 'id').map((f) => [f.name, newId()]));
+  }, [command]);
+  if (Object.keys(ids.current).length === 0) freshIds();
+
+  const [errors, setErrors] = useState<readonly TypedError[]>([]);
+  const [reason, setReason] = useState('');
+  const [submitting, setSubmitting] = useState(false);
+  const [committed, setCommitted] = useState<CommandResult | null>(null);
+  // Where a commit goes instead of its result page (U50): the record it made or changed.
+  const [landing, setLanding] = useState<CommitLanding | null>(null);
+  const [preview, setPreview] = useState<PreviewState>({ running: false, result: null });
+  const [moreOpen, setMoreOpen] = useState(false);
+  /** Lines grids whose "More line fields" toggle is open (#478), by lines field name. */
+  const [lineFieldsOpen, setLineFieldsOpen] = useState<Readonly<Record<string, boolean>>>({});
+  /** Tertiary line cells shown because a line had a value or an error in them, by lines field name: they stay columns. */
+  const revealedLineFields = useRef(new Map<string, Set<string>>());
+  const simulateSeq = useRef(0);
+  const simulateTimer = useRef<ReturnType<typeof setTimeout> | undefined>(undefined);
+  const simulateAbort = useRef<AbortController | null>(null);
+  /** The payload of the last simulation sent (its JSON), so Post can tell whether the preview is of what it sends. */
+  const lastSimulated = useRef<string | null>(null);
+  /** Paths whose input does not parse ("Enter a number"): Post is refused until they are fixed. */
+  const invalidInputs = useRef(new Set<string>());
+  /** Pickers whose typed text is still being looked up (#236): Post waits for them. */
+  const resolving = useRef(new Set<Promise<void>>());
+  const submittingRef = useRef(false);
+  const formRef = useRef<HTMLFormElement>(null);
+  /** Where the cursor goes after the next render: the first field (the page's main form only), or the first cell of a line. */
+  const pendingFocus = useRef<{ lines: string; index: number } | 'first' | null>(autoFocus ? 'first' : null);
+
+  // Keyboard first (F24, F27, F29): the cursor starts in the first editable field and follows added lines.
+  useEffect(() => {
+    const request = pendingFocus.current;
+    const form = formRef.current;
+    if (request === null || !form) return;
+    pendingFocus.current = null;
+    const scope = request === 'first' ? form : form.querySelector(`tr[data-lines="${request.lines}"][data-index="${request.index}"]`);
+    scope?.querySelector<HTMLElement>(EDITABLE)?.focus();
+  });
+
+  /** Drops any pending or running simulate so its result cannot land on a later state. */
+  const cancelSimulate = () => {
+    clearTimeout(simulateTimer.current);
+    simulateSeq.current++;
+    simulateAbort.current?.abort();
+    simulateAbort.current = null;
+  };
+
+  useEffect(
+    () => () => {
+      clearTimeout(simulateTimer.current);
+      simulateAbort.current?.abort();
+    },
+    [],
+  );
+
+  // A flow that opens prefilled (a credit memo from its invoice) shows its preview at once.
+  // On mount only. No once-guard: React's development double mount cancels the first call on unmount,
+  // and the second mount must then simulate again (runSimulate drops any earlier call).
+  useEffect(() => {
+    if (!simulateOnOpen || !previewEnabled) return;
+    runSimulate();
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
+
+  const update = (next: FormValues) => {
+    valuesRef.current = next;
+    setValues(next);
+  };
+  const setField = (name: string, value: unknown) => {
+    const before = valuesRef.current[name];
+    let next: FormValues = { ...valuesRef.current, [name]: value };
+    // A picker scoped by this field (spec ui-polish U37) loses what it picked for the previous value: an invoice of the
+    // previous customer is not one of the new customer's open items.
+    if (identity(before) !== identity(value)) next = withoutPicksScopedBy(name, next);
+    update(next);
+  };
+  /** The values with every pick cleared whose lookupFilter takes `$name`. */
+  const withoutPicksScopedBy = (name: string, values: FormValues): FormValues => {
+    let next = values;
+    for (const [hintPath, hint] of Object.entries(usableView?.fieldHints ?? {})) {
+      if (!Object.values(hint.lookupFilter ?? {}).includes(`$${name}`)) continue;
+      const m = /^([^.[\]]+)(?:\[\]\.([^.[\]]+))?$/.exec(hintPath);
+      if (!m) continue;
+      const top = m[1]!;
+      const child = m[2];
+      if (!child) {
+        if (next[top] !== undefined && next[top] !== null) next = { ...next, [top]: null };
+      } else if (Array.isArray(next[top])) {
+        const rows = next[top] as FormValues[];
+        if (rows.some((row) => row[child] !== undefined && row[child] !== null && row[child] !== '')) {
+          next = { ...next, [top]: rows.map((row) => ({ ...row, [child]: null })) };
+        }
+      }
+    }
+    return next;
+  };
+  const lines = (name: string) => (Array.isArray(valuesRef.current[name]) ? (valuesRef.current[name] as FormValues[]) : []);
+  const setLineField = (name: string, index: number, child: string, value: unknown) =>
+    setField(
+      name,
+      lines(name).map((line, i) => (i === index ? { ...line, [child]: value } : line)),
+    );
+
+  /**
+   * What simulate and Post send for these values (one helper, so the preview is the post): the client ids,
+   * `nullClears` fields only when changed (#255), and no blank lines: a line with nothing typed in it is
+   * ignored, as in Business Central (#239).
+   */
+  const payloadOf = (values: FormValues) => buildPayload(command, withoutBlankLines(command, values), ids.current, opened.current);
+
+  const runSimulate = () => {
+    // A half-filled form would only be refused (ADR 0009 item 8): wait until every required field has a value.
+    if (!requiredFilled(command, valuesRef.current)) {
+      cancelSimulate();
+      setPreview({ running: false, result: null });
+      return;
+    }
+    const seq = ++simulateSeq.current;
+    simulateAbort.current?.abort();
+    const controller = typeof AbortController !== 'undefined' ? new AbortController() : null;
+    simulateAbort.current = controller;
+    setPreview((p) => ({ ...p, running: true }));
+    const payload = payloadOf(valuesRef.current);
+    // Sent, this payload has a simulation (RJ54: Post does not simulate it again, nor wait for one still running); a
+    // simulation that fails does not count.
+    const json = JSON.stringify(payload);
+    lastSimulated.current = json;
+    client.simulate(command.name, payload, companyId, controller?.signal).then(
+      (result) => {
+        if (seq === simulateSeq.current) setPreview({ running: false, result });
+      },
+      () => {
+        if (seq !== simulateSeq.current) return;
+        if (lastSimulated.current === json) lastSimulated.current = null;
+        setPreview((p) => ({ ...p, running: false }));
+      },
+    );
+  };
+
+  /** A field was left after a change: re-simulate (design doc: on leaving a field, not per keystroke). */
+  const onCommit = () => {
+    if (!previewEnabled) return;
+    clearTimeout(simulateTimer.current);
+    simulateTimer.current = setTimeout(runSimulate, simulateDelay);
+  };
+
+  /**
+   * The focus left a field whose values were never simulated (a form opened filled in, e.g. from a bank entry): the
+   * preview simulates them, as after a change (spec command-warnings CW70). Values already simulated are not sent again.
+   */
+  const onFieldLeft = () => {
+    if (submittingRef.current || !previewEnabled || committed || !requiredFilled(command, valuesRef.current)) return;
+    if (lastSimulated.current === JSON.stringify(payloadOf(valuesRef.current))) return;
+    onCommit();
+  };
+
+  const submit = async (event?: FormEvent) => {
+    event?.preventDefault();
+    if (submittingRef.current || filesHold) return;
+    submittingRef.current = true;
+    setSubmitting(true);
+    try {
+      // Let a focused number or date field finish parsing what was typed, and a picker take its typed code.
+      const active = document.activeElement;
+      if (active instanceof HTMLElement && containerRef.current?.contains(active)) active.blur();
+      // A code typed faster than its search answered is taken (or marked) first: never post the old value.
+      while (resolving.current.size > 0) await Promise.all([...resolving.current]);
+      // Input that does not parse keeps the previous value in the form: never post that silently.
+      const firstInvalid = [...invalidInputs.current][0];
+      if (firstInvalid !== undefined) {
+        // After the click has finished moving focus to the button.
+        setTimeout(() => {
+          // Safety net: an invalid line cell that is not rendered (a tertiary cell behind the toggle) is shown first.
+          const id = domId(command.name, firstInvalid);
+          const grid = /^([^[.]+)\[\d+\]\./.exec(firstInvalid)?.[1];
+          if (!document.getElementById(id) && grid) flushSync(() => setLineFieldsOpen((o) => ({ ...o, [grid]: true })));
+          document.getElementById(id)?.focus();
+        }, 0);
+        return;
+      }
+      // An unbalanced journal, or a line with both a debit and a credit, is never sent from the form (Ctrl+Enter
+      // included); the server still refuses an unbalanced one (month-end G5).
+      if (postBlock(valuesRef.current) !== null) return;
+      cancelSimulate();
+      const sent = valuesRef.current;
+      // Every empty required field is marked at once (F30); the command is still sent and the server's
+      // errors are added: the server stays the judge (amends web ADR 0004 item 4).
+      const given = reason.trim();
+      const missing = [
+        ...missingRequired(formCommand, sent, t('form.valueRequired')),
+        ...(asksReason && given === '' ? [{ code: 'client.required', message: t('form.valueRequired'), field: REASON_FIELD, rule: 'required' }] : []),
+      ];
+      if (missing.length > 0) setErrors(missing);
+      // A command that needs a reason is not sent without one (PV51, PV52): the reason is the person's to give.
+      if (command.requiresReason && (asksReason ? given === '' : reasonMember !== undefined && !filled(sent[reasonMember]))) return;
+      try {
+        const payload = payloadOf(sent);
+        // Post runs on a fresh simulation of exactly what it sends (design rule 3; spec recurring-journal-ui RJ54): when
+        // the last simulation is not of this payload (a field changed since, the delay has not fired, or none ran), it is
+        // simulated now and awaited. A refusal shows on its fields and nothing is executed; else this payload is.
+        const json = JSON.stringify(payload);
+        if (previewEnabled && requiredFilled(command, sent) && lastSimulated.current !== json) {
+          const seq = ++simulateSeq.current;
+          setPreview((p) => ({ ...p, running: true }));
+          // A failed request ends the preview's spinner; the catch below says the request failed and nothing is executed.
+          const fresh = await client.simulate(command.name, payload, companyId).catch((error: unknown) => {
+            if (seq === simulateSeq.current) setPreview((p) => ({ ...p, running: false }));
+            throw error;
+          });
+          lastSimulated.current = json;
+          if (seq === simulateSeq.current) setPreview({ running: false, result: fresh });
+          if (fresh.status === 'refused') {
+            setErrors(withMissing(toFormLines(command, sent, fresh.errors), missing));
+            return;
+          }
+        }
+        const result = await client.execute(command.name, asksReason ? { ...payload, provenance: { reason: given } } : payload, companyId);
+        if (result.status === 'committed') {
+          // The files are linked only to a committed posting (FU37, FU38), each with its own command id.
+          const stored = takesFiles ? uploads.stored : [];
+          const failures = stored.length > 0 ? await linkFiles(result, stored) : [];
+          if (failures.length > 0) {
+            setErrors([]);
+            setUnlinked({ result, number: postedNumber(result), failures });
+          } else {
+            finishCommit(result);
+          }
+        } else {
+          // The server numbers the lines it got (blank ones left out); the form shows every line.
+          setErrors(withMissing(toFormLines(command, sent, result.errors), missing));
+        }
+      } catch {
+        setErrors([...missing, { code: 'client.request-failed', message: t('form.requestFailed') }]);
+      }
+    } finally {
+      submittingRef.current = false;
+      setSubmitting(false);
+    }
+  };
+
+  /** The posted record's number for the alert of FU39: the number drawn, else the record's id. */
+  const postedNumber = (result: CommandResult) => result.numbers.find((n) => !n.preview)?.number ?? landingAfterCommit(result, records ?? [], companyId)?.id ?? '';
+
+  /**
+   * Links stored files to the record the posting made (FU37): the stream of the result's first event whose record type
+   * has attachments. Each file keeps its command id, so linking again never links twice. Returns the files that failed.
+   */
+  const linkFiles = async (result: CommandResult, stored: readonly StoredUpload[]): Promise<Unlinked['failures']> => {
+    const stream = result.events
+      .map((e) => e.stream)
+      .find((s): s is string => typeof s === 'string' && (records ?? []).some((r) => r.attachments === true && s.startsWith(`${r.stream}/`)));
+    const failures: Unlinked['failures'] = [];
+    for (const item of stored) {
+      if (!stream) {
+        failures.push({ item, reason: t('upload.noRecord') });
+        continue;
+      }
+      try {
+        const linked = await client.execute(
+          ATTACHMENT_ADD,
+          {
+            commandId: item.commandId,
+            record: stream,
+            sha256: item.content.sha256,
+            length: item.content.length,
+            fileName: item.content.fileName,
+            mediaType: item.content.mediaType,
+            source: 'upload',
+          },
+          companyId,
+        );
+        // The record has this file already (a retry after a lost answer, FU42): it is linked, as wanted.
+        if (linked.status !== 'committed' && !linked.errors.some((e) => e.code === 'attachment.duplicate')) {
+          const refusal = linked.errors[0];
+          failures.push({ item, reason: refusal ? localizeError(refusal, serverText, locale, commandLabel ? { commandLabel } : undefined).message : t('form.requestFailed') });
+        }
+      } catch {
+        failures.push({ item, reason: t('form.requestFailed') });
+      }
+    }
+    return failures;
+  };
+
+  /** The end of a commit: the result page, or the landing on the record (U50). */
+  const finishCommit = (result: CommandResult) => {
+    setErrors([]);
+    const landed = onLanding ? landingAfterCommit(result, records ?? [], companyId, landingOrigin) : null;
+    // The landing carries the warnings and the labels of the fields they name (spec command-warnings decision 14).
+    setLanding(landed && result.warnings.length > 0 ? { ...landed, warnings: result.warnings, fieldLabels: warningFieldLabels(formCommand.fields, result.warnings) } : landed);
+    setCommitted(result);
+    freshIds(); // the next entry is a new intent; retries of a refused one reuse its id
+    uploads.clear();
+    onDone?.(result);
+  };
+
+  /** "Try again" after FU39: the same files with the same command ids; the posting is never sent again. */
+  const linkAgain = async () => {
+    if (!unlinked || submittingRef.current) return;
+    submittingRef.current = true;
+    setSubmitting(true);
+    try {
+      const failures = await linkFiles(unlinked.result, unlinked.failures.map((f) => f.item));
+      if (failures.length > 0) {
+        setUnlinked({ ...unlinked, failures });
+      } else {
+        setUnlinked(null);
+        finishCommit(unlinked.result);
+      }
+    } finally {
+      submittingRef.current = false;
+      setSubmitting(false);
+    }
+  };
+
+  const addLine = (name: string, field: FieldMeta) => {
+    const next = [...lines(name), emptyLine(field)];
+    setField(name, next);
+    pendingFocus.current = { lines: name, index: next.length - 1 };
+  };
+
+  const removeLine = (name: string, index: number) => {
+    const next = lines(name).filter((_, i) => i !== index);
+    setField(name, next);
+    // Row paths shift after a removal: the removed line's input problems go, later lines' move up one.
+    invalidInputs.current = new Set([...invalidInputs.current].flatMap((path) => shiftLinePath(path, name, index)));
+    onCommit();
+    return next.length;
+  };
+
+  /**
+   * In a line (F26, F27), as in Business Central: Enter moves to the next cell, and from the last cell of the
+   * last line adds a line; Ctrl+Delete removes the line. When Enter is pressed in an optional cell and only optional,
+   * empty cells follow (a sales invoice line's shipment and supply date cells after Tax category, orders O2, #194),
+   * the line ends there. From a required cell Enter still moves on, so the first optional cell is reached.
+   */
+  const onLineKeyDown = (event: KeyboardEvent<HTMLFormElement>, input: HTMLInputElement | HTMLTextAreaElement): boolean => {
+    const row = input.closest<HTMLTableRowElement>('tr[data-lines]');
+    const name = row?.dataset.lines;
+    const index = Number(row?.dataset.index);
+    const field = command.fields.find((f) => f.name === name && f.type === 'lines');
+    if (!row || !name || !field || !Number.isInteger(index)) return false;
+    if (event.key === 'Delete' && (event.ctrlKey || event.metaKey)) {
+      event.preventDefault();
+      const left = removeLine(name, index);
+      if (left > 0) pendingFocus.current = { lines: name, index: Math.min(index, left - 1) };
+      return true;
+    }
+    if (event.key !== 'Enter' || event.ctrlKey || event.metaKey || event.altKey || event.shiftKey) return false;
+    event.preventDefault();
+    const cells = [...row.querySelectorAll<HTMLElement>(EDITABLE)];
+    const rest = cells.slice(cells.indexOf(input) + 1);
+    const line = lines(name)[index] ?? {};
+    const childOf = (cell: HTMLElement) => (field.fields ?? []).find((f) => f.name === cell.closest<HTMLElement>('td[data-field]')?.dataset.field);
+    const optional = (cell: HTMLElement) => childOf(cell)?.required === false;
+    const optionalAndEmpty = (cell: HTMLElement) => optional(cell) && !filled(line[childOf(cell)!.name]);
+    const next = optional(input) && rest.every(optionalAndEmpty) ? undefined : rest[0];
+    if (next) {
+      next.focus();
+      if (next instanceof HTMLInputElement || next instanceof HTMLTextAreaElement) next.select();
+    } else if (index === lines(name).length - 1) {
+      // A blank last line is where the next line goes: Enter in it adds no other.
+      if (!isBlankLine(field, lines(name)[index] ?? {})) addLine(name, field);
+    } else {
+      row.parentElement?.querySelector(`tr[data-index="${index + 1}"]`)?.querySelector<HTMLElement>(EDITABLE)?.focus();
+    }
+    return true;
+  };
+
+  const onKeyDown = (event: KeyboardEvent<HTMLFormElement>) => {
+    const field = event.target instanceof HTMLInputElement || event.target instanceof HTMLTextAreaElement ? event.target : null;
+    if (field && onLineKeyDown(event, field)) return;
+    if (event.key !== 'Enter') return;
+    if (event.ctrlKey || event.metaKey) {
+      event.preventDefault();
+      void submit();
+    } else if (field) {
+      // Enter in a field does not post a document; Ctrl+Enter or the button does.
+      event.preventDefault();
+    }
+  };
+
+  const startNew = () => {
+    cancelSimulate();
+    invalidInputs.current.clear();
+    revealedLineFields.current.clear();
+    const fresh = startValues();
+    opened.current = fresh;
+    pendingFocus.current = 'first';
+    update(fresh);
+    setReason('');
+    setCommitted(null);
+    setLanding(null);
+    setErrors([]);
+    setPreview({ running: false, result: null });
+    setUnlinked(null);
+    uploads.clear();
+  };
+
+  // After the committed form has rendered clean (the page's leave guard lets it go), the page goes to the record.
+  useEffect(() => {
+    if (committed && landing) onLanding?.(landing);
+  }, [committed, landing, onLanding]);
+
+  // Clean when committed or unchanged; the page asks before leaving a dirty form (F12–F16).
+  const dirty = committed === null && (snapshot(values) !== snapshot(opened.current) || reason !== '');
+  useEffect(() => {
+    onDirtyChange?.(dirty);
+  }, [dirty, onDirtyChange]);
+
+  const incomplete = !requiredFilled(command, values);
+  const previewResult = incomplete ? null : preview.result;
+  /** The simulated result's first event: dates and line amounts the server would use (F22, F25). */
+  const simulatedEvent = previewResult && previewResult.status !== 'refused' ? previewResult.events[0] : undefined;
+  /** The currency the totals are in: the command's currency field, else the company's. */
+  const previewCurrency = () => {
+    const name = currencyFieldOf(command);
+    const value = name ? values[name] : undefined;
+    return typeof value === 'string' && value !== '' ? value : currency;
+  };
+  /** An empty date field shows the same-named date of the simulated event as its placeholder (F22). */
+  const simulatedDate = (name: string): string | undefined => {
+    const raw = simulatedEvent?.data[name];
+    return typeof raw === 'string' && ISO_DATE.test(raw) ? raw : undefined;
+  };
+  /** Document lines (quantity × unit price) of a form with a preview show the simulated line amount (F25). */
+  const showsLineAmount = (field: FieldMeta) => {
+    const names = new Set((field.fields ?? []).map((f) => f.name));
+    return previewEnabled && names.has('quantity') && names.has('unitPrice') && !names.has('amount');
+  };
+  const simulatedLineAmounts = (name: string): string[] => {
+    const event = previewResult && previewResult.status !== 'refused' ? previewResult.events.find((e) => Array.isArray(e.data[name])) : undefined;
+    const simulated = (event?.data[name] as unknown[] | undefined) ?? [];
+    const field = command.fields.find((f) => f.name === name);
+    const rows = Array.isArray(values[name]) ? (values[name] as FormValues[]) : [];
+    // By the event's lineNo: the k-th line sent (blank lines are not sent) is lineNo k + 1.
+    const byLineNo = new Map<number, unknown>();
+    for (const line of simulated) {
+      const no = line && typeof line === 'object' ? Number((line as Record<string, unknown>)['lineNo']) : NaN;
+      if (Number.isInteger(no)) byLineNo.set(no, (line as Record<string, unknown>)['amount']);
+    }
+    let k = 0;
+    return rows.map((row) => {
+      if (field && isBlankLine(field, row)) return '';
+      const raw = byLineNo.get(++k);
+      const value = typeof raw === 'number' ? String(raw) : typeof raw === 'string' ? raw : '';
+      // As the server rounded it, never rounded here; padded to two decimals like the preview totals (the
+      // browser does not know currency precisions yet, and the wire drops trailing zeros).
+      return isCanonicalDecimal(value) ? formatDecimal(value, locale, Math.max(2, decimalsOf(value))) : '';
+    });
+  };
+
+  /**
+   * A member of each row's simulated line, from the first simulated event with the lines, or '' for a blank row or a line
+   * without it. Read only, never computed here. On a create the k-th line sent is lineNo k + 1. On a change (`ownLineNo`)
+   * a row is matched by its own lineNo, and a new row (no lineNo yet: the server numbers it) gets ''.
+   */
+  const simulatedLineMember = (name: string, member: string, ownLineNo = false): string[] => {
+    const event = previewResult && previewResult.status !== 'refused' ? previewResult.events.find((e) => Array.isArray(e.data[name])) : undefined;
+    const simulated = (event?.data[name] as unknown[] | undefined) ?? [];
+    const field = command.fields.find((f) => f.name === name);
+    const rows = Array.isArray(values[name]) ? (values[name] as FormValues[]) : [];
+    const byLineNo = new Map<number, unknown>();
+    for (const line of simulated) {
+      const no = line && typeof line === 'object' ? Number((line as Record<string, unknown>)['lineNo']) : NaN;
+      if (Number.isInteger(no)) byLineNo.set(no, (line as Record<string, unknown>)[member]);
+    }
+    let k = 0;
+    return rows.map((row) => {
+      if (field && isBlankLine(field, row)) return '';
+      k++;
+      const own = row['lineNo'] === '' || row['lineNo'] === null || row['lineNo'] === undefined ? NaN : Number(row['lineNo']);
+      if (ownLineNo && !Number.isInteger(own)) return '';
+      const raw = byLineNo.get(ownLineNo ? own : k);
+      return typeof raw === 'number' ? String(raw) : typeof raw === 'string' ? raw : '';
+    });
+  };
+  /**
+   * Lines with a hidden `priceRule` (sales and purchase order lines, spec price-rules PR55): for each row left without a
+   * unit price, the price the simulation's line got and the rule that set it; null for the other rows and fields.
+   */
+  const simulatedRulePrices = (field: FieldMeta): ({ price: string; rule: string } | null)[] | null => {
+    if (!previewEnabled || !(field.fields ?? []).some((f) => f.name === 'priceRule') || !(field.fields ?? []).some((f) => f.name === 'unitPrice')) return null;
+    // A command that changes a stored record (it carries `expectedVersion`, e.g. sales.change-order) keeps its lines'
+    // numbers: rows are matched by their own lineNo, and new rows show nothing until saved (review m1).
+    const change = command.fields.some((f) => f.name === 'expectedVersion');
+    const prices = simulatedLineMember(field.name, 'unitPrice', change);
+    const rules = simulatedLineMember(field.name, 'priceRule', change);
+    const rows = Array.isArray(values[field.name]) ? (values[field.name] as FormValues[]) : [];
+    return rows.map((row, i) => {
+      const typed = row['unitPrice'];
+      if (typed !== undefined && typed !== null && typed !== '') return null;
+      const price = prices[i] ?? '';
+      return isCanonicalDecimal(price) ? { price: formatDecimal(price, locale, Math.max(2, decimalsOf(price))), rule: rules[i] ?? '' } : null;
+    });
+  };
+
+  /**
+   * A line field with a `defaultFrom` hint (spec vat-from-item T31): for each row, the value the live simulation chose
+   * for it, read from the hinted event's lines (by lineNo, else by position of the lines sent), or '' when none.
+   * The browser computes nothing; it shows what the server will default. Null when the field has no such hint.
+   */
+  const simulatedLineDefaults = (linesName: string, childName: string): string[] | null => {
+    const from = usableView?.fieldHints?.[`${linesName}[].${childName}`]?.defaultFrom;
+    const target = from ? /^([^.[\]]+)\[\]\.([^.[\]]+)$/.exec(from.field) : null;
+    if (!from || !target) return null;
+    const event = previewResult && previewResult.status !== 'refused' ? previewResult.events.find((e) => e.type === from.event) : undefined;
+    const simulated = Array.isArray(event?.data[target[1]!]) ? (event!.data[target[1]!] as unknown[]) : [];
+    const records = simulated.map((line) => (line && typeof line === 'object' ? (line as Record<string, unknown>) : {}));
+    const field = command.fields.find((f) => f.name === linesName);
+    const rows = Array.isArray(values[linesName]) ? (values[linesName] as FormValues[]) : [];
+    const byLineNo = records.some((r) => Number.isInteger(Number(r['lineNo'])) && r['lineNo'] !== undefined);
+    let k = 0;
+    return rows.map((row) => {
+      if (field && isBlankLine(field, row)) return '';
+      const index = k++;
+      const record = byLineNo ? records.find((r) => Number(r['lineNo']) === index + 1) : records[index];
+      const raw = record?.[target[2]!];
+      return typeof raw === 'string' ? raw : '';
+    });
+  };
+
+  // A value the server says is missing reads "Required." in the UI language (ADR 0009 item 7).
+  const shownErrors = useMemo(
+    () => errors.map((e) => (e.code === 'contract.invalid-payload' && e.rule === 'required' && e.field ? { ...e, message: t('form.valueRequired') } : e)),
+    [errors, t],
+  );
+  // The refusal of a missing reason (kernel.reason-required, field provenance.reason) shows at the Reason field (PV54).
+  const reasonErrors = useMemo(
+    () => (asksReason ? shownErrors.filter((e) => typeof e.field === 'string' && normalizeFieldPath(e.field) === REASON_FIELD) : []),
+    [shownErrors, asksReason],
+  );
+  const errorMap = useMemo(() => mapErrorsToFields(shownErrors.filter((e) => !reasonErrors.includes(e)), layout), [shownErrors, reasonErrors, layout]);
+
+  // Keyboard first: after a refusal, focus moves to the first field in error, else the summary.
+  useEffect(() => {
+    if (errors.length === 0) return;
+    const form = formRef.current;
+    const target = form?.querySelector<HTMLElement>('[aria-invalid="true"]') ?? form?.querySelector<HTMLElement>('[role="alert"]');
+    target?.focus();
+  }, [errors]);
+  const suggestion = (s: SuggestedCommand) => onSuggestion?.(s);
+
+  const currencyFor = (field: FieldMeta, line?: FormValues): string | undefined => {
+    if (field.type !== 'money') return undefined;
+    const name = field.currencyField;
+    const fromLine = name && line ? line[name] : undefined;
+    const fromCommand = name ? valuesRef.current[name] : undefined;
+    const value = [fromLine, fromCommand].find((v) => typeof v === 'string' && v !== '');
+    if (typeof value === 'string') return value;
+    // An empty currency field the form does not fill in (a change command's optional currency: empty keeps the stored
+    // one) is not the company's currency: the amount shows no currency (spec ui-hints UH28).
+    return name && name !== requiredCurrencyFieldOf(command) ? undefined : currency;
+  };
+
+  const enumSearch = (field: FieldMeta) => (query: string) => {
+    const options =
+      field.type === 'boolean'
+        ? [
+            { id: 'true', label: t('widget.yes') },
+            { id: 'false', label: t('widget.no') },
+          ]
+        : (field.options ?? []).map((o) => ({ id: o.value, label: text(o.label) }));
+    const q = foldText(query.trim());
+    return Promise.resolve(q ? options.filter((o) => foldText(o.label).includes(q) || foldText(o.id).includes(q)) : options);
+  };
+
+  const enumValue = (field: FieldMeta, value: unknown): LookupOption | null => {
+    if (value === '' || value === null || value === undefined) return null;
+    if (field.type === 'boolean') return { id: String(value), label: String(value) === 'true' ? t('widget.yes') : t('widget.no') };
+    const option = field.options?.find((o) => o.value === value);
+    return option ? { id: option.value, label: text(option.label) } : { id: String(value), label: String(value) };
+  };
+
+  /** One field widget. `path` is the payload path; `line` is set inside a lines grid. */
+  const renderField = (
+    field: FieldMeta,
+    widget: LayoutItem['widget'],
+    label: string,
+    path: string,
+    value: unknown,
+    onChange: (value: unknown) => void,
+    cell?: { line: FormValues; placeholder?: string; errors?: readonly TypedError[] },
+  ) => {
+    const common = {
+      id: domId(command.name, path),
+      label,
+      required: cell ? cellRequired(field) : field.required,
+      errors: cell?.errors ?? errorMap.byPath[path],
+      onSuggestion: suggestion,
+      commandLabel,
+      onCommit,
+      labelHidden: cell !== undefined,
+      help: cell ? undefined : field.help ? text(field.help) : undefined,
+      onInputValidity: (valid: boolean) => {
+        if (valid) invalidInputs.current.delete(path);
+        else invalidInputs.current.add(path);
+      },
+      onResolving: (settled: Promise<void>) => {
+        resolving.current.add(settled);
+        void settled.finally(() => resolving.current.delete(settled));
+      },
+    };
+    const str = typeof value === 'string' ? value : value === null || value === undefined ? '' : String(value);
+    if (!cell && lockedFields?.includes(path)) {
+      // The record's own reference (or the version a restore sets back) is shown, never offered for change:
+      // an Edit of one record can never be saved onto another (spec slice-1-hardening H15, H17).
+      if (value && typeof value === 'object') {
+        // A reference shows its name as text, as the record does.
+        const option = value as LookupOption;
+        return (
+          <FieldShell id={common.id} label={label} required={field.required} errors={common.errors} onSuggestion={suggestion} commandLabel={commandLabel}>
+            {(aria) => (
+              <output {...aria} className="input input-static">
+                {option.label || option.id}
+              </output>
+            )}
+          </FieldShell>
+        );
+      }
+      return <TextWidget {...common} value={str} onChange={() => undefined} readOnly />;
+    }
+    // Lists (production-web.md mechanism 1): a text list is one input of values separated by commas, spaces or line
+    // breaks; a date list adds each picked day as a chip; an enum list is a group of check boxes.
+    if (field.type === 'text-list') {
+      const typed = Array.isArray(value) ? value.join(', ') : str;
+      return <TextWidget {...common} value={typed} onChange={onChange} wrap />;
+    }
+    if (field.type === 'date-list') {
+      const days = Array.isArray(value) ? (value as unknown[]).filter((d): d is string => typeof d === 'string' && d !== '') : [];
+      return <DateListWidget {...common} value={days} onChange={onChange} today={today} />;
+    }
+    if (field.type === 'enum' && field.multiple) {
+      const ticked = Array.isArray(value) ? (value as unknown[]).map(String) : str !== '' ? [str] : [];
+      return <CheckboxGroupWidget {...common} value={ticked} onChange={onChange} options={(field.options ?? []).map((o) => ({ value: o.value, label: text(o.label) }))} />;
+    }
+    // The text widget may be chosen for numbers and dates (catalog), but their values must still be
+    // parsed exactly: numbers and dates always get their own input.
+    const effective =
+      widget === 'text' && (field.type === 'integer' || field.type === 'decimal')
+        ? 'number'
+        : widget === 'text' && field.type === 'money'
+          ? 'money'
+          : widget === 'text' && field.type === 'date'
+            ? 'date'
+            : widget;
+    switch (effective) {
+      case 'number':
+        // A decimal's scale is its precision, not a display width: a quantity shows 3, not 3.000.
+        return <NumberWidget {...common} value={str} onChange={onChange} integer={field.type === 'integer'} scale={field.type === 'money' ? field.scale : undefined} />;
+      case 'money':
+        return <MoneyWidget {...common} value={str} onChange={onChange} scale={field.scale} currency={cell ? undefined : currencyFor(field)} />;
+      case 'date':
+        return <DateWidget {...common} value={str} onChange={onChange} today={today} placeholderDate={cell || str !== '' ? undefined : simulatedDate(field.name)} />;
+      case 'lookup':
+        if (field.type === 'reference') {
+          const entity = field.reference?.entity ?? field.name;
+          // A picker narrowed by what the form already says (spec ui-polish U37, U38), e.g. the payment's customer.
+          const filter = resolveLookupFilter(usableView?.fieldHints?.[path.replace(/\[\d+\]/g, '[]')]?.lookupFilter, values);
+          const missing = 'missing' in filter ? command.fields.find((f) => f.name === filter.missing) : undefined;
+          const search = (q: string) => ('filters' in filter && filter.filters ? client.lookup(entity, q, companyId, filter.filters) : client.lookup(entity, q, companyId));
+          if (field.multiple) {
+            // Several records (e.g. a count's counters): picked ones as tags, the picker adds one more.
+            const picked = Array.isArray(value) ? (value as (LookupOption | string)[]).filter((v) => v !== '' && v !== null && v !== undefined) : [];
+            return (
+              <MultiLookupWidget
+                {...common}
+                value={picked}
+                onChange={onChange}
+                {...('missing' in filter ? { blocked: t('lookup.fillFirst', { field: missing ? text(missing.label) : filter.missing }) } : {})}
+                searchKey={JSON.stringify(filter)}
+                search={search}
+              />
+            );
+          }
+          if (field.lookupInteger) {
+            // A line-number picker (production-web.md mechanism 6, PW116): a prefilled number shows as the option whose
+            // id equals it, asked with the lookup's filters only (never q=1, which would match 10 and 11 too).
+            // Ruling PW-E7: an option whose id is no whole number is a view problem. It is reported as invalid views
+            // are (the console) and never offered, so the picker cannot put a non-number into an integer field.
+            const hint = `fieldHints.${path.replace(/\[\d+\]/g, '[]')}`;
+            const wholeNumbers = (options: LookupOption[]) =>
+              options.filter((option) => {
+                if (/^-?\d+$/.test(option.id)) return true;
+                console.warn(`View ${usableView?.id ?? command.name}: view.invalid-shape at ${hint}: lookup option "${option.id}" is not a whole number.`);
+                return false;
+              });
+            const scope = `${entity}|${companyId}|${JSON.stringify(filter)}`;
+            const allOptions = () => {
+              let pending = exactOptions.current.get(scope);
+              if (!pending) {
+                const filters = 'filters' in filter ? filter.filters : undefined;
+                pending = client.lookup(entity, '', companyId, filters, EXACT_LOOKUP_LIMIT).then(wholeNumbers);
+                pending.catch(() => exactOptions.current.delete(scope));
+                exactOptions.current.set(scope, pending);
+              }
+              return pending;
+            };
+            return (
+              <ExactLookup
+                {...common}
+                value={value}
+                onChange={onChange}
+                {...('missing' in filter ? { blocked: t('lookup.fillFirst', { field: missing ? text(missing.label) : filter.missing }) } : {})}
+                searchKey={JSON.stringify(filter)}
+                search={(q) => search(q).then(wholeNumbers)}
+                options={allOptions}
+                placeholder={value ? undefined : cell?.placeholder}
+              />
+            );
+          }
+          return (
+            <LookupWidget
+              {...common}
+              value={value && typeof value === 'object' ? (value as LookupOption) : null}
+              onChange={onChange}
+              {...('missing' in filter ? { blocked: t('lookup.fillFirst', { field: missing ? text(missing.label) : filter.missing }) } : {})}
+              searchKey={JSON.stringify(filter)}
+              search={search}
+              placeholder={value ? undefined : cell?.placeholder}
+            />
+          );
+        }
+        return (
+          <LookupWidget {...common} value={enumValue(field, value)} onChange={(option) => onChange(option ? option.id : '')} search={enumSearch(field)} />
+        );
+      default:
+        // A line's free text wraps and grows rather than scrolling sideways (#239, F28).
+        return <TextWidget {...common} value={str} onChange={onChange} maxLength={field.maxLength} wrap={cell !== undefined && field.type === 'text'} />;
+    }
+  };
+
+  const renderLines = (item: LayoutItem) => {
+    const field = item.field;
+    const rows = Array.isArray(values[field.name]) ? (values[field.name] as FormValues[]) : [];
+    // Tertiary cells (a sales line's shipment and supply date, #478) are columns only behind the toggle, or when a line
+    // has a value or an error in them; the table stays narrow for a line typed by hand.
+    const open = lineFieldsOpen[field.name] === true;
+    if (!revealedLineFields.current.has(field.name)) revealedLineFields.current.set(field.name, new Set());
+    // Text that does not parse reveals its cell like an error does: it can never be hidden with the toggle (#479 review).
+    const problemPaths = [...Object.keys(errorMap.byPath), ...invalidInputs.current];
+    const columns = lineColumns(field.name, field.fields ?? [], rows, problemPaths, open, revealedLineFields.current.get(field.name)!);
+    const addLineId = domId(command.name, `${field.name}-add-line`);
+    const children = columns.shown;
+    const gridId = domId(command.name, `${field.name}-grid`);
+    const label = text(item.label);
+    const known = new Set(rows.flatMap((_, i) => children.map((c) => `${field.name}[${i}].${c.name}`)));
+    // The signed amount entered as Debit and Credit (spec general-journal-ui §3): two cells in its place, the totals and
+    // the running difference under the grid.
+    const amount = debitCreditChild(field, usableView)?.name;
+    const setDebitCredit = (index: number, side: 'debit' | 'credit', value: unknown) =>
+      setField(
+        field.name,
+        lines(field.name).map((line, i) => {
+          if (i !== index || !amount) return line;
+          const cells = debitCreditOf(line, amount);
+          const typed = typeof value === 'string' ? value : value === null || value === undefined ? '' : String(value);
+          return withDebitCredit(line, amount, side === 'debit' ? typed : cells.debit, side === 'credit' ? typed : cells.credit);
+        }),
+      );
+    // The line amount the simulation computed (F25): read only, never computed here (no rounding rule in the browser).
+    const amounts = showsLineAmount(field) ? simulatedLineAmounts(field.name) : null;
+    // What the server defaults for empty hinted cells, e.g. a line's tax category (spec vat-from-item T31).
+    const defaults = new Map(children.map((c) => [c.name, simulatedLineDefaults(field.name, c.name)] as const));
+    // The price a bound price rule gave a line left without one, and the rule's title (spec price-rules PR55).
+    const rulePrices = simulatedRulePrices(field);
+    // Errors on the lines as a whole, or on lines and fields the grid does not show.
+    const gridErrors = Object.entries(errorMap.byPath)
+      .filter(([path]) => path === field.name || (path.startsWith(`${field.name}[`) && !known.has(path)))
+      .flatMap(([, list]) => list);
+
+    return (
+      <div className="lines-editor" role="group" aria-label={label}>
+        <table id={gridId} className="grid lines-grid">
+          <caption className="visually-hidden">{label}</caption>
+          <thead>
+            <tr>
+              <th scope="col" className="lines-index">
+                #
+              </th>
+              {children.map((child) => {
+                const kind = child.type === 'money' ? 'money' : child.type === 'integer' || child.type === 'decimal' ? 'number' : 'text';
+                if (child.name === amount) {
+                  return [t('form.debit'), t('form.credit')].map((side) => (
+                    <th key={`${child.name}-${side}`} scope="col" data-align="right">
+                      {columnHeader({ key: child.name, label: side, kind, currency: currencyFor(child) })}
+                    </th>
+                  ));
+                }
+                return (
+                  <th key={child.name} scope="col" data-align={kind === 'text' ? 'left' : 'right'}>
+                    {columnHeader({ key: child.name, label: text(child.label), kind, currency: currencyFor(child) })}
+                    {cellRequired(child) && (
+                      <span className="field-required" aria-hidden="true">
+                        {' '}
+                        *
+                      </span>
+                    )}
+                  </th>
+                );
+              })}
+              {amounts && (
+                <th scope="col" data-align="right" className="lines-amount">
+                  {/* No "(EUR)" here: the unit price header already names the currency once (FormRenderer.realContracts test). */}
+                  {t('form.amount')}
+                </th>
+              )}
+              <th scope="col">
+                <span className="visually-hidden">{t('form.remove')}</span>
+              </th>
+            </tr>
+          </thead>
+          <tbody>
+            {rows.length === 0 && (
+              <tr>
+                <td colSpan={children.length + (amounts ? 3 : 2) + (amount ? 1 : 0)} className="grid-empty">
+                  {t('form.noLines')}
+                </td>
+              </tr>
+            )}
+            {rows.map((row, index) => (
+              <tr key={String(row[ROW_KEY] ?? index)} data-lines={field.name} data-index={index}>
+                <td className="lines-index">{index + 1}</td>
+                {children.map((child) => {
+                  if (child.name === amount) {
+                    const path = `${field.name}[${index}].${child.name}`;
+                    const cells = debitCreditOf(row, amount);
+                    // The server's error on the amount shows on the filled cell, Debit when both are empty (GJU39); a row
+                    // with both is invalid on its Debit cell (GJU36).
+                    const onCredit = cells.credit !== '' && cells.debit === '';
+                    const server = errorMap.byPath[path] ?? [];
+                    const both: TypedError[] = hasBoth(row, amount) ? [{ code: 'client.debit-and-credit', message: t('form.debitAndCredit'), field: path }] : [];
+                    const cell = { ...child, required: false };
+                    const n = { n: index + 1 };
+                    return [
+                      <td key={`${child.name}-debit`}>
+                        {renderField(cell, widgetFor(child), `${t('form.debit')}, ${t('form.line', n)}`, path, cells.debit, (v) => setDebitCredit(index, 'debit', v), {
+                          line: row,
+                          errors: [...both, ...(onCredit ? [] : server)],
+                        })}
+                      </td>,
+                      <td key={`${child.name}-credit`}>
+                        {renderField(cell, widgetFor(child), `${t('form.credit')}, ${t('form.line', n)}`, `${path}#credit`, cells.credit, (v) => setDebitCredit(index, 'credit', v), {
+                          line: row,
+                          errors: onCredit ? server : [],
+                        })}
+                      </td>,
+                    ];
+                  }
+                  return (
+                  <td key={child.name} data-field={child.name} className={widgetFor(child) === 'text' && child.type === 'text' ? 'lines-cell-wide' : undefined}>
+                    {renderField(
+                      child,
+                      // Line fields use the same catalog rules as top-level fields.
+                      child.type === 'lines' ? 'text' : widgetFor(child),
+                      `${text(child.label)}, ${t('form.line', { n: index + 1 })}`,
+                      `${field.name}[${index}].${child.name}`,
+                      row[child.name],
+                      (value) => setLineField(field.name, index, child.name, value),
+                      { line: row, placeholder: defaults.get(child.name)?.[index] ? t('form.defaultValue', { value: defaults.get(child.name)![index]! }) : undefined },
+                    )}
+                    {child.name === 'unitPrice' && rulePrices?.[index] && (
+                      <div className="line-simulated">
+                        <span className="numeric">{rulePrices[index]!.price}</span>
+                        {rulePrices[index]!.rule && <PriceRuleMarker rule={rulePrices[index]!.rule} />}
+                      </div>
+                    )}
+                  </td>
+                  );
+                })}
+                {amounts && (
+                  <td className="lines-amount numeric">
+                    {amounts[index] ?? ''}
+                  </td>
+                )}
+                <td>
+                  {/* Out of the Tab order: Tab goes from cell to cell; Ctrl+Delete removes the line (F27). */}
+                  <button
+                    type="button"
+                    className="button button-small button-quiet"
+                    tabIndex={-1}
+                    aria-label={t('form.removeLine', { n: index + 1 })}
+                    title={`${t('form.removeLine', { n: index + 1 })} (Ctrl+Delete)`}
+                    aria-keyshortcuts="Control+Delete"
+                    onClick={() => removeLine(field.name, index)}
+                  >
+                    {/* An icon keeps the lines table narrow enough to sit beside the Simulation panel (#222). */}
+                    <IconTrash size={16} stroke={1.75} aria-hidden="true" />
+                  </button>
+                </td>
+              </tr>
+            ))}
+          </tbody>
+        </table>
+        <div className="lines-actions">
+          <button id={addLineId} type="button" className="button button-small" onClick={() => addLine(field.name, field)}>
+            <IconPlus size={14} stroke={1.75} aria-hidden="true" />
+            {t('form.addLine')}
+          </button>
+          {columns.hasTertiary && (open || columns.hidden.length > 0) && (
+            <button
+              type="button"
+              className="button button-small button-quiet"
+              aria-expanded={open}
+              aria-controls={gridId}
+              title={open ? undefined : columns.hidden.map((c) => text(c.label)).join(', ')}
+              onClick={(event) => {
+                const button = event.currentTarget;
+                flushSync(() => setLineFieldsOpen((o) => ({ ...o, [field.name]: !open })));
+                // "Fewer line fields" with every tertiary cell revealed removes the toggle: focus goes to Add line, not the body.
+                if (!button.isConnected) document.getElementById(addLineId)?.focus();
+              }}
+            >
+              {open ? <IconChevronUp size={14} stroke={1.75} aria-hidden="true" /> : <IconChevronDown size={14} stroke={1.75} aria-hidden="true" />}
+              {open ? t('form.fewerLineFields') : t('form.moreLineFields')}
+            </button>
+          )}
+        </div>
+        {/* A cell's help once under the grid, named by its column. */}
+        {/* Scoped to order lines with a price rule (spec price-rules "Forms"): their optional unit price's hint. */}
+        {(field.fields ?? []).some((f) => f.name === 'priceRule') && children.some((c) => c.help) && (
+          <div className="lines-help">
+            {children
+              .filter((c) => c.help)
+              .map((c) => (
+                <div key={c.name} className="field-help">
+                  {`${text(c.label)}: ${text(c.help)}`}
+                </div>
+              ))}
+          </div>
+        )}
+        {amount && <DebitCreditTotals totals={debitCreditTotals(rows, amount)} idPrefix={domId(command.name, `${field.name}-totals`)} />}
+        {gridErrors.length > 0 && <ErrorDisplay errors={gridErrors} variant="inline" onSuggestion={suggestion} commandLabel={commandLabel} />}
+      </div>
+    );
+  };
+
+  const renderItem = (item: LayoutItem) => (
+    <div key={item.path} className="form-item" style={{ gridColumn: `span ${item.span}` }}>
+      {item.widget === 'grid'
+        ? renderLines(item)
+        : renderField(item.field, item.widget, text(item.label), item.path, values[item.path], (value) => setField(item.path, value))}
+    </div>
+  );
+
+  // A collapsed section opens when an error lands in it, so no refusal is hidden.
+  const hasErrors = (section: (typeof layout.sections)[number]) =>
+    section.items.some((i) => Object.keys(errorMap.byPath).some((p) => p === i.path || p.startsWith(`${i.path}[`)));
+
+  const title = usableView ? text(usableView.title) : text(command.label);
+  const sections = layout.sections.map((section) => {
+    const body = (
+      <FormSection key={section.id} title={section.title ? text(section.title) : undefined} columns={section.columns}>
+        {section.items.map(renderItem)}
+      </FormSection>
+    );
+    if (!section.collapsed) return body;
+    return (
+      <details key={section.id} className="form-more" open={moreOpen || hasErrors(section)}>
+        <summary
+          onClick={(e) => {
+            e.preventDefault(); // state drives `open`, so it behaves the same in every browser
+            setMoreOpen((o) => !o);
+          }}
+        >
+          {t('form.moreFields')}
+        </summary>
+        <FormSection columns={section.columns}>{section.items.map(renderItem)}</FormSection>
+      </details>
+    );
+  });
+
+  return (
+    <div ref={layoutRef} className={previewEnabled ? `form-layout form-layout-preview${stacked ? ' form-layout-stacked' : ''}` : 'form-layout'}>
+      {/* Measured for the layout: the width the fields really get, without the preview column. */}
+      <div ref={containerRef} className="form-main">
+        <h1 className="page-title">{title}</h1>
+        {viewIssues.length > 0 && <p className="notice notice-warning">{t('form.invalidView')}</p>}
+        {browserZoneNote && !committed && hasDateField(command.fields) && (
+          <p className="notice" role="note">
+            {t('form.timeZoneFallback', { zone: browserTimeZone() })}
+          </p>
+        )}
+        {committed && landing ? (
+          <p className="muted">{t('app.loading')}</p>
+        ) : committed ? (
+          <CommittedResult result={committed} onNew={startNew} records={records ?? []} onOpenRecord={onOpenRecord} warningLabel={warningLabel} commandLabel={commandLabel} />
+        ) : (
+          <form ref={formRef} className="form" noValidate onSubmit={submit} onKeyDown={onKeyDown} onBlur={onFieldLeft} aria-label={title}>
+            {errorMap.unplaced.length > 0 && <ErrorDisplay errors={errorMap.unplaced} onSuggestion={suggestion} commandLabel={commandLabel} />}
+            {errors.length > 0 && errorMap.unplaced.length === 0 && (
+              <p className="visually-hidden" role="alert">
+                {t('form.refused')}
+              </p>
+            )}
+            {sections}
+            {usableView?.queryPreview && (
+              <QueryPreviewPanel
+                preview={usableView.queryPreview}
+                fields={command.fields}
+                values={values}
+                client={client}
+                companyId={companyId}
+                query={queries?.find((q) => q.name === usableView.queryPreview?.query)}
+                currency={currency}
+                delay={simulateDelay}
+              />
+            )}
+            {takesFiles && (
+              <SourceDocuments
+                uploads={uploads}
+                unlinked={unlinked}
+                busy={submitting}
+                onTryAgain={() => void linkAgain()}
+                onOpenPosted={() => {
+                  // A lasting refusal (FU44): go to the posted record, where the file can be added on its Attachments tab.
+                  if (!unlinked) return;
+                  const result = unlinked.result;
+                  setUnlinked(null);
+                  finishCommit(result);
+                }}
+              />
+            )}
+            {asksReason && (
+              <ReasonField
+                id={domId(command.name, REASON_FIELD)}
+                value={reason}
+                onChange={setReason}
+                errors={reasonErrors}
+                onSuggestion={suggestion}
+                commandLabel={commandLabel}
+              />
+            )}
+            <div className="form-actions">
+              <button
+                type="submit"
+                className="button button-primary"
+                disabled={submitting || filesHold || postBlock(values) !== null}
+                aria-keyshortcuts="Control+Enter"
+                {...(takesFiles && uploads.blocked ? { 'aria-describedby': domId(command.name, 'files-blocked') } : {})}
+              >
+                {text(command.label)}
+              </button>
+              <span className="form-shortcut" aria-hidden="true">
+                {t('form.shortcut')}
+              </span>
+              {submitting && <span className="form-status">{t('form.saving')}</span>}
+              {takesFiles && uploads.blocked && (
+                <span id={domId(command.name, 'files-blocked')} className="form-status">
+                  {t('upload.formBlocked')}
+                </span>
+              )}
+            </div>
+          </form>
+        )}
+      </div>
+      {previewEnabled && !committed && (
+        <aside ref={previewRef} className="preview" aria-labelledby={`${domId(command.name, 'preview')}-title`} aria-busy={preview.running}>
+          <h2 id={`${domId(command.name, 'preview')}-title`} className="section-title">
+            {t('preview.title')}
+          </h2>
+          <p className="muted">{t('preview.help')}</p>
+          {preview.running && !incomplete && <p className="muted">{t('preview.running')}</p>}
+          {!previewResult && (incomplete || !preview.running) && <p className="muted">{t(incomplete ? 'preview.incomplete' : 'preview.empty')}</p>}
+          {previewResult && previewResult.status === 'refused' && (
+            <div className="preview-refused">
+              <p className="preview-refused-title">{t('preview.refused')}</p>
+              <ErrorDisplay errors={previewResult.errors} variant="inline" onSuggestion={suggestion} commandLabel={commandLabel} />
+            </div>
+          )}
+          {previewResult && previewResult.status !== 'refused' && (
+            <>
+              {/* Above the number and the lines: what the command would be accepted despite (spec command-warnings CW70). */}
+              <WarningList warnings={previewResult.warnings} label={warningLabel} commandLabel={commandLabel} />
+              {previewResult.numbers.map((n) => (
+                <p key={`${n.series}-${n.number}`} className="preview-number">
+                  {t('preview.number')}: <strong>{n.number}</strong> {n.preview && <span className="muted">({t('preview.notDrawn')})</span>}
+                </p>
+              ))}
+              <PreviewTotals totals={usableView?.totals ?? []} result={previewResult} currency={previewCurrency()} />
+              {(usableView?.previewLists ?? []).map((list) => (
+                <PreviewList key={`${list.event}.${list.field}`} list={list} result={previewResult} />
+              ))}
+              {journalPreview && <JournalLinesTable caption={t('preview.journalLines')} lines={previewResult.journalLines} />}
+            </>
+          )}
+        </aside>
+      )}
+    </div>
+  );
+}
+
+
+/** Where a command's reason travels when it has no member of its own (spec provenance-and-activity-log section 1). */
+const REASON_FIELD = 'provenance.reason';
+
+/** The most characters of a reason. */
+const REASON_MAX_LENGTH = 1000;
+
+/**
+ * The required Reason / Põhjus of a command that needs one (spec provenance-and-activity-log PV51): multi-line text, at
+ * most 1000 characters, placed after the form's sections; it is kept in the activity log.
+ */
+function ReasonField({
+  id,
+  value,
+  onChange,
+  errors,
+  onSuggestion,
+  commandLabel,
+}: {
+  id: string;
+  value: string;
+  onChange: (value: string) => void;
+  errors: readonly TypedError[];
+  onSuggestion: (suggestion: SuggestedCommand) => void;
+  commandLabel: ((command: string) => string) | undefined;
+}) {
+  const { t } = useI18n();
+  return (
+    <FormSection columns={1}>
+      <div className="form-item">
+        <FieldShell
+          id={id}
+          label={t('form.reason')}
+          required
+          help={t('form.reasonHint')}
+          errors={errors.length > 0 ? errors : undefined}
+          onSuggestion={onSuggestion}
+          commandLabel={commandLabel}
+        >
+          {(aria) => (
+            <textarea {...aria} {...NO_AUTOFILL} className="input" rows={3} maxLength={REASON_MAX_LENGTH} value={value} onChange={(e) => onChange(e.target.value)} />
+          )}
+        </FieldShell>
+      </div>
+    </FormSection>
+  );
+}
+
+/** Focusable inputs a person types into, in form order. */
+const EDITABLE = 'input:not([readonly]):not([disabled]):not([type="hidden"]), textarea:not([readonly]):not([disabled]), select:not([disabled])';
+const ISO_DATE = /^\d{4}-\d{2}-\d{2}$/;
+const decimalsOf = (v: string) => (v.includes('.') ? v.length - v.indexOf('.') - 1 : 0);
+
+/** Form values compared for "dirty": UI-only row keys left out. */
+const snapshot = (values: FormValues) => JSON.stringify(values, (key, value: unknown) => (key === ROW_KEY ? undefined : value));
+
+/**
+ * A designed form view's starting values (#238, F18–F20): `$today` is the form's today (the company's zone
+ * when known); anything else is a literal. Values given by the caller (a record action's prefill) win.
+ */
+function withViewDefaults(command: CommandMeta, view: ViewDefinition | undefined, values: FormValues, given: FormValues | undefined, today: string): FormValues {
+  let next = values;
+  // A journal has at least a debit and a credit line: a Debit/Credit grid opened without lines starts with two blank
+  // ones (spec recurring-journal-ui RJ42, RJ80). A blank line is never sent (form-usability decision 9).
+  for (const field of command.fields) {
+    if (field.type !== 'lines' || (given && field.name in given) || !debitCreditChild(field, view)) continue;
+    const rows = Array.isArray(next[field.name]) ? (next[field.name] as FormValues[]) : [];
+    if (rows.length < 2) next = { ...next, [field.name]: [...rows, ...Array.from({ length: 2 - rows.length }, () => emptyLine(field))] };
+  }
+  const defaults = Object.entries(view?.defaults ?? {}).filter(([name]) => !(given && name in given) && command.fields.some((f) => f.name === name && f.type !== 'lines'));
+  if (defaults.length === 0) return next;
+  return { ...next, ...Object.fromEntries(defaults.map(([name, value]) => [name, value === '$today' ? today : value])) };
+}
+
+/**
+ * Every empty required field as a "Required." error (F30): top-level fields and every cell of every line; a
+ * required lines field without lines is marked on the field. Ids are filled by the client.
+ */
+function missingRequired(command: CommandMeta, values: FormValues, message: string): TypedError[] {
+  const missing = (field: string): TypedError => ({ code: 'client.required', message, field, rule: 'required' });
+  return command.fields.flatMap((field) => {
+    if (field.type === 'id') return [];
+    const value = values[field.name];
+    if (field.type === 'lines') {
+      const rows = Array.isArray(value) ? (value as FormValues[]) : [];
+      if (field.required && rows.length === 0) return [missing(field.name)];
+      // A blank line is not sent and not marked; when every line is blank, the first is the one to fill.
+      const anyFilled = rows.some((line) => !isBlankLine(field, line));
+      return rows.flatMap((line, i) =>
+        (anyFilled ? !isBlankLine(field, line) : i === 0)
+          ? (field.fields ?? []).filter((child) => cellRequired(child) && child.type !== 'id' && !filled(line[child.name])).map((child) => missing(`${field.name}[${i}].${child.name}`))
+          : [],
+      );
+    }
+    return field.required && !filled(value) ? [missing(field.name)] : [];
+  });
+}
+
+/** The server's errors plus the required marks on fields it said nothing about (merged, not replaced). */
+function withMissing(server: readonly TypedError[], missing: readonly TypedError[]): TypedError[] {
+  const said = new Set(server.map((e) => (e.field ? normalizeFieldPath(e.field) : '')));
+  return [...server, ...missing.filter((e) => !said.has(e.field ?? ''))];
+}
+
+/** A line with nothing in it yet (a typed Debit or Credit counts, even while the line has no amount). */
+const isBlankLine = (field: FieldMeta, line: FormValues) =>
+  (field.fields ?? []).every((child) => child.type === 'id' || !filled(line[child.name])) && !filled(line[DEBIT_KEY]) && !filled(line[CREDIT_KEY]);
+
+/** The values without blank lines: what simulate and Post send (Business Central ignores a blank line). */
+function withoutBlankLines(command: CommandMeta, values: FormValues): FormValues {
+  const out = { ...values };
+  for (const field of command.fields) {
+    if (field.type === 'lines' && Array.isArray(values[field.name])) out[field.name] = (values[field.name] as FormValues[]).filter((line) => !isBlankLine(field, line));
+  }
+  return out;
+}
+
+/**
+ * The server's errors on the lines it got, renumbered to the form's lines: blank lines were not sent, so
+ * the server's `lines[1]` is the form's second non-blank line.
+ */
+function toFormLines(command: CommandMeta, values: FormValues, errors: readonly TypedError[]): TypedError[] {
+  const sentIndex = new Map<string, number[]>();
+  for (const field of command.fields) {
+    if (field.type !== 'lines' || !Array.isArray(values[field.name])) continue;
+    sentIndex.set(field.name, (values[field.name] as FormValues[]).flatMap((line, i) => (isBlankLine(field, line) ? [] : [i])));
+  }
+  return errors.map((error) => {
+    if (!error.field) return error;
+    const path = normalizeFieldPath(error.field);
+    const m = /^([^.[]+)\[(\d+)\](.*)$/.exec(path);
+    const formIndex = m ? sentIndex.get(m[1]!)?.[Number(m[2])] : undefined;
+    return m && formIndex !== undefined ? { ...error, field: `${m[1]}[${formIndex}]${m[3]}` } : error;
+  });
+}
+
+/** A path of an input problem after line `removed` of `lines` is removed: gone, moved up one, or unchanged. */
+function shiftLinePath(path: string, lines: string, removed: number): string[] {
+  const m = /^([^.[]+)\[(\d+)\](.*)$/.exec(path);
+  if (!m || m[1] !== lines) return [path];
+  const index = Number(m[2]);
+  if (index === removed) return [];
+  return [index > removed ? `${lines}[${index - 1}]${m[3]}` : path];
+}
+
+/**
+ * Whether a line cell must be filled: required and not nullable. A required, nullable member (a budget line's optional
+ * resource, #352) must be sent but may be null: left blank it is sent as null, so it neither blocks the simulation nor
+ * is marked "Required.".
+ */
+const cellRequired = (child: FieldMeta) => child.required && !child.nullable;
+
+/** True when a value counts as filled: not empty text, null or undefined. */
+const filled = (value: unknown) => value !== '' && value !== null && value !== undefined;
+
+/**
+ * Whether every required field has a value: top-level fields and every field of every line of a
+ * lines field; a required lines field needs at least one line. Ids are filled by the client.
+ */
+function requiredFilled(command: CommandMeta, values: FormValues): boolean {
+  return command.fields.every((field) => {
+    if (field.type === 'id') return true;
+    const value = values[field.name];
+    if (field.type === 'lines') {
+      const lines = (Array.isArray(value) ? (value as FormValues[]) : []).filter((line) => !isBlankLine(field, line));
+      if (field.required && lines.length === 0) return false;
+      return lines.every((line) => (field.fields ?? []).every((child) => !cellRequired(child) || child.type === 'id' || filled(line[child.name])));
+    }
+    return !field.required || filled(value);
+  });
+}
+
+/** The name of the field holding the currency of the command's money fields (top level or in lines), if any. */
+function currencyFieldOf(command: CommandMeta): string | undefined {
+  const money = command.fields.flatMap((f) => (f.type === 'lines' ? (f.fields ?? []) : [f])).filter((f) => f.type === 'money' && f.currencyField);
+  return money.map((f) => f.currencyField).find((name) => command.fields.some((f) => f.name === name));
+}
+
+/**
+ * The currency field of the money the command must be sent with: a required money field, or a required money field of
+ * required lines. A command that creates or posts something states its amounts; a command that changes a record
+ * leaves out what it does not change (spec ui-hints open question 3), so it has none.
+ */
+function requiredCurrencyFieldOf(command: CommandMeta): string | undefined {
+  const money = command.fields
+    .filter((f) => f.required)
+    .flatMap((f) => (f.type === 'lines' ? (f.fields ?? []).filter((c) => c.required) : [f]))
+    .filter((f) => f.type === 'money' && f.currencyField);
+  return money.map((f) => f.currencyField).find((name) => command.fields.some((f) => f.name === name));
+}
+
+/**
+ * Starts the currency field of the command's money fields with the company's base currency, so the
+ * person sees (and sends) the currency the amounts are in. Values given by the caller win. Only on a command that
+ * creates something (its amounts are required): a change command (crm.update-opportunity, sales.update-quote) keeps
+ * the currency it does not change, so nothing is filled in there (spec ui-hints open question 3).
+ */
+function withCurrencyDefault(command: CommandMeta, values: FormValues, currency: string | undefined, given: FormValues | undefined): FormValues {
+  const name = requiredCurrencyFieldOf(command);
+  if (!name || !currency || (given && name in given) || (values[name] !== '' && values[name] !== undefined)) return values;
+  return { ...values, [name]: currency };
+}
+
+/**
+ * Total debit, total credit and the difference under a Debit / Credit lines grid (spec general-journal-ui GJU34): exact
+ * decimals padded to two places in the UI language, each a status element named by its label. Display only; the server
+ * checks the balance.
+ */
+function DebitCreditTotals({ totals, idPrefix }: { totals: { debit: string; credit: string; difference: string }; idPrefix: string }) {
+  const { t, locale } = useI18n();
+  const shown = [
+    { key: 'debit', label: t('form.totalDebit'), value: totals.debit },
+    { key: 'credit', label: t('form.totalCredit'), value: totals.credit },
+    { key: 'difference', label: t('form.difference'), value: totals.difference },
+  ];
+  return (
+    <div className="lines-totals">
+      {shown.map(({ key, label, value }) => (
+        <div key={key} className={key === 'difference' ? 'lines-total lines-total-difference' : 'lines-total'}>
+          <span id={`${idPrefix}-${key}`} className="lines-total-label">
+            {label}
+          </span>
+          <output role="status" aria-labelledby={`${idPrefix}-${key}`} className="lines-total-value numeric">
+            {formatDecimal(value, locale, Math.max(2, decimalsOf(value)))}
+          </output>
+        </div>
+      ))}
+    </div>
+  );
+}
+
+/** Amounts of the designed view's totals, read from the simulate result's events; nothing is computed here. */
+function PreviewTotals({ totals, result, currency }: { totals: readonly ViewTotal[]; result: CommandResult; currency: string | undefined }) {
+  const { t, text, locale } = useI18n();
+  const shown = totals
+    .map((total) => {
+      const raw = result.events.find((e) => e.type === total.event)?.data[total.field];
+      const value = typeof raw === 'number' ? String(raw) : typeof raw === 'string' ? raw : '';
+      return { total, value };
+    })
+    .filter((x) => isCanonicalDecimal(x.value));
+  if (shown.length === 0) return null;
+  const decimals = (v: string) => (v.includes('.') ? v.length - v.indexOf('.') - 1 : 0);
+  return (
+    <section className="preview-totals-section" aria-label={t('preview.totals')}>
+      <h3 className="preview-subtitle">{t('preview.totals')}</h3>
+      <dl className="preview-totals">
+      {shown.map(({ total, value }) => (
+        <div key={`${total.event}.${total.field}`} className="preview-total">
+          <dt>{currency ? `${text(total.label)} (${currency})` : text(total.label)}</dt>
+          <dd className="numeric">{formatDecimal(value, locale, Math.max(2, decimals(value)))}</dd>
+        </div>
+      ))}
+      </dl>
+    </section>
+  );
+}
+
+/** One of a form view's preview lists (`previewLists`): the rows of an event's list member, as the simulation returned them. */
+function PreviewList({ list, result }: { list: ViewPreviewList; result: CommandResult }) {
+  const { text } = useI18n();
+  const raw = result.events.find((e) => e.type === list.event)?.data[list.field];
+  const rows = Array.isArray(raw) ? raw.filter((r): r is Record<string, unknown> => typeof r === 'object' && r !== null && !Array.isArray(r)) : [];
+  if (rows.length === 0) return null;
+  const label = text(list.label);
+  const cell = (value: unknown) => (typeof value === 'string' || typeof value === 'number' ? String(value) : typeof value === 'boolean' ? String(value) : '—');
+  return (
+    <section className="preview-list" aria-label={label}>
+      <h3 className="preview-subtitle">{label}</h3>
+      <div className="grid-scroll">
+        <table className="grid">
+          <thead>
+            <tr>
+              {list.columns.map((c) => (
+                <th key={c.field} scope="col">
+                  {text(c.label)}
+                </th>
+              ))}
+            </tr>
+          </thead>
+          <tbody>
+            {rows.map((row, i) => (
+              <tr key={i}>
+                {list.columns.map((c) => (
+                  <td key={c.field}>{cell(row[c.field])}</td>
+                ))}
+              </tr>
+            ))}
+          </tbody>
+        </table>
+      </div>
+    </section>
+  );
+}
+
+/** A value's identity for change detection: a picked option by its id, anything else as itself. */
+/** The labels of the fields the warnings name, by path (decision 14): what the landing shows them with. */
+function warningFieldLabels(fields: readonly FieldMeta[], warnings: readonly TypedError[]): Record<string, LocalizedText> {
+  const labels: Record<string, LocalizedText> = {};
+  for (const warning of warnings) {
+    const label = warningFieldLabel(fields, warning.field);
+    if (warning.field && label) labels[warning.field] = label;
+  }
+  return labels;
+}
+
+function identity(value: unknown): unknown {
+  return value && typeof value === 'object' && 'id' in value ? (value as { id: unknown }).id : value;
+}
+
+function CommittedResult({
+  result,
+  onNew,
+  records,
+  onOpenRecord,
+  warningLabel,
+  commandLabel,
+}: {
+  result: CommandResult;
+  onNew: () => void;
+  records: readonly RecordMeta[];
+  onOpenRecord: ((entity: string, id: string) => void) | undefined;
+  /** The label of the field a warning names (decision 14). */
+  warningLabel: (warning: TypedError) => string | undefined;
+  commandLabel: ((command: string) => string) | undefined;
+}) {
+  const { t, text } = useI18n();
+  const eventLabels = useContext(EventLabelsContext);
+  // The record the command created or changed: the first event on a stream of a record type.
+  const opened = onOpenRecord
+    ? result.events
+        .map((event) => {
+          const target = event.stream ? recordForStreams([event.stream], records) : null;
+          const meta = target ? records.find((r) => r.entity === target.entity) : undefined;
+          return target && meta ? { target, meta, event } : null;
+        })
+        .find((x) => x !== null)
+    : undefined;
+  const nameOf = (value: unknown) => (typeof value === 'string' || typeof value === 'number' ? String(value) : '');
+  const openName = opened
+    ? [text(opened.meta.label), nameOf(opened.event.data[opened.meta.numberField ?? '']) || nameOf(opened.event.data[opened.meta.titleField])]
+        .filter(Boolean)
+        .join(' ')
+    : '';
+  const newButton = useRef<HTMLButtonElement>(null);
+  useEffect(() => newButton.current?.focus(), []);
+  return (
+    <section className="result" aria-live="polite">
+      <p className="result-status">
+        <Tag tone="success">{t('form.committed')}</Tag>
+        {result.numbers.map((n) => (
+          <strong key={`${n.series}-${n.number}`} className="result-number">
+            {n.number}
+          </strong>
+        ))}
+      </p>
+      {/* What the commit was accepted despite, every step's in order (spec command-warnings CW79-CW81). */}
+      <WarningList warnings={result.warnings} label={warningLabel} {...(commandLabel ? { commandLabel } : {})} />
+      {result.events.some((e) => e.type !== 'record.saved') && (
+        <p className="muted">
+          {t('result.events')}:{' '}
+          {result.events
+            .filter((e) => e.type !== 'record.saved')
+            // By the event's label in the UI language (explain-palette-et E21), else its contract name.
+            .map((e) => {
+              const label = eventLabels.find((m) => m.name === e.type)?.label;
+              return label ? text(label) : e.type;
+            })
+            .join(', ')}
+        </p>
+      )}
+      {result.journalLines.length > 0 && <JournalLinesTable caption={t('preview.journalLines')} lines={result.journalLines} />}
+      <div className="form-actions">
+        {opened && onOpenRecord && (
+          <a
+            className="button button-primary"
+            href={`/records/${encodeURIComponent(opened.target.entity)}/${encodeURIComponent(opened.target.id)}`}
+            onClick={(e) => {
+              e.preventDefault();
+              onOpenRecord(opened.target.entity, opened.target.id);
+            }}
+          >
+            {t('result.open', { name: openName })}
+          </a>
+        )}
+        <button ref={newButton} type="button" className="button" onClick={onNew}>
+          {t('form.newEntry')}
+        </button>
+      </div>
+    </section>
+  );
+}
+
+/** True when the form has a date field, at the top or in its lines (where "today" matters, spec company-time-zone W5). */
+function hasDateField(fields: readonly FieldMeta[]): boolean {
+  return fields.some((f) => f.type === 'date' || (f.fields !== undefined && hasDateField(f.fields)));
+}
+
+/**
+ * The "Source documents" section of a form that takes files (spec file-upload FU35-FU40): "Add files" and the drop zone,
+ * each file's progress, the stored files with "Remove …" (no call: the bytes stay unlinked), failed or refused files
+ * with "Remove …" (FU43), and after a committed posting whose files could not be linked, the alert with "Try again"
+ * and "Open {number}" (FU39, FU44).
+ */
+function SourceDocuments({
+  uploads,
+  unlinked,
+  busy,
+  onTryAgain,
+  onOpenPosted,
+}: {
+  uploads: ReturnType<typeof useFileUploads>;
+  unlinked: Unlinked | null;
+  busy: boolean;
+  onTryAgain: () => void;
+  onOpenPosted: () => void;
+}) {
+  const { t } = useI18n();
+  const titleId = useId();
+  return (
+    <section className="form-section source-documents" aria-labelledby={titleId}>
+      <h2 id={titleId} className="section-title">
+        {t('upload.formSection')}
+      </h2>
+      {unlinked && (
+        <div className="notice notice-danger" role="alert">
+          {unlinked.failures.map(({ item, reason }) => (
+            <p key={item.key}>{t('upload.formAttachFailed', { number: unlinked.number, name: item.content.fileName, reason })}</p>
+          ))}
+          <div className="button-row">
+            <button type="button" className="button" disabled={busy} onClick={onTryAgain}>
+              {t('upload.tryAgain')}
+            </button>
+            <button type="button" className="button" disabled={busy} onClick={onOpenPosted}>
+              {t('upload.openPosted', { number: unlinked.number })}
+            </button>
+          </div>
+        </div>
+      )}
+      {!unlinked && <FileDropZone onFiles={uploads.add} />}
+      <UploadList items={uploads.items} onRetry={uploads.retry} onRemove={unlinked ? undefined : uploads.remove} />
+      {uploads.stored.length > 0 && (
+        <ul className="source-documents-list">
+          {uploads.stored.map((item) => (
+            <li key={item.key}>
+              <span>{item.content.fileName}</span>
+              {!unlinked && (
+                <>
+                  {' '}
+                  <button
+                    type="button"
+                    className="button-link"
+                    aria-label={t('upload.remove', { name: item.content.fileName })}
+                    onClick={() => uploads.remove(item.key)}
+                  >
+                    {t('upload.confirmRemove')}
+                  </button>
+                </>
+              )}
+            </li>
+          ))}
+        </ul>
+      )}
+    </section>
+  );
+}
