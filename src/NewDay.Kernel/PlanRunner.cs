@@ -236,6 +236,17 @@ public sealed class PlanRunner
                 break;
             }
 
+            // A command only a person commits in some cases (IPersonCommitRule, numbering-rules decision 26), checked for
+            // the step's run context: the plan's, or the requester's for a command an approval runs, never the approver's.
+            // Unlike the reason rule it holds for approval runs and sync-reactor follow-ups too. Execute refuses the step
+            // before any hook; simulate runs it as for a person and appends the error to its warnings.
+            var needsPerson = PersonCommitRequired(stepContext, command);
+            if (needsPerson is not null && mode == ExecutionMode.Execute)
+            {
+                steps.Add(Refused(command, [], needsPerson));
+                break;
+            }
+
             // A follow-up of an approval's run is compared, as decided, with the next follow-up the approval stores, before
             // its hooks run (decision 8).
             var comparing = placement.FollowUp && approvalId is { } runOf
@@ -263,6 +274,26 @@ public sealed class PlanRunner
             if (missingReason is not null)
             {
                 step = step with { Warnings = [.. step.Warnings, missingReason] };
+            }
+
+            // The rule is checked again on the command as decided: a defaulter or a decision rule may have changed it
+            // (review minor 2). Nothing changes a define today; this keeps a later defaulter from making an agent's plain
+            // define a member after the check.
+            if (needsPerson is null && step.Succeeded && !ReferenceEquals(step.Command, run)
+                && PersonCommitRequired(stepContext, step.Command) is { } decidedNeedsPerson)
+            {
+                if (mode == ExecutionMode.Execute)
+                {
+                    steps.Add(Refused(command, [], decidedNeedsPerson));
+                    break;
+                }
+
+                needsPerson = decidedNeedsPerson;
+            }
+
+            if (needsPerson is not null)
+            {
+                step = step with { Warnings = [.. step.Warnings, needsPerson] };
             }
 
             if (!step.Succeeded)
@@ -877,6 +908,15 @@ public sealed class PlanRunner
 
         return null;
     }
+
+    /// <summary>
+    /// The refusal of a command only a person commits (<see cref="IPersonCommitRule"/>) when the step runs as an agent or a
+    /// plugin, else null. System and person actors are never checked (numbering-rules decision 26).
+    /// </summary>
+    private static TypedError? PersonCommitRequired(CommandContext run, Command command) =>
+        run.Actor.Kind is ActorKind.Agent or ActorKind.Plugin && command is IPersonCommitRule rule
+            ? rule.PersonRequired()
+            : null;
 
     /// <summary>
     /// The step-up rule (spec docs/specs/slice-3/bank.md open question 8, B60, B92, B93), checked before any hook runs:

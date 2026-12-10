@@ -1,5 +1,5 @@
 {
-  "version": "sha256:a9033fd157c2529e",
+  "version": "sha256:3b776e6e78798cb0",
   "languages": [
     "en",
     "et"
@@ -18592,6 +18592,153 @@
       ],
       "scopes": [
         "approval.decide"
+      ]
+    },
+    {
+      "name": "number-series.define",
+      "module": "number-series",
+      "tool": "number_series_define",
+      "labels": {
+        "en": "Define number series",
+        "et": "Määra numbriseeria"
+      },
+      "hints": {},
+      "schema": {
+        "title": "Define number series",
+        "x-contract": "number-series.define",
+        "x-module": "number-series",
+        "type": "object",
+        "properties": {
+          "code": {
+            "title": "Code",
+            "description": "A code like SI.2026 is a member of series SI's family; a number rule may choose it.",
+            "type": "string",
+            "x-labels": {
+              "en": "Code",
+              "et": "Kood"
+            },
+            "x-hints": {
+              "en": "A code like SI.2026 is a member of series SI's family; a number rule may choose it.",
+              "et": "Kood kujul SI.2026 kuulub seeria SI perre; numbrireegel võib selle valida."
+            }
+          },
+          "prefix": {
+            "title": "Prefix",
+            "type": "string",
+            "x-labels": {
+              "en": "Prefix",
+              "et": "Eesliide"
+            }
+          },
+          "width": {
+            "title": "Width",
+            "type": "integer",
+            "x-labels": {
+              "en": "Width",
+              "et": "Laius"
+            }
+          },
+          "lastSequence": {
+            "title": "Last sequence",
+            "description": "The last number already used; the first new number follows it. Above 0, only a person can define the series.",
+            "type": "integer",
+            "default": 0,
+            "x-labels": {
+              "en": "Last sequence",
+              "et": "Viimane järjenumber"
+            },
+            "x-hints": {
+              "en": "The last number already used; the first new number follows it. Above 0, only a person can define the series.",
+              "et": "Viimane juba kasutatud number; esimene uus number tuleb selle järel. Kui see on nullist suurem, saab seeria määrata ainult inimene."
+            }
+          },
+          "commandId": {
+            "title": "Command id",
+            "description": "Idempotency key: a new UUID for each intent, reused unchanged when the same command is retried.",
+            "type": "string",
+            "format": "uuid",
+            "x-labels": {
+              "en": "Command id"
+            },
+            "x-hints": {
+              "en": "Idempotency key: a new UUID for each intent, reused unchanged when the same command is retried."
+            }
+          }
+        },
+        "required": [
+          "code",
+          "prefix",
+          "width",
+          "commandId"
+        ],
+        "additionalProperties": false,
+        "x-labels": {
+          "en": "Define number series",
+          "et": "Määra numbriseeria"
+        }
+      },
+      "fields": [
+        {
+          "path": "code",
+          "kind": "text",
+          "required": true,
+          "nullable": false,
+          "labels": {
+            "en": "Code",
+            "et": "Kood"
+          },
+          "hints": {
+            "en": "A code like SI.2026 is a member of series SI's family; a number rule may choose it.",
+            "et": "Kood kujul SI.2026 kuulub seeria SI perre; numbrireegel võib selle valida."
+          },
+          "scale": null,
+          "options": null
+        },
+        {
+          "path": "prefix",
+          "kind": "text",
+          "required": true,
+          "nullable": false,
+          "labels": {
+            "en": "Prefix",
+            "et": "Eesliide"
+          },
+          "hints": {},
+          "scale": null,
+          "options": null
+        },
+        {
+          "path": "width",
+          "kind": "integer",
+          "required": true,
+          "nullable": false,
+          "labels": {
+            "en": "Width",
+            "et": "Laius"
+          },
+          "hints": {},
+          "scale": null,
+          "options": null
+        },
+        {
+          "path": "lastSequence",
+          "kind": "integer",
+          "required": false,
+          "nullable": false,
+          "labels": {
+            "en": "Last sequence",
+            "et": "Viimane järjenumber"
+          },
+          "hints": {
+            "en": "The last number already used; the first new number follows it. Above 0, only a person can define the series.",
+            "et": "Viimane juba kasutatud number; esimene uus number tuleb selle järel. Kui see on nullist suurem, saab seeria määrata ainult inimene."
+          },
+          "scale": null,
+          "options": null
+        }
+      ],
+      "scopes": [
+        "setup.admin"
       ]
     },
     {
@@ -132428,6 +132575,12 @@
         "message": {
           "en": "The number format is not valid.",
           "et": "Numbri vorming ei sobi."
+        }
+      },
+      "number-series.needs-person": {
+        "message": {
+          "en": "Only a person can define a family member or a series that continues after a number above 0.",
+          "et": "Pereliiget või seeriat, mis jätkub nullist suurema numbri järel, saab määrata ainult inimene."
         }
       },
       "number-series.prefix-collides": {

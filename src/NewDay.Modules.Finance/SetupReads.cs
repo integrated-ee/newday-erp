@@ -149,7 +149,7 @@ internal static class SetupReads
         return builder;
     }
 
-    /// <summary>The setup lists' grid views, in navigation order (U48).</summary>
+    /// <summary>The setup lists' grid views, in navigation order (U48), and the number series list's define form.</summary>
     internal static IReadOnlyList<string> Views { get; } =
     [
         Grid(10, FinanceReadNames.CustomerPostingGroupList, "Customer posting groups", "Kliendi konteerimisgrupid", ["code", "description", "receivablesAccount", "receivablesAccountName"]),
@@ -163,17 +163,37 @@ internal static class SetupReads
             ["businessGroup", "productGroup", "salesAccount", "salesAccountName", "purchaseAccount", "purchaseAccountName"]),
         Grid(50, FinanceReadNames.TaxCategoryList, "Tax categories", "Maksukategooriad", ["code", "name", "treatment", "currentRate", "currentRateValidFrom", "payableAccount", "deductibleAccount"], ["treatment"]),
         Grid(60, FinanceReadNames.AccountingPeriodList, "Accounting periods", "Aruandeperioodid", ["start", "end", "status", "allowedCommands"], ["status", "start"]),
-        Grid(70, FinanceReadNames.NumberSeriesList, "Number series", "Numbriseeriad", ["code", "prefix", "width", "lastNumber", "nextNumber"]),
+        Grid(70, FinanceReadNames.NumberSeriesList, "Number series", "Numbriseeriad", ["code", "prefix", "width", "lastNumber", "nextNumber"], create: DefineNumberSeriesView),
+        DefineNumberSeriesForm,
     ];
+
+    /// <summary>The form view the number series list offers as *Define number series* (numbering-rules decision 26, RDN105).</summary>
+    internal const string DefineNumberSeriesView = "number-series.define";
+
+    /// <summary>
+    /// The *Define number series* form: the generated form of <c>number-series.define</c> (no sections, so every field of
+    /// the contract with its hints), named so the number series list can offer it as its create action (#221). The list
+    /// offers it only when the session permits the command (Model §4 "Number series setup").
+    /// </summary>
+    private const string DefineNumberSeriesForm = """
+        {
+          "id": "number-series.define",
+          "version": 1,
+          "kind": "form",
+          "title": { "et": "Määra numbriseeria", "en": "Define number series" },
+          "command": "number-series.define"
+        }
+        """;
 
     /// <summary>The section and scope members every setup list view carries (U48), as JSON members.</summary>
     internal const string SetupMembers = "\"section\": " + Section + ",\n  \"scope\": \"setup.admin\"";
 
-    /// <summary>A setup list's grid view at <paramref name="navOrder"/> in the Setup section (spec reports-and-navigation-ui RN60), with optional filter fields.</summary>
-    private static string Grid(int navOrder, string id, string en, string et, string[] columns, string[]? filters = null) =>
+    /// <summary>A setup list's grid view at <paramref name="navOrder"/> in the Setup section (spec reports-and-navigation-ui RN60), with optional filter fields and create form view (#221).</summary>
+    private static string Grid(int navOrder, string id, string en, string et, string[] columns, string[]? filters = null, string? create = null) =>
         "{\n  \"id\": \"" + id + "\",\n  \"version\": 1,\n  \"kind\": \"grid\",\n  \"title\": { \"et\": \"" + et + "\", \"en\": \"" + en + "\" },\n  \"query\": \""
         + id + "\",\n  " + SetupMembers + ",\n  \"navOrder\": " + navOrder.ToString(CultureInfo.InvariantCulture) + ",\n  \"columns\": [" + string.Join(", ", columns.Select(c => "{ \"field\": \"" + c + "\" }")) + "]"
-        + (filters is null ? "" : ",\n  \"filters\": [" + string.Join(", ", filters.Select(f => "{ \"field\": \"" + f + "\" }")) + "]") + "\n}";
+        + (filters is null ? "" : ",\n  \"filters\": [" + string.Join(", ", filters.Select(f => "{ \"field\": \"" + f + "\" }")) + "]")
+        + (create is null ? "" : ",\n  \"create\": { \"view\": \"" + create + "\" }") + "\n}";
 
     private static Dictionary<string, string> Labels(string en, string et) => new(StringComparer.Ordinal) { ["en"] = en, ["et"] = et };
 

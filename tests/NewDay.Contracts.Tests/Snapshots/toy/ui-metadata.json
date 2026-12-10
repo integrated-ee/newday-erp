@@ -1,5 +1,5 @@
 {
-  "version": "sha256:e4fbffa522c20736",
+  "version": "sha256:210df1b0fca8c013",
   "languages": [
     "en",
     "de",
@@ -1492,6 +1492,12 @@
         "message": {
           "en": "The number format is not valid.",
           "et": "Numbri vorming ei sobi."
+        }
+      },
+      "number-series.needs-person": {
+        "message": {
+          "en": "Only a person can define a family member or a series that continues after a number above 0.",
+          "et": "Pereliiget või seeriat, mis jätkub nullist suurema numbri järel, saab määrata ainult inimene."
         }
       },
       "number-series.prefix-collides": {
