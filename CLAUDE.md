@@ -122,7 +122,8 @@ say so in the PR and ask.
   `in-progress`, move on): design doc decisions, dependencies outside the allowed licences,
   anything that costs money, security choices, scope changes, and changes to `CLAUDE.md`,
   `.claude/agents/`, `.github/` or `tools/merge-when-green.sh`. Only Villem adds
-  `villem-approved`; the merge gate refuses those paths and `docs/specs/` without it.
+  `villem-approved`; the merge gate refuses those paths, `docs/specs/` and the design doc's
+  Markdown pages (`docs/design/*.md`) without it.
 - This project-level authority takes precedence over the general "ask before pushing" rule in
   Villem's personal settings, for this repository only.
 - Commit messages end with `Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>`; PR bodies
