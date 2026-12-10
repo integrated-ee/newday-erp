@@ -1,14 +1,14 @@
 # New Day ERP Individual Contributor License Agreement
 
-Thank you for your interest in contributing to New Day ERP, maintained by [LEGAL NAME OF THE PROJECT OWNER, REGISTRY CODE] ("We" or "Us").
+Thank you for your interest in contributing to New Day ERP, maintained by Integrated Technologies OÜ, registry code 11831750 ("We" or "Us").
 
-This contributor agreement ("Agreement") documents the rights granted by contributors to Us. To make this document effective, please sign it and send it to Us by mail, email, fax, or electronic submission, following the instructions at https://github.com/integrated-ee/newdayerp/blob/main/docs/contributor-agreement/README.md#signing. This is a legally binding document, so please read it carefully before agreeing to it. The Agreement may cover more than one software project managed by Us.
+This contributor agreement ("Agreement") documents the rights granted by contributors to Us. To make this document effective, please sign it and send it to Us by mail, email, fax, or electronic submission, following the instructions at https://github.com/integrated-ee/newday-erp/blob/main/docs/contributor-agreement/README.md#signing. This is a legally binding document, so please read it carefully before agreeing to it. The Agreement may cover more than one software project managed by Us.
 
 ## 1. Definitions
 
 "You" (Individual) means the individual who Submits a Contribution to Us.
 
-"Contribution" means any work of authorship that is Submitted by You to Us in which You own or assert ownership of the Copyright. If You do not own the Copyright in the entire work of authorship, please follow the instructions in https://github.com/integrated-ee/newdayerp/blob/main/docs/contributor-agreement/README.md#work-you-do-not-own.
+"Contribution" means any work of authorship that is Submitted by You to Us in which You own or assert ownership of the Copyright. If You do not own the Copyright in the entire work of authorship, please follow the instructions in https://github.com/integrated-ee/newday-erp/blob/main/docs/contributor-agreement/README.md#work-you-do-not-own.
 
 "Copyright" means all rights protecting works of authorship owned or controlled by You, including copyright, moral and neighboring rights, as appropriate, for the full term of their existence including any extensions by You.
 
@@ -56,7 +56,7 @@ You confirm that:
 
 (c) The grant of rights under Section 2 does not violate any grant of rights which You have made to third parties, including Your employer.  If You are an employee, You have had Your employer approve this Agreement or sign the Entity version of this document.  If You are less than eighteen years old, please have Your parents or guardian sign the Agreement.
 
-(d) You have followed the instructions in https://github.com/integrated-ee/newdayerp/blob/main/docs/contributor-agreement/README.md#work-you-do-not-own, if You do not own the Copyright in the entire work of authorship Submitted.
+(d) You have followed the instructions in https://github.com/integrated-ee/newday-erp/blob/main/docs/contributor-agreement/README.md#work-you-do-not-own, if You do not own the Copyright in the entire work of authorship Submitted.
 
 ## 4. Disclaimer
 
@@ -68,7 +68,7 @@ TO THE MAXIMUM EXTENT PERMITTED BY APPLICABLE LAW, IN NO EVENT WILL YOU OR US BE
 
 ## 6. Miscellaneous
 
-6.1 This Agreement will be governed by and construed in accordance with the laws of [JURISDICTION] excluding its conflicts of law provisions. Under certain circumstances, the governing law in this section might be superseded by the United Nations Convention on Contracts for the International Sale of Goods ("UN Convention") and the parties intend to avoid the application of the UN Convention to this Agreement and, thus, exclude the application of the UN Convention in its entirety to this Agreement.
+6.1 This Agreement will be governed by and construed in accordance with the laws of the Republic of Estonia excluding its conflicts of law provisions. Under certain circumstances, the governing law in this section might be superseded by the United Nations Convention on Contracts for the International Sale of Goods ("UN Convention") and the parties intend to avoid the application of the UN Convention to this Agreement and, thus, exclude the application of the UN Convention in its entirety to this Agreement.
 
 6.2 This Agreement sets out the entire agreement between You and Us for Your Contributions to Us and overrides all other agreements or understandings.
 
@@ -94,7 +94,7 @@ Address:
 
 \_\_\_\_\_\_\_\_\_\_\_\_\_\_\_\_\_\_\_\_\_\_\_\_
 
-Name: [LEGAL NAME OF THE PROJECT OWNER, REGISTRY CODE]
+Name: Integrated Technologies OÜ, registry code 11831750
 
 Title:
 
@@ -103,7 +103,5 @@ Address:
 \_\_\_\_\_\_\_\_\_\_\_\_\_\_\_\_\_\_\_\_\_\_\_\_
 
 ---
-
-**DRAFT — not in force.** This text is legally binding once published; it takes effect only after the project owner has approved it (issue #658). Bracketed fields are still to be filled in.
 
 Based on the [Harmony Combined Contributor Agreement Template, Version 1.0](https://harmonyagreements.org/docs/ha-combined-v1), licensed under [CC BY 3.0](https://creativecommons.org/licenses/by/3.0/). Choices made: the individual version; a copyright licence, not an assignment; outbound option five (any licence, always including the licence of the project on the submission date); the disclaimer and the damage waiver apply to both parties; Media under CC BY 4.0. Changes to the template's wording: the opening sentence names the legal entity behind the project, and the instructions it refers to are links. Headings are set in Markdown; the rest of the wording is the template's.

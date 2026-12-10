@@ -1,8 +1,7 @@
 # Contributor agreement
 
-> **Draft, not in force.** These texts are legally binding once published. They take effect only after the project
-> owner has approved them and filled in the bracketed fields. Until then, pull requests from outside the team are not
-> merged.
+> In force since 10 Dec 2026, approved by the project owner, Integrated Technologies OÜ (registry code 11831750).
+> Governed by Estonian law.
 
 New Day ERP is licensed under the GNU Affero General Public License, version 3 only. A contribution from outside the
 team is accepted under a contributor licence agreement, so that the project can keep its licence choices open later.
@@ -29,7 +28,15 @@ version 1.0 (CC BY 3.0). The choices made, and the changes to its wording, are l
 
 ## Signing
 
-[To be decided with the approval of these texts.]
+- **You contribute as yourself** ([individual.md](individual.md)): sign once with your GitHub account through
+  [CLA Assistant](https://cla-assistant.io/). When you open your first pull request, its bot comments with a link;
+  until you have signed, the pull request is not merged. Until the bot is connected to this repository, a maintainer
+  says in the pull request how to sign.
+- **You contribute for your employer or another organisation** ([entity.md](entity.md)): the organisation signs the
+  entity version as a PDF (a digital signature is fine) and lists the GitHub accounts it covers. Open an issue titled
+  "Entity contributor agreement" without attaching the document; a maintainer replies with where to send it. The
+  covered accounts are then listed in [entities.md](entities.md), and a maintainer checks each pull request against
+  that list.
 
 ## Work you do not own
 
