@@ -10,6 +10,8 @@ public static class PluginTestFixtures
 
     public static byte[] InvoiceGuardWasm { get; } = File.ReadAllBytes(WasmPath("invoice_guard.wasm"));
 
+    public static byte[] QualityInspectionWasm { get; } = File.ReadAllBytes(WasmPath("quality_inspection.wasm"));
+
     public static string WasmPath(string fileName) => Path.Combine(AppContext.BaseDirectory, "wasm", fileName);
 
     public static (ExtensionKeyPair KeyPair, ExtensionTrustStore TrustStore) CreateTrust(string keyId = "test-partner-key")

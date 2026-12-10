@@ -844,6 +844,28 @@ public sealed class InMemoryKernel : IKernel, IPlanLimits, IStateView, INumberSe
         return this;
     }
 
+    /// <summary>
+    /// Seeds a versioned record state directly into the test store (for example, an older schema version before an
+    /// upgrade migration runs); tests only, never production (design rule 1).
+    /// </summary>
+    /// <param name="record">The record stream id.</param>
+    /// <param name="state">The record state to seed.</param>
+    public InMemoryKernel SeedRecord(StreamId record, object state)
+    {
+        ArgumentNullException.ThrowIfNull(state);
+        lock (_gate)
+        {
+            var current = _streams.GetValueOrDefault(record);
+            var nextVersion = current.Version + 1;
+            var stored = RoundTrip(record, state);
+            Put(record, new StreamSnapshot(stored, nextVersion));
+            StoreVersion(new StoredRecordVersion(record, nextVersion, stored!, Guid.Empty, Now()));
+            CatchUpReadModels();
+        }
+
+        return this;
+    }
+
     /// <summary>The current state of a stream, or null when it has no events.</summary>
     /// <typeparam name="TState">The state type registered for the stream's category.</typeparam>
     /// <param name="stream">The stream.</param>

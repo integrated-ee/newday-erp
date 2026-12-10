@@ -267,11 +267,11 @@ internal static class PlanPolicy
     /// <param name="command">The command.</param>
     internal static string? GovernanceName(ModuleCatalog catalog, Command command)
     {
-        var name = catalog.CommandName(command.GetType()) ?? ContractNameAttribute.Of(command.GetType());
+        var name = catalog.CommandNameOf(command) ?? ContractNameAttribute.Of(command.GetType());
         return command is RequestApproval || (name is not null && Policies.ExemptCommands.Contains(name, StringComparer.Ordinal)) ? name : null;
     }
 
-    private static string NameOf(ModuleCatalog catalog, Command command) => catalog.CommandName(command.GetType()) ?? command.GetType().Name;
+    private static string NameOf(ModuleCatalog catalog, Command command) => catalog.CommandNameOf(command) ?? command.GetType().Name;
 
     /// <summary>The contract name of a judged command's root, the submitted command whose chain of reactions added it.</summary>
     private static string RootName(ModuleCatalog catalog, PlanOutcome outcome, Judged judged) =>
@@ -351,7 +351,7 @@ internal static class PlanPolicy
         IReadOnlyList<string> sources,
         IReadOnlyList<string> claimedSources)
     {
-        var name = catalog.CommandName(command.GetType()) ?? "";
+        var name = catalog.CommandNameOf(command) ?? "";
         var candidates = new List<(PolicyRule Rule, int Specificity)>();
         IReadOnlyList<Type>? factsTypes = null;
         Dictionary<string, JsonElement>? derived = null;
@@ -481,7 +481,7 @@ internal static class PlanPolicy
         {
             var command = plan.Commands[i];
             var stored = approval.Steps[i];
-            if (!string.Equals(catalog.CommandName(command.GetType()), stored.Command, StringComparison.Ordinal))
+            if (!string.Equals(catalog.CommandNameOf(command), stored.Command, StringComparison.Ordinal))
             {
                 return false;
             }
@@ -513,6 +513,12 @@ internal static class PlanPolicy
     /// <exception cref="InvalidOperationException">The name does not resolve to exactly the command's type.</exception>
     private static string StoredCommandName(ModuleCatalog catalog, Command command)
     {
+        if (command is PartnerCommand pc)
+        {
+            return catalog.CommandNameOf(pc)
+                ?? throw new InvalidOperationException($"Cannot store partner command '{pc.ContractName}' for approval: it is not registered.");
+        }
+
         var type = command.GetType();
         var name = catalog.CommandName(type)!;
         if (PersonalDataInventory.CommandType(name) != type)
@@ -615,7 +621,7 @@ internal static class PlanPolicy
         var stream = Notices.Stream(context.Company, noticeId);
         var version = state.Load(stream).Version;
         var raised = new NoticeRaised(
-            noticeId, plan.PlanId, [.. plan.Commands.Select(c => catalog.CommandName(c.GetType())!)], context.Actor, context.OnBehalfOf, rule);
+            noticeId, plan.PlanId, [.. plan.Commands.Select(c => catalog.CommandNameOf(c)!)], context.Actor, context.OnBehalfOf, rule);
         var last = outcome.Steps[^1];
 
         // Through an overlay on the plan's own projected rows, so the queue row the notice changes is locked and written.

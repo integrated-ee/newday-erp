@@ -341,6 +341,57 @@ public sealed partial class ScopeCatalog
     /// <summary>The scopes, in declaration order.</summary>
     public IReadOnlyList<ScopeDefinition> Scopes { get; }
 
+    private static readonly string[] ReservedPartnerScopePrefixes =
+    [
+        "identity.", "approval.", "notice.", "policy.", "period.", "feature.", "release-ring.",
+        "person-data.", "extensions.", "record.", "schedule.", "schema.", "number-series.", "company.",
+    ];
+
+    /// <summary>
+    /// Returns a new <see cref="ScopeCatalog"/> extending this catalog with partner-declared scopes (#552),
+    /// validating scope name uniqueness, command pattern exclusivity and preventing partner scopes from overlapping
+    /// or shadowing any existing core/platform scope pattern or reserved command prefix.
+    /// </summary>
+    /// <param name="additionalScopes">Scopes declared by installed partner modules.</param>
+    /// <param name="additionalTenantLevelCommands">Optional tenant-level command patterns.</param>
+    public ScopeCatalog WithScopes(IEnumerable<ScopeDefinition> additionalScopes, IEnumerable<string>? additionalTenantLevelCommands = null)
+    {
+        ArgumentNullException.ThrowIfNull(additionalScopes);
+        var added = additionalScopes.ToList();
+        foreach (var scope in added)
+        {
+            if (scope is null)
+            {
+                throw new ArgumentException("Scope definition cannot be null.", nameof(additionalScopes));
+            }
+
+            foreach (var pattern in scope.Commands)
+            {
+                if (string.IsNullOrWhiteSpace(pattern) || pattern == CommandPattern.All)
+                {
+                    throw new ArgumentException($"Additional scope '{scope.Name}' cannot claim wildcard pattern '{pattern}'.", nameof(additionalScopes));
+                }
+
+                if (ReservedPartnerScopePrefixes.Any(p => pattern.StartsWith(p, StringComparison.Ordinal)))
+                {
+                    throw new ArgumentException($"Additional scope '{scope.Name}' cannot claim reserved platform command pattern '{pattern}'.", nameof(additionalScopes));
+                }
+
+                foreach (var (existingPattern, _) in _patterns)
+                {
+                    if (CommandPattern.Covers(existingPattern, pattern) || CommandPattern.Covers(pattern, existingPattern))
+                    {
+                        throw new ArgumentException($"Additional scope '{scope.Name}' pattern '{pattern}' overlaps existing scope pattern '{existingPattern}'.", nameof(additionalScopes));
+                    }
+                }
+            }
+        }
+
+        return new ScopeCatalog(
+            Scopes.Concat(added),
+            additionalTenantLevelCommands is null ? _tenantLevel : _tenantLevel.Concat(additionalTenantLevelCommands));
+    }
+
     /// <summary>The labels of the scopes that have them, by scope name and language.</summary>
     public IReadOnlyDictionary<string, IReadOnlyDictionary<string, string>> Labels { get; }
 

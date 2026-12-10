@@ -33,7 +33,10 @@ internal sealed partial class PolicyHandlers(ModuleCatalog catalog)
 
     /// <summary>The contract names a rule may name exactly or by prefix: every installed command but the kernel's internal ones.</summary>
     private IEnumerable<string> InstalledCommands =>
-        catalog.Commands.Values.Concat(catalog.KernelCommands.Values).Where(n => n != Name<RequestApproval>());
+        catalog.Commands.Values
+            .Concat(catalog.KernelCommands.Values)
+            .Concat(catalog.PartnerCommands.Select(c => c.Name))
+            .Where(n => n != Name<RequestApproval>());
 
     /// <summary><c>policy.update</c>: a person replaces the company's rules (decisions 1, 2). The kernel checks the step-up first.</summary>
     public Decision Update(UpdatePolicy c, IReadContext reads)

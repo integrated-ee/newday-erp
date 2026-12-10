@@ -33,6 +33,7 @@ mkdir -p "$OUT_DIR"
 
 cp "$SCRIPT_DIR/target/wasm32-unknown-unknown/release/invoice_guard.wasm" "$OUT_DIR/invoice_guard.wasm"
 cp "$SCRIPT_DIR/target/wasm32-unknown-unknown/release/test_hooks.wasm" "$OUT_DIR/test_hooks.wasm"
+cp "$SCRIPT_DIR/target/wasm32-unknown-unknown/release/quality_inspection.wasm" "$OUT_DIR/quality_inspection.wasm"
 
 echo "Built reproducible Wasm fixtures into $OUT_DIR:"
-ls -lh "$OUT_DIR/invoice_guard.wasm" "$OUT_DIR/test_hooks.wasm"
+ls -lh "$OUT_DIR/invoice_guard.wasm" "$OUT_DIR/test_hooks.wasm" "$OUT_DIR/quality_inspection.wasm"

@@ -338,7 +338,7 @@ public sealed class WasmPluginHost : IDisposable
             }
 
             var stream = StreamId.For(request.Category, request.Key);
-            var state = InvokeGet(call.Reads!, stateType!, stream);
+            var state = UpcastIfPartner(InvokeGet(call.Reads!, stateType!, stream), call.Catalog);
             var response = new ReadStreamResponse(state is not null, state is null ? null : PluginJson.SerializeToElement(state));
             return plugin.WriteString(PluginJson.Serialize(response));
         }
@@ -365,7 +365,8 @@ public sealed class WasmPluginHost : IDisposable
             }
 
             var stream = StreamId.For(request.Category, request.Key);
-            var (state, version) = InvokeGetWithVersion(call.Reads!, stateType!, stream);
+            var (rawState, version) = InvokeGetWithVersion(call.Reads!, stateType!, stream);
+            var state = UpcastIfPartner(rawState, call.Catalog);
             var response = new ReadStreamWithVersionResponse(
                 state is not null,
                 version,
@@ -395,7 +396,7 @@ public sealed class WasmPluginHost : IDisposable
             }
 
             var stream = StreamId.For(request.Category, request.Key);
-            var state = InvokeGetVersion(call.Reads!, stateType!, stream, request.Version);
+            var state = UpcastIfPartner(InvokeGetVersion(call.Reads!, stateType!, stream, request.Version), call.Catalog);
             var response = new ReadStreamResponse(state is not null, state is null ? null : PluginJson.SerializeToElement(state));
             return plugin.WriteString(PluginJson.Serialize(response));
         }
@@ -471,6 +472,11 @@ public sealed class WasmPluginHost : IDisposable
 
         return true;
     }
+
+    private static object? UpcastIfPartner(object? state, ICatalogTypeLookup? catalog) =>
+        state is PartnerRecordState prs && catalog?.PartnerRecordOf(prs.Category) is { } def
+            ? def.Upcast(prs)
+            : state;
 
     private static long RecordFailure(CurrentPlugin plugin, Exception ex, string hostFn)
     {

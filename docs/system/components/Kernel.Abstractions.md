@@ -25,6 +25,10 @@
 - **`Command`** (`Contracts.cs`): `abstract record Command(Guid CommandId)`. Modules declare `sealed record`s with
   `[ContractName("module.verb-noun")]`; the name is the REST route, MCP tool, schema and stored type and never changes.
   `CommandId` is the idempotency key. `[InternalCommand]` marks commands only the platform issues.
+- **Partner contracts (`PartnerContracts.cs`, #552):** `PartnerCommand`, `PartnerEvent`, `PartnerRecordState`,
+  `PartnerFieldDefinition`, `PartnerRecordMigration` / `PartnerRecordMigrator` (deterministic sequential schema upcast),
+  and `PartnerCommandDefinition` / `PartnerEventDefinition` / `PartnerRecordDefinition` let sandboxed partner modules
+  register manifest-driven records, commands and events onto `IModuleBuilder` without CLR types per contract.
 - **`Event`**: `abstract record Event`, business data only; stream, version, position and commit time travel in
   `RecordedEvent`.
 - **`StreamId`** (`StreamId.cs`): `category/key`; category is lowercase letters, digits, dots and hyphens, key any

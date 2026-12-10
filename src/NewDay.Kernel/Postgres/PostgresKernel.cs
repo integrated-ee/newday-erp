@@ -1823,7 +1823,7 @@ public sealed partial class PostgresKernel : IKernel, IPlanLimits, IKernelHistor
         var current = view.Load(calendar).State as PeriodCalendar;
         return decided.Steps
             .Where(s => s.JournalEntries.Count > 0)
-            .Any(s => s.JournalEntries.Any(e => !PeriodCalendar.Check(current, e.PostingDate, Catalog.CommandName(s.Command.GetType())!).Allowed));
+            .Any(s => s.JournalEntries.Any(e => !PeriodCalendar.Check(current, e.PostingDate, Catalog.CommandNameOf(s.Command)!).Allowed));
     }
 
     /// <summary>
@@ -1859,7 +1859,7 @@ public sealed partial class PostgresKernel : IKernel, IPlanLimits, IKernelHistor
             steps.Select(s => s.Command.CommandId).ToArray(),
             plan.PlanId,
             Enumerable.Range(1, steps.Count).ToArray(),
-            steps.Select(s => Catalog.CommandName(s.Command.GetType())!).ToArray(),
+            steps.Select(s => Catalog.CommandNameOf(s.Command)!).ToArray(),
             steps.Select(s => sealing.Serialize(s.Command)).ToArray(),
             steps.Select(s => keys.Command(AsSubmitted(s))).ToArray(),
             steps.Select(s => JsonSerializer.Serialize(s.Numbers, KernelJson.Options)).ToArray(),
@@ -2292,7 +2292,7 @@ public sealed partial class PostgresKernel : IKernel, IPlanLimits, IKernelHistor
         {
             var id = (Guid)r[0]!;
             var contractName = (string)r[1]!;
-            var type = Catalog.CommandType(contractName)
+            var type = Catalog.CommandTypeOrPartner(contractName)
                 ?? throw new InvalidOperationException($"Stored command type '{contractName}' is not registered by any installed module.");
             var command = (Command)keyring.Deserialize((string)r[2]!, type)!;
             var numbers = JsonSerializer.Deserialize<DrawnNumber[]>((string)r[3]!, KernelJson.Options) ?? [];
@@ -2441,7 +2441,7 @@ public sealed partial class PostgresKernel : IKernel, IPlanLimits, IKernelHistor
 
     /// <summary>The command type of a stored contract name, the kernel's built-ins included.</summary>
     private Type CommandTypeOf(string contractName) =>
-        Catalog.CommandType(contractName)
+        Catalog.CommandTypeOrPartner(contractName)
         ?? throw new InvalidOperationException($"Stored command type '{contractName}' is not registered by any installed module.");
 
     /// <summary>

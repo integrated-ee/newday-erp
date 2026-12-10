@@ -576,6 +576,22 @@ public interface IModuleBuilder
     /// </summary>
     /// <param name="callback">Receives the read-only catalog type lookup.</param>
     IModuleBuilder OnCatalogBuilt(Action<ICatalogTypeLookup> callback) => this;
+
+    /// <summary>Registers a manifest-driven partner command (#552, spec <c>docs/specs/wasm-partner-modules.md</c>).</summary>
+    /// <param name="definition">Command contract metadata and field schema.</param>
+    /// <param name="handler">Pure handler returning a <see cref="Decision"/>.</param>
+    IModuleBuilder PartnerCommand(PartnerCommandDefinition definition, Func<PartnerCommand, IReadContext, Decision> handler) =>
+        throw new NotSupportedException("This module builder does not support partner commands.");
+
+    /// <summary>Registers a manifest-driven partner event (#552).</summary>
+    /// <param name="definition">Event contract metadata, schema version and field schema.</param>
+    IModuleBuilder PartnerEvent(PartnerEventDefinition definition) =>
+        throw new NotSupportedException("This module builder does not support partner events.");
+
+    /// <summary>Registers a manifest-driven versioned partner record category with optional schema migrations (#552).</summary>
+    /// <param name="definition">Record category metadata, schema version, fields and migrations.</param>
+    IModuleBuilder PartnerRecord(PartnerRecordDefinition definition) =>
+        throw new NotSupportedException("This module builder does not support partner records.");
 }
 
 /// <summary>
@@ -616,6 +632,18 @@ public interface ICatalogTypeLookup
     /// <summary>The request and result CLR types of a registered slot, or null when unknown.</summary>
     /// <param name="slotName">The slot name.</param>
     (SlotMode Mode, Type RequestType, Type ResultType)? SlotTypes(string slotName);
+
+    /// <summary>The partner record definition for <paramref name="category"/>, or null when not a partner record.</summary>
+    /// <param name="category">The stream category.</param>
+    PartnerRecordDefinition? PartnerRecordOf(string category) => null;
+
+    /// <summary>True when <paramref name="eventName"/> is a registered partner event.</summary>
+    /// <param name="eventName">The event contract name.</param>
+    bool IsPartnerEvent(string eventName) => false;
+
+    /// <summary>True when <paramref name="commandName"/> is a registered partner command.</summary>
+    /// <param name="commandName">The command contract name.</param>
+    bool IsPartnerCommand(string commandName) => false;
 }
 
 /// <summary>

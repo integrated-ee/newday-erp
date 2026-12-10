@@ -6,7 +6,7 @@
 > [Kernel.Abstractions](Kernel.Abstractions.md), [Kernel](Kernel.md), `Extism.Sdk`, `Extism.runtime.all` and
 > `BouncyCastle.Cryptography`.
 
-**Spec:** [wasm-plugin-host](../../specs/wasm-plugin-host.md) (#35).
+**Specs:** [wasm-plugin-host](../../specs/wasm-plugin-host.md) (#35), [wasm-partner-modules](../../specs/wasm-partner-modules.md) (#552).
 **Design doc:** [architecture — Extensibility and modules](../../design/architecture.md) (*Runtime*, *Packaging and distribution*, *Licence*).
 **Partner kit:** `sdk/rust/newday-plugin-sdk` (AGPL-3.0-only with Section 7 additional permission for Wasm plugins; #653, #683).
 
@@ -37,6 +37,11 @@
 - **Hook bridge (`WasmPluginModule`):** mounts a verified package into `ModuleCatalog` as an `IModule`, supporting
   enforcing and advisory validators, defaulters (with field ownership conflict checks and `CommandId` immutability),
   contributors, exclusive/chained providers, named decision-rule providers (ADR 0041) and sync reactors.
+- **Partner modules (`PartnerManifest.cs`, `WasmPluginModule.Partner.cs`, #552):** a signed Wasm package can also declare
+  its own versioned records (with sequential schema migrations upcast automatically on read in `WasmPluginHost`),
+  commands, events and OAuth scopes under the `{manifest.Id}.` namespace. `WasmPluginModule` registers each record's
+  `RecordDirectory`, `RecordRead`, `Query`, generated grid `View` and `{moduleId}.log` audit-index projection, and routes
+  partner commands into the Wasm handler while enforcing stream category ownership in `PlanRunner`.
 
 ## Streams, records and commands (`ExtensionsModule`)
 

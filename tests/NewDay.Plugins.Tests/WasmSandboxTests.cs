@@ -180,7 +180,7 @@ public sealed class WasmSandboxTests
     [Fact]
     public void WPH32_committed_wasm_fixtures_contain_no_local_host_paths()
     {
-        foreach (var fileName in new[] { "test_hooks.wasm", "invoice_guard.wasm" })
+        foreach (var fileName in new[] { "test_hooks.wasm", "invoice_guard.wasm", "quality_inspection.wasm" })
         {
             var raw = Encoding.Latin1.GetString(File.ReadAllBytes(PluginTestFixtures.WasmPath(fileName)));
             Assert.DoesNotContain(@"C:\Users\", raw, StringComparison.OrdinalIgnoreCase);

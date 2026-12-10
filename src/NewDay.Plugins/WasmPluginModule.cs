@@ -10,7 +10,7 @@ namespace NewDay.Plugins;
 /// Every hook runs through <see cref="WasmPluginHost"/> on a fresh instance per call, with host reads recorded into
 /// the command's <see cref="IReadContext"/>.
 /// </summary>
-public sealed class WasmPluginModule : IModule, IDisposable
+public sealed partial class WasmPluginModule : IModule, IDisposable
 {
     private readonly VerifiedExtensionPackage _package;
     private readonly WasmPluginHost _host;
@@ -37,10 +37,13 @@ public sealed class WasmPluginModule : IModule, IDisposable
 
         _package = verification.Package;
         var limits = limitsOverride ?? PluginLimits.Clamp(_package.Manifest.Limits);
+        var readCategories = (_package.Manifest.Permissions?.ReadCategories ?? [])
+            .Concat((_package.Manifest.Records ?? []).Select(r => r.Category))
+            .Distinct(StringComparer.Ordinal);
         _host = new WasmPluginHost(
             _package.Manifest.Id,
             _package.WasmBytes,
-            _package.Manifest.Permissions?.ReadCategories,
+            readCategories,
             limits,
             allowWasi);
     }
@@ -64,6 +67,7 @@ public sealed class WasmPluginModule : IModule, IDisposable
             _package.Manifest.Description ?? _package.Manifest.Title));
 
         builder.OnCatalogBuilt(lookup => _catalog = lookup);
+        RegisterPartnerObjects(builder);
 
         foreach (var hook in _package.Manifest.Hooks)
         {
@@ -105,7 +109,8 @@ public sealed class WasmPluginModule : IModule, IDisposable
 
     private List<TypedError> RunValidator(ExtensionHookDeclaration hook, Command command, IReadContext reads)
     {
-        var input = PluginJson.Serialize(new ValidatorInput(hook.Target, PluginJson.SerializeToElement(command)));
+        var payload = command is PartnerCommand pc ? pc.Payload : PluginJson.SerializeToElement(command);
+        var input = PluginJson.Serialize(new ValidatorInput(hook.Target, payload));
         var call = _host.Call(hook.Function, input, reads, _catalog);
         if (!call.Succeeded)
         {
@@ -141,7 +146,10 @@ public sealed class WasmPluginModule : IModule, IDisposable
 
     private Command RunDefaulter(ExtensionHookDeclaration hook, Command command, IReadContext reads)
     {
-        var input = PluginJson.Serialize(new DefaulterInput(hook.Target, PluginJson.SerializeToElement(command)));
+        var inputElement = command is PartnerCommand partnerIn
+            ? NumbersAsStrings(partnerIn.Payload)
+            : PluginJson.SerializeToElement(command);
+        var input = PluginJson.Serialize(new DefaulterInput(hook.Target, inputElement));
         var call = _host.Call(hook.Function, input, reads, _catalog);
         if (!call.Succeeded)
         {
@@ -160,7 +168,8 @@ public sealed class WasmPluginModule : IModule, IDisposable
             JsonObject merged;
             if (outputObj["patch"] is JsonObject patch)
             {
-                var baseNode = JsonNode.Parse(PluginJson.Serialize(command))!.AsObject();
+                var baseJson = command is PartnerCommand pc ? pc.Payload.GetRawText() : PluginJson.Serialize(command);
+                var baseNode = JsonNode.Parse(baseJson)!.AsObject();
                 foreach (var (k, v) in patch)
                 {
                     baseNode[k] = v?.DeepClone();
@@ -175,6 +184,21 @@ public sealed class WasmPluginModule : IModule, IDisposable
             else
             {
                 merged = outputObj;
+            }
+
+            if (command is PartnerCommand partnerCmd)
+            {
+                if (merged["commandId"] is JsonValue idVal
+                    && idVal.TryGetValue<string>(out var idText)
+                    && Guid.TryParse(idText, out var parsedId)
+                    && parsedId != partnerCmd.CommandId)
+                {
+                    throw new HookRefusedException(InvalidOutput(hook.Function, "Defaulter attempted to change CommandId."));
+                }
+
+                merged["commandId"] = partnerCmd.CommandId.ToString("D");
+                using var doc = JsonDocument.Parse(merged.ToJsonString());
+                return new PartnerCommand(partnerCmd.CommandId, partnerCmd.ContractName, doc.RootElement.Clone());
             }
 
             var updated = merged.Deserialize(command.GetType(), PluginJson.Options) as Command;
@@ -199,9 +223,13 @@ public sealed class WasmPluginModule : IModule, IDisposable
     private Contribution RunContributor(ExtensionHookDeclaration hook, Command command, Decision decision, IReadContext reads)
     {
         var eventsDto = decision.Events
-            .Select(e => new DecisionEventDto(e.Stream, ContractNameAttribute.Of(e.Event.GetType()) ?? e.Event.GetType().Name, PluginJson.SerializeToElement(e.Event)))
+            .Select(e => new DecisionEventDto(
+                e.Stream,
+                e.Event is PartnerEvent pe ? pe.EventType : ContractNameAttribute.Of(e.Event.GetType()) ?? e.Event.GetType().Name,
+                e.Event is PartnerEvent pe2 ? NumbersAsStrings(pe2.Payload) : PluginJson.SerializeToElement(e.Event)))
             .ToArray();
-        var input = PluginJson.Serialize(new ContributorInput(hook.Target, PluginJson.SerializeToElement(command), eventsDto));
+        var cmdPayload = command is PartnerCommand pc ? NumbersAsStrings(pc.Payload) : PluginJson.SerializeToElement(command);
+        var input = PluginJson.Serialize(new ContributorInput(hook.Target, cmdPayload, eventsDto));
         var call = _host.Call(hook.Function, input, reads, _catalog);
         if (!call.Succeeded)
         {
@@ -232,6 +260,7 @@ public sealed class WasmPluginModule : IModule, IDisposable
                 return new Contribution([], [], errors);
             }
 
+            var companyPrefix = $"{reads.Context.Company.Value:D}:";
             var emitted = new List<EmittedEvent>();
             foreach (var ev in response.Events ?? [])
             {
@@ -242,6 +271,20 @@ public sealed class WasmPluginModule : IModule, IDisposable
                     || ev.Payload.ValueKind is JsonValueKind.Undefined or JsonValueKind.Null)
                 {
                     return new Contribution([], [], [InvalidOutput(hook.Function, "Every contributed event requires a valid 'stream', 'eventType' and non-null 'payload'.")]);
+                }
+
+                if (_catalog?.IsPartnerEvent(ev.EventType) == true)
+                {
+                    if (!ev.Stream.Key.StartsWith(companyPrefix, StringComparison.Ordinal) || ev.Stream.Key.Length <= companyPrefix.Length)
+                    {
+                        return new Contribution([], [], [new TypedError(
+                            KernelErrorCodes.ReservedStream,
+                            $"Partner event stream key '{ev.Stream.Key}' must belong to the active company '{companyPrefix}'.",
+                            rule: "partner-company-isolation")]);
+                    }
+
+                    emitted.Add(new EmittedEvent(ev.Stream, new PartnerEvent(ev.EventType, 1, ev.Payload.Clone())));
+                    continue;
                 }
 
                 var evClrType = _catalog?.EventType(ev.EventType);
@@ -297,7 +340,8 @@ public sealed class WasmPluginModule : IModule, IDisposable
 
     private List<Command> RunSyncReactor(ExtensionHookDeclaration hook, Event @event, IReadContext reads)
     {
-        var input = PluginJson.Serialize(new ReactorInput(hook.Target, PluginJson.SerializeToElement(@event)));
+        var eventPayload = @event is PartnerEvent pe ? NumbersAsStrings(pe.Payload) : PluginJson.SerializeToElement(@event);
+        var input = PluginJson.Serialize(new ReactorInput(hook.Target, eventPayload));
         var call = _host.Call(hook.Function, input, reads, _catalog);
         if (!call.Succeeded)
         {
@@ -320,6 +364,21 @@ public sealed class WasmPluginModule : IModule, IDisposable
                     || item.Input.ValueKind is JsonValueKind.Undefined or JsonValueKind.Null)
                 {
                     throw new HookRefusedException(InvalidOutput(hook.Function, "Every sync reactor follow-up requires a 'command' name and non-null 'input'."));
+                }
+
+                if (_catalog?.IsPartnerCommand(item.Command) == true)
+                {
+                    if (item.Input.ValueKind != JsonValueKind.Object
+                        || !item.Input.TryGetProperty("commandId", out var idEl)
+                        || idEl.ValueKind != JsonValueKind.String
+                        || !Guid.TryParse(idEl.GetString(), out var cmdId)
+                        || cmdId == Guid.Empty)
+                    {
+                        throw new HookRefusedException(InvalidOutput(hook.Function, $"Follow-up partner command '{item.Command}' requires a valid non-empty UUID 'commandId'."));
+                    }
+
+                    commands.Add(new PartnerCommand(cmdId, item.Command, item.Input.Clone()));
+                    continue;
                 }
 
                 var cmdType = _catalog?.CommandType(item.Command)

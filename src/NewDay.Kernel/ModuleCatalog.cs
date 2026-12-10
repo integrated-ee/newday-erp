@@ -28,7 +28,7 @@ public sealed partial class ModuleCatalog
     private HashSet<string>? _customFieldEntities;
     private readonly Dictionary<Type, List<Func<Command, IReadContext, Command>>> _defaulters = [];
     private readonly Dictionary<Type, List<Func<Command, IReadContext, IEnumerable<TypedError>>>> _validators = [];
-    private readonly Dictionary<Type, List<Func<Command, Decision, IReadContext, Contribution>>> _contributors = [];
+    private readonly Dictionary<Type, List<RegisteredContributor>> _contributors = [];
     private readonly Dictionary<string, SlotRegistration> _slots = new(StringComparer.Ordinal);
     private readonly Dictionary<Type, List<Func<Event, IReadContext, IEnumerable<Command>>>> _syncReactors = [];
     private readonly Dictionary<Type, List<object>> _asyncReactors = [];
@@ -655,7 +655,7 @@ public sealed partial class ModuleCatalog
 
     internal IReadOnlyList<Func<Command, IReadContext, IEnumerable<TypedError>>> Validators(Type commandType) => _validators.TryGetValue(commandType, out var l) ? l : [];
 
-    internal IReadOnlyList<Func<Command, Decision, IReadContext, Contribution>> Contributors(Type commandType) => _contributors.TryGetValue(commandType, out var l) ? l : [];
+    internal IReadOnlyList<RegisteredContributor> Contributors(Type commandType) => _contributors.TryGetValue(commandType, out var l) ? l : [];
 
     internal IReadOnlyList<Func<Event, IReadContext, IEnumerable<Command>>> SyncReactors(Type eventType) => _syncReactors.TryGetValue(eventType, out var l) ? l : [];
 
@@ -1274,7 +1274,7 @@ public sealed partial class ModuleCatalog
             {
                 catalog._problems.Add($"Command {typeof(TCommand).Name} has two handlers (modules '{existing.Module}' and '{moduleName}').");
             }
-            else if (name is not null && catalog._handlers.Values.Any(h => h.ContractName == name))
+            else if (name is not null && (catalog._handlers.Values.Any(h => h.ContractName == name) || catalog._partnerCommands.ContainsKey(name)))
             {
                 catalog._problems.Add($"Contract name '{name}' is used by two commands.");
             }
@@ -1295,7 +1295,7 @@ public sealed partial class ModuleCatalog
                 return this;
             }
 
-            if (!catalog._eventTypes.TryAdd(name, typeof(TEvent)))
+            if (catalog._partnerEvents.ContainsKey(name) || !catalog._eventTypes.TryAdd(name, typeof(TEvent)))
             {
                 catalog._problems.Add($"Contract name '{name}' is used by two events.");
                 return this;
@@ -1557,7 +1557,7 @@ public sealed partial class ModuleCatalog
             where TCommand : Command
         {
             ArgumentNullException.ThrowIfNull(contributor);
-            Add(catalog._contributors, typeof(TCommand), (c, d, r) => contributor.Contribute((TCommand)c, d, r));
+            Add(catalog._contributors, typeof(TCommand), new RegisteredContributor(moduleName, (c, d, r) => contributor.Contribute((TCommand)c, d, r)));
             catalog.HookCommand(moduleName, "contributor", typeof(TCommand));
             return this;
         }
@@ -1951,6 +1951,28 @@ public sealed partial class ModuleCatalog
         {
             ArgumentNullException.ThrowIfNull(callback);
             catalog._onCatalogBuilt.Add(callback);
+            return this;
+        }
+
+        public IModuleBuilder PartnerCommand(PartnerCommandDefinition definition, Func<PartnerCommand, IReadContext, Decision> handler)
+        {
+            ArgumentNullException.ThrowIfNull(definition);
+            ArgumentNullException.ThrowIfNull(handler);
+            catalog.RegisterPartnerCommand(moduleName, definition, handler);
+            return this;
+        }
+
+        public IModuleBuilder PartnerEvent(PartnerEventDefinition definition)
+        {
+            ArgumentNullException.ThrowIfNull(definition);
+            catalog.RegisterPartnerEvent(moduleName, definition);
+            return this;
+        }
+
+        public IModuleBuilder PartnerRecord(PartnerRecordDefinition definition)
+        {
+            ArgumentNullException.ThrowIfNull(definition);
+            catalog.RegisterPartnerRecord(moduleName, definition);
             return this;
         }
 

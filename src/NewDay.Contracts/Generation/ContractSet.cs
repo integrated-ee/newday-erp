@@ -120,9 +120,8 @@ public sealed partial class ContractSet
         ArgumentNullException.ThrowIfNull(catalog);
         var problems = new List<string>();
         var nestedMoney = new NestedMoney();
-        var commands = catalog.Commands
+        var clrCommands = catalog.Commands
             .Concat(catalog.SurfacedKernelCommands)
-            .OrderBy(c => c.Value, StringComparer.Ordinal)
             .Select(c => new CommandContract(
                 c.Value,
                 ModuleOf(c.Key, c.Value, catalog),
@@ -130,25 +129,47 @@ public sealed partial class ContractSet
                 SchemaGenerator.TypeLabels(c.Key),
                 SchemaGenerator.TypeHints(c.Key),
                 Root(CommandUiHints.Apply(ServerFilledMembers.Strip(SchemaGenerator.Generate(c.Key, problems), c.Key, c.Value, problems), c.Key, nestedMoney, problems), c.Key, c.Value, ModuleOf(c.Key, c.Value, catalog), catalog.FeatureOf(c.Key)),
-                catalog.FeatureOf(c.Key)))
+                catalog.FeatureOf(c.Key)));
+        var partnerCommands = catalog.PartnerCommands
+            .Select(c => new CommandContract(
+                c.Name,
+                c.Module,
+                typeof(PartnerCommand),
+                c.Labels,
+                c.Hints,
+                PartnerContractSchema.CommandSchema(c),
+                requiresReason: c.RequiresReason));
+        var commands = clrCommands
+            .Concat(partnerCommands)
+            .OrderBy(c => c.Name, StringComparer.Ordinal)
             .ToArray();
         nestedMoney.Report(problems);
 
         // The envelope member is reserved, as commandId is (spec provenance-and-activity-log PV3).
-        foreach (var command in commands.Where(c => ReservesProvenance(c.CommandType)))
+        foreach (var command in commands.Where(c => c.CommandType != typeof(PartnerCommand) && ReservesProvenance(c.CommandType)))
         {
             problems.Add($"Command '{command.Name}' has a member named '{ProvenanceEnvelope.Member}', which every request reserves for its provenance; rename the member.");
         }
 
-        var events = catalog.Events
-            .OrderBy(e => e.Value, StringComparer.Ordinal)
+        var clrEvents = catalog.Events
             .Select(e => new EventContract(
                 e.Value,
                 ModuleOf(e.Key, e.Value, catalog),
                 e.Key,
                 SchemaGenerator.TypeLabels(e.Key),
                 SchemaGenerator.TypeHints(e.Key),
-                Root(SchemaGenerator.Generate(e.Key, problems), e.Key, e.Value, ModuleOf(e.Key, e.Value, catalog))))
+                Root(SchemaGenerator.Generate(e.Key, problems), e.Key, e.Value, ModuleOf(e.Key, e.Value, catalog))));
+        var partnerEvents = catalog.PartnerEvents
+            .Select(e => new EventContract(
+                e.Name,
+                e.Module,
+                typeof(PartnerEvent),
+                e.Labels,
+                e.Hints,
+                PartnerContractSchema.EventSchema(e)));
+        var events = clrEvents
+            .Concat(partnerEvents)
+            .OrderBy(e => e.Name, StringComparer.Ordinal)
             .ToArray();
 
         foreach (var command in commands.Where(c => c.ToolName.Length > McpToolSchema.MaxToolNameLength || !ToolNamePattern().IsMatch(c.ToolName)))
@@ -228,7 +249,7 @@ public sealed partial class ContractSet
         ArgumentNullException.ThrowIfNull(schemaFor);
         var commands = Commands
             .Select(c => schemaFor(c) is { } schema
-                ? new CommandContract(c.Name, c.Module, c.CommandType, c.Labels, c.Hints, schema, c.Feature)
+                ? new CommandContract(c.Name, c.Module, c.CommandType, c.Labels, c.Hints, schema, c.Feature, c.RequiresReason)
                 : c)
             .ToArray();
         return new ContractSet(commands, Events, Version + "+" + tenantVersion, _queries, _records, _lookups, _messages, _endpoints, _scopes, _scopeLabels, _tenant, _sourceKinds, _rules, _facts);
@@ -469,10 +490,10 @@ public sealed partial class ContractSet
     /// </summary>
     private JsonNode WithReason(JsonNode command)
     {
-        if (FindCommand((string)command["name"]!)?.CommandType is { } type && ReasonRules.IsMarked(type))
+        if (FindCommand((string)command["name"]!) is { RequiresReason: true } contract)
         {
             command["requiresReason"] = true;
-            if (ReasonRules.ReasonMemberField(type) is { } field)
+            if (contract.CommandType != typeof(PartnerCommand) && ReasonRules.ReasonMemberField(contract.CommandType) is { } field)
             {
                 command["reasonField"] = field;
             }

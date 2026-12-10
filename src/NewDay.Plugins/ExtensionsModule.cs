@@ -298,7 +298,7 @@ public sealed class ExtensionsModule(ExtensionTrustStore? trustStore = null, boo
             {
                 case ExtensionHookKind.Validator:
                 case ExtensionHookKind.Contributor:
-                    if (_catalog is not null && _catalog.CommandType(hook.Target) is null)
+                    if (_catalog is not null && _catalog.CommandType(hook.Target) is null && !_catalog.IsPartnerCommand(hook.Target))
                     {
                         errors.Add(UnknownTarget(hook.Target));
                     }
@@ -306,7 +306,7 @@ public sealed class ExtensionsModule(ExtensionTrustStore? trustStore = null, boo
                     break;
 
                 case ExtensionHookKind.Defaulter:
-                    if (_catalog is not null && _catalog.CommandType(hook.Target) is null)
+                    if (_catalog is not null && _catalog.CommandType(hook.Target) is null && !_catalog.IsPartnerCommand(hook.Target))
                     {
                         errors.Add(UnknownTarget(hook.Target));
                     }
@@ -383,7 +383,7 @@ public sealed class ExtensionsModule(ExtensionTrustStore? trustStore = null, boo
                     break;
 
                 case ExtensionHookKind.SyncReactor:
-                    if (_catalog is not null && _catalog.EventType(hook.Target) is null)
+                    if (_catalog is not null && _catalog.EventType(hook.Target) is null && !_catalog.IsPartnerEvent(hook.Target))
                     {
                         errors.Add(UnknownTarget(hook.Target));
                     }

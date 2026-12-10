@@ -24,6 +24,11 @@ public static partial class CommandReader
             return Refused(contract, $"The input of {contract.Name} must be a JSON object.", null, fieldPrefix);
         }
 
+        if (contract.CommandType == typeof(PartnerCommand))
+        {
+            return ReadPartnerCommand(contract, input, fieldPrefix);
+        }
+
         // A member only the server fills (an invite link key hash, ...) is refused when named at all, even as null.
         if (ServerFilledMembers.NamedIn(contract.CommandType, input) is { } serverFilled)
         {
@@ -85,6 +90,99 @@ public static partial class CommandReader
         }
 
         return new CommandReadResult(command, []);
+    }
+
+    /// <summary>Validates JSON input for a partner-manifest command against <paramref name="contract"/>'s generated fields (#552).</summary>
+    private static CommandReadResult ReadPartnerCommand(CommandContract contract, JsonElement input, string? fieldPrefix)
+    {
+        if (!input.TryGetProperty("commandId", out var idProp)
+            || idProp.ValueKind != JsonValueKind.String
+            || !Guid.TryParse(idProp.GetString(), out var commandId)
+            || commandId == Guid.Empty)
+        {
+            return new CommandReadResult(null, [new TypedError(
+                ContractErrorCodes.InvalidPayload,
+                "commandId must be a new UUID for each intent (reuse it only to retry the same command).",
+                Prefixed(fieldPrefix, "commandId"),
+                "command-id-required")]);
+        }
+
+        var byName = contract.Fields.ToDictionary(f => f.Path, StringComparer.Ordinal);
+        foreach (var prop in input.EnumerateObject())
+        {
+            if (string.Equals(prop.Name, "commandId", StringComparison.Ordinal))
+            {
+                continue;
+            }
+
+            if (!byName.ContainsKey(prop.Name))
+            {
+                return Refused(contract, $"Unknown property '{prop.Name}' on {contract.Name}.", prop.Name, fieldPrefix);
+            }
+        }
+
+        foreach (var field in contract.Fields)
+        {
+            if (!input.TryGetProperty(field.Path, out var value))
+            {
+                if (field.Required && !field.Nullable)
+                {
+                    return Required(field.Path, fieldPrefix);
+                }
+
+                continue;
+            }
+
+            if (value.ValueKind == JsonValueKind.Null)
+            {
+                if (!field.Nullable)
+                {
+                    return Required(field.Path, fieldPrefix);
+                }
+
+                continue;
+            }
+
+            if (ValidatePartnerFieldValue(field, value) is { } failure)
+            {
+                return new CommandReadResult(null, [new TypedError(
+                    ContractErrorCodes.InvalidPayload,
+                    failure.Message,
+                    Prefixed(fieldPrefix, field.Path),
+                    failure.Rule)]);
+            }
+        }
+
+        return new CommandReadResult(new PartnerCommand(commandId, contract.Name, input.Clone()), []);
+    }
+
+    private static (string Message, string Rule)? ValidatePartnerFieldValue(FieldContract field, JsonElement value) => field.Kind switch
+    {
+        "text" => value.ValueKind == JsonValueKind.String ? null : ($"Field '{field.Path}' must be a string.", "schema"),
+        "uuid" => value.ValueKind == JsonValueKind.String && Guid.TryParse(value.GetString(), out _) ? null : ($"Field '{field.Path}' must be a UUID.", "schema"),
+        "date" => value.ValueKind == JsonValueKind.String && DateOnly.TryParseExact(value.GetString(), "yyyy-MM-dd", CultureInfo.InvariantCulture, DateTimeStyles.None, out _)
+            ? null : ($"Field '{field.Path}' must be a yyyy-MM-dd date.", "schema"),
+        "boolean" => value.ValueKind is JsonValueKind.True or JsonValueKind.False ? null : ($"Field '{field.Path}' must be a boolean.", "schema"),
+        "integer" => value.ValueKind == JsonValueKind.Number && value.TryGetInt64(out _) ? null : ($"Field '{field.Path}' must be an integer.", "schema"),
+        "number" => ValidatePartnerNumber(field, value),
+        "enum" => value.ValueKind == JsonValueKind.String && field.Options is { } opts && opts.Contains(value.GetString()!, StringComparer.Ordinal)
+            ? null : ($"Field '{field.Path}' must be one of: {string.Join(", ", field.Options ?? [])}.", "schema"),
+        _ => null,
+    };
+
+    private static (string Message, string Rule)? ValidatePartnerNumber(FieldContract field, JsonElement value)
+    {
+        if (value.ValueKind != JsonValueKind.Number || !value.TryGetDecimal(out _))
+        {
+            return ($"Field '{field.Path}' must be a number.", "schema");
+        }
+
+        if (field.Scale is { } scale && DecimalPlaces(value.GetRawText()) > scale)
+        {
+            return (FormattableString.Invariant($"{field.Path} has more than {scale} decimals; round it before sending."), "scale");
+        }
+
+        return null;
     }
 
     /// <summary>The decimal values at <paramref name="path"/> (segments; <c>name[]</c> walks array items), with their concrete paths.</summary>

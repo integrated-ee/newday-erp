@@ -228,7 +228,7 @@ public sealed class PlanRunner
             // hooks. Not for a sync reactor's follow-up (module code decided it, open question 5) nor for a command an
             // approval runs (its request was checked when it was made).
             var missingReason = checkMarked && origin is null && !placement.FollowUp
-                ? ReasonRules.MarkedWithoutReason(reasonContext, command, _catalog.CommandType)
+                ? ReasonRules.MarkedWithoutReason(reasonContext, command, _catalog.CommandType, _catalog.PartnerRequiresReason)
                 : null;
             if (missingReason is not null && mode == ExecutionMode.Execute)
             {
@@ -332,7 +332,7 @@ public sealed class PlanRunner
             FactsOutcome? facts = null;
             if (approvalId is null)
             {
-                if (wanted.Count > 0 && _catalog.CommandName(step.Command.GetType()) is { } judgedName && wanted.Contains(judgedName)
+                if (wanted.Count > 0 && _catalog.CommandNameOf(step.Command) is { } judgedName && wanted.Contains(judgedName)
                     && _catalog.PolicyFacts(step.Command.GetType()) is { Count: > 0 } declarations)
                 {
                     facts = DeriveFacts(stepContext, step.Command, overlay, declarations, null);
@@ -397,7 +397,7 @@ public sealed class PlanRunner
             if (facts?.Changed is { } changedFact)
             {
                 // The facts an approval stores no longer hold: its approve step is refused, nothing of it runs.
-                RefuseApprove(storedFacts[approvalId!.Value].Step, FactsChanged(_catalog.CommandName(step.Command.GetType()) ?? step.Command.GetType().Name, changedFact));
+                RefuseApprove(storedFacts[approvalId!.Value].Step, FactsChanged(_catalog.CommandNameOf(step.Command) ?? step.Command.GetType().Name, changedFact));
                 break;
             }
 
@@ -413,7 +413,9 @@ public sealed class PlanRunner
             try
             {
                 reactions = step.Events
-                    .SelectMany(e => _catalog.SyncReactors(e.Event.GetType()).SelectMany(react => react(e.Event, reactorReads)))
+                    .SelectMany(e => (e.Event is PartnerEvent pe
+                        ? _catalog.PartnerSyncReactors(pe.EventType)
+                        : _catalog.SyncReactors(e.Event.GetType())).SelectMany(react => react(e.Event, reactorReads)))
                     .ToList();
             }
             catch (MissingProviderException e)
@@ -572,7 +574,7 @@ public sealed class PlanRunner
     private FactsOutcome DeriveFacts(CommandContext context, Command command, IStateView state, IReadOnlyList<RegisteredPolicyFacts> declarations, IReadOnlyList<PolicyFactsEntry>? stored)
     {
         var reads = new RecordingReadContext(context, state, _catalog) { HasErasureLog = _hasErasureLog };
-        var name = _catalog.CommandName(command.GetType()) ?? command.GetType().Name;
+        var name = _catalog.CommandNameOf(command) ?? command.GetType().Name;
         var entries = new List<PolicyFactsEntry>();
         IEnumerable<(RegisteredPolicyFacts? Declaration, PolicyFactsEntry? Stored)> work = stored is null
             ? declarations.Select(d => ((RegisteredPolicyFacts?)d, (PolicyFactsEntry?)null))
@@ -710,7 +712,7 @@ public sealed class PlanRunner
         /// </summary>
         public (string Command, string Change)? Match(ModuleCatalog catalog, Command decided)
         {
-            var name = catalog.CommandName(decided.GetType()) ?? decided.GetType().Name;
+            var name = catalog.CommandNameOf(decided) ?? decided.GetType().Name;
             if (Cursor >= Stored.Count)
             {
                 return (name, "added");
@@ -777,7 +779,7 @@ public sealed class PlanRunner
         var commands = new List<(Command, ApprovedStep)>();
         foreach (var stored in approval.Steps)
         {
-            if (_catalog.CommandType(stored.Command) is not { } type)
+            if (_catalog.CommandTypeOrPartner(stored.Command) is not { } type)
             {
                 return ([], null, new TypedError(KernelErrorCodes.UnknownCommand, $"The approval stores {stored.Command}, which no installed module handles any more."), null);
             }
@@ -961,12 +963,16 @@ public sealed class PlanRunner
     {
         var reads = new RecordingReadContext(context, state, _catalog, recentSignIn) { HasErasureLog = _hasErasureLog };
         var type = original.GetType();
-        if (!_catalog.TryGetHandler(type, out var handler))
+        var partnerName = original is PartnerCommand partnerCmd ? partnerCmd.ContractName : null;
+        var found = partnerName is not null
+            ? _catalog.TryGetPartnerHandler(partnerName, out var handler)
+            : _catalog.TryGetHandler(type, out handler);
+        if (!found)
         {
-            return Refused(original, [], new TypedError(KernelErrorCodes.UnknownCommand, $"No installed module handles {type.Name}."));
+            return Refused(original, [], new TypedError(KernelErrorCodes.UnknownCommand, $"No installed module handles {partnerName ?? type.Name}."));
         }
 
-        if (_catalog.FeatureOf(type) is { } feature && !FeatureFlags.IsEnabled(reads, feature))
+        if (partnerName is null && _catalog.FeatureOf(type) is { } feature && !FeatureFlags.IsEnabled(reads, feature))
         {
             // The gate (spec feature-flags FF13-FF22) runs before any hook, for every actor and every way in. The flag is a
             // value read, so a decision that passed it reruns when the feature is switched off before commit.
@@ -986,14 +992,18 @@ public sealed class PlanRunner
         }
 
         // [ClockDate] members carry the kernel's date, whatever the caller sent (spec personal-data PD23).
-        original = PersonalDataRules.ApplyClockDates(original, today);
+        original = partnerName is null ? PersonalDataRules.ApplyClockDates(original, today) : original;
         var command = original;
         try
         {
-            foreach (var defaulter in _catalog.Defaulters(type))
+            var defaulters = partnerName is not null ? _catalog.PartnerDefaulters(partnerName) : _catalog.Defaulters(type);
+            foreach (var defaulter in defaulters)
             {
                 command = defaulter(command, reads);
-                if (command is null || command.GetType() != type || command.CommandId != original.CommandId)
+                if (command is null
+                    || command.GetType() != type
+                    || command.CommandId != original.CommandId
+                    || (original is PartnerCommand origPc && (command is not PartnerCommand curPc || !string.Equals(curPc.ContractName, origPc.ContractName, StringComparison.Ordinal))))
                 {
                     throw new InvalidOperationException($"A defaulter of {handler.ContractName} returned another command type or changed the command id.");
                 }
@@ -1002,7 +1012,7 @@ public sealed class PlanRunner
             // Custom field values (spec docs/specs/slice-4/custom-fields.md): checked against the company's field set in
             // force, read through the read context so a concurrent schema change reruns the command (CF39), before any
             // validator or the handler; the handler gets the values as checked, defaults filled on a full slot.
-            if (CustomFieldSlot.Of(type) is { } slot)
+            if (partnerName is null && CustomFieldSlot.Of(type) is { } slot)
             {
                 var fieldSet = reads.Get<CustomFieldSet>(CustomFields.Record(context.Company, slot.Entity));
                 var given = slot.ValuesOf(command);
@@ -1025,14 +1035,16 @@ public sealed class PlanRunner
                 return Refused(command, reads.Reads, difference);
             }
 
-            var errors = _catalog.Validators(type).SelectMany(validate => validate(command, reads)).ToArray();
+            var validators = partnerName is not null ? _catalog.PartnerValidators(partnerName) : _catalog.Validators(type);
+            var errors = validators.SelectMany(validate => validate(command, reads)).ToArray();
             if (errors.Length > 0)
             {
                 return Refused(command, reads.Reads, errors);
             }
 
             // Advisory validators never refuse the command; their findings join the step's warnings (spec wasm-plugin-host WPH23).
-            var advisoryWarnings = _catalog.AdvisoryValidators(type).SelectMany(validate => validate(command, reads)).ToArray();
+            var advisoryValidators = partnerName is not null ? _catalog.PartnerAdvisoryValidators(partnerName) : _catalog.AdvisoryValidators(type);
+            var advisoryWarnings = advisoryValidators.SelectMany(validate => validate(command, reads)).ToArray();
 
             var decision = handler.Handle(command, reads) ?? throw new InvalidOperationException($"The handler of {handler.ContractName} returned null.");
             var numbersDrawn = new List<DrawnNumber>();
@@ -1064,20 +1076,32 @@ public sealed class PlanRunner
 
             var handlerEvents = decision.Events.Count;
             var handlerRecords = decision.Records.Count;
-            foreach (var contribute in _catalog.Contributors(type))
+            var eventModules = new List<string>(Enumerable.Repeat(handler.Module, handlerEvents));
+            var recordModules = new List<string>(Enumerable.Repeat(handler.Module, handlerRecords));
+            var contributors = partnerName is not null ? _catalog.PartnerContributors(partnerName) : _catalog.Contributors(type);
+            foreach (var registered in contributors)
             {
-                var contribution = contribute(command, decision, reads) ?? Contribution.None;
+                var contribution = registered.Contribute(command, decision, reads) ?? Contribution.None;
                 if (contribution.Errors.Count > 0)
                 {
                     return Refused(command, reads.Reads, [.. contribution.Errors]);
                 }
 
-                decision = contribution.Events.Aggregate(decision, (d, e) => d.AndEmit(e.Stream, e.Event));
+                foreach (var e in contribution.Events)
+                {
+                    decision = decision.AndEmit(e.Stream, e.Event);
+                    eventModules.Add(registered.Module);
+                }
+
                 decision = contribution.JournalEntries.Aggregate(decision, (d, entry) => d.AndPost(entry));
-                decision = (contribution.Records ?? []).Aggregate(decision, (d, write) => d.AndSave(write.Record, write.State));
+                foreach (var write in contribution.Records ?? [])
+                {
+                    decision = decision.AndSave(write.Record, write.State);
+                    recordModules.Add(registered.Module);
+                }
             }
 
-            var problems = CheckDecision(decision, handler.Module, handlerEvents, handlerRecords);
+            var problems = CheckDecision(decision, handler.Module, handlerEvents, handlerRecords, eventModules, recordModules);
             if (problems.Length == 0)
             {
                 problems = CheckClosing(type, handler.ContractName, decision.JournalEntries);
@@ -1187,18 +1211,41 @@ public sealed class PlanRunner
     /// or by contributors: the kernel's commands carry the checks (no overlapping periods, a series is
     /// defined once) that a direct write would bypass.
     /// </summary>
-    private TypedError[] CheckDecision(Decision decision, string handlerModule, int handlerEvents, int handlerRecords)
+    private TypedError[] CheckDecision(
+        Decision decision,
+        string handlerModule,
+        int handlerEvents,
+        int handlerRecords,
+        List<string> eventModules,
+        List<string> recordModules)
     {
         var errors = new List<TypedError>();
         for (var i = 0; i < decision.Events.Count; i++)
         {
             var emitted = decision.Events[i];
+            var emitterModule = i < eventModules.Count ? eventModules[i] : handlerModule;
+            var emitterIsPartner = _catalog.IsPartnerModule(emitterModule);
+            var categoryOwner = _catalog.CategoryOwner(emitted.Stream.Category);
             if (KernelModule.OwnsCategory(emitted.Stream.Category) && (handlerModule != KernelModule.ModuleName || i >= handlerEvents))
             {
                 errors.Add(new TypedError(
                     KernelErrorCodes.ReservedStream,
                     $"Stream {emitted.Stream} belongs to the kernel; change it with the kernel's commands (period.*, number-series.define).",
                     rule: "kernel-streams-by-kernel-commands"));
+            }
+            else if (emitterIsPartner && !string.Equals(categoryOwner, emitterModule, StringComparison.Ordinal))
+            {
+                errors.Add(new TypedError(
+                    KernelErrorCodes.ReservedStream,
+                    $"Partner module '{emitterModule}' may only emit events into its own categories, not '{emitted.Stream.Category}'.",
+                    rule: "partner-owns-category"));
+            }
+            else if (categoryOwner is not null && _catalog.IsPartnerModule(categoryOwner) && !string.Equals(categoryOwner, emitterModule, StringComparison.Ordinal))
+            {
+                errors.Add(new TypedError(
+                    KernelErrorCodes.ReservedStream,
+                    $"Stream category '{emitted.Stream.Category}' belongs to partner module '{categoryOwner}'; '{emitterModule}' cannot write to it.",
+                    rule: "partner-owns-category"));
             }
             else if (_catalog.IsRecord(emitted.Stream.Category) || _catalog.IsSyncProjection(emitted.Stream.Category))
             {
@@ -1209,9 +1256,24 @@ public sealed class PlanRunner
                         : $"{emitted.Stream} is a synchronous projection row; the kernel folds it from events, nothing appends to it.",
                     rule: "events-only-into-event-streams"));
             }
-            else if (_catalog.EventName(emitted.Event.GetType()) is null)
+            else if (_catalog.EventNameOf(emitted.Event) is null)
             {
-                errors.Add(new TypedError(KernelErrorCodes.UnknownEvent, $"Event {emitted.Event.GetType().Name} is not registered by any module."));
+                var evLabel = emitted.Event is PartnerEvent pe ? pe.EventType : emitted.Event.GetType().Name;
+                errors.Add(new TypedError(KernelErrorCodes.UnknownEvent, $"Event {evLabel} is not registered by any module."));
+            }
+            else if (emitted.Event is PartnerEvent partnerEv && !string.Equals(_catalog.EventOwner(partnerEv.EventType), emitterModule, StringComparison.Ordinal))
+            {
+                errors.Add(new TypedError(
+                    KernelErrorCodes.ReservedStream,
+                    $"Partner event '{partnerEv.EventType}' belongs to '{_catalog.EventOwner(partnerEv.EventType)}'; '{emitterModule}' cannot emit it.",
+                    rule: "partner-owns-event"));
+            }
+            else if (emitterIsPartner && emitted.Event is not PartnerEvent)
+            {
+                errors.Add(new TypedError(
+                    KernelErrorCodes.ReservedStream,
+                    $"Partner module '{emitterModule}' may only emit its own partner events, not '{_catalog.EventNameOf(emitted.Event)}'.",
+                    rule: "partner-owns-event"));
             }
             else if (_catalog.StateType(emitted.Stream.Category) is null)
             {
@@ -1229,7 +1291,7 @@ public sealed class PlanRunner
                     // customer number with '/', an empty code): refuse rather than fail the request.
                     errors.Add(new TypedError(
                         KernelErrorCodes.InvalidProjectionKey,
-                        $"Event {_catalog.EventName(emitted.Event.GetType())} gives a synchronous projection an invalid row key: {e.Message}",
+                        $"Event {_catalog.EventNameOf(emitted.Event)} gives a synchronous projection an invalid row key: {e.Message}",
                         rule: "projection-key-valid"));
                 }
             }
@@ -1238,6 +1300,9 @@ public sealed class PlanRunner
         for (var i = 0; i < decision.Records.Count; i++)
         {
             var write = decision.Records[i];
+            var writerModule = i < recordModules.Count ? recordModules[i] : handlerModule;
+            var writerIsPartner = _catalog.IsPartnerModule(writerModule);
+            var categoryOwner = _catalog.CategoryOwner(write.Record.Category);
             var type = _catalog.IsRecord(write.Record.Category) ? _catalog.StateType(write.Record.Category) : null;
 
             // A contributed record (after the handler's) never goes into a kernel category, even on a kernel command (#523).
@@ -1247,6 +1312,20 @@ public sealed class PlanRunner
                     KernelErrorCodes.ReservedStream,
                     $"Record {write.Record} belongs to the kernel; change it with the kernel's commands (schedule.*).",
                     rule: "kernel-streams-by-kernel-commands"));
+            }
+            else if (writerIsPartner && !string.Equals(categoryOwner, writerModule, StringComparison.Ordinal))
+            {
+                errors.Add(new TypedError(
+                    KernelErrorCodes.ReservedStream,
+                    $"Partner module '{writerModule}' may only save records into its own categories, not '{write.Record.Category}'.",
+                    rule: "partner-owns-category"));
+            }
+            else if (categoryOwner is not null && _catalog.IsPartnerModule(categoryOwner) && !string.Equals(categoryOwner, writerModule, StringComparison.Ordinal))
+            {
+                errors.Add(new TypedError(
+                    KernelErrorCodes.ReservedStream,
+                    $"Record category '{write.Record.Category}' belongs to partner module '{categoryOwner}'; '{writerModule}' cannot write to it.",
+                    rule: "partner-owns-category"));
             }
             else if (type is null || !type.IsInstanceOfType(write.State))
             {

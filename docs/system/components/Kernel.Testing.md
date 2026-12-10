@@ -42,7 +42,7 @@ each commit, so a test reads them at once), the balance projection, committed pl
 fingerprints, audit records, and personal-data references. Personal-data keys and the erasure log are in memory too
 (`InMemoryPersonalDataKeyStore`, `InMemoryPersonalDataErasureLog`; share one log between kernels to model a restore).
 
-Test-only setters: `Seed(stream, events)` appends events without a command, `DefineNumberSeries(definition,
+Test-only setters: `Seed(stream, events)` appends events without a command, `SeedRecord(record, state)` seeds a versioned record state (for migration tests, #552), `DefineNumberSeries(definition,
 lastSequence, company)` defines a series directly. Inspectors: `State<T>(stream)`, `Streams()` (in stream order, `KernelRebuild.InStreamOrder`), `NumberSeries()`,
 `Log`, `Journal`, `Audit`, `RecordVersions`, `Replay()` (a new kernel folded from this one's log, with records,
 journal, audit and committed plans copied), `RebuildReadModel(name)`, `Explainer()` (an `ExplainService` over it).

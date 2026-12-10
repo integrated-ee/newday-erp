@@ -50,7 +50,7 @@ public static class KernelIdempotency
         var reused = outcome.Steps[steps.Count];
         steps.Add(new StepResult(reused.Command, [], [], [], [new TypedError(
             KernelErrorCodes.CommandIdReused,
-            $"Id {id} of {ContractNameAttribute.Of(reused.Command.GetType()) ?? reused.Command.GetType().Name} was already committed by another plan, so this plan cannot run it again.",
+            $"Id {id} of {(reused.Command is PartnerCommand pc ? pc.ContractName : ContractNameAttribute.Of(reused.Command.GetType()) ?? reused.Command.GetType().Name)} was already committed by another plan, so this plan cannot run it again.",
             field: "commandId",
             rule: "idempotency-key-unique")], reused.Reads));
         return new ExecutionResult(plan.PlanId, mode, Committed: false, Duplicate: false, steps) { Policy = outcome.Policy };

@@ -19,8 +19,8 @@ public sealed partial class ModuleCatalog : ICatalogTypeLookup
     public bool HasDefaulterFieldClaim(string commandName, string field) =>
         !string.IsNullOrWhiteSpace(commandName)
         && !string.IsNullOrWhiteSpace(field)
-        && CommandType(commandName) is { } cmdType
-        && _defaulterFields.ContainsKey((cmdType, field.Trim()));
+        && ((CommandType(commandName) is { } cmdType && _defaulterFields.ContainsKey((cmdType, field.Trim())))
+            || _partnerDefaulterFields.ContainsKey((commandName, field.Trim())));
 
     /// <inheritdoc />
     public (SlotMode Mode, Type RequestType, Type ResultType)? SlotTypes(string slotName) =>
@@ -73,42 +73,56 @@ public sealed partial class ModuleCatalog : ICatalogTypeLookup
             switch (hook)
             {
                 case PendingValidator v:
-                    if (CommandType(v.CommandName) is not { } vcType)
-                    {
-                        _problems.Add($"Module '{v.Module}' registers a validator for unknown command '{v.CommandName}'.");
-                    }
-                    else
+                    if (CommandType(v.CommandName) is { } vcType)
                     {
                         var target = v.Mode == ValidatorMode.Advisory ? _advisoryValidators : _validators;
                         AddEntry(target, vcType, v.Validator);
                         HookCommand(v.Module, "validator", vcType);
                     }
+                    else if (_partnerCommands.ContainsKey(v.CommandName))
+                    {
+                        var target = v.Mode == ValidatorMode.Advisory ? _partnerAdvisoryValidators : _partnerValidators;
+                        AddEntry(target, v.CommandName, v.Validator);
+                    }
+                    else
+                    {
+                        _problems.Add($"Module '{v.Module}' registers a validator for unknown command '{v.CommandName}'.");
+                    }
 
                     break;
 
                 case PendingDefaulter d:
-                    if (CommandType(d.CommandName) is not { } dcType)
-                    {
-                        _problems.Add($"Module '{d.Module}' registers a defaulter for unknown command '{d.CommandName}'.");
-                    }
-                    else
+                    if (CommandType(d.CommandName) is { } dcType)
                     {
                         ClaimDefaulterFields(d.Module, dcType, d.CommandName, d.Fields);
                         AddEntry(_defaulters, dcType, d.Defaulter);
                         HookCommand(d.Module, "defaulter", dcType);
                     }
+                    else if (_partnerCommands.ContainsKey(d.CommandName))
+                    {
+                        ClaimPartnerDefaulterFields(d.Module, d.CommandName, d.Fields);
+                        AddEntry(_partnerDefaulters, d.CommandName, d.Defaulter);
+                    }
+                    else
+                    {
+                        _problems.Add($"Module '{d.Module}' registers a defaulter for unknown command '{d.CommandName}'.");
+                    }
 
                     break;
 
                 case PendingContributor c:
-                    if (CommandType(c.CommandName) is not { } ccType)
+                    if (CommandType(c.CommandName) is { } ccType)
                     {
-                        _problems.Add($"Module '{c.Module}' registers a contributor for unknown command '{c.CommandName}'.");
+                        AddEntry(_contributors, ccType, new RegisteredContributor(c.Module, c.Contributor));
+                        HookCommand(c.Module, "contributor", ccType);
+                    }
+                    else if (_partnerCommands.ContainsKey(c.CommandName))
+                    {
+                        AddEntry(_partnerContributors, c.CommandName, new RegisteredContributor(c.Module, c.Contributor));
                     }
                     else
                     {
-                        AddEntry(_contributors, ccType, c.Contributor);
-                        HookCommand(c.Module, "contributor", ccType);
+                        _problems.Add($"Module '{c.Module}' registers a contributor for unknown command '{c.CommandName}'.");
                     }
 
                     break;
@@ -122,14 +136,18 @@ public sealed partial class ModuleCatalog : ICatalogTypeLookup
                     break;
 
                 case PendingSyncReactor s:
-                    if (EventType(s.EventName) is not { } evType)
-                    {
-                        _problems.Add($"Module '{s.Module}' registers a sync reactor for unknown event '{s.EventName}'.");
-                    }
-                    else
+                    if (EventType(s.EventName) is { } evType)
                     {
                         AddEntry(_syncReactors, evType, s.Reactor);
                         HookEvent(s.Module, "reactor", evType);
+                    }
+                    else if (_partnerEvents.ContainsKey(s.EventName))
+                    {
+                        AddEntry(_partnerSyncReactors, s.EventName, s.Reactor);
+                    }
+                    else
+                    {
+                        _problems.Add($"Module '{s.Module}' registers a sync reactor for unknown event '{s.EventName}'.");
                     }
 
                     break;

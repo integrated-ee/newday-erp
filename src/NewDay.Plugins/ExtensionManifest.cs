@@ -110,6 +110,21 @@ public sealed record ExtensionPackageManifest(
     /// <summary>Optional requested per-call limits (clamped to <see cref="PluginLimits.Ceiling"/> by the host).</summary>
     public PluginLimits? Limits { get; init; }
 
+    /// <summary>Optional partner-defined versioned record categories (#552).</summary>
+    public IReadOnlyList<PartnerRecordManifest> Records { get; init; } = [];
+
+    /// <summary>Optional partner-defined commands handled by Wasm exports (#552).</summary>
+    public IReadOnlyList<PartnerCommandManifest> Commands { get; init; } = [];
+
+    /// <summary>Optional partner-defined events (#552).</summary>
+    public IReadOnlyList<PartnerEventManifest> Events { get; init; } = [];
+
+    /// <summary>Optional partner-defined OAuth scopes (#552).</summary>
+    public IReadOnlyList<PartnerScopeManifest> Scopes { get; init; } = [];
+
+    /// <summary>Optional explicit view JSON objects registered into the catalog (#552).</summary>
+    public IReadOnlyList<string> Views { get; init; } = [];
+
     /// <summary>Serializes this manifest into deterministic UTF-8 JSON for signing.</summary>
     public string ToCanonicalJson() => JsonSerializer.Serialize(this, ExtensionManifestJson.Options);
 

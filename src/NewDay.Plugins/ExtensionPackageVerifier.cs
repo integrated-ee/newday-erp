@@ -1,3 +1,5 @@
+using System.Text.Json;
+using System.Text.RegularExpressions;
 using NewDay.Kernel;
 
 namespace NewDay.Plugins;
@@ -29,7 +31,7 @@ public sealed record ExtensionVerificationResult(VerifiedExtensionPackage? Packa
 /// decisions 3 and 8): Ed25519 signature, trust store membership, manifest validity, SHA-256 digest, WebAssembly
 /// import allow-list (WASI off), exported hook functions and read-category restrictions.
 /// </summary>
-public static class ExtensionPackageVerifier
+public static partial class ExtensionPackageVerifier
 {
     /// <summary>Maximum allowed WebAssembly binary size (16 MiB).</summary>
     public const int MaxWasmBytes = 16 * 1024 * 1024;
@@ -187,6 +189,19 @@ public static class ExtensionPackageVerifier
             }
         }
 
+        foreach (var command in manifest.Commands ?? [])
+        {
+            if (command is not null && !string.IsNullOrWhiteSpace(command.Function) && !info.ExportsFunction(command.Function))
+            {
+                errors.Add(new TypedError(
+                    PluginErrorCodes.MissingExport,
+                    $"The plugin does not export handler function '{command.Function}' declared for partner command '{command.Name}'.",
+                    "commands",
+                    "hook-export-exists",
+                    args: ErrorArgs.Of(("function", command.Function))));
+            }
+        }
+
         if (errors.Count > 0)
         {
             return new ExtensionVerificationResult(null, errors);
@@ -234,6 +249,12 @@ public static class ExtensionPackageVerifier
         if (!ContractNameAttribute.IsValid(manifest.Id))
         {
             errors.Add(InvalidManifest($"Extension id '{manifest.Id}' must be in contract-name format (e.g. 'acme.invoice-guard')."));
+        }
+        else if (IsForbiddenCategory(manifest.Id)
+            || string.Equals(manifest.Id, "kernel", StringComparison.Ordinal)
+            || manifest.Id.StartsWith("kernel.", StringComparison.Ordinal))
+        {
+            errors.Add(InvalidManifest($"Extension id '{manifest.Id}' uses a reserved platform namespace."));
         }
 
         if (string.IsNullOrWhiteSpace(manifest.Version))
@@ -331,10 +352,208 @@ public static class ExtensionPackageVerifier
                 }
             }
         }
+
+        ValidatePartnerDeclarations(manifest, errors);
+    }
+
+    private static void ValidatePartnerDeclarations(ExtensionPackageManifest manifest, List<TypedError> errors)
+    {
+        var nsPrefix = manifest.Id + ".";
+
+        foreach (var rec in manifest.Records ?? [])
+        {
+            if (rec is null || !ContractNameAttribute.IsValid(rec.Category) || !rec.Category.StartsWith(nsPrefix, StringComparison.Ordinal))
+            {
+                errors.Add(InvalidManifest($"Partner record category '{rec?.Category}' must be a contract name starting with '{nsPrefix}'."));
+                continue;
+            }
+
+            if (string.IsNullOrWhiteSpace(rec.Entity) || !EntityNamePattern().IsMatch(rec.Entity))
+            {
+                errors.Add(InvalidManifest($"Partner record '{rec.Category}' entity '{rec.Entity}' is not a valid entity name."));
+            }
+
+            if (rec.Labels is null || !rec.Labels.TryGetValue("en", out var en) || string.IsNullOrWhiteSpace(en))
+            {
+                errors.Add(InvalidManifest($"Partner record '{rec.Category}' requires a non-blank 'en' label."));
+            }
+
+            foreach (var problem in PartnerRecordDefinition.ValidateFields(rec.Category, rec.Fields))
+            {
+                errors.Add(InvalidManifest(problem));
+            }
+
+            var fieldNames = (rec.Fields ?? []).Where(f => f is not null && !string.IsNullOrWhiteSpace(f.Name)).Select(f => f.Name).ToHashSet(StringComparer.Ordinal);
+            if (!string.IsNullOrWhiteSpace(rec.TitleField) && !fieldNames.Contains(rec.TitleField))
+            {
+                errors.Add(InvalidManifest($"Partner record '{rec.Category}' titleField '{rec.TitleField}' is not declared in fields."));
+            }
+
+            if (!string.IsNullOrWhiteSpace(rec.NumberField) && !fieldNames.Contains(rec.NumberField))
+            {
+                errors.Add(InvalidManifest($"Partner record '{rec.Category}' numberField '{rec.NumberField}' is not declared in fields."));
+            }
+
+            if (!string.IsNullOrWhiteSpace(rec.StatusField) && !fieldNames.Contains(rec.StatusField))
+            {
+                errors.Add(InvalidManifest($"Partner record '{rec.Category}' statusField '{rec.StatusField}' is not declared in fields."));
+            }
+
+            foreach (var action in rec.Actions ?? [])
+            {
+                if (action is null || string.IsNullOrWhiteSpace(action.Command))
+                {
+                    errors.Add(InvalidManifest($"Partner record '{rec.Category}' action requires a non-empty command name."));
+                }
+                else if (action.WhenStatus is { Count: > 1 })
+                {
+                    errors.Add(InvalidManifest($"Partner record '{rec.Category}' action '{action.Command}' whenStatus supports at most one status value."));
+                }
+            }
+
+            if (rec.List is { } list)
+            {
+                if (string.IsNullOrWhiteSpace(list.QueryName) || !ContractNameAttribute.IsValid(list.QueryName) || !list.QueryName.StartsWith(nsPrefix, StringComparison.Ordinal))
+                {
+                    errors.Add(InvalidManifest($"Partner record '{rec.Category}' list queryName '{list.QueryName}' must be a valid query name starting with '{nsPrefix}'."));
+                }
+
+                if (!string.IsNullOrWhiteSpace(list.DefaultSort))
+                {
+                    try
+                    {
+                        var parsedSort = QuerySort.Parse(list.DefaultSort);
+                        if (!fieldNames.Contains(parsedSort.Field))
+                        {
+                            errors.Add(InvalidManifest($"Partner record '{rec.Category}' defaultSort field '{parsedSort.Field}' is not declared in fields."));
+                        }
+                    }
+                    catch (FormatException e)
+                    {
+                        errors.Add(InvalidManifest($"Partner record '{rec.Category}' has invalid defaultSort '{list.DefaultSort}': {e.Message}"));
+                    }
+                }
+            }
+
+            foreach (var problem in PartnerRecordMigrator.ValidateChain(rec.Category, rec.SchemaVersion, rec.Migrations))
+            {
+                errors.Add(InvalidManifest(problem));
+            }
+        }
+
+        foreach (var cmd in manifest.Commands ?? [])
+        {
+            if (cmd is null || !ContractNameAttribute.IsValid(cmd.Name) || !cmd.Name.StartsWith(nsPrefix, StringComparison.Ordinal))
+            {
+                errors.Add(InvalidManifest($"Partner command '{cmd?.Name}' must be a contract name starting with '{nsPrefix}'."));
+                continue;
+            }
+
+            if (string.IsNullOrWhiteSpace(cmd.Function))
+            {
+                errors.Add(InvalidManifest($"Partner command '{cmd.Name}' requires a non-empty Wasm export function name."));
+            }
+
+            if (cmd.Labels is null || !cmd.Labels.TryGetValue("en", out var en) || string.IsNullOrWhiteSpace(en))
+            {
+                errors.Add(InvalidManifest($"Partner command '{cmd.Name}' requires a non-blank 'en' label."));
+            }
+
+            foreach (var problem in PartnerRecordDefinition.ValidateFields(cmd.Name, cmd.Fields))
+            {
+                errors.Add(InvalidManifest(problem));
+            }
+        }
+
+        foreach (var ev in manifest.Events ?? [])
+        {
+            if (ev is null || !ContractNameAttribute.IsValid(ev.Name) || !ev.Name.StartsWith(nsPrefix, StringComparison.Ordinal))
+            {
+                errors.Add(InvalidManifest($"Partner event '{ev?.Name}' must be a contract name starting with '{nsPrefix}'."));
+                continue;
+            }
+
+            if (ev.SchemaVersion < 1)
+            {
+                errors.Add(InvalidManifest($"Partner event '{ev.Name}' schemaVersion must be at least 1."));
+            }
+
+            if (ev.Labels is null || !ev.Labels.TryGetValue("en", out var en) || string.IsNullOrWhiteSpace(en))
+            {
+                errors.Add(InvalidManifest($"Partner event '{ev.Name}' requires a non-blank 'en' label."));
+            }
+
+            foreach (var problem in PartnerRecordDefinition.ValidateFields(ev.Name, ev.Fields))
+            {
+                errors.Add(InvalidManifest(problem));
+            }
+        }
+
+        foreach (var scope in manifest.Scopes ?? [])
+        {
+            if (scope is null || string.IsNullOrWhiteSpace(scope.Name) || !ContractNameAttribute.IsValid(scope.Name) || !scope.Name.StartsWith(nsPrefix, StringComparison.Ordinal))
+            {
+                errors.Add(InvalidManifest($"Partner scope '{scope?.Name}' must be a contract name starting with '{nsPrefix}'."));
+                continue;
+            }
+
+            if (scope.Labels is null || !scope.Labels.TryGetValue("en", out var en) || string.IsNullOrWhiteSpace(en))
+            {
+                errors.Add(InvalidManifest($"Partner scope '{scope.Name}' requires a non-blank 'en' label."));
+            }
+
+            if (scope.Commands is null || scope.Commands.Count == 0)
+            {
+                errors.Add(InvalidManifest($"Partner scope '{scope.Name}' must declare at least one command pattern."));
+                continue;
+            }
+
+            foreach (var pattern in scope.Commands)
+            {
+                var isValidPattern = !string.IsNullOrWhiteSpace(pattern)
+                    && pattern.StartsWith(nsPrefix, StringComparison.Ordinal)
+                    && (string.Equals(pattern, nsPrefix + "*", StringComparison.Ordinal)
+                        || ContractNameAttribute.IsValid(pattern)
+                        || (pattern.EndsWith(".*", StringComparison.Ordinal) && ContractNameAttribute.IsValid(pattern[..^2])));
+                if (!isValidPattern)
+                {
+                    errors.Add(InvalidManifest($"Partner scope '{scope.Name}' command pattern '{pattern}' must start with '{nsPrefix}' and be a valid command or wildcard pattern."));
+                }
+            }
+        }
+
+        foreach (var viewJson in manifest.Views ?? [])
+        {
+            if (string.IsNullOrWhiteSpace(viewJson))
+            {
+                errors.Add(InvalidManifest("Partner view JSON cannot be empty."));
+                continue;
+            }
+
+            try
+            {
+                using var doc = JsonDocument.Parse(viewJson);
+                if (doc.RootElement.ValueKind != JsonValueKind.Object
+                    || !doc.RootElement.TryGetProperty("id", out var idEl)
+                    || idEl.ValueKind != JsonValueKind.String
+                    || string.IsNullOrWhiteSpace(idEl.GetString())
+                    || !idEl.GetString()!.StartsWith(nsPrefix, StringComparison.Ordinal))
+                {
+                    errors.Add(InvalidManifest($"Partner view must be a JSON object whose 'id' starts with '{nsPrefix}'."));
+                }
+            }
+            catch (JsonException e)
+            {
+                errors.Add(InvalidManifest($"Partner view contains invalid JSON: {e.Message}"));
+            }
+        }
     }
 
     private static TypedError InvalidManifest(string message) =>
         new(PluginErrorCodes.InvalidManifest, message, "manifestJson", "manifest-valid");
 
     private static ExtensionVerificationResult Fail(TypedError error) => new(null, [error]);
+
+    [GeneratedRegex("^[a-z][a-z0-9-]*$", RegexOptions.CultureInvariant)]
+    private static partial Regex EntityNamePattern();
 }

@@ -4,6 +4,7 @@ members = [
     "newday-plugin-sdk",
     "examples/invoice-guard",
     "examples/test-hooks",
+    "examples/quality-inspection",
 ]
 
 [workspace.dependencies]

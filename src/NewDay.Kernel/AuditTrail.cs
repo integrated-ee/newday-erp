@@ -40,7 +40,7 @@ public static class AuditTrail
                 throw new ArgumentException($"Step {i} ({step.Command.GetType().Name}) was refused; only committed steps are audited.", nameof(steps));
             }
 
-            var name = catalog.CommandName(step.Command.GetType())
+            var name = catalog.CommandNameOf(step.Command)
                 ?? throw new ArgumentException($"Command {step.Command.GetType().Name} is not registered.", nameof(steps));
             var origin = origins?.GetValueOrDefault(step.Command.CommandId);
             var actor = origin?.Context ?? context;

@@ -455,6 +455,12 @@ public sealed record RecordReadDefinition
     /// <summary>Files the record offers to download, e.g. a payment file's pain.001 (docs/specs/bank-web.md BW51); empty for none.</summary>
     public IReadOnlyList<RecordDownload> Downloads { get; init; } = [];
 
+    /// <summary>For partner-manifest records (#552): declared localized labels when <see cref="ViewType"/> is dynamic JSON; null for CLR view records.</summary>
+    public IReadOnlyDictionary<string, string>? PartnerLabels { get; init; }
+
+    /// <summary>For partner-manifest records (#552): declared field definitions when <see cref="ViewType"/> is dynamic JSON; null for CLR view records.</summary>
+    public IReadOnlyList<PartnerFieldDefinition>? PartnerFields { get; init; }
+
     /// <summary>Creates a record read.</summary>
     /// <typeparam name="TView">The view type.</typeparam>
     /// <param name="entity">The entity name: lowercase letters, digits and '-'.</param>
@@ -468,6 +474,31 @@ public sealed record RecordReadDefinition
         ArgumentException.ThrowIfNullOrWhiteSpace(category);
         ArgumentNullException.ThrowIfNull(read);
         return new RecordReadDefinition(entity, category, typeof(TView), read);
+    }
+
+    /// <summary>Creates a dynamic schema-driven record read for a WebAssembly partner module (#552).</summary>
+    /// <param name="entity">The entity name.</param>
+    /// <param name="category">The record stream category.</param>
+    /// <param name="labels">Localized display labels.</param>
+    /// <param name="fields">Declared record fields.</param>
+    /// <param name="read">Reads one record of the scope's company by id; null when absent.</param>
+    public static RecordReadDefinition ForPartner(
+        string entity,
+        string category,
+        IReadOnlyDictionary<string, string> labels,
+        IReadOnlyList<PartnerFieldDefinition> fields,
+        Func<ReadScope, string, CancellationToken, Task<RecordSnapshot?>> read)
+    {
+        ReadNames.CheckEntity(entity, nameof(entity));
+        ArgumentException.ThrowIfNullOrWhiteSpace(category);
+        ArgumentNullException.ThrowIfNull(labels);
+        ArgumentNullException.ThrowIfNull(fields);
+        ArgumentNullException.ThrowIfNull(read);
+        return new RecordReadDefinition(entity, category, typeof(System.Text.Json.Nodes.JsonObject), read)
+        {
+            PartnerLabels = labels,
+            PartnerFields = fields,
+        };
     }
 }
 
@@ -640,6 +671,12 @@ public sealed class QueryDefinition
     /// </summary>
     public string? OpenField { get; private init; }
 
+    /// <summary>For partner-manifest queries (#552): declared localized labels when <see cref="RowType"/> is dynamic JSON; null for CLR row types.</summary>
+    public IReadOnlyDictionary<string, string>? PartnerLabels { get; private init; }
+
+    /// <summary>For partner-manifest queries (#552): declared column definitions when <see cref="RowType"/> is dynamic JSON; null for CLR row types.</summary>
+    public IReadOnlyList<PartnerFieldDefinition>? PartnerColumns { get; private init; }
+
     /// <summary>This query with <see cref="OpenField"/> set.</summary>
     /// <param name="member">The camelCase name of the row member.</param>
     /// <exception cref="ArgumentException">The name is empty.</exception>
@@ -736,6 +773,49 @@ public sealed class QueryDefinition
             FilterLookups = members
                 .Where(m => m.Get<FilterAttribute>() is { Lookup: not null })
                 .ToDictionary(m => m.Name, m => m.Get<FilterAttribute>()!.Lookup!, StringComparer.Ordinal),
+        };
+    }
+
+    /// <summary>Creates a dynamic schema-driven list query for a WebAssembly partner module (#552).</summary>
+    /// <param name="name">The query contract name, e.g. <c>quality.inspection.list</c>.</param>
+    /// <param name="entity">The entity its rows open.</param>
+    /// <param name="labels">Localized labels.</param>
+    /// <param name="columns">Declared column definitions.</param>
+    /// <param name="defaultSort">Optional default sort order.</param>
+    /// <param name="read">Reads one page.</param>
+    public static QueryDefinition ForPartner(
+        string name,
+        string entity,
+        IReadOnlyDictionary<string, string> labels,
+        IReadOnlyList<PartnerFieldDefinition> columns,
+        QuerySort? defaultSort,
+        Func<ReadScope, QueryRequest, CancellationToken, Task<QueryPage>> read)
+    {
+        ReadNames.CheckQuery(name, nameof(name));
+        ReadNames.CheckEntity(entity, nameof(entity));
+        ArgumentNullException.ThrowIfNull(labels);
+        ArgumentNullException.ThrowIfNull(columns);
+        ArgumentNullException.ThrowIfNull(read);
+        var filters = columns.Where(c => c.Filter).Select(c => c.Name).ToArray();
+        var searchable = columns.Where(c => c.Searchable).Select(c => c.Name).ToArray();
+        var sortable = columns.Where(c => c.Sortable).Select(c => c.Name).ToArray();
+        var ranges = columns.Where(c => c.Range).Select(c => c.Name).ToArray();
+        var amountRanges = columns.Where(c => c.Range && c.Kind == "number").Select(c => c.Name).ToArray();
+        var filterLookups = columns
+            .Where(c => c.Filter && !string.IsNullOrWhiteSpace(c.Reference))
+            .ToDictionary(c => c.Name, c => c.Reference!, StringComparer.Ordinal);
+        return new QueryDefinition(name, entity, typeof(System.Text.Json.Nodes.JsonObject), read)
+        {
+            Scope = ReadScopeKind.Company,
+            _filters = filters,
+            Searchable = searchable,
+            Sortable = sortable,
+            Ranges = ranges,
+            AmountRanges = amountRanges,
+            DefaultSort = defaultSort,
+            FilterLookups = filterLookups,
+            PartnerLabels = labels,
+            PartnerColumns = columns,
         };
     }
 }

@@ -251,6 +251,16 @@ dependencies = [
 ]
 
 [[package]]
+name = "quality-inspection"
+version = "0.1.0"
+dependencies = [
+ "extism-pdk",
+ "newday-plugin-sdk",
+ "serde",
+ "serde_json",
+]
+
+[[package]]
 name = "quote"
 version = "1.0.47"
 source = "registry+https://github.com/rust-lang/crates.io-index"

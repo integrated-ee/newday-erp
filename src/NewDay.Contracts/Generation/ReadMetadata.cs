@@ -25,9 +25,9 @@ internal static class ReadMetadata
         var query = new JsonObject
         {
             ["name"] = q.Name,
-            ["label"] = SchemaGenerator.ToJson(SchemaGenerator.TypeLabels(q.RowType)),
+            ["label"] = q.PartnerLabels is { } pLabels ? SchemaGenerator.ToJson(pLabels) : SchemaGenerator.ToJson(SchemaGenerator.TypeLabels(q.RowType)),
             ["entity"] = q.Entity,
-            ["columns"] = Fields(q.RowType, problems, 0, catalog),
+            ["columns"] = q.PartnerColumns is { } pCols ? PartnerContractSchema.ReadFields(pCols) : Fields(q.RowType, problems, 0, catalog),
             ["filters"] = new JsonArray(q.Filters.Select(f => (JsonNode)f).ToArray()),
 
             // Search, sort and date ranges (docs/specs/slice-4/list-usability.md LU1): the search box, the sortable
@@ -126,7 +126,7 @@ internal static class ReadMetadata
 
     private static JsonObject Record(RecordReadDefinition record, ModuleCatalog catalog, List<string> problems)
     {
-        var fields = Fields(record.ViewType, problems, 0);
+        var fields = record.PartnerFields is { } pFields ? PartnerContractSchema.ReadFields(pFields) : Fields(record.ViewType, problems, 0);
         var names = fields.OfType<JsonObject>().Select(f => f["name"]!.GetValue<string>()).ToHashSet(StringComparer.Ordinal);
         foreach (var (what, field) in new[] { ("title", record.TitleField), ("number", record.NumberField), ("status", record.StatusField) })
         {
@@ -144,7 +144,7 @@ internal static class ReadMetadata
         var json = new JsonObject
         {
             ["entity"] = record.Entity,
-            ["label"] = SchemaGenerator.ToJson(SchemaGenerator.TypeLabels(record.ViewType)),
+            ["label"] = record.PartnerLabels is { } pLabels ? SchemaGenerator.ToJson(pLabels) : SchemaGenerator.ToJson(SchemaGenerator.TypeLabels(record.ViewType)),
             ["stream"] = record.Category,
             ["titleField"] = record.TitleField,
         };

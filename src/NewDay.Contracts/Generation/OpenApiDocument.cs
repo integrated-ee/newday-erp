@@ -54,7 +54,7 @@ internal static class OpenApiDocument
             }
 
             schemas[command.Name] = schema;
-            var marked = ReasonRules.IsMarked(command.CommandType);
+            var marked = command.RequiresReason;
             paths["/commands/" + command.Name] = new JsonObject
             {
                 ["post"] = WithReason(Operation(

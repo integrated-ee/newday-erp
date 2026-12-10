@@ -116,8 +116,8 @@ public sealed class OverlayStateView : IStateView
     public PendingEvent Append(StreamId stream, Event @event, Guid commandId, int? step = null)
     {
         ArgumentNullException.ThrowIfNull(@event);
-        var name = _catalog.EventName(@event.GetType())
-            ?? throw new InvalidOperationException($"Event {@event.GetType().Name} is not registered.");
+        var name = _catalog.EventNameOf(@event)
+            ?? throw new InvalidOperationException($"Event {(@event is PartnerEvent pe ? pe.EventType : @event.GetType().Name)} is not registered.");
         var current = Load(stream);
         _base.TryAdd(stream, current);
         var next = new StreamSnapshot(_catalog.Apply(stream, current.State, @event), current.Version + 1);
