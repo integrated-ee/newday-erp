@@ -65,6 +65,7 @@ what lives where.
   them; reads are still recorded against committed versions.
 - **Read set**: `VersionRead`, `ValueRead`, `NumberRead` recorded by `RecordingReadContext`; phase 2 validates it. `GetWithVersion` records a
   `VersionRead` like `Get` and also returns the stream version the read saw (overlay included).
+- **Named hooks, advisory validators and defaulter field ownership** (`ModuleCatalog.NamedHooks.cs`, #34, #35): modules (such as `WasmPluginModule`) can register validators (enforcing or advisory, attaching findings to `StepResult.Warnings`), defaulters (with per-`(command, field)` conflict checks), contributors, providers, decision-rule providers and sync reactors by contract name, resolved after all modules register. `PlanRunner` catches `HookRefusedException` to turn sandboxed hook failures into typed refusals while keeping recorded reads.
 - **Hot stream**: a stream that had a read-set conflict within `HotStreamWindow` (10 s); plans touching it run
   lock-first (`HotStreamTracker`).
 - **Record**: versioned master data (a table with a change log, not an event stream), saved with `Decision.Save`.

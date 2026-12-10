@@ -6,6 +6,7 @@
     <Project Path="src/NewDay.Kernel.Abstractions/NewDay.Kernel.Abstractions.csproj" />
     <Project Path="src/NewDay.Kernel.Testing/NewDay.Kernel.Testing.csproj" />
     <Project Path="src/NewDay.Kernel/NewDay.Kernel.csproj" />
+    <Project Path="src/NewDay.Plugins/NewDay.Plugins.csproj" />
     <Project Path="src/NewDay.Localization.EE/NewDay.Localization.EE.csproj" />
     <Project Path="src/NewDay.Localization.EU/NewDay.Localization.EU.csproj" />
     <Project Path="src/NewDay.Modules.Banking/NewDay.Modules.Banking.csproj" />
@@ -35,6 +36,7 @@
     <Project Path="tests/NewDay.Host.Tests/NewDay.Host.Tests.csproj" />
     <Project Path="tests/NewDay.Kernel.Postgres.Tests/NewDay.Kernel.Postgres.Tests.csproj" />
     <Project Path="tests/NewDay.Kernel.Tests/NewDay.Kernel.Tests.csproj" />
+    <Project Path="tests/NewDay.Plugins.Tests/NewDay.Plugins.Tests.csproj" />
     <Project Path="tests/NewDay.Localization.EE.Tests/NewDay.Localization.EE.Tests.csproj" />
     <Project Path="tests/NewDay.Localization.EU.Tests/NewDay.Localization.EU.Tests.csproj" />
     <Project Path="tests/NewDay.Modules.Banking.Tests/NewDay.Modules.Banking.Tests.csproj" />

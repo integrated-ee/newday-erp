@@ -17,6 +17,8 @@ target/
 *.wasm
 # Prebuilt spike plugins, committed so CI needs only the .NET SDK (rebuild: spikes/plugins/plugins/build.sh)
 !spikes/plugins/wasm/*.wasm
+# Prebuilt test plugins for NewDay.Plugins.Tests (rebuild: sdk/rust/build-wasm.sh)
+!tests/NewDay.Plugins.Tests/wasm/*.wasm
 
 # Editors and OS
 .vscode/*

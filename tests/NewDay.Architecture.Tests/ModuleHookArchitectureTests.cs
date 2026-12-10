@@ -14,7 +14,7 @@ public sealed class ModuleHookArchitectureTests
 
     /// <summary>Platform projects: they serve every module and may reference none.</summary>
     private static readonly string[] Platform =
-        ["NewDay.Kernel.Abstractions", "NewDay.Kernel", "NewDay.Kernel.Testing", "NewDay.Contracts", "NewDay.Host", "NewDay.ServiceDefaults"];
+        ["NewDay.Kernel.Abstractions", "NewDay.Kernel", "NewDay.Kernel.Testing", "NewDay.Contracts", "NewDay.Host", "NewDay.Plugins", "NewDay.ServiceDefaults"];
 
     /// <summary>The platform projects as theory data.</summary>
     public static TheoryData<string> PlatformProjects() => new(Platform);

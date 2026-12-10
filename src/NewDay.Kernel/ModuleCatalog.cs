@@ -416,6 +416,7 @@ public sealed partial class ModuleCatalog
             module.Register(new Builder(catalog, module.Name));
         }
 
+        catalog.ResolveNamedHooks();
         catalog.ApplyRecordExtensions();
         catalog.ApplyViewKeywords();
         catalog.BuildPartitionVocabulary();
@@ -438,6 +439,7 @@ public sealed partial class ModuleCatalog
 
         // A pending approval stores its commands as JSON; the inventory reads them as these types (personal-data 12 (v)).
         PersonalDataInventory.RegisterCommands(catalog._handlers.Select(h => KeyValuePair.Create(h.Key, h.Value.ContractName)));
+        catalog.NotifyCatalogBuilt();
         return catalog;
     }
 
@@ -1525,19 +1527,28 @@ public sealed partial class ModuleCatalog
         }
 
         public IModuleBuilder Default<TCommand>(ICommandDefaulter<TCommand> defaulter)
+            where TCommand : Command => Default(defaulter, []);
+
+        public IModuleBuilder Default<TCommand>(ICommandDefaulter<TCommand> defaulter, IReadOnlyList<string> fields)
             where TCommand : Command
         {
             ArgumentNullException.ThrowIfNull(defaulter);
+            ArgumentNullException.ThrowIfNull(fields);
+            catalog.ClaimDefaulterFields(moduleName, typeof(TCommand), ContractNameAttribute.Of(typeof(TCommand)) ?? typeof(TCommand).Name, fields);
             Add(catalog._defaulters, typeof(TCommand), (c, r) => defaulter.Default((TCommand)c, r));
             catalog.HookCommand(moduleName, "defaulter", typeof(TCommand));
             return this;
         }
 
         public IModuleBuilder Validate<TCommand>(ICommandValidator<TCommand> validator)
+            where TCommand : Command => Validate(validator, ValidatorMode.Enforcing);
+
+        public IModuleBuilder Validate<TCommand>(ICommandValidator<TCommand> validator, ValidatorMode mode)
             where TCommand : Command
         {
             ArgumentNullException.ThrowIfNull(validator);
-            Add(catalog._validators, typeof(TCommand), (c, r) => validator.Validate((TCommand)c, r));
+            var target = mode == ValidatorMode.Advisory ? catalog._advisoryValidators : catalog._validators;
+            Add(target, typeof(TCommand), (c, r) => validator.Validate((TCommand)c, r));
             catalog.HookCommand(moduleName, "validator", typeof(TCommand));
             return this;
         }
@@ -1563,6 +1574,21 @@ public sealed partial class ModuleCatalog
         {
             catalog._hooks.Add((moduleName, $"a provider of slot '{slot?.Name}', which other modules' commands call", () => false));
             return AddProvider(slot!, SlotMode.Exclusive, provider);
+        }
+
+        public IModuleBuilder DeclareSlot<TRequest, TResult>(ProviderSlot<TRequest, TResult> slot)
+        {
+            ArgumentNullException.ThrowIfNull(slot);
+            if (!catalog._slots.TryGetValue(slot.Name, out var registration))
+            {
+                catalog._slots[slot.Name] = new(slot.Mode, typeof(TRequest), typeof(TResult), []);
+            }
+            else if (registration.Mode != slot.Mode || registration.RequestType != typeof(TRequest) || registration.ResultType != typeof(TResult))
+            {
+                catalog._problems.Add($"Slot '{slot.Name}' is declared twice with different types or modes (module '{moduleName}').");
+            }
+
+            return this;
         }
 
         public IModuleBuilder Provide<TRequest, TResult>(ProviderSlot<TRequest, TResult> slot, IChainedProvider<TRequest, TResult> provider)
@@ -1869,6 +1895,62 @@ public sealed partial class ModuleCatalog
         public IModuleBuilder CompanyCountryPacks(ICompanyCountryPacks reader)
         {
             catalog.DeclareCompanyCountryPacks(moduleName, reader);
+            return this;
+        }
+
+        public IModuleBuilder ValidateByName(string commandName, Func<Command, IReadContext, IEnumerable<TypedError>> validator, ValidatorMode mode = ValidatorMode.Enforcing)
+        {
+            ArgumentException.ThrowIfNullOrWhiteSpace(commandName);
+            ArgumentNullException.ThrowIfNull(validator);
+            catalog._pendingNamedHooks.Add(new PendingValidator(moduleName, commandName, validator, mode));
+            return this;
+        }
+
+        public IModuleBuilder DefaultByName(string commandName, Func<Command, IReadContext, Command> defaulter, IReadOnlyList<string>? fields = null)
+        {
+            ArgumentException.ThrowIfNullOrWhiteSpace(commandName);
+            ArgumentNullException.ThrowIfNull(defaulter);
+            catalog._pendingNamedHooks.Add(new PendingDefaulter(moduleName, commandName, defaulter, fields));
+            return this;
+        }
+
+        public IModuleBuilder ContributeByName(string commandName, Func<Command, Decision, IReadContext, Contribution> contributor)
+        {
+            ArgumentException.ThrowIfNullOrWhiteSpace(commandName);
+            ArgumentNullException.ThrowIfNull(contributor);
+            catalog._pendingNamedHooks.Add(new PendingContributor(moduleName, commandName, contributor));
+            return this;
+        }
+
+        public IModuleBuilder ProvideByName(string slotName, SlotMode mode, Func<object, object?, IReadContext, object> provider)
+        {
+            ArgumentException.ThrowIfNullOrWhiteSpace(slotName);
+            ArgumentNullException.ThrowIfNull(provider);
+            catalog._pendingNamedHooks.Add(new PendingProvider(moduleName, slotName, mode, provider));
+            return this;
+        }
+
+        public IModuleBuilder RuleByName(string slotName, RuleProviderDefinition definition, Func<object, object?, IReadContext, object> provider)
+        {
+            ArgumentException.ThrowIfNullOrWhiteSpace(slotName);
+            ArgumentNullException.ThrowIfNull(definition);
+            ArgumentNullException.ThrowIfNull(provider);
+            catalog._pendingNamedHooks.Add(new PendingRuleProvider(moduleName, slotName, definition, provider));
+            return this;
+        }
+
+        public IModuleBuilder ReactByName(string eventName, Func<Event, IReadContext, IEnumerable<Command>> reactor)
+        {
+            ArgumentException.ThrowIfNullOrWhiteSpace(eventName);
+            ArgumentNullException.ThrowIfNull(reactor);
+            catalog._pendingNamedHooks.Add(new PendingSyncReactor(moduleName, eventName, reactor));
+            return this;
+        }
+
+        public IModuleBuilder OnCatalogBuilt(Action<ICatalogTypeLookup> callback)
+        {
+            ArgumentNullException.ThrowIfNull(callback);
+            catalog._onCatalogBuilt.Add(callback);
             return this;
         }
 

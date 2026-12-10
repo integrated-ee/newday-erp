@@ -74,7 +74,7 @@ The server fills the provider slots that need concrete, environment-dependent im
 
 Modules in hook order (`Distribution.Modules()`): Finance, Sales, CRM, Purchasing, TaxReturns, Payments,
 PurchasePayments, Projects, Bank, Ledger, Contracts, Documents, Reporting, Home, Inbox, EInvoicing, Scheduler,
-FeatureFlags, Policy, ActivityLog, CustomFields, Inventory (#140), Orders (#139), Manufacturing (#150), Planning (#492), the EU localization, the Estonian localization, Identity, System.
+FeatureFlags, Policy, ActivityLog, CustomFields, Extensions (#35), Inventory (#140), Orders (#139), Manufacturing (#150), Planning (#492), the EU localization, the Estonian localization, Identity, System.
 
 **Clock (#406, [demo data spec](../../specs/demo-data.md) 2.3, DD27).** `ServerApp.Build(args, TimeProvider? timeProvider = null)`:
 null keeps `TimeProvider.System`; a clock passed in code replaces the host's `TimeProvider` service, which the kernel

@@ -215,7 +215,7 @@ two-state `NewDay.Kernel.MembershipStatus` in files that import both.
 scope pattern covers them. Commands deliberately without a scope (only workers run them): `documents.record-rendering`,
 `documents.record-render-failure`, `email.record-*`, `e-invoice.record-*`, `e-invoice.receive`, `inbox.receive`,
 `vat.record-filing-result`, `approval.request`. Tenant-level patterns: `company.create`, `identity.*`, `feature.*`,
-`release-ring.*`, `person-data.*`. Inventory (#140): `inventory.setup` covers `item.*`, `location.*` and `inventory.*`;
+`release-ring.*`, `person-data.*`, `extensions.*` (`setup.admin` covers `extensions.*`, #35). Inventory (#140): `inventory.setup` covers `item.*`, `location.*` and `inventory.*`;
 `stock.post` covers `stock.*`. Orders (#139): `purchase.order` covers the six purchase order commands
 (`purchase.create-order` … `purchase.reopen-order`), `purchase.receive` covers `purchase.post-receipt` and
 `purchase.reverse-receipt`, and `inventory.setup` also covers `order.set-posting-setup`. The Bookkeeping set's

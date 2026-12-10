@@ -148,6 +148,13 @@ internal static class RuleEngine
         {
             return false;
         }
+        catch (HookRefusedException e)
+        {
+            // A sandboxed rule provider (e.g. Wasm plugin, #35) refused with a typed plugin.* error:
+            // suppress during discovery (like RuleRefusedException) and surface as RuleRefusedException so
+            // both command-side PlanRunner and read-side rule sessions (e.g. PlanningReads) handle it uniformly.
+            return discovery ? false : throw new RuleRefusedException(e.Error);
+        }
         catch (Exception e) when (!PassesThrough(e))
         {
             return discovery ? false : throw Failed(rule, name, e);

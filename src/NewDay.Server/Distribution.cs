@@ -2,6 +2,7 @@ using Microsoft.Extensions.Configuration;
 using NewDay.Host;
 using NewDay.Host.Identity;
 using NewDay.Kernel;
+using NewDay.Plugins;
 using NewDay.Localization.EE;
 using NewDay.Localization.EU;
 using NewDay.Modules.Banking;
@@ -87,6 +88,7 @@ public static class Distribution
         new PolicyModule(),
         new ActivityLogModule(),
         new CustomFieldsModule(),
+        new ExtensionsModule(),
         new InventoryModule(),
         new OrdersModule(),
         new ManufacturingModule(),

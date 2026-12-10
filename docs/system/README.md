@@ -19,6 +19,7 @@ what was built. Where the two differ, the component page says so.
 | [Kernel.Testing](components/Kernel.Testing.md) | Test kit: in-memory kernel, scenario DSL, property helpers, PostgreSQL 17 fixture |
 | [Contracts](components/Contracts.md) | Generates schemas, OpenAPI, MCP tools and UI metadata; serves the REST and MCP surface |
 | [Host](components/Host.md) | ASP.NET host: kernel, token service, access checks, generated surfaces, module routes, platform workers |
+| [Plugins](components/Plugins.md) | WebAssembly plugin host on Extism, Ed25519 signed extension packages, install-time checks and hook bridges |
 | [Server](components/Server.md) | Composition root: ships modules and country packs, fills channels, seeds demo company, migrate mode |
 | [Web](components/Web.md) | React web app rendering forms, lists and records from server UI metadata; en/et |
 | [Modules.Finance](components/Modules.Finance.md) | Company, accounts, dimensions, posting and tax setup, tax engine, currencies, calendars, country packs |

@@ -429,6 +429,12 @@ public sealed class PlanRunner
                 reactions = [];
                 reactorRefusal = e.Error;
             }
+            catch (HookRefusedException e)
+            {
+                // A sandboxed sync reactor (e.g. Wasm plugin, #35) failed with a typed error.
+                reactions = [];
+                reactorRefusal = e.Error;
+            }
 
             if (reactorRefusal is not null)
             {
@@ -585,6 +591,10 @@ public sealed class PlanRunner
                 value = declaration.Derive(command, reads) ?? throw new InvalidOperationException($"The derivation of {declaration.ContractName} returned null.");
             }
             catch (RuleRefusedException e)
+            {
+                return new FactsOutcome(null, e.Error, null, reads.Reads);
+            }
+            catch (HookRefusedException e)
             {
                 return new FactsOutcome(null, e.Error, null, reads.Reads);
             }
@@ -1021,6 +1031,9 @@ public sealed class PlanRunner
                 return Refused(command, reads.Reads, errors);
             }
 
+            // Advisory validators never refuse the command; their findings join the step's warnings (spec wasm-plugin-host WPH23).
+            var advisoryWarnings = _catalog.AdvisoryValidators(type).SelectMany(validate => validate(command, reads)).ToArray();
+
             var decision = handler.Handle(command, reads) ?? throw new InvalidOperationException($"The handler of {handler.ContractName} returned null.");
             var numbersDrawn = new List<DrawnNumber>();
             if (decision.NeedsNumbers)
@@ -1081,7 +1094,7 @@ public sealed class PlanRunner
                 : new StepResult(command, decision.Events, decision.JournalEntries, numbersDrawn, [], reads.Reads)
                 {
                     Records = decision.Records.Select(r => new SavedRecord(r.Record, 0, r.State)).ToArray(),
-                    Warnings = decision.Warnings,
+                    Warnings = advisoryWarnings.Length == 0 ? decision.Warnings : [.. advisoryWarnings, .. decision.Warnings],
                 };
         }
         catch (MissingProviderException e)
@@ -1091,6 +1104,11 @@ public sealed class PlanRunner
         catch (RuleRefusedException e)
         {
             // A decision rule refused (docs/specs/rule-bindings.md §2): the kernel.rule-* error refuses the command.
+            return Refused(command, reads.Reads, e.Error);
+        }
+        catch (HookRefusedException e)
+        {
+            // A sandboxed hook (e.g. Wasm defaulter, provider or contributor, #35) refused with a typed error.
             return Refused(command, reads.Reads, e.Error);
         }
         catch (UnbalancedEntryException e)

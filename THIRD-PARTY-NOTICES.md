@@ -21,7 +21,7 @@ notices.
 |---|---|---|---|---|
 | Roboto 2.138 | Apache-2.0 | Google | [`src/NewDay.Modules.Documents/Fonts/LICENSE-Roboto.txt`](src/NewDay.Modules.Documents/Fonts/LICENSE-Roboto.txt) | Embedded in every generated PDF. |
 
-## Server: NuGet packages (51)
+## Server: NuGet packages (58)
 
 Direct and transitive packages of `src/NewDay.Server`, with the licence and copyright from each package.
 Their licence texts and notices are in
@@ -35,6 +35,13 @@ image carries in `/app/licenses/`.
 | BouncyCastle.Cryptography | 2.7.0 | MIT | Copyright © Legion of the Bouncy Castle Inc. 2000-2026 | https://www.bouncycastle.org/stable/nuget/csharp/website |
 | Cel.NET | 2.3.1 | Apache-2.0 | Authors: Robert Yokota | https://github.com/rayokota/cel.net |
 | Cronos | 0.13.0 | MIT | Copyright © 2016–2026 Hangfire OÜ. | https://github.com/HangfireIO/Cronos |
+| Extism.runtime.linux-arm64 | 1.13.0 | BSD-3-Clause | Authors: Extism Contributors | https://extism.org/ |
+| Extism.runtime.linux-musl-arm64 | 1.13.0 | BSD-3-Clause | Authors: Extism Contributors | https://extism.org/ |
+| Extism.runtime.linux-x64 | 1.13.0 | BSD-3-Clause | Authors: Extism Contributors | https://extism.org/ |
+| Extism.runtime.osx-arm64 | 1.13.0 | BSD-3-Clause | Authors: Extism Contributors | https://extism.org/ |
+| Extism.runtime.osx-x64 | 1.13.0 | BSD-3-Clause | Authors: Extism Contributors | https://extism.org/ |
+| Extism.runtime.win-x64 | 1.13.0 | BSD-3-Clause | Authors: Extism Contributors | https://extism.org/ |
+| Extism.Sdk | 1.10.0 | BSD-3-Clause | Authors: Extism Contributors |  |
 | Fluid.Core | 2.41.1 | MIT | Sebastien Ros | https://github.com/sebastienros/fluid |
 | Google.Protobuf | 3.26.1 | BSD-3-Clause | Copyright 2015, Google Inc. | https://github.com/protocolbuffers/protobuf |
 | Grpc.Core.Api | 2.63.0 | Apache-2.0 | Copyright 2019 The gRPC Authors | https://github.com/grpc/grpc-dotnet |

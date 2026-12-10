@@ -233,7 +233,7 @@ public sealed partial class ScopeCatalog
             // countrypack.apply-additions and countrypack.record-additions-refusal have no scope on purpose (internal
             // commands, spec auto-pack-updates AP6): only the pack update worker runs them.
             new(NewDayScopes.SetupAdmin, "Set up companies, country packs, accounts, periods, tax, number series, schedules and the policy",
-                ["company.*", "countrypack.apply", "countrypack.acknowledge-update", "account.*", "dimension.*", "period.*", "year-end.close", "year-end.reopen", "year-end.hard-close", "finance.*", "tax.*", "currency.*", "posting.*", "posting-group.*", "number-series.*", "payment-terms.*", "payment-setup.*", "ledger-setup.*", "schedule.*", "calendar.*", "project.set-posting-setup", "project.set-billing-settings", "bank-account.*", "e-invoice.set-up", "feature.*", "release-ring.*", "policy.update", "schema.*", "rule-binding.*"],
+                ["company.*", "countrypack.apply", "countrypack.acknowledge-update", "account.*", "dimension.*", "period.*", "year-end.close", "year-end.reopen", "year-end.hard-close", "finance.*", "tax.*", "currency.*", "posting.*", "posting-group.*", "number-series.*", "payment-terms.*", "payment-setup.*", "ledger-setup.*", "schedule.*", "calendar.*", "project.set-posting-setup", "project.set-billing-settings", "bank-account.*", "e-invoice.set-up", "feature.*", "release-ring.*", "policy.update", "schema.*", "rule-binding.*", "extensions.*"],
                 Label("Company setup", "Ettevõtte seadistus")),
             new(NewDayScopes.CustomerWrite, "Create and change customers", ["customer.*"], Label("Customers", "Kliendid")),
             new(NewDayScopes.SalesPost, "Post sales invoices and credit memos, manage quotes, and bill recurring contracts",
@@ -335,8 +335,8 @@ public sealed partial class ScopeCatalog
                 ["approval.approve", "approval.reject", "notice.dismiss"],
                 Label("Approvals", "Kinnitused")),
         ],
-        // person-data.* is tenant-level (#51): one person's erasure or export spans every company of the tenant.
-        ["company.create", "identity.*", "feature.*", "release-ring.*", "person-data.*"]);
+        // person-data.* and extensions.* are tenant-level (#51, #35): they span every company of the tenant.
+        ["company.create", "identity.*", "feature.*", "release-ring.*", "person-data.*", "extensions.*"]);
 
     /// <summary>The scopes, in declaration order.</summary>
     public IReadOnlyList<ScopeDefinition> Scopes { get; }

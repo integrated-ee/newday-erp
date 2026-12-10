@@ -176,8 +176,9 @@ What a module can register (`IModuleBuilder`, `Modules.cs`):
 | `SyncProjection` (3 overloads), `SyncProjectionByKeys` | rows folded from events in the commit, keyed by the event, the stream, or several keys |
 | `ReadModel<TRow>(name, version, apply)` | an asynchronous read model |
 | `ListIndex<TState>` | sorted, partitioned list entries over a category's states |
-| `Default`, `Validate`, `Contribute` | command hooks (any module, any command) |
-| `Provide` (exclusive or chained) | a provider for a slot |
+| `Default`, `Validate`, `Contribute` | command hooks (any module, any command); `Default` supports declared field ownership for conflict checks; `Validate` supports `ValidatorMode` (`Enforcing`, `Advisory`) |
+| `Provide`, `DeclareSlot` | a provider for a slot (exclusive or chained), or declaring slot types without filling it yet |
+| `ValidateByName`, `DefaultByName`, `ContributeByName`, `ProvideByName`, `RuleByName`, `ReactByName`, `OnCatalogBuilt` | by-contract-name hook registration and `ICatalogTypeLookup` for dynamic/Wasm plugin adapters (#35) |
 | `React` (sync or async) | an event reactor |
 | `Explain(ILineExplainer)` | facts on explained journal lines |
 | `AccountNames` | how account numbers get names (one module) |
