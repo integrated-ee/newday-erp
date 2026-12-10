@@ -9,8 +9,8 @@ personal data in an archived company is kept, and stays subject to erasure and r
 
 **Status.** Ordered by Villem on #699, 10 Dec 2026: he asked for two trial copies of a company to be removed, a
 company cannot be removed without breaking the append-only log, and he chose archiving instead. Scenarios and
-decisions by the orchestrator (delegation of 5 Nov; logged on #194), reviewed by `code-reviewer` on 10 Dec; Villem
-reviews them with the pull request, which waits for `villem-approved`. The design doc describes no company lifecycle
+decisions by the orchestrator (delegation of 5 Nov; logged on #194), reviewed by `code-reviewer` on 10 Dec. Villem
+confirmed the spec, with the three questions at its end, on 10 Dec 2026. The design doc describes no company lifecycle
 after creation (`docs/design/documents-reporting-migration.md` names a "migrating" and a "live" status for the
 migration commands, which the code does not have); this spec adds archiving only and none of that.
 
@@ -274,13 +274,15 @@ replay equals state, duplicates commit once).
   database. The boundary is one tenant in a database: outside development and testing the host refuses to serve a
   second tenant from the same database (#449), until each tenant is routed to its own (#266, #37).
 
-## Open questions for Villem
+## Questions put to Villem
+
+Villem confirmed the spec as written on 10 Dec 2026, so each of these stands as recommended.
 
 1. **Occurrences that came due while the company was archived:** dropped (as written, decision 10), or caught up as
-   after downtime (the missed ones recorded as missed and the latest one run)? Recommendation: dropped.
+   after downtime (the missed ones recorded as missed and the latest one run)? Decided: dropped.
 2. **Requests to send something outside that were committed just before the archive** (an e-mail, an e-invoice, a tax
-   return): still sent (as written), or held back? Recommendation: still sent; in normal running the window is
+   return): still sent (as written), or held back? Decided: still sent; in normal running the window is
    seconds, and holding them back would need each sending worker to record a refusal in the archived company.
 3. **Agents.** As written, an agent may archive a company (with a reason and the `setup.admin` scope; a tenant's
-   policy can ask for approval) and only a person may unarchive one. The alternatives: both for a person only (as
-   feature switches are), or both open to agents. Recommendation: as written.
+   policy can ask for approval) and only a person may unarchive one. The alternatives were: both for a person only (as
+   feature switches are), or both open to agents. Decided: as written.
