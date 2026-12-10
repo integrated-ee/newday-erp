@@ -78,7 +78,11 @@ public sealed class OverlayStateView : IStateView
     /// <summary>The record versions saved so far, in order.</summary>
     public IReadOnlyList<PendingRecord> PendingRecords => _records;
 
-    /// <summary>The final row of every synchronous projection row the appended events changed, in order of first change.</summary>
+    /// <summary>
+    /// The final row of every synchronous projection row the appended events keyed, in order of first fold. A row that did
+    /// not exist and that the folds left absent (a fold from nothing to null writes nothing, #627) is listed at version 0
+    /// with a null state, so the commit locks it; the commit writes no row for it.
+    /// </summary>
     public IReadOnlyList<ProjectedRow> Projected => _projected.Select(s => new ProjectedRow(s, _changed[s].Version, _changed[s].State)).ToArray();
 
     /// <inheritdoc />
@@ -126,11 +130,20 @@ public sealed class OverlayStateView : IStateView
             var before = Load(row);
             if (_base.TryAdd(row, before))
             {
+                // Listed even when it stays absent (version 0, null state), so the commit locks it (#627).
                 _projected.Add(row);
             }
 
-            _changed[row] = new StreamSnapshot(apply(before.State), before.Version + 1);
-            MarkStep(row, step);
+            if (ModuleCatalog.FoldRow(before, apply) is { } folded)
+            {
+                _changed[row] = folded;
+                MarkStep(row, step);
+            }
+            else
+            {
+                // Nothing to null: the row stays absent and no step changed it (docs/specs/kernel-ids-audit.md 3a).
+                _changed[row] = before;
+            }
         }
 
         return pending;
@@ -220,8 +233,9 @@ public sealed record PendingRecord(StreamId Record, long Version, object State, 
 
 /// <summary>A synchronous projection row as a plan leaves it.</summary>
 /// <param name="Row">The row, <c>{category}/{key}</c>.</param>
-/// <param name="Version">The number of events folded into it.</param>
-/// <param name="State">The row's state; null when the fold returned null.</param>
+/// <param name="Version">The row's version: the number of events folded into it since it first existed; 0 for a row that did not
+/// exist and that the plan's events keyed but left absent (listed so the commit locks it, #627).</param>
+/// <param name="State">The row's state; null when the fold returned null, or (at version 0) when the row stays absent.</param>
 public sealed record ProjectedRow(StreamId Row, long Version, object? State);
 
 /// <summary>How a number series formats its numbers. Series are per company master data.</summary>

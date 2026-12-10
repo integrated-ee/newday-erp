@@ -29,7 +29,7 @@ namespace NewDay.Kernel.Postgres;
 /// <item><term><c>projection_row_version</c></term><description>Every version of the rows of the synchronous projections that keep their versions (ADR 0036): <c>category</c>, <c>key</c>, <c>version</c>, <c>state</c>; the current version is also the row's <c>stream</c> row. Append-only.</description></item>
 /// <item><term><c>read_model</c>, <c>read_model_row</c></term><description>Asynchronous read models: each one's definition version, cursor and last error, and its rows (<c>model</c>, <c>key</c>, <c>data</c>).</description></item>
 /// <item><term><c>list_index_entry</c>, <c>list_index</c></term><description>List indexes (<c>IModuleBuilder.ListIndex</c>): one row per entry of a state (<c>index_name</c>, <c>partition</c>, <c>sort_key</c>, <c>category</c>, <c>key</c>), written in the commit of the state; and the indexes built so far, with their category and definition version.</description></item>
-/// <item><term><c>sync_projection</c></term><description>The synchronous projection categories folded from the event log so far (<c>category</c>, <c>built_at</c>); a category registered later is folded on the kernel's first use.</description></item>
+/// <item><term><c>sync_projection</c></term><description>The synchronous projection categories folded from the event log so far (<c>category</c>, <c>built_at</c>); a category registered later, or one whose <c>built_at</c> is <c>-infinity</c> (marked for a refold, schema 16), is folded on the kernel's first use.</description></item>
 /// <item><term><c>account_period_balance</c></term><description>The balance projection (#303, ADR 0029): per <c>company</c>, <c>account</c>,
 /// <c>period</c> (the first day of a calendar month), <c>global_dim_1</c> … <c>global_dim_4</c> and <c>closing</c> (the lines of closing
 /// entries apart, #71), the <c>debit</c> and <c>credit</c>
@@ -54,8 +54,8 @@ public static class KernelSchema
     public const string ClosedEntryConstraint = "journal_entry_closed";
 
     /// <summary>The schema version <see cref="MigrateAsync"/> brings a database to (the number of migrations).</summary>
-    /// <remarks>The closing mark (#71) is the last migration; merged after another one, only this number moves.</remarks>
-    public const int CurrentVersion = 15;
+    /// <remarks>The refold of the synchronous projections (#627) is the last migration; merged after another one, only this number moves.</remarks>
+    public const int CurrentVersion = 16;
 
     /// <summary>Serialises migrations of one database (an advisory lock key no stream or series hashes to in practice).</summary>
     private const long MigrationLock = 0x4E44_4B53_4348_454D; // "NDKSCHEM"
@@ -532,6 +532,17 @@ public static class KernelSchema
                 GROUP BY e.company, l.account, date_trunc('month', e.posting_date)::date, l.global_dim_1, l.global_dim_2, l.global_dim_3, l.global_dim_4, e.closing;
             END IF;
         END $$;
+        """,
+
+        // 16: a synchronous projection writes no row for nothing (docs/specs/kernel-ids-audit.md section 3a, #627): every
+        // synchronous projection category the kernel folded is marked for a refold (built_at -infinity), so the first start
+        // after the upgrade refolds every registered category from the event log under the rule (the first-use build, ADR
+        // 0015) and clears the mark. A row an earlier kernel wrote for a fold from nothing to null is gone afterwards, and the
+        // stored state equals a replay at once. The rows stay, so a category no module registers any more is still found
+        // and its rows removed at that start. Only the bookkeeping table's few rows change here; the rows are rewritten by
+        // the build. Stop every instance before the upgrade: an instance of the earlier release does not refold.
+        """
+        UPDATE sync_projection SET built_at = '-infinity';
         """,
     ];
 

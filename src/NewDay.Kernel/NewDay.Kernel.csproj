@@ -12,6 +12,7 @@
     <PackageReference Include="BouncyCastle.Cryptography" />
     <PackageReference Include="Cel.NET" />
     <PackageReference Include="Cronos" />
+    <PackageReference Include="Microsoft.Extensions.Logging.Abstractions" />
     <PackageReference Include="Npgsql" />
   </ItemGroup>
 

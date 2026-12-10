@@ -1378,13 +1378,17 @@ public sealed class InMemoryKernel : IKernel, IPlanLimits, IStateView, INumberSe
             Put(e.Stream, new StreamSnapshot(after, e.Version));
             foreach (var (row, apply) in Catalog.SyncProjectionsOf(e.Stream, e.Event, current.State, after))
             {
-                var before = _streams.GetValueOrDefault(row);
-                var folded = new StreamSnapshot(RoundTrip(row, apply(before.State)), before.Version + 1);
+                if (ModuleCatalog.FoldRow(_streams.GetValueOrDefault(row), state => RoundTrip(row, apply(state))) is not { } folded)
+                {
+                    // Nothing to null: no row is created (docs/specs/kernel-ids-audit.md section 3a, #627).
+                    continue;
+                }
+
                 Put(row, folded);
                 if (Catalog.KeepsVersions(row.Category))
                 {
                     // Every version of the row is kept (ADR 0036), as the PostgreSQL kernel keeps it in projection_row_version;
-                    // a fold to null is a version too.
+                    // a fold of an existing row to null is a version too.
                     _versionIndex[(row, folded.Version)] = folded.State;
                 }
             }

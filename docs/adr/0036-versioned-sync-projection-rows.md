@@ -36,4 +36,10 @@ versions as they are. Folds are deterministic and a row's version is the count o
 log folds the same versions with the same numbers, and the kept versions still match the rebuilt rows. If a fold's code
 changes, older kept versions keep the shape they were committed with, as `record_version` keeps a record's; recomputing
 them would need the append-only rule lifted for rebuilds, which is not done. A fold that leaves a row null is a version
-too: both kernels keep it, and `LoadVersion` returns it with a null state (PostgreSQL stores SQL `NULL`).
+too, of a row that exists: both kernels keep it, and `LoadVersion` returns it with a null state (PostgreSQL stores SQL
+`NULL`); a fold from nothing to null writes nothing (#627, [kernel-ids-audit](../specs/kernel-ids-audit.md) section 3a).
+Since a rebuild cannot renumber kept versions, the first-use build and `RebuildProjectionsAsync` refuse, naming the row's
+category and key, when a rebuilt row's version is below its highest kept version; the database owner then corrects the
+row's kept versions with the append-only trigger lifted (recovery in `docs/system/components/Kernel.md`, schema 16).
+Schema 16 marks every folded category for a refold (`sync_projection.built_at = '-infinity'`) rather than forgetting it,
+so the first start refolds the registered categories and still removes the rows of retired ones.

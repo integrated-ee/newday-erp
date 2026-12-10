@@ -16,6 +16,9 @@ namespace NewDay.Kernel.Postgres.Tests;
 [Collection(PostgresCollectionDefinition.Name)]
 public sealed class ClosingEntryPostgresTests(PostgresServer server)
 {
+    /// <summary>The kernel schema before migration 15 (the closing mark): YE95 must cross it whatever migrations follow.</summary>
+    private const int BeforeClosingMark = 14;
+
     private static readonly IModule[] Modules = [new BalanceTestModule(), new LedgerModule(), new ClosingTestModule()];
 
     private static Command[] OpenMonths(DateOnly first, int months) =>
@@ -289,7 +292,7 @@ public sealed class ClosingEntryPostgresTests(PostgresServer server)
     [Fact]
     public async Task YE95_a_database_of_the_release_before_migrates_adding_the_closing_mark_without_rewriting_a_row_and_reads_as_before()
     {
-        // [SCENARIO] YE95: a database at CurrentVersion − 1 holding BP32's 30 months of books (two companies, dimensions,
+        // [SCENARIO] YE95: a database at schema 14 (before the closing mark) holding BP32's 30 months of books (two companies, dimensions,
         // parallel-ledger lines). Starting the kernel migrates it: journal_entry.closing exists (boolean, NOT NULL, default
         // false), false for every old entry, and no old row was updated or the table rewritten (same xmin per row, same
         // relfilenode). account_period_balance has the closing key, false on every existing row, and the new unique key.
@@ -326,7 +329,7 @@ public sealed class ClosingEntryPostgresTests(PostgresServer server)
 
         await using (var dataSource = NpgsqlDataSource.Create(db))
         {
-            await KernelSchema.MigrateToAsync(dataSource, KernelSchema.CurrentVersion - 1, Ct);
+            await KernelSchema.MigrateToAsync(dataSource, BeforeClosingMark, Ct);
         }
 
         var versionsBefore = await EntryVersionsAsync(db);

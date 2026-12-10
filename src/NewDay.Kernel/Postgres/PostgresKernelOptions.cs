@@ -1,3 +1,6 @@
+using Microsoft.Extensions.Logging;
+using Microsoft.Extensions.Logging.Abstractions;
+
 namespace NewDay.Kernel.Postgres;
 
 /// <summary>Settings of a <see cref="PostgresKernel"/>.</summary>
@@ -28,6 +31,12 @@ public sealed class PostgresKernelOptions
 
     /// <summary>How long a stream (or number series) stays hot after a read-set conflict on it. Default 10 seconds.</summary>
     public TimeSpan HotStreamWindow { get; init; } = TimeSpan.FromSeconds(10);
+
+    /// <summary>
+    /// Where the kernel logs its maintenance work (the first-use build of projections and list indexes, and
+    /// <see cref="PostgresKernel.RebuildProjectionsAsync"/>, with their durations). Default: nothing is logged.
+    /// </summary>
+    public ILogger Logger { get; init; } = NullLogger.Instance;
 
     /// <summary>Hooks for tests (failure injection, changes between the phases); null in production.</summary>
     public KernelTestHooks? Hooks { get; init; }

@@ -42,9 +42,18 @@ internal sealed class EventStore(ModuleCatalog catalog, PersonalDataProtector pr
         context.CorrelationId,
         committedAt);
 
-    public async Task<IReadOnlyList<RecordedEvent>> ReadAllAsync(NpgsqlConnection connection, CancellationToken cancellationToken)
+    /// <summary>Every committed event, in position order.</summary>
+    /// <param name="connection">The connection.</param>
+    /// <param name="cancellationToken">Cancels the call.</param>
+    /// <param name="timeout">The command timeout in seconds, 0 for none (a projection build reads the whole log); null for the connection's default.</param>
+    public async Task<IReadOnlyList<RecordedEvent>> ReadAllAsync(NpgsqlConnection connection, CancellationToken cancellationToken, int? timeout = null)
     {
         await using var command = Sql.Statement(connection, null, $"SELECT {Columns} FROM event ORDER BY position");
+        if (timeout is { } seconds)
+        {
+            command.CommandTimeout = seconds;
+        }
+
         return await ReadAsync(command, cancellationToken).ConfigureAwait(false);
     }
 

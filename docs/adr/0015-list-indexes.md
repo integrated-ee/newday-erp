@@ -33,7 +33,9 @@ orchestrator under the delegation of 5 Nov (logged on #194); Villem reviews them
 4. **Existing databases, new and changed indexes are built once on first use.** When the kernel starts
    (`CreateAsync` or the first call) it compares the catalog with `sync_projection` and `list_index`, under an
    advisory lock so two kernels starting together build once:
-   - a synchronous projection category never folded (a database from before schema 4, or a module that adds one) is
+   - a synchronous projection category never folded (a database from before schema 4, or a module that adds one), or
+     one marked for a refold (`sync_projection.built_at = '-infinity'`, set by kernel schema 16 for every category so
+     the first start refolds them under the no-row-for-nothing rule, #627; recording the fold clears the mark), is
      folded from the event log and recorded, under the same locks as `RebuildProjectionsAsync` (`stream` ACCESS
      EXCLUSIVE, `event` EXCLUSIVE: commits and reads wait), so the rows a list index lists exist before the index
      is built;

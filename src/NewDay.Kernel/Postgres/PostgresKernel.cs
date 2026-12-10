@@ -3,6 +3,7 @@ using System.Globalization;
 using System.Security.Cryptography;
 using System.Text;
 using System.Text.Json;
+using Microsoft.Extensions.Logging;
 using Npgsql;
 
 namespace NewDay.Kernel.Postgres;
@@ -458,18 +459,21 @@ public sealed partial class PostgresKernel : IKernel, IPlanLimits, IKernelHistor
         // ACCESS EXCLUSIVE on stream first: it waits for every transaction that has read projection rows
         // (each holds ACCESS SHARE until it ends), so no commit can later write rows folded before the
         // rebuild. Then writers of the logs wait too.
-        await Sql.ExecuteAsync(connection, transaction, "LOCK TABLE stream IN ACCESS EXCLUSIVE MODE", cancellationToken).ConfigureAwait(false);
-        await Sql.ExecuteAsync(connection, transaction, "LOCK TABLE event, record_version IN EXCLUSIVE MODE", cancellationToken).ConfigureAwait(false);
-        var log = await _events.ReadAllAsync(connection, cancellationToken).ConfigureAwait(false);
-        var versions = await ReadVersionsAsync(connection, null, cancellationToken).ConfigureAwait(false);
+        var started = _options.Time.GetTimestamp();
+        await ExecuteUntimedAsync(connection, transaction, "LOCK TABLE stream IN ACCESS EXCLUSIVE MODE", cancellationToken).ConfigureAwait(false);
+        await ExecuteUntimedAsync(connection, transaction, "LOCK TABLE event, record_version IN EXCLUSIVE MODE", cancellationToken).ConfigureAwait(false);
+        // No command timeout on the log reads and the writes: they grow with the database (#627).
+        var log = await _events.ReadAllAsync(connection, cancellationToken, timeout: 0).ConfigureAwait(false);
+        var versions = await ReadVersionsAsync(connection, null, cancellationToken, timeout: 0).ConfigureAwait(false);
         var streams = KernelRebuild.Streams(Catalog, log, versions).Select(s => (s.Key, s.Value.Version, s.Value.State)).ToList();
-        await Sql.ExecuteAsync(connection, transaction, "DELETE FROM stream", cancellationToken).ConfigureAwait(false);
-        await Sql.ExecuteAsync(connection, transaction, "DELETE FROM list_index_entry", cancellationToken).ConfigureAwait(false);
-        await Sql.ExecuteAsync(connection, transaction, "DELETE FROM list_index", cancellationToken).ConfigureAwait(false);
-        await Sql.ExecuteAsync(connection, transaction, "DELETE FROM sync_projection", cancellationToken).ConfigureAwait(false);
-        await using (var insert = new NpgsqlBatch(connection, transaction))
+        await EnsureNotBelowKeptVersionsAsync(connection, transaction, Catalog.SyncProjections.Keys, streams, cancellationToken).ConfigureAwait(false);
+        await using (var insert = new NpgsqlBatch(connection, transaction) { Timeout = 0 })
         {
             // Every synchronous projection is folded and every list index built, as the catalog has them now.
+            insert.BatchCommands.Add(Sql.Command("DELETE FROM stream"));
+            insert.BatchCommands.Add(Sql.Command("DELETE FROM list_index_entry"));
+            insert.BatchCommands.Add(Sql.Command("DELETE FROM list_index"));
+            insert.BatchCommands.Add(Sql.Command("DELETE FROM sync_projection"));
             insert.BatchCommands.Add(UpsertStreams(streams, _personal.Keyring()));
             insert.BatchCommands.Add(InsertListIndexEntries(streams));
             insert.BatchCommands.Add(RecordListIndexes(Catalog.ListIndexes.Keys));
@@ -478,6 +482,7 @@ public sealed partial class PostgresKernel : IKernel, IPlanLimits, IKernelHistor
         }
 
         await transaction.CommitAsync(cancellationToken).ConfigureAwait(false);
+        LogProjectionsRebuilt(_options.Logger, streams.Count, log.Count, _options.Time.GetElapsedTime(started).TotalMilliseconds, null);
         return streams.Count;
     }
 
@@ -1102,7 +1107,8 @@ public sealed partial class PostgresKernel : IKernel, IPlanLimits, IKernelHistor
 
         // One builder at a time: two kernels starting together would otherwise both build (SHARE does not conflict
         // with itself) and the second's inserts would collide with the first's entries.
-        await Sql.ExecuteAsync(connection, transaction, "SELECT pg_advisory_xact_lock($1)", cancellationToken, BuildLock).ConfigureAwait(false);
+        // No command timeout anywhere on the build path: another kernel's refold may hold the lock for long (#627).
+        await ExecuteUntimedAsync(connection, transaction, "SELECT pg_advisory_xact_lock($1)", cancellationToken, BuildLock).ConfigureAwait(false);
         var pending = await PendingBuildAsync(connection, transaction, cancellationToken).ConfigureAwait(false);
         if (pending.IsEmpty)
         {
@@ -1110,16 +1116,18 @@ public sealed partial class PostgresKernel : IKernel, IPlanLimits, IKernelHistor
             return;
         }
 
+        var started = _options.Time.GetTimestamp();
         var folded = new List<(StreamId Stream, long Version, object? State)>();
-        await using var batch = new NpgsqlBatch(connection, transaction);
+        // No command timeout on the log reads and the writes: a refold of every category (schema 16, #627) grows with the database.
+        await using var batch = new NpgsqlBatch(connection, transaction) { Timeout = 0 };
         if (pending.SyncProjections.Count > 0)
         {
             // As RebuildProjectionsAsync: ACCESS EXCLUSIVE on stream waits for every transaction that has read
             // projection rows, so no commit can later write a row folded before this fold; the log is then complete.
-            await Sql.ExecuteAsync(connection, transaction, "LOCK TABLE stream IN ACCESS EXCLUSIVE MODE", cancellationToken).ConfigureAwait(false);
-            await Sql.ExecuteAsync(connection, transaction, "LOCK TABLE event, record_version IN EXCLUSIVE MODE", cancellationToken).ConfigureAwait(false);
-            var log = await _events.ReadAllAsync(connection, cancellationToken).ConfigureAwait(false);
-            var versions = await ReadVersionsAsync(connection, null, cancellationToken).ConfigureAwait(false);
+            await ExecuteUntimedAsync(connection, transaction, "LOCK TABLE stream IN ACCESS EXCLUSIVE MODE", cancellationToken).ConfigureAwait(false);
+            await ExecuteUntimedAsync(connection, transaction, "LOCK TABLE event, record_version IN EXCLUSIVE MODE", cancellationToken).ConfigureAwait(false);
+            var log = await _events.ReadAllAsync(connection, cancellationToken, timeout: 0).ConfigureAwait(false);
+            var versions = await ReadVersionsAsync(connection, null, cancellationToken, timeout: 0).ConfigureAwait(false);
             folded.AddRange(KernelRebuild.SyncProjectionRows(Catalog, log, pending.SyncProjections, versions).Select(r => (r.Key, r.Value.Version, r.Value.State)));
             var directories = pending.SyncProjections.Where(Catalog.RecordDirectories.ContainsKey).ToArray();
             if (directories.Length > 0)
@@ -1130,6 +1138,7 @@ public sealed partial class PostgresKernel : IKernel, IPlanLimits, IKernelHistor
                 folded.AddRange(KernelRebuild.RecordDirectoryRows(Catalog, records.Select(r => r.Stream), directories).Select(r => (r.Key, r.Value.Version, r.Value.State)));
             }
 
+            await EnsureNotBelowKeptVersionsAsync(connection, transaction, pending.SyncProjections, folded, cancellationToken).ConfigureAwait(false);
             batch.BatchCommands.Add(Sql.Command("DELETE FROM stream WHERE category = ANY($1)", (object)pending.SyncProjections.ToArray()));
             batch.BatchCommands.Add(UpsertStreams(folded, _personal.Keyring()));
             batch.BatchCommands.Add(RecordSyncProjections(pending.SyncProjections));
@@ -1138,7 +1147,7 @@ public sealed partial class PostgresKernel : IKernel, IPlanLimits, IKernelHistor
         {
             // SHARE: readers go on, writers of states wait, so no commit lands between reading the states and
             // recording the index.
-            await Sql.ExecuteAsync(connection, transaction, "LOCK TABLE stream IN SHARE MODE", cancellationToken).ConfigureAwait(false);
+            await ExecuteUntimedAsync(connection, transaction, "LOCK TABLE stream IN SHARE MODE", cancellationToken).ConfigureAwait(false);
         }
 
         // The indexes to build: the missing ones and those over a category just folded (their entries follow its rows).
@@ -1183,6 +1192,92 @@ public sealed partial class PostgresKernel : IKernel, IPlanLimits, IKernelHistor
 
         await batch.ExecuteNonQueryAsync(cancellationToken).ConfigureAwait(false);
         await transaction.CommitAsync(cancellationToken).ConfigureAwait(false);
+        LogFirstUseBuild(
+            _options.Logger,
+            pending.SyncProjections.Count,
+            folded.Count,
+            build.Length,
+            pending.RemovedSyncProjections.Count + pending.RemovedListIndexes.Count,
+            _options.Time.GetElapsedTime(started).TotalMilliseconds,
+            null);
+    }
+
+    private static readonly Action<ILogger, int, int, int, int, double, Exception?> LogFirstUseBuild = LoggerMessage.Define<int, int, int, int, double>(
+        LogLevel.Information,
+        new EventId(1, "ProjectionsBuiltOnFirstUse"),
+        "Built on first use: {Categories} synchronous projection categories folded from the event log into {Rows} rows, {Indexes} list indexes built, {Removed} retired categories and indexes removed, in {ElapsedMs:F0} ms");
+
+    private static readonly Action<ILogger, int, int, double, Exception?> LogProjectionsRebuilt = LoggerMessage.Define<int, int, double>(
+        LogLevel.Information,
+        new EventId(2, "ProjectionsRebuilt"),
+        "Rebuilt {Rows} projection rows from {Events} events in {ElapsedMs:F0} ms");
+
+    /// <summary>
+    /// Refuses a rebuild of synchronous projection rows that would number a row that keeps its versions (ADR 0036) below
+    /// the highest version <c>projection_row_version</c> keeps for it: the next commit's version would collide with a kept
+    /// one. A database whose kept versions include a null version of a row that did not exist, written before #627, is
+    /// such a case (docs/specs/kernel-ids-audit.md section 3a); the error names the row instead of failing on a key later.
+    /// </summary>
+    /// <param name="connection">The rebuild's connection.</param>
+    /// <param name="transaction">The rebuild's transaction.</param>
+    /// <param name="categories">The categories being rebuilt.</param>
+    /// <param name="rebuilt">The rows as rebuilt (rows of other categories are ignored).</param>
+    /// <param name="cancellationToken">Cancels the call.</param>
+    /// <exception cref="InvalidOperationException">A rebuilt row's version is below its highest kept version.</exception>
+    private async Task EnsureNotBelowKeptVersionsAsync(
+        NpgsqlConnection connection,
+        NpgsqlTransaction transaction,
+        IEnumerable<string> categories,
+        IEnumerable<(StreamId Stream, long Version, object? State)> rebuilt,
+        CancellationToken cancellationToken)
+    {
+        var keeping = categories.Where(Catalog.KeepsVersions).Distinct(StringComparer.Ordinal).ToArray();
+        if (keeping.Length == 0)
+        {
+            return;
+        }
+
+        var wanted = keeping.ToHashSet(StringComparer.Ordinal);
+        var versions = rebuilt.Where(r => wanted.Contains(r.Stream.Category)).ToDictionary(r => r.Stream, r => r.Version);
+        await using var command = Sql.Statement(
+            connection,
+            transaction,
+            "SELECT category, key, max(version) FROM projection_row_version WHERE category = ANY($1) GROUP BY category, key ORDER BY category, key",
+            (object)keeping);
+        command.CommandTimeout = 0; // a build path: the kept versions grow with the database (inventory.lot)
+        await using var reader = await command.ExecuteReaderAsync(cancellationToken).ConfigureAwait(false);
+        while (await reader.ReadAsync(cancellationToken).ConfigureAwait(false))
+        {
+            var row = new StreamId(reader.GetString(0), reader.GetString(1));
+            var kept = reader.GetInt64(2);
+            var version = versions.GetValueOrDefault(row);
+            if (version < kept)
+            {
+                throw new InvalidOperationException(
+                    $"The synchronous projection row of category '{row.Category}', key '{row.Key}' would be rebuilt at version {version}, " +
+                    $"below its highest kept version {kept} in projection_row_version (ADR 0036): its kept versions do not match the event " +
+                    "log, for example written by an earlier kernel that versioned a row that did not exist (#627), by a hand edit of " +
+                    "the row or under a fold that has since changed. Nothing was written. To recover, the database owner " +
+                    "disables the append-only trigger projection_row_version_append_only on projection_row_version, corrects the kept " +
+                    "versions of this row (removes those an empty fold wrote, so the highest kept version is the rebuilt one), enables " +
+                    "the trigger again and restarts or reruns the rebuild (docs/system/components/Kernel.md, 'Kept versions below a " +
+                    "rebuild').");
+            }
+        }
+    }
+
+    /// <summary>Runs a statement of a build path with no command timeout (#627).</summary>
+    private static async Task ExecuteUntimedAsync(NpgsqlConnection connection, NpgsqlTransaction transaction, string sql, CancellationToken cancellationToken, params object?[] args)
+    {
+        await using var command = Untimed(Sql.Statement(connection, transaction, sql, args));
+        await command.ExecuteNonQueryAsync(cancellationToken).ConfigureAwait(false);
+    }
+
+    /// <summary>The command with no command timeout (a build path, #627).</summary>
+    private static NpgsqlCommand Untimed(NpgsqlCommand command)
+    {
+        command.CommandTimeout = 0;
+        return command;
     }
 
     /// <summary>The stored states of the categories, as a list index build reads them.</summary>
@@ -1192,6 +1287,7 @@ public sealed partial class PostgresKernel : IKernel, IPlanLimits, IKernelHistor
         var states = new List<(StreamId Stream, long Version, object? State)>();
         var keyring = _personal.Keyring();
         await using var command = Sql.Statement(connection, transaction, "SELECT category, key, version, state::text FROM stream WHERE category = ANY($1)", (object)categories);
+        command.CommandTimeout = 0; // a build path: a category's states grow with the database
         await using var reader = await command.ExecuteReaderAsync(cancellationToken).ConfigureAwait(false);
         while (await reader.ReadAsync(cancellationToken).ConfigureAwait(false))
         {
@@ -1203,7 +1299,8 @@ public sealed partial class PostgresKernel : IKernel, IPlanLimits, IKernelHistor
     }
 
     /// <summary>
-    /// What the database lacks against the catalog: synchronous projection categories never folded from the log, list
+    /// What the database lacks against the catalog: synchronous projection categories never folded from the log (or marked
+    /// for a refold), list
     /// indexes never built at their current category and version, and recorded ones the catalog no longer has.
     /// </summary>
     private async Task<PendingBuild> PendingBuildAsync(NpgsqlConnection connection, NpgsqlTransaction? transaction, CancellationToken cancellationToken)
@@ -1212,7 +1309,7 @@ public sealed partial class PostgresKernel : IKernel, IPlanLimits, IKernelHistor
         var versions = Catalog.ListIndexVersions;
         var builtIndexes = new HashSet<string>(StringComparer.Ordinal);
         var removedIndexes = new List<string>();
-        await using (var command = Sql.Statement(connection, transaction, "SELECT name, category, version FROM list_index"))
+        await using (var command = Untimed(Sql.Statement(connection, transaction, "SELECT name, category, version FROM list_index")))
         await using (var reader = await command.ExecuteReaderAsync(cancellationToken).ConfigureAwait(false))
         {
             while (await reader.ReadAsync(cancellationToken).ConfigureAwait(false))
@@ -1233,13 +1330,22 @@ public sealed partial class PostgresKernel : IKernel, IPlanLimits, IKernelHistor
         var categories = Catalog.SyncProjections.Keys.ToHashSet(StringComparer.Ordinal);
         var folded = new HashSet<string>(StringComparer.Ordinal);
         var removedCategories = new List<string>();
-        await using (var command = Sql.Statement(connection, transaction, "SELECT category FROM sync_projection"))
+        // A category marked for a refold (built_at -infinity, schema 16, #627) counts as not folded while it is registered;
+        // one no module registers any more is forgotten and its rows removed either way.
+        await using (var command = Untimed(Sql.Statement(connection, transaction, "SELECT category, built_at = '-infinity'::timestamptz FROM sync_projection")))
         await using (var reader = await command.ExecuteReaderAsync(cancellationToken).ConfigureAwait(false))
         {
             while (await reader.ReadAsync(cancellationToken).ConfigureAwait(false))
             {
                 var category = reader.GetString(0);
-                (categories.Contains(category) ? folded : (ICollection<string>)removedCategories).Add(category);
+                if (!categories.Contains(category))
+                {
+                    removedCategories.Add(category);
+                }
+                else if (!reader.GetBoolean(1))
+                {
+                    folded.Add(category);
+                }
             }
         }
 
@@ -1272,7 +1378,7 @@ public sealed partial class PostgresKernel : IKernel, IPlanLimits, IKernelHistor
             list.Select(n => Catalog.ListIndexVersions[n]).ToArray());
     }
 
-    /// <summary>The statement that records synchronous projection categories as folded from the log.</summary>
+    /// <summary>The statement that records synchronous projection categories as folded from the log (clearing a refold mark).</summary>
     private static NpgsqlBatchCommand RecordSyncProjections(IEnumerable<string> categories) => Sql.Command(
         """
         INSERT INTO sync_projection (category, built_at)
@@ -1920,7 +2026,13 @@ public sealed partial class PostgresKernel : IKernel, IPlanLimits, IKernelHistor
             foreach (var (row, apply) in Catalog.SyncProjectionsOf(pending.Stream, pending.Event, state, after))
             {
                 var (rowVersion, rowState) = Current(row);
-                finals[row] = (rowVersion + 1, apply(rowState));
+                if (ModuleCatalog.FoldRow(new StreamSnapshot(rowState, rowVersion), apply) is not { } folded)
+                {
+                    // Nothing to null: no row is written, not even at version 0 (docs/specs/kernel-ids-audit.md section 3a, #627).
+                    continue;
+                }
+
+                finals[row] = (folded.Version, folded.State);
                 if (Catalog.KeepsVersions(row.Category))
                 {
                     versions.Add((row, finals[row].Version, finals[row].State));
@@ -1981,12 +2093,17 @@ public sealed partial class PostgresKernel : IKernel, IPlanLimits, IKernelHistor
         rows.Select(f => f.State is null ? null : sealing.Serialize(f.State)).ToArray());
 
     /// <summary>Record versions from the change log: one record's in version order, or (record null) every one in insert order.</summary>
-    private async Task<IReadOnlyList<StoredRecordVersion>> ReadVersionsAsync(NpgsqlConnection connection, StreamId? record, CancellationToken cancellationToken)
+    private async Task<IReadOnlyList<StoredRecordVersion>> ReadVersionsAsync(NpgsqlConnection connection, StreamId? record, CancellationToken cancellationToken, int? timeout = null)
     {
         const string Select = "SELECT category, key, version, state::text, command_id, committed_at FROM record_version";
         await using var command = record is { } r
             ? Sql.Statement(connection, null, Select + " WHERE category = $1 AND key = $2 ORDER BY version", r.Category, r.Key)
             : Sql.Statement(connection, null, Select + " ORDER BY id");
+        if (timeout is { } seconds)
+        {
+            command.CommandTimeout = seconds;
+        }
+
         var versions = new List<StoredRecordVersion>();
         var keyring = _personal.Keyring();
         await using var reader = await command.ExecuteReaderAsync(cancellationToken).ConfigureAwait(false);

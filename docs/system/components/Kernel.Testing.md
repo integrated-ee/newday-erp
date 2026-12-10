@@ -164,8 +164,10 @@ in `Scenario.SimulateThenExecute`. The kit itself is tested in `tests/NewDay.Ker
 ## Versioned projection rows (#151)
 
 `InMemoryKernel` keeps each folded version of a row of a synchronous projection registered with `keepVersions` in its
-version index, as PostgreSQL keeps it in `projection_row_version` (ADR 0036), so `LoadVersion` returns it; a fold to
-null is kept too, with a null state.
+version index, as PostgreSQL keeps it in `projection_row_version` (ADR 0036), so `LoadVersion` returns it; a fold of
+an existing row to null is kept too, with a null state. A fold from nothing to null creates no row and no version
+(`ModuleCatalog.FoldRow`, #627, [kernel-ids-audit](../../specs/kernel-ids-audit.md) section 3a), so `Streams()` holds no
+version-0 entry and equals a rebuild.
 
 ## Closing entries (#71)
 

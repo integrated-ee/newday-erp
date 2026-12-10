@@ -441,8 +441,10 @@ public static class KernelRebuild
             streams[recorded.Stream] = next;
             foreach (var (row, apply) in catalog.SyncProjectionsOf(recorded.Stream, recorded.Event, current.State, next.State))
             {
-                var before = streams.GetValueOrDefault(row);
-                streams[row] = new StreamSnapshot(apply(before.State), before.Version + 1);
+                if (ModuleCatalog.FoldRow(streams.GetValueOrDefault(row), apply) is { } folded)
+                {
+                    streams[row] = folded;
+                }
             }
         }
 
@@ -578,8 +580,10 @@ public static class KernelRebuild
             {
                 if (wanted.Contains(row.Category))
                 {
-                    var current = rows.GetValueOrDefault(row);
-                    rows[row] = new StreamSnapshot(apply(current.State), current.Version + 1);
+                    if (ModuleCatalog.FoldRow(rows.GetValueOrDefault(row), apply) is { } folded)
+                    {
+                        rows[row] = folded;
+                    }
                 }
             }
         }
