@@ -14,7 +14,7 @@ ci_script=""
 trap '[ -z "$ci_script" ] || rm -f "$ci_script"' EXIT
 pr="${1:?usage: merge-when-green.sh <pr-number>}"
 repo="integrated-ee/newday-erp"
-protected='^(docs/specs/|CLAUDE\.md$|\.claude/agents/|\.github/|tools/merge-when-green\.sh$)'
+protected='^(docs/specs/|docs/design/[^/]+\.md$|CLAUDE\.md$|\.claude/agents/|\.github/|tools/merge-when-green\.sh$)'
 
 for attempt in 1 2 3; do
   git fetch -q origin main
@@ -40,7 +40,7 @@ for attempt in 1 2 3; do
   fi
   labels=$(gh pr view "$pr" -R "$repo" --json labels --jq '.labels[].name')
   if echo "$files" | grep -qE "$protected" && ! echo "$labels" | grep -qx 'villem-approved'; then
-    echo "#$pr changes protected paths (specs, CLAUDE.md, agents, CI, this gate) and needs the villem-approved label." >&2
+    echo "#$pr changes protected paths (specs, design doc, CLAUDE.md, agents, CI, this gate) and needs the villem-approved label." >&2
     gh pr edit "$pr" -R "$repo" --add-label needs-villem >/dev/null
     exit 2
   fi

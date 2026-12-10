@@ -32,8 +32,9 @@ in part 1, *Partner plugins* and *Running your own instance*, on 10 Dec 2026.
 
 The design doc changes through a pull request, like everything else. A change to a decision in it is the product
 owner's to make: the pull request carries `needs-villem` with the question and a recommendation, and is not merged
-until he has answered on it (`docs/process.md`). Corrections that change no decision, such as a broken link or a typo,
-need no approval. The merge gate does not check this folder; the rule is kept by whoever opens the pull request.
+until he has answered on it (`docs/process.md`). The Markdown pages of this folder are protected paths: the merge gate
+refuses any change to them without the `villem-approved` label, a correction such as a broken link or a typo included.
+The screenshots are not protected.
 
 ## Where it came from
 
