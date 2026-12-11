@@ -143,12 +143,13 @@ internal static partial class StockPosting
             }
 
             // The residue (the pool value) comes back: minus the method-change line's value, which is −P whatever sign the
-            // event's residue had (an M2 event carried −P; review minor 1).
+            // event's residue had (an M2 event carried −P; review minor 1). If the movement row is absent, preserve the
+            // recorded residue's sign rather than assuming positive (#528).
             var residue = changed.Residue == 0m
                 ? 0m
-                : -(reads.Get<StockMovementRow>(InventoryStreams.Movement(company, item.No, changed.LocationCode, changed.Version)) is { Lines.Count: > 0 } row
-                    ? row.Lines[0].Value
-                    : -Math.Abs(changed.Residue));
+                : reads.Get<StockMovementRow>(InventoryStreams.Movement(company, item.No, changed.LocationCode, changed.Version)) is { Lines.Count: > 0 } row
+                    ? -row.Lines[0].Value
+                    : changed.Residue;
             streams.Add((work, -changed.Restatement, residue));
         }
 

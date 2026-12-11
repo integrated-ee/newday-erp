@@ -1,5 +1,5 @@
 {
-  "version": "sha256:530bf68cd0866ebf",
+  "version": "sha256:6fd38e22a2751339",
   "languages": [
     "en",
     "et"
@@ -131205,7 +131205,8 @@
       "entity": "bom-version",
       "filters": [
         "itemNo",
-        "status"
+        "status",
+        "alternative"
       ]
     },
     {

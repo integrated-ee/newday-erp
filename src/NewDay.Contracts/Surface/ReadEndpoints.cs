@@ -366,7 +366,11 @@ internal static partial class ReadEndpoints
         }
 
         return Results.Json(
-            new RecordResponse(CanonicalId(record, snapshot, local), entity, snapshot.Stream.ToString(), snapshot.Version, values) { Redacted = redacted },
+            new RecordResponse(CanonicalId(record, snapshot, local), entity, snapshot.Stream.ToString(), snapshot.Version, values)
+            {
+                Redacted = redacted,
+                Streams = snapshot.Streams is { Count: > 0 } all ? [.. all.Select(s => s.ToString())] : null,
+            },
             ContractJson.Options);
     }
 

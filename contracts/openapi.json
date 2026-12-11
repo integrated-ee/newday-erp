@@ -2,7 +2,7 @@
   "openapi": "3.1.0",
   "info": {
     "title": "New Day ERP",
-    "version": "sha256:530bf68cd0866ebf",
+    "version": "sha256:6fd38e22a2751339",
     "description": "Every state change is a typed command. Each command can be simulated before it is executed; both return the same result shape."
   },
   "paths": {
@@ -50479,7 +50479,7 @@
             "name": "filters",
             "in": "query",
             "required": false,
-            "description": "The lookup's filters by name as query parameters, each once, e.g. ?partyId=… on open-item; GET /contracts lists each lookup's filters. Filters per lookup: open-item: partyId, partyOf; bin: locationCode; lot: itemNo; purchase-order-line: orderNo; purchase-receipt-to-invoice: vendorId; purchase-receipt-line-to-invoice: receiptNo; purchase-return-to-credit: vendorId; purchase-return-line-to-credit: returnShipmentNo; sales-order-line: orderNo; sales-shipment-to-invoice: customerId; sales-shipment-line-to-invoice: shipmentNo; production-component-line: orderNo; production-operation: orderNo; production-output-line: orderNo; production-component-lot: orderNo, componentLineNo; bom-version: itemNo, status; routing-version: itemNo, status.",
+            "description": "The lookup's filters by name as query parameters, each once, e.g. ?partyId=… on open-item; GET /contracts lists each lookup's filters. Filters per lookup: open-item: partyId, partyOf; bin: locationCode; lot: itemNo; purchase-order-line: orderNo; purchase-receipt-to-invoice: vendorId; purchase-receipt-line-to-invoice: receiptNo; purchase-return-to-credit: vendorId; purchase-return-line-to-credit: returnShipmentNo; sales-order-line: orderNo; sales-shipment-to-invoice: customerId; sales-shipment-line-to-invoice: shipmentNo; production-component-line: orderNo; production-operation: orderNo; production-output-line: orderNo; production-component-lot: orderNo, componentLineNo; bom-version: itemNo, status, alternative; routing-version: itemNo, status.",
             "style": "form",
             "explode": true,
             "schema": {
@@ -55948,6 +55948,19 @@
             },
             "x-labels": {
               "en": "Redacted"
+            }
+          },
+          "streams": {
+            "title": "Streams",
+            "type": [
+              "array",
+              "null"
+            ],
+            "items": {
+              "type": "string"
+            },
+            "x-labels": {
+              "en": "Streams"
             }
           }
         },

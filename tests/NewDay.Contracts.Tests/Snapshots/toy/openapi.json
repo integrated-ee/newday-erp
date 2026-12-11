@@ -2,7 +2,7 @@
   "openapi": "3.1.0",
   "info": {
     "title": "New Day ERP",
-    "version": "sha256:c9e22a0403656670",
+    "version": "sha256:0dd824cc81594852",
     "description": "Every state change is a typed command. Each command can be simulated before it is executed; both return the same result shape."
   },
   "paths": {
@@ -4657,6 +4657,19 @@
             },
             "x-labels": {
               "en": "Redacted"
+            }
+          },
+          "streams": {
+            "title": "Streams",
+            "type": [
+              "array",
+              "null"
+            ],
+            "items": {
+              "type": "string"
+            },
+            "x-labels": {
+              "en": "Streams"
             }
           }
         },

@@ -138,7 +138,7 @@ Definitions the read surface and the web app are generated from (`ReadSurface.cs
   `Each` (`RecordActionEach(query, filters, rowPrefill, asked)`): the web reads the list query with the filters
   (`$self` = the record's id) and runs one plan with a step per row, its command prefilled from the row (OW55).
 - `IStateStore` (states, list index pages, last numbers), `ReadScope` (with `Committed`, the kernel's
-  `ICommittedReads` for a read that asks a provider slot; the read endpoints set it), `QueryRequest`/`QueryPage` (with optional `Summary`, #538), `BalanceTarget.WithoutCostObject` and `AccountCostObjectBalance` / `IExplainService.AccountCostObjectBalancesAsync`, refusals
+  `ICommittedReads` for a read that asks a provider slot; the read endpoints set it), `RecordSnapshot` (with optional `Streams` for multi-stream records, #528), `QueryRequest`/`QueryPage` (with optional `Summary`, #538), `BalanceTarget.WithoutCostObject` and `AccountCostObjectBalance` / `IExplainService.AccountCostObjectBalancesAsync`, refusals
   `QueryRefusedException` and `ReadLimitExceededException`.
 - `ListIndexEntry` (partition, sort key), `ListIndexRead`, `ListKeys` and `ListIndexReads` (shared paging rules).
   `ListIndexPage.SortKeys` gives each row's index sort key, so an index with several entries per stream (the stock

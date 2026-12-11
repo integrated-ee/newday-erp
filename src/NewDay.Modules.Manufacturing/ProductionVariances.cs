@@ -114,6 +114,28 @@ internal static class ProductionVariances
         var posts = deltas.Length > 0 || itemDeltas is { Length: > 0 };
         var fingerprint = Fingerprint(state, period);
         var setup = state.Detail?.Setup;
+        var itemSetups = new Dictionary<string, ManufacturingPostingSetupState>(StringComparer.Ordinal);
+        if (posts && itemDeltas is { Length: > 0 })
+        {
+            foreach (var itemNo in itemDeltas.Select(v => v.ItemNo).Distinct(StringComparer.Ordinal))
+            {
+                var group = reads.Use<ItemState, string?>(InventoryStreams.Item(company, itemNo), i => i?.ProductGroup);
+                var itemSetup = group is null ? null : reads.Get<ManufacturingPostingSetupState>(ManufacturingStreams.PostingSetup(company, group));
+                if (itemSetup is null)
+                {
+                    return Decision.Refuse(new TypedError(
+                        ManufacturingErrors.SetupMissing,
+                        $"Product group {group ?? itemNo} has no manufacturing posting setup.",
+                        "orderNo",
+                        "manufacturing-setup-exists",
+                        new SuggestedCommand(ManufacturingRules.Name<SetManufacturingPostingSetup>(), "Set the manufacturing posting setup of the group."),
+                        ErrorArgs.Of(("group", group ?? itemNo))));
+                }
+
+                itemSetups[itemNo] = itemSetup;
+            }
+        }
+
         var current = Fingerprint(state, state.Marks.Count == 0 ? period : state.Marks.Max(m => m.Period)) == fingerprint
             && !Months(state, DateOnly.MaxValue).Any(m => m > period && Unsettled(state, settlements, m));
 
@@ -132,10 +154,10 @@ internal static class ProductionVariances
 
             var reference = new CostObjectRef(CostObjectKinds.ProductionOrder, c.OrderNo);
             var dimensions = state.Detail!.Dimensions;
-            // Each co-product's variances go to its own product group's variance accounts (decision 29), else the order's.
+            // Each co-product's variances go to its own product group's variance accounts (decision 29; #528 refuses missing setup).
             var lines = (itemDeltas is null
                     ? deltas.Select(v => new JournalLine(Account(setup, v.Type), new Money(v.Amount, currency), dimensions, Description: $"{no} {Text(v.Type)}", CostObject: reference))
-                    : itemDeltas.Select(v => new JournalLine(Account(ItemSetup(company, v.ItemNo, reads) ?? setup, v.Type), new Money(v.Amount, currency), dimensions, Description: $"{no} {Text(v.Type)} {v.ItemNo}", CostObject: reference)))
+                    : itemDeltas.Select(v => new JournalLine(Account(itemSetups[v.ItemNo], v.Type), new Money(v.Amount, currency), dimensions, Description: $"{no} {Text(v.Type)} {v.ItemNo}", CostObject: reference)))
                 .ToList();
             var wip = -lines.Sum(l => l.Amount.Amount);
             if (wip != 0m)
@@ -290,10 +312,4 @@ internal static class ProductionVariances
             }
         }
     }
-
-    /// <summary>The manufacturing posting setup of an item's product group, or null.</summary>
-    private static ManufacturingPostingSetupState? ItemSetup(CompanyId company, string itemNo, IReadContext reads) =>
-        reads.Use<ItemState, string?>(InventoryStreams.Item(company, itemNo), i => i?.ProductGroup) is { } group
-            ? reads.Get<ManufacturingPostingSetupState>(ManufacturingStreams.PostingSetup(company, group))
-            : null;
 }

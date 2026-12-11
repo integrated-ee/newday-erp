@@ -313,7 +313,8 @@ public sealed record RecordRef(string Id, [AgentVisible("built by module code fr
 /// <param name="Stream">The stream or record whose history is the record's history.</param>
 /// <param name="Version">The current version.</param>
 /// <param name="Values">The values: an instance of the definition's view type.</param>
-public sealed record RecordSnapshot(StreamId Stream, long Version, object Values);
+/// <param name="Streams">All streams composing a multi-stream record (e.g. BOM alternatives, #528); null for single-stream records.</param>
+public sealed record RecordSnapshot(StreamId Stream, long Version, object Values, IReadOnlyList<StreamId>? Streams = null);
 
 /// <summary>A list of other records shown on a record: rows of <see cref="Query"/> whose filter <see cref="Filter"/> equals the record's id.</summary>
 /// <param name="Id">Stable id of the list on the record.</param>

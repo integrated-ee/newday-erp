@@ -296,7 +296,8 @@ outside. Everyone else is a redacted reader:
   uploads, inbox upload, tax periods, Reporting, Planning and Home routes) carry no untrusted members today and do not
   go through it yet (spec AR7 is open).
   `RecordResponse.Redacted`, `EventOutcome.Redacted`, `RecordOutcome.Redacted` and `RecordChangeOutcome.Redacted` are
-  new optional members. Command results (`CommandResult.From(..., redact)`) and record history (`ExplainWire.From(...,
+  new optional members, absent when empty; `RecordResponse.Streams` lists all streams of a multi-stream record (e.g. BOM
+  alternatives, #528) and is absent for single-stream records. Command results (`CommandResult.From(..., redact)`) and record history (`ExplainWire.From(...,
   redact)`) are redacted by event and state type, stored commands (an approval's `steps[].input`) by their own command
   type; a history field change at, under or above an untrusted path (a list such as `statements`, written whole) keeps
   its name with null values. An error marked as quoting an outside file is also hidden in command results.

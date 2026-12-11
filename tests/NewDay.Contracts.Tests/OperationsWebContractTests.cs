@@ -879,7 +879,7 @@ public sealed class OperationsWebContractTests
 
     [Theory]
     [InlineData("sales-return", "")]
-    [InlineData("bom-version", "itemNo status")]
+    [InlineData("bom-version", "itemNo status alternative")]
     [InlineData("routing-version", "itemNo status")]
     public void OW38_OW75_the_new_lookups_and_their_filters(string entity, string filters)
     {

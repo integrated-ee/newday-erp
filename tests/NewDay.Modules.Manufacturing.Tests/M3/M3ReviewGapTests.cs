@@ -391,5 +391,105 @@ public sealed class M3ReviewGapTests
 
         Assert.Equal(new[] { Coil1000, Coil1250, Coil2000 }, bom.Versions.Select(v => Assert.Single(v.Lines).ComponentItemNo).Order(StringComparer.Ordinal));
         Assert.All(bom.Versions, v => Assert.Equal(VersionStatus.Certified, v.Status));
+
+        // #528: multi-alternative BOM snapshot carries every alternative's stream so watchers can track all alternatives.
+        var read = Assert.Single(h.Kernel.Catalog.RecordReads, r => r.Entity == ManufacturingReadNames.Bom);
+        var snapshot = await read.Read(new ReadScope(TestContexts.Default.Tenant, Company, h.Kernel, h.Kernel, h.Kernel.Explainer()), Blank, Ct);
+        Assert.NotNull(snapshot?.Streams);
+        Assert.Equal(3, snapshot.Streams.Count);
+        Assert.Equal(snapshot.Stream, snapshot.Streams[0]);
+
+        // #528: bom-version lookup disambiguates identical version codes across alternatives via the `alternative` filter.
+        var lookup = Assert.Single(h.Kernel.Catalog.Lookups, l => l.Entity == ManufacturingListNames.BomVersion);
+        var scope = new ReadScope(TestContexts.Default.Tenant, Company, h.Kernel, h.Kernel, h.Kernel.Explainer());
+        var all = await lookup.FilteredSearch!(scope, new LookupRequest(string.Empty, 20, new Dictionary<string, string> { ["itemNo"] = Blank }), Ct);
+        Assert.Equal(3, all.Count);
+        var secondAlt = bom.Versions.First(v => v.Alternative != "1").Alternative!;
+        var filtered = await lookup.FilteredSearch!(scope, new LookupRequest(string.Empty, 20, new Dictionary<string, string> { ["itemNo"] = Blank, ["alternative"] = secondAlt }), Ct);
+        var only = Assert.Single(filtered);
+        Assert.Equal("V1", only.Id);
+        Assert.Contains($"({secondAlt})", only.Label, StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public void Issue528_variance_settlement_refuses_missing_co_product_setup_instead_of_falling_back()
+    {
+        // GRADE-B is moved to NO-MFG (a product posting group with no manufacturing posting setup): settlement must refuse
+        // manufacturing.setup-missing with a SetManufacturingPostingSetup next step instead of falling back to the order's setup.
+        const string noMfg = "NO-MFG";
+        var h = TimberHarness(
+            new TimberBom(GradesMethod: CostingMethod.Standard, SortTolerance: 100m),
+            new NewDay.Modules.Finance.CreateProductPostingGroup(Id(), noMfg, "No Mfg Setup"),
+            new SetInventoryPostingSetup(Id(), noMfg, InventoryAccount, PriceDifference, PurchasePriceVarianceAccount: PriceDifference, StandardRevaluationAccount: PriceDifference));
+        h.Run(new UpdateItem(Id(), GradeB, "Timber " + GradeB, "M3", noMfg));
+        var docs = Timber(h, throughStep: 2, new TimberRun(SortHours: 6m));
+
+        var refused = h.Refuse(SettleVariances(docs.Mo20, Nov1));
+        var err = Error(refused, ManufacturingErrors.SetupMissing);
+        Assert.Equal(noMfg, err.Args!["group"]);
+        Assert.Equal(ManufacturingRules.Name<SetManufacturingPostingSetup>(), err.Suggestion?.Command);
+    }
+
+    [Fact]
+    public void Issue528_zero_difference_invoice_records_rule_from_movement_date_not_invoice_date()
+    {
+        // Rule 1 on Nov 1, Rule 2 from Dec 4. Stock stream already moved on Dec 5 (shipment).
+        // Zero-difference invoice dated Dec 2 has movement date max(Dec 2, Dec 5) = Dec 5 -> must record rule 2, not rule 1.
+        var h = NewHarness(LateCostRule(1, Nov(1)), LateCostRule(2, Dec(4)), Item(Glue, "Glue", "KG", Goods, CostingMethod.Average));
+        var receipt = Receive10(h, Glue);
+        ShipLot(h, C1, Glue, 2m, null, Dec(5));
+
+        h.Run(MatchInvoice(V1, "Z-1", Dec(2), receipt, 1, 10m, 1.00m));
+
+        var state = h.Kernel.State<PurchaseReceiptState>(OrderStreams.PurchaseReceipt(Company, receipt))!;
+        var take = Assert.Single(state.Lines[0].Takes);
+        Assert.Equal(2, take.Rule);
+    }
+
+    [Fact]
+    public void Issue528_multi_month_co_product_order_with_unit_direct_costs_does_not_double_allocate_unit_pool()
+    {
+        // Cycle co-product order (CP-SIDE is a cycle member -> period pooling activates across Nov and Dec) with per-unit
+        // direct CNC time on lot L-U1 across both months:
+        // Nov: direct 1 h CNC for L-U1 + output 1 of L-U1 (takes Nov's Direct); shared material 40.00.
+        // Dec: direct 0.5 h CNC for L-U1 + output 1 of L-U1 and 2 of CP-SIDE + close.
+        // Dec's L-U1 output must get ONLY Dec's 0.5 h Direct (not 1.5 h!), Shared must stay positive, and WIP must clear to 0.
+        var h = NewHarness(
+            Item("CP-LOT", "Co-product lot", "EA", Products, CostingMethod.Specific, ItemTracking.Lot),
+            Item("CP-SIDE", "Co-product side", "EA", Products, CostingMethod.Average),
+            Item("CP-CYC", "Cycle partner", "EA", Products, CostingMethod.Average),
+            CoBom(
+                "CP-LOT",
+                "V1",
+                Nov(1),
+                [Line(B, 10m), Line("CP-CYC", 0.5m)],
+                [new BomOutput("CP-LOT", 1m, BomOutputRole.CoProduct, Weight: 1m), new BomOutput("CP-SIDE", 1m, BomOutputRole.CoProduct, Weight: 1m) { ProvisionalUnitCost = 10.00m }],
+                new BomAllocation(AllocationMethod.Ratio)),
+            Certify("CP-LOT", "V1"),
+            Bom("CP-CYC", "V1", Nov(1), Line("CP-SIDE", 1m)),
+            Certify("CP-CYC", "V1"),
+            Routing("CP-LOT", "V1", Nov(1), 1m, new RoutingOperation(10, Cnc, "CNC", RunHours: 1m)),
+            CertifyRouting("CP-LOT", "V1"),
+            StockIn(Nov(1), Plant, RLine(B, 30m, 4.00m), RLine("CP-CYC", 10m, 10.00m)));
+
+        var order = OrderNo(h.Run(new CreateProductionOrder(Id(), "CP-LOT", Plant, Nov(2), 2m, Batches: 2m)));
+        h.Run(Release(order, Nov(2)));
+        var unit = new ProductionUnit("CP-LOT", "L-U1", null);
+        h.Run(Consume(order, Nov(2), Comp(1, 20m)));
+        h.Run(Time(order, Nov(3), Op(10, 1m, forUnit: unit)));
+        h.Run(new PostProductionOutput(Id(), order, Nov(4), [new ProductionOutputLine(1m, OutputLineNo: 1, Lot: "L-U1")]));
+
+        h.Run(Time(order, Dec(2), Op(10, 0.5m, forUnit: unit)));
+        h.Run(new PostProductionOutput(Id(), order, Dec(3), [new ProductionOutputLine(1m, OutputLineNo: 1, Lot: "L-U1"), new ProductionOutputLine(2m, OutputLineNo: 2)]));
+        h.Run(CloseOrder(order, Dec(4)));
+
+        var cost = h.Kernel.State<ProductionCostState>(ProductionStreams.Cost(Company, order))!;
+        var novOut = cost.Outputs.First(o => o.Date == Nov(4));
+        var decLotOut = cost.Outputs.First(o => o.Date == Dec(3) && o.ItemNo == "CP-LOT");
+
+        Assert.True(novOut.Direct.Total > 0m, $"nov={novOut}");
+        Assert.Equal(novOut.Direct.Total / 2m, decLotOut.Direct.Total);
+        Assert.True(decLotOut.Shared.Total > 0m, $"nov={novOut}; dec={decLotOut}; all={string.Join("; ", cost.Outputs)}");
+        Assert.Equal(0m, WipOf(h.Kernel, order));
     }
 }
