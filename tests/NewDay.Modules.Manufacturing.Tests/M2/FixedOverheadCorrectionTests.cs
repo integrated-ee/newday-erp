@@ -1059,4 +1059,188 @@ public sealed class FixedOverheadCorrectionTests
             (CorrectionStep.Reverse, 31, 0, 0),
         ]);
     }
+
+    // --- #645: per-order staleness fingerprint -----------------------------------------------------------------------------
+
+    [Fact]
+    public void Issue645_moving_hours_between_orders_with_same_total_marks_month_stale_and_resettles_split()
+    {
+        // #645: December settled on MO-90 60 h (240.00) and MO-91 65 h (260.00), total 125 h.
+        // Moving 10 h off MO-91 and onto MO-90 in December keeps total H = 125 h, yet must mark December
+        // unsettled, allow re-settlement (not CostUpToDate), and reallocate excess to MO-90 280.00 / MO-91 220.00.
+        var g = Mf305AfterPass();
+        var h = g.H;
+
+        h.Run(ReversePosting(g.Mo91Ten, Dec(20)));
+        h.Run(Time(g.Mo90, Dec(21), Op(10, 10m)));
+
+        Assert.Equal(125m, HoursRow(h, Dec1)!.Orders.Sum(o => o.Hours));
+        AssertBlocked(h, Dec1);
+
+        var attempts = h.SettleEndedPeriods(Jan(2));
+        Assert.NotEmpty(attempts);
+        var id = FixedId(Dec1, 125m, 2000m, 1);
+        var settled = AssertFixedSettlement(h, attempts[0], id, Dec1, 2000.00m);
+        Assert.Equal(new[] { (g.Mo90, 280.00m), (g.Mo91, 220.00m) }, NonZeroReductions(settled));
+        Assert.Equal(-40.00m, WipOfCommand(h, id, g.Mo90));
+        Assert.Equal(40.00m, WipOfCommand(h, id, g.Mo91));
+        Assert.Empty(NetOfCommand(h, id));
+        Assert.All(EntriesOf(h, id), e => Assert.Equal(Dec(31), e.Entry.PostingDate));
+        Assert.Empty(OverheadBlockers(h, Dec1));
+
+        // Settling again with no further change is refused CostUpToDate.
+        var duplicate = h.Kernel.Execute(TestContexts.Default, CommandPlan.Of(new SettleFixedOverhead(Id(), OhCnc, Dec1, 2000.00m)));
+        Assert.False(duplicate.Committed);
+        Assert.Contains(duplicate.Errors, e => e.Code == ProductionErrors.CostUpToDate);
+    }
+
+    // --- #651: recorded absorption account and non-fixed undo consistency --------------------------------------------------
+
+    [Fact]
+    public void Issue651_returns_and_non_fixed_undos_use_originally_recorded_absorption_account()
+    {
+        // #651 part 1: December settled on 4430. A later backdated rule version changes December's absorption account
+        // to 4439. Reversing 10 h of MO-91's December time in January must return 40.00 on 4430 (originally credited),
+        // not 4439.
+        var g = Mf305AfterPass();
+        var h = g.H;
+        const string altAbsorption = "4439";
+        h.Run(new CreateAccount(Id(), altAbsorption, "Alt overhead absorption", AccountCategory.Expense));
+        Assert.Equal(OverheadAbsorption, SettlementState(h, Dec1)!.AbsorptionAccount);
+
+        h.Run(new SetOverheadRule(Id(), OhCnc, Dec(15), OverheadBasis.WorkCenterHour, Rate, altAbsorption, WorkCenterCode: Cnc)
+            .AsFixed(100m, [Depreciation], null));
+
+        h.Run(Expense(Jan(3), 1500.00m));
+        h.Run(ReversePosting(g.Mo91Ten, Jan(5)));
+        var janSettle = h.Run(new SettleFixedOverhead(Id(), OhCnc, Jan1, 1500.00m));
+        var janLines = janSettle.JournalEntries.SelectMany(e => e.Lines).Where(l => l.Ledger is null).ToArray();
+        Assert.Equal(-40.00m, janLines.Where(l => l.Account == OverheadAbsorption).Sum(l => l.Amount.Amount));
+        Assert.Equal(0m, janLines.Where(l => l.Account == altAbsorption).Sum(l => l.Amount.Amount));
+
+        // #651 part 2: Changing a settled month's rule version to non-fixed (Variable) without any returns in that month
+        // must still allow settling it (not OverheadRuleNotFixed) and reverse the earlier reductions on 4430.
+        var h2 = Mf305AfterPass().H;
+        h2.Run(new CreateAccount(Id(), altAbsorption, "Alt overhead absorption", AccountCategory.Expense));
+        h2.Run(new SetOverheadRule(Id(), OhCnc, Dec(15), OverheadBasis.WorkCenterHour, Rate, altAbsorption, WorkCenterCode: Cnc));
+        AssertBlocked(h2, Dec1);
+
+        var undo = h2.Run(new SettleFixedOverhead(Id(), OhCnc, Dec1, 0m));
+        Assert.True(undo.Committed, string.Join("; ", undo.Errors.Select(e => e.Message)));
+        var undoLines = undo.JournalEntries.SelectMany(e => e.Lines).Where(l => l.Ledger is null).ToArray();
+        Assert.Equal(-500.00m, undoLines.Where(l => l.Account == OverheadAbsorption).Sum(l => l.Amount.Amount));
+        Assert.Equal(0m, undoLines.Where(l => l.Account == altAbsorption).Sum(l => l.Amount.Amount));
+        Assert.Empty(OverheadBlockers(h2, Dec1));
+    }
+
+    // --- #650: out-of-order period closes and reversal guard ---------------------------------------------------------------
+
+    [Fact]
+    public void Issue650_reversal_before_closed_month_with_settled_returns_is_refused_and_later_open_month_keeps_exact_cents()
+    {
+        // #650 exact example: R = 100.00 on h_o = 3 h (December settled: 3 h × 100/3 = 100 excess).
+        // Set up 3 postings of 1 h each in December (rate 20 × 3 = 60, or better: 3 postings of 50 h = 150 h,
+        // F_actual = 2,900.00 -> rate*H = 3,000, absorbed = 2,900, R = 100.00 on h_o = 150 h, 1/3 = 50 h -> 33.33).
+        var h = NewHarness([FixedOhCnc(), .. KWithCnc()]);
+        var mo = OrderNo(h.Run(CreateOrder(K, 30m, Dec(5))));
+        h.Run(Release(mo, Dec(5)));
+        var p1 = PostingNo(h.Run(Time(mo, Dec(5), Op(10, 50m))));
+        var p2 = PostingNo(h.Run(Time(mo, Dec(5), Op(10, 50m))));
+        _ = PostingNo(h.Run(Time(mo, Dec(5), Op(10, 50m))));
+        h.Run(Expense(Dec(15), 2900.00m));
+        h.Run(new SettleFixedOverhead(Id(), OhCnc, Dec1, 2900.00m));
+        Assert.Equal(100.00m, SettlementState(h, Dec1)!.Reductions.Single().Amount);
+
+        // February reverses 50 h (1/3 of 150 h), settles f(1) = 33.33, and closes while January stays open.
+        h.Run(ReversePosting(p1, Feb(5)));
+        h.Run(new SettleFixedOverhead(Id(), OhCnc, Feb1, 0m));
+        Assert.Equal(33.33m, SettlementState(h, Feb1)!.Returns!.Single().Amount);
+        Assert.Single(Emitted<PeriodClosed>(h.Run(new ClosePeriod(Id(), Feb1))));
+
+        // Reversing p2 dated in open January (before closed February) must be refused to prevent losing 0.01.
+        var refused = h.Kernel.Execute(TestContexts.Default, CommandPlan.Of(ReversePosting(p2, Jan(10))));
+        Assert.False(refused.Committed);
+        Assert.Contains(refused.Errors, e => e.Code == ProductionErrors.ReversalBeforeClosedReturnMonth);
+
+        // Dating the reversal in open March (after closed February) succeeds and returns f(2) - f(1) = 33.34 (total 66.67).
+        h.Run(ReversePosting(p2, Mar(5)));
+        h.Run(new SettleFixedOverhead(Id(), OhCnc, Mar(1), 0m));
+        Assert.Equal(33.34m, SettlementState(h, Mar(1))!.Returns!.Single().Amount);
+        Assert.Equal(66.67m, SettlementState(h, Feb1)!.Returns!.Single().Amount + SettlementState(h, Mar(1))!.Returns!.Single().Amount);
+    }
+
+    [Fact]
+    public void Issue650_property_out_of_order_period_closes_never_drift_cumulative_returns()
+    {
+        // #650 property: random reversal months (Jan/Feb/Mar) and out-of-order closes (including closing Feb before Jan).
+        // Every refused reversal reports ReversalBeforeClosedReturnMonth; across all accepted reversals and settlements,
+        // total returns equal round(R * min(C_total, h_o) / h_o) <= R with zero cent drift.
+        var gen = Gen.Int[0, 2].SelectMany(rev1Month =>
+            Gen.Int[0, 2].SelectMany(rev2Month =>
+                Gen.Int[0, 2].SelectMany(rev3Month =>
+                    Gen.Bool.Select(closeAfterFirst => (rev1Month, rev2Month, rev3Month, closeAfterFirst)))));
+
+        gen.Sample(
+            t =>
+            {
+                DateOnly[] months = [Jan1, Feb1, Mar(1)];
+                var h = NewHarness([FixedOhCnc(), .. KWithCnc()]);
+                var mo = OrderNo(h.Run(CreateOrder(K, 30m, Dec(5))));
+                h.Run(Release(mo, Dec(5)));
+                var posts = new[]
+                {
+                    PostingNo(h.Run(Time(mo, Dec(5), Op(10, 50m)))),
+                    PostingNo(h.Run(Time(mo, Dec(5), Op(10, 50m)))),
+                    PostingNo(h.Run(Time(mo, Dec(5), Op(10, 50m)))),
+                };
+                h.Run(Expense(Dec(15), 2900.00m));
+                h.Run(new SettleFixedOverhead(Id(), OhCnc, Dec1, 2900.00m));
+
+                var closed = new HashSet<DateOnly>();
+                var acceptedHours = 0m;
+                void TryReverse(string doc, DateOnly month)
+                {
+                    var res = h.Kernel.Execute(TestContexts.Default, CommandPlan.Of(ReversePosting(doc, month.AddDays(4))));
+                    if (res.Committed)
+                    {
+                        acceptedHours += 50m;
+                    }
+                    else
+                    {
+                        Assert.Contains(res.Errors, e => e.Code is ProductionErrors.ReversalBeforeClosedReturnMonth or ProductionErrors.Backdated or PeriodErrorCodes.Closed);
+                    }
+                }
+
+                void SettleAllOpen()
+                {
+                    _ = h.SettleEndedPeriods(Apr(1));
+                }
+
+                TryReverse(posts[0], months[t.rev1Month]);
+                SettleAllOpen();
+                if (t.closeAfterFirst)
+                {
+                    var mClose = months[t.rev1Month];
+                    var closeRes = h.Kernel.Execute(TestContexts.Default, CommandPlan.Of(new ClosePeriod(Id(), mClose)));
+                    Assert.True(closeRes.Committed, string.Join("; ", closeRes.Errors.Select(e => e.Message)));
+                    closed.Add(mClose);
+                }
+
+                TryReverse(posts[1], months[t.rev2Month]);
+                SettleAllOpen();
+                TryReverse(posts[2], months[t.rev3Month]);
+                SettleAllOpen();
+
+                var totalReturned = months.Sum(m => SettlementState(h, m)?.Returns?.Sum(r => r.Amount) ?? 0m);
+                var expected = ManufacturingRules.Round(100.00m * Math.Min(acceptedHours, 150m) / 150m, 2);
+                Assert.Equal(expected, totalReturned);
+                Assert.True(totalReturned <= 100.00m);
+                foreach (var entry in h.Kernel.Journal)
+                {
+                    Assert.Equal(0m, entry.Entry.Lines.Where(l => l.Ledger is null).Sum(l => l.Amount.Amount));
+                }
+            },
+            iter: 27,
+            threads: 1);
+    }
 }

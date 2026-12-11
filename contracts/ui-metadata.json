@@ -1,5 +1,5 @@
 {
-  "version": "sha256:ea1dfc0646dd2661",
+  "version": "sha256:4d4df98f1849bb14",
   "languages": [
     "en",
     "et"
@@ -74728,6 +74728,17 @@
             "x-labels": {
               "en": "Returns"
             }
+          },
+          "absorptionAccount": {
+            "title": "Absorption account",
+            "type": [
+              "string",
+              "null"
+            ],
+            "default": null,
+            "x-labels": {
+              "en": "Absorption account"
+            }
           }
         },
         "required": [
@@ -107035,6 +107046,76 @@
             "hidden": true,
             "warnings": true
           }
+        },
+        {
+          "name": "correctedHours",
+          "type": "decimal",
+          "required": false,
+          "label": {
+            "en": "Corrected hours",
+            "et": "Korrigeeritud tunnid"
+          },
+          "scale": 6
+        },
+        {
+          "name": "correctedOverhead",
+          "type": "money",
+          "required": false,
+          "label": {
+            "en": "Corrected overhead",
+            "et": "Korrigeeritud üldkulu"
+          }
+        },
+        {
+          "name": "returnedReduction",
+          "type": "money",
+          "required": false,
+          "label": {
+            "en": "Returned reduction",
+            "et": "Tagastatud vähendus"
+          }
+        },
+        {
+          "name": "returns",
+          "type": "lines",
+          "required": false,
+          "label": {
+            "en": "Returns",
+            "et": "Tagastused"
+          },
+          "fields": [
+            {
+              "name": "originalPeriod",
+              "type": "date",
+              "required": true,
+              "label": {
+                "en": "Original month",
+                "et": "Algkuu"
+              }
+            },
+            {
+              "name": "correctedHours",
+              "type": "decimal",
+              "required": true,
+              "label": {
+                "en": "Corrected hours",
+                "et": "Korrigeeritud tunnid"
+              },
+              "scale": 6
+            },
+            {
+              "name": "amount",
+              "type": "money",
+              "required": true,
+              "label": {
+                "en": "Returned amount",
+                "et": "Tagastatud summa"
+              }
+            }
+          ],
+          "hints": {
+            "hidden": true
+          }
         }
       ],
       "filters": [
@@ -136983,6 +137064,16 @@
         "message": {
           "en": "The reopening cannot be dated before the close.",
           "et": "Uuesti avamine ei saa olla enne sulgemist."
+        }
+      },
+      "production.reversal-before-closed-return-month": {
+        "message": {
+          "en": "Cannot date a time reversal before a closed month that already settled fixed overhead returns for this order and original month.",
+          "et": "Ajakande tühistamist ei saa kuupäevastada enne suletud kuud, mis on selle tellimuse ja algkuu püsiüldkulu tagastused juba arveldanud."
+        },
+        "nextStep": {
+          "en": "Date the reversal in an open month after the closed month, or reopen the closed month first.",
+          "et": "Määra tühistamise kuupäev suletud kuust hilisemasse avatud kuusse või ava suletud kuu uuesti."
         }
       },
       "production.reverse-before-posting": {

@@ -156,11 +156,12 @@ public sealed record ProductionVariancePendingRow(string OrderNo, bool Pending);
 /// <param name="Reductions">The reductions per order.</param>
 /// <param name="Count">The number of settlements of the rule and month so far (decision 96; part of the next one's id).</param>
 /// <param name="Returns">The returns of the last settlement for the month's corrections (#623, decision 97).</param>
-public sealed record FixedOverheadSettlementState(string RuleCode, DateOnly Period, decimal Hours, decimal ActualFixedOverhead, decimal Absorbed, decimal Excess, IReadOnlyList<FixedOverheadReduction> Reductions, int Count = 0, IReadOnlyList<FixedOverheadReturn>? Returns = null)
+/// <param name="AbsorptionAccount">The absorption account the last settlement posted its reductions on (#651).</param>
+public sealed record FixedOverheadSettlementState(string RuleCode, DateOnly Period, decimal Hours, decimal ActualFixedOverhead, decimal Absorbed, decimal Excess, IReadOnlyList<FixedOverheadReduction> Reductions, int Count = 0, IReadOnlyList<FixedOverheadReturn>? Returns = null, string? AbsorptionAccount = null)
 {
     internal static FixedOverheadSettlementState? Fold(FixedOverheadSettlementState? state, Event e) => e switch
     {
-        FixedOverheadSettled s => new FixedOverheadSettlementState(s.RuleCode, s.Period, s.Hours, s.ActualFixedOverhead, s.Absorbed, s.Excess, s.Reductions, (state?.Count ?? 0) + 1, s.Returns),
+        FixedOverheadSettled s => new FixedOverheadSettlementState(s.RuleCode, s.Period, s.Hours, s.ActualFixedOverhead, s.Absorbed, s.Excess, s.Reductions, (state?.Count ?? 0) + 1, s.Returns, s.AbsorptionAccount),
         _ => state,
     };
 }

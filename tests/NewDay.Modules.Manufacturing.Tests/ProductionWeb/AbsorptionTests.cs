@@ -281,4 +281,65 @@ public sealed class AbsorptionTests
         var early = NewHarness(FixedOhCnc());
         Assert.Equal("true", Txt(await RecordAsync(early.Kernel, Rule, OhCnc, new DateOnly(2026, 9, 30)), "fixed"));
     }
+
+    [Fact]
+    public async Task Issue646_absorption_read_shows_corrections_and_returns_and_reconciles_to_ledger()
+    {
+        // #646: January reverses 10 h of MO-91's December CNC time (200.00 at rate) and returns 40.00 of December's
+        // reduction. production.absorption for January reports correctedHours=10, correctedOverhead=200.00,
+        // returnedReduction=40.00 and returns=[{originalPeriod: 2026-12-01, correctedHours: 10, amount: 40.00}],
+        // reconciling directly to 4300 + 4430 by posting date in January.
+        var h = NewHarness([FixedOhCnc(), .. KWithCnc()]);
+        var mo90 = OrderNo(h.Run(CreateOrder(K, 10m, Dec(5))));
+        h.Run(Release(mo90, Dec(5)));
+        h.Run(Time(mo90, Dec(5), Op(10, 60m)));
+        var mo91 = OrderNo(h.Run(CreateOrder(K, 12m, Dec(6))));
+        h.Run(Release(mo91, Dec(6)));
+        h.Run(Time(mo91, Dec(6), Op(10, 55m)));
+        var tenPosting = PostingNo(h.Run(Time(mo91, Dec(6), Op(10, 10m))));
+        h.Run(Expense(Dec(15), 2000.00m));
+        h.Run(Settle(Dec(1), 2000.00m));
+
+        // January: own time 50 h on a new order (1,000.00 absorbed), F_actual 600.00 (reduction 700.00 -> carried 300.00),
+        // plus reversal of 10 h of MO-91's December time (+200.00 on 4430) and return (-40.00 on 4430).
+        var mo92 = OrderNo(h.Run(CreateOrder(K, 10m, Jan(2))));
+        h.Run(Release(mo92, Jan(2)));
+        h.Run(Time(mo92, Jan(4), Op(10, 50m)));
+        h.Run(Expense(Jan(3), 600.00m));
+        h.Run(ReversePosting(tenPosting, Jan(5)));
+        h.Run(Settle(Jan(1), 600.00m));
+
+        var janRow = Assert.Single(
+            await ReadAsync(h.Kernel, Feb(1), Request(Filters(("ruleCode", OhCnc)), ranges: ("period", Jan(1), Jan(31)))),
+            r => Opt(r, "ruleCode") == OhCnc);
+
+        Assert.Equal("settled", Opt(janRow, "settlement"));
+        Assert.Equal(50m, Num(janRow, "hours"));
+        Assert.Equal(300.00m, Num(janRow, "overhead"));
+        Assert.Equal(600.00m, NumOpt(janRow, "actualFixedOverhead"));
+        Assert.Equal(300.00m, NumOpt(janRow, "volumeVariance"));
+        Assert.Equal(10m, NumOpt(janRow, "correctedHours"));
+        Assert.Equal(200.00m, NumOpt(janRow, "correctedOverhead"));
+        Assert.Equal(40.00m, NumOpt(janRow, "returnedReduction"));
+
+        var returns = janRow["returns"]!.AsArray();
+        Assert.Single(returns);
+        var ret = returns[0]!.AsObject();
+        Assert.Equal("2026-12-01", Txt(ret, "originalPeriod"));
+        Assert.Equal(10m, Num(ret, "correctedHours"));
+        Assert.Equal(40.00m, Num(ret, "amount"));
+
+        // Reconcile directly to January ledger postings on 4300 + 4430 (credits negative):
+        // 4300 = +600.00; 4430 = -1000.00 (own time) + 700.00 (reduction) + 200.00 (reversal) - 40.00 (return) = -140.00.
+        // Total P&L = 460.00 = actualFixedOverhead (600) - (overhead (300) - correctedOverhead (200) + returnedReduction (40)).
+        var janLedgerNet = h.Kernel.Journal
+            .Where(e => e.Entry.PostingDate >= Jan(1) && e.Entry.PostingDate <= Jan(31))
+            .SelectMany(e => e.Entry.Lines)
+            .Where(l => l.Ledger is null && (l.Account == Depreciation || l.Account == OverheadAbsorption))
+            .Sum(l => l.Amount.Amount);
+        var reconciled = NumOpt(janRow, "actualFixedOverhead")!.Value
+            - (Num(janRow, "overhead") - NumOpt(janRow, "correctedOverhead")!.Value + NumOpt(janRow, "returnedReduction")!.Value);
+        Assert.Equal(460.00m, janLedgerNet);
+        Assert.Equal(janLedgerNet, reconciled);
+    }
 }

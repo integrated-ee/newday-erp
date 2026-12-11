@@ -200,6 +200,85 @@ internal static class FixedOverhead
     internal static string[] AffectedOrders(FixedOverheadHoursRow? row) =>
         [.. (row?.Orders.Select(o => o.OrderNo) ?? []).Concat(row?.Corrections?.Select(c => c.OrderNo) ?? []).Distinct(StringComparer.Ordinal).Order(StringComparer.Ordinal)];
 
+    /// <summary>
+    /// Refuses a reversal of an earlier month's fixed overhead time when a later, already-closed month has settled
+    /// returns for the same order and original month (#650): inserting a correction before that closed month would
+    /// shift its cumulative <c>C_before</c> while its closed period blocks re-settlement, losing or over-returning cents.
+    /// </summary>
+    public static TypedError? CheckReversalBeforeClosedReturnMonth(
+        CompanyId company,
+        string orderNo,
+        DateOnly reversalDate,
+        DateOnly originalDate,
+        IReadOnlyList<FixedOverheadHours> hours,
+        IReadContext reads)
+    {
+        var revMonth = Month(reversalDate);
+        var origMonth = Month(originalDate);
+        if (revMonth < origMonth || hours.Count == 0)
+        {
+            return null;
+        }
+
+        var rules = hours.Select(h => h.RuleCode).ToHashSet(StringComparer.Ordinal);
+        var keys = reads.Get<RecordKeys>(ProductionStreamsM2.FixedOverheadHoursDirectory(company))?.Keys ?? [];
+        foreach (var key in keys.Order(StringComparer.Ordinal))
+        {
+            var row = reads.Get<FixedOverheadHoursRow>(StreamId.For(ProductionStreamsM2.FixedOverheadHoursCategory, key));
+            if (row is null || row.Period <= revMonth || !rules.Contains(row.RuleCode))
+            {
+                continue;
+            }
+
+            var settled = reads.Get<FixedOverheadSettlementState>(ProductionStreamsM2.FixedOverhead(company, row.RuleCode, row.Period));
+            var touchesOrderAndOrigin =
+                (row.Corrections?.Any(c => c.OrderNo == orderNo && c.OriginalPeriod == origMonth) ?? false)
+                || (settled?.Returns?.Any(r => r.OrderNo == orderNo && r.OriginalPeriod == origMonth) ?? false);
+            if (!touchesOrderAndOrigin)
+            {
+                continue;
+            }
+
+            if (ManufacturingRules.CheckPeriod(company, row.Period.AddMonths(1).AddDays(-1), ManufacturingRules.Name<SettleFixedOverhead>(), reads) is not null)
+            {
+                return new TypedError(
+                    ProductionErrors.ReversalBeforeClosedReturnMonth,
+                    $"Cannot date the reversal of {Text(origMonth)} time for {orderNo} in {Text(revMonth)}: later month {Text(row.Period)} already has fixed overhead return corrections for {row.RuleCode} and is closed.",
+                    "postingDate",
+                    "no-reversal-before-closed-return-month",
+                    new SuggestedCommand(ManufacturingRules.Name<ReopenPeriod>(), $"Reopen {Text(row.Period)} or date the reversal after {Text(row.Period)}."),
+                    ErrorArgs.Of(("rule", row.RuleCode), ("order", orderNo), ("originalPeriod", Text(origMonth)), ("closedPeriod", Text(row.Period))));
+            }
+        }
+
+        return null;
+    }
+
+    /// <summary>
+    /// True when <paramref name="settled"/> carries the exact same per-order vector of positive counted hours as
+    /// <paramref name="current"/> (#645). Pre-#645 zero-excess settlements (empty <c>Reductions</c> with matching total
+    /// <c>Hours</c>) are treated as matching so historical closed months do not turn stale.
+    /// </summary>
+    public static bool SameOrderHours(FixedOverheadSettlementState? settled, IReadOnlyList<FixedOverheadReduction> current) =>
+        settled is not null
+        && ((settled.Excess == 0m && settled.Reductions.Count == 0 && settled.Hours == current.Where(r => r.Hours > 0m).Sum(r => r.Hours))
+            || SameOrderHours(settled.Reductions, current));
+
+    /// <summary>
+    /// True when two reduction/order lists carry the exact same per-order vector of positive counted hours (#645).
+    /// </summary>
+    public static bool SameOrderHours(IReadOnlyList<FixedOverheadReduction>? settled, IReadOnlyList<FixedOverheadReduction> current)
+    {
+        static (string OrderNo, decimal Hours)[] Vector(IReadOnlyList<FixedOverheadReduction>? rows) =>
+            [.. (rows ?? []).Where(r => r.Hours > 0m)
+                .GroupBy(r => r.OrderNo, StringComparer.Ordinal)
+                .Select(g => (g.Key, g.Sum(r => r.Hours)))
+                .Where(x => x.Item2 > 0m)
+                .OrderBy(x => x.Key, StringComparer.Ordinal)];
+
+        return Vector(settled).SequenceEqual(Vector(current));
+    }
+
     /// <summary>True when two lists of returns give the same amount per order and original month.</summary>
     public static bool SameReturns(IReadOnlyList<FixedOverheadReturn>? a, IReadOnlyList<FixedOverheadReturn>? b)
     {
@@ -239,9 +318,10 @@ internal static class FixedOverhead
         var previous = rule is null || c.Period.Day != 1 ? null : reads.Get<FixedOverheadSettlementState>(ProductionStreamsM2.FixedOverhead(company, rule.Code, c.Period));
         List<FixedOverheadReturn> returns = rule is null || hoursRow is null ? [] : KeepRecorded(company, Returns(company, rule.Code, hoursRow, reads), previous?.Returns, reads).ToList();
 
-        // A month whose rule version is not fixed is still settled for the returns of its corrections (H 0), so a reversal
-        // never loses its return (#623, decision 97).
-        if (!fixedMonth && (rule is null || (returns.Count == 0 && previous?.Returns is not { Count: > 0 })))
+        // A month whose rule version is not fixed is still settled for the returns of its corrections (H 0) or to undo
+        // earlier reductions if the rule version changed from fixed to non-fixed (#623 decision 97, #651).
+        var hadPriorReductions = previous?.Reductions.Any(r => r.Amount != 0m) == true;
+        if (!fixedMonth && (rule is null || (returns.Count == 0 && previous?.Returns is not { Count: > 0 } && !hadPriorReductions)))
         {
             errors.Add(new TypedError(
                 ProductionErrors.OverheadRuleNotFixed,
@@ -270,7 +350,8 @@ internal static class FixedOverhead
         var monthEnd = period.AddMonths(1).AddDays(-1);
         var stream = ProductionStreamsM2.FixedOverhead(company, code, period);
         var (hours, atRate, orders) = fixedMonth ? Hours(hoursRow) : (0m, 0m, Array.Empty<FixedOverheadReduction>());
-        if (previous is not null && previous.Hours == hours && previous.ActualFixedOverhead == c.ActualFixedOverhead && SameReturns(previous.Returns, returns))
+        var sameOrderHours = fixedMonth ? SameOrderHours(previous, orders) : !hadPriorReductions;
+        if (previous is not null && previous.Hours == hours && sameOrderHours && previous.ActualFixedOverhead == c.ActualFixedOverhead && SameReturns(previous.Returns, returns))
         {
             return Decision.Refuse(new TypedError(
                 ProductionErrors.CostUpToDate,
@@ -284,22 +365,24 @@ internal static class FixedOverhead
         var absorbed = Absorbed(hours, atRate, c.ActualFixedOverhead, normal, currency.Decimals);
         var excess = atRate - absorbed;
 
-        // The excess by hours with the cumulative rule, in ordinal order no. order.
+        // Record every order with positive counted hours (also with a 0 share when excess is 0) so the per-order hours
+        // vector is part of the settlement's staleness fingerprint (#645).
         var reductions = new List<FixedOverheadReduction>();
-        if (excess != 0m && hours != 0m)
+        if (hours != 0m)
         {
             decimal cumulative = 0m, before = 0m;
-            foreach (var order in orders)
+            foreach (var order in orders.Where(o => o.Hours > 0m))
             {
                 cumulative += order.Hours;
-                var upTo = ManufacturingRules.Round(excess * cumulative / hours, currency.Decimals);
+                var upTo = excess == 0m ? 0m : ManufacturingRules.Round(excess * cumulative / hours, currency.Decimals);
                 reductions.Add(new FixedOverheadReduction(order.OrderNo, order.Hours, upTo - before));
                 before = upTo;
             }
         }
 
         // Per order, what its WIP moves by: −(the change of its reduction) + (the change of its returns); per absorption
-        // account the opposite (a reduction on the month's account, a return on the original month's).
+        // account the opposite (a reduction on the month's recorded/current account, a return on the original month's
+        // recorded absorption account, #651).
         var wip = new SortedDictionary<string, (ProductionMovementDetail Detail, decimal Delta)>(StringComparer.Ordinal);
         var absorption = new SortedDictionary<string, decimal>(StringComparer.Ordinal);
         var unaccounted = false;
@@ -315,36 +398,53 @@ internal static class FixedOverhead
             absorption[account] = absorption.GetValueOrDefault(account) + amount;
         }
 
+        var previousAccount = previous?.AbsorptionAccount ?? version?.AbsorptionAccount;
+        var currentAccount = fixedMonth ? version?.AbsorptionAccount : null;
         var names = reductions.Select(r => r.OrderNo).Concat(previous?.Reductions.Select(r => r.OrderNo) ?? []).Distinct(StringComparer.Ordinal).Order(StringComparer.Ordinal).ToArray();
         foreach (var name in names)
         {
             var before = previous?.Reductions.FirstOrDefault(r => r.OrderNo == name)?.Amount ?? 0m;
-            var delta = (reductions.FirstOrDefault(r => r.OrderNo == name)?.Amount ?? 0m) - before;
-            if (delta == 0m)
+            var after = reductions.FirstOrDefault(r => r.OrderNo == name)?.Amount ?? 0m;
+            var delta = after - before;
+            var sameAccount = string.Equals(previousAccount, currentAccount, StringComparison.Ordinal);
+            if (delta == 0m && (before == 0m || sameAccount))
             {
                 continue;
             }
 
             if (Detail(company, name, reads) is { Setup: not null } detail)
             {
-                wip[name] = (detail, (wip.TryGetValue(name, out var had) ? had.Delta : 0m) - delta);
-                Absorb(version?.AbsorptionAccount, delta);
-                continue;
-            }
-
-            // An order without a posting setup posts no reduction, so the settlement keeps what it had recorded for it
-            // (review minor): the next settlement's delta is then measured from what was posted, not from a phantom.
-            var at = reductions.FindIndex(r => r.OrderNo == name);
-            if (at >= 0)
-            {
-                if (before == 0m)
+                if (delta != 0m)
                 {
-                    reductions.RemoveAt(at);
+                    wip[name] = (detail, (wip.TryGetValue(name, out var had) ? had.Delta : 0m) - delta);
+                }
+
+                if (sameAccount)
+                {
+                    Absorb(currentAccount, delta);
                 }
                 else
                 {
-                    reductions[at] = reductions[at] with { Amount = before };
+                    if (before != 0m)
+                    {
+                        Absorb(previousAccount, -before);
+                    }
+
+                    if (after != 0m)
+                    {
+                        Absorb(currentAccount, after);
+                    }
                 }
+
+                continue;
+            }
+
+            // An order without a posting setup posts no reduction, so the settlement keeps its recorded amount (including
+            // 0 when before == 0, preserving its counted hours for SameOrderHours so it never loops, #645).
+            var at = reductions.FindIndex(r => r.OrderNo == name);
+            if (at >= 0)
+            {
+                reductions[at] = reductions[at] with { Amount = before };
             }
             else if (previous?.Reductions.FirstOrDefault(r => r.OrderNo == name) is { } kept)
             {
@@ -352,7 +452,8 @@ internal static class FixedOverhead
             }
         }
 
-        // The returns for the month's corrections (#623, decision 97): only the change since the last settlement posts.
+        // The returns for the month's corrections (#623, decision 97): only the change since the last settlement posts,
+        // against the original month's recorded absorption account (#651).
         var returnKeys = returns.Select(r => (r.OrderNo, r.OriginalPeriod))
             .Concat(previous?.Returns?.Select(r => (r.OrderNo, r.OriginalPeriod)) ?? [])
             .Distinct()
@@ -373,7 +474,8 @@ internal static class FixedOverhead
             if (Detail(company, name, reads) is { Setup: not null } detail)
             {
                 wip[name] = (detail, (wip.TryGetValue(name, out var had) ? had.Delta : 0m) + delta);
-                Absorb((Version(rule, original) ?? version)?.AbsorptionAccount, -delta);
+                var originalAccount = reads.Get<FixedOverheadSettlementState>(ProductionStreamsM2.FixedOverhead(company, code, original))?.AbsorptionAccount;
+                Absorb(originalAccount ?? (Version(rule, original) ?? version)?.AbsorptionAccount, -delta);
             }
         }
 
@@ -401,7 +503,8 @@ internal static class FixedOverhead
             IReadOnlyList<FixedOverheadReturn>? recorded = returns.Count == 0
                 ? null
                 : [.. returns.OrderBy(r => r.OrderNo, StringComparer.Ordinal).ThenBy(r => r.OriginalPeriod)];
-            var decision = Decision.Emit(stream, new FixedOverheadSettled(code, period, hours, normal, c.ActualFixedOverhead, absorbed, excess, no, [.. reductions.OrderBy(r => r.OrderNo, StringComparer.Ordinal)], recorded));
+            var recordedAccount = reductions.Any(r => r.Amount != 0m) ? currentAccount : null;
+            var decision = Decision.Emit(stream, new FixedOverheadSettled(code, period, hours, normal, c.ActualFixedOverhead, absorbed, excess, no, [.. reductions.OrderBy(r => r.OrderNo, StringComparer.Ordinal)], recorded, recordedAccount));
             var lines = new List<JournalLine>();
             foreach (var (order, detail, delta) in deltas)
             {
@@ -503,11 +606,15 @@ internal static class FixedOverhead
             return false;
         }
 
-        // A month whose version is not fixed counts only its returns (H 0).
+        // A month whose version is not fixed counts only its returns (H 0) and any lingering reductions to undo (#651).
         var fixedMonth = Version(rule, month) is { Behaviour: OverheadBehaviour.Fixed };
         var settled = reads.Get<FixedOverheadSettlementState>(ProductionStreamsM2.FixedOverhead(company, rule.Code, month));
-        var hours = fixedMonth ? Hours(row).Hours : 0m;
+        var (hours, _, orders) = fixedMonth ? Hours(row) : (0m, 0m, Array.Empty<FixedOverheadReduction>());
         var returns = KeepRecorded(company, Returns(company, rule.Code, row, reads), settled?.Returns, reads);
-        return settled is null ? hours != 0m || returns.Count > 0 : (fixedMonth && settled.Hours != hours) || !SameReturns(settled.Returns, returns);
+        return settled is null
+            ? hours != 0m || returns.Count > 0
+            : (fixedMonth && (settled.Hours != hours || !SameOrderHours(settled, orders)))
+                || (!fixedMonth && settled.Reductions.Any(r => r.Amount != 0m))
+                || !SameReturns(settled.Returns, returns);
     }
 }
