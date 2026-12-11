@@ -290,7 +290,8 @@ internal static class SalesReads
             i.Customer?.PostalCode,
             i.Customer?.City,
             i.Customer?.CountryCode,
-            i.IssuedNo));
+            i.IssuedNo,
+            i.DueDateRule));
     }
 
     private static async Task<RecordSnapshot?> ReadCreditMemoAsync(ReadScope scope, string id, CancellationToken cancellationToken)

@@ -292,7 +292,8 @@ Registered in `FinanceReads`, `AccountReads`, `CurrencyReads`, `CalendarReads` a
 | `general-posting-setup(.list)` | record + query + grid | rows with account names |
 | `tax-category(.list)` | record + query + grid + lookup | `TaxCategoryView` with rate table; list shows the rate valid today |
 | `accounting-period(.list)` | record + query + grid | the kernel's periods, with allowed commands |
-| `number-series(.list)` | record + query + grid | kernel series with last committed and next number |
+| `number-series(.list)` | record + query + grid | kernel series with last committed and next number, and `family` (#626): the base (code before the first ".") of a series `number-series.prefixes/{company}` lists as `Member`, null for a base, a `Legacy` code and while the record is absent or not indexed (never fails). Default order by code (ordinal), so members follow their base. Grid columns code, family, prefix, width, lastNumber, nextNumber. The list pages on the rows without their numbers and reads the last number only for the page's rows (O(page)). The grid's `create` names the form `number-series.define` |
+| `number-series.define` | form view | *Define number series* / *Määra numbriseeria*: the generated form of `number-series.define` (no sections), offered by the list when permitted (RDN105) |
 | `business-posting-group` | lookup | customer and vendor group codes, each once |
 
 Setup grids sit in the Setup section with scope `setup.admin` (U48). There is no list or record view of tax treatment
@@ -301,6 +302,10 @@ mappings or of applied packs in this module.
 Shared explain fact codes: `TaxFacts` (`tax.*`), `PostingLineFacts` (`posting.*`, `document.*` including
 `document.due-date-rule` (#549), `reversal.of`),
 `PartySnapshotFacts` (`party.*`). `PartySnapshot` is the record a posted document stores of its party.
+The `party.*` fact labels have one text, the `[Text]` on each `PartySnapshotFacts` constant (*Party name*, *Party
+registration number*, *Party VAT number*, *Party address*, *Party record version*, with Estonian texts):
+`PartySnapshotFacts.Of` reads it with `CodeTexts.Of`, so the explain fact over the kernel, REST and MCP and the UI's
+`messages.facts` catalogue name a fact the same (`docs/specs/party-snapshot.md` S22–S23, #636).
 
 ## Extension points
 
@@ -397,8 +402,9 @@ Pure helpers other modules call inside their handlers:
   duplicate. A conflict or database error is delivered again until it succeeds; any other failure is skipped after
   three attempts (the next start indexes the company).
   The module surfaces the kernel's internal `number-series.index-prefixes` (`builder.Surface`), so it is in the
-  contracts but never offered by the gateway. `number-series.define` stays off REST and MCP as before #549: whether
-  people or agents may define series there is an open security question for Villem.
+  contracts but never offered by the gateway. Since decision 26 (Villem, 9 Dec 2026) it also surfaces
+  `number-series.define` under `setup.admin` on REST, MCP and the UI; the kernel refuses an agent's or plugin's define of
+  a family member or of a last sequence above 0 (`number-series.needs-person`, `IPersonCommitRule`, see Kernel.md).
 - The dev demo company is seeded by the host (ADR 0005 item 13).
 
 ## Invariants

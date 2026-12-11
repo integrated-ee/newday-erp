@@ -123,6 +123,7 @@ public sealed record PurchaseDocumentLineView(
 /// <param name="VendorPostalCode">The vendor's postal code as the document names it (its party snapshot); null when none or no snapshot (spec slice-4/parties decision 6).</param>
 /// <param name="VendorCity">The vendor's city as the document names it; null when none or no snapshot.</param>
 /// <param name="VendorCountryCode">The vendor's country as the document names it; null when none or no snapshot.</param>
+/// <param name="DueDateRule">The provider of <c>finance.due-date</c> that gave the due date, the posted event's <c>dueDateRule</c> (docs/specs/reservation-due-date-numbering-rules.md, #626); null for the built-in rule and when the due date was given. The web shows it as a marker under the due date.</param>
 [Label("en", "Purchase invoice")]
 [Label("et", "Ostuarve")]
 [AgentVisible(TrustReasons.CompanyText)]
@@ -149,7 +150,8 @@ public sealed record PurchaseInvoiceView(
     [Label("en", "Vendor record version"), Label("et", "Hankija kirje versioon")] long? VendorVersion = null,
     [Label("en", "Vendor postal code"), Label("et", "Hankija postiindeks")] string? VendorPostalCode = null,
     [Label("en", "Vendor city"), Label("et", "Hankija linn")] string? VendorCity = null,
-    [Label("en", "Vendor country"), Label("et", "Hankija riik")] string? VendorCountryCode = null);
+    [Label("en", "Vendor country"), Label("et", "Hankija riik")] string? VendorCountryCode = null,
+    [Label("en", "Due date rule"), Label("et", "Maksetähtaja reegel"), Hidden] string? DueDateRule = null);
 
 /// <summary>A posted purchase credit memo as its record shows it (<c>GET /records/purchase-credit-memo/{number}</c>).</summary>
 /// <param name="Number">Our credit memo number, e.g. PC-1.</param>

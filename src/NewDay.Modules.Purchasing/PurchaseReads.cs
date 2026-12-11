@@ -299,7 +299,8 @@ internal static class PurchaseReads
             i.Vendor?.Version,
             i.Vendor?.PostalCode,
             i.Vendor?.City,
-            i.Vendor?.CountryCode));
+            i.Vendor?.CountryCode,
+            i.DueDateRule));
     }
 
     private static async Task<RecordSnapshot?> ReadCreditMemoAsync(ReadScope scope, string id, CancellationToken cancellationToken)

@@ -288,6 +288,13 @@ const creditMemoRecord: RecordMeta = {
   ],
 };
 
+/** The toy providers the mock's worlds have installed, by slot (price-rules PR10, reservation-due-date-numbering-rules RDN10, RDN50). */
+const TOY_RULE_PROVIDERS: Record<string, unknown> = {
+  'sales.price': TOY_LIST_PRICE,
+  'manufacturing.reserve-material': { name: 'toy.priority', module: 'toy', labels: { en: 'Toy priority', et: 'Toy priority' } },
+  'finance.due-date': { name: 'toy.month-end', module: 'toy', labels: { en: 'Toy month end', et: 'Toy month end' } },
+};
+
 /** The record types and lists the server generates (contracts/ui-metadata.json) that the mock serves as they are. */
 const GENERATED = uiMetadata as unknown as { queries?: { name: string }[]; records?: { entity: string }[] };
 const GENERATED_RULES = uiMetadata as unknown as { rules?: { slot: string; providers?: unknown[] }[] };
@@ -361,8 +368,13 @@ export const CONTRACTS_BODY = {
   // Currencies and schedules (Slice 2 currencies spec X60-X64) are passed through from the generated metadata.
   queries: [customerList, invoiceList, creditMemoList, ...(GENERATED.queries ?? []).filter((q) => GENERATED_QUERIES.includes(q.name))],
   records: [customerRecord, invoiceRecord, creditMemoRecord, ...(GENERATED.records ?? []).filter((r) => GENERATED_RECORDS.includes(r.entity))],
-  // PR10's world (spec price-rules PR55, PR56): the toy provider toy.list-price is installed under sales.price.
-  rules: (GENERATED_RULES.rules ?? []).map((rule) => (rule.slot === 'sales.price' ? { ...rule, providers: [...(rule.providers ?? []), TOY_LIST_PRICE] } : rule)),
+  // PR10's world (spec price-rules PR55, PR56): the toy provider toy.list-price is installed under sales.price. RDN10's and
+  // RDN50's (spec reservation-due-date-numbering-rules RDN16, RDN58, #626): toy.priority under manufacturing.reserve-material
+  // and toy.month-end under finance.due-date.
+  rules: (GENERATED_RULES.rules ?? []).map((rule) => {
+    const toy = TOY_RULE_PROVIDERS[rule.slot];
+    return toy ? { ...rule, providers: [...(rule.providers ?? []), toy] } : rule;
+  }),
 };
 
 export const VIEWS: ViewDefinition[] = [
@@ -563,7 +575,11 @@ export const VIEWS: ViewDefinition[] = [
   ]),
   setupList('tax-category.list', 'Tax categories', 'Maksukategooriad', 50, ['code', 'name', 'treatment', 'currentRate', 'currentRateValidFrom', 'payableAccount', 'deductibleAccount']),
   setupList('accounting-period.list', 'Accounting periods', 'Aruandeperioodid', 60, ['start', 'end', 'status', 'allowedCommands']),
-  setupList('number-series.list', 'Number series', 'Numbriseeriad', 70, ['code', 'prefix', 'width', 'lastNumber', 'nextNumber']),
+  // The list offers Define number series, the generated form of number-series.define (SetupReads.cs; numbering-rules
+  // decision 26, RDN105).
+  // RDN106 (#626): the column family after code, as the server's view.
+  { ...setupList('number-series.list', 'Number series', 'Numbriseeriad', 70, ['code', 'family', 'prefix', 'width', 'lastNumber', 'nextNumber']), create: { view: 'number-series.define' } },
+  { id: 'number-series.define', version: 1, kind: 'form', title: { et: 'Määra numbriseeria', en: 'Define number series' }, command: 'number-series.define' },
 ];
 
 // The ledger module's views (LedgerViews.cs: general-journal-ui GJU30, GJU60; recurring-journal-ui RJ40, RJ70).

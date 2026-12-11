@@ -413,6 +413,14 @@ built-in rule and the providers, and an optional reason; it simulates first and 
 command id), then re-reads the page. Field labels come from the command's UI metadata. `adaptSystemModules` reads
 `company.rules` (none from an older server).
 
+## Define number series (#549 decision 26)
+
+Spec: [numbering rules](../../specs/reservation-due-date-numbering-rules.md) Model §4, RDN105. No web code of its own:
+the server's number series grid (`number-series.list`) names the form view `number-series.define` as its `create`, a
+form view without sections, so the list's create button (`listCreateAction`) offers *Define number series* /
+*Määra numbriseeria* only when `permitted('number-series.define')`, and it opens the generated form of the command with
+the code and last sequence hints from the metadata. The mock's views (`mock/data.ts`) mirror it.
+
 ## Prices on order lines (#549)
 
 Spec [price-rules](../../specs/price-rules.md) "Web and agents" (PR55, PR56, PR38), ADR
@@ -434,6 +442,16 @@ optional in the contract and its hint shows under the lines grid.
   without one shows nothing extra.
 - **Provider titles.** `adaptCatalog` flattens the metadata's `rules[].providers` into `ContractCatalog.ruleProviders`;
   `AppFrame` provides them through `RuleProvidersContext`. An unlisted provider shows by its name.
+  `useRuleProviderTitle(slot?)` matches by name, and by slot too when one is given (the reservation and due-date
+  markers; the price-rule marker still matches by name).
+- **Reservation and due-date markers (#626,
+  [spec](../../specs/reservation-due-date-numbering-rules.md) Model §4, RDN16, RDN58).** `records/RuleMarkers.tsx`:
+  a record's lines grid with a `reservedByRule` member (the `production-order` components) shows under the reserved
+  quantity *Reserved by rule: {title}* / *Reserveeris reegel: {title}* (`withReservedByRuleMarker`, slot
+  `manufacturing.reserve-material`); a record with a `dueDateRule` member (`sales-invoice`, `purchase-invoice`) shows
+  *Due date rule: {title}* / *Maksetähtaja reegel: {title}* inside the due date's `<dd>`, under the date
+  (`withDueDateRuleMarker`, slot `finance.due-date`). Nothing when the member is null. The number series list shows the
+  generated *Family* / *Pere* column in the order the read gives (RDN107).
 - **Save proposals** no longer prefills `unitPrice` (the list action's prefill in `PlanningModule` and the mock's
   `planningViews.ts`): a purchase proposal's read price is the sourcing default, which the save fills and marks
   `priceDefaulted`; a price the person types is sent (decision 14).

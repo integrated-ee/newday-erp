@@ -137,6 +137,7 @@ public sealed record SalesDocumentLineView(
 /// <param name="CustomerCity">The customer's city as the document names it; null when none or no snapshot.</param>
 /// <param name="CustomerCountryCode">The customer's country as the document names it; null when none or no snapshot.</param>
 /// <param name="IssuedNo">The number the invoice was issued under elsewhere (spec issued-numbers-and-annex-warnings IN12); null when it is issued under <paramref name="Number"/> (shown as "—").</param>
+/// <param name="DueDateRule">The provider of <c>finance.due-date</c> that gave the due date, the posted event's <c>dueDateRule</c> (docs/specs/reservation-due-date-numbering-rules.md, #626); null for the built-in rule and when the due date was given. The web shows it as a marker under the due date.</param>
 [Label("en", "Sales invoice")]
 [Label("et", "Müügiarve")]
 [AgentVisible(TrustReasons.CompanyText)]
@@ -164,7 +165,8 @@ public sealed record SalesInvoiceView(
     [Label("en", "Customer postal code"), Label("et", "Kliendi postiindeks")] string? CustomerPostalCode = null,
     [Label("en", "Customer city"), Label("et", "Kliendi linn")] string? CustomerCity = null,
     [Label("en", "Customer country"), Label("et", "Kliendi riik")] string? CustomerCountryCode = null,
-    [Label("en", "Issued no."), Label("et", "Väljastatud nr"), Importance(FieldImportance.Primary)] string? IssuedNo = null);
+    [Label("en", "Issued no."), Label("et", "Väljastatud nr"), Importance(FieldImportance.Primary)] string? IssuedNo = null,
+    [Label("en", "Due date rule"), Label("et", "Maksetähtaja reegel"), Hidden] string? DueDateRule = null);
 
 /// <summary>A posted sales credit memo as its record shows it (<c>GET /records/sales-credit-memo/{number}</c>).</summary>
 /// <param name="Number">The credit memo number, e.g. SC-1.</param>

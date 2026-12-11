@@ -141,8 +141,10 @@ public sealed class FinanceModule : IHostedModule
         builder.PeriodOpener<OpenFiscalYear>();
         builder.Surface<ClosePeriod>();
 
+        // number-series.define is offered under setup.admin on REST, MCP and the UI (numbering-rules decision 26, Villem
+        // 9 Dec 2026); only a person commits a member or a continued series (IPersonCommitRule, checked by the kernel).
         // The host's index of the company's prefixes (RDN78) is in the contracts but internal: the gateway never offers it.
-        // number-series.define stays off REST and MCP as before #549: who may define series there is a question for Villem.
+        builder.Surface<DefineNumberSeries>();
         builder.Surface<IndexNumberSeriesPrefixes>();
     }
 

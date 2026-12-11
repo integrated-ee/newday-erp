@@ -83,6 +83,16 @@ public static class NumberSeriesErrorCodes
     [Text("en", "The company's number series are being indexed; try again in a moment.")]
     [Text("et", "Ettevõtte numbriseeriaid indekseeritakse; proovi hetke pärast uuesti.")]
     public const string PrefixesNotIndexed = "number-series.prefixes-not-indexed";
+
+    /// <summary>
+    /// An agent or a plugin committed a define of a family member (a code with ".") or of a series continuing after a
+    /// last sequence above 0 (docs/specs/reservation-due-date-numbering-rules.md decision 26, #549). Field <c>code</c>
+    /// for a member, else <c>lastSequence</c>; rule <c>person-required</c>; no suggestion. Raised by the kernel through
+    /// <see cref="IPersonCommitRule"/>; a simulation carries it as a warning.
+    /// </summary>
+    [Text("en", "Only a person can define a family member or a series that continues after a number above 0.")]
+    [Text("et", "Pereliiget või seeriat, mis jätkub nullist suurema numbri järel, saab määrata ainult inimene.")]
+    public const string NeedsPerson = "number-series.needs-person";
 }
 
 /// <summary>
@@ -106,7 +116,29 @@ public sealed record DefineNumberSeries(
     string Code,
     [Label("en", "Prefix"), Label("et", "Eesliide")] string Prefix,
     [Label("en", "Width"), Label("et", "Laius")] int Width,
-    [Label("en", "Last sequence"), Label("et", "Viimane järjenumber")] long LastSequence = 0) : Command(CommandId);
+    [Label("en", "Last sequence"), Label("et", "Viimane järjenumber")]
+    [Hint("en", "The last number already used; the first new number follows it. Above 0, only a person can define the series.")]
+    [Hint("et", "Viimane juba kasutatud number; esimene uus number tuleb selle järel. Kui see on nullist suurem, saab seeria määrata ainult inimene.")]
+    long LastSequence = 0) : Command(CommandId), IPersonCommitRule
+{
+    /// <summary>
+    /// Only a person commits a define of a family member (a code containing ".") or of a series that continues after a
+    /// last sequence above 0 (decision 26, #549). Field <c>code</c> for a member, else <c>lastSequence</c>. A null or
+    /// empty code is not a member: the handler refuses it <c>number-series.invalid-code</c>.
+    /// </summary>
+    /// <returns>The refusal for an agent or a plugin, or null when anyone with the scope may commit it.</returns>
+    public TypedError? PersonRequired()
+    {
+        if (!string.IsNullOrEmpty(Code) && Code.Contains('.', StringComparison.Ordinal))
+            return NeedsPerson("code", "Only a person can define a family member (a code containing '.').");
+        if (LastSequence > 0)
+            return NeedsPerson("lastSequence", "Only a person can define a series that continues after a number above 0.");
+        return null;
+    }
+
+    private static TypedError NeedsPerson(string field, string message) =>
+        new(NumberSeriesErrorCodes.NeedsPerson, message, field, "person-required");
+}
 
 /// <summary>A number series was defined.</summary>
 /// <param name="Code">The series code.</param>
