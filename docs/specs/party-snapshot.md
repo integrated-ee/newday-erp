@@ -70,6 +70,13 @@ C "Acme OÜ", reg. no 10000001, VAT no EE100000001, address "Tartu mnt 1, Tallin
 | S17 | PI-1 on version 1, then V moves (v2) | Credit PI-1; post another invoice | PI-1's state unchanged; PC-1 carries PI-1's snapshot; both records show version 1; the new invoice carries version 2, read at version 2 |
 | S18 | `purchase.invoice-posted` stored before this change; old PI-1 next to a new PI-2 | Read; open the record; credit both; replay | As S10–S12 |
 | S19 | PI-1 posted, then V moves | `explain` document PI-1 | The payables line has the five `party.*` facts of version 1, source PI-1 |
+| S22 | SI-1 posted (S13) and PI-1 posted (S19) | `explain` each document's party line in the kernel, over REST `POST /explain` and over the MCP `explain` tool | Every `party.*` fact carries the label of the messages catalogue (`messages.facts` in the UI metadata), the same on every surface: `party.name` *Party name* / *Osapoole nimi*, `party.registration-number` *Party registration number* / *Osapoole registrikood*, `party.vat-number` *Party VAT number* / *Osapoole KMKR number*, `party.address` *Party address* / *Osapoole aadress*, `party.version` *Party record version* / *Osapoole kirje versioon* (#636) |
+| S23 | PR-1 recorded from C (explain-palette-et E9) | Explain PR-1's control line | Its `party.name` fact has the same label, *Party name*, as on an invoice's receivables line |
+
+S22–S23 (#636, 9 Dec 2026; numbered after S20–S21 in "Contracts and records" below): the label was written twice, the catalogue saying *Name* and the explainer *Party name*,
+so an agent and the screen named the same fact differently (design rule 5). The catalogue text is now the one text,
+and the explainer reads it. *Party name* wins over *Name*: on a journal line next to account and amount, a bare
+*Name* does not say whose name it is.
 
 ## Contracts and records
 

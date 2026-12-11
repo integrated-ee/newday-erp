@@ -302,6 +302,10 @@ mappings or of applied packs in this module.
 Shared explain fact codes: `TaxFacts` (`tax.*`), `PostingLineFacts` (`posting.*`, `document.*` including
 `document.due-date-rule` (#549), `reversal.of`),
 `PartySnapshotFacts` (`party.*`). `PartySnapshot` is the record a posted document stores of its party.
+The `party.*` fact labels have one text, the `[Text]` on each `PartySnapshotFacts` constant (*Party name*, *Party
+registration number*, *Party VAT number*, *Party address*, *Party record version*, with Estonian texts):
+`PartySnapshotFacts.Of` reads it with `CodeTexts.Of`, so the explain fact over the kernel, REST and MCP and the UI's
+`messages.facts` catalogue name a fact the same (`docs/specs/party-snapshot.md` S22–S23, #636).
 
 ## Extension points
 
