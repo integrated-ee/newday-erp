@@ -70,6 +70,9 @@ what lives where.
   events under their own `{moduleId}.` prefix; `PlanRunner.CheckDecision` enforces category ownership so a partner
   command cannot write to core categories or another partner's categories (`kernel.reserved-stream`), while cross-plugin
   hooks can target partner commands and events by contract name.
+- **UI extensions (`ModuleCatalog.UiExtensions.cs`, #553):** `IModuleBuilder.ExtendRecord(entity, RecordExtension)` and
+  `IModuleBuilder.ExtendView(ViewExtension)` merge record sections, field ordering, hidden fields, grid columns/filters/
+  listActions and form sections during catalog build, validating against duplicate IDs and protecting header fields.
 - **Hot stream**: a stream that had a read-set conflict within `HotStreamWindow` (10 s); plans touching it run
   lock-first (`HotStreamTracker`).
 - **Record**: versioned master data (a table with a change log, not an event stream), saved with `Decision.Save`.

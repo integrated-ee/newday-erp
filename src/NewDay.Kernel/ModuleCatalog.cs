@@ -418,7 +418,9 @@ public sealed partial class ModuleCatalog
 
         catalog.ResolveNamedHooks();
         catalog.ApplyRecordExtensions();
+        catalog.ApplyRecordUiExtensions();
         catalog.ApplyViewKeywords();
+        catalog.ApplyViewExtensions();
         catalog.BuildPartitionVocabulary();
         catalog.CheckRecordProjections();
         catalog.CheckListIndexes();
@@ -669,7 +671,7 @@ public sealed partial class ModuleCatalog
         return slot.Mode == mode ? slot.Providers : throw new InvalidOperationException($"Slot '{slotName}' was registered as {slot.Mode}, used as {mode}.");
     }
 
-    /// <summary>Appends the related lists and actions modules added to other modules' records (<see cref="IModuleBuilder.ExtendRecord"/>).</summary>
+    /// <summary>Appends the related lists and actions modules added to other modules' records (<c>IModuleBuilder.ExtendRecord</c>).</summary>
     /// <summary>Appends the keywords modules added to other modules' views (<see cref="IModuleBuilder.ViewKeywords"/>).</summary>
     private void ApplyViewKeywords()
     {
@@ -1759,6 +1761,22 @@ public sealed partial class ModuleCatalog
         {
             ArgumentException.ThrowIfNullOrWhiteSpace(entity);
             catalog._recordExtensions.Add((moduleName, entity, related ?? [], actions ?? []));
+            return this;
+        }
+
+        public IModuleBuilder ExtendRecord(string entity, RecordExtension extension)
+        {
+            ArgumentException.ThrowIfNullOrWhiteSpace(entity);
+            ArgumentNullException.ThrowIfNull(extension);
+            catalog._recordUiExtensions.Add((moduleName, entity, extension));
+            return this;
+        }
+
+        public IModuleBuilder ExtendView(ViewExtension extension)
+        {
+            ArgumentNullException.ThrowIfNull(extension);
+            ArgumentException.ThrowIfNullOrWhiteSpace(extension.ViewId);
+            catalog._viewUiExtensions.Add((moduleName, extension));
             return this;
         }
 

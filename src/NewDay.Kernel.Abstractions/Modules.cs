@@ -490,6 +490,25 @@ public interface IModuleBuilder
     /// <exception cref="ArgumentException">The id is empty.</exception>
     IModuleBuilder ViewKeywords(string viewId, IReadOnlyDictionary<string, IReadOnlyList<string>> keywords);
 
+    /// <summary>
+    /// Extends another module's record read with actions, related lists, named field sections, field order and hidden
+    /// fields (#553, spec <c>docs/specs/ui-extensions.md</c>). Ignored with a notice when no installed module registers
+    /// <paramref name="entity"/>.
+    /// </summary>
+    /// <param name="entity">Target entity name.</param>
+    /// <param name="extension">The UI extension to merge onto the record.</param>
+    IModuleBuilder ExtendRecord(string entity, RecordExtension extension) =>
+        throw new NotSupportedException("ExtendRecord(entity, RecordExtension) is not implemented by this builder.");
+
+    /// <summary>
+    /// Extends a registered grid or form view with column additions/relabels/hiding/reordering, toolbar list actions,
+    /// filter-bar fields or form sections (#553, spec <c>docs/specs/ui-extensions.md</c>). Ignored with a notice when no
+    /// installed module registers the target view.
+    /// </summary>
+    /// <param name="extension">The view extension to merge into the view JSON.</param>
+    IModuleBuilder ExtendView(ViewExtension extension) =>
+        throw new NotSupportedException("ExtendView(ViewExtension) is not implemented by this builder.");
+
     /// <summary>Declares that this module is a localization pack for a country or a group of countries.</summary>
     /// <param name="pack">The pack.</param>
     IModuleBuilder CountryPack(CountryPack pack);

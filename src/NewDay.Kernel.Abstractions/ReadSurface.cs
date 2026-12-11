@@ -461,6 +461,15 @@ public sealed record RecordReadDefinition
     /// <summary>For partner-manifest records (#552): declared field definitions when <see cref="ViewType"/> is dynamic JSON; null for CLR view records.</summary>
     public IReadOnlyList<PartnerFieldDefinition>? PartnerFields { get; init; }
 
+    /// <summary>Named, localized field sections added on the generated record view (#553); empty for default flat layout.</summary>
+    public IReadOnlyList<RecordSection> Sections { get; init; } = [];
+
+    /// <summary>Preferred field order on the generated record view (#553); empty for default declaration order.</summary>
+    public IReadOnlyList<string> FieldOrder { get; init; } = [];
+
+    /// <summary>Display fields hidden on the generated record view (#553); never hides title, number or status fields.</summary>
+    public IReadOnlyList<string> HiddenFields { get; init; } = [];
+
     /// <summary>Creates a record read.</summary>
     /// <typeparam name="TView">The view type.</typeparam>
     /// <param name="entity">The entity name: lowercase letters, digits and '-'.</param>

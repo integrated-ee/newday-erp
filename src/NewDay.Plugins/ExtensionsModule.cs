@@ -11,6 +11,9 @@ public static class ExtensionStreams
     /// <summary>Active extension registry per tenant: <c>extensions.registry/{tenant}</c>.</summary>
     public const string RegistryCategory = "extensions.registry";
 
+    /// <summary>Company-level UI layout extensions: <c>extensions.ui/{company}:{targetKind}:{targetId}</c> (#553).</summary>
+    public const string UiExtensionCategory = "extensions.ui";
+
     /// <summary>Stream id for one extension package record in <paramref name="tenant"/>.</summary>
     /// <param name="tenant">The tenant.</param>
     /// <param name="extensionId">The extension id.</param>
@@ -21,6 +24,13 @@ public static class ExtensionStreams
     /// <param name="tenant">The tenant.</param>
     public static StreamId Registry(TenantId tenant) =>
         StreamId.For(RegistryCategory, $"{tenant.Value:D}");
+
+    /// <summary>Stream id for one company-level UI extension (#553).</summary>
+    /// <param name="company">The company.</param>
+    /// <param name="targetKind">Record or View.</param>
+    /// <param name="targetId">Entity name or view id.</param>
+    public static StreamId UiExtension(CompanyId company, UiExtensionTargetKind targetKind, string targetId) =>
+        StreamId.For(UiExtensionCategory, $"{company.Value:D}:{targetKind.ToString().ToLowerInvariant()}:{targetId}");
 }
 
 /// <summary>Lifecycle status of an installed extension package record.</summary>
@@ -134,8 +144,11 @@ public sealed class ExtensionsModule(ExtensionTrustStore? trustStore = null, boo
                 "Allkirjastatud WebAssembly partnerilaiendused: paigaldamine, kontroll ja eemaldamine."))
             .Record<InstalledExtensionState>(ExtensionStreams.PackageCategory)
             .Record<ExtensionRegistryState>(ExtensionStreams.RegistryCategory)
+            .Record<UiExtensionState>(ExtensionStreams.UiExtensionCategory)
             .Handle<InstallExtension>(HandleInstall)
             .Handle<UninstallExtension>(HandleUninstall)
+            .Handle<SetUiExtension>(HandleSetUiExtension)
+            .Handle<RemoveUiExtension>(HandleRemoveUiExtension)
             .Validate(new RefuseExtensionRestoreValidator())
             .OnCatalogBuilt(lookup => _catalog = lookup);
     }
@@ -395,6 +408,232 @@ public sealed class ExtensionsModule(ExtensionTrustStore? trustStore = null, boo
         return errors;
     }
 
+    private static Decision HandleSetUiExtension(SetUiExtension c, IReadContext reads)
+    {
+        if (reads.Context.Actor.Kind != ActorKind.Person)
+        {
+            return Decision.Refuse(new TypedError(
+                PluginErrorCodes.PersonRequired,
+                "Only a person can configure company UI extensions.",
+                rule: "person-required"));
+        }
+
+        if (reads.Context.Company.Value == Guid.Empty)
+        {
+            return Decision.Refuse(new TypedError(
+                PluginErrorCodes.InvalidManifest,
+                "A company context is required to configure company UI extensions.",
+                rule: "company-required"));
+        }
+
+        if (!Enum.IsDefined(c.TargetKind))
+        {
+            return Decision.Refuse(new TypedError(
+                PluginErrorCodes.InvalidManifest,
+                $"Unknown targetKind '{c.TargetKind}'.",
+                "targetKind",
+                "target-kind-valid"));
+        }
+
+        if (string.IsNullOrWhiteSpace(c.TargetId) || c.TargetId.Contains('/', StringComparison.Ordinal))
+        {
+            return Decision.Refuse(new TypedError(
+                PluginErrorCodes.InvalidManifest,
+                "TargetId must be non-empty and cannot contain '/'.",
+                "targetId",
+                "target-id-required"));
+        }
+
+        if (c.TargetKind == UiExtensionTargetKind.Record)
+        {
+            if (c.RecordExtension is null)
+            {
+                return Decision.Refuse(new TypedError(
+                    PluginErrorCodes.InvalidManifest,
+                    "RecordExtension is required when targetKind is record.",
+                    "recordExtension",
+                    "record-extension-required"));
+            }
+
+            var seenSectionIds = new HashSet<string>(StringComparer.Ordinal);
+            var seenSectionFields = new HashSet<string>(StringComparer.Ordinal);
+            foreach (var section in c.RecordExtension.Sections ?? [])
+            {
+                if (section is null || string.IsNullOrWhiteSpace(section.Id)
+                    || section.Labels is null || !section.Labels.TryGetValue("en", out var en) || string.IsNullOrWhiteSpace(en)
+                    || section.Fields is null || section.Fields.Count == 0 || section.Fields.Any(string.IsNullOrWhiteSpace))
+                {
+                    return Decision.Refuse(new TypedError(
+                        PluginErrorCodes.InvalidManifest,
+                        "Every record section requires a non-empty id, 'en' label and non-blank fields.",
+                        "recordExtension",
+                        "record-section-valid"));
+                }
+
+                if (!seenSectionIds.Add(section.Id))
+                {
+                    return Decision.Refuse(new TypedError(
+                        PluginErrorCodes.InvalidManifest,
+                        $"Duplicate record section id '{section.Id}'.",
+                        "recordExtension",
+                        "record-section-unique"));
+                }
+
+                foreach (var f in section.Fields)
+                {
+                    if (!seenSectionFields.Add(f))
+                    {
+                        return Decision.Refuse(new TypedError(
+                            PluginErrorCodes.InvalidManifest,
+                            $"Field '{f}' appears in multiple sections.",
+                            "recordExtension",
+                            "record-section-field-unique"));
+                    }
+                }
+            }
+
+            foreach (var action in c.RecordExtension.Actions ?? [])
+            {
+                if (action is null || string.IsNullOrWhiteSpace(action.Command) || !ContractNameAttribute.IsValid(action.Command))
+                {
+                    return Decision.Refuse(new TypedError(
+                        PluginErrorCodes.InvalidManifest,
+                        $"Invalid record action command '{action?.Command}'.",
+                        "recordExtension",
+                        "record-action-valid"));
+                }
+
+                if (action.Labels is not null && (!action.Labels.TryGetValue("en", out var en) || string.IsNullOrWhiteSpace(en)))
+                {
+                    return Decision.Refuse(new TypedError(
+                        PluginErrorCodes.InvalidManifest,
+                        $"Record action '{action.Command}' requires a non-blank 'en' label when labels are given.",
+                        "recordExtension",
+                        "record-action-valid"));
+                }
+            }
+
+            foreach (var rel in c.RecordExtension.Related ?? [])
+            {
+                if (rel is null || string.IsNullOrWhiteSpace(rel.Id) || string.IsNullOrWhiteSpace(rel.Query) || string.IsNullOrWhiteSpace(rel.Filter)
+                    || rel.Labels is null || !rel.Labels.TryGetValue("en", out var en) || string.IsNullOrWhiteSpace(en))
+                {
+                    return Decision.Refuse(new TypedError(
+                        PluginErrorCodes.InvalidManifest,
+                        "Every related list requires non-empty id, query, filter and 'en' label.",
+                        "recordExtension",
+                        "record-related-valid"));
+                }
+            }
+        }
+        else
+        {
+            if (c.ViewExtension is null || string.IsNullOrWhiteSpace(c.ViewExtension.ViewId))
+            {
+                return Decision.Refuse(new TypedError(
+                    PluginErrorCodes.InvalidManifest,
+                    "ViewExtension with a non-empty viewId is required when targetKind is view.",
+                    "viewExtension",
+                    "view-extension-required"));
+            }
+
+            foreach (var col in c.ViewExtension.AddColumns ?? [])
+            {
+                if (col is null || string.IsNullOrWhiteSpace(col.Field)
+                    || (col.Labels is not null && (!col.Labels.TryGetValue("en", out var en) || string.IsNullOrWhiteSpace(en))))
+                {
+                    return Decision.Refuse(new TypedError(
+                        PluginErrorCodes.InvalidManifest,
+                        "Every added column requires a non-blank field and (if supplied) non-blank 'en' label.",
+                        "viewExtension",
+                        "view-column-valid"));
+                }
+            }
+
+            foreach (var act in c.ViewExtension.AddListActions ?? [])
+            {
+                if (act is null || string.IsNullOrWhiteSpace(act.Command) || !ContractNameAttribute.IsValid(act.Command)
+                    || act.Labels is null || !act.Labels.TryGetValue("en", out var en) || string.IsNullOrWhiteSpace(en)
+                    || act.Prefill.ValueKind != System.Text.Json.JsonValueKind.Object)
+                {
+                    return Decision.Refuse(new TypedError(
+                        PluginErrorCodes.InvalidManifest,
+                        "Every list action requires a valid command, 'en' label and JSON object prefill.",
+                        "viewExtension",
+                        "view-action-valid"));
+                }
+            }
+
+            foreach (var sec in c.ViewExtension.AddFormSections ?? [])
+            {
+                if (sec is null || string.IsNullOrWhiteSpace(sec.Id)
+                    || sec.Title is null || !sec.Title.TryGetValue("en", out var en) || string.IsNullOrWhiteSpace(en)
+                    || sec.Fields is null || sec.Fields.Count == 0 || sec.Fields.Any(string.IsNullOrWhiteSpace))
+                {
+                    return Decision.Refuse(new TypedError(
+                        PluginErrorCodes.InvalidManifest,
+                        "Every form section requires a non-empty id, 'en' title and non-blank fields.",
+                        "viewExtension",
+                        "view-section-valid"));
+                }
+            }
+        }
+
+        var stream = ExtensionStreams.UiExtension(reads.Context.Company, c.TargetKind, c.TargetId.Trim());
+        var state = new UiExtensionState(c.TargetKind, c.TargetId.Trim(), Active: true, c.RecordExtension, c.ViewExtension);
+        return Decision.Save(stream, state);
+    }
+
+    private static Decision HandleRemoveUiExtension(RemoveUiExtension c, IReadContext reads)
+    {
+        if (reads.Context.Actor.Kind != ActorKind.Person)
+        {
+            return Decision.Refuse(new TypedError(
+                PluginErrorCodes.PersonRequired,
+                "Only a person can remove company UI extensions.",
+                rule: "person-required"));
+        }
+
+        if (reads.Context.Company.Value == Guid.Empty)
+        {
+            return Decision.Refuse(new TypedError(
+                PluginErrorCodes.InvalidManifest,
+                "A company context is required to remove company UI extensions.",
+                rule: "company-required"));
+        }
+
+        if (!Enum.IsDefined(c.TargetKind))
+        {
+            return Decision.Refuse(new TypedError(
+                PluginErrorCodes.InvalidManifest,
+                $"Unknown targetKind '{c.TargetKind}'.",
+                "targetKind",
+                "target-kind-valid"));
+        }
+
+        if (string.IsNullOrWhiteSpace(c.TargetId) || c.TargetId.Contains('/', StringComparison.Ordinal))
+        {
+            return Decision.Refuse(new TypedError(
+                PluginErrorCodes.InvalidManifest,
+                "TargetId must be non-empty and cannot contain '/'.",
+                "targetId",
+                "target-id-required"));
+        }
+
+        var stream = ExtensionStreams.UiExtension(reads.Context.Company, c.TargetKind, c.TargetId.Trim());
+        var existing = reads.Get<UiExtensionState>(stream);
+        if (existing is null || !existing.Active)
+        {
+            return Decision.Refuse(new TypedError(
+                PluginErrorCodes.NotInstalled,
+                $"No active UI extension exists for {c.TargetKind.ToString().ToLowerInvariant()} '{c.TargetId}'.",
+                "targetId",
+                "ui-extension-exists"));
+        }
+
+        return Decision.Save(stream, existing with { Active = false, RecordExtension = null, ViewExtension = null });
+    }
+
     private static TypedError UnknownTarget(string target) =>
         new(
             PluginErrorCodes.UnknownTarget,
@@ -413,7 +652,8 @@ public sealed class ExtensionsModule(ExtensionTrustStore? trustStore = null, boo
             }
 
             if (command.Record.StartsWith(ExtensionStreams.PackageCategory + "/", StringComparison.Ordinal)
-                || command.Record.StartsWith(ExtensionStreams.RegistryCategory + "/", StringComparison.Ordinal))
+                || command.Record.StartsWith(ExtensionStreams.RegistryCategory + "/", StringComparison.Ordinal)
+                || command.Record.StartsWith(ExtensionStreams.UiExtensionCategory + "/", StringComparison.Ordinal))
             {
                 yield return new TypedError(
                     PluginErrorCodes.RestoreNotSupported,

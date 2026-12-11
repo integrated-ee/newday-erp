@@ -31,7 +31,8 @@
 ## Concepts
 
 - **Contract catalog**: `GET /contracts` — commands, events, queries and records with their fields, labels (en/et),
-  UI hints, scopes and the server's message catalogue. Client model in `src/contracts/types.ts`.
+  UI hints, scopes, record UI extensions (`sections`, `fieldOrder`, `hiddenFields`, #553 — rendered by `RecordView`)
+  and the server's message catalogue. Client model in `src/contracts/types.ts`.
 - **View definition**: data, not code (`src/views/viewDefinition.ts`), shipped by modules at `GET /views`. Kinds:
   `form` (lays out one command), `grid` (shows one query), `page` (puts an app page such as `reports` in the navigation).
   Optional: sections, columns, filters, preview (`journal-lines` or `totals`), totals read from simulate events,

@@ -335,8 +335,9 @@ public sealed partial class ScopeCatalog
                 ["approval.approve", "approval.reject", "notice.dismiss"],
                 Label("Approvals", "Kinnitused")),
         ],
-        // person-data.* and extensions.* are tenant-level (#51, #35): they span every company of the tenant.
-        ["company.create", "identity.*", "feature.*", "release-ring.*", "person-data.*", "extensions.*"]);
+        // person-data.*, extensions.install and extensions.uninstall are tenant-level (#51, #35); extensions.set-ui-extension
+        // and extensions.remove-ui-extension (#553) are company-scoped so each company manages its own UI layout.
+        ["company.create", "identity.*", "feature.*", "release-ring.*", "person-data.*", "extensions.install", "extensions.uninstall"]);
 
     /// <summary>The scopes, in declaration order.</summary>
     public IReadOnlyList<ScopeDefinition> Scopes { get; }

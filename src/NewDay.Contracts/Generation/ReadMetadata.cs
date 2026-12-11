@@ -235,6 +235,63 @@ internal static class ReadMetadata
             }).ToArray());
         }
 
+        // UI extensions on generated record views (#553): omitted when empty so unextended records keep their exact wire shape.
+        if (record.Sections.Count > 0)
+        {
+            var sectionsArr = new JsonArray();
+            var seenFields = new HashSet<string>(StringComparer.Ordinal);
+            foreach (var section in record.Sections.OrderBy(s => s.Order))
+            {
+                foreach (var f in section.Fields)
+                {
+                    if (!names.Contains(f) && !f.StartsWith("custom.", StringComparison.Ordinal))
+                    {
+                        problems.Add($"Record '{record.Entity}': section '{section.Id}' references unknown field '{f}'.");
+                    }
+                    else if (!seenFields.Add(f))
+                    {
+                        problems.Add($"Record '{record.Entity}': field '{f}' appears in more than one section.");
+                    }
+                }
+
+                var secObj = new JsonObject
+                {
+                    ["id"] = section.Id,
+                    ["label"] = Labels(section.Labels),
+                    ["fields"] = new JsonArray(section.Fields.Select(f => (JsonNode)f).ToArray()),
+                    ["order"] = section.Order,
+                };
+                if (section.Collapsed)
+                {
+                    secObj["collapsed"] = true;
+                }
+
+                sectionsArr.Add(secObj);
+            }
+
+            json["sections"] = sectionsArr;
+        }
+
+        if (record.FieldOrder.Count > 0)
+        {
+            json["fieldOrder"] = new JsonArray(record.FieldOrder.Select(f => (JsonNode)f).ToArray());
+        }
+
+        if (record.HiddenFields.Count > 0)
+        {
+            foreach (var hidden in record.HiddenFields)
+            {
+                if (string.Equals(hidden, record.TitleField, StringComparison.Ordinal)
+                    || string.Equals(hidden, record.NumberField, StringComparison.Ordinal)
+                    || string.Equals(hidden, record.StatusField, StringComparison.Ordinal))
+                {
+                    problems.Add($"Record '{record.Entity}': hiddenFields cannot hide header field '{hidden}'.");
+                }
+            }
+
+            json["hiddenFields"] = new JsonArray(record.HiddenFields.Select(f => (JsonNode)f).ToArray());
+        }
+
         return json;
     }
 
@@ -276,7 +333,7 @@ internal static class ReadMetadata
             || p.StartsWith(source + ".", StringComparison.Ordinal)
             || p.StartsWith(source + "[].", StringComparison.Ordinal));
 
-    private static JsonObject Action(RecordAction a)
+    internal static JsonObject Action(RecordAction a)
     {
         var action = new JsonObject { ["command"] = a.Command };
         if (a.PersonOnly)
@@ -290,7 +347,7 @@ internal static class ReadMetadata
         }
 
         var prefill = new JsonObject();
-        foreach (var (field, source) in a.Prefill)
+        foreach (var (field, source) in (a.Prefill ?? new Dictionary<string, string>(StringComparer.Ordinal)).OrderBy(kv => kv.Key, StringComparer.Ordinal))
         {
             prefill[field] = source;
         }

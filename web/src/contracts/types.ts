@@ -365,6 +365,21 @@ export interface RecordMeta {
    * `hideWhen.equals`.
    */
   downloads?: RecordDownloadMeta[];
+  /** Named, localized field sections added by UI extensions (#553, spec docs/specs/ui-extensions.md). */
+  sections?: RecordSectionMeta[];
+  /** Explicit field display order added by UI extensions (#553); listed fields render first, unlisted follow in declaration order. */
+  fieldOrder?: string[];
+  /** Display fields hidden by UI extensions (#553); never hides titleField, numberField, statusField or warnings. */
+  hiddenFields?: string[];
+}
+
+/** A named, localized field section on a generated record view (#553). */
+export interface RecordSectionMeta {
+  id: string;
+  label: LocalizedText;
+  fields: string[];
+  order?: number;
+  collapsed?: boolean;
 }
 
 /** A file a record offers to download (spec bank-web BW51). */

@@ -547,6 +547,112 @@ public static partial class ExtensionPackageVerifier
                 errors.Add(InvalidManifest($"Partner view contains invalid JSON: {e.Message}"));
             }
         }
+
+        foreach (var recExt in manifest.RecordExtensions ?? [])
+        {
+            if (recExt is null || string.IsNullOrWhiteSpace(recExt.Entity) || !EntityNamePattern().IsMatch(recExt.Entity))
+            {
+                errors.Add(InvalidManifest($"Record extension target entity '{recExt?.Entity}' is not a valid entity name."));
+                continue;
+            }
+
+            foreach (var action in recExt.Actions ?? [])
+            {
+                if (action is null || string.IsNullOrWhiteSpace(action.Command) || !ContractNameAttribute.IsValid(action.Command))
+                {
+                    errors.Add(InvalidManifest($"Record extension on '{recExt.Entity}' declares invalid action command '{action?.Command}'."));
+                }
+                else if (action.Labels is null || !action.Labels.TryGetValue("en", out var en) || string.IsNullOrWhiteSpace(en))
+                {
+                    errors.Add(InvalidManifest($"Record extension action '{action.Command}' on '{recExt.Entity}' requires a non-blank 'en' label."));
+                }
+                else if (action.WhenStatus is { Count: > 1 })
+                {
+                    errors.Add(InvalidManifest($"Record extension action '{action.Command}' on '{recExt.Entity}' whenStatus supports at most one status value."));
+                }
+            }
+
+            foreach (var rel in recExt.Related ?? [])
+            {
+                if (rel is null || string.IsNullOrWhiteSpace(rel.Id) || string.IsNullOrWhiteSpace(rel.Query) || string.IsNullOrWhiteSpace(rel.Filter))
+                {
+                    errors.Add(InvalidManifest($"Record extension on '{recExt.Entity}' declares an incomplete related list."));
+                }
+                else if (rel.Labels is null || !rel.Labels.TryGetValue("en", out var en) || string.IsNullOrWhiteSpace(en))
+                {
+                    errors.Add(InvalidManifest($"Record extension related list '{rel.Id}' on '{recExt.Entity}' requires a non-blank 'en' label."));
+                }
+            }
+
+            foreach (var sec in recExt.Sections ?? [])
+            {
+                if (sec is null || string.IsNullOrWhiteSpace(sec.Id))
+                {
+                    errors.Add(InvalidManifest($"Record extension on '{recExt.Entity}' declares a section without an id."));
+                }
+                else if (sec.Labels is null || !sec.Labels.TryGetValue("en", out var en) || string.IsNullOrWhiteSpace(en))
+                {
+                    errors.Add(InvalidManifest($"Record extension section '{sec.Id}' on '{recExt.Entity}' requires a non-blank 'en' label."));
+                }
+                else if (sec.Fields is null || sec.Fields.Count == 0 || sec.Fields.Any(string.IsNullOrWhiteSpace))
+                {
+                    errors.Add(InvalidManifest($"Record extension section '{sec.Id}' on '{recExt.Entity}' requires at least one field."));
+                }
+            }
+        }
+
+        foreach (var viewExt in manifest.ViewExtensions ?? [])
+        {
+            if (viewExt is null || string.IsNullOrWhiteSpace(viewExt.ViewId))
+            {
+                errors.Add(InvalidManifest("View extension requires a non-empty viewId."));
+                continue;
+            }
+
+            foreach (var col in viewExt.AddColumns ?? [])
+            {
+                if (col is null || string.IsNullOrWhiteSpace(col.Field))
+                {
+                    errors.Add(InvalidManifest($"View extension on '{viewExt.ViewId}' declares a blank column field."));
+                }
+                else if (col.Labels is not null && (!col.Labels.TryGetValue("en", out var en) || string.IsNullOrWhiteSpace(en)))
+                {
+                    errors.Add(InvalidManifest($"View extension column '{col.Field}' on '{viewExt.ViewId}' requires a non-blank 'en' label when labels are supplied."));
+                }
+            }
+
+            foreach (var action in viewExt.AddListActions ?? [])
+            {
+                if (action is null || string.IsNullOrWhiteSpace(action.Command) || !ContractNameAttribute.IsValid(action.Command))
+                {
+                    errors.Add(InvalidManifest($"View extension on '{viewExt.ViewId}' declares invalid list action command '{action?.Command}'."));
+                }
+                else if (action.Labels is null || !action.Labels.TryGetValue("en", out var en) || string.IsNullOrWhiteSpace(en))
+                {
+                    errors.Add(InvalidManifest($"View extension list action '{action.Command}' on '{viewExt.ViewId}' requires a non-blank 'en' label."));
+                }
+                else if (action.Prefill.ValueKind != JsonValueKind.Object)
+                {
+                    errors.Add(InvalidManifest($"View extension list action '{action.Command}' on '{viewExt.ViewId}' prefill must be a JSON object."));
+                }
+            }
+
+            foreach (var sec in viewExt.AddFormSections ?? [])
+            {
+                if (sec is null || string.IsNullOrWhiteSpace(sec.Id))
+                {
+                    errors.Add(InvalidManifest($"View extension on '{viewExt.ViewId}' declares a form section without an id."));
+                }
+                else if (sec.Title is null || !sec.Title.TryGetValue("en", out var en) || string.IsNullOrWhiteSpace(en))
+                {
+                    errors.Add(InvalidManifest($"View extension form section '{sec.Id}' on '{viewExt.ViewId}' requires a non-blank 'en' title."));
+                }
+                else if (sec.Fields is null || sec.Fields.Count == 0 || sec.Fields.Any(string.IsNullOrWhiteSpace))
+                {
+                    errors.Add(InvalidManifest($"View extension form section '{sec.Id}' on '{viewExt.ViewId}' requires at least one field."));
+                }
+            }
+        }
     }
 
     private static TypedError InvalidManifest(string message) =>

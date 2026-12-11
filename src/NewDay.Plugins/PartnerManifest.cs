@@ -68,8 +68,23 @@ public sealed record PartnerRecordActionManifest(
     /// <summary>Prefill mapping from command field to record field (or <c>$self</c>).</summary>
     public IReadOnlyDictionary<string, string>? Prefill { get; init; }
 
-    /// <summary>Optional status values in which this action is visible.</summary>
+    /// <summary>Optional status values in which this action is visible (at most one value).</summary>
     public IReadOnlyList<string>? WhenStatus { get; init; }
+
+    /// <summary>Optional field whose value must equal <see cref="WhenEquals"/> for the action to appear (#553).</summary>
+    public string? WhenField { get; init; }
+
+    /// <summary>Value <see cref="WhenField"/> must equal (#553).</summary>
+    public string? WhenEquals { get; init; }
+
+    /// <summary>Hide action while this field has a value (#553).</summary>
+    public string? UnlessField { get; init; }
+
+    /// <summary>Show action only while this field has a value (#553).</summary>
+    public string? WhenPresentField { get; init; }
+
+    /// <summary>True when the action's command refuses non-person callers (required when prefill reads untrusted text; #553).</summary>
+    public bool PersonOnly { get; init; }
 }
 
 /// <summary>Partner-defined command handled by a WebAssembly export (#552).</summary>

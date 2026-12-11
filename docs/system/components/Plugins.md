@@ -6,7 +6,7 @@
 > [Kernel.Abstractions](Kernel.Abstractions.md), [Kernel](Kernel.md), `Extism.Sdk`, `Extism.runtime.all` and
 > `BouncyCastle.Cryptography`.
 
-**Specs:** [wasm-plugin-host](../../specs/wasm-plugin-host.md) (#35), [wasm-partner-modules](../../specs/wasm-partner-modules.md) (#552).
+**Specs:** [wasm-plugin-host](../../specs/wasm-plugin-host.md) (#35), [wasm-partner-modules](../../specs/wasm-partner-modules.md) (#552), [ui-extensions](../../specs/ui-extensions.md) (#553).
 **Design doc:** [architecture — Extensibility and modules](../../design/architecture.md) (*Runtime*, *Packaging and distribution*, *Licence*).
 **Partner kit:** `sdk/rust/newday-plugin-sdk` (AGPL-3.0-only with Section 7 additional permission for Wasm plugins; #653, #683).
 
@@ -51,3 +51,7 @@
   - `extensions.install` (`InstallExtension`) — verifies Ed25519 signature, digest, WASI-off, exports, permissions,
     compile probe and hook conflicts; simulatable with zero side effects.
   - `extensions.uninstall` (`UninstallExtension`) — marks package uninstalled and removes its active slot/field claims.
+  - `extensions.set-ui-extension` (`SetUiExtension`) & `extensions.remove-ui-extension` (`RemoveUiExtension`, #553) —
+    person-only audited commands storing per-company UI layout overrides in `extensions.ui/{company}:{targetKind}:{targetId}`
+    (guarded against `record.restore-version`). Signed partner manifests can also declare `recordExtensions` and
+    `viewExtensions` mounted automatically onto `ModuleCatalog`.

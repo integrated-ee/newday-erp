@@ -542,8 +542,9 @@ export function adaptRecordMeta(raw: Json): RecordMeta {
   const entity = str(raw.entity) ?? '';
   type Related = NonNullable<RecordMeta['related']>[number];
   type Action = NonNullable<RecordMeta['actions']>[number];
+  const { sections: _rawSections, fieldOrder: _rawFieldOrder, hiddenFields: _rawHiddenFields, ...rest } = raw;
   return {
-    ...(raw as unknown as RecordMeta),
+    ...(rest as unknown as RecordMeta),
     entity,
     label: adaptLabel(raw.label, entity),
     stream: str(raw.stream) ?? entity,
@@ -556,6 +557,26 @@ export function adaptRecordMeta(raw: Json): RecordMeta {
             label: adaptLabel(r.label, str(r.id) ?? ''),
           })),
         }
+      : {}),
+    ...(Array.isArray(raw.sections)
+      ? {
+          sections: raw.sections
+            .filter(isObject)
+            .filter((s) => typeof s.id === 'string' && Array.isArray(s.fields))
+            .map((s) => ({
+              id: s.id as string,
+              label: adaptLabel(s.label, s.id as string),
+              fields: (s.fields as unknown[]).filter((f): f is string => typeof f === 'string'),
+              ...(typeof s.order === 'number' ? { order: s.order } : {}),
+              ...(s.collapsed === true ? { collapsed: true } : {}),
+            })),
+        }
+      : {}),
+    ...(Array.isArray(raw.fieldOrder)
+      ? { fieldOrder: raw.fieldOrder.filter((f): f is string => typeof f === 'string') }
+      : {}),
+    ...(Array.isArray(raw.hiddenFields)
+      ? { hiddenFields: raw.hiddenFields.filter((f): f is string => typeof f === 'string') }
       : {}),
     ...(Array.isArray(raw.actions)
       ? {

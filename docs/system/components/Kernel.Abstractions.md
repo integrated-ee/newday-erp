@@ -29,6 +29,10 @@
   `PartnerFieldDefinition`, `PartnerRecordMigration` / `PartnerRecordMigrator` (deterministic sequential schema upcast),
   and `PartnerCommandDefinition` / `PartnerEventDefinition` / `PartnerRecordDefinition` let sandboxed partner modules
   register manifest-driven records, commands and events onto `IModuleBuilder` without CLR types per contract.
+- **UI extensions (`UiExtensions.cs`, `ViewExtensionApplier.cs`, #553):** `RecordSection`, `RecordExtension`,
+  `ViewColumnExtension`, `ViewListActionExtension`, `ViewFormSectionExtension`, `ViewExtension`, and pure
+  `ViewExtensionApplier.Apply` let modules, Wasm partner manifests and companies add actions, sections and layout
+  changes onto generated record, grid and form views through metadata (design rule 5).
 - **`Event`**: `abstract record Event`, business data only; stream, version, position and commit time travel in
   `RecordedEvent`.
 - **`StreamId`** (`StreamId.cs`): `category/key`; category is lowercase letters, digits, dots and hyphens, key any

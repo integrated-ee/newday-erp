@@ -291,6 +291,214 @@ public sealed partial class ContractSet
             : new ContractSet(Commands, Events, Version + "~without-" + kind, _queries, _records, _lookups, _messages, _endpoints, _scopes, _scopeLabels, _tenant,
                 [.. _sourceKinds.Where(k => !string.Equals(k, kind, StringComparison.Ordinal))], _rules, _facts);
 
+    /// <summary>
+    /// Overlays company-level record UI extensions (#553, spec <c>docs/specs/ui-extensions.md</c> UIX7) onto the
+    /// generated <c>records</c> metadata: adds actions, related lists, named sections, field order and hidden fields
+    /// deterministically, updating <see cref="Version"/> with a <c>~ui:&lt;hash&gt;</c> suffix when any record changes.
+    /// </summary>
+    /// <param name="recordExtensions">Company-level record extensions keyed by entity name.</param>
+    public ContractSet WithUiExtensions(IReadOnlyDictionary<string, RecordExtension> recordExtensions)
+    {
+        ArgumentNullException.ThrowIfNull(recordExtensions);
+        if (recordExtensions.Count == 0 || string.IsNullOrEmpty(_records))
+        {
+            return this;
+        }
+
+        var records = JsonNode.Parse(_records)!.AsArray();
+        var changed = false;
+        foreach (var node in records.OfType<JsonObject>())
+        {
+            var entity = node["entity"]?.GetValue<string>();
+            if (entity is null || !recordExtensions.TryGetValue(entity, out var ext) || ext is null)
+            {
+                continue;
+            }
+
+            var protectedFields = new HashSet<string>(StringComparer.Ordinal);
+            if (node["titleField"]?.GetValue<string>() is { } tf)
+            {
+                protectedFields.Add(tf);
+            }
+
+            if (node["numberField"]?.GetValue<string>() is { } nf)
+            {
+                protectedFields.Add(nf);
+            }
+
+            if (node["statusField"]?.GetValue<string>() is { } sf)
+            {
+                protectedFields.Add(sf);
+            }
+
+            if ((ext.Actions?.Count ?? 0) > 0)
+            {
+                var actions = node["actions"] as JsonArray ?? new JsonArray();
+                var existing = actions.OfType<JsonObject>()
+                    .Select(a => a["command"] is JsonValue cv && cv.TryGetValue<string>(out var s) ? s : null)
+                    .Where(c => !string.IsNullOrWhiteSpace(c))
+                    .ToHashSet(StringComparer.Ordinal);
+                foreach (var a in ext.Actions!)
+                {
+                    if (a is null || string.IsNullOrWhiteSpace(a.Command) || !existing.Add(a.Command))
+                    {
+                        continue;
+                    }
+
+                    // Fail closed for redacted/agent readers: any company-overlaid action prefilling a record field
+                    // other than safe tokens ($self, $version, $today) must be personOnly (spec agent-redaction AR5).
+                    var prefill = a.Prefill ?? new Dictionary<string, string>(StringComparer.Ordinal);
+                    var prefillsRecordField = prefill.Values.Any(v =>
+                        !string.IsNullOrWhiteSpace(v) && v is not "$self" and not "$version" and not "$today");
+                    var normalized = prefillsRecordField && !a.PersonOnly ? a with { PersonOnly = true } : a;
+                    actions.Add(ReadMetadata.Action(normalized));
+                    changed = true;
+                }
+
+                node["actions"] = actions;
+            }
+
+            if ((ext.Related?.Count ?? 0) > 0)
+            {
+                var related = node["related"] as JsonArray ?? new JsonArray();
+                var existing = related.OfType<JsonObject>()
+                    .Select(r => r["id"] is JsonValue iv && iv.TryGetValue<string>(out var s) ? s : null)
+                    .Where(id => !string.IsNullOrWhiteSpace(id))
+                    .ToHashSet(StringComparer.Ordinal);
+                foreach (var r in ext.Related!)
+                {
+                    if (r is null || string.IsNullOrWhiteSpace(r.Id) || string.IsNullOrWhiteSpace(r.Query) || string.IsNullOrWhiteSpace(r.Filter)
+                        || r.Labels is null || !existing.Add(r.Id))
+                    {
+                        continue;
+                    }
+
+                    var relObj = new JsonObject
+                    {
+                        ["id"] = r.Id,
+                        ["label"] = SortedMap(r.Labels),
+                        ["query"] = r.Query,
+                        ["filter"] = r.Filter,
+                    };
+                    if (r.Columns is not null)
+                    {
+                        relObj["columns"] = new JsonArray(r.Columns.Select(c => (JsonNode)c).ToArray());
+                    }
+
+                    related.Add(relObj);
+                    changed = true;
+                }
+
+                node["related"] = related;
+            }
+
+            if ((ext.Sections?.Count ?? 0) > 0)
+            {
+                var sections = node["sections"] as JsonArray ?? new JsonArray();
+                var existing = sections.OfType<JsonObject>()
+                    .Select(s => s["id"] is JsonValue iv && iv.TryGetValue<string>(out var id) ? id : null)
+                    .Where(id => !string.IsNullOrWhiteSpace(id))
+                    .ToHashSet(StringComparer.Ordinal);
+                var items = sections.OfType<JsonObject>()
+                    .Select((o, idx) => (Obj: o.DeepClone().AsObject(), Order: o["order"] is JsonValue ov && ov.TryGetValue<int>(out var ord) ? ord : idx * 10, Index: idx))
+                    .ToList();
+                var nextIdx = items.Count;
+                foreach (var s in ext.Sections!)
+                {
+                    if (s is null || string.IsNullOrWhiteSpace(s.Id) || s.Labels is null || s.Fields is null || s.Fields.Count == 0 || !existing.Add(s.Id))
+                    {
+                        continue;
+                    }
+
+                    var secObj = new JsonObject
+                    {
+                        ["id"] = s.Id,
+                        ["label"] = SortedMap(s.Labels),
+                        ["fields"] = new JsonArray(s.Fields.Where(f => !string.IsNullOrWhiteSpace(f)).Select(f => (JsonNode)f).ToArray()),
+                        ["order"] = s.Order,
+                    };
+                    if (s.Collapsed)
+                    {
+                        secObj["collapsed"] = true;
+                    }
+
+                    items.Add((secObj, s.Order, nextIdx++));
+                    changed = true;
+                }
+
+                var sorted = new JsonArray();
+                foreach (var item in items.OrderBy(i => i.Order).ThenBy(i => i.Index))
+                {
+                    sorted.Add(item.Obj);
+                }
+
+                node["sections"] = sorted;
+            }
+
+            if ((ext.FieldOrder?.Count ?? 0) > 0)
+            {
+                var existingOrder = (node["fieldOrder"] as JsonArray)?
+                    .Select(x => x is JsonValue v && v.TryGetValue<string>(out var s) ? s : null)
+                    .Where(x => !string.IsNullOrWhiteSpace(x))
+                    .Cast<string>()
+                    .ToList() ?? [];
+                // Company-level FieldOrder takes priority ahead of module-level FieldOrder, while preserving remaining fields.
+                var nextOrder = ext.FieldOrder!
+                    .Where(f => !string.IsNullOrWhiteSpace(f))
+                    .Concat(existingOrder)
+                    .Distinct(StringComparer.Ordinal)
+                    .ToList();
+                if (!nextOrder.SequenceEqual(existingOrder, StringComparer.Ordinal))
+                {
+                    node["fieldOrder"] = new JsonArray(nextOrder.Select(f => (JsonNode)f).ToArray());
+                    changed = true;
+                }
+            }
+
+            if ((ext.HiddenFields?.Count ?? 0) > 0)
+            {
+                var currentHidden = (node["hiddenFields"] as JsonArray)?
+                    .Select(x => x is JsonValue v && v.TryGetValue<string>(out var s) ? s : null)
+                    .Where(x => !string.IsNullOrWhiteSpace(x))
+                    .Cast<string>()
+                    .ToList() ?? [];
+                foreach (var f in ext.HiddenFields!)
+                {
+                    if (!string.IsNullOrWhiteSpace(f) && !protectedFields.Contains(f) && !currentHidden.Contains(f, StringComparer.Ordinal))
+                    {
+                        currentHidden.Add(f);
+                        changed = true;
+                    }
+                }
+
+                if (currentHidden.Count > 0)
+                {
+                    node["hiddenFields"] = new JsonArray(currentHidden.Select(f => (JsonNode)f).ToArray());
+                }
+            }
+        }
+
+        if (!changed)
+        {
+            return this;
+        }
+
+        var updatedRecords = records.ToJsonString();
+        var hash = Convert.ToHexStringLower(SHA256.HashData(Encoding.UTF8.GetBytes(updatedRecords)))[..16];
+        return new ContractSet(Commands, Events, Version + "~ui:" + hash, _queries, updatedRecords, _lookups, _messages, _endpoints, _scopes, _scopeLabels, _tenant, _sourceKinds, _rules, _facts);
+
+        static JsonObject SortedMap(IReadOnlyDictionary<string, string> map)
+        {
+            var obj = new JsonObject();
+            foreach (var (k, v) in map.OrderBy(kv => kv.Key, StringComparer.Ordinal))
+            {
+                obj[k] = v;
+            }
+
+            return obj;
+        }
+    }
+
     /// <summary>The tenant's enabled features and release ring, for the UI metadata of a tenant's view.</summary>
     private sealed record TenantFeatures(IReadOnlyList<string> Enabled, ReleaseRing Ring);
 

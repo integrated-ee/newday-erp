@@ -78,6 +78,22 @@ public sealed partial class WasmPluginModule
         {
             builder.View(viewJson);
         }
+
+        foreach (var recExt in manifest.RecordExtensions ?? [])
+        {
+            if (recExt is not null)
+            {
+                builder.ExtendRecord(recExt.Entity, recExt.ToRecordExtension());
+            }
+        }
+
+        foreach (var viewExt in manifest.ViewExtensions ?? [])
+        {
+            if (viewExt is not null)
+            {
+                builder.ExtendView(viewExt);
+            }
+        }
     }
 
     private Decision RunPartnerCommandHandler(

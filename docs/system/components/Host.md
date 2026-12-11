@@ -36,6 +36,8 @@
 - **Scope**: an OAuth scope `<area>.<read|write|post|admin>` that covers a set of command patterns (`ScopeCatalog`).
   Every command maps to exactly one scope (most specific pattern wins); a command with no scope is refused.
   `ScopeCatalog.WithScopes(...)` (#552) extends the catalog with partner-declared scopes without duplicating core scopes.
+  `extensions.install` and `extensions.uninstall` are tenant-level, while `extensions.set-ui-extension` and
+  `extensions.remove-ui-extension` (#553) are company-scoped under `setup.admin`.
 - **Member operation**: a route operation every member with a role in the company may use, whatever their scopes:
   `home.read`, `system.read`, `documents.read` (a document's render status and an attachment's bytes, spec
   [mcp-parity](../../specs/mcp-parity.md) decision 6) (`MemberOperations`). The route operation `documents.preview` is

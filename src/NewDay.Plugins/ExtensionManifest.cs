@@ -125,6 +125,12 @@ public sealed record ExtensionPackageManifest(
     /// <summary>Optional explicit view JSON objects registered into the catalog (#552).</summary>
     public IReadOnlyList<string> Views { get; init; } = [];
 
+    /// <summary>Optional UI extensions adding actions, related lists, sections or layout onto existing record views (#553).</summary>
+    public IReadOnlyList<PartnerRecordExtensionManifest> RecordExtensions { get; init; } = [];
+
+    /// <summary>Optional UI extensions adding columns, list actions, filters or form sections onto existing views (#553).</summary>
+    public IReadOnlyList<ViewExtension> ViewExtensions { get; init; } = [];
+
     /// <summary>Serializes this manifest into deterministic UTF-8 JSON for signing.</summary>
     public string ToCanonicalJson() => JsonSerializer.Serialize(this, ExtensionManifestJson.Options);
 
