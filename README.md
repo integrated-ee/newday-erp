@@ -120,6 +120,7 @@ docker volume rm newday-postgres-data
 | Orders | Purchase orders, receipts and invoice matching; sales orders, shipments and invoice matching; returns |
 | Manufacturing (in progress) | Work centers, BOMs and routings, standard cost, production orders, co-products, subcontracting |
 | Planning | Material requirements planning that proposes production and purchase orders |
+| Extensions (WebAssembly) | Sandboxed partner hooks (validators, defaulters, contributors, providers, decision rules, sync reactors), full partner modules (own records, migrations, commands, events, queries), metadata-driven UI extensions, Ed25519 signed packages, deterministic WASI for TypeScript/JS, Rust & TS SDKs and local CLI |
 
 Under every area:
 
@@ -130,10 +131,43 @@ Under every area:
 - **One contract.** The REST API, the MCP tools and the web app's forms are generated from the same command definitions.
 - **Country packs.** The core knows no country. Tax rules, return formats, e-invoice formats and charts of accounts ship as a pack per country.
 
-Not built yet: real connections to an e-invoice operator, Peppol and the tax authority, the
-WebAssembly runtime for partner plugins, in-product agents with their own evaluation tests (agents
-today are outside MCP clients), and a database per tenant. [docs/system/architecture.md](docs/system/architecture.md)
+Not built yet: real connections to an e-invoice operator, Peppol and the tax authority,
+in-product agents with their own evaluation tests (agents today are outside MCP clients),
+and a database per tenant. [docs/system/architecture.md](docs/system/architecture.md)
 lists the known gaps.
+
+## Extensions and partner modules (WebAssembly)
+
+Partners and customers extend New Day ERP through **WebAssembly plugins** (Rust or TypeScript/JavaScript) running in an Extism / Wasmtime sandbox (`src/NewDay.Plugins`):
+
+- **Extension hooks:** validators (enforcing or advisory warnings), defaulters, contributors, provider slots, replaceable decision rules (ADR 0041) and synchronous reactors on any core or partner command.
+- **Full partner modules:** own versioned records with sequential schema migrations, own commands, events, list queries, views and OAuth scopes — automatically surfaced on REST, OpenAPI 3.1, MCP and the generated React UI.
+- **UI extensions:** metadata-driven actions, related lists, named/collapsible sections, field ordering, hidden fields, grid columns and filters on generated views (company-scoped via `extensions.set-ui-extension` or declared in a plugin manifest).
+- **Security and determinism:** WASI off at runtime, no network/filesystem/wall-clock access, Ed25519-signed bundles, SHA-256 binary digest and import allow-list verification, instruction fuel/memory/timeout limits, least-privilege `readCategories` (protected kernel/identity/person-data streams blocked), and person-only audited installation (`extensions.install`).
+- **TypeScript / JavaScript support:** `extism-js` binaries are merged with the embedded deterministic WASI shim (`sdk/wasi/deterministic_wasi.wasm`) so `Date.now()` returns the command-supplied timestamp, `random_get` uses a deterministic per-command PRNG, and zero WASI imports remain at runtime.
+
+Quick partner workflow using `tools/NewDay.PluginCli` (`newday-plugin`):
+
+```bash
+# 1. Generate an Ed25519 signing keypair
+dotnet run --project tools/NewDay.PluginCli -- keygen --key-id partner-key-1 --out ./keys
+
+# 2. Run local Wasmtime/Extism scenario and replay-determinism tests
+dotnet run --project tools/NewDay.PluginCli -- test --wasm plugin.wasm --scenario scenario.json
+
+# 3. Pack, optionally merge deterministic WASI shim (--merge-wasi), verify and sign
+dotnet run --project tools/NewDay.PluginCli -- pack \
+  --manifest manifest.json --wasm plugin.wasm \
+  --key ./keys/partner-key-1.private.b64 --key-id partner-key-1 \
+  --out dist/plugin.bundle.json
+
+# 4. Verify offline before installing via extensions.install
+dotnet run --project tools/NewDay.PluginCli -- verify \
+  --bundle dist/plugin.bundle.json \
+  --public-key ./keys/partner-key-1.public.b64 --key-id partner-key-1
+```
+
+See the full **[Partner SDK & Developer Guide](docs/partner-sdk/index.md)** (Rust & TypeScript quickstarts, starter templates in `sdk/templates/`, partner modules, UI extensions, CLI reference and AGPL-3.0 + Section 7 Wasm licensing).
 
 ## Read more
 
@@ -143,6 +177,7 @@ lists the known gaps.
 | How the system is built today, per component | [docs/system/](docs/system/README.md) |
 | Every command, event and list | [docs/system/reference/](docs/system/reference/README.md) |
 | Building, testing and writing a module | [docs/developing.md](docs/developing.md) |
+| Partner SDK & WebAssembly extensions | [docs/partner-sdk/index.md](docs/partner-sdk/index.md) |
 | Approved behaviour, with scenarios | [docs/specs/](docs/specs/) |
 | Decisions made in code | [docs/adr/](docs/adr/) |
 | How work is specified, tested, reviewed and merged | [docs/process.md](docs/process.md) |
@@ -155,7 +190,7 @@ The design intent is in the design doc, [*New Day ERP — Architecture*](docs/de
 
 - C# on .NET 10 (LTS), PostgreSQL 17+, .NET Aspire for local development
 - Web app: TypeScript and React, rendered from the server's metadata; English and Estonian
-- Partner plugins: WebAssembly through Extism (planned, not built yet)
+- Partner plugins: WebAssembly through Extism / Wasmtime (Rust & TypeScript/JS with deterministic WASI shim, Ed25519 signed packages)
 - Hosting: Azure, EU region, is the deployment target; nothing needs Azure to run
 
 ## Licence

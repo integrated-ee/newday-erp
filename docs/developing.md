@@ -87,6 +87,8 @@ python3 tools/third-party-notices.py generate
 One page per project in `src/`, with what it does and how it is built today, is in
 [system/README.md](system/README.md). `NewDay.Architecture.Tests` fails the build if a core project references a
 localization project or mentions a country, authority or format; the list of terms is in `CountryTerms.cs`.
+For building third-party WebAssembly plugins, partner modules and UI extensions (Rust or TypeScript/JavaScript), see
+[Partner SDK & Developer Guide](partner-sdk/index.md) and `tools/NewDay.PluginCli`.
 
 ## Contracts, REST and MCP
 

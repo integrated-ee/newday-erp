@@ -21,6 +21,7 @@ under [components](components/); the public commands and events are in the gener
 | Test kit | `NewDay.Kernel.Testing` | In-memory kernel, scenario DSL, property helpers, PostgreSQL fixture. Used only by `tests/`. See [Kernel.Testing](components/Kernel.Testing.md). |
 | Modules | `NewDay.Modules.*` | Country-neutral business functions (finance, sales, purchasing, payments, bank, ledger, projects, contracts, CRM, documents, e-invoicing, tax returns, reporting). Each is an `IModule`; some are also `IHostedModule` (workers, routes). |
 | Localizations | `NewDay.Localization.EU`, `NewDay.Localization.EE` | Country packs: they fill the core's provider slots, add contributors and validators, ship setup packs and local fakes of national services. |
+| Plugins | `NewDay.Plugins` | Sandboxed WebAssembly plugin host on Extism/Wasmtime, Ed25519 package signing & verification, Wasm partner modules, deterministic WASI shim merging, and `ExtensionsModule` lifecycle commands (`extensions.*`). See [Plugins](components/Plugins.md). |
 | Surfaces | `NewDay.Contracts` | Contract generation (JSON Schema, OpenAPI, MCP tools, UI metadata) and the generic REST and MCP endpoints. See [Contracts](components/Contracts.md). |
 | Host and server | `NewDay.Host`, `NewDay.Server`, `NewDay.ServiceDefaults`, `NewDay.AppHost` | The country-neutral web host (identity, token service, workers, hosted modules), the composition root that names the shipped modules, OpenTelemetry defaults, and the Aspire local topology. |
 | Web | `web/` | React single-page app that renders generated contracts and views as data. |
@@ -40,6 +41,7 @@ What each project references (project references only; every module also has the
 | `Kernel` | Kernel.Abstractions; packages Npgsql, Cronos (cron), Cel.NET (policy conditions), BouncyCastle (personal data crypto) |
 | `Kernel.Testing` | Kernel; CsCheck, Testcontainers.PostgreSql |
 | `Contracts` | Kernel; ModelContextProtocol.AspNetCore |
+| `Plugins` | Kernel.Abstractions, Kernel; Extism.Sdk, Extism.runtime.all, BouncyCastle.Cryptography |
 | `ServiceDefaults` | OpenTelemetry packages |
 | `Host` | Contracts, Kernel, ServiceDefaults; OpenIddict, EF Core (Npgsql), OpenID Connect |
 | `Modules.Finance` | Kernel.Abstractions |
@@ -268,10 +270,37 @@ state exist in every catalog.
 
 ## Plugins (WebAssembly)
 
-There is no plugin runtime in `src/`. `ActorKind.Plugin` exists, but nothing loads WebAssembly or Extism, and no
-partner code runs. The spike code is in `spikes/plugins` and its results in
-[q6-q7-extism-policy](../spikes/results/q6-q7-extism-policy.md). Design rule 6 is therefore not yet exercised for
-untrusted code.
+WebAssembly partner extensions are implemented in `NewDay.Plugins` (see [Plugins](components/Plugins.md) and the
+[Partner SDK guide](../partner-sdk/index.md)), covering specs
+[wasm-plugin-host](../specs/wasm-plugin-host.md), [wasm-partner-modules](../specs/wasm-partner-modules.md),
+[ui-extensions](../specs/ui-extensions.md), [deterministic-wasi](../specs/deterministic-wasi.md) and
+[partner-sdk](../specs/partner-sdk.md):
+
+- **Sandbox and signing:** `WasmPluginHost` runs compiled `.wasm` modules on Extism / Wasmtime with `WithWasi = false`,
+  strict instruction fuel, memory page and wall-clock ceilings (`PluginLimits.Ceiling`), and an import allow-list verified
+  by `WasmBinaryInspector`. `ExtensionSigner` and `ExtensionPackageVerifier` enforce Ed25519 signatures over canonical
+  manifests, SHA-256 binary digests and trust stores before any plugin loads.
+- **Extension hooks and partner modules:** `WasmPluginModule` wires Wasm exports into the standard `IModuleBuilder`
+  pipeline — validators (enforcing/advisory), defaulters, contributors, exclusive/chained providers, replaceable
+  decision rules, sync reactors, and full partner modules owning versioned records (with sequential deterministic schema
+  migrations), commands, events, queries, views and OAuth scopes. Every read passes through the caller's `IReadContext`
+  (recording read sets and enforcing `permissions.readCategories`, blocking protected kernel/identity/person-data
+  categories, and stripping `Provenance`).
+- **UI extensions:** `RecordExtension` and `ViewExtension` metadata (`ViewExtensionApplier`, `ContractSet.WithUiExtensions`)
+  add actions, related lists, named/collapsible sections, field ordering, hidden fields, grid columns and filters onto
+  generated views — either declared in a plugin manifest or configured per company via `extensions.set-ui-extension` /
+  `extensions.remove-ui-extension`.
+- **Deterministic WASI for TypeScript/JS:** `sdk/wasi/deterministic_wasi.wasm` (merged via `BinaryenWasiMerger` at pack
+  or install time) satisfies `wasi_snapshot_preview1` imports internally against command-supplied clock (`wasi_clock_time_ns`)
+  and per-command SplitMix64 seed (`wasi_random_seed`) host functions, leaving zero WASI imports at runtime so JS/TS
+  plugins stay bit-for-bit replay-deterministic. *(Note: this ships `#179` ahead of the design doc's release-1
+  "Rust-class plugins only" note.)*
+- **Partner SDK and CLI:** Rust (`sdk/rust/newday-plugin-sdk`) and TypeScript (`sdk/ts/newday-plugin-sdk`) kits with
+  exact decimal arithmetic and local mock hosts, starter templates (`sdk/templates/`), and `tools/NewDay.PluginCli`
+  (`keygen`, `pack --merge-wasi`, `verify`, `test`).
+- **Lifecycle:** `ExtensionsModule` provides person-only audited commands (`extensions.install`,
+  `extensions.uninstall`, `extensions.set-ui-extension`, `extensions.remove-ui-extension`). Design rule 6 (same contract,
+  different trust level) is enforced end to end.
 
 ## PostgreSQL storage
 
@@ -388,6 +417,5 @@ the environment or from the git-ignored `infra/.env`
 - `IAsyncReactor<TEvent>` and `IModuleBuilder.React(IAsyncReactor)` exist, and `AsyncReactorDispatch` can run them, but
   no host worker dispatches them and no module registers one; post-commit work is done by module workers with their
   own `EventSubscriber`.
-- No WebAssembly plugin runtime (see Plugins).
 - One kernel database for all tenants (#266, #37).
 - `ReadModelProjector.RunAsync` exists but the host does not run it; read models catch up when read.

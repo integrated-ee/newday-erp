@@ -2,6 +2,26 @@
 
 Build extensions, vertical partner modules and UI extensions for **New Day ERP** using WebAssembly (Rust or TypeScript/JavaScript) — running on the exact same contracts, read sets, simulate/commit pipeline and UI engine as built-in modules.
 
+## How extensions work
+
+Every partner extension goes through the same pipeline — from local authoring to audited tenant installation and execution inside the kernel's `PlanRunner`:
+
+```mermaid
+flowchart LR
+    A["Author plugin<br/>(Rust or TypeScript)"] --> B["Unit test locally<br/>(MockHost / createMockHost)"]
+    B --> C["Compile to .wasm<br/>(cargo or esbuild + extism-js)"]
+    C --> D["Test on Wasmtime<br/>(newday-plugin test)"]
+    D --> E["Pack & Ed25519 sign<br/>(newday-plugin pack --merge-wasi)"]
+    E --> F["Verify offline<br/>(newday-plugin verify)"]
+    F --> G["Install in tenant<br/>(extensions.install, person-only)"]
+    G --> H["Runs in PlanRunner<br/>(simulate = commit, REST/MCP/UI)"]
+```
+
+1. **Same contract, different trust level.** A loaded Wasm extension registers hooks, partner records, commands, events, queries and UI extensions through the exact same `IModuleBuilder` and `ContractSet` pipeline as built-in C# modules. Once installed, its commands automatically appear in OpenAPI 3.1, MCP tools and the generated React UI, and participate in simulate, idempotency, audit trails, policies and approvals.
+2. **Hard sandbox boundary.** The host (`WasmPluginHost` on Extism / Wasmtime) runs every plugin with `WithWasi = false`, zero network/filesystem/environment access, and strict per-call ceilings (`PluginLimits.Ceiling`: 200M instruction fuel, 512 memory pages / 32 MiB, 10 s wall-clock). Every host read goes through the active `IReadContext` so optimistic concurrency read sets stay exact, protected categories (`person-data.*`, `identity.*`, `extensions.*`, `number-series`) are never readable, and caller `Provenance` is stripped.
+3. **Deterministic execution & replay.** Rust plugins compile directly to `wasm32-unknown-unknown` with no WASI imports. TypeScript/JavaScript plugins compile via `esbuild` + `extism-js` and merge `sdk/wasi/deterministic_wasi.wasm` (`--merge-wasi`), replacing WASI clock/random calls with host functions driven by the command's timestamp and `CommandId` seed so replay is bit-for-bit identical.
+4. **Signed supply chain.** Packages are Ed25519-signed bundles containing the canonical manifest JSON and `.wasm` binary. `ExtensionPackageVerifier` verifies the signature against the tenant's `ExtensionTrustStore`, checks the SHA-256 binary digest, inspects all Wasm imports/exports, and enforces manifest schema and size limits before `extensions.install` commits.
+
 ## What you can build
 
 1. **Extension hooks** ([`wasm-plugin-host`](../specs/wasm-plugin-host.md)):
