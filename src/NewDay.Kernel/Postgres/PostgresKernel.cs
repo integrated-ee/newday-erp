@@ -1056,6 +1056,21 @@ public sealed partial class PostgresKernel : IKernel, IPlanLimits, IKernelHistor
     }
 
     /// <inheritdoc />
+    /// <remarks>A database holds one tenant, so <paramref name="tenant"/> does not filter.</remarks>
+    public async Task<long> ReadLatestRecordVersionAsync(TenantId tenant, StreamId record, CancellationToken cancellationToken = default)
+    {
+        await EnsureMigratedAsync(cancellationToken).ConfigureAwait(false);
+        await using var connection = await _db.OpenConnectionAsync(cancellationToken).ConfigureAwait(false);
+        await using var command = Sql.Statement(
+            connection,
+            null,
+            "SELECT COALESCE(MAX(version), 0::bigint) FROM record_version WHERE category = $1 AND key = $2",
+            record.Category,
+            record.Key);
+        return (long)(await command.ExecuteScalarAsync(cancellationToken).ConfigureAwait(false))!;
+    }
+
+    /// <inheritdoc />
     public async ValueTask DisposeAsync()
     {
         _migration.Dispose();

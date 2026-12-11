@@ -22,6 +22,20 @@ public interface IKernelHistory : IStreamLog
     Task<IReadOnlyList<StoredRecordVersion>> ReadRecordVersionsAsync(TenantId tenant, StreamId record, CancellationToken cancellationToken = default);
 
     /// <summary>
+    /// The latest committed version of a record, or 0 when it has none. Internal records (ADR 0038) return no
+    /// master-data history, only their current version, so reading only the latest version avoids loading every saved
+    /// state. The default reads <see cref="ReadRecordVersionsAsync"/>; stores override it with an O(1) read.
+    /// </summary>
+    /// <param name="tenant">The tenant.</param>
+    /// <param name="record">The record.</param>
+    /// <param name="cancellationToken">Cancels the call.</param>
+    async Task<long> ReadLatestRecordVersionAsync(TenantId tenant, StreamId record, CancellationToken cancellationToken = default)
+    {
+        var versions = await ReadRecordVersionsAsync(tenant, record, cancellationToken).ConfigureAwait(false);
+        return versions.Count == 0 ? 0 : versions[^1].Version;
+    }
+
+    /// <summary>
     /// The rows of the company's balance projection that match <paramref name="query"/> (spec
     /// docs/specs/balance-projection.md, #303): per account, global dimension values and calendar month, the debit and
     /// credit movements of the primary ledger, kept in the commit transaction of every posting. Every balance read

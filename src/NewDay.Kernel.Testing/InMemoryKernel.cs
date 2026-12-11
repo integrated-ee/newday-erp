@@ -416,6 +416,24 @@ public sealed class InMemoryKernel : IKernel, IPlanLimits, IStateView, INumberSe
     }
 
     /// <inheritdoc />
+    public Task<long> ReadLatestRecordVersionAsync(TenantId tenant, StreamId record, CancellationToken cancellationToken = default)
+    {
+        lock (_gate)
+        {
+            long latest = 0;
+            foreach (var v in _recordVersions)
+            {
+                if (v.Record == record && v.Version > latest)
+                {
+                    latest = v.Version;
+                }
+            }
+
+            return Task.FromResult(latest);
+        }
+    }
+
+    /// <inheritdoc />
     public StreamSnapshot LoadVersion(StreamId record, long version)
     {
         lock (_gate)

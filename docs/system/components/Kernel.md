@@ -144,10 +144,12 @@ counter, the format, gaplessness and uniqueness stay in the plan runner's draw; 
 
 **Records:** `record.restore-version` saves an earlier version of any record as a new version (`record.not-found`,
 `record.version-not-found`); refused for schedules, feature records and the policy record, which must go through their
-own commands. An **internal record** category (`IModuleBuilder.InternalRecord`, ADR 0038; e.g. Inventory's cost layer,
-take and notice rows, Manufacturing's pre-#515 production cost rows) is stored like a record but is not master data:
-`record.restore-version` refuses it `record.not-a-record` and `IRecordHistory` returns its current version with no
-changes (`ModuleCatalog.IsInternalRecord`).
+own commands. An **internal record** category (`IModuleBuilder.InternalRecord`, ADR 0038; e.g. Inventory's and
+Manufacturing's costing worker rows, Manufacturing's pre-#515 production cost rows) is stored like a record but is not
+master data: `record.restore-version` refuses it `record.not-a-record` and `IRecordHistory` returns its current version
+with no changes (`ModuleCatalog.IsInternalRecord`), reading only the latest version via
+`IKernelHistory.ReadLatestRecordVersionAsync` (`SELECT COALESCE(MAX(version), 0::bigint) FROM record_version ...` on
+PostgreSQL) without loading past states.
 
 **Schedules** (`schedule.*`): `create`, `update` (a recurrence without a zone takes the company's,
 `ScheduleHandlers.ZoneDefaulter`), `pause`, `resume`; `schedule.record-run` is issued only by the scheduler. A

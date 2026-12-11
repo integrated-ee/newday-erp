@@ -135,6 +135,10 @@ public sealed class CountingKernelHistory(IKernelHistory inner) : IKernelHistory
     public Task<IReadOnlyList<StoredRecordVersion>> ReadRecordVersionsAsync(TenantId tenant, StreamId record, CancellationToken cancellationToken = default) =>
         inner.ReadRecordVersionsAsync(tenant, record, cancellationToken);
 
+    /// <inheritdoc />
+    public Task<long> ReadLatestRecordVersionAsync(TenantId tenant, StreamId record, CancellationToken cancellationToken = default) =>
+        inner.ReadLatestRecordVersionAsync(tenant, record, cancellationToken);
+
     private void Touch(IEnumerable<PostedEntry> entries)
     {
         lock (_gate)

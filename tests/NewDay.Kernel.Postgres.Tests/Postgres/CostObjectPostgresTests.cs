@@ -7,22 +7,47 @@ namespace NewDay.Kernel.Postgres.Tests;
 [ContractName("costobject-pg.post")]
 public sealed record PostCostObjectPg(Guid CommandId, DateOnly PostingDate, string DocumentNo, IReadOnlyList<CostObjectPgLine> Lines) : Command(CommandId);
 
+/// <summary>One entry in <see cref="PostCostObjectPgMany"/>.</summary>
+public sealed record CostObjectPgEntry(string DocumentNo, IReadOnlyList<CostObjectPgLine> Lines);
+
+[ContractName("costobject-pg.post-many")]
+public sealed record PostCostObjectPgMany(Guid CommandId, DateOnly PostingDate, IReadOnlyList<CostObjectPgEntry> Entries) : Command(CommandId);
+
 /// <summary>A test line: account, amount and cost object (kind and id both null for none), repeated <paramref name="Times"/> times.</summary>
 public sealed record CostObjectPgLine(string Account, decimal Amount, string? Kind = null, string? Id = null, int Times = 1);
+
+/// <summary>An internal bookkeeping row for testing <see cref="IKernelHistory.ReadLatestRecordVersionAsync"/>.</summary>
+public sealed record CostObjectPgInternal(int Count);
+
+[ContractName("costobject-pg.bump")]
+public sealed record BumpCostObjectPgInternal(Guid CommandId, string Key) : Command(CommandId);
 
 /// <summary>Posts exactly the lines given, with their cost objects.</summary>
 public sealed class CostObjectPgModule : IModule
 {
+    public const string InternalCategory = "costobject-pg.internal";
     public static readonly Currency Eur = new("EUR", 2);
 
     public string Name => "costobject-pg";
 
     public void Register(IModuleBuilder builder) =>
-        builder.Handle<PostCostObjectPg>((c, _) => Decision.Post(new JournalEntry(
-            c.PostingDate,
-            c.Lines.SelectMany(l => Enumerable.Repeat(l, l.Times)).Select(l => new JournalLine(
+        builder
+            .InternalRecord<CostObjectPgInternal>(InternalCategory)
+            .Handle<PostCostObjectPg>((c, _) => Decision.Post(Entry(c.PostingDate, c.DocumentNo, c.Lines)))
+            .Handle<PostCostObjectPgMany>((c, _) => c.Entries.Aggregate(Decision.None, (d, e) => d.AndPost(Entry(c.PostingDate, e.DocumentNo, e.Lines))))
+            .Handle<BumpCostObjectPgInternal>((c, reads) =>
+            {
+                var stream = StreamId.For(InternalCategory, c.Key);
+                var current = reads.Get<CostObjectPgInternal>(stream);
+                return Decision.Save(stream, new CostObjectPgInternal((current?.Count ?? 0) + 1));
+            });
+
+    private static JournalEntry Entry(DateOnly postingDate, string documentNo, IReadOnlyList<CostObjectPgLine> lines) =>
+        new(
+            postingDate,
+            lines.SelectMany(l => Enumerable.Repeat(l, l.Times)).Select(l => new JournalLine(
                 l.Account, new Money(l.Amount, Eur), Dimensions.None, CostObject: l.Kind is null ? null : new CostObjectRef(l.Kind, l.Id!))),
-            c.DocumentNo)));
+            documentNo);
 }
 
 /// <summary>
@@ -40,7 +65,7 @@ public sealed class CostObjectPostgresTests(PostgresServer server)
 
     private static PostCostObjectPg Post(string no, params CostObjectPgLine[] lines) => new(Guid.NewGuid(), Nov2, no, lines);
 
-    private async Task<(PostgresKernel Kernel, string Connection)> KernelAsync(params PostCostObjectPg[] commands)
+    private async Task<(PostgresKernel Kernel, string Connection)> KernelAsync(params Command[] commands)
     {
         var connection = await server.CreateDatabaseAsync();
         var kernel = await PostgresKernel.CreateAsync(connection, [new CostObjectPgModule()], new PostgresKernelOptions(), Ct);
@@ -180,5 +205,64 @@ public sealed class CostObjectPostgresTests(PostgresServer server)
         // And the kernel's own read gives the order's 50.00.
         var balance = await new ExplainService(kernel.Catalog, kernel).ExplainAsync(Ctx, new ExplainRequest(new BalanceTarget(Wip, CostObject: new CostObjectRef(Order, "MO-10")), MaxEntries: 1), Ct);
         Assert.Equal((50.00m, 1), (balance!.Amount, balance.EntryCount));
+    }
+
+    [Fact]
+    public async Task Issue539_explain_with_command_id_returns_only_that_commands_entries_totals_and_pages()
+    {
+        var batch = new PostCostObjectPgMany(
+            Guid.NewGuid(),
+            Nov2,
+            [
+                new CostObjectPgEntry("CMD-1", [new(Wip, 12.00m, Order, "MO-1"), new("4430", -12.00m)]),
+                new CostObjectPgEntry("CMD-2", [new(Wip, 18.00m, Order, "MO-1"), new("4430", -18.00m)]),
+                new CostObjectPgEntry("CMD-3", [new(Wip, -4.00m, Order, "MO-1"), new("1530", 4.00m)]),
+            ]);
+        var (kernel, _) = await KernelAsync([.. History(), batch]);
+        await using var __ = kernel;
+        var explain = new ExplainService(kernel.Catalog, kernel);
+
+        var full = await explain.ExplainAsync(Ctx, new ExplainRequest(new BalanceTarget(Wip, CommandId: batch.CommandId)), Ct);
+        Assert.Equal((26.00m, 3), (full!.Amount, full.EntryCount));
+        Assert.Equal(new[] { "CMD-1", "CMD-2", "CMD-3" }, full.Entries.Select(e => e.DocumentNo).ToArray());
+
+        // Paging with After: 2, then 1.
+        var page1 = await explain.ExplainAsync(Ctx, new ExplainRequest(new BalanceTarget(Wip, CommandId: batch.CommandId), MaxEntries: 2), Ct);
+        Assert.True(page1!.Truncated);
+        Assert.Equal(new[] { "CMD-1", "CMD-2" }, page1.Entries.Select(e => e.DocumentNo).ToArray());
+        var page2 = await explain.ExplainAsync(Ctx, new ExplainRequest(new BalanceTarget(Wip, CommandId: batch.CommandId), MaxEntries: 2, After: page1.Entries[^1].Sequence), Ct);
+        Assert.False(page2!.Truncated);
+        Assert.Equal(new[] { "CMD-3" }, page2.Entries.Select(e => e.DocumentNo).ToArray());
+
+        IKernelHistory history = kernel;
+        var totals = await history.SummarizeEntriesAsync(Ctx.Tenant, Ctx.Company, new EntryQuery(Account: Wip, CommandId: batch.CommandId), Ct);
+        Assert.Equal((3, 26.00m), (totals.EntryCount, totals.Amount));
+        var p1 = await history.FindEntriesAsync(Ctx.Tenant, Ctx.Company, new EntryQuery(Account: Wip, CommandId: batch.CommandId), 2, null, Ct);
+        var p2 = await history.FindEntriesAsync(Ctx.Tenant, Ctx.Company, new EntryQuery(Account: Wip, CommandId: batch.CommandId), 2, p1[^1].Sequence, Ct);
+        Assert.Equal(new[] { "CMD-1", "CMD-2", "CMD-3" }, p1.Concat(p2).Select(e => e.Entry.DocumentNo).ToArray());
+
+        // An unknown command id matches nothing.
+        var none = await explain.ExplainAsync(Ctx, new ExplainRequest(new BalanceTarget(Wip, CommandId: Guid.NewGuid())), Ct);
+        Assert.Equal((0m, 0), (none?.Amount ?? 0m, none?.EntryCount ?? 0));
+    }
+
+    [Fact]
+    public async Task Issue539_read_latest_record_version_on_postgres_returns_zero_when_absent_and_latest_after_saves()
+    {
+        var (kernel, _) = await KernelAsync();
+        await using var __ = kernel;
+        var stream = StreamId.For(CostObjectPgModule.InternalCategory, "k-1");
+        var explain = new ExplainService(kernel.Catalog, kernel);
+
+        Assert.Equal(0L, await kernel.ReadLatestRecordVersionAsync(Ctx.Tenant, stream, Ct));
+        Assert.Equal(0L, (await explain.GetHistoryAsync(Ctx, new HistoryRequest(stream), Ct)).Version);
+
+        Assert.True((await kernel.ExecuteAsync(Ctx, CommandPlan.Of(new BumpCostObjectPgInternal(Guid.NewGuid(), "k-1")), Ct)).Committed);
+        Assert.True((await kernel.ExecuteAsync(Ctx, CommandPlan.Of(new BumpCostObjectPgInternal(Guid.NewGuid(), "k-1")), Ct)).Committed);
+
+        Assert.Equal(2L, await kernel.ReadLatestRecordVersionAsync(Ctx.Tenant, stream, Ct));
+        var history = await explain.GetHistoryAsync(Ctx, new HistoryRequest(stream), Ct);
+        Assert.Equal(2L, history.Version);
+        Assert.Empty(history.Changes);
     }
 }

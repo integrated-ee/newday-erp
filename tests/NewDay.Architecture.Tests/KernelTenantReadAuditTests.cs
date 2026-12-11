@@ -58,6 +58,7 @@ public sealed class KernelTenantReadAuditTests
         ["ListIndexAsync(TenantId, ListIndexRead, CancellationToken)"] = OneTenant,
         ["ListStatesAsync(TenantId, String, String, String, Int32, CancellationToken)"] = OneTenant,
         ["ReadJournalBatchAsync(TenantId, CompanyId, JournalReadBatch, CancellationToken)"] = OneTenant,
+        ["ReadLatestRecordVersionAsync(TenantId, StreamId, CancellationToken)"] = OneTenant,
         ["ReadPeriodBalancesAsync(TenantId, CompanyId, PeriodBalanceQuery, CancellationToken)"] = OneTenant,
         ["ReadRecordVersionsAsync(TenantId, StreamId, CancellationToken)"] = OneTenant,
         ["SummarizeStockBalancesAsync(TenantId, CompanyId, String, CancellationToken)"] = OneTenant, // inventory A1 (#140)

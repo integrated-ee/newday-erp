@@ -23,6 +23,27 @@ public sealed class CostRowsTests
         InventoryM2Streams.CostNoticeCategory,
     ];
 
+    /// <summary>#539: every costing worker record category (Inventory + Manufacturing) is registered as an internal record.</summary>
+    private static readonly string[] AllInternalCostingCategories =
+    [
+        InventoryM2Streams.CostInboxCategory,
+        InventoryM2Streams.CostNoticeCategory,
+        InventoryM2Streams.CostLayerCategory,
+        InventoryM2Streams.CostTakeCategory,
+        InventoryM2Streams.CostLineCategory,
+        InventoryM2Streams.CogsAdjustmentCategory,
+        InventoryM3bStreams.CostCycleCategory,
+        InventoryM3bStreams.CostCycleStreamCategory,
+        InventoryM3bStreams.CostCycleOrderCategory,
+        CycleSettlementStreams.LineCategory,
+        ProductionStreams.MovementCategory,
+        ProductionStreams.PendingCategory,
+        ProductionStreams.LegacyCostCategory,
+        ProductionStreamsM2.FixedOverheadHoursCategory,
+        ProductionStreamsM2.AbsorptionCategory,
+        ProductionStreams.VariancePendingCategory,
+    ];
+
     /// <summary>A row of the category that exists after G-K, or, when the implementation keeps none there, a key that would be one.</summary>
     private static StreamId RowOf(InMemoryKernel kernel, string category, string order) =>
         kernel.Streams().Keys.Where(s => s.Category == category).OrderBy(s => s.ToString(), StringComparer.Ordinal).Cast<StreamId?>().FirstOrDefault()
@@ -136,5 +157,67 @@ public sealed class CostRowsTests
 
         AssertFlat(written, "M, a unit pool per serial");
         ReplayAssert.RebuildsIdenticalState(h.Kernel);
+    }
+
+    [Fact]
+    public async Task Issue539_all_costing_worker_rows_are_internal_records_and_history_reads_only_latest_version()
+    {
+        var h = NewHarness();
+        var order = GK(h).Order;
+
+        foreach (var category in AllInternalCostingCategories)
+        {
+            Assert.True(h.Kernel.Catalog.IsInternalRecord(category), $"{category} must be registered with InternalRecord.");
+            var row = h.Kernel.Streams().Keys
+                .Where(s => s.Category == category)
+                .OrderBy(s => s.ToString(), StringComparer.Ordinal)
+                .Cast<StreamId?>()
+                .FirstOrDefault()
+                ?? StreamId.For(category, $"{Company.Value:D}:{order}");
+
+            var refused = h.Refuse(new RestoreRecordVersion(Id(), row.ToString(), 1));
+            var error = Assert.Single(refused.Errors);
+            Assert.True(error.Code == RecordErrorCodes.NotARecord, $"{row}: {error.Code} ({error.Message})");
+            Assert.Equal("record", error.Field);
+        }
+
+        // ExplainService.GetHistoryAsync on an internal record must read only the latest version, never all versions.
+        var layer = RowOf(h.Kernel, InventoryM2Streams.CostLayerCategory, order);
+        var noFullRead = new ForbidFullRecordVersionsHistory(h.Kernel);
+        var explain = new ExplainService(h.Kernel.Catalog, noFullRead);
+        var history = await explain.GetHistoryAsync(TestContexts.Default, new HistoryRequest(layer), Ct);
+        Assert.Empty(history.Changes);
+        Assert.Equal(await h.Kernel.ReadLatestRecordVersionAsync(TestContexts.Default.Tenant, layer, Ct), history.Version);
+        Assert.True(history.Version >= 1);
+        Assert.Equal(1, noFullRead.LatestVersionCalls);
+    }
+
+    private sealed class ForbidFullRecordVersionsHistory(IKernelHistory inner) : IKernelHistory
+    {
+        public int LatestVersionCalls { get; private set; }
+
+        public Task<IReadOnlyList<StoredRecordVersion>> ReadRecordVersionsAsync(TenantId tenant, StreamId record, CancellationToken cancellationToken = default) =>
+            throw new InvalidOperationException($"ReadRecordVersionsAsync should not be called for internal record {record}.");
+
+        public Task<long> ReadLatestRecordVersionAsync(TenantId tenant, StreamId record, CancellationToken cancellationToken = default)
+        {
+            LatestVersionCalls++;
+            return inner.ReadLatestRecordVersionAsync(tenant, record, cancellationToken);
+        }
+
+        public Task<EntryTotals> SummarizeEntriesAsync(TenantId tenant, CompanyId company, EntryQuery query, CancellationToken cancellationToken = default) =>
+            inner.SummarizeEntriesAsync(tenant, company, query, cancellationToken);
+
+        public Task<IReadOnlyList<PostedEntry>> FindEntriesAsync(TenantId tenant, CompanyId company, EntryQuery query, int limit, long? after = null, CancellationToken cancellationToken = default) =>
+            inner.FindEntriesAsync(tenant, company, query, limit, after, cancellationToken);
+
+        public Task<IReadOnlyList<AuditRecord>> FindAuditAsync(TenantId tenant, IReadOnlyCollection<Guid> commandIds, CancellationToken cancellationToken = default) =>
+            inner.FindAuditAsync(tenant, commandIds, cancellationToken);
+
+        public Task<IReadOnlyList<RecordedEvent>> FindEventsAsync(TenantId tenant, IReadOnlyCollection<Guid> commandIds, CancellationToken cancellationToken = default) =>
+            inner.FindEventsAsync(tenant, commandIds, cancellationToken);
+
+        public Task<IReadOnlyList<RecordedEvent>> ReadStreamAsync(TenantId tenant, StreamId stream, CancellationToken cancellationToken = default) =>
+            inner.ReadStreamAsync(tenant, stream, cancellationToken);
     }
 }
