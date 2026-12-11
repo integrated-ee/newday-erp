@@ -50,13 +50,15 @@ public sealed class PlanningP1ContractTests
     [InlineData(37, "planning.proposals", "Planned orders", "Planeeritud tellimused")]
     public void MRP80_the_plan_grids_are_entries_36_and_37_of_manufacturing_without_New(int navOrder, string query, string en, string et)
     {
-        // [SCENARIO] MRP80
+        // [SCENARIO] MRP80, LV89 (#544)
         var view = ViewAt("manufacturing", navOrder) ?? throw new Xunit.Sdk.XunitException($"No manufacturing entry at navOrder {navOrder} (planning.md, Web and MCP).");
 
         Assert.Equal(("grid", query), (Str(view["kind"]), Str(view["query"])));
         Assert.Equal((en, et), Label(view["title"]));
         Assert.True(view["scope"] is null, $"{query} needs no scope: {view["scope"]?.ToJsonString()}");
         Assert.True(view["create"] is null || view["create"]!.ToJsonString() == "false", $"{query} create: {view["create"]?.ToJsonString()}");
+        var filters = Arr(view["filters"]).Select(f => Str(Obj(f)["field"])).ToArray();
+        Assert.Equal(["itemNo", "locationCode", "asOf"], filters);
     }
 
     [Fact]

@@ -213,3 +213,34 @@ describe('FP71-FP74: an item picker that takes several values', () => {
     expect(client.queryPage.mock.calls[0]?.[2]).toEqual({ itemNo: twentyOne, locationCode: 'PLANT' });
   });
 });
+
+describe('LV87-LV88 (#544): Planning date (single-date filter)', () => {
+  it('LV87-LV88: entering a planning date sends asOf=yyyy-MM-dd and clearing it removes asOf', async () => {
+    const { user, client, onParams } = render({ itemNo: 'DOOR', locationCode: 'PLANT' });
+    await screen.findByText('SO-1/1');
+
+    const dateInput = screen.getByRole('textbox', { name: 'Planning date' });
+    await user.type(dateInput, '2026-12-15');
+    await user.tab();
+
+    await waitFor(() => expect(lastSent(client)).toEqual({ itemNo: 'DOOR', locationCode: 'PLANT', asOf: '2026-12-15' }));
+    expect(onParams).toHaveBeenLastCalledWith({ itemNo: 'DOOR', locationCode: 'PLANT', asOf: '2026-12-15' });
+
+    await user.clear(dateInput);
+    await user.tab();
+
+    await waitFor(() => expect(lastSent(client)).toEqual({ itemNo: 'DOOR', locationCode: 'PLANT' }));
+    expect(onParams).toHaveBeenLastCalledWith({ itemNo: 'DOOR', locationCode: 'PLANT' });
+  });
+
+  it('in Estonian the single-date filter is labelled Planeerimise kuupäev and accepts dd.mm.yyyy', async () => {
+    const { user, client } = render({ itemNo: 'DOOR', locationCode: 'PLANT' }, planClient(), 'et');
+    await screen.findByText('SO-1/1');
+
+    const dateInput = screen.getByRole('textbox', { name: 'Planeerimise kuupäev' });
+    await user.type(dateInput, '15.12.2026');
+    await user.tab();
+
+    await waitFor(() => expect(lastSent(client)).toEqual({ itemNo: 'DOOR', locationCode: 'PLANT', asOf: '2026-12-15' }));
+  });
+});

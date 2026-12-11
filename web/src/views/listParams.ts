@@ -31,7 +31,7 @@ export function isIsoDate(text: string): boolean {
  */
 export interface ListFilter {
   field: string;
-  kind: 'options' | 'boolean' | 'range' | 'amount' | 'reference';
+  kind: 'options' | 'boolean' | 'date' | 'range' | 'amount' | 'reference';
   /** For a `reference` filter: the lookup entity it picks from, e.g. `customer` (the query's `filterLookups`). */
   lookup?: string;
 }
@@ -60,6 +60,11 @@ export function isYesNoColumn(query: QueryMeta, field: string): boolean {
   return query.columns.find((c) => c.name === field)?.type === 'boolean';
 }
 
+/** True when the column is a single calendar date (`date`, list-usability-2 §6, #544). */
+export function isDateColumn(query: QueryMeta, field: string): boolean {
+  return query.columns.find((c) => c.name === field)?.type === 'date';
+}
+
 /** The filters of a grid view that its query takes, in the view's order; anything else is left out. */
 export function viewFilters(query: QueryMeta, view?: ViewDefinition): ListFilter[] {
   const result: ListFilter[] = [];
@@ -79,6 +84,8 @@ export function viewFilters(query: QueryMeta, view?: ViewDefinition): ListFilter
       result.push({ field, kind: 'options' });
     } else if ((query.filters ?? []).includes(field) && isYesNoColumn(query, field)) {
       result.push({ field, kind: 'boolean' });
+    } else if ((query.filters ?? []).includes(field) && isDateColumn(query, field)) {
+      result.push({ field, kind: 'date' });
     }
   }
 
@@ -121,6 +128,11 @@ export function listParamsFromSearch(search: string | URLSearchParams, query: Qu
     } else if (filter.kind === 'reference') {
       const value = source.get(filter.field)?.trim();
       if (value) {
+        params[filter.field] = value;
+      }
+    } else if (filter.kind === 'date') {
+      const value = source.get(filter.field);
+      if (value && isIsoDate(value)) {
         params[filter.field] = value;
       }
     } else {

@@ -260,6 +260,32 @@ on first open. Everything else in sections 1 to 4 is unchanged.
 | LV83 | LV82 | *Clear filters* | Both are cleared and the text of LV81 shows; no request is sent |
 | LV84 | A view of that query whose `filters` leaves out `locationCode` | `validateView` | `view.invalid-shape` at `filters` (args `missing` locationCode) |
 
+## 6. Single-date filters (amendment for `docs/specs/planning.md`, #544)
+
+Some queries take a single calendar date parameter (not a From/To range): Planning's plan grids (`planning.requirements`,
+`planning.proposals`) accept `asOf` (*Planning date* / *Planeerimise kuupäev*), defaulting on the server to
+`ReadScope.Today` when omitted. Everything else in sections 1 to 5 is unchanged.
+
+- **Contract.** Unchanged: a `[Filter]` (not `[RangeFilter]`) on a `DateOnly` column is already emitted in `filters`
+  with column `type: "date"`.
+- **Screen.** A view filter naming an equality filter on a `date` column shows one date input (`DateWidget`) labelled by
+  the column's label. Entering a date sets `{field}=yyyy-MM-dd` in the address bar and sends it to the query; clearing
+  it removes the parameter so the server uses its default. Non-ISO dates in the address bar are dropped (LU60); *Clear
+  filters* clears it too (LU55).
+- **Validation.** An equality filter of the query on a `date` column is valid in a grid view's `filters` (`validateView`,
+  amends LU61/LV57).
+- **Shipped views.** `LV50` and `LU62` include equality filters on `date` columns alongside option, yes/no, and
+  lookup-backed filters, in the query's filter order. `planning.requirements` and `planning.proposals` ship
+  `filters: ["itemNo", "locationCode", "asOf"]`.
+
+| # | Given | When | Then |
+| --- | --- | --- | --- |
+| LV85 | `planning.requirements` with `filters: ["itemNo", "locationCode", "asOf"]` | `validateView` | Valid (no issues); an equality filter on a plain text column without options or lookup stays `view.invalid-shape` |
+| LV86 | Address `?itemNo=DOOR&locationCode=PLANT&asOf=2026-12-15`; `?itemNo=DOOR&locationCode=PLANT&asOf=2026-02-30` | `listParamsFromSearch` | First keeps `asOf=2026-12-15`; second drops invalid `asOf` |
+| LV87 | *Material requirements* with `itemNo=DOOR&locationCode=PLANT` | Type `2026-12-15` in *Planning date* and blur | Sends `itemNo=DOOR&locationCode=PLANT&asOf=2026-12-15` and keeps `asOf=2026-12-15` in params |
+| LV88 | LV87 | Clear *Planning date* and blur | Removes `asOf` and requests `itemNo=DOOR&locationCode=PLANT` (server defaults to `ReadScope.Today`) |
+| LV89 | Shipped views `planning.requirements` and `planning.proposals` | Read `GET /views` | Both ship `filters: ["itemNo", "locationCode", "asOf"]` (matching LV50 and LU62) |
+
 ## Read cost
 
 - **List-index lists** (open items, accounts, currencies, contacts, opportunities, quotes, inbox, inbound e-invoices):

@@ -70,14 +70,14 @@ export const requirementsQuery: QueryMeta & PlanningQueryMembers = {
   filterRequired: ['itemNo', 'locationCode'],
 };
 
-/** The shipped entry (MRP80, navOrder 36): the item picker, then the location picker. */
+/** The shipped entry (MRP80, navOrder 36; LV89 #544): the item picker, the location picker, and the planning date. */
 export const requirementsView: ViewDefinition = {
   id: 'planning.requirements',
   version: 1,
   kind: 'grid',
   title: { en: 'Material requirements', et: 'Materjalivajadus' },
   query: 'planning.requirements',
-  filters: [{ field: 'itemNo' }, { field: 'locationCode' }],
+  filters: [{ field: 'itemNo' }, { field: 'locationCode' }, { field: 'asOf' }],
 };
 
 export const planningCatalog = (query: QueryMeta = requirementsQuery): ContractCatalog => ({

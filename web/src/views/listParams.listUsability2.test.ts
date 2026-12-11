@@ -62,4 +62,17 @@ describe('listParamsFromSearch for the lists of list-usability-2 (LV56, LV58)', 
     expect(listParamsFromSearch('?category=liability&q=receiv&sort=name', query('account.list'), accounts)).toEqual({ category: 'liability', q: 'receiv', sort: 'name' });
     expect(listParamsFromSearch('?category=Liability', query('account.list'), accounts)).toEqual({});
   });
+
+  it('LV86 (#544): a single-date equality filter keeps an ISO date and drops an invalid date', () => {
+    const plan = view('planning.requirements', ['itemNo', 'locationCode', 'asOf']);
+    expect(listParamsFromSearch('?itemNo=DOOR&locationCode=PLANT&asOf=2026-12-15', query('planning.requirements'), plan)).toEqual({
+      itemNo: 'DOOR',
+      locationCode: 'PLANT',
+      asOf: '2026-12-15',
+    });
+    expect(listParamsFromSearch('?itemNo=DOOR&locationCode=PLANT&asOf=2026-02-30', query('planning.requirements'), plan)).toEqual({
+      itemNo: 'DOOR',
+      locationCode: 'PLANT',
+    });
+  });
 });

@@ -22,7 +22,7 @@
 P3 (MRP70–MRP89, errata PE33–PE47), [planning extensions](../../specs/planning-extensions.md) X1 (PX1–PX29,
 PX100–PX104, errata PXE1–PXE21), X2 (PX30–PX44, errata PXE24–PXE33), X3 (PX45–PX69, PX106–PX108, errata
 PXE34–PXE37), [filter-pickers](../../specs/filter-pickers.md)
-§7 (FP70–FP74), [list-usability-2](../../specs/list-usability-2.md) §5 (LV80–LV84), [price-rules](../../specs/price-rules.md)
+§7 (FP70–FP74), [list-usability-2](../../specs/list-usability-2.md) §5–§6 (LV80–LV89), [price-rules](../../specs/price-rules.md)
 (#549: `planning.sourcing-price`, decision 14). **ADRs:** none of its own (the
 decisions are in the spec, logged on #194); X1 applies [ADR 0041](../../adr/0041-replaceable-decision-rules.md) and the
 kernel's [rule bindings](../../specs/rule-bindings.md).
@@ -269,8 +269,8 @@ P3: `planning.proposals-saved`, `planning.proposals-accepted`, `planning.accepta
   `planning.proposals` under the step's scope. Purchase proposals go without `unitPrice` (`ProposalValidator.ToInput`,
   price-rules decision 14), so the save marks their sourcing price `priceDefaulted`. No scope is refused `planning.scope-required`; a plan with no proposals
   returns `Nothing` with `planning.nothing-to-save`, which the scheduler records as `Skipped`.
-- Views: Manufacturing entries 36 *Material requirements* and 37 *Planned orders* (no scope, no New, the item and
-  location pickers; 37 offers the list action *Save proposals*, prefilled from its filters and every row, see
+- Views: Manufacturing entries 36 *Material requirements* and 37 *Planned orders* (no scope, no New, the item picker,
+  location picker, and `asOf` single-date *Planning date* filter (#544); 37 offers the list action *Save proposals*, prefilled from its filters and every row, see
   [Web](Web.md) "List actions"), 38 *Planning proposals* (the set list, no scope, no New), 90 *Planning setup* (scope `planning.setup`, the parameter list, New opens
   `planning.set-item-parameters`), 91 *Sourcing* (scope `planning.setup`, the sourcing list, New opens
   `planning.set-sourcing`), 92 *Cutting patterns* (scope `planning.setup`, New opens `planning.set-cut-pattern`),
@@ -388,8 +388,6 @@ improve a cut plan, simulate and save, and never to accept.
   virtual coils, and so the cuts' `lengthLeft`, count only what the cut step made.
 - Slitting chains are not planned. When a cut item's material is itself a cut item, the cut step makes no supply of
   it; the part stays uncovered with `planning.cut-chain-unsupported` (PE32(n)).
-- The plan grids (entries 36 and 37) have no `asOf` filter yet: they plan from the company's today; the query and
-  the MCP tool take `asOf`. A follow-up issue adds the filter.
 - The total-rows cap stays as the spec has it (MRP45b).
 - The MCP tool's route operation is the member read `home.read`, the same access every member has to
   `GET /queries/planning.plan`.

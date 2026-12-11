@@ -91,6 +91,7 @@ export function GridViewRenderer({ query, view, client, companyId, currency: bas
 
   // The search box: what is typed, sent after a pause (never per key; Enter at once).
   const [typed, setTyped] = useState(params.q ?? '');
+  const [clearCount, setClearCount] = useState(0);
   const sentQ = useRef(params.q ?? '');
   const timer = useRef<ReturnType<typeof setTimeout> | undefined>(undefined);
   const outsideQ = params.q ?? '';
@@ -217,7 +218,7 @@ export function GridViewRenderer({ query, view, client, companyId, currency: bas
           )}
           {filters.map((filter) => (
             <FilterControl
-              key={filter.field}
+              key={`${filter.field}:${clearCount}`}
               id={`${controlId}-${filter.field}`}
               filter={filter}
               query={query}
@@ -236,6 +237,7 @@ export function GridViewRenderer({ query, view, client, companyId, currency: bas
                 clearTimeout(timer.current);
                 sentQ.current = '';
                 setTyped('');
+                setClearCount((n) => n + 1);
                 change({ ...clearSearchAndFilters(latest.current) });
               }}
             >
@@ -387,6 +389,14 @@ function FilterControl({
             </option>
           ))}
         </select>
+      </div>
+    );
+  }
+
+  if (filter.kind === 'date') {
+    return (
+      <div className="list-filter list-filter-date">
+        <DateWidget id={id} label={label} value={params[filter.field] ?? ''} onChange={(value) => onChange({ [filter.field]: value || undefined })} />
       </div>
     );
   }

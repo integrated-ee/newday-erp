@@ -207,7 +207,7 @@ the test `reports.generatedTypes.test.ts` run it. Used by `src/api/reports.ts`, 
    A required tertiary cell is always a column. Hidden cells are not rendered, so Enter and Tab walk only the shown
    cells and a sales line still ends at Tax category.
 4. **Lists** (`GridViewRenderer`): the query's rows in the view's columns, with search, sortable headers and the view's
-   filters (selects, lookup pickers, date ranges, amount ranges). The server answers every search, sort and filter;
+   filters (selects, lookup pickers, single-date filters such as *Planning date* / `asOf` (#544, list-usability-2 §6 LV85–LV89), date ranges, amount ranges). The server answers every search, sort and filter;
    rows are never filtered or sorted in the browser. A picker filter in the query's `filterMultiple`
    (`MultiReferenceFilter`, filter-pickers FP71–FP74) shows the shared `MultiLookupWidget`: each pick adds a tag
    ("Remove {label}" / "Eemalda {label}", erratum PE14), the values go as one comma-separated parameter, and values
