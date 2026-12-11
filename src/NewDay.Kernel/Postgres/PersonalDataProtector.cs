@@ -80,7 +80,13 @@ internal sealed class PersonalDataProtector
         return _tenant.Value;
     }
 
-    /// <summary>The default key store of a data source: the database <c>{tenant database}_keys</c>.</summary>
-    public static IPersonalDataKeyStore DefaultKeys(NpgsqlDataSource dataSource) =>
-        PostgresPersonalDataKeyStore.Open(PostgresPersonalDataKeyStore.DefaultConnectionString(dataSource.ConnectionString));
+    /// <summary>
+    /// The default key store of a data source: the database <c>{tenant database}_keys</c>, signed in as the data source
+    /// is. It follows the migration setting of whoever opens it (docs/specs/migration-off.md decision 7, #666): with
+    /// <paramref name="createOnFirstUse"/> off it only checks that the key database and its table exist.
+    /// </summary>
+    /// <param name="dataSource">The tenant database.</param>
+    /// <param name="createOnFirstUse">Whether the first use may create the key database and its table.</param>
+    public static IPersonalDataKeyStore DefaultKeys(NpgsqlDataSource dataSource, bool createOnFirstUse) =>
+        PostgresPersonalDataKeyStore.Open(PostgresPersonalDataKeyStore.DefaultConnectionStringOf(dataSource), createOnFirstUse);
 }

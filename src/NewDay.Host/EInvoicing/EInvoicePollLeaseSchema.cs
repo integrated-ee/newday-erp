@@ -6,7 +6,7 @@ namespace NewDay.Host.EInvoicing;
 /// The host's own table of e-invoicing poll leases (spec e-invoicing N93, open question 37): schema
 /// <see cref="Schema"/> with <see cref="Table"/>, one row per tenant, company and lease kind (#307, open question 46:
 /// <see cref="InboundKind"/> for polling received e-invoices, <see cref="DeliveryStatusKind"/> for refreshing delivery
-/// statuses), created like the identity tables by <see cref="NewDayDatabase.MigrateAsync"/> (and by the server on startup while
+/// statuses), created like the identity tables by <see cref="NewDayDatabase.MigrateAsync(Npgsql.NpgsqlDataSource, DatabaseAppRole?, System.Threading.CancellationToken)"/> (and by the server on startup while
 /// <c>Database:MigrateOnStartup</c> is on), never by a kernel migration. The e-invoicing module's lease store reads and writes it.
 /// </summary>
 public static class EInvoicePollLeaseSchema

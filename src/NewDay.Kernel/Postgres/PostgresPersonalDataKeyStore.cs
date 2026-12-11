@@ -31,9 +31,17 @@ public sealed class PostgresPersonalDataKeyStore : IPersonalDataKeyStore, IPerso
 
     private static readonly ConcurrentDictionary<string, bool> Ready = new(StringComparer.Ordinal);
 
-    private readonly string _connectionString;
+    /// <summary>The job that creates the key store when the server may not (docs/specs/migration-off.md decision 7).</summary>
+    private const string RunTheMigration = "run the migration first (NewDay.Server migrate)";
 
-    private PostgresPersonalDataKeyStore(string connectionString) => _connectionString = connectionString;
+    private readonly string _connectionString;
+    private readonly bool _createOnFirstUse;
+
+    private PostgresPersonalDataKeyStore(string connectionString, bool createOnFirstUse)
+    {
+        _connectionString = connectionString;
+        _createOnFirstUse = createOnFirstUse;
+    }
 
     /// <summary>
     /// The key database the kernel uses for a tenant database when <see cref="PostgresKernelOptions.PersonalDataKeys"/>
@@ -49,6 +57,20 @@ public sealed class PostgresPersonalDataKeyStore : IPersonalDataKeyStore, IPerso
         return builder.ConnectionString;
     }
 
+    /// <summary>
+    /// <see cref="DefaultConnectionString(string)"/> of a data source, with its password: a data source's own connection
+    /// string leaves the password out, so it is taken from a connection the data source makes (never opened here).
+    /// </summary>
+    /// <param name="dataSource">The tenant database.</param>
+    internal static string DefaultConnectionStringOf(NpgsqlDataSource dataSource)
+    {
+        ArgumentNullException.ThrowIfNull(dataSource);
+        using var tenant = dataSource.CreateConnection();
+        var keys = DefaultConnectionString(dataSource.ConnectionString);
+        using var clone = tenant.CloneWith(keys);
+        return clone.ConnectionString;
+    }
+
     /// <summary>Opens the store over its own database, creating the database's table on first use.</summary>
     /// <param name="connectionString">The key database (never the tenant database).</param>
     /// <param name="cancellationToken">Cancels the call.</param>
@@ -61,10 +83,86 @@ public sealed class PostgresPersonalDataKeyStore : IPersonalDataKeyStore, IPerso
 
     /// <summary>Opens the store without touching the database; the database and its table are created on first use.</summary>
     /// <param name="connectionString">The key database (never the tenant database).</param>
-    public static PostgresPersonalDataKeyStore Open(string connectionString)
+    public static PostgresPersonalDataKeyStore Open(string connectionString) => Open(connectionString, createOnFirstUse: true);
+
+    /// <summary>
+    /// Opens the store without touching the database. With <paramref name="createOnFirstUse"/> the database and its table
+    /// are created on first use (migration on); without it the first use only checks that both exist
+    /// (<see cref="EnsureCurrentAsync"/>) and throws, creating nothing, until the migration job
+    /// (<see cref="MigrateAsync(string, CancellationToken)"/>) has run; then the same instance works (docs/specs/migration-off.md decision 7, #666).
+    /// </summary>
+    /// <param name="connectionString">The key database (never the tenant database).</param>
+    /// <param name="createOnFirstUse">Whether the first use may create the key database and its table.</param>
+    public static PostgresPersonalDataKeyStore Open(string connectionString, bool createOnFirstUse)
     {
         ArgumentException.ThrowIfNullOrWhiteSpace(connectionString);
-        return new PostgresPersonalDataKeyStore(connectionString);
+        return new PostgresPersonalDataKeyStore(connectionString, createOnFirstUse);
+    }
+
+    /// <summary>
+    /// Creates the key database when it is missing (connecting to the server's <c>postgres</c> database, which needs
+    /// <c>CREATEDB</c>) and its table <c>personal_data_key</c>; the migration job runs it as the owner role. Safe to run
+    /// repeatedly and concurrently; keeps the keys already stored.
+    /// </summary>
+    /// <param name="ownerConnectionString">The key database as the role that owns (or will own) the table.</param>
+    /// <param name="cancellationToken">Cancels the call.</param>
+    /// <exception cref="InvalidOperationException">The key database is missing and the role may not create it.</exception>
+    public static async Task MigrateAsync(string ownerConnectionString, CancellationToken cancellationToken = default)
+    {
+        ArgumentException.ThrowIfNullOrWhiteSpace(ownerConnectionString);
+        await CreateStoreAsync(ownerConnectionString, explainMissingPrivilege: true, cancellationToken).ConfigureAwait(false);
+    }
+
+    /// <summary>
+    /// Creates the table <c>personal_data_key</c> when it is missing, on an open connection to an existing key database
+    /// and inside the caller's transaction: the migration job's table step, run after it has taken over what the server's
+    /// role owned there (docs/specs/migration-off.md decision 7, "Order and verification"). Safe to run repeatedly and
+    /// concurrently.
+    /// </summary>
+    /// <param name="connection">The key database as the role that owns (or will own) the table.</param>
+    /// <param name="transaction">The caller's transaction; the table is created when it commits.</param>
+    /// <param name="cancellationToken">Cancels the call.</param>
+    public static async Task MigrateAsync(NpgsqlConnection connection, NpgsqlTransaction transaction, CancellationToken cancellationToken = default)
+    {
+        ArgumentNullException.ThrowIfNull(connection);
+        ArgumentNullException.ThrowIfNull(transaction);
+        await using (var lockCommand = new NpgsqlCommand("SELECT pg_advisory_xact_lock($1)", connection, transaction))
+        {
+            lockCommand.Parameters.Add(new NpgsqlParameter { Value = CreateLock });
+            await lockCommand.ExecuteNonQueryAsync(cancellationToken).ConfigureAwait(false);
+        }
+
+        await using var create = new NpgsqlCommand(Table, connection, transaction);
+        await create.ExecuteNonQueryAsync(cancellationToken).ConfigureAwait(false);
+    }
+
+    /// <summary>
+    /// Checks, without creating or changing anything, that the key database and its table exist: what a store that may
+    /// not create (<see cref="Open(string, bool)"/>) runs before its first use.
+    /// </summary>
+    /// <param name="connectionString">The key database.</param>
+    /// <param name="cancellationToken">Cancels the call.</param>
+    /// <exception cref="InvalidOperationException">The key database or its table does not exist; the message names the migration.</exception>
+    public static async Task EnsureCurrentAsync(string connectionString, CancellationToken cancellationToken = default)
+    {
+        ArgumentException.ThrowIfNullOrWhiteSpace(connectionString);
+        var name = DatabaseName(connectionString);
+        try
+        {
+            await using var connection = new NpgsqlConnection(connectionString);
+            await connection.OpenAsync(cancellationToken).ConfigureAwait(false);
+            await using var command = new NpgsqlCommand("SELECT to_regclass('personal_data_key') IS NOT NULL", connection);
+            if (await command.ExecuteScalarAsync(cancellationToken).ConfigureAwait(false) is not true)
+            {
+                throw new InvalidOperationException(
+                    $"The personal-data key table does not exist in the key database {name}, and this server does not create it; {RunTheMigration}.");
+            }
+        }
+        catch (PostgresException e) when (e.SqlState == PostgresErrorCodes.InvalidCatalogName)
+        {
+            throw new InvalidOperationException(
+                $"The personal-data key database {name} does not exist, and this server does not create it; {RunTheMigration}.", e);
+        }
     }
 
     /// <inheritdoc />
@@ -322,7 +420,10 @@ public sealed class PostgresPersonalDataKeyStore : IPersonalDataKeyStore, IPerso
         }
     }
 
-    /// <summary>Creates the key database (on the same server, when it is missing) and its table, once per process.</summary>
+    /// <summary>
+    /// Creates the key database (on the same server, when it is missing) and its table, or with create on first use off
+    /// only checks that they exist; once per process and connection string after it succeeded.
+    /// </summary>
     private async Task EnsureAsync(CancellationToken cancellationToken)
     {
         if (Ready.ContainsKey(_connectionString))
@@ -330,15 +431,29 @@ public sealed class PostgresPersonalDataKeyStore : IPersonalDataKeyStore, IPerso
             return;
         }
 
+        if (_createOnFirstUse)
+        {
+            await CreateStoreAsync(_connectionString, explainMissingPrivilege: false, cancellationToken).ConfigureAwait(false);
+        }
+        else
+        {
+            await EnsureCurrentAsync(_connectionString, cancellationToken).ConfigureAwait(false);
+        }
+
+        Ready[_connectionString] = true;
+    }
+
+    /// <summary>Creates the key database (on the same server, when it is missing) and its table.</summary>
+    private static async Task CreateStoreAsync(string connectionString, bool explainMissingPrivilege, CancellationToken cancellationToken)
+    {
         try
         {
-            await CreateTableAsync(cancellationToken).ConfigureAwait(false);
+            await CreateTableAsync(connectionString, cancellationToken).ConfigureAwait(false);
         }
         catch (PostgresException e) when (e.SqlState == PostgresErrorCodes.InvalidCatalogName)
         {
-            var target = new NpgsqlConnectionStringBuilder(_connectionString);
-            var name = target.Database ?? throw new InvalidOperationException("The key store's connection string names no database.");
-            var server = new NpgsqlConnectionStringBuilder(_connectionString) { Database = "postgres", Pooling = false };
+            var name = DatabaseName(connectionString);
+            var server = new NpgsqlConnectionStringBuilder(connectionString) { Database = "postgres", Pooling = false };
             await using (var connection = new NpgsqlConnection(server.ConnectionString))
             {
                 await connection.OpenAsync(cancellationToken).ConfigureAwait(false);
@@ -351,30 +466,29 @@ public sealed class PostgresPersonalDataKeyStore : IPersonalDataKeyStore, IPerso
                 {
                     // Created by a concurrent first use.
                 }
+                catch (PostgresException denied) when (explainMissingPrivilege && denied.SqlState == PostgresErrorCodes.InsufficientPrivilege)
+                {
+                    throw new InvalidOperationException(
+                        $"The personal-data key database {name} does not exist and the migration's role may not create it: it needs the CREATEDB privilege, or create the database first and grant the role CREATE on its public schema.",
+                        denied);
+                }
             }
 
-            await CreateTableAsync(cancellationToken).ConfigureAwait(false);
+            await CreateTableAsync(connectionString, cancellationToken).ConfigureAwait(false);
         }
-
-        Ready[_connectionString] = true;
     }
 
-    private async Task CreateTableAsync(CancellationToken cancellationToken)
+    /// <summary>The database a connection string names.</summary>
+    private static string DatabaseName(string connectionString) =>
+        new NpgsqlConnectionStringBuilder(connectionString).Database
+            ?? throw new InvalidOperationException("The key store's connection string names no database.");
+
+    private static async Task CreateTableAsync(string connectionString, CancellationToken cancellationToken)
     {
-        await using var connection = new NpgsqlConnection(_connectionString);
+        await using var connection = new NpgsqlConnection(connectionString);
         await connection.OpenAsync(cancellationToken).ConfigureAwait(false);
         await using var transaction = await connection.BeginTransactionAsync(cancellationToken).ConfigureAwait(false);
-        await using (var lockCommand = new NpgsqlCommand("SELECT pg_advisory_xact_lock($1)", connection, transaction))
-        {
-            lockCommand.Parameters.Add(new NpgsqlParameter { Value = CreateLock });
-            await lockCommand.ExecuteNonQueryAsync(cancellationToken).ConfigureAwait(false);
-        }
-
-        await using (var create = new NpgsqlCommand(Table, connection, transaction))
-        {
-            await create.ExecuteNonQueryAsync(cancellationToken).ConfigureAwait(false);
-        }
-
+        await MigrateAsync(connection, transaction, cancellationToken).ConfigureAwait(false);
         await transaction.CommitAsync(cancellationToken).ConfigureAwait(false);
     }
 }

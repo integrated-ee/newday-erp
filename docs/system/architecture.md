@@ -295,7 +295,7 @@ tables). In outline:
 | `personal_data_reference`, `erasure_log_head`, `erasure_log_pending` | which commands named which subject; erasure log state | |
 
 Personal texts are sealed with per-subject keys kept outside the database (`PostgresPersonalDataKeyStore`, by default
-database `{tenant database}_keys`); erasure shreds the keys and appends to a file-based erasure log
+database `{tenant database}_keys`, created by the `migrate` job, or by the server only with migration on); erasure shreds the keys and appends to a file-based erasure log
 (`PersonalData:ErasureLogDirectory`). The identity store (EF Core, schema `identity`) and module tables such as the
 e-invoicing poll leases live in the same database. Business data is written only by the kernel (design rule 1).
 
@@ -361,7 +361,9 @@ the AppHost runs the app on port 5173 against the real server. Decisions: [ADR 0
 `aspire run` (or `dotnet run --project src/NewDay.AppHost`) starts PostgreSQL 17, Gotenberg (PDF rendering, JavaScript
 off), Mailpit (catches email), the server and the web app; nothing needs Azure. External services (e-invoice operator,
 tax authority filing, registries, ECB rates) have local fakes selected by configuration. With
-`Database:MigrateOnStartup` on (the default) the kernel migrates its tables on first use.
+`Database:MigrateOnStartup` on (the default) the kernel migrates its tables on first use. With it off, the host checks
+the database at start: outside Development and Testing it refuses to start until `NewDay.Server migrate` has run
+(#666).
 
 In Azure there are two small environments, both built from `infra/` and described in
 [`infra/README.md`](../../infra/README.md): `dev` (capped, for trying things out) and `live` (our own books, #668).
