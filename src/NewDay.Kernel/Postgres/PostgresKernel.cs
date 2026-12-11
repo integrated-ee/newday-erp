@@ -72,7 +72,7 @@ public sealed partial class PostgresKernel : IKernel, IPlanLimits, IKernelHistor
         _options = options ?? new PostgresKernelOptions();
         ArgumentOutOfRangeException.ThrowIfLessThan(_options.MaxAttempts, 1);
         _runner = new PlanRunner(catalog, _options.MaxSteps, _options.Time, hasErasureLog: _options.ErasureLog is not null);
-        _personal = new PersonalDataProtector(dataSource, _options.PersonalDataKeys ?? defaultKeys ?? PersonalDataProtector.DefaultKeys(dataSource));
+        _personal = new PersonalDataProtector(dataSource, _options.PersonalDataKeys ?? defaultKeys ?? PersonalDataProtector.DefaultKeys(dataSource, _options.MigrateOnFirstUse));
         _events = new EventStore(catalog, _personal);
         _hot = new HotStreamTracker(_options.HotStreamWindow, _options.Time);
         _ownsDataSource = ownsDataSource;
@@ -114,7 +114,11 @@ public sealed partial class PostgresKernel : IKernel, IPlanLimits, IKernelHistor
     public EventSubscriber Subscriber(string name) =>
         new(_db, Catalog, name, _personal.Keys, _options.MigrateOnFirstUse) { Ready = EnsureMigratedAsync };
 
-    /// <summary>Creates a kernel for a connection string with these modules installed, migrating the schema. The kernel owns and disposes its data source.</summary>
+    /// <summary>
+    /// Creates a kernel for a connection string with these modules installed, migrating the schema (with
+    /// <see cref="PostgresKernelOptions.MigrateOnFirstUse"/> off it only checks that the schema is current, and its default
+    /// key store creates nothing). The kernel owns and disposes its data source.
+    /// </summary>
     /// <param name="connectionString">The tenant database.</param>
     /// <param name="modules">The modules, in hook order.</param>
     /// <param name="options">Settings; defaults when null.</param>
@@ -125,10 +129,23 @@ public sealed partial class PostgresKernel : IKernel, IPlanLimits, IKernelHistor
         var catalog = ModuleCatalog.Build(modules);
         var dataSource = NpgsqlDataSource.Create(connectionString);
         var kernel = new PostgresKernel(
-            dataSource, catalog, options, ownsDataSource: true, PostgresPersonalDataKeyStore.Open(PostgresPersonalDataKeyStore.DefaultConnectionString(connectionString)));
+            dataSource,
+            catalog,
+            options,
+            ownsDataSource: true,
+            PostgresPersonalDataKeyStore.Open(PostgresPersonalDataKeyStore.DefaultConnectionString(connectionString), options?.MigrateOnFirstUse ?? true));
         try
         {
-            await KernelSchema.MigrateAsync(dataSource, cancellationToken).ConfigureAwait(false);
+            // With MigrateOnFirstUse off nothing is created: the schema must be current (docs/specs/migration-off.md, #666).
+            if (kernel._options.MigrateOnFirstUse)
+            {
+                await KernelSchema.MigrateAsync(dataSource, cancellationToken).ConfigureAwait(false);
+            }
+            else
+            {
+                await KernelSchema.EnsureCurrentAsync(dataSource, cancellationToken).ConfigureAwait(false);
+            }
+
             await kernel.BuildOnFirstUseAsync(cancellationToken).ConfigureAwait(false);
 
             // Spec personal-data PD56: nothing public runs before the erasure log is checked and pending erasures applied.

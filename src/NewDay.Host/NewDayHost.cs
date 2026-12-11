@@ -78,10 +78,22 @@ public static partial class NewDayHost
             // Personal data (#51): the subjects' keys live outside the tenant database (PersonalData:KeysConnectionString, by
             // default the database {tenant}_keys on the same server); erasure needs an erasure log, a folder backed up apart
             // from the database (PersonalData:ErasureLogDirectory); without one the kernel refuses to erase.
-            var keys = PostgresPersonalDataKeyStore.Open(
-                builder.Configuration[KeysConnectionStringKey] is { Length: > 0 } keysConnectionString
-                    ? keysConnectionString
-                    : PostgresPersonalDataKeyStore.DefaultConnectionString(connectionString));
+            // With migration off the key store is the migration job's: the server only checks it (spec migration-off decision 7).
+            var keysConnectionString = builder.Configuration[KeysConnectionStringKey] is { Length: > 0 } configuredKeys
+                ? configuredKeys
+                : PostgresPersonalDataKeyStore.DefaultConnectionString(connectionString);
+            var keys = PostgresPersonalDataKeyStore.Open(keysConnectionString, createOnFirstUse: migrate);
+            if (!migrate)
+            {
+                // Before any hosted service starts, the database must be migrated (spec migration-off decisions 5 and 6).
+                builder.Services.AddSingleton<IHostedService>(services => new DatabaseStartCheck(
+                    services.GetRequiredService<NpgsqlDataSource>(),
+                    keysConnectionString,
+                    services.GetRequiredService<IHostEnvironment>(),
+                    services.GetRequiredService<IConfiguration>(),
+                    services.GetRequiredService<ILogger<DatabaseStartCheck>>()));
+            }
+
             var erasureLog = builder.Configuration[ErasureLogDirectoryKey] is { Length: > 0 } logDirectory ? new FilePersonalDataErasureLog(logDirectory) : null;
             builder.Services.AddSingleton<IKernel>(services => new PostgresKernel(
                 services.GetRequiredService<NpgsqlDataSource>(),
@@ -131,6 +143,17 @@ public static partial class NewDayHost
         HostedModules.AddServices(builder, installed, withDatabase);
         return builder;
     }
+
+    /// <summary>
+    /// Configuration key of how long a server with <c>Database:MigrateOnStartup</c> off waits for an unreachable database
+    /// before it fails to start outside Development and Testing, in seconds (default
+    /// <see cref="DefaultStartWaitSeconds"/>; 0 checks once). A database that is reachable but not migrated fails at once
+    /// (docs/specs/migration-off.md decision 5).
+    /// </summary>
+    public const string StartWaitSecondsKey = "Database:StartWaitSeconds";
+
+    /// <summary>The default of <see cref="StartWaitSecondsKey"/>: the migration job's own wait.</summary>
+    internal const int DefaultStartWaitSeconds = 180;
 
     /// <summary>Configuration key of the subjects' key store (spec personal-data decision 4); the database <c>{tenant}_keys</c> when empty.</summary>
     public const string KeysConnectionStringKey = "PersonalData:KeysConnectionString";

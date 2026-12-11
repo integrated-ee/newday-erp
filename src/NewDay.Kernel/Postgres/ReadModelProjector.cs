@@ -53,7 +53,7 @@ public sealed class ReadModelProjector : IReadModelStore
         _db = dataSource ?? throw new ArgumentNullException(nameof(dataSource));
         _catalog = catalog ?? throw new ArgumentNullException(nameof(catalog));
         ArgumentOutOfRangeException.ThrowIfLessThan(batchSize, 1);
-        _personal = new PersonalDataProtector(dataSource, personalDataKeys ?? PersonalDataProtector.DefaultKeys(dataSource));
+        _personal = new PersonalDataProtector(dataSource, personalDataKeys ?? PersonalDataProtector.DefaultKeys(dataSource, migrateOnFirstUse));
         _events = new EventStore(catalog, _personal);
         _migrateOnFirstUse = migrateOnFirstUse;
         _batchSize = batchSize;
