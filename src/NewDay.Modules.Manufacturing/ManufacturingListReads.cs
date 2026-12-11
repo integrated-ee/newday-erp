@@ -521,6 +521,23 @@ internal static class ManufacturingViews
         return view.ToJsonString();
     }
 
+    /// <summary>An app page in the Manufacturing section (docs/specs/shop-floor-planning-board.md, #154).</summary>
+    private static string Page(string id, string page, int navOrder, string en, string et, string[] enKeywords, string[] etKeywords) => new JsonObject
+    {
+        ["id"] = id,
+        ["version"] = 1,
+        ["kind"] = "page",
+        ["title"] = new JsonObject { ["en"] = en, ["et"] = et },
+        ["page"] = page,
+        ["section"] = Section(),
+        ["navOrder"] = navOrder,
+        ["keywords"] = new JsonObject
+        {
+            ["en"] = new JsonArray([.. enKeywords.Select(k => (JsonNode)k)]),
+            ["et"] = new JsonArray([.. etKeywords.Select(k => (JsonNode)k)]),
+        },
+    }.ToJsonString();
+
     /// <summary>A line-number or lot picker hint (mechanism 6): the lookup and its filters.</summary>
     private static JsonObject Picker(string lookup, params (string Name, string Value)[] filters) => new()
     {
@@ -540,7 +557,23 @@ internal static class ManufacturingViews
     internal static readonly string[] All =
     [
         Grid(ProductionReadNames.OrderList, 10, "Production orders", "Tootmistellimused", null, "production.create-order", ["itemNo", "locationCode", "status", "startDate"]),
+        Page(
+            "production.shop-floor",
+            "shop-floor",
+            15,
+            "Shop floor terminal",
+            "Tootmistsehhi terminal",
+            ["shop floor", "terminal", "operator", "capture", "time", "consumption", "output"],
+            ["tootmistsehh", "terminal", "operaator", "tööaeg", "materjalikulu", "toodang"]),
         Grid(ProductionReadNames.PostingList, 20, "Production postings", "Tootmiskanded", null, "false", ["kind", "orderNo", "reversed", "itemNo", "postingDate"]),
+        Page(
+            "production.planning-board",
+            "planning-board",
+            25,
+            "Planning board",
+            "Planeerimistahvel",
+            ["planning board", "schedule", "gantt", "capacity", "work center", "reschedule"],
+            ["planeerimistahvel", "graafik", "tootmisplaan", "töökeskus", "ajastamine"]),
         Grid(ProductionReadNames.Wip, 30, "Work in progress", "Lõpetamata toodang", null, "false", ["closed"]),
         Grid(ProductionReadNames.WipReconciliation, 32, "WIP reconciliation", "Lõpetamata toodangu võrdlus", "cost.adjust", "false", ["differenceOnly"]),
         Grid(ProductionReadNames.Absorption, 35, "Absorption", "Kapitaliseerimine", null, "false", ["workCenterCode", "ruleCode", "period"]),

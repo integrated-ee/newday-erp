@@ -61,6 +61,44 @@
     }
   },
   {
+    "id": "production.shop-floor",
+    "version": 1,
+    "kind": "page",
+    "title": {
+      "en": "Shop floor terminal",
+      "et": "Tootmistsehhi terminal"
+    },
+    "page": "shop-floor",
+    "section": {
+      "id": "manufacturing",
+      "title": {
+        "en": "Manufacturing",
+        "et": "Tootmine"
+      },
+      "order": 27
+    },
+    "navOrder": 15,
+    "keywords": {
+      "en": [
+        "shop floor",
+        "terminal",
+        "operator",
+        "capture",
+        "time",
+        "consumption",
+        "output"
+      ],
+      "et": [
+        "tootmistsehh",
+        "terminal",
+        "operaator",
+        "tööaeg",
+        "materjalikulu",
+        "toodang"
+      ]
+    }
+  },
+  {
     "id": "production.posting-list",
     "version": 1,
     "kind": "grid",
@@ -96,6 +134,42 @@
       }
     ],
     "create": false
+  },
+  {
+    "id": "production.planning-board",
+    "version": 1,
+    "kind": "page",
+    "title": {
+      "en": "Planning board",
+      "et": "Planeerimistahvel"
+    },
+    "page": "planning-board",
+    "section": {
+      "id": "manufacturing",
+      "title": {
+        "en": "Manufacturing",
+        "et": "Tootmine"
+      },
+      "order": 27
+    },
+    "navOrder": 25,
+    "keywords": {
+      "en": [
+        "planning board",
+        "schedule",
+        "gantt",
+        "capacity",
+        "work center",
+        "reschedule"
+      ],
+      "et": [
+        "planeerimistahvel",
+        "graafik",
+        "tootmisplaan",
+        "töökeskus",
+        "ajastamine"
+      ]
+    }
   },
   {
     "id": "production.wip",

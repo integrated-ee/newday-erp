@@ -673,7 +673,8 @@ Consumption's reservation draw-down follows erratum E67 (Reservations, above).
     `fixed`). The `item` record gains *Production orders* and *Reserved for production*.
   - Views: the five grids of the *Manufacturing* section (*Production orders* 10 with *New production order*,
     *Production postings* 20, *Work in progress* 30, *WIP reconciliation* 32 for `cost.adjust`, *Absorption* 35), each
-    naming the filters its query can show (LV50), and thin form views for every production command with the
+    naming the filters its query can show (LV50), two `page` views (*Shop floor terminal* 15 → `/manufacturing/shop-floor`
+    and *Planning board* 25 → `/manufacturing/planning-board`, spec [shop-floor-planning-board](../../specs/shop-floor-planning-board.md), #154), and thin form views for every production command with the
     line-number and lot pickers as field hints and, on `item.change-costing-method`, a query preview of
     `item.costing-method-change-effect`.
   - The M2 commands carry en/et labels on every member (nested ones too), references, options and hints;
