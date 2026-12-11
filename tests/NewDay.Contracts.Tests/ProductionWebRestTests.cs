@@ -1,4 +1,5 @@
 using System.Net;
+using System.Text.Json;
 using System.Text.Json.Nodes;
 using Microsoft.AspNetCore.Builder;
 using Microsoft.AspNetCore.TestHost;
@@ -131,5 +132,40 @@ public sealed class ProductionWebRestTests : IAsyncLifetime
         // [SCENARIO] production.unit-costs: "orderNo is required (without it 400 query.parameter-required, field orderNo)".
         var error = await RefusedAsync("/queries/production.unit-costs");
         Assert.Equal(("query.parameter-required", "orderNo"), (error.Code, error.Field));
+    }
+
+    [Fact]
+    public async Task Issue538_wip_reconciliation_sends_summary_header_and_explain_accepts_withoutCostObject()
+    {
+        using var response = await Client.GetAsync("/queries/production.wip-reconciliation?limit=5", Ct);
+        Assert.Equal(HttpStatusCode.OK, response.StatusCode);
+        Assert.True(response.Headers.TryGetValues(ReadPaths.QuerySummaryHeader, out var values));
+        using var summary = JsonDocument.Parse(Assert.Single(values));
+        Assert.Equal(JsonValueKind.Object, summary.RootElement.ValueKind);
+        Assert.True(summary.RootElement.TryGetProperty("accountBalance", out _));
+        Assert.True(summary.RootElement.TryGetProperty("referencedLedgerWip", out _));
+        Assert.True(summary.RootElement.TryGetProperty("unreferencedDifference", out _));
+        var accounts = summary.RootElement.GetProperty("accounts");
+        Assert.Equal(JsonValueKind.Array, accounts.ValueKind);
+        string targetJson;
+        if (accounts.GetArrayLength() > 0)
+        {
+            var explainTarget = accounts[0].GetProperty("explainUnreferenced");
+            Assert.Equal("balance", explainTarget.GetProperty("kind").GetString());
+            Assert.True(explainTarget.GetProperty("withoutCostObject").GetBoolean());
+            targetJson = explainTarget.GetRawText();
+        }
+        else
+        {
+            targetJson = """{"kind":"balance","account":"1520","withoutCostObject":true}""";
+        }
+
+        using var explain = await Client.PostAsync(
+            ContractEndpoints.ExplainPath,
+            new StringContent($$"""{"target":{{targetJson}},"maxEntries":5}""", System.Text.Encoding.UTF8, "application/json"),
+            Ct);
+        Assert.Equal(HttpStatusCode.OK, explain.StatusCode);
+        using var body = JsonDocument.Parse(await explain.Content.ReadAsStringAsync(Ct));
+        Assert.True(body.RootElement.GetProperty("target").GetProperty("withoutCostObject").GetBoolean());
     }
 }

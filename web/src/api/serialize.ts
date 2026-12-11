@@ -211,6 +211,7 @@ export function serializeExplainRequest(target: ExplainTarget, page?: { after?: 
       if (target.party) parts.push(`"party":${JSON.stringify({ kind: target.party.kind, id: target.party.id })}`);
       if (target.from) parts.push(`"from":${JSON.stringify(target.from)}`);
       if (target.to) parts.push(`"to":${JSON.stringify(target.to)}`);
+      if (target.withoutCostObject) parts.push('"withoutCostObject":true');
       break;
     }
     case 'entry':

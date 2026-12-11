@@ -104,6 +104,30 @@ public interface IExplainService
     }
 
     /// <summary>
+    /// For each G/L account in <paramref name="accounts"/>, the primary-ledger balance split into lines carrying a cost
+    /// object (<see cref="AccountCostObjectBalance.Referenced"/>) and lines without one
+    /// (<see cref="AccountCostObjectBalance.Unreferenced"/>), read from an O(1) balance source where the kernel keeps one
+    /// (#538). An account without lines has zero for both.
+    /// </summary>
+    /// <param name="context">The caller's tenant, company and actor.</param>
+    /// <param name="accounts">The account numbers.</param>
+    /// <param name="cancellationToken">Cancels the call.</param>
+    async Task<IReadOnlyDictionary<string, AccountCostObjectBalance>> AccountCostObjectBalancesAsync(
+        CommandContext context, IReadOnlyCollection<string> accounts, CancellationToken cancellationToken = default)
+    {
+        ArgumentNullException.ThrowIfNull(accounts);
+        var balances = new Dictionary<string, AccountCostObjectBalance>(StringComparer.Ordinal);
+        foreach (var account in accounts.Distinct(StringComparer.Ordinal))
+        {
+            var total = (await ExplainAsync(context, new ExplainRequest(new BalanceTarget(account), MaxEntries: 1) { NameAccounts = false }, cancellationToken).ConfigureAwait(false))?.Amount ?? 0m;
+            var unreferenced = (await ExplainAsync(context, new ExplainRequest(new BalanceTarget(account, WithoutCostObject: true), MaxEntries: 1) { NameAccounts = false }, cancellationToken).ConfigureAwait(false))?.Amount ?? 0m;
+            balances[account] = new AccountCostObjectBalance(account, total - unreferenced, unreferenced);
+        }
+
+        return balances;
+    }
+
+    /// <summary>
     /// One page of the primary-ledger journal lines on a G/L account in the caller's company, newest posting first
     /// (entry sequence descending, then line index ascending): what an account's journal shows (spec chart-of-accounts
     /// A8). Lines of every posting date are listed. The default reads the account's whole explanation; the kernel's
@@ -346,10 +370,25 @@ public abstract record ExplainTarget;
 /// command index (erratum E86, ADR 0039): e.g. what one command posted to an account.
 /// </param>
 /// <param name="ClosingEntries">Which entries count by their closing mark (docs/specs/year-end-close.md); every entry by default.</param>
+/// <param name="WithoutCostObject">When true, only lines with no cost object count (#538; cannot be combined with <paramref name="CostObject"/>).</param>
 public sealed record BalanceTarget(
     string? Account = null, PartyRef? Party = null, DateOnly? From = null, DateOnly? To = null, StockRef? Stock = null, CostObjectRef? CostObject = null, Guid? CommandId = null,
-    ClosingEntries ClosingEntries = ClosingEntries.Include)
+    ClosingEntries ClosingEntries = ClosingEntries.Include,
+    bool WithoutCostObject = false)
     : ExplainTarget;
+
+/// <summary>
+/// An account's primary-ledger balance split into lines with a cost object and lines without one (#538), from an O(1)
+/// balance source rather than a journal scan.
+/// </summary>
+/// <param name="Account">The account number.</param>
+/// <param name="Referenced">The sum of primary-ledger lines on the account that carry a cost object.</param>
+/// <param name="Unreferenced">The sum of primary-ledger lines on the account that carry no cost object.</param>
+public sealed record AccountCostObjectBalance(string Account, decimal Referenced, decimal Unreferenced)
+{
+    /// <summary>The account's total primary-ledger balance (<see cref="Referenced"/> + <see cref="Unreferenced"/>).</summary>
+    public decimal Total => Referenced + Unreferenced;
+}
 
 /// <summary>
 /// An account's balance split by stock reference (docs/specs/inventory.md, ADR 0032 item 3): what an inventory account holds

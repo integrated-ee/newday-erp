@@ -49,6 +49,17 @@ public sealed class ExplainService : IExplainService, IRecordHistory
     }
 
     /// <inheritdoc />
+    public async Task<IReadOnlyDictionary<string, AccountCostObjectBalance>> AccountCostObjectBalancesAsync(
+        CommandContext context, IReadOnlyCollection<string> accounts, CancellationToken cancellationToken = default)
+    {
+        ArgumentNullException.ThrowIfNull(context);
+        ArgumentNullException.ThrowIfNull(accounts);
+        var found = await _history.SummarizeCostObjectBalancesAsync(context.Tenant, context.Company, accounts, cancellationToken).ConfigureAwait(false);
+        return accounts.Distinct(StringComparer.Ordinal)
+            .ToDictionary(a => a, a => found.GetValueOrDefault(a) ?? new AccountCostObjectBalance(a, 0m, 0m), StringComparer.Ordinal);
+    }
+
+    /// <inheritdoc />
     public Task<IReadOnlyList<JournalAccountTotals>> SummarizeJournalAsync(CommandContext context, JournalLineQuery query, CancellationToken cancellationToken = default)
     {
         ArgumentNullException.ThrowIfNull(context);
@@ -415,7 +426,12 @@ public sealed class ExplainService : IExplainService, IRecordHistory
                     throw new ArgumentException("The balance's From date is after its To date.", nameof(target));
                 }
 
-                return (new EntryQuery(Account: b.Account, Party: b.Party, From: b.From, To: b.To, Stock: b.Stock, CostObject: b.CostObject, CommandId: b.CommandId, ClosingEntries: b.ClosingEntries), null);
+                if (b.WithoutCostObject && b.CostObject is not null)
+                {
+                    throw new ArgumentException("A balance cannot filter by both a cost object and withoutCostObject.", nameof(target));
+                }
+
+                return (new EntryQuery(Account: b.Account, Party: b.Party, From: b.From, To: b.To, Stock: b.Stock, CostObject: b.CostObject, CommandId: b.CommandId, ClosingEntries: b.ClosingEntries, WithoutCostObject: b.WithoutCostObject), null);
             case EntryTarget e:
                 return (new EntryQuery(Sequence: e.Sequence), null);
             case JournalLineTarget l:

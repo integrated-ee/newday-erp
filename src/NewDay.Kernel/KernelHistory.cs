@@ -147,6 +147,35 @@ public interface IKernelHistory : IStreamLog
     }
 
     /// <summary>
+    /// For each account in <paramref name="accounts"/>, the primary-ledger balance split into lines carrying a cost object
+    /// and lines without one (#538), read from an O(1) balance source where the kernel keeps one. Accounts without lines
+    /// are left out. The default totals each account with <see cref="SummarizeEntriesAsync"/>.
+    /// </summary>
+    /// <param name="tenant">The tenant.</param>
+    /// <param name="company">The company.</param>
+    /// <param name="accounts">The account numbers.</param>
+    /// <param name="cancellationToken">Cancels the call.</param>
+    async Task<IReadOnlyDictionary<string, AccountCostObjectBalance>> SummarizeCostObjectBalancesAsync(
+        TenantId tenant, CompanyId company, IReadOnlyCollection<string> accounts, CancellationToken cancellationToken = default)
+    {
+        ArgumentNullException.ThrowIfNull(accounts);
+        var balances = new Dictionary<string, AccountCostObjectBalance>(StringComparer.Ordinal);
+        foreach (var account in accounts.Distinct(StringComparer.Ordinal))
+        {
+            var total = await SummarizeEntriesAsync(tenant, company, new EntryQuery(Account: account), cancellationToken).ConfigureAwait(false);
+            if (total.EntryCount == 0)
+            {
+                continue;
+            }
+
+            var unreferenced = await SummarizeEntriesAsync(tenant, company, new EntryQuery(Account: account, WithoutCostObject: true), cancellationToken).ConfigureAwait(false);
+            balances[account] = new AccountCostObjectBalance(account, total.Amount - unreferenced.Amount, unreferenced.Amount);
+        }
+
+        return balances;
+    }
+
+    /// <summary>
     /// One page of the committed entries of a company that match <paramref name="query"/>, newest first (sequence
     /// descending), whole: what an account's journal lists. The default reads every match with
     /// <see cref="FindEntriesAsync"/>; stores override it with one bounded read.
@@ -673,6 +702,7 @@ public sealed record EntryTotals(int EntryCount, decimal Amount, string? Currenc
 /// <param name="CostObject">Only lines with this cost object (e.g. a production order's reference; ADR 0039).</param>
 /// <param name="CommandId">Only entries the command with this id posted (erratum E86, ADR 0039).</param>
 /// <param name="ClosingEntries">Which entries count by their closing mark (docs/specs/year-end-close.md); every entry by default.</param>
+/// <param name="WithoutCostObject">When true, only lines with no cost object match (#538).</param>
 public sealed record EntryQuery(
     long? Sequence = null,
     string? DocumentNo = null,
@@ -683,7 +713,8 @@ public sealed record EntryQuery(
     StockRef? Stock = null,
     CostObjectRef? CostObject = null,
     Guid? CommandId = null,
-    ClosingEntries ClosingEntries = ClosingEntries.Include)
+    ClosingEntries ClosingEntries = ClosingEntries.Include,
+    bool WithoutCostObject = false)
 {
     /// <summary>True when <paramref name="line"/> is on the primary ledger and passes the account and party filters.</summary>
     /// <param name="line">A journal line.</param>
@@ -694,7 +725,8 @@ public sealed record EntryQuery(
             && (Account is null || string.Equals(line.Account, Account, StringComparison.Ordinal))
             && (Party is null || line.Party == Party)
             && (Stock is null || line.Stock == Stock)
-            && (CostObject is null || line.CostObject == CostObject);
+            && (CostObject is null || line.CostObject == CostObject)
+            && (!WithoutCostObject || line.CostObject is null);
     }
 
     /// <summary>True when <paramref name="entry"/> passes the entry filters and has at least one line that <see cref="MatchesLine"/>.</summary>

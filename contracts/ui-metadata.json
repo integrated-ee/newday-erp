@@ -1,5 +1,5 @@
 {
-  "version": "sha256:4d4df98f1849bb14",
+  "version": "sha256:530bf68cd0866ebf",
   "languages": [
     "en",
     "et"
@@ -137158,6 +137158,16 @@
         "nextStep": {
           "en": "Compare production.wip with the WIP account's balance instead.",
           "et": "Võrdle selle asemel päringut production.wip lõpetamata toodangu konto saldoga."
+        }
+      },
+      "production.wip-unreferenced-balance": {
+        "message": {
+          "en": "WIP account {account} has {balance} on lines without a production reference.",
+          "et": "Lõpetamata toodangu kontol {account} on tootmisviiteta ridadel {balance}."
+        },
+        "nextStep": {
+          "en": "Explain WIP account {account} filtered to lines without a cost object.",
+          "et": "Selgita lõpetamata toodangu kontot {account}, filtreerides ilma kuluobjektita read."
         }
       },
       "project-entry.after-up-to": {

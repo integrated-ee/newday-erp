@@ -63,6 +63,8 @@ public sealed partial class PostgresKernel
         // ones wait at their projection write, which follows their journal writes: the lines read below are then exactly
         // those whose rows were written, and a commit still in flight adds its own lines to the rebuilt rows after this
         // commits. Index rows are written with their lines, so the lines a statement sees have theirs (or lack them for good).
+        // Lock account_cost_object_balance before account_period_balance (same order as commits) so rebuild never deadlocks.
+        await Sql.ExecuteAsync(connection, transaction, "LOCK TABLE account_cost_object_balance IN EXCLUSIVE MODE", cancellationToken).ConfigureAwait(false);
         await Sql.ExecuteAsync(connection, transaction, "LOCK TABLE account_period_balance IN EXCLUSIVE MODE", cancellationToken).ConfigureAwait(false);
         await Sql.ExecuteAsync(
             connection,
@@ -74,6 +76,20 @@ public sealed partial class PostgresKernel
             WHERE l.ledger IS NULL
             ORDER BY e.company, l.account COLLATE "C", e.posting_date, l.entry_id, l.line_no
             ON CONFLICT DO NOTHING
+            """,
+            cancellationToken).ConfigureAwait(false);
+        await Sql.ExecuteAsync(connection, transaction, "DELETE FROM account_cost_object_balance", cancellationToken).ConfigureAwait(false);
+        await Sql.ExecuteAsync(
+            connection,
+            transaction,
+            """
+            INSERT INTO account_cost_object_balance (company, account, referenced, unreferenced)
+            SELECT e.company, l.account,
+                   coalesce(sum(l.amount) FILTER (WHERE l.cost_object_kind IS NOT NULL), 0),
+                   coalesce(sum(l.amount) FILTER (WHERE l.cost_object_kind IS NULL), 0)
+            FROM journal_line l JOIN journal_entry e ON e.id = l.entry_id
+            WHERE l.ledger IS NULL
+            GROUP BY e.company, l.account
             """,
             cancellationToken).ConfigureAwait(false);
         await Sql.ExecuteAsync(connection, transaction, "DELETE FROM account_period_balance", cancellationToken).ConfigureAwait(false);

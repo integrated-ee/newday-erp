@@ -316,7 +316,7 @@ public sealed class McpExplainTests
         ProviderSchema.AssertSafe(schema, explain.Name);
         Assert.Equal(new[] { "kind" }, Strings(schema["required"]));
         Assert.Equal(
-            new[] { "account", "after", "documentNo", "from", "kind", "line", "maxEntries", "partyId", "partyKind", "sequence", "to" }.Order(StringComparer.Ordinal).ToArray(),
+            new[] { "account", "after", "documentNo", "from", "kind", "line", "maxEntries", "partyId", "partyKind", "sequence", "to", "withoutCostObject" }.Order(StringComparer.Ordinal).ToArray(),
             Keys(schema["properties"]));
         Assert.Equal(new[] { "string" }, Types(Obj(Obj(schema["properties"])["kind"])["type"]));
         Assert.True(explain.Annotations?.ReadOnlyHint, "explain never commits.");

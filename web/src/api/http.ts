@@ -75,6 +75,8 @@ export const COMPANY_HEADER = 'X-Company-Id';
 
 /** The response header that names the next page of a list query (ReadPaths.NextPageHeader on the server). */
 export const NEXT_PAGE_HEADER = 'X-Next-After';
+/** The response header that carries a query-level JSON summary when present (ReadPaths.QuerySummaryHeader, #538). */
+export const QUERY_SUMMARY_HEADER = 'X-Query-Summary';
 
 /** The upload route's refusal of a file over its limit (spec file-upload FU3). */
 const UPLOAD_TOO_LARGE = 'attachment.too-large';
@@ -237,7 +239,23 @@ export class HttpApiClient implements ApiClient, DocumentsClient, ReportsClient,
     const { status, json, headers } = await this.request('GET', path, undefined, companyId, signal, true);
     if (status < 200 || status >= 300) throw new ApiError(`GET ${path} failed (${status}).`, status, errorCode(json));
     // The server names the next page in X-Next-After; no header: this is the last page (spec slice-1-hardening H13).
-    return { rows: Array.isArray(json) ? (json as Record<string, unknown>[]) : [], nextAfter: headers.get(NEXT_PAGE_HEADER) };
+    const rawSummary = headers.get(QUERY_SUMMARY_HEADER);
+    let summary: Record<string, unknown> | null = null;
+    if (rawSummary) {
+      try {
+        const parsed: unknown = JSON.parse(rawSummary);
+        if (typeof parsed === 'object' && parsed !== null && !Array.isArray(parsed)) {
+          summary = parsed as Record<string, unknown>;
+        }
+      } catch {
+        summary = null;
+      }
+    }
+    return {
+      rows: Array.isArray(json) ? (json as Record<string, unknown>[]) : [],
+      nextAfter: headers.get(NEXT_PAGE_HEADER),
+      ...(summary !== null ? { summary } : {}),
+    };
   }
 
   async lookup(entity: string, text: string, companyId: string, filters?: Record<string, string>, limit?: number): Promise<LookupOption[]> {

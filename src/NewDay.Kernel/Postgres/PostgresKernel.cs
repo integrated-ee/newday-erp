@@ -552,10 +552,42 @@ public sealed partial class PostgresKernel : IKernel, IPlanLimits, IKernelHistor
                 FROM journal_entry e JOIN journal_line m ON m.entry_id = e.id
                 WHERE
                 """ + " " + EntryConditions + " AND " + LineConditions,
-                EntryArguments(company, query, null, 0)[..14])],
+                EntryArguments(company, query, null, 0)[..15])],
             cancellationToken).ConfigureAwait(false))[0].Single();
         var count = (int)row[0]!;
         return count == 0 ? EntryTotals.None : new EntryTotals(count, (decimal)row[1]!, (string?)row[2]);
+    }
+
+    /// <inheritdoc />
+    /// <remarks>One O(1) lookup of <c>account_cost_object_balance</c>. A database holds one tenant, so <paramref name="tenant"/> does not filter.</remarks>
+    public async Task<IReadOnlyDictionary<string, AccountCostObjectBalance>> SummarizeCostObjectBalancesAsync(
+        TenantId tenant, CompanyId company, IReadOnlyCollection<string> accounts, CancellationToken cancellationToken = default)
+    {
+        ArgumentNullException.ThrowIfNull(accounts);
+        var distinct = accounts.Distinct(StringComparer.Ordinal).ToArray();
+        if (distinct.Length == 0)
+        {
+            return new Dictionary<string, AccountCostObjectBalance>(StringComparer.Ordinal);
+        }
+
+        await EnsureMigratedAsync(cancellationToken).ConfigureAwait(false);
+        await using var connection = await _db.OpenConnectionAsync(cancellationToken).ConfigureAwait(false);
+        var rows = (await Sql.QueryAsync(
+            connection,
+            null,
+            [Sql.Command(
+                "SELECT account, referenced, unreferenced FROM account_cost_object_balance WHERE company = $1 AND account = ANY($2::text[])",
+                company.Value,
+                distinct)],
+            cancellationToken).ConfigureAwait(false))[0];
+        var found = new Dictionary<string, AccountCostObjectBalance>(rows.Count, StringComparer.Ordinal);
+        foreach (var row in rows)
+        {
+            var account = (string)row[0]!;
+            found[account] = new AccountCostObjectBalance(account, (decimal)row[1]!, (decimal)row[2]!);
+        }
+
+        return found;
     }
 
     /// <inheritdoc />
@@ -735,7 +767,7 @@ public sealed partial class PostgresKernel : IKernel, IPlanLimits, IKernelHistor
         await using var connection = await _db.OpenConnectionAsync(cancellationToken).ConfigureAwait(false);
         var page = "e.id IN (SELECT e.id FROM journal_entry e WHERE " + EntryConditions
             + " AND EXISTS (SELECT 1 FROM journal_line m WHERE m.entry_id = e.id AND " + LineConditions + ")"
-            + " AND ($15::bigint IS NULL OR e.id < $15) ORDER BY e.id DESC LIMIT $16)";
+            + " AND ($16::bigint IS NULL OR e.id < $16) ORDER BY e.id DESC LIMIT $17)";
         var entries = await JournalStore.ReadAsync(connection, page, EntryArguments(company, query, before, limit), cancellationToken).ConfigureAwait(false);
         return entries.Select(e => new PostedEntry(e.EntryId, e.CommandId, e.Entry)).OrderByDescending(e => e.Sequence).ToArray();
     }
@@ -760,7 +792,7 @@ public sealed partial class PostgresKernel : IKernel, IPlanLimits, IKernelHistor
         await using var connection = await _db.OpenConnectionAsync(cancellationToken).ConfigureAwait(false);
         var page = "e.id IN (SELECT e.id FROM journal_entry e WHERE " + EntryConditions
             + " AND EXISTS (SELECT 1 FROM journal_line m WHERE m.entry_id = e.id AND " + LineConditions + ")"
-            + " AND ($15::bigint IS NULL OR e.id > $15) ORDER BY e.id LIMIT $16)";
+            + " AND ($16::bigint IS NULL OR e.id > $16) ORDER BY e.id LIMIT $17)";
         var entries = await JournalStore.ReadAsync(connection, page, EntryArguments(company, query, after, limit), cancellationToken).ConfigureAwait(false);
         return entries.Select(e => new PostedEntry(e.EntryId, e.CommandId, e.Entry)).ToArray();
     }
@@ -2001,9 +2033,15 @@ public sealed partial class PostgresKernel : IKernel, IPlanLimits, IKernelHistor
                 context.Company.Value, series, advance.Expected, advance.New));
         }
 
-        // The balance projection moves with the journal, in this transaction (#303): the batch's last statement, see
-        // JournalStore.AddToBalances.
-        if (JournalStore.AddToBalances(context.Company, steps.SelectMany(s => s.JournalEntries)) is { } balances)
+        // Cost-object balances (#538) and the period balance projection (#303) move with the journal in this transaction;
+        // account_period_balance stays the batch's last statement (ADR 0029).
+        var postedEntries = steps.SelectMany(s => s.JournalEntries).ToArray();
+        if (JournalStore.AddToCostObjectBalances(context.Company, postedEntries) is { } costObjectBalances)
+        {
+            batch.BatchCommands.Add(costObjectBalances);
+        }
+
+        if (JournalStore.AddToBalances(context.Company, postedEntries) is { } balances)
         {
             batch.BatchCommands.Add(balances);
         }
@@ -2398,7 +2436,8 @@ public sealed partial class PostgresKernel : IKernel, IPlanLimits, IKernelHistor
     private const string LineConditions =
         "m.ledger IS NULL AND ($6::text IS NULL OR m.account = $6) AND ($7::text IS NULL OR (m.party_kind = $7 AND m.party_id = $8))"
         + " AND ($9::text IS NULL OR (m.stock_item = $9 AND m.stock_location = $10::text))"
-        + " AND ($11::text IS NULL OR (m.cost_object_kind = $11 AND m.cost_object_id = $12::text))";
+        + " AND ($11::text IS NULL OR (m.cost_object_kind = $11 AND m.cost_object_id = $12::text))"
+        + " AND (NOT $15::boolean OR m.cost_object_kind IS NULL)";
 
     private static object?[] EntryArguments(CompanyId company, EntryQuery query, long? after, int limit) =>
     [
@@ -2416,6 +2455,7 @@ public sealed partial class PostgresKernel : IKernel, IPlanLimits, IKernelHistor
         query.CostObject?.Id,
         query.CommandId,
         (int)query.ClosingEntries,
+        query.WithoutCostObject,
         after,
         limit,
     ];

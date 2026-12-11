@@ -301,6 +301,30 @@ public sealed record WipReconciliationRow(
     [Label("en", "Difference"), Label("et", "Vahe"), Money] decimal Difference,
     [Hidden, Label("en", "Differences only"), Label("et", "Ainult vahed"), Filter] bool? DifferenceOnly = null);
 
+/// <summary>
+/// Per-account figures in <see cref="WipReconciliationSummary"/> (#538): total WIP account balance from the O(1)
+/// balance source, Σ referenced ledger WIP (lines with a cost object), the unreferenced difference, and the explain
+/// target filtered to lines without a cost object.
+/// </summary>
+public sealed record WipReconciliationAccountSummary(
+    string Account,
+    decimal AccountBalance,
+    decimal ReferencedLedgerWip,
+    decimal UnreferencedDifference,
+    ExplainTarget ExplainUnreferenced);
+
+/// <summary>
+/// Summary returned alongside <c>production.wip-reconciliation</c> (#538): compares the WIP accounts' ledger balance
+/// with Σ referenced ledger WIP so lines without a production reference (e.g. manual journals) cannot hide behind zero
+/// per-order differences.
+/// </summary>
+public sealed record WipReconciliationSummary(
+    decimal AccountBalance,
+    decimal ReferencedLedgerWip,
+    decimal UnreferencedDifference,
+    IReadOnlyList<WipReconciliationAccountSummary> Accounts,
+    IReadOnlyList<TypedError> Warnings);
+
 /// <summary>A row of production.fixed-overhead-actual: an expense account's net movement in the month.</summary>
 [Label("en", "Actual fixed overhead"), Label("et", "Tegelikud püsiüldkulud")]
 public sealed record FixedOverheadActualRow(

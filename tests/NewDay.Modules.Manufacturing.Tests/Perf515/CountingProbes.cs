@@ -123,6 +123,12 @@ public sealed class CountingExplain(IExplainService inner) : IExplainService
         return inner.AccountBalancesAsync(context, accounts, asOf, cancellationToken);
     }
 
+    Task<IReadOnlyDictionary<string, AccountCostObjectBalance>> IExplainService.AccountCostObjectBalancesAsync(CommandContext context, IReadOnlyCollection<string> accounts, CancellationToken cancellationToken)
+    {
+        Interlocked.Increment(ref _calls);
+        return inner.AccountCostObjectBalancesAsync(context, accounts, cancellationToken);
+    }
+
     Task<IReadOnlyList<AccountLine>> IExplainService.AccountLinesAsync(CommandContext context, string account, int limit, AccountLineCursor? after, CancellationToken cancellationToken)
     {
         Interlocked.Increment(ref _calls);

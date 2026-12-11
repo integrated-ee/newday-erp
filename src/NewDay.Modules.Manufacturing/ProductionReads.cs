@@ -240,14 +240,61 @@ internal static class ProductionReads
     }
 
     /// <summary>
+    /// Builds the O(1) reconciliation summary across the company's WIP accounts (#538): WIP account balance,
+    /// Σ referenced ledger WIP, and unreferenced difference, with a warning and explain target when any WIP account has
+    /// lines without a cost object.
+    /// </summary>
+    private static async Task<WipReconciliationSummary> WipSummaryAsync(ReadScope scope, IReadOnlyList<string> accounts, CancellationToken ct)
+    {
+        if (accounts.Count == 0)
+        {
+            return new WipReconciliationSummary(0m, 0m, 0m, [], []);
+        }
+
+        var context = new CommandContext(scope.Tenant, scope.Company, new Actor("read", ActorKind.System));
+        var byAccount = await scope.Explain.AccountCostObjectBalancesAsync(context, accounts, ct).ConfigureAwait(false);
+        var ordered = accounts.OrderBy(a => a, StringComparer.Ordinal).ToArray();
+        var accountRows = new List<WipReconciliationAccountSummary>(ordered.Length);
+        var warnings = new List<TypedError>();
+        var totalBalance = 0m;
+        var totalReferenced = 0m;
+        foreach (var account in ordered)
+        {
+            var bal = byAccount.GetValueOrDefault(account) ?? new AccountCostObjectBalance(account, 0m, 0m);
+            totalBalance += bal.Total;
+            totalReferenced += bal.Referenced;
+            accountRows.Add(new WipReconciliationAccountSummary(
+                account,
+                bal.Total,
+                bal.Referenced,
+                bal.Unreferenced,
+                new BalanceTarget(Account: account, WithoutCostObject: true)));
+            if (bal.Unreferenced != 0m)
+            {
+                var amount = bal.Unreferenced.ToString("0.00", CultureInfo.InvariantCulture);
+                warnings.Add(new TypedError(
+                    ProductionErrors.WipUnreferencedBalance,
+                    $"WIP account {account} has {amount} on lines without a production reference.",
+                    null,
+                    "wip-unreferenced-balance",
+                    null,
+                    ErrorArgs.Of(("account", account), ("balance", amount))));
+            }
+        }
+
+        return new WipReconciliationSummary(totalBalance, totalReferenced, totalBalance - totalReferenced, accountRows, warnings);
+    }
+
+    /// <summary>
     /// <c>production.wip-reconciliation</c>: every order of the WIP index (open and closed) by order no. descending, the
     /// ledger side read per order by its production reference (PW54–PW57, E89, E90); <c>differenceOnly=true</c> is a
-    /// filtering scan.
+    /// filtering scan. Returns <see cref="WipReconciliationSummary"/> alongside the page (#538).
     /// </summary>
     private static async Task<QueryPage> WipReconciliationAsync(ReadScope scope, QueryRequest request, ProductionReadOptions options, CancellationToken ct)
     {
         var uses = await GetAsync<ManufacturingAccountUsesRow>(scope, ManufacturingStreams.AccountUses(scope.Company), ct).ConfigureAwait(false);
         IReadOnlyList<string> accounts = [.. (uses?.WipAccounts ?? []).Distinct(StringComparer.Ordinal)];
+        var summary = await WipSummaryAsync(scope, accounts, ct).ConfigureAwait(false);
 
         async Task<WipReconciliationRow?> RowAsync(ProductionWipEntryRow entry, CancellationToken token)
         {
@@ -264,7 +311,8 @@ internal static class ProductionReads
             var row = await GetAsync<ProductionWipEntryRow>(scope, StreamId.For(WipEntryCategory, scope.CompanyPrefix + one), ct).ConfigureAwait(false) is { Listed: true } entry
                 ? await RowAsync(entry, ct).ConfigureAwait(false)
                 : null;
-            return QueryPaging.Page(row is null || (request.Filters.GetValueOrDefault("differenceOnly") == "true" && row.Difference == 0m) ? [] : new[] { row }, r => r.Id, request);
+            var singlePage = QueryPaging.Page(row is null || (request.Filters.GetValueOrDefault("differenceOnly") == "true" && row.Difference == 0m) ? [] : new[] { row }, r => r.Id, request);
+            return singlePage with { Summary = summary };
         }
 
         var differenceOnly = request.Filters.GetValueOrDefault("differenceOnly") == "true";
@@ -292,7 +340,7 @@ internal static class ProductionReads
             }
         }
 
-        return new QueryPage([.. page.Rows.Select(r => built[((ProductionWipEntryRow)r.State).OrderNo]).OfType<object>()], page.Next);
+        return new QueryPage([.. page.Rows.Select(r => built[((ProductionWipEntryRow)r.State).OrderNo]).OfType<object>()], page.Next, summary);
     }
 
     // ---- production.unit-costs ------------------------------------------------------------------------------------------

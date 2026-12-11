@@ -2,7 +2,7 @@
   "openapi": "3.1.0",
   "info": {
     "title": "New Day ERP",
-    "version": "sha256:4d4df98f1849bb14",
+    "version": "sha256:530bf68cd0866ebf",
     "description": "Every state change is a typed command. Each command can be simulated before it is executed; both return the same result shape."
   },
   "paths": {
@@ -54323,6 +54323,14 @@
                     "x-labels": {
                       "en": "Closing entries"
                     }
+                  },
+                  "withoutCostObject": {
+                    "title": "Without cost object",
+                    "type": "boolean",
+                    "default": false,
+                    "x-labels": {
+                      "en": "Without cost object"
+                    }
                   }
                 },
                 "additionalProperties": false
@@ -54596,6 +54604,14 @@
                     "default": "include",
                     "x-labels": {
                       "en": "Closing entries"
+                    }
+                  },
+                  "withoutCostObject": {
+                    "title": "Without cost object",
+                    "type": "boolean",
+                    "default": false,
+                    "x-labels": {
+                      "en": "Without cost object"
                     }
                   }
                 },

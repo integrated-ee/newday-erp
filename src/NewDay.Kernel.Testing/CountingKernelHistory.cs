@@ -70,6 +70,16 @@ public sealed class CountingKernelHistory(IKernelHistory inner) : IKernelHistory
     }
 
     /// <inheritdoc />
+    public async Task<IReadOnlyDictionary<string, AccountCostObjectBalance>> SummarizeCostObjectBalancesAsync(
+        TenantId tenant, CompanyId company, IReadOnlyCollection<string> accounts, CancellationToken cancellationToken = default)
+    {
+        Interlocked.Increment(ref _projectionCalls);
+        var rows = await inner.SummarizeCostObjectBalancesAsync(tenant, company, accounts, cancellationToken).ConfigureAwait(false);
+        Interlocked.Add(ref _projectionRows, rows.Count);
+        return rows;
+    }
+
+    /// <inheritdoc />
     public async Task<EntryTotals> SummarizeEntriesAsync(TenantId tenant, CompanyId company, EntryQuery query, CancellationToken cancellationToken = default)
     {
         ArgumentNullException.ThrowIfNull(query);

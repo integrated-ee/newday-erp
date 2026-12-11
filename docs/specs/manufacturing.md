@@ -3559,3 +3559,18 @@ under Villem's delegation (decision 32); the former question 2 (price difference
 | `production.cost-pending` | The cost of production order {order} is not yet up to date from {date}. | Tootmistellimuse {order} kulu ei ole alates {date} veel ajakohane. |
 | `standard-cost.component-cost-missing` | {item} has no cost in version {version}. | Kaubal {item} puudub versioonis {version} kulu. |
 | `item.standard-cost-missing` | {item} has no active standard cost. | Kaubal {item} puudub aktiivne standardkulu. |
+| `production.wip-unreferenced-balance` | WIP account {account} has {balance} on lines without a production reference. | Lõpetamata toodangu kontol {account} on tootmisviiteta ridadel {balance}. |
+
+### Amendment: WIP reconciliation summary for unreferenced lines (#538)
+
+`production.wip-reconciliation` reads each order's referenced ledger WIP by page (E89), which by itself does not show
+lines posted to a WIP account without a cost object (such as manual journals). To surface those without scanning the
+journal:
+- The kernel maintains an O(1) per-`(company, account)` table `account_cost_object_balance` (`referenced`,
+  `unreferenced`), updated in every posting's commit transaction and rebuilt by `RebuildAccountBalancesAsync`.
+- `BalanceTarget` and `EntryQuery` accept `WithoutCostObject = true` (mutually exclusive with `CostObject`), matching
+  only primary-ledger lines where `cost_object_kind IS NULL`.
+- `production.wip-reconciliation` returns `WipReconciliationSummary` (`AccountBalance`, `ReferencedLedgerWip`,
+  `UnreferencedDifference`, per-account `ExplainUnreferenced`, and `production.wip-unreferenced-balance` warning with a
+  next step to explain the account filtered to lines without a cost object) on `QueryPage.Summary` (REST
+  `X-Query-Summary`, MCP `summary`).

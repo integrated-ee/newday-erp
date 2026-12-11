@@ -53,7 +53,7 @@ internal static class ExplainInput
                     return Fail("from", "from must not be after to.", "date-range");
                 }
 
-                return (new BalanceTarget(string.IsNullOrWhiteSpace(input.Account) ? null : input.Account, party, input.From, input.To), null);
+                return (new BalanceTarget(string.IsNullOrWhiteSpace(input.Account) ? null : input.Account, party, input.From, input.To, WithoutCostObject: input.WithoutCostObject ?? false), null);
 
             case "entry":
                 return input.Sequence is { } entry

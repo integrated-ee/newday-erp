@@ -561,6 +561,12 @@ export const en = {
   'vat.declared': 'Declared',
   'vat.booked': 'Booked',
   'vat.ledger': 'Ledger',
+
+  'wip.summary.title': 'WIP account reconciliation',
+  'wip.summary.accountBalance': 'WIP account balance',
+  'wip.summary.referencedLedgerWip': 'Referenced ledger WIP',
+  'wip.summary.unreferencedDifference': 'Unreferenced difference',
+  'wip.summary.explainUnreferenced': 'Explain unreferenced lines ({account})',
 } as const;
 
 export type MessageKey = keyof typeof en;
@@ -1125,6 +1131,12 @@ export const et: Messages = {
   'vat.declared': 'Deklareeritud',
   'vat.booked': 'Kirjendatud dokumentidega',
   'vat.ledger': 'Pearaamat',
+
+  'wip.summary.title': 'Lõpetamata toodangu konto võrdlus',
+  'wip.summary.accountBalance': 'Lõpetamata toodangu konto saldo',
+  'wip.summary.referencedLedgerWip': 'Viidatud lõpetamata toodang',
+  'wip.summary.unreferencedDifference': 'Viiteta vahe',
+  'wip.summary.explainUnreferenced': 'Selgita viiteta read ({account})',
 };
 
 export const MESSAGES: Readonly<Record<'et' | 'en', Messages>> = { et, en };

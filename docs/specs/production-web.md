@@ -1330,3 +1330,12 @@ says otherwise.
   the same history reads and the order's difference is 2,001.00. A history of unreferenced WIP entries alone (no orders,
   3 × 1,000 + 1 entries, `MaxLedgerPages` 2) is not refused, lists no rows, and a page reads within the bound of E89.
   The error table's row for `production.wip-reconciliation-too-large` gains the arg `order` and these texts.
+- **PW-E31. WIP reconciliation summary for unreferenced WIP lines (#538).** `production.wip-reconciliation` attaches a
+  `WipReconciliationSummary` to its `QueryPage` (REST header `X-Query-Summary` as ASCII-escaped JSON; MCP `summary`
+  alongside `items`): `accountBalance` (from the kernel's O(1) `account_cost_object_balance` projection, not a journal
+  scan), `referencedLedgerWip` (Σ of primary-ledger lines on the WIP accounts carrying a cost object),
+  `unreferencedDifference` (`accountBalance - referencedLedgerWip`), per-account `accounts` with
+  `explainUnreferenced` (`BalanceTarget(Account, WithoutCostObject: true)`), and `warnings` carrying
+  `production.wip-unreferenced-balance` (args `account`, `balance`, next step to explain the account filtered to lines
+  without a cost object) whenever an account's unreferenced difference is non-zero. The web grid displays the summary
+  and opens the explain panel directly on `{ kind: 'balance', account, withoutCostObject: true }`.

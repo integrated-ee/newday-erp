@@ -54,8 +54,8 @@ public static class KernelSchema
     public const string ClosedEntryConstraint = "journal_entry_closed";
 
     /// <summary>The schema version <see cref="MigrateAsync"/> brings a database to (the number of migrations).</summary>
-    /// <remarks>The refold of <c>planning.acceptance-orders</c> (#680) is the last migration; merged after another one, only this number moves.</remarks>
-    public const int CurrentVersion = 17;
+    /// <remarks><c>account_cost_object_balance</c> (#538) is the last migration; merged after another one, only this number moves.</remarks>
+    public const int CurrentVersion = 18;
 
     /// <summary>Serialises migrations of one database (an advisory lock key no stream or series hashes to in practice).</summary>
     private const long MigrationLock = 0x4E44_4B53_4348_454D; // "NDKSCHEM"
@@ -550,6 +550,27 @@ public static class KernelSchema
         // existing unhashed rows are replaced from the event log on first use.
         """
         UPDATE sync_projection SET built_at = '-infinity' WHERE category = 'planning.acceptance-orders';
+        """,
+
+        // 18: account_cost_object_balance (#538): O(1) primary-ledger balance per (company, account) split into lines
+        // carrying a cost object (referenced) and lines without one (unreferenced), kept in the commit transaction of
+        // every posting alongside account_period_balance so WIP reconciliation checks unreferenced WIP without scanning
+        // journal_line.
+        """
+        CREATE TABLE IF NOT EXISTS account_cost_object_balance (
+            company uuid NOT NULL,
+            account text NOT NULL,
+            referenced numeric NOT NULL,
+            unreferenced numeric NOT NULL,
+            PRIMARY KEY (company, account));
+        DELETE FROM account_cost_object_balance;
+        INSERT INTO account_cost_object_balance (company, account, referenced, unreferenced)
+        SELECT e.company, l.account,
+               coalesce(sum(l.amount) FILTER (WHERE l.cost_object_kind IS NOT NULL), 0),
+               coalesce(sum(l.amount) FILTER (WHERE l.cost_object_kind IS NULL), 0)
+        FROM journal_line l JOIN journal_entry e ON e.id = l.entry_id
+        WHERE l.ledger IS NULL
+        GROUP BY e.company, l.account;
         """,
     ];
 

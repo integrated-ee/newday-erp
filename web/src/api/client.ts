@@ -51,6 +51,8 @@ export interface Principal {
 export interface QueryPage {
   rows: Record<string, unknown>[];
   nextAfter: string | null;
+  /** Optional query-level summary from the `X-Query-Summary` response header (#538). */
+  summary?: Record<string, unknown> | null;
 }
 
 /** Command payload as the form holds it: decimals and dates as strings, lines as arrays of records. */

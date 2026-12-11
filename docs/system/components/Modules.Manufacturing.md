@@ -627,7 +627,7 @@ Consumption's reservation draw-down follows erratum E67 (Reservations, above).
     is read per order on the page, by its production reference (`BalanceTarget.CostObject`, ADR 0039), so a page reads
     O(its orders' entries) and WIP lines of other orders or without a reference are never read; an order with more
     referenced entries on an account than `MaxLedgerPages` (an injected option, default 1,000) explain pages is refused
-    `production.wip-reconciliation-too-large` (args `order`, `account`). Unreferenced WIP has no row or total here.
+    `production.wip-reconciliation-too-large` (args `order`, `account`). Alongside the page, `QueryPage.Summary` carries `WipReconciliationSummary` (#538): O(1) WIP account balance from `account_cost_object_balance`, Σ referenced ledger WIP, unreferenced difference, per-account `BalanceTarget(Account, WithoutCostObject: true)`, and `production.wip-unreferenced-balance` warnings when unreferenced WIP is non-zero.
     With `differenceOnly` the page cannot know which orders differ before it builds them, so it builds a row (the cost
     stream plus one ledger query per WIP account) for every order it scans until the page is full: with few differing
     orders that is one query per order of the company, not per order shown.

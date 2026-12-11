@@ -42,6 +42,9 @@ public static class ReadPaths
 
     /// <summary>The response header that carries the cursor of the next page of a query; absent on the last page.</summary>
     public const string NextPageHeader = "X-Next-After";
+
+    /// <summary>The response header that carries a query's ASCII-escaped JSON summary when it has one (#538).</summary>
+    public const string QuerySummaryHeader = "X-Query-Summary";
 }
 
 /// <summary>
@@ -53,6 +56,7 @@ public static class ReadPaths
 internal static partial class ReadEndpoints
 {
     private static readonly System.Collections.Concurrent.ConcurrentDictionary<Type, IReadOnlySet<string>> UntrustedColumnsByType = new();
+    private static readonly JsonSerializerOptions SummaryHeaderJson = new(ContractJson.Options) { Encoder = System.Text.Encodings.Web.JavaScriptEncoder.Default };
 
     /// <summary>The entity of the tenant-wide query behind <c>/companies</c>.</summary>
     internal const string CompanyEntity = "company";
@@ -526,6 +530,11 @@ internal static partial class ReadEndpoints
         if (page.Next is { } next)
         {
             http.Response.Headers[ReadPaths.NextPageHeader] = next;
+        }
+
+        if (page.Summary is { } summary)
+        {
+            http.Response.Headers[ReadPaths.QuerySummaryHeader] = JsonSerializer.Serialize(summary, summary.GetType(), SummaryHeaderJson);
         }
 
         if (caller.SeesUntrustedText)

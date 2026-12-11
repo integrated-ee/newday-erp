@@ -173,7 +173,7 @@ internal static class RouteToolCalls
     private const string Json = "application/json";
 
     /// <summary>The route's answer.</summary>
-    private sealed record RouteAnswer(int Status, byte[] Body, string? ContentType, string? ContentDisposition, string? Next, string? Redacted);
+    private sealed record RouteAnswer(int Status, byte[] Body, string? ContentType, string? ContentDisposition, string? Next, string? Redacted, string? Summary = null);
 
     /// <summary>
     /// The arguments in the route's wire format: path parameters into the path, the query members as query parameters (a
@@ -542,7 +542,8 @@ internal static class RouteToolCalls
             http.Response.ContentType,
             Header(HeaderNames.ContentDisposition),
             Header(ReadPaths.NextPageHeader),
-            Header(ContractEndpoints.RedactedFieldsHeader));
+            Header(ContractEndpoints.RedactedFieldsHeader),
+            Header(ReadPaths.QuerySummaryHeader));
     }
 
     /// <summary>A query or path value as the route reads it: text as is, a number as written, a boolean in lower case; null for anything else.</summary>
@@ -593,6 +594,12 @@ internal static class RouteToolCalls
                 if (answer.Next is { Length: > 0 } next)
                 {
                     page["next"] = JsonSerializer.SerializeToElement(next);
+                }
+
+                if (answer.Summary is { Length: > 0 } summary)
+                {
+                    using var doc = JsonDocument.Parse(summary);
+                    page["summary"] = doc.RootElement.Clone();
                 }
 
                 if (answer.Redacted is { Length: > 0 } redacted)

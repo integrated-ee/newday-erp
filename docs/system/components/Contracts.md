@@ -141,7 +141,7 @@ public `GET /openapi/v1.json`:
 | `GET /contracts/openapi.json` | the caller's company's OpenAPI (with custom fields) |
 | `POST /explain`, `GET /history/{category}/{key}` | explain a number; a record's history (`ExplainEndpoints`; the history route is mapped by `ReadEndpoints` from its `ReadRoute`). Each line carries its `stock` reference; a balance target may name a `stock`, a `costObject` or a `commandId`; a balance of one whole account (no other filter) with stock-referenced lines also returns `stockBalances` (by item and location, plus the unreferenced part; inventory INV94) |
 | `GET /companies`, `GET /queue`, `GET /views` | companies the caller may use; open approvals, notices and module queue items (`IQueueSource`); designed views |
-| `GET /records/{entity}/{id}`, `GET /queries/{name}`, `GET /lookup/{entity}` | the read surface; queries page with `limit`/`after` and the `X-Next-After` header. These, `/companies`, `/queue`, `/principals/{id}` and `/history/...` are declared once in `ReadRoutes.All` (`ReadRoute`: method, path, tool name, title, description, input record, response, refusals) and mapped from the declaration with `MapRead` (route name = tool name, the `ReadRoute` as endpoint metadata) |
+| `GET /records/{entity}/{id}`, `GET /queries/{name}`, `GET /lookup/{entity}` | the read surface; queries page with `limit`/`after` and the `X-Next-After` header, and may return an ASCII-escaped JSON summary in `X-Query-Summary` (#538). These, `/companies`, `/queue`, `/principals/{id}` and `/history/...` are declared once in `ReadRoutes.All` (`ReadRoute`: method, path, tool name, title, description, input record, response, refusals) and mapped from the declaration with `MapRead` (route name = tool name, the `ReadRoute` as endpoint metadata) |
 | `GET /principals/{id}`, `GET /me/commands` | who a principal is; the commands and route operations the caller may run in a company |
 | `/mcp` | MCP over Streamable HTTP, stateless |
 
@@ -179,7 +179,7 @@ metadata; a `params` key that is one of the tool's own members or path parameter
 keys regardless of case), is refused before the route runs
 (400 `contract.invalid-payload`, field `params.{key}`, rule `reserved-parameter`), an unknown argument likewise (rule
 `unknown-argument`). Result mapping, the same for every route tool: a JSON object is the structured content as it is;
-an array is `{items, next, redacted}` (`next` from `X-Next-After`, `redacted` from `X-Redacted-Fields`, each left out
+an array is `{items, next, summary, redacted}` (`next` from `X-Next-After`, `summary` from `X-Query-Summary`, `redacted` from `X-Redacted-Fields`, each left out
 when absent); a 2xx `Binary` answer is one embedded `resource` block (`uri` `newday:/{tool}/{path values}`,
 `mimeType` from `Content-Type`, base64 `blob`) with structured content `{fileName, mediaType, length, sha256}` (the
 file name from `Content-Disposition`); a non-2xx answer is an error result whose structured content is the route's

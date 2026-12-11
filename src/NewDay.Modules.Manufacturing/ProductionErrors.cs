@@ -284,6 +284,13 @@ public static class ProductionErrors
     [NextStep("et", "Võrdle selle asemel päringut production.wip lõpetamata toodangu konto saldoga.")]
     public const string WipReconciliationTooLarge = "production.wip-reconciliation-too-large";
 
+    /// <summary>Warning: a WIP account has lines without a production reference (args <c>account</c>, <c>balance</c>; #538).</summary>
+    [Text("en", "WIP account {account} has {balance} on lines without a production reference.")]
+    [Text("et", "Lõpetamata toodangu kontol {account} on tootmisviiteta ridadel {balance}.")]
+    [NextStep("en", "Explain WIP account {account} filtered to lines without a cost object.")]
+    [NextStep("et", "Selgita lõpetamata toodangu kontot {account}, filtreerides ilma kuluobjektita read.")]
+    public const string WipUnreferencedBalance = "production.wip-unreferenced-balance";
+
     /// <summary>A production order's variances are not settled for the period.</summary>
     [Text("en", "A production order's variances are not settled for the period.")]
     [Text("et", "Tootmistellimuse hälbed on perioodiks arveldamata.")]

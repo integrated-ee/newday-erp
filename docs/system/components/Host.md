@@ -45,7 +45,7 @@
   #632), so the accountant and the dev MCP agent preview documents.
 - **Grant ceiling**: a principal may only give, remove or revoke what its own active roles cover, for at least the same
   companies; an agent is bounded by its owner. The system actor has no ceiling.
-- **Hosted module**: a module that also brings services, workers and HTTP routes (`IHostedModule`).
+- **Hosted module**: a module that also brings services, workers and HTTP routes (`IHostedModule`). The host CORS policy exposes `WWW-Authenticate`, `Location`, `X-Next-After` and `X-Query-Summary` (#538).
 - **Subscriber lease**: a PostgreSQL session advisory lock that makes a background subscriber run on one instance.
 
 ## Streams and state

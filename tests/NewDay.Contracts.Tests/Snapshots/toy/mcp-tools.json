@@ -462,6 +462,14 @@
               "integer",
               "null"
             ]
+          },
+          "withoutCostObject": {
+            "title": "Without cost object",
+            "description": "For kind 'balance': when true, include only lines without a cost object.",
+            "type": [
+              "boolean",
+              "null"
+            ]
           }
         },
         "required": [

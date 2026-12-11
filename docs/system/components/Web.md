@@ -143,7 +143,7 @@ Not consumed. Event labels from the catalog name a command's result events (E21)
 
 **API client.** `ApiClient` (`src/api/client.ts`) is the interface; `HttpApiClient` (`src/api/http.ts`) implements it
 and the module clients (documents, reports, bank, downloads, VAT returns, key figures, system). It sends the bearer
-token and `X-Company-Id`, pages with `after` and the `X-Next-After` header, reloads the catalog after `feature.*` or
+token and `X-Company-Id`, pages with `after` and the `X-Next-After` header (plus `X-Query-Summary` for grid summaries such as WIP reconciliation unreferenced-balance checks, #538), reloads the catalog after `feature.*` or
 `release-ring.set` commits (FF43), and on 401 signs in again. `src/api/adapt.ts` adapts the wire format (including
 commands that arrive as JSON Schema with `x-` annotations) to the client model and parses JSON with exact decimals.
 A command's own `hints` become `CommandMeta.hint`, per language and without falling back to the other one. A command with no members (`fields: []` beside a schema, e.g.

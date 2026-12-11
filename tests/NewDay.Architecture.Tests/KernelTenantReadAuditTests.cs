@@ -65,6 +65,7 @@ public sealed class KernelTenantReadAuditTests
         ["ReadStreamAsync(TenantId, StreamId, CancellationToken)"] = OneTenant,
         ["ReadStreamsAsync(TenantId, IReadOnlyCollection<StreamId>, CancellationToken)"] = OneTenant,
         ["SummarizeAccountBalancesAsync(TenantId, CompanyId, IReadOnlyCollection<String>, Nullable<DateOnly>, CancellationToken)"] = OneTenant,
+        ["SummarizeCostObjectBalancesAsync(TenantId, CompanyId, IReadOnlyCollection<String>, CancellationToken)"] = OneTenant,
         ["SummarizeEntriesAsync(TenantId, CompanyId, EntryQuery, CancellationToken)"] = OneTenant,
         ["SummarizeJournalAsync(TenantId, CompanyId, JournalLineQuery, CancellationToken)"] = OneTenant,
         ["SummarizePartyBalancesAsync(TenantId, CompanyId, IReadOnlyCollection<PartyRef>, CancellationToken)"] = OneTenant,

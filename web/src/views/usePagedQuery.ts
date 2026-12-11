@@ -14,6 +14,8 @@ export interface PagedQuery {
   more: (() => void) | null;
   /** True while the next page loads. */
   loadingMore: boolean;
+  /** Optional query-level summary returned by the server (#538). */
+  summary: Record<string, unknown> | null;
 }
 
 /**
@@ -28,6 +30,7 @@ export function usePagedQuery(client: ApiClient, name: string, companyId: string
   const [rows, setRows] = useState<Rows | null>(null);
   const [failed, setFailed] = useState(false);
   const [next, setNext] = useState<string | null>(null);
+  const [summary, setSummary] = useState<Record<string, unknown> | null>(null);
   const [loadingMore, setLoadingMore] = useState(false);
   // Bumped to read the list again from its first page.
   const [reload, setReload] = useState(0);
@@ -49,6 +52,7 @@ export function usePagedQuery(client: ApiClient, name: string, companyId: string
       setRows(null);
       setFailed(false);
       setNext(null);
+      setSummary(null);
       setLoadingMore(false);
       pending.current = null;
       return;
@@ -62,6 +66,7 @@ export function usePagedQuery(client: ApiClient, name: string, companyId: string
     if (shown.current !== list) {
       shown.current = list;
       setRows(null);
+      setSummary(null);
     }
     setFailed(false);
     setNext(null);
@@ -72,11 +77,13 @@ export function usePagedQuery(client: ApiClient, name: string, companyId: string
         if (current !== generation.current) return;
         setRows(page.rows);
         setNext(page.nextAfter);
+        setSummary(page.summary ?? null);
       },
       () => {
         if (current !== generation.current) return;
         // The old rows never show under the new search or filters (LU68).
         setRows(null);
+        setSummary(null);
         setFailed(true);
       },
     );
@@ -118,5 +125,5 @@ export function usePagedQuery(client: ApiClient, name: string, companyId: string
     );
   }, [client, name, companyId, filterKey, next]);
 
-  return { rows, failed, more: next === null ? null : loadMore, loadingMore };
+  return { rows, failed, more: next === null ? null : loadMore, loadingMore, summary };
 }

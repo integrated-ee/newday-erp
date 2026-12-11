@@ -281,7 +281,7 @@ consume them; no module reacts to them.
   once (E93).
 - **Balances** (`BalanceReads`, `PostgresKernel.Balances.cs`): a range is split into whole months, answered from
   `account_period_balance`, and the partial months at its ends, answered from journal lines; G/L detail pages along
-  `journal_line_by_account`. `RebuildAccountBalancesAsync` rebuilds both from the journal.
+  `journal_line_by_account` and `account_cost_object_balance` (migration 18, #538: O(1) primary-ledger referenced vs unreferenced balance per `(company, account)`). `RebuildAccountBalancesAsync` rebuilds all three from the journal; `EntryQuery.WithoutCostObject` filters to lines with `cost_object_kind IS NULL`.
 - **Activity log** (`ActivityLog`, `ActivityReads`): query `activity.list` (a kernel query in every catalog), a
   company's audit records newest first with filters on actor, on-behalf-of, command and time, keyset cursor bound to
   company and query. Reasons and source labels go only to a person. Since #324 (view version 2) each row also carries
