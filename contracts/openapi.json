@@ -2,7 +2,7 @@
   "openapi": "3.1.0",
   "info": {
     "title": "New Day ERP",
-    "version": "sha256:ee8ef2f89766e608",
+    "version": "sha256:ea1dfc0646dd2661",
     "description": "Every state change is a typed command. Each command can be simulated before it is executed; both return the same result shape."
   },
   "paths": {
@@ -14478,6 +14478,742 @@
             "application/json": {
               "schema": {
                 "$ref": "#/components/schemas/email.send"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Simulated; nothing was written.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/CommandResult"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "The input is not valid JSON or does not match the schema (contract.invalid-payload), or names an unknown command in a plan.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Not signed in (auth.unauthenticated).",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "The caller may not use the command.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "No such command (contract.unknown-command).",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Refused: the result carries the typed errors; nothing was committed.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/CommandResult"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "No kernel is configured (contract.kernel-unavailable).",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/commands/extensions.install": {
+      "post": {
+        "operationId": "extensions_install",
+        "summary": "Install extension",
+        "description": "Verifies a signed WebAssembly extension package, checks hook conflicts and installs it for the tenant. Executes and commits the command.",
+        "tags": [
+          "extensions"
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/extensions.install"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Executed (or the stored result of an earlier execution with the same commandId).",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/CommandResult"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "The input is not valid JSON or does not match the schema (contract.invalid-payload), or names an unknown command in a plan.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Not signed in (auth.unauthenticated).",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "The caller may not use the command.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "No such command (contract.unknown-command).",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Refused: the result carries the typed errors; nothing was committed.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/CommandResult"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "No kernel is configured (contract.kernel-unavailable).",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/commands/extensions.install/simulate": {
+      "post": {
+        "operationId": "extensions_install_simulate",
+        "summary": "Install extension (simulate)",
+        "description": "Simulates the command: the same result an execution would give now. Nothing is written; numbers are previewed, not consumed.",
+        "tags": [
+          "extensions"
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/extensions.install"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Simulated; nothing was written.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/CommandResult"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "The input is not valid JSON or does not match the schema (contract.invalid-payload), or names an unknown command in a plan.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Not signed in (auth.unauthenticated).",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "The caller may not use the command.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "No such command (contract.unknown-command).",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Refused: the result carries the typed errors; nothing was committed.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/CommandResult"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "No kernel is configured (contract.kernel-unavailable).",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/commands/extensions.remove-ui-extension": {
+      "post": {
+        "operationId": "extensions_remove_ui_extension",
+        "summary": "Remove UI extension",
+        "description": "Removes company-level UI layout overrides for a generated record or view. Executes and commits the command.",
+        "tags": [
+          "extensions"
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/extensions.remove-ui-extension"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Executed (or the stored result of an earlier execution with the same commandId).",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/CommandResult"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "The input is not valid JSON or does not match the schema (contract.invalid-payload), or names an unknown command in a plan.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Not signed in (auth.unauthenticated).",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "The caller may not use the command.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "No such command (contract.unknown-command).",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Refused: the result carries the typed errors; nothing was committed.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/CommandResult"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "No kernel is configured (contract.kernel-unavailable).",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/commands/extensions.remove-ui-extension/simulate": {
+      "post": {
+        "operationId": "extensions_remove_ui_extension_simulate",
+        "summary": "Remove UI extension (simulate)",
+        "description": "Simulates the command: the same result an execution would give now. Nothing is written; numbers are previewed, not consumed.",
+        "tags": [
+          "extensions"
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/extensions.remove-ui-extension"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Simulated; nothing was written.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/CommandResult"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "The input is not valid JSON or does not match the schema (contract.invalid-payload), or names an unknown command in a plan.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Not signed in (auth.unauthenticated).",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "The caller may not use the command.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "No such command (contract.unknown-command).",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Refused: the result carries the typed errors; nothing was committed.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/CommandResult"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "No kernel is configured (contract.kernel-unavailable).",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/commands/extensions.set-ui-extension": {
+      "post": {
+        "operationId": "extensions_set_ui_extension",
+        "summary": "Set UI extension",
+        "description": "Saves company-level actions, sections or layout overrides for a generated record or view. Executes and commits the command.",
+        "tags": [
+          "extensions"
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/extensions.set-ui-extension"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Executed (or the stored result of an earlier execution with the same commandId).",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/CommandResult"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "The input is not valid JSON or does not match the schema (contract.invalid-payload), or names an unknown command in a plan.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Not signed in (auth.unauthenticated).",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "The caller may not use the command.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "No such command (contract.unknown-command).",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Refused: the result carries the typed errors; nothing was committed.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/CommandResult"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "No kernel is configured (contract.kernel-unavailable).",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/commands/extensions.set-ui-extension/simulate": {
+      "post": {
+        "operationId": "extensions_set_ui_extension_simulate",
+        "summary": "Set UI extension (simulate)",
+        "description": "Simulates the command: the same result an execution would give now. Nothing is written; numbers are previewed, not consumed.",
+        "tags": [
+          "extensions"
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/extensions.set-ui-extension"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Simulated; nothing was written.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/CommandResult"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "The input is not valid JSON or does not match the schema (contract.invalid-payload), or names an unknown command in a plan.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Not signed in (auth.unauthenticated).",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "The caller may not use the command.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "No such command (contract.unknown-command).",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Refused: the result carries the typed errors; nothing was committed.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/CommandResult"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "No kernel is configured (contract.kernel-unavailable).",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/commands/extensions.uninstall": {
+      "post": {
+        "operationId": "extensions_uninstall",
+        "summary": "Uninstall extension",
+        "description": "Uninstalls a WebAssembly extension from the tenant and frees its slots and defaulter fields. Executes and commits the command.",
+        "tags": [
+          "extensions"
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/extensions.uninstall"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Executed (or the stored result of an earlier execution with the same commandId).",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/CommandResult"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "The input is not valid JSON or does not match the schema (contract.invalid-payload), or names an unknown command in a plan.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Not signed in (auth.unauthenticated).",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "The caller may not use the command.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "No such command (contract.unknown-command).",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Refused: the result carries the typed errors; nothing was committed.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/CommandResult"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "No kernel is configured (contract.kernel-unavailable).",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/commands/extensions.uninstall/simulate": {
+      "post": {
+        "operationId": "extensions_uninstall_simulate",
+        "summary": "Uninstall extension (simulate)",
+        "description": "Simulates the command: the same result an execution would give now. Nothing is written; numbers are previewed, not consumed.",
+        "tags": [
+          "extensions"
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/extensions.uninstall"
               }
             }
           }
@@ -62710,6 +63446,750 @@
         "x-labels": {
           "en": "Send by email",
           "et": "Saada e-postiga"
+        }
+      },
+      "extensions.install": {
+        "title": "Install extension",
+        "description": "Verifies a signed WebAssembly extension package, checks hook conflicts and installs it for the tenant.",
+        "x-contract": "extensions.install",
+        "x-module": "extensions",
+        "type": "object",
+        "properties": {
+          "manifestJson": {
+            "title": "Manifest JSON",
+            "type": "string",
+            "x-labels": {
+              "en": "Manifest JSON",
+              "et": "Manifesti JSON"
+            }
+          },
+          "wasmBase64": {
+            "title": "WebAssembly binary (Base64)",
+            "type": "string",
+            "x-labels": {
+              "en": "WebAssembly binary (Base64)",
+              "et": "WebAssembly binaar (Base64)"
+            }
+          },
+          "signatureBase64": {
+            "title": "Ed25519 signature (Base64)",
+            "type": "string",
+            "x-labels": {
+              "en": "Ed25519 signature (Base64)",
+              "et": "Ed25519 allkiri (Base64)"
+            }
+          },
+          "keyId": {
+            "title": "Signing key id",
+            "type": "string",
+            "x-labels": {
+              "en": "Signing key id",
+              "et": "Allkirjastamisvõtme ID"
+            }
+          },
+          "commandId": {
+            "title": "Command id",
+            "description": "Idempotency key: a new UUID for each intent, reused unchanged when the same command is retried.",
+            "type": "string",
+            "format": "uuid",
+            "x-labels": {
+              "en": "Command id"
+            },
+            "x-hints": {
+              "en": "Idempotency key: a new UUID for each intent, reused unchanged when the same command is retried."
+            }
+          },
+          "provenance": {
+            "$ref": "#/components/schemas/Provenance"
+          }
+        },
+        "required": [
+          "manifestJson",
+          "wasmBase64",
+          "signatureBase64",
+          "keyId",
+          "commandId"
+        ],
+        "additionalProperties": false,
+        "x-labels": {
+          "en": "Install extension",
+          "et": "Paigalda laiendus"
+        },
+        "x-hints": {
+          "en": "Verifies a signed WebAssembly extension package, checks hook conflicts and installs it for the tenant.",
+          "et": "Kontrollib allkirjastatud WebAssembly laienduspaketti, kontrollib konksude konflikte ja paigaldab selle rentnikule."
+        }
+      },
+      "extensions.remove-ui-extension": {
+        "title": "Remove UI extension",
+        "description": "Removes company-level UI layout overrides for a generated record or view.",
+        "x-contract": "extensions.remove-ui-extension",
+        "x-module": "extensions",
+        "type": "object",
+        "properties": {
+          "targetKind": {
+            "title": "Target kind",
+            "enum": [
+              "record",
+              "view"
+            ],
+            "x-labels": {
+              "en": "Target kind",
+              "et": "Sihtmärgi liik"
+            }
+          },
+          "targetId": {
+            "title": "Target ID",
+            "type": "string",
+            "x-labels": {
+              "en": "Target ID",
+              "et": "Sihtmärgi ID"
+            }
+          },
+          "commandId": {
+            "title": "Command id",
+            "description": "Idempotency key: a new UUID for each intent, reused unchanged when the same command is retried.",
+            "type": "string",
+            "format": "uuid",
+            "x-labels": {
+              "en": "Command id"
+            },
+            "x-hints": {
+              "en": "Idempotency key: a new UUID for each intent, reused unchanged when the same command is retried."
+            }
+          },
+          "provenance": {
+            "$ref": "#/components/schemas/Provenance"
+          }
+        },
+        "required": [
+          "targetKind",
+          "targetId",
+          "commandId"
+        ],
+        "additionalProperties": false,
+        "x-labels": {
+          "en": "Remove UI extension",
+          "et": "Eemalda kasutajaliidese laiendus"
+        },
+        "x-hints": {
+          "en": "Removes company-level UI layout overrides for a generated record or view.",
+          "et": "Eemaldab ettevõttepõhised paigutuse seaded genereeritud kirjelt või vaatelt."
+        }
+      },
+      "extensions.set-ui-extension": {
+        "title": "Set UI extension",
+        "description": "Saves company-level actions, sections or layout overrides for a generated record or view.",
+        "x-contract": "extensions.set-ui-extension",
+        "x-module": "extensions",
+        "type": "object",
+        "properties": {
+          "targetKind": {
+            "title": "Target kind",
+            "enum": [
+              "record",
+              "view"
+            ],
+            "x-labels": {
+              "en": "Target kind",
+              "et": "Sihtmärgi liik"
+            }
+          },
+          "targetId": {
+            "title": "Target ID",
+            "type": "string",
+            "x-labels": {
+              "en": "Target ID",
+              "et": "Sihtmärgi ID"
+            }
+          },
+          "recordExtension": {
+            "title": "Record extension",
+            "type": [
+              "object",
+              "null"
+            ],
+            "properties": {
+              "related": {
+                "title": "Related",
+                "type": "array",
+                "items": {
+                  "type": "object",
+                  "properties": {
+                    "id": {
+                      "title": "Id",
+                      "type": "string",
+                      "x-labels": {
+                        "en": "Id"
+                      }
+                    },
+                    "query": {
+                      "title": "Query",
+                      "type": "string",
+                      "x-labels": {
+                        "en": "Query"
+                      }
+                    },
+                    "filter": {
+                      "title": "Filter",
+                      "type": "string",
+                      "x-labels": {
+                        "en": "Filter"
+                      }
+                    },
+                    "labels": {
+                      "title": "Labels",
+                      "type": "object",
+                      "additionalProperties": {
+                        "type": "string"
+                      },
+                      "x-labels": {
+                        "en": "Labels"
+                      }
+                    },
+                    "columns": {
+                      "title": "Columns",
+                      "type": [
+                        "array",
+                        "null"
+                      ],
+                      "items": {
+                        "type": "string"
+                      },
+                      "default": null,
+                      "x-labels": {
+                        "en": "Columns"
+                      }
+                    }
+                  },
+                  "required": [
+                    "id",
+                    "query",
+                    "filter",
+                    "labels"
+                  ],
+                  "additionalProperties": false
+                },
+                "x-labels": {
+                  "en": "Related"
+                }
+              },
+              "actions": {
+                "title": "Actions",
+                "type": "array",
+                "items": {
+                  "type": "object",
+                  "properties": {
+                    "command": {
+                      "title": "Command",
+                      "type": "string",
+                      "x-labels": {
+                        "en": "Command"
+                      }
+                    },
+                    "prefill": {
+                      "title": "Prefill",
+                      "type": "object",
+                      "additionalProperties": {
+                        "type": "string"
+                      },
+                      "x-labels": {
+                        "en": "Prefill"
+                      }
+                    },
+                    "labels": {
+                      "title": "Labels",
+                      "type": [
+                        "object",
+                        "null"
+                      ],
+                      "additionalProperties": {
+                        "type": "string"
+                      },
+                      "default": null,
+                      "x-labels": {
+                        "en": "Labels"
+                      }
+                    },
+                    "whenField": {
+                      "title": "When field",
+                      "type": [
+                        "string",
+                        "null"
+                      ],
+                      "default": null,
+                      "x-labels": {
+                        "en": "When field"
+                      }
+                    },
+                    "whenEquals": {
+                      "title": "When equals",
+                      "type": [
+                        "string",
+                        "null"
+                      ],
+                      "default": null,
+                      "x-labels": {
+                        "en": "When equals"
+                      }
+                    },
+                    "unlessField": {
+                      "title": "Unless field",
+                      "type": [
+                        "string",
+                        "null"
+                      ],
+                      "default": null,
+                      "x-labels": {
+                        "en": "Unless field"
+                      }
+                    },
+                    "whenPresentField": {
+                      "title": "When present field",
+                      "type": [
+                        "string",
+                        "null"
+                      ],
+                      "default": null,
+                      "x-labels": {
+                        "en": "When present field"
+                      }
+                    },
+                    "each": {
+                      "title": "Each",
+                      "type": [
+                        "object",
+                        "null"
+                      ],
+                      "properties": {
+                        "query": {
+                          "title": "Query",
+                          "type": "string",
+                          "x-labels": {
+                            "en": "Query"
+                          }
+                        },
+                        "filters": {
+                          "title": "Filters",
+                          "type": "object",
+                          "additionalProperties": {
+                            "type": "string"
+                          },
+                          "x-labels": {
+                            "en": "Filters"
+                          }
+                        },
+                        "rowPrefill": {
+                          "title": "Row prefill",
+                          "type": "object",
+                          "additionalProperties": {
+                            "type": "string"
+                          },
+                          "x-labels": {
+                            "en": "Row prefill"
+                          }
+                        },
+                        "asked": {
+                          "title": "Asked",
+                          "type": "array",
+                          "items": {
+                            "type": "string"
+                          },
+                          "x-labels": {
+                            "en": "Asked"
+                          }
+                        }
+                      },
+                      "required": [
+                        "query",
+                        "filters",
+                        "rowPrefill",
+                        "asked"
+                      ],
+                      "additionalProperties": false,
+                      "default": null,
+                      "x-labels": {
+                        "en": "Each"
+                      }
+                    },
+                    "personOnly": {
+                      "title": "Person only",
+                      "type": "boolean",
+                      "x-labels": {
+                        "en": "Person only"
+                      }
+                    }
+                  },
+                  "required": [
+                    "command",
+                    "prefill"
+                  ],
+                  "additionalProperties": false
+                },
+                "x-labels": {
+                  "en": "Actions"
+                }
+              },
+              "sections": {
+                "title": "Sections",
+                "type": "array",
+                "items": {
+                  "type": "object",
+                  "properties": {
+                    "id": {
+                      "title": "Id",
+                      "type": "string",
+                      "x-labels": {
+                        "en": "Id"
+                      }
+                    },
+                    "labels": {
+                      "title": "Labels",
+                      "type": "object",
+                      "additionalProperties": {
+                        "type": "string"
+                      },
+                      "x-labels": {
+                        "en": "Labels"
+                      }
+                    },
+                    "fields": {
+                      "title": "Fields",
+                      "type": "array",
+                      "items": {
+                        "type": "string"
+                      },
+                      "x-labels": {
+                        "en": "Fields"
+                      }
+                    },
+                    "order": {
+                      "title": "Order",
+                      "type": "integer",
+                      "default": 100,
+                      "x-labels": {
+                        "en": "Order"
+                      }
+                    },
+                    "collapsed": {
+                      "title": "Collapsed",
+                      "type": "boolean",
+                      "default": false,
+                      "x-labels": {
+                        "en": "Collapsed"
+                      }
+                    }
+                  },
+                  "required": [
+                    "id",
+                    "labels",
+                    "fields"
+                  ],
+                  "additionalProperties": false
+                },
+                "x-labels": {
+                  "en": "Sections"
+                }
+              },
+              "fieldOrder": {
+                "title": "Field order",
+                "type": "array",
+                "items": {
+                  "type": "string"
+                },
+                "x-labels": {
+                  "en": "Field order"
+                }
+              },
+              "hiddenFields": {
+                "title": "Hidden fields",
+                "type": "array",
+                "items": {
+                  "type": "string"
+                },
+                "x-labels": {
+                  "en": "Hidden fields"
+                }
+              }
+            },
+            "additionalProperties": false,
+            "default": null,
+            "x-labels": {
+              "en": "Record extension",
+              "et": "Kirje laiendus"
+            }
+          },
+          "viewExtension": {
+            "title": "View extension",
+            "type": [
+              "object",
+              "null"
+            ],
+            "properties": {
+              "viewId": {
+                "title": "View id",
+                "type": "string",
+                "x-labels": {
+                  "en": "View id"
+                }
+              },
+              "addColumns": {
+                "title": "Add columns",
+                "type": "array",
+                "items": {
+                  "type": "object",
+                  "properties": {
+                    "field": {
+                      "title": "Field",
+                      "type": "string",
+                      "x-labels": {
+                        "en": "Field"
+                      }
+                    },
+                    "labels": {
+                      "title": "Labels",
+                      "type": [
+                        "object",
+                        "null"
+                      ],
+                      "additionalProperties": {
+                        "type": "string"
+                      },
+                      "default": null,
+                      "x-labels": {
+                        "en": "Labels"
+                      }
+                    },
+                    "afterField": {
+                      "title": "After field",
+                      "type": [
+                        "string",
+                        "null"
+                      ],
+                      "default": null,
+                      "x-labels": {
+                        "en": "After field"
+                      }
+                    }
+                  },
+                  "required": [
+                    "field"
+                  ],
+                  "additionalProperties": false
+                },
+                "x-labels": {
+                  "en": "Add columns"
+                }
+              },
+              "hideColumns": {
+                "title": "Hide columns",
+                "type": "array",
+                "items": {
+                  "type": "string"
+                },
+                "x-labels": {
+                  "en": "Hide columns"
+                }
+              },
+              "columnOrder": {
+                "title": "Column order",
+                "type": "array",
+                "items": {
+                  "type": "string"
+                },
+                "x-labels": {
+                  "en": "Column order"
+                }
+              },
+              "addListActions": {
+                "title": "Add list actions",
+                "type": "array",
+                "items": {
+                  "type": "object",
+                  "properties": {
+                    "command": {
+                      "title": "Command",
+                      "type": "string",
+                      "x-labels": {
+                        "en": "Command"
+                      }
+                    },
+                    "labels": {
+                      "title": "Labels",
+                      "type": "object",
+                      "additionalProperties": {
+                        "type": "string"
+                      },
+                      "x-labels": {
+                        "en": "Labels"
+                      }
+                    },
+                    "prefill": {
+                      "title": "Prefill",
+                      "x-labels": {
+                        "en": "Prefill"
+                      }
+                    }
+                  },
+                  "required": [
+                    "command",
+                    "labels",
+                    "prefill"
+                  ],
+                  "additionalProperties": false
+                },
+                "x-labels": {
+                  "en": "Add list actions"
+                }
+              },
+              "addFilters": {
+                "title": "Add filters",
+                "type": "array",
+                "items": {
+                  "type": "string"
+                },
+                "x-labels": {
+                  "en": "Add filters"
+                }
+              },
+              "addFormSections": {
+                "title": "Add form sections",
+                "type": "array",
+                "items": {
+                  "type": "object",
+                  "properties": {
+                    "id": {
+                      "title": "Id",
+                      "type": "string",
+                      "x-labels": {
+                        "en": "Id"
+                      }
+                    },
+                    "title": {
+                      "title": "Title",
+                      "type": "object",
+                      "additionalProperties": {
+                        "type": "string"
+                      },
+                      "x-labels": {
+                        "en": "Title"
+                      }
+                    },
+                    "fields": {
+                      "title": "Fields",
+                      "type": "array",
+                      "items": {
+                        "type": "string"
+                      },
+                      "x-labels": {
+                        "en": "Fields"
+                      }
+                    },
+                    "order": {
+                      "title": "Order",
+                      "type": "integer",
+                      "default": 100,
+                      "x-labels": {
+                        "en": "Order"
+                      }
+                    }
+                  },
+                  "required": [
+                    "id",
+                    "title",
+                    "fields"
+                  ],
+                  "additionalProperties": false
+                },
+                "x-labels": {
+                  "en": "Add form sections"
+                }
+              }
+            },
+            "required": [
+              "viewId"
+            ],
+            "additionalProperties": false,
+            "default": null,
+            "x-labels": {
+              "en": "View extension",
+              "et": "Vaate laiendus"
+            }
+          },
+          "commandId": {
+            "title": "Command id",
+            "description": "Idempotency key: a new UUID for each intent, reused unchanged when the same command is retried.",
+            "type": "string",
+            "format": "uuid",
+            "x-labels": {
+              "en": "Command id"
+            },
+            "x-hints": {
+              "en": "Idempotency key: a new UUID for each intent, reused unchanged when the same command is retried."
+            }
+          },
+          "provenance": {
+            "$ref": "#/components/schemas/Provenance"
+          }
+        },
+        "required": [
+          "targetKind",
+          "targetId",
+          "commandId"
+        ],
+        "additionalProperties": false,
+        "x-labels": {
+          "en": "Set UI extension",
+          "et": "Määra kasutajaliidese laiendus"
+        },
+        "x-hints": {
+          "en": "Saves company-level actions, sections or layout overrides for a generated record or view.",
+          "et": "Salvestab ettevõttepõhised tegevused, sektsioonid või paigutuse seaded genereeritud kirjele või vaatele."
+        }
+      },
+      "extensions.uninstall": {
+        "title": "Uninstall extension",
+        "description": "Uninstalls a WebAssembly extension from the tenant and frees its slots and defaulter fields.",
+        "x-contract": "extensions.uninstall",
+        "x-module": "extensions",
+        "type": "object",
+        "properties": {
+          "extensionId": {
+            "title": "Extension id",
+            "type": "string",
+            "x-labels": {
+              "en": "Extension id",
+              "et": "Laienduse ID"
+            }
+          },
+          "commandId": {
+            "title": "Command id",
+            "description": "Idempotency key: a new UUID for each intent, reused unchanged when the same command is retried.",
+            "type": "string",
+            "format": "uuid",
+            "x-labels": {
+              "en": "Command id"
+            },
+            "x-hints": {
+              "en": "Idempotency key: a new UUID for each intent, reused unchanged when the same command is retried."
+            }
+          },
+          "provenance": {
+            "$ref": "#/components/schemas/Provenance"
+          }
+        },
+        "required": [
+          "extensionId",
+          "commandId"
+        ],
+        "additionalProperties": false,
+        "x-labels": {
+          "en": "Uninstall extension",
+          "et": "Eemalda laiendus"
+        },
+        "x-hints": {
+          "en": "Uninstalls a WebAssembly extension from the tenant and frees its slots and defaulter fields.",
+          "et": "Eemaldab WebAssembly laienduse rentnikust ning vabastab selle pesad ja vaikeväärtuse väljad."
         }
       },
       "feature.disable": {

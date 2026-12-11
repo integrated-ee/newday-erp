@@ -7,17 +7,18 @@ import { lockedFieldsFor, prefillFor } from './recordModel';
 describe('prefillFor when $self targets an enum field (PR #701 review)', () => {
   it('prefills and serializes tax-treatment-mapping Edit with plain enum treatment string', () => {
     const contracts = adaptCatalog(uiMetadata);
-    const meta = contracts.records.find((r) => r.entity === 'tax-treatment-mapping');
+    const meta = contracts.records?.find((r) => r.entity === 'tax-treatment-mapping');
     const command = contracts.commands.find((c) => c.name === 'tax.set-treatment-mapping');
     expect(meta).toBeDefined();
     expect(command).toBeDefined();
 
-    const edit = meta!.actions.find((a) => a.command === 'tax.set-treatment-mapping');
+    const edit = meta!.actions?.find((a) => a.command === 'tax.set-treatment-mapping');
     expect(edit).toBeDefined();
 
     const record = {
       entity: 'tax-treatment-mapping',
       id: 'eu',
+      stream: 'tax.treatment-mapping/eu',
       version: 1,
       values: {
         treatment: 'eu',

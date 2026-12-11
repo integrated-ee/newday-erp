@@ -13101,6 +13101,944 @@
       }
     },
     {
+      "name": "extensions_install",
+      "title": "Install extension",
+      "description": "Verifies a signed WebAssembly extension package, checks hook conflicts and installs it for the tenant. Calling this tool executes and commits the command. Call the 'simulate' tool with this command first to preview its events, journal lines and numbers. Give provenance.reason with every call: why you run the command (an agent's call without a reason is refused); name the records and inputs it is based on in provenance.sources.",
+      "inputSchema": {
+        "title": "Install extension",
+        "description": "Verifies a signed WebAssembly extension package, checks hook conflicts and installs it for the tenant.",
+        "type": "object",
+        "properties": {
+          "manifestJson": {
+            "title": "Manifest JSON",
+            "type": "string"
+          },
+          "wasmBase64": {
+            "title": "WebAssembly binary (Base64)",
+            "type": "string"
+          },
+          "signatureBase64": {
+            "title": "Ed25519 signature (Base64)",
+            "type": "string"
+          },
+          "keyId": {
+            "title": "Signing key id",
+            "type": "string"
+          },
+          "commandId": {
+            "title": "Command id",
+            "description": "Idempotency key: a new UUID for each intent, reused unchanged when the same command is retried.",
+            "type": "string",
+            "format": "uuid"
+          },
+          "provenance": {
+            "type": "object",
+            "title": "Provenance",
+            "description": "Why the command is run and which records and inputs it is based on. Kept in the audit trail and the activity log; never used to decide the command. An agent always gives a reason.",
+            "additionalProperties": false,
+            "properties": {
+              "reason": {
+                "type": "string",
+                "maxLength": 1000,
+                "description": "Why this is done, in plain text (line breaks allowed)."
+              },
+              "sources": {
+                "type": "array",
+                "maxItems": 20,
+                "description": "The records and inputs the command is based on, in order; each must exist in the company.",
+                "items": {
+                  "type": "object",
+                  "additionalProperties": false,
+                  "required": [
+                    "kind",
+                    "id"
+                  ],
+                  "properties": {
+                    "kind": {
+                      "type": "string",
+                      "description": "What the source is: a record entity (as in GET /records/{entity}/{id}) or an input kind such as bank-entry or file.",
+                      "enum": [
+                        "account",
+                        "accounting-period",
+                        "bank-entry",
+                        "bank-import-proposal",
+                        "bank-statement",
+                        "bom",
+                        "calendar",
+                        "company-bank-account",
+                        "contact",
+                        "contract",
+                        "cost-version",
+                        "currency",
+                        "customer",
+                        "customer-posting-group",
+                        "file",
+                        "fiscal-year",
+                        "general-journal",
+                        "general-posting-setup",
+                        "inbound-e-invoice",
+                        "inbox-item",
+                        "interaction",
+                        "inventory-posting-setup",
+                        "item",
+                        "location",
+                        "number-series",
+                        "open-item",
+                        "opportunity",
+                        "order-posting-setup",
+                        "outbound-e-invoice",
+                        "overhead-rule",
+                        "payment-file",
+                        "planning-proposal-set",
+                        "product-posting-group",
+                        "production-order",
+                        "production-posting",
+                        "project",
+                        "project-billing-settings",
+                        "project-entry",
+                        "purchase-credit-memo",
+                        "purchase-invoice",
+                        "purchase-order",
+                        "purchase-receipt",
+                        "purchase-return",
+                        "recurring-journal",
+                        "resource",
+                        "resource-posting-group",
+                        "resource-role",
+                        "routing",
+                        "sales-credit-memo",
+                        "sales-invoice",
+                        "sales-order",
+                        "sales-quote",
+                        "sales-return",
+                        "sales-shipment",
+                        "standard-cost",
+                        "stock-document",
+                        "stock-lot",
+                        "tax-category",
+                        "tax-period",
+                        "tax-return-start",
+                        "tax-treatment-mapping",
+                        "vendor",
+                        "vendor-posting-group",
+                        "work-center"
+                      ]
+                    },
+                    "id": {
+                      "type": "string",
+                      "minLength": 1,
+                      "maxLength": 200,
+                      "description": "The source's id within its kind, e.g. a customer id or SI-1."
+                    }
+                  }
+                }
+              }
+            }
+          }
+        },
+        "required": [
+          "manifestJson",
+          "wasmBase64",
+          "signatureBase64",
+          "keyId",
+          "commandId"
+        ],
+        "additionalProperties": false
+      },
+      "annotations": {
+        "readOnlyHint": false,
+        "destructiveHint": false,
+        "idempotentHint": true,
+        "openWorldHint": false
+      }
+    },
+    {
+      "name": "extensions_remove_ui_extension",
+      "title": "Remove UI extension",
+      "description": "Removes company-level UI layout overrides for a generated record or view. Calling this tool executes and commits the command. Call the 'simulate' tool with this command first to preview its events, journal lines and numbers. Give provenance.reason with every call: why you run the command (an agent's call without a reason is refused); name the records and inputs it is based on in provenance.sources.",
+      "inputSchema": {
+        "title": "Remove UI extension",
+        "description": "Removes company-level UI layout overrides for a generated record or view.",
+        "type": "object",
+        "properties": {
+          "targetKind": {
+            "title": "Target kind",
+            "enum": [
+              "record",
+              "view"
+            ]
+          },
+          "targetId": {
+            "title": "Target ID",
+            "type": "string"
+          },
+          "commandId": {
+            "title": "Command id",
+            "description": "Idempotency key: a new UUID for each intent, reused unchanged when the same command is retried.",
+            "type": "string",
+            "format": "uuid"
+          },
+          "provenance": {
+            "type": "object",
+            "title": "Provenance",
+            "description": "Why the command is run and which records and inputs it is based on. Kept in the audit trail and the activity log; never used to decide the command. An agent always gives a reason.",
+            "additionalProperties": false,
+            "properties": {
+              "reason": {
+                "type": "string",
+                "maxLength": 1000,
+                "description": "Why this is done, in plain text (line breaks allowed)."
+              },
+              "sources": {
+                "type": "array",
+                "maxItems": 20,
+                "description": "The records and inputs the command is based on, in order; each must exist in the company.",
+                "items": {
+                  "type": "object",
+                  "additionalProperties": false,
+                  "required": [
+                    "kind",
+                    "id"
+                  ],
+                  "properties": {
+                    "kind": {
+                      "type": "string",
+                      "description": "What the source is: a record entity (as in GET /records/{entity}/{id}) or an input kind such as bank-entry or file.",
+                      "enum": [
+                        "account",
+                        "accounting-period",
+                        "bank-entry",
+                        "bank-import-proposal",
+                        "bank-statement",
+                        "bom",
+                        "calendar",
+                        "company-bank-account",
+                        "contact",
+                        "contract",
+                        "cost-version",
+                        "currency",
+                        "customer",
+                        "customer-posting-group",
+                        "file",
+                        "fiscal-year",
+                        "general-journal",
+                        "general-posting-setup",
+                        "inbound-e-invoice",
+                        "inbox-item",
+                        "interaction",
+                        "inventory-posting-setup",
+                        "item",
+                        "location",
+                        "number-series",
+                        "open-item",
+                        "opportunity",
+                        "order-posting-setup",
+                        "outbound-e-invoice",
+                        "overhead-rule",
+                        "payment-file",
+                        "planning-proposal-set",
+                        "product-posting-group",
+                        "production-order",
+                        "production-posting",
+                        "project",
+                        "project-billing-settings",
+                        "project-entry",
+                        "purchase-credit-memo",
+                        "purchase-invoice",
+                        "purchase-order",
+                        "purchase-receipt",
+                        "purchase-return",
+                        "recurring-journal",
+                        "resource",
+                        "resource-posting-group",
+                        "resource-role",
+                        "routing",
+                        "sales-credit-memo",
+                        "sales-invoice",
+                        "sales-order",
+                        "sales-quote",
+                        "sales-return",
+                        "sales-shipment",
+                        "standard-cost",
+                        "stock-document",
+                        "stock-lot",
+                        "tax-category",
+                        "tax-period",
+                        "tax-return-start",
+                        "tax-treatment-mapping",
+                        "vendor",
+                        "vendor-posting-group",
+                        "work-center"
+                      ]
+                    },
+                    "id": {
+                      "type": "string",
+                      "minLength": 1,
+                      "maxLength": 200,
+                      "description": "The source's id within its kind, e.g. a customer id or SI-1."
+                    }
+                  }
+                }
+              }
+            }
+          }
+        },
+        "required": [
+          "targetKind",
+          "targetId",
+          "commandId"
+        ],
+        "additionalProperties": false
+      },
+      "annotations": {
+        "readOnlyHint": false,
+        "destructiveHint": false,
+        "idempotentHint": true,
+        "openWorldHint": false
+      }
+    },
+    {
+      "name": "extensions_set_ui_extension",
+      "title": "Set UI extension",
+      "description": "Saves company-level actions, sections or layout overrides for a generated record or view. Calling this tool executes and commits the command. Call the 'simulate' tool with this command first to preview its events, journal lines and numbers. Give provenance.reason with every call: why you run the command (an agent's call without a reason is refused); name the records and inputs it is based on in provenance.sources.",
+      "inputSchema": {
+        "title": "Set UI extension",
+        "description": "Saves company-level actions, sections or layout overrides for a generated record or view.",
+        "type": "object",
+        "properties": {
+          "targetKind": {
+            "title": "Target kind",
+            "enum": [
+              "record",
+              "view"
+            ]
+          },
+          "targetId": {
+            "title": "Target ID",
+            "type": "string"
+          },
+          "recordExtension": {
+            "title": "Record extension",
+            "type": [
+              "object",
+              "null"
+            ],
+            "properties": {
+              "related": {
+                "title": "Related",
+                "type": "array",
+                "items": {
+                  "type": "object",
+                  "properties": {
+                    "id": {
+                      "title": "Id",
+                      "type": "string"
+                    },
+                    "query": {
+                      "title": "Query",
+                      "type": "string"
+                    },
+                    "filter": {
+                      "title": "Filter",
+                      "type": "string"
+                    },
+                    "labels": {
+                      "title": "Labels",
+                      "type": "object",
+                      "additionalProperties": {
+                        "type": "string"
+                      }
+                    },
+                    "columns": {
+                      "title": "Columns",
+                      "type": [
+                        "array",
+                        "null"
+                      ],
+                      "items": {
+                        "type": "string"
+                      }
+                    }
+                  },
+                  "required": [
+                    "id",
+                    "query",
+                    "filter",
+                    "labels"
+                  ],
+                  "additionalProperties": false
+                }
+              },
+              "actions": {
+                "title": "Actions",
+                "type": "array",
+                "items": {
+                  "type": "object",
+                  "properties": {
+                    "command": {
+                      "title": "Command",
+                      "type": "string"
+                    },
+                    "prefill": {
+                      "title": "Prefill",
+                      "type": "object",
+                      "additionalProperties": {
+                        "type": "string"
+                      }
+                    },
+                    "labels": {
+                      "title": "Labels",
+                      "type": [
+                        "object",
+                        "null"
+                      ],
+                      "additionalProperties": {
+                        "type": "string"
+                      }
+                    },
+                    "whenField": {
+                      "title": "When field",
+                      "type": [
+                        "string",
+                        "null"
+                      ]
+                    },
+                    "whenEquals": {
+                      "title": "When equals",
+                      "type": [
+                        "string",
+                        "null"
+                      ]
+                    },
+                    "unlessField": {
+                      "title": "Unless field",
+                      "type": [
+                        "string",
+                        "null"
+                      ]
+                    },
+                    "whenPresentField": {
+                      "title": "When present field",
+                      "type": [
+                        "string",
+                        "null"
+                      ]
+                    },
+                    "each": {
+                      "title": "Each",
+                      "type": [
+                        "object",
+                        "null"
+                      ],
+                      "properties": {
+                        "query": {
+                          "title": "Query",
+                          "type": "string"
+                        },
+                        "filters": {
+                          "title": "Filters",
+                          "type": "object",
+                          "additionalProperties": {
+                            "type": "string"
+                          }
+                        },
+                        "rowPrefill": {
+                          "title": "Row prefill",
+                          "type": "object",
+                          "additionalProperties": {
+                            "type": "string"
+                          }
+                        },
+                        "asked": {
+                          "title": "Asked",
+                          "type": "array",
+                          "items": {
+                            "type": "string"
+                          }
+                        }
+                      },
+                      "required": [
+                        "query",
+                        "filters",
+                        "rowPrefill",
+                        "asked"
+                      ],
+                      "additionalProperties": false
+                    },
+                    "personOnly": {
+                      "title": "Person only",
+                      "type": "boolean"
+                    }
+                  },
+                  "required": [
+                    "command",
+                    "prefill"
+                  ],
+                  "additionalProperties": false
+                }
+              },
+              "sections": {
+                "title": "Sections",
+                "type": "array",
+                "items": {
+                  "type": "object",
+                  "properties": {
+                    "id": {
+                      "title": "Id",
+                      "type": "string"
+                    },
+                    "labels": {
+                      "title": "Labels",
+                      "type": "object",
+                      "additionalProperties": {
+                        "type": "string"
+                      }
+                    },
+                    "fields": {
+                      "title": "Fields",
+                      "type": "array",
+                      "items": {
+                        "type": "string"
+                      }
+                    },
+                    "order": {
+                      "title": "Order",
+                      "type": "integer",
+                      "default": 100
+                    },
+                    "collapsed": {
+                      "title": "Collapsed",
+                      "type": "boolean",
+                      "default": false
+                    }
+                  },
+                  "required": [
+                    "id",
+                    "labels",
+                    "fields"
+                  ],
+                  "additionalProperties": false
+                }
+              },
+              "fieldOrder": {
+                "title": "Field order",
+                "type": "array",
+                "items": {
+                  "type": "string"
+                }
+              },
+              "hiddenFields": {
+                "title": "Hidden fields",
+                "type": "array",
+                "items": {
+                  "type": "string"
+                }
+              }
+            },
+            "additionalProperties": false
+          },
+          "viewExtension": {
+            "title": "View extension",
+            "type": [
+              "object",
+              "null"
+            ],
+            "properties": {
+              "viewId": {
+                "title": "View id",
+                "type": "string"
+              },
+              "addColumns": {
+                "title": "Add columns",
+                "type": "array",
+                "items": {
+                  "type": "object",
+                  "properties": {
+                    "field": {
+                      "title": "Field",
+                      "type": "string"
+                    },
+                    "labels": {
+                      "title": "Labels",
+                      "type": [
+                        "object",
+                        "null"
+                      ],
+                      "additionalProperties": {
+                        "type": "string"
+                      }
+                    },
+                    "afterField": {
+                      "title": "After field",
+                      "type": [
+                        "string",
+                        "null"
+                      ]
+                    }
+                  },
+                  "required": [
+                    "field"
+                  ],
+                  "additionalProperties": false
+                }
+              },
+              "hideColumns": {
+                "title": "Hide columns",
+                "type": "array",
+                "items": {
+                  "type": "string"
+                }
+              },
+              "columnOrder": {
+                "title": "Column order",
+                "type": "array",
+                "items": {
+                  "type": "string"
+                }
+              },
+              "addListActions": {
+                "title": "Add list actions",
+                "type": "array",
+                "items": {
+                  "type": "object",
+                  "properties": {
+                    "command": {
+                      "title": "Command",
+                      "type": "string"
+                    },
+                    "labels": {
+                      "title": "Labels",
+                      "type": "object",
+                      "additionalProperties": {
+                        "type": "string"
+                      }
+                    },
+                    "prefill": {
+                      "title": "Prefill"
+                    }
+                  },
+                  "required": [
+                    "command",
+                    "labels",
+                    "prefill"
+                  ],
+                  "additionalProperties": false
+                }
+              },
+              "addFilters": {
+                "title": "Add filters",
+                "type": "array",
+                "items": {
+                  "type": "string"
+                }
+              },
+              "addFormSections": {
+                "title": "Add form sections",
+                "type": "array",
+                "items": {
+                  "type": "object",
+                  "properties": {
+                    "id": {
+                      "title": "Id",
+                      "type": "string"
+                    },
+                    "title": {
+                      "title": "Title",
+                      "type": "object",
+                      "additionalProperties": {
+                        "type": "string"
+                      }
+                    },
+                    "fields": {
+                      "title": "Fields",
+                      "type": "array",
+                      "items": {
+                        "type": "string"
+                      }
+                    },
+                    "order": {
+                      "title": "Order",
+                      "type": "integer",
+                      "default": 100
+                    }
+                  },
+                  "required": [
+                    "id",
+                    "title",
+                    "fields"
+                  ],
+                  "additionalProperties": false
+                }
+              }
+            },
+            "required": [
+              "viewId"
+            ],
+            "additionalProperties": false
+          },
+          "commandId": {
+            "title": "Command id",
+            "description": "Idempotency key: a new UUID for each intent, reused unchanged when the same command is retried.",
+            "type": "string",
+            "format": "uuid"
+          },
+          "provenance": {
+            "type": "object",
+            "title": "Provenance",
+            "description": "Why the command is run and which records and inputs it is based on. Kept in the audit trail and the activity log; never used to decide the command. An agent always gives a reason.",
+            "additionalProperties": false,
+            "properties": {
+              "reason": {
+                "type": "string",
+                "maxLength": 1000,
+                "description": "Why this is done, in plain text (line breaks allowed)."
+              },
+              "sources": {
+                "type": "array",
+                "maxItems": 20,
+                "description": "The records and inputs the command is based on, in order; each must exist in the company.",
+                "items": {
+                  "type": "object",
+                  "additionalProperties": false,
+                  "required": [
+                    "kind",
+                    "id"
+                  ],
+                  "properties": {
+                    "kind": {
+                      "type": "string",
+                      "description": "What the source is: a record entity (as in GET /records/{entity}/{id}) or an input kind such as bank-entry or file.",
+                      "enum": [
+                        "account",
+                        "accounting-period",
+                        "bank-entry",
+                        "bank-import-proposal",
+                        "bank-statement",
+                        "bom",
+                        "calendar",
+                        "company-bank-account",
+                        "contact",
+                        "contract",
+                        "cost-version",
+                        "currency",
+                        "customer",
+                        "customer-posting-group",
+                        "file",
+                        "fiscal-year",
+                        "general-journal",
+                        "general-posting-setup",
+                        "inbound-e-invoice",
+                        "inbox-item",
+                        "interaction",
+                        "inventory-posting-setup",
+                        "item",
+                        "location",
+                        "number-series",
+                        "open-item",
+                        "opportunity",
+                        "order-posting-setup",
+                        "outbound-e-invoice",
+                        "overhead-rule",
+                        "payment-file",
+                        "planning-proposal-set",
+                        "product-posting-group",
+                        "production-order",
+                        "production-posting",
+                        "project",
+                        "project-billing-settings",
+                        "project-entry",
+                        "purchase-credit-memo",
+                        "purchase-invoice",
+                        "purchase-order",
+                        "purchase-receipt",
+                        "purchase-return",
+                        "recurring-journal",
+                        "resource",
+                        "resource-posting-group",
+                        "resource-role",
+                        "routing",
+                        "sales-credit-memo",
+                        "sales-invoice",
+                        "sales-order",
+                        "sales-quote",
+                        "sales-return",
+                        "sales-shipment",
+                        "standard-cost",
+                        "stock-document",
+                        "stock-lot",
+                        "tax-category",
+                        "tax-period",
+                        "tax-return-start",
+                        "tax-treatment-mapping",
+                        "vendor",
+                        "vendor-posting-group",
+                        "work-center"
+                      ]
+                    },
+                    "id": {
+                      "type": "string",
+                      "minLength": 1,
+                      "maxLength": 200,
+                      "description": "The source's id within its kind, e.g. a customer id or SI-1."
+                    }
+                  }
+                }
+              }
+            }
+          }
+        },
+        "required": [
+          "targetKind",
+          "targetId",
+          "commandId"
+        ],
+        "additionalProperties": false
+      },
+      "annotations": {
+        "readOnlyHint": false,
+        "destructiveHint": false,
+        "idempotentHint": true,
+        "openWorldHint": false
+      }
+    },
+    {
+      "name": "extensions_uninstall",
+      "title": "Uninstall extension",
+      "description": "Uninstalls a WebAssembly extension from the tenant and frees its slots and defaulter fields. Calling this tool executes and commits the command. Call the 'simulate' tool with this command first to preview its events, journal lines and numbers. Give provenance.reason with every call: why you run the command (an agent's call without a reason is refused); name the records and inputs it is based on in provenance.sources.",
+      "inputSchema": {
+        "title": "Uninstall extension",
+        "description": "Uninstalls a WebAssembly extension from the tenant and frees its slots and defaulter fields.",
+        "type": "object",
+        "properties": {
+          "extensionId": {
+            "title": "Extension id",
+            "type": "string"
+          },
+          "commandId": {
+            "title": "Command id",
+            "description": "Idempotency key: a new UUID for each intent, reused unchanged when the same command is retried.",
+            "type": "string",
+            "format": "uuid"
+          },
+          "provenance": {
+            "type": "object",
+            "title": "Provenance",
+            "description": "Why the command is run and which records and inputs it is based on. Kept in the audit trail and the activity log; never used to decide the command. An agent always gives a reason.",
+            "additionalProperties": false,
+            "properties": {
+              "reason": {
+                "type": "string",
+                "maxLength": 1000,
+                "description": "Why this is done, in plain text (line breaks allowed)."
+              },
+              "sources": {
+                "type": "array",
+                "maxItems": 20,
+                "description": "The records and inputs the command is based on, in order; each must exist in the company.",
+                "items": {
+                  "type": "object",
+                  "additionalProperties": false,
+                  "required": [
+                    "kind",
+                    "id"
+                  ],
+                  "properties": {
+                    "kind": {
+                      "type": "string",
+                      "description": "What the source is: a record entity (as in GET /records/{entity}/{id}) or an input kind such as bank-entry or file.",
+                      "enum": [
+                        "account",
+                        "accounting-period",
+                        "bank-entry",
+                        "bank-import-proposal",
+                        "bank-statement",
+                        "bom",
+                        "calendar",
+                        "company-bank-account",
+                        "contact",
+                        "contract",
+                        "cost-version",
+                        "currency",
+                        "customer",
+                        "customer-posting-group",
+                        "file",
+                        "fiscal-year",
+                        "general-journal",
+                        "general-posting-setup",
+                        "inbound-e-invoice",
+                        "inbox-item",
+                        "interaction",
+                        "inventory-posting-setup",
+                        "item",
+                        "location",
+                        "number-series",
+                        "open-item",
+                        "opportunity",
+                        "order-posting-setup",
+                        "outbound-e-invoice",
+                        "overhead-rule",
+                        "payment-file",
+                        "planning-proposal-set",
+                        "product-posting-group",
+                        "production-order",
+                        "production-posting",
+                        "project",
+                        "project-billing-settings",
+                        "project-entry",
+                        "purchase-credit-memo",
+                        "purchase-invoice",
+                        "purchase-order",
+                        "purchase-receipt",
+                        "purchase-return",
+                        "recurring-journal",
+                        "resource",
+                        "resource-posting-group",
+                        "resource-role",
+                        "routing",
+                        "sales-credit-memo",
+                        "sales-invoice",
+                        "sales-order",
+                        "sales-quote",
+                        "sales-return",
+                        "sales-shipment",
+                        "standard-cost",
+                        "stock-document",
+                        "stock-lot",
+                        "tax-category",
+                        "tax-period",
+                        "tax-return-start",
+                        "tax-treatment-mapping",
+                        "vendor",
+                        "vendor-posting-group",
+                        "work-center"
+                      ]
+                    },
+                    "id": {
+                      "type": "string",
+                      "minLength": 1,
+                      "maxLength": 200,
+                      "description": "The source's id within its kind, e.g. a customer id or SI-1."
+                    }
+                  }
+                }
+              }
+            }
+          }
+        },
+        "required": [
+          "extensionId",
+          "commandId"
+        ],
+        "additionalProperties": false
+      },
+      "annotations": {
+        "readOnlyHint": false,
+        "destructiveHint": false,
+        "idempotentHint": true,
+        "openWorldHint": false
+      }
+    },
+    {
       "name": "feature_disable",
       "title": "Turn off feature",
       "description": "Turns off a preview feature for the whole organisation. Calling this tool executes and commits the command. Call the 'simulate' tool with this command first to preview its events, journal lines and numbers. Give provenance.reason with every call: why you run the command (an agent's call without a reason is refused); name the records and inputs it is based on in provenance.sources. A reason is required: give provenance.reason.",
@@ -46381,6 +47319,10 @@
                     "e-invoice.set-up",
                     "email.clear-address-flag",
                     "email.send",
+                    "extensions.install",
+                    "extensions.remove-ui-extension",
+                    "extensions.set-ui-extension",
+                    "extensions.uninstall",
                     "feature.disable",
                     "feature.enable",
                     "identity.assign-role",
@@ -46914,6 +47856,10 @@
                     "e-invoice.set-up",
                     "email.clear-address-flag",
                     "email.send",
+                    "extensions.install",
+                    "extensions.remove-ui-extension",
+                    "extensions.set-ui-extension",
+                    "extensions.uninstall",
                     "feature.disable",
                     "feature.enable",
                     "identity.assign-role",

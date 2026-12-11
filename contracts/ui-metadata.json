@@ -1,5 +1,5 @@
 {
-  "version": "sha256:ee8ef2f89766e608",
+  "version": "sha256:ea1dfc0646dd2661",
   "languages": [
     "en",
     "et"
@@ -13866,6 +13866,1535 @@
       ],
       "scopes": [
         "email.send"
+      ]
+    },
+    {
+      "name": "extensions.install",
+      "module": "extensions",
+      "tool": "extensions_install",
+      "labels": {
+        "en": "Install extension",
+        "et": "Paigalda laiendus"
+      },
+      "hints": {
+        "en": "Verifies a signed WebAssembly extension package, checks hook conflicts and installs it for the tenant.",
+        "et": "Kontrollib allkirjastatud WebAssembly laienduspaketti, kontrollib konksude konflikte ja paigaldab selle rentnikule."
+      },
+      "schema": {
+        "title": "Install extension",
+        "description": "Verifies a signed WebAssembly extension package, checks hook conflicts and installs it for the tenant.",
+        "x-contract": "extensions.install",
+        "x-module": "extensions",
+        "type": "object",
+        "properties": {
+          "manifestJson": {
+            "title": "Manifest JSON",
+            "type": "string",
+            "x-labels": {
+              "en": "Manifest JSON",
+              "et": "Manifesti JSON"
+            }
+          },
+          "wasmBase64": {
+            "title": "WebAssembly binary (Base64)",
+            "type": "string",
+            "x-labels": {
+              "en": "WebAssembly binary (Base64)",
+              "et": "WebAssembly binaar (Base64)"
+            }
+          },
+          "signatureBase64": {
+            "title": "Ed25519 signature (Base64)",
+            "type": "string",
+            "x-labels": {
+              "en": "Ed25519 signature (Base64)",
+              "et": "Ed25519 allkiri (Base64)"
+            }
+          },
+          "keyId": {
+            "title": "Signing key id",
+            "type": "string",
+            "x-labels": {
+              "en": "Signing key id",
+              "et": "Allkirjastamisvõtme ID"
+            }
+          },
+          "commandId": {
+            "title": "Command id",
+            "description": "Idempotency key: a new UUID for each intent, reused unchanged when the same command is retried.",
+            "type": "string",
+            "format": "uuid",
+            "x-labels": {
+              "en": "Command id"
+            },
+            "x-hints": {
+              "en": "Idempotency key: a new UUID for each intent, reused unchanged when the same command is retried."
+            }
+          }
+        },
+        "required": [
+          "manifestJson",
+          "wasmBase64",
+          "signatureBase64",
+          "keyId",
+          "commandId"
+        ],
+        "additionalProperties": false,
+        "x-labels": {
+          "en": "Install extension",
+          "et": "Paigalda laiendus"
+        },
+        "x-hints": {
+          "en": "Verifies a signed WebAssembly extension package, checks hook conflicts and installs it for the tenant.",
+          "et": "Kontrollib allkirjastatud WebAssembly laienduspaketti, kontrollib konksude konflikte ja paigaldab selle rentnikule."
+        }
+      },
+      "fields": [
+        {
+          "path": "manifestJson",
+          "kind": "text",
+          "required": true,
+          "nullable": false,
+          "labels": {
+            "en": "Manifest JSON",
+            "et": "Manifesti JSON"
+          },
+          "hints": {},
+          "scale": null,
+          "options": null
+        },
+        {
+          "path": "wasmBase64",
+          "kind": "text",
+          "required": true,
+          "nullable": false,
+          "labels": {
+            "en": "WebAssembly binary (Base64)",
+            "et": "WebAssembly binaar (Base64)"
+          },
+          "hints": {},
+          "scale": null,
+          "options": null
+        },
+        {
+          "path": "signatureBase64",
+          "kind": "text",
+          "required": true,
+          "nullable": false,
+          "labels": {
+            "en": "Ed25519 signature (Base64)",
+            "et": "Ed25519 allkiri (Base64)"
+          },
+          "hints": {},
+          "scale": null,
+          "options": null
+        },
+        {
+          "path": "keyId",
+          "kind": "text",
+          "required": true,
+          "nullable": false,
+          "labels": {
+            "en": "Signing key id",
+            "et": "Allkirjastamisvõtme ID"
+          },
+          "hints": {},
+          "scale": null,
+          "options": null
+        }
+      ],
+      "scopes": [
+        "setup.admin"
+      ]
+    },
+    {
+      "name": "extensions.remove-ui-extension",
+      "module": "extensions",
+      "tool": "extensions_remove_ui_extension",
+      "labels": {
+        "en": "Remove UI extension",
+        "et": "Eemalda kasutajaliidese laiendus"
+      },
+      "hints": {
+        "en": "Removes company-level UI layout overrides for a generated record or view.",
+        "et": "Eemaldab ettevõttepõhised paigutuse seaded genereeritud kirjelt või vaatelt."
+      },
+      "schema": {
+        "title": "Remove UI extension",
+        "description": "Removes company-level UI layout overrides for a generated record or view.",
+        "x-contract": "extensions.remove-ui-extension",
+        "x-module": "extensions",
+        "type": "object",
+        "properties": {
+          "targetKind": {
+            "title": "Target kind",
+            "enum": [
+              "record",
+              "view"
+            ],
+            "x-labels": {
+              "en": "Target kind",
+              "et": "Sihtmärgi liik"
+            }
+          },
+          "targetId": {
+            "title": "Target ID",
+            "type": "string",
+            "x-labels": {
+              "en": "Target ID",
+              "et": "Sihtmärgi ID"
+            }
+          },
+          "commandId": {
+            "title": "Command id",
+            "description": "Idempotency key: a new UUID for each intent, reused unchanged when the same command is retried.",
+            "type": "string",
+            "format": "uuid",
+            "x-labels": {
+              "en": "Command id"
+            },
+            "x-hints": {
+              "en": "Idempotency key: a new UUID for each intent, reused unchanged when the same command is retried."
+            }
+          }
+        },
+        "required": [
+          "targetKind",
+          "targetId",
+          "commandId"
+        ],
+        "additionalProperties": false,
+        "x-labels": {
+          "en": "Remove UI extension",
+          "et": "Eemalda kasutajaliidese laiendus"
+        },
+        "x-hints": {
+          "en": "Removes company-level UI layout overrides for a generated record or view.",
+          "et": "Eemaldab ettevõttepõhised paigutuse seaded genereeritud kirjelt või vaatelt."
+        }
+      },
+      "fields": [
+        {
+          "path": "targetKind",
+          "kind": "enum",
+          "required": true,
+          "nullable": false,
+          "labels": {
+            "en": "Target kind",
+            "et": "Sihtmärgi liik"
+          },
+          "hints": {},
+          "scale": null,
+          "options": [
+            "record",
+            "view"
+          ]
+        },
+        {
+          "path": "targetId",
+          "kind": "text",
+          "required": true,
+          "nullable": false,
+          "labels": {
+            "en": "Target ID",
+            "et": "Sihtmärgi ID"
+          },
+          "hints": {},
+          "scale": null,
+          "options": null
+        }
+      ],
+      "scopes": [
+        "setup.admin"
+      ]
+    },
+    {
+      "name": "extensions.set-ui-extension",
+      "module": "extensions",
+      "tool": "extensions_set_ui_extension",
+      "labels": {
+        "en": "Set UI extension",
+        "et": "Määra kasutajaliidese laiendus"
+      },
+      "hints": {
+        "en": "Saves company-level actions, sections or layout overrides for a generated record or view.",
+        "et": "Salvestab ettevõttepõhised tegevused, sektsioonid või paigutuse seaded genereeritud kirjele või vaatele."
+      },
+      "schema": {
+        "title": "Set UI extension",
+        "description": "Saves company-level actions, sections or layout overrides for a generated record or view.",
+        "x-contract": "extensions.set-ui-extension",
+        "x-module": "extensions",
+        "type": "object",
+        "properties": {
+          "targetKind": {
+            "title": "Target kind",
+            "enum": [
+              "record",
+              "view"
+            ],
+            "x-labels": {
+              "en": "Target kind",
+              "et": "Sihtmärgi liik"
+            }
+          },
+          "targetId": {
+            "title": "Target ID",
+            "type": "string",
+            "x-labels": {
+              "en": "Target ID",
+              "et": "Sihtmärgi ID"
+            }
+          },
+          "recordExtension": {
+            "title": "Record extension",
+            "type": [
+              "object",
+              "null"
+            ],
+            "properties": {
+              "related": {
+                "title": "Related",
+                "type": "array",
+                "items": {
+                  "type": "object",
+                  "properties": {
+                    "id": {
+                      "title": "Id",
+                      "type": "string",
+                      "x-labels": {
+                        "en": "Id"
+                      }
+                    },
+                    "query": {
+                      "title": "Query",
+                      "type": "string",
+                      "x-labels": {
+                        "en": "Query"
+                      }
+                    },
+                    "filter": {
+                      "title": "Filter",
+                      "type": "string",
+                      "x-labels": {
+                        "en": "Filter"
+                      }
+                    },
+                    "labels": {
+                      "title": "Labels",
+                      "type": "object",
+                      "additionalProperties": {
+                        "type": "string"
+                      },
+                      "x-labels": {
+                        "en": "Labels"
+                      }
+                    },
+                    "columns": {
+                      "title": "Columns",
+                      "type": [
+                        "array",
+                        "null"
+                      ],
+                      "items": {
+                        "type": "string"
+                      },
+                      "default": null,
+                      "x-labels": {
+                        "en": "Columns"
+                      }
+                    }
+                  },
+                  "required": [
+                    "id",
+                    "query",
+                    "filter",
+                    "labels"
+                  ],
+                  "additionalProperties": false
+                },
+                "x-labels": {
+                  "en": "Related"
+                }
+              },
+              "actions": {
+                "title": "Actions",
+                "type": "array",
+                "items": {
+                  "type": "object",
+                  "properties": {
+                    "command": {
+                      "title": "Command",
+                      "type": "string",
+                      "x-labels": {
+                        "en": "Command"
+                      }
+                    },
+                    "prefill": {
+                      "title": "Prefill",
+                      "type": "object",
+                      "additionalProperties": {
+                        "type": "string"
+                      },
+                      "x-labels": {
+                        "en": "Prefill"
+                      }
+                    },
+                    "labels": {
+                      "title": "Labels",
+                      "type": [
+                        "object",
+                        "null"
+                      ],
+                      "additionalProperties": {
+                        "type": "string"
+                      },
+                      "default": null,
+                      "x-labels": {
+                        "en": "Labels"
+                      }
+                    },
+                    "whenField": {
+                      "title": "When field",
+                      "type": [
+                        "string",
+                        "null"
+                      ],
+                      "default": null,
+                      "x-labels": {
+                        "en": "When field"
+                      }
+                    },
+                    "whenEquals": {
+                      "title": "When equals",
+                      "type": [
+                        "string",
+                        "null"
+                      ],
+                      "default": null,
+                      "x-labels": {
+                        "en": "When equals"
+                      }
+                    },
+                    "unlessField": {
+                      "title": "Unless field",
+                      "type": [
+                        "string",
+                        "null"
+                      ],
+                      "default": null,
+                      "x-labels": {
+                        "en": "Unless field"
+                      }
+                    },
+                    "whenPresentField": {
+                      "title": "When present field",
+                      "type": [
+                        "string",
+                        "null"
+                      ],
+                      "default": null,
+                      "x-labels": {
+                        "en": "When present field"
+                      }
+                    },
+                    "each": {
+                      "title": "Each",
+                      "type": [
+                        "object",
+                        "null"
+                      ],
+                      "properties": {
+                        "query": {
+                          "title": "Query",
+                          "type": "string",
+                          "x-labels": {
+                            "en": "Query"
+                          }
+                        },
+                        "filters": {
+                          "title": "Filters",
+                          "type": "object",
+                          "additionalProperties": {
+                            "type": "string"
+                          },
+                          "x-labels": {
+                            "en": "Filters"
+                          }
+                        },
+                        "rowPrefill": {
+                          "title": "Row prefill",
+                          "type": "object",
+                          "additionalProperties": {
+                            "type": "string"
+                          },
+                          "x-labels": {
+                            "en": "Row prefill"
+                          }
+                        },
+                        "asked": {
+                          "title": "Asked",
+                          "type": "array",
+                          "items": {
+                            "type": "string"
+                          },
+                          "x-labels": {
+                            "en": "Asked"
+                          }
+                        }
+                      },
+                      "required": [
+                        "query",
+                        "filters",
+                        "rowPrefill",
+                        "asked"
+                      ],
+                      "additionalProperties": false,
+                      "default": null,
+                      "x-labels": {
+                        "en": "Each"
+                      }
+                    },
+                    "personOnly": {
+                      "title": "Person only",
+                      "type": "boolean",
+                      "x-labels": {
+                        "en": "Person only"
+                      }
+                    }
+                  },
+                  "required": [
+                    "command",
+                    "prefill"
+                  ],
+                  "additionalProperties": false
+                },
+                "x-labels": {
+                  "en": "Actions"
+                }
+              },
+              "sections": {
+                "title": "Sections",
+                "type": "array",
+                "items": {
+                  "type": "object",
+                  "properties": {
+                    "id": {
+                      "title": "Id",
+                      "type": "string",
+                      "x-labels": {
+                        "en": "Id"
+                      }
+                    },
+                    "labels": {
+                      "title": "Labels",
+                      "type": "object",
+                      "additionalProperties": {
+                        "type": "string"
+                      },
+                      "x-labels": {
+                        "en": "Labels"
+                      }
+                    },
+                    "fields": {
+                      "title": "Fields",
+                      "type": "array",
+                      "items": {
+                        "type": "string"
+                      },
+                      "x-labels": {
+                        "en": "Fields"
+                      }
+                    },
+                    "order": {
+                      "title": "Order",
+                      "type": "integer",
+                      "default": 100,
+                      "x-labels": {
+                        "en": "Order"
+                      }
+                    },
+                    "collapsed": {
+                      "title": "Collapsed",
+                      "type": "boolean",
+                      "default": false,
+                      "x-labels": {
+                        "en": "Collapsed"
+                      }
+                    }
+                  },
+                  "required": [
+                    "id",
+                    "labels",
+                    "fields"
+                  ],
+                  "additionalProperties": false
+                },
+                "x-labels": {
+                  "en": "Sections"
+                }
+              },
+              "fieldOrder": {
+                "title": "Field order",
+                "type": "array",
+                "items": {
+                  "type": "string"
+                },
+                "x-labels": {
+                  "en": "Field order"
+                }
+              },
+              "hiddenFields": {
+                "title": "Hidden fields",
+                "type": "array",
+                "items": {
+                  "type": "string"
+                },
+                "x-labels": {
+                  "en": "Hidden fields"
+                }
+              }
+            },
+            "additionalProperties": false,
+            "default": null,
+            "x-labels": {
+              "en": "Record extension",
+              "et": "Kirje laiendus"
+            }
+          },
+          "viewExtension": {
+            "title": "View extension",
+            "type": [
+              "object",
+              "null"
+            ],
+            "properties": {
+              "viewId": {
+                "title": "View id",
+                "type": "string",
+                "x-labels": {
+                  "en": "View id"
+                }
+              },
+              "addColumns": {
+                "title": "Add columns",
+                "type": "array",
+                "items": {
+                  "type": "object",
+                  "properties": {
+                    "field": {
+                      "title": "Field",
+                      "type": "string",
+                      "x-labels": {
+                        "en": "Field"
+                      }
+                    },
+                    "labels": {
+                      "title": "Labels",
+                      "type": [
+                        "object",
+                        "null"
+                      ],
+                      "additionalProperties": {
+                        "type": "string"
+                      },
+                      "default": null,
+                      "x-labels": {
+                        "en": "Labels"
+                      }
+                    },
+                    "afterField": {
+                      "title": "After field",
+                      "type": [
+                        "string",
+                        "null"
+                      ],
+                      "default": null,
+                      "x-labels": {
+                        "en": "After field"
+                      }
+                    }
+                  },
+                  "required": [
+                    "field"
+                  ],
+                  "additionalProperties": false
+                },
+                "x-labels": {
+                  "en": "Add columns"
+                }
+              },
+              "hideColumns": {
+                "title": "Hide columns",
+                "type": "array",
+                "items": {
+                  "type": "string"
+                },
+                "x-labels": {
+                  "en": "Hide columns"
+                }
+              },
+              "columnOrder": {
+                "title": "Column order",
+                "type": "array",
+                "items": {
+                  "type": "string"
+                },
+                "x-labels": {
+                  "en": "Column order"
+                }
+              },
+              "addListActions": {
+                "title": "Add list actions",
+                "type": "array",
+                "items": {
+                  "type": "object",
+                  "properties": {
+                    "command": {
+                      "title": "Command",
+                      "type": "string",
+                      "x-labels": {
+                        "en": "Command"
+                      }
+                    },
+                    "labels": {
+                      "title": "Labels",
+                      "type": "object",
+                      "additionalProperties": {
+                        "type": "string"
+                      },
+                      "x-labels": {
+                        "en": "Labels"
+                      }
+                    },
+                    "prefill": {
+                      "title": "Prefill",
+                      "x-labels": {
+                        "en": "Prefill"
+                      }
+                    }
+                  },
+                  "required": [
+                    "command",
+                    "labels",
+                    "prefill"
+                  ],
+                  "additionalProperties": false
+                },
+                "x-labels": {
+                  "en": "Add list actions"
+                }
+              },
+              "addFilters": {
+                "title": "Add filters",
+                "type": "array",
+                "items": {
+                  "type": "string"
+                },
+                "x-labels": {
+                  "en": "Add filters"
+                }
+              },
+              "addFormSections": {
+                "title": "Add form sections",
+                "type": "array",
+                "items": {
+                  "type": "object",
+                  "properties": {
+                    "id": {
+                      "title": "Id",
+                      "type": "string",
+                      "x-labels": {
+                        "en": "Id"
+                      }
+                    },
+                    "title": {
+                      "title": "Title",
+                      "type": "object",
+                      "additionalProperties": {
+                        "type": "string"
+                      },
+                      "x-labels": {
+                        "en": "Title"
+                      }
+                    },
+                    "fields": {
+                      "title": "Fields",
+                      "type": "array",
+                      "items": {
+                        "type": "string"
+                      },
+                      "x-labels": {
+                        "en": "Fields"
+                      }
+                    },
+                    "order": {
+                      "title": "Order",
+                      "type": "integer",
+                      "default": 100,
+                      "x-labels": {
+                        "en": "Order"
+                      }
+                    }
+                  },
+                  "required": [
+                    "id",
+                    "title",
+                    "fields"
+                  ],
+                  "additionalProperties": false
+                },
+                "x-labels": {
+                  "en": "Add form sections"
+                }
+              }
+            },
+            "required": [
+              "viewId"
+            ],
+            "additionalProperties": false,
+            "default": null,
+            "x-labels": {
+              "en": "View extension",
+              "et": "Vaate laiendus"
+            }
+          },
+          "commandId": {
+            "title": "Command id",
+            "description": "Idempotency key: a new UUID for each intent, reused unchanged when the same command is retried.",
+            "type": "string",
+            "format": "uuid",
+            "x-labels": {
+              "en": "Command id"
+            },
+            "x-hints": {
+              "en": "Idempotency key: a new UUID for each intent, reused unchanged when the same command is retried."
+            }
+          }
+        },
+        "required": [
+          "targetKind",
+          "targetId",
+          "commandId"
+        ],
+        "additionalProperties": false,
+        "x-labels": {
+          "en": "Set UI extension",
+          "et": "Määra kasutajaliidese laiendus"
+        },
+        "x-hints": {
+          "en": "Saves company-level actions, sections or layout overrides for a generated record or view.",
+          "et": "Salvestab ettevõttepõhised tegevused, sektsioonid või paigutuse seaded genereeritud kirjele või vaatele."
+        }
+      },
+      "fields": [
+        {
+          "path": "targetKind",
+          "kind": "enum",
+          "required": true,
+          "nullable": false,
+          "labels": {
+            "en": "Target kind",
+            "et": "Sihtmärgi liik"
+          },
+          "hints": {},
+          "scale": null,
+          "options": [
+            "record",
+            "view"
+          ]
+        },
+        {
+          "path": "targetId",
+          "kind": "text",
+          "required": true,
+          "nullable": false,
+          "labels": {
+            "en": "Target ID",
+            "et": "Sihtmärgi ID"
+          },
+          "hints": {},
+          "scale": null,
+          "options": null
+        },
+        {
+          "path": "recordExtension",
+          "kind": "object",
+          "required": false,
+          "nullable": true,
+          "labels": {
+            "en": "Record extension",
+            "et": "Kirje laiendus"
+          },
+          "hints": {},
+          "scale": null,
+          "options": null
+        },
+        {
+          "path": "recordExtension.related",
+          "kind": "array",
+          "required": false,
+          "nullable": false,
+          "labels": {
+            "en": "Related"
+          },
+          "hints": {},
+          "scale": null,
+          "options": null
+        },
+        {
+          "path": "recordExtension.related[].id",
+          "kind": "text",
+          "required": true,
+          "nullable": false,
+          "labels": {
+            "en": "Id"
+          },
+          "hints": {},
+          "scale": null,
+          "options": null
+        },
+        {
+          "path": "recordExtension.related[].query",
+          "kind": "text",
+          "required": true,
+          "nullable": false,
+          "labels": {
+            "en": "Query"
+          },
+          "hints": {},
+          "scale": null,
+          "options": null
+        },
+        {
+          "path": "recordExtension.related[].filter",
+          "kind": "text",
+          "required": true,
+          "nullable": false,
+          "labels": {
+            "en": "Filter"
+          },
+          "hints": {},
+          "scale": null,
+          "options": null
+        },
+        {
+          "path": "recordExtension.related[].labels",
+          "kind": "object",
+          "required": true,
+          "nullable": false,
+          "labels": {
+            "en": "Labels"
+          },
+          "hints": {},
+          "scale": null,
+          "options": null
+        },
+        {
+          "path": "recordExtension.related[].columns",
+          "kind": "array",
+          "required": false,
+          "nullable": true,
+          "labels": {
+            "en": "Columns"
+          },
+          "hints": {},
+          "scale": null,
+          "options": null,
+          "items": {
+            "kind": "text",
+            "options": null
+          }
+        },
+        {
+          "path": "recordExtension.actions",
+          "kind": "array",
+          "required": false,
+          "nullable": false,
+          "labels": {
+            "en": "Actions"
+          },
+          "hints": {},
+          "scale": null,
+          "options": null
+        },
+        {
+          "path": "recordExtension.actions[].command",
+          "kind": "text",
+          "required": true,
+          "nullable": false,
+          "labels": {
+            "en": "Command"
+          },
+          "hints": {},
+          "scale": null,
+          "options": null
+        },
+        {
+          "path": "recordExtension.actions[].prefill",
+          "kind": "object",
+          "required": true,
+          "nullable": false,
+          "labels": {
+            "en": "Prefill"
+          },
+          "hints": {},
+          "scale": null,
+          "options": null
+        },
+        {
+          "path": "recordExtension.actions[].labels",
+          "kind": "object",
+          "required": false,
+          "nullable": true,
+          "labels": {
+            "en": "Labels"
+          },
+          "hints": {},
+          "scale": null,
+          "options": null
+        },
+        {
+          "path": "recordExtension.actions[].whenField",
+          "kind": "text",
+          "required": false,
+          "nullable": true,
+          "labels": {
+            "en": "When field"
+          },
+          "hints": {},
+          "scale": null,
+          "options": null
+        },
+        {
+          "path": "recordExtension.actions[].whenEquals",
+          "kind": "text",
+          "required": false,
+          "nullable": true,
+          "labels": {
+            "en": "When equals"
+          },
+          "hints": {},
+          "scale": null,
+          "options": null
+        },
+        {
+          "path": "recordExtension.actions[].unlessField",
+          "kind": "text",
+          "required": false,
+          "nullable": true,
+          "labels": {
+            "en": "Unless field"
+          },
+          "hints": {},
+          "scale": null,
+          "options": null
+        },
+        {
+          "path": "recordExtension.actions[].whenPresentField",
+          "kind": "text",
+          "required": false,
+          "nullable": true,
+          "labels": {
+            "en": "When present field"
+          },
+          "hints": {},
+          "scale": null,
+          "options": null
+        },
+        {
+          "path": "recordExtension.actions[].each",
+          "kind": "object",
+          "required": false,
+          "nullable": true,
+          "labels": {
+            "en": "Each"
+          },
+          "hints": {},
+          "scale": null,
+          "options": null
+        },
+        {
+          "path": "recordExtension.actions[].each.query",
+          "kind": "text",
+          "required": true,
+          "nullable": false,
+          "labels": {
+            "en": "Query"
+          },
+          "hints": {},
+          "scale": null,
+          "options": null
+        },
+        {
+          "path": "recordExtension.actions[].each.filters",
+          "kind": "object",
+          "required": true,
+          "nullable": false,
+          "labels": {
+            "en": "Filters"
+          },
+          "hints": {},
+          "scale": null,
+          "options": null
+        },
+        {
+          "path": "recordExtension.actions[].each.rowPrefill",
+          "kind": "object",
+          "required": true,
+          "nullable": false,
+          "labels": {
+            "en": "Row prefill"
+          },
+          "hints": {},
+          "scale": null,
+          "options": null
+        },
+        {
+          "path": "recordExtension.actions[].each.asked",
+          "kind": "array",
+          "required": true,
+          "nullable": false,
+          "labels": {
+            "en": "Asked"
+          },
+          "hints": {},
+          "scale": null,
+          "options": null,
+          "items": {
+            "kind": "text",
+            "options": null
+          }
+        },
+        {
+          "path": "recordExtension.actions[].personOnly",
+          "kind": "boolean",
+          "required": false,
+          "nullable": false,
+          "labels": {
+            "en": "Person only"
+          },
+          "hints": {},
+          "scale": null,
+          "options": null
+        },
+        {
+          "path": "recordExtension.sections",
+          "kind": "array",
+          "required": false,
+          "nullable": false,
+          "labels": {
+            "en": "Sections"
+          },
+          "hints": {},
+          "scale": null,
+          "options": null
+        },
+        {
+          "path": "recordExtension.sections[].id",
+          "kind": "text",
+          "required": true,
+          "nullable": false,
+          "labels": {
+            "en": "Id"
+          },
+          "hints": {},
+          "scale": null,
+          "options": null
+        },
+        {
+          "path": "recordExtension.sections[].labels",
+          "kind": "object",
+          "required": true,
+          "nullable": false,
+          "labels": {
+            "en": "Labels"
+          },
+          "hints": {},
+          "scale": null,
+          "options": null
+        },
+        {
+          "path": "recordExtension.sections[].fields",
+          "kind": "array",
+          "required": true,
+          "nullable": false,
+          "labels": {
+            "en": "Fields"
+          },
+          "hints": {},
+          "scale": null,
+          "options": null,
+          "items": {
+            "kind": "text",
+            "options": null
+          }
+        },
+        {
+          "path": "recordExtension.sections[].order",
+          "kind": "integer",
+          "required": false,
+          "nullable": false,
+          "labels": {
+            "en": "Order"
+          },
+          "hints": {},
+          "scale": null,
+          "options": null
+        },
+        {
+          "path": "recordExtension.sections[].collapsed",
+          "kind": "boolean",
+          "required": false,
+          "nullable": false,
+          "labels": {
+            "en": "Collapsed"
+          },
+          "hints": {},
+          "scale": null,
+          "options": null
+        },
+        {
+          "path": "recordExtension.fieldOrder",
+          "kind": "array",
+          "required": false,
+          "nullable": false,
+          "labels": {
+            "en": "Field order"
+          },
+          "hints": {},
+          "scale": null,
+          "options": null,
+          "items": {
+            "kind": "text",
+            "options": null
+          }
+        },
+        {
+          "path": "recordExtension.hiddenFields",
+          "kind": "array",
+          "required": false,
+          "nullable": false,
+          "labels": {
+            "en": "Hidden fields"
+          },
+          "hints": {},
+          "scale": null,
+          "options": null,
+          "items": {
+            "kind": "text",
+            "options": null
+          }
+        },
+        {
+          "path": "viewExtension",
+          "kind": "object",
+          "required": false,
+          "nullable": true,
+          "labels": {
+            "en": "View extension",
+            "et": "Vaate laiendus"
+          },
+          "hints": {},
+          "scale": null,
+          "options": null
+        },
+        {
+          "path": "viewExtension.viewId",
+          "kind": "text",
+          "required": true,
+          "nullable": false,
+          "labels": {
+            "en": "View id"
+          },
+          "hints": {},
+          "scale": null,
+          "options": null
+        },
+        {
+          "path": "viewExtension.addColumns",
+          "kind": "array",
+          "required": false,
+          "nullable": false,
+          "labels": {
+            "en": "Add columns"
+          },
+          "hints": {},
+          "scale": null,
+          "options": null
+        },
+        {
+          "path": "viewExtension.addColumns[].field",
+          "kind": "text",
+          "required": true,
+          "nullable": false,
+          "labels": {
+            "en": "Field"
+          },
+          "hints": {},
+          "scale": null,
+          "options": null
+        },
+        {
+          "path": "viewExtension.addColumns[].labels",
+          "kind": "object",
+          "required": false,
+          "nullable": true,
+          "labels": {
+            "en": "Labels"
+          },
+          "hints": {},
+          "scale": null,
+          "options": null
+        },
+        {
+          "path": "viewExtension.addColumns[].afterField",
+          "kind": "text",
+          "required": false,
+          "nullable": true,
+          "labels": {
+            "en": "After field"
+          },
+          "hints": {},
+          "scale": null,
+          "options": null
+        },
+        {
+          "path": "viewExtension.hideColumns",
+          "kind": "array",
+          "required": false,
+          "nullable": false,
+          "labels": {
+            "en": "Hide columns"
+          },
+          "hints": {},
+          "scale": null,
+          "options": null,
+          "items": {
+            "kind": "text",
+            "options": null
+          }
+        },
+        {
+          "path": "viewExtension.columnOrder",
+          "kind": "array",
+          "required": false,
+          "nullable": false,
+          "labels": {
+            "en": "Column order"
+          },
+          "hints": {},
+          "scale": null,
+          "options": null,
+          "items": {
+            "kind": "text",
+            "options": null
+          }
+        },
+        {
+          "path": "viewExtension.addListActions",
+          "kind": "array",
+          "required": false,
+          "nullable": false,
+          "labels": {
+            "en": "Add list actions"
+          },
+          "hints": {},
+          "scale": null,
+          "options": null
+        },
+        {
+          "path": "viewExtension.addListActions[].command",
+          "kind": "text",
+          "required": true,
+          "nullable": false,
+          "labels": {
+            "en": "Command"
+          },
+          "hints": {},
+          "scale": null,
+          "options": null
+        },
+        {
+          "path": "viewExtension.addListActions[].labels",
+          "kind": "object",
+          "required": true,
+          "nullable": false,
+          "labels": {
+            "en": "Labels"
+          },
+          "hints": {},
+          "scale": null,
+          "options": null
+        },
+        {
+          "path": "viewExtension.addListActions[].prefill",
+          "kind": "any",
+          "required": true,
+          "nullable": false,
+          "labels": {
+            "en": "Prefill"
+          },
+          "hints": {},
+          "scale": null,
+          "options": null
+        },
+        {
+          "path": "viewExtension.addFilters",
+          "kind": "array",
+          "required": false,
+          "nullable": false,
+          "labels": {
+            "en": "Add filters"
+          },
+          "hints": {},
+          "scale": null,
+          "options": null,
+          "items": {
+            "kind": "text",
+            "options": null
+          }
+        },
+        {
+          "path": "viewExtension.addFormSections",
+          "kind": "array",
+          "required": false,
+          "nullable": false,
+          "labels": {
+            "en": "Add form sections"
+          },
+          "hints": {},
+          "scale": null,
+          "options": null
+        },
+        {
+          "path": "viewExtension.addFormSections[].id",
+          "kind": "text",
+          "required": true,
+          "nullable": false,
+          "labels": {
+            "en": "Id"
+          },
+          "hints": {},
+          "scale": null,
+          "options": null
+        },
+        {
+          "path": "viewExtension.addFormSections[].title",
+          "kind": "object",
+          "required": true,
+          "nullable": false,
+          "labels": {
+            "en": "Title"
+          },
+          "hints": {},
+          "scale": null,
+          "options": null
+        },
+        {
+          "path": "viewExtension.addFormSections[].fields",
+          "kind": "array",
+          "required": true,
+          "nullable": false,
+          "labels": {
+            "en": "Fields"
+          },
+          "hints": {},
+          "scale": null,
+          "options": null,
+          "items": {
+            "kind": "text",
+            "options": null
+          }
+        },
+        {
+          "path": "viewExtension.addFormSections[].order",
+          "kind": "integer",
+          "required": false,
+          "nullable": false,
+          "labels": {
+            "en": "Order"
+          },
+          "hints": {},
+          "scale": null,
+          "options": null
+        }
+      ],
+      "scopes": [
+        "setup.admin"
+      ]
+    },
+    {
+      "name": "extensions.uninstall",
+      "module": "extensions",
+      "tool": "extensions_uninstall",
+      "labels": {
+        "en": "Uninstall extension",
+        "et": "Eemalda laiendus"
+      },
+      "hints": {
+        "en": "Uninstalls a WebAssembly extension from the tenant and frees its slots and defaulter fields.",
+        "et": "Eemaldab WebAssembly laienduse rentnikust ning vabastab selle pesad ja vaikeväärtuse väljad."
+      },
+      "schema": {
+        "title": "Uninstall extension",
+        "description": "Uninstalls a WebAssembly extension from the tenant and frees its slots and defaulter fields.",
+        "x-contract": "extensions.uninstall",
+        "x-module": "extensions",
+        "type": "object",
+        "properties": {
+          "extensionId": {
+            "title": "Extension id",
+            "type": "string",
+            "x-labels": {
+              "en": "Extension id",
+              "et": "Laienduse ID"
+            }
+          },
+          "commandId": {
+            "title": "Command id",
+            "description": "Idempotency key: a new UUID for each intent, reused unchanged when the same command is retried.",
+            "type": "string",
+            "format": "uuid",
+            "x-labels": {
+              "en": "Command id"
+            },
+            "x-hints": {
+              "en": "Idempotency key: a new UUID for each intent, reused unchanged when the same command is retried."
+            }
+          }
+        },
+        "required": [
+          "extensionId",
+          "commandId"
+        ],
+        "additionalProperties": false,
+        "x-labels": {
+          "en": "Uninstall extension",
+          "et": "Eemalda laiendus"
+        },
+        "x-hints": {
+          "en": "Uninstalls a WebAssembly extension from the tenant and frees its slots and defaulter fields.",
+          "et": "Eemaldab WebAssembly laienduse rentnikust ning vabastab selle pesad ja vaikeväärtuse väljad."
+        }
+      },
+      "fields": [
+        {
+          "path": "extensionId",
+          "kind": "text",
+          "required": true,
+          "nullable": false,
+          "labels": {
+            "en": "Extension id",
+            "et": "Laienduse ID"
+          },
+          "hints": {},
+          "scale": null,
+          "options": null
+        }
+      ],
+      "scopes": [
+        "setup.admin"
       ]
     },
     {
@@ -109504,6 +111033,34 @@
               }
             },
             {
+              "value": "extensions.install",
+              "label": {
+                "en": "Install extension",
+                "et": "Paigalda laiendus"
+              }
+            },
+            {
+              "value": "extensions.remove-ui-extension",
+              "label": {
+                "en": "Remove UI extension",
+                "et": "Eemalda kasutajaliidese laiendus"
+              }
+            },
+            {
+              "value": "extensions.set-ui-extension",
+              "label": {
+                "en": "Set UI extension",
+                "et": "Määra kasutajaliidese laiendus"
+              }
+            },
+            {
+              "value": "extensions.uninstall",
+              "label": {
+                "en": "Uninstall extension",
+                "et": "Eemalda laiendus"
+              }
+            },
+            {
               "value": "feature.disable",
               "label": {
                 "en": "Turn off feature",
@@ -111290,12 +112847,12 @@
             "et": "Muuda"
           },
           "prefill": {
-            "no": "$self",
-            "name": "name",
+            "blocked": "blocked",
             "category": "category",
             "directPosting": "directPosting",
-            "blocked": "blocked",
-            "expectedVersion": "$version"
+            "expectedVersion": "$version",
+            "name": "name",
+            "no": "$self"
           }
         }
       ]
@@ -111400,9 +112957,9 @@
           },
           "prefill": {
             "code": "$self",
-            "name": "name",
+            "expectedVersion": "$version",
             "hoursPerDay": "hoursPerDay",
-            "expectedVersion": "$version"
+            "name": "name"
           }
         }
       ]
@@ -111694,9 +113251,9 @@
           },
           "prefill": {
             "code": "$self",
+            "costAccount": "costAccount",
             "description": "description",
-            "productGroup": "productGroup",
-            "costAccount": "costAccount"
+            "productGroup": "productGroup"
           }
         }
       ]
@@ -111789,8 +113346,8 @@
           "prefill": {
             "businessGroup": "businessGroup",
             "productGroup": "productGroup",
-            "salesAccount": "salesAccount",
-            "purchaseAccount": "purchaseAccount"
+            "purchaseAccount": "purchaseAccount",
+            "salesAccount": "salesAccount"
           }
         }
       ]
@@ -111972,12 +113529,12 @@
           },
           "prefill": {
             "code": "$self",
+            "deductibleAccount": "deductibleAccount",
+            "invoiceNote": "invoiceNote",
             "name": "name",
             "payableAccount": "payableAccount",
-            "deductibleAccount": "deductibleAccount",
-            "reverseChargePayableAccount": "reverseChargePayableAccount",
             "reportCode": "reportCode",
-            "invoiceNote": "invoiceNote"
+            "reverseChargePayableAccount": "reverseChargePayableAccount"
           }
         },
         {
@@ -112114,8 +113671,8 @@
             "et": "Muuda"
           },
           "prefill": {
-            "treatment": "$self",
-            "rows": "rows"
+            "rows": "rows",
+            "treatment": "$self"
           }
         }
       ]
@@ -112673,23 +114230,23 @@
             "et": "Muuda"
           },
           "prefill": {
+            "address": "address",
+            "blocked": "blocked",
+            "city": "city",
+            "contactName": "contactName",
+            "countryCode": "countryCode",
             "customerId": "$self",
+            "email": "email",
+            "expectedVersion": "$version",
+            "languageCode": "languageCode",
             "name": "name",
-            "postingGroup": "postingGroup",
             "paymentTermsDays": "paymentTermsDays",
+            "phone": "phone",
+            "postalCode": "postalCode",
+            "postingGroup": "postingGroup",
             "registrationNumber": "registrationNumber",
             "vatNumber": "vatNumber",
-            "address": "address",
-            "postalCode": "postalCode",
-            "city": "city",
-            "countryCode": "countryCode",
-            "email": "email",
-            "phone": "phone",
-            "contactName": "contactName",
-            "languageCode": "languageCode",
-            "blocked": "blocked",
-            "vatTreatment": "vatTreatment",
-            "expectedVersion": "$version"
+            "vatTreatment": "vatTreatment"
           }
         },
         {
@@ -112742,8 +114299,8 @@
         },
         "prefill": {
           "customerId": "$self",
-          "version": "$historyVersion",
-          "expectedVersion": "$version"
+          "expectedVersion": "$version",
+          "version": "$historyVersion"
         }
       }
     },
@@ -113180,8 +114737,8 @@
             "et": "Saada elektrooniline arve"
           },
           "prefill": {
-            "documentType": "=sales-invoice",
-            "documentNo": "number"
+            "documentNo": "number",
+            "documentType": "=sales-invoice"
           }
         }
       ]
@@ -113613,8 +115170,8 @@
             "et": "Saada elektrooniline arve"
           },
           "prefill": {
-            "documentType": "=sales-credit-memo",
-            "documentNo": "number"
+            "documentNo": "number",
+            "documentType": "=sales-credit-memo"
           },
           "whenPresent": {
             "field": "invoice"
@@ -113866,14 +115423,14 @@
             "et": "Muuda"
           },
           "prefill": {
-            "contactId": "$self",
-            "name": "name",
-            "jobTitle": "jobTitle",
-            "email": "email",
-            "phone": "phone",
-            "registrationNumber": "registrationNumber",
             "address": "address",
-            "expectedVersion": "$version"
+            "contactId": "$self",
+            "email": "email",
+            "expectedVersion": "$version",
+            "jobTitle": "jobTitle",
+            "name": "name",
+            "phone": "phone",
+            "registrationNumber": "registrationNumber"
           }
         },
         {
@@ -113891,8 +115448,8 @@
         },
         "prefill": {
           "contactId": "$self",
-          "version": "$historyVersion",
-          "expectedVersion": "$version"
+          "expectedVersion": "$version",
+          "version": "$historyVersion"
         }
       }
     },
@@ -114114,8 +115671,8 @@
         {
           "command": "crm.win-opportunity",
           "prefill": {
-            "opportunityId": "$self",
-            "closedOn": "$today"
+            "closedOn": "$today",
+            "opportunityId": "$self"
           },
           "when": {
             "field": "status",
@@ -114125,8 +115682,8 @@
         {
           "command": "crm.lose-opportunity",
           "prefill": {
-            "opportunityId": "$self",
-            "closedOn": "$today"
+            "closedOn": "$today",
+            "opportunityId": "$self"
           },
           "when": {
             "field": "status",
@@ -114155,8 +115712,8 @@
             "et": "Lisa suhtlus"
           },
           "prefill": {
-            "opportunityId": "$self",
-            "contactId": "contact"
+            "contactId": "contact",
+            "opportunityId": "$self"
           }
         },
         {
@@ -114787,8 +116344,8 @@
           "command": "sales.update-quote",
           "prefill": {
             "quoteId": "$self",
-            "validUntil": "validUntil",
-            "reference": "reference"
+            "reference": "reference",
+            "validUntil": "validUntil"
           },
           "when": {
             "field": "status",
@@ -114798,8 +116355,8 @@
         {
           "command": "sales.accept-quote",
           "prefill": {
-            "quoteId": "$self",
-            "acceptedOn": "$today"
+            "acceptedOn": "$today",
+            "quoteId": "$self"
           },
           "when": {
             "field": "status",
@@ -114809,8 +116366,8 @@
         {
           "command": "sales.decline-quote",
           "prefill": {
-            "quoteId": "$self",
-            "declinedOn": "$today"
+            "declinedOn": "$today",
+            "quoteId": "$self"
           },
           "when": {
             "field": "status",
@@ -114854,12 +116411,12 @@
             "et": "Koosta arve"
           },
           "prefill": {
-            "quoteId": "$self",
-            "customerId": "customer",
-            "postingDate": "$today",
             "currency": "currency",
-            "reference": "reference",
-            "lines": "lines"
+            "customerId": "customer",
+            "lines": "lines",
+            "postingDate": "$today",
+            "quoteId": "$self",
+            "reference": "reference"
           },
           "when": {
             "field": "status",
@@ -115288,8 +116845,8 @@
             "et": "Uus ostuarve"
           },
           "prefill": {
-            "vendorId": "$self",
-            "postingDate": "$today"
+            "postingDate": "$today",
+            "vendorId": "$self"
           }
         },
         {
@@ -115299,8 +116856,8 @@
             "et": "Uus kreeditarve ridadega"
           },
           "prefill": {
-            "vendorId": "$self",
-            "postingDate": "$today"
+            "postingDate": "$today",
+            "vendorId": "$self"
           }
         },
         {
@@ -115310,23 +116867,23 @@
             "et": "Muuda"
           },
           "prefill": {
-            "vendorId": "$self",
-            "name": "name",
-            "postingGroup": "postingGroup",
-            "paymentTermsDays": "paymentTermsDays",
-            "registrationNumber": "registrationNumber",
-            "vatNumber": "vatNumber",
             "address": "address",
-            "postalCode": "postalCode",
+            "blocked": "blocked",
             "city": "city",
+            "contactName": "contactName",
             "countryCode": "countryCode",
             "email": "email",
-            "phone": "phone",
-            "contactName": "contactName",
+            "expectedVersion": "$version",
             "languageCode": "languageCode",
-            "blocked": "blocked",
+            "name": "name",
+            "paymentTermsDays": "paymentTermsDays",
+            "phone": "phone",
+            "postalCode": "postalCode",
+            "postingGroup": "postingGroup",
+            "registrationNumber": "registrationNumber",
+            "vatNumber": "vatNumber",
             "vatTreatment": "vatTreatment",
-            "expectedVersion": "$version"
+            "vendorId": "$self"
           }
         },
         {
@@ -115336,9 +116893,9 @@
             "et": "Muuda pangakontosid"
           },
           "prefill": {
-            "vendorId": "$self",
             "bankAccounts": "bankAccounts",
-            "expectedVersion": "$version"
+            "expectedVersion": "$version",
+            "vendorId": "$self"
           },
           "when": {
             "field": "bankAccountChange",
@@ -115352,8 +116909,8 @@
             "et": "Kinnita pangakontod"
           },
           "prefill": {
-            "vendorId": "$self",
-            "expectedVersion": "$version"
+            "expectedVersion": "$version",
+            "vendorId": "$self"
           },
           "when": {
             "field": "bankAccountChange",
@@ -115367,8 +116924,8 @@
             "et": "Lükka pangakontod tagasi"
           },
           "prefill": {
-            "vendorId": "$self",
-            "expectedVersion": "$version"
+            "expectedVersion": "$version",
+            "vendorId": "$self"
           },
           "when": {
             "field": "bankAccountChange",
@@ -115382,8 +116939,8 @@
             "et": "Kinnita käibemaksukohtlemine"
           },
           "prefill": {
-            "vendorId": "$self",
-            "expectedVersion": "$version"
+            "expectedVersion": "$version",
+            "vendorId": "$self"
           },
           "when": {
             "field": "vatTreatmentProposal",
@@ -115397,8 +116954,8 @@
             "et": "Lükka käibemaksukohtlemine tagasi"
           },
           "prefill": {
-            "vendorId": "$self",
-            "expectedVersion": "$version"
+            "expectedVersion": "$version",
+            "vendorId": "$self"
           },
           "when": {
             "field": "vatTreatmentProposal",
@@ -115412,8 +116969,8 @@
             "et": "Registreeri tasumine"
           },
           "prefill": {
-            "vendorId": "$self",
-            "postingDate": "$today"
+            "postingDate": "$today",
+            "vendorId": "$self"
           }
         }
       ],
@@ -115424,9 +116981,9 @@
           "et": "Taasta see versioon"
         },
         "prefill": {
+          "expectedVersion": "$version",
           "vendorId": "$self",
-          "version": "$historyVersion",
-          "expectedVersion": "$version"
+          "version": "$historyVersion"
         }
       }
     },
@@ -117484,16 +119041,16 @@
             "et": "Muuda"
           },
           "prefill": {
-            "projectCode": "$self",
-            "name": "name",
-            "tasks": "tasks",
-            "budget": "budget",
             "billingPlan": "billingPlan",
-            "resourcePrices": "resourcePrices",
+            "budget": "budget",
             "dimensions": "dimensions",
-            "startDate": "startDate",
             "endDate": "endDate",
-            "expectedVersion": "$version"
+            "expectedVersion": "$version",
+            "name": "name",
+            "projectCode": "$self",
+            "resourcePrices": "resourcePrices",
+            "startDate": "startDate",
+            "tasks": "tasks"
           }
         },
         {
@@ -117503,8 +119060,8 @@
             "et": "Isik arve ridadel"
           },
           "prefill": {
-            "projectCode": "$self",
-            "expectedVersion": "$version"
+            "expectedVersion": "$version",
+            "projectCode": "$self"
           }
         },
         {
@@ -117514,8 +119071,8 @@
             "et": "Registreeri aeg"
           },
           "prefill": {
-            "projectCode": "$self",
-            "date": "$today"
+            "date": "$today",
+            "projectCode": "$self"
           }
         },
         {
@@ -117525,8 +119082,8 @@
             "et": "Registreeri kulu"
           },
           "prefill": {
-            "projectCode": "$self",
-            "date": "$today"
+            "date": "$today",
+            "projectCode": "$self"
           }
         },
         {
@@ -117536,8 +119093,8 @@
             "et": "Arvelda aeg ja kulud"
           },
           "prefill": {
-            "projectCode": "$self",
             "postingDate": "$today",
+            "projectCode": "$self",
             "upTo": "$today"
           },
           "when": {
@@ -117552,8 +119109,8 @@
             "et": "Arvelda arveldusplaani read"
           },
           "prefill": {
-            "projectCode": "$self",
-            "postingDate": "$today"
+            "postingDate": "$today",
+            "projectCode": "$self"
           },
           "when": {
             "field": "hasBillingPlan",
@@ -117567,8 +119124,8 @@
             "et": "Märgi verstapost valmis"
           },
           "prefill": {
-            "projectCode": "$self",
-            "completionDate": "$today"
+            "completionDate": "$today",
+            "projectCode": "$self"
           },
           "when": {
             "field": "billingMethod",
@@ -117582,8 +119139,8 @@
             "et": "Kirjenda lõpetamata töö"
           },
           "prefill": {
-            "projectCode": "$self",
-            "asOf": "$today"
+            "asOf": "$today",
+            "projectCode": "$self"
           }
         }
       ]
@@ -117755,12 +119312,12 @@
             "et": "Muuda"
           },
           "prefill": {
-            "resourceId": "$self",
-            "name": "name",
             "calendarCode": "calendarCode",
-            "roleCode": "roleCode",
+            "expectedVersion": "$version",
+            "name": "name",
             "postingGroup": "postingGroup",
-            "expectedVersion": "$version"
+            "resourceId": "$self",
+            "roleCode": "roleCode"
           }
         },
         {
@@ -118095,8 +119652,8 @@
           },
           "prefill": {
             "code": "$self",
-            "name": "name",
-            "expectedVersion": "$version"
+            "expectedVersion": "$version",
+            "name": "name"
           }
         }
       ]
@@ -119132,14 +120689,14 @@
             "et": "Kinnita ettepanek"
           },
           "prefill": {
+            "amount": "paymentAmount",
+            "applications": "proposalApplications",
+            "bankAccount": "glAccount",
+            "bankEntryId": "$self",
+            "currency": "currency",
             "customerId": "proposalParty",
             "postingDate": "bookingDate",
-            "bankAccount": "glAccount",
-            "amount": "paymentAmount",
-            "currency": "currency",
-            "reference": "reference",
-            "applications": "proposalApplications",
-            "bankEntryId": "$self"
+            "reference": "reference"
           },
           "when": {
             "field": "proposalKind",
@@ -119153,14 +120710,14 @@
             "et": "Kinnita ettepanek"
           },
           "prefill": {
-            "vendorId": "proposalParty",
-            "postingDate": "bookingDate",
-            "bankAccount": "glAccount",
             "amount": "paymentAmount",
-            "currency": "currency",
-            "reference": "reference",
             "applications": "proposalApplications",
-            "bankEntryId": "$self"
+            "bankAccount": "glAccount",
+            "bankEntryId": "$self",
+            "currency": "currency",
+            "postingDate": "bookingDate",
+            "reference": "reference",
+            "vendorId": "proposalParty"
           },
           "when": {
             "field": "proposalKind",
@@ -119174,12 +120731,12 @@
             "et": "Registreeri hankija tagasimakse"
           },
           "prefill": {
-            "postingDate": "bookingDate",
-            "bankAccount": "glAccount",
             "amount": "paymentAmount",
+            "bankAccount": "glAccount",
+            "bankEntryId": "$self",
             "currency": "currency",
-            "reference": "reference",
-            "bankEntryId": "$self"
+            "postingDate": "bookingDate",
+            "reference": "reference"
           },
           "when": {
             "field": "refundKind",
@@ -119193,12 +120750,12 @@
             "et": "Registreeri tagasimakse kliendile"
           },
           "prefill": {
-            "postingDate": "bookingDate",
-            "bankAccount": "glAccount",
             "amount": "paymentAmount",
+            "bankAccount": "glAccount",
+            "bankEntryId": "$self",
             "currency": "currency",
-            "reference": "reference",
-            "bankEntryId": "$self"
+            "postingDate": "bookingDate",
+            "reference": "reference"
           },
           "when": {
             "field": "refundKind",
@@ -119241,8 +120798,8 @@
             "et": "Kirjenda kontole"
           },
           "prefill": {
-            "entryId": "$self",
-            "currency": "currency"
+            "currency": "currency",
+            "entryId": "$self"
           },
           "when": {
             "field": "status",
@@ -119256,8 +120813,8 @@
             "et": "Kirjenda kontole"
           },
           "prefill": {
-            "entryId": "$self",
-            "currency": "currency"
+            "currency": "currency",
+            "entryId": "$self"
           },
           "when": {
             "field": "status",
@@ -119976,9 +121533,9 @@
           "prefill": {
             "code": "$self",
             "description": "description",
+            "expectedVersion": "$version",
             "lines": "lines",
-            "reverseNextDay": "reverseNextDay",
-            "expectedVersion": "$version"
+            "reverseNextDay": "reverseNextDay"
           }
         }
       ]
@@ -120521,8 +122078,8 @@
             "et": "Arvelda periood"
           },
           "prefill": {
-            "code": "$self",
-            "billingDate": "$today"
+            "billingDate": "$today",
+            "code": "$self"
           }
         }
       ]
@@ -121214,14 +122771,14 @@
             "et": "Loo ostuarve"
           },
           "prefill": {
-            "inboundEInvoiceId": "$self",
-            "vendorId": "vendorId",
-            "vendorInvoiceNo": "number",
+            "currency": "currency",
             "documentDate": "issueDate",
             "dueDate": "dueDate",
-            "currency": "currency",
+            "inboundEInvoiceId": "$self",
             "lines": "lines",
-            "postingDate": "$today"
+            "postingDate": "$today",
+            "vendorId": "vendorId",
+            "vendorInvoiceNo": "number"
           },
           "unless": {
             "field": "purchaseInvoiceNo"
@@ -122015,14 +123572,14 @@
             "et": "Muuda"
           },
           "prefill": {
-            "no": "$self",
+            "blocked": "blocked",
+            "costingMethod": "costingMethod",
             "description": "description",
-            "unit": "unit",
+            "lotAttributes": "lotAttributes",
+            "no": "$self",
             "productGroup": "productGroup",
             "tracking": "tracking",
-            "costingMethod": "costingMethod",
-            "blocked": "blocked",
-            "lotAttributes": "lotAttributes"
+            "unit": "unit"
           }
         }
       ]
@@ -122122,9 +123679,9 @@
             "et": "Muuda"
           },
           "prefill": {
+            "blocked": "blocked",
             "code": "$self",
-            "name": "name",
-            "blocked": "blocked"
+            "name": "name"
           }
         }
       ]
@@ -122541,9 +124098,9 @@
             "et": "Muuda"
           },
           "prefill": {
-            "productGroup": "$self",
-            "inventoryAccount": "inventoryAccount",
             "adjustmentAccount": "adjustmentAccount",
+            "inventoryAccount": "inventoryAccount",
+            "productGroup": "$self",
             "purchasePriceVarianceAccount": "purchasePriceVarianceAccount",
             "standardRevaluationAccount": "standardRevaluationAccount"
           }
@@ -123186,9 +124743,9 @@
             "et": "Paranda mõõtmeid"
           },
           "prefill": {
+            "attributes": "attributes",
             "itemNo": "itemNo",
-            "lot": "lot",
-            "attributes": "attributes"
+            "lot": "lot"
           },
           "when": {
             "field": "hasAttributes",
@@ -123275,11 +124832,11 @@
             "et": "Muuda"
           },
           "prefill": {
-            "productGroup": "$self",
-            "grniAccount": "grniAccount",
-            "shippedNotInvoicedAccount": "shippedNotInvoicedAccount",
             "cogsAccount": "cogsAccount",
-            "priceDifferenceAccount": "priceDifferenceAccount"
+            "grniAccount": "grniAccount",
+            "priceDifferenceAccount": "priceDifferenceAccount",
+            "productGroup": "$self",
+            "shippedNotInvoicedAccount": "shippedNotInvoicedAccount"
           }
         }
       ]
@@ -124388,8 +125945,8 @@
             "et": "Tühista"
           },
           "prefill": {
-            "receiptNo": "$self",
-            "postingDate": "$today"
+            "postingDate": "$today",
+            "receiptNo": "$self"
           },
           "when": {
             "field": "status",
@@ -124403,10 +125960,10 @@
             "et": "Arvelda"
           },
           "prefill": {
-            "vendorId": "vendorId",
             "currency": "currency",
+            "lines": "invoiceLines",
             "postingDate": "$today",
-            "lines": "invoiceLines"
+            "vendorId": "vendorId"
           },
           "when": {
             "field": "canInvoice",
@@ -125496,8 +127053,8 @@
             "et": "Tühista"
           },
           "prefill": {
-            "shipmentNo": "$self",
-            "postingDate": "$today"
+            "postingDate": "$today",
+            "shipmentNo": "$self"
           },
           "when": {
             "field": "status",
@@ -125511,10 +127068,10 @@
             "et": "Arvelda"
           },
           "prefill": {
-            "customerId": "customerId",
             "currency": "currency",
-            "postingDate": "$today",
-            "lines": "invoiceLines"
+            "customerId": "customerId",
+            "lines": "invoiceLines",
+            "postingDate": "$today"
           },
           "when": {
             "field": "canInvoice",
@@ -125745,8 +127302,8 @@
             "et": "Tühista"
           },
           "prefill": {
-            "returnShipmentNo": "$self",
-            "postingDate": "$today"
+            "postingDate": "$today",
+            "returnShipmentNo": "$self"
           },
           "when": {
             "field": "status",
@@ -125978,8 +127535,8 @@
             "et": "Tühista"
           },
           "prefill": {
-            "returnReceiptNo": "$self",
-            "postingDate": "$today"
+            "postingDate": "$today",
+            "returnReceiptNo": "$self"
           },
           "when": {
             "field": "status",
@@ -127765,10 +129322,10 @@
             "et": "Muuda"
           },
           "prefill": {
+            "dueDate": "dueDate",
             "orderNo": "$self",
             "postingDate": "$today",
-            "startDate": "startDate",
-            "dueDate": "dueDate"
+            "startDate": "startDate"
           },
           "when": {
             "field": "canChange",
@@ -127782,10 +129339,10 @@
             "et": "Muuda ridu"
           },
           "prefill": {
-            "orderNo": "$self",
-            "postingDate": "$today",
             "components": "components",
-            "operations": "operations"
+            "operations": "operations",
+            "orderNo": "$self",
+            "postingDate": "$today"
           },
           "when": {
             "field": "canChange",
@@ -127828,9 +129385,9 @@
             "et": "Konteeri materjalikulu"
           },
           "prefill": {
+            "lines": "consumptionLines",
             "orderNo": "$self",
-            "postingDate": "$today",
-            "lines": "consumptionLines"
+            "postingDate": "$today"
           },
           "when": {
             "field": "status",
@@ -127844,9 +129401,9 @@
             "et": "Konteeri tööaeg"
           },
           "prefill": {
+            "lines": "timeLines",
             "orderNo": "$self",
-            "postingDate": "$today",
-            "lines": "timeLines"
+            "postingDate": "$today"
           },
           "when": {
             "field": "status",
@@ -127876,9 +129433,9 @@
             "et": "Konteeri toodang"
           },
           "prefill": {
+            "lines": "outputLines",
             "orderNo": "$self",
-            "postingDate": "$today",
-            "lines": "outputLines"
+            "postingDate": "$today"
           },
           "when": {
             "field": "status",
@@ -127950,8 +129507,8 @@
             "et": "Uuenda kulu"
           },
           "prefill": {
-            "orderNo": "$self",
             "fromVersion": "nextFromVersion",
+            "orderNo": "$self",
             "sources": "nextSources"
           },
           "when": {
@@ -128386,11 +129943,11 @@
             "et": "Muuda"
           },
           "prefill": {
+            "blocked": "blocked",
             "code": "$self",
-            "name": "name",
-            "rates": "rates",
             "dimensions": "dimensions",
-            "blocked": "blocked"
+            "name": "name",
+            "rates": "rates"
           }
         }
       ]
@@ -129277,8 +130834,8 @@
             "et": "Kinnita"
           },
           "prefill": {
-            "setId": "setId",
-            "proposalIds": "proposalIds"
+            "proposalIds": "proposalIds",
+            "setId": "setId"
           },
           "when": {
             "field": "status",
@@ -132370,6 +133927,118 @@
           "et": "Selgitust ei leitud: sellist kirjet pole."
         }
       },
+      "extensions.already-installed": {
+        "message": {
+          "en": "Extension {extensionId} is already installed.",
+          "et": "Laiendus {extensionId} on juba paigaldatud."
+        }
+      },
+      "extensions.defaulter-field-conflict": {
+        "message": {
+          "en": "Default field {field} on {command} is already claimed by another extension.",
+          "et": "Vaikeväärtuse väli {field} käsul {command} on juba teise laienduse poolt hõivatud."
+        }
+      },
+      "extensions.digest-mismatch": {
+        "message": {
+          "en": "The WebAssembly binary does not match the digest declared in the manifest.",
+          "et": "WebAssembly binaarfail ei vasta manifestis toodud räsile."
+        }
+      },
+      "extensions.forbidden-category": {
+        "message": {
+          "en": "Extension permission for category {category} is not allowed.",
+          "et": "Laiendusel ei ole lubatud lugeda kategooriat {category}."
+        }
+      },
+      "extensions.invalid-manifest": {
+        "message": {
+          "en": "The extension manifest is invalid.",
+          "et": "Laienduse manifest on vigane."
+        }
+      },
+      "extensions.invalid-signature": {
+        "message": {
+          "en": "The extension package signature is invalid.",
+          "et": "Laienduspaketi allkiri on vigane."
+        }
+      },
+      "extensions.invalid-wasm": {
+        "message": {
+          "en": "The WebAssembly binary is malformed.",
+          "et": "WebAssembly binaarfail on vigane."
+        }
+      },
+      "extensions.missing-export": {
+        "message": {
+          "en": "The plugin does not export the declared hook function {function}.",
+          "et": "Plugin ei ekspordi deklareeritud funktsiooni {function}."
+        }
+      },
+      "extensions.not-installed": {
+        "message": {
+          "en": "Extension {extensionId} is not installed.",
+          "et": "Laiendus {extensionId} ei ole paigaldatud."
+        }
+      },
+      "extensions.person-required": {
+        "message": {
+          "en": "Only a person can manage installed extensions.",
+          "et": "Ainult inimene saab paigaldatud laiendusi hallata."
+        }
+      },
+      "extensions.restore-not-supported": {
+        "message": {
+          "en": "Installed extensions are changed with extensions.install and extensions.uninstall, not record.restore-version.",
+          "et": "Paigaldatud laiendusi muudetakse käskudega extensions.install ja extensions.uninstall, mitte record.restore-version."
+        },
+        "nextStep": {
+          "en": "Install or uninstall the extension directly.",
+          "et": "Paigalda või eemalda laiendus otse."
+        }
+      },
+      "extensions.rule-provider-conflict": {
+        "message": {
+          "en": "Rule provider {provider} conflicts on slot {slot}.",
+          "et": "Reeglipakkuja {provider} on pesas {slot} konfliktis."
+        }
+      },
+      "extensions.slot-conflict": {
+        "message": {
+          "en": "Exclusive slot {slot} is already filled.",
+          "et": "Eksklusiivne pesa {slot} on juba täidetud."
+        }
+      },
+      "extensions.unknown-import": {
+        "message": {
+          "en": "The plugin imports an unsupported host function ({import}).",
+          "et": "Plugin impordib toetamata hostifunktsiooni ({import})."
+        }
+      },
+      "extensions.unknown-target": {
+        "message": {
+          "en": "Extension hook target {target} does not exist.",
+          "et": "Laienduse sihtmärki {target} ei ole olemas."
+        }
+      },
+      "extensions.unsigned-package": {
+        "message": {
+          "en": "The extension package is not signed.",
+          "et": "Laienduspakett ei ole allkirjastatud."
+        }
+      },
+      "extensions.untrusted-key": {
+        "message": {
+          "en": "Signing key {keyId} is not trusted.",
+          "et": "Allkirjastamisvõti {keyId} ei ole usaldusväärne."
+        }
+      },
+      "extensions.wasi-not-allowed": {
+        "message": {
+          "en": "WebAssembly plugins that import WASI are not allowed.",
+          "et": "WASI liidest importivad WebAssembly pluginad ei ole lubatud."
+        }
+      },
       "feature.invalid-name": {
         "message": {
           "en": "A feature name has lowercase letters, digits, hyphens and dots, and at most 64 characters.",
@@ -134784,6 +136453,66 @@
         "nextStep": {
           "en": "Fix the planning rule binding, or review the set by hand.",
           "et": "Paranda planeerimise reegli sidumine või vaata komplekt käsitsi üle."
+        }
+      },
+      "plugin.cancelled": {
+        "message": {
+          "en": "Plugin {plugin} call {function} was cancelled.",
+          "et": "Plugina {plugin} väljakutse {function} katkestati."
+        }
+      },
+      "plugin.failed": {
+        "message": {
+          "en": "Plugin {plugin} failed in {function}.",
+          "et": "Plugina {plugin} funktsioon {function} ebaõnnestus."
+        }
+      },
+      "plugin.fuel-exhausted": {
+        "message": {
+          "en": "Plugin {plugin} ran out of fuel in {function}.",
+          "et": "Plugin {plugin} ületas funktsioonis {function} juhiste limiidi."
+        }
+      },
+      "plugin.host-function-failed": {
+        "message": {
+          "en": "A host read requested by plugin {plugin} in {function} failed.",
+          "et": "Plugina {plugin} funktsiooni {function} andmepäring ebaõnnestus."
+        }
+      },
+      "plugin.invalid-output": {
+        "message": {
+          "en": "Plugin {plugin} returned invalid output from {function}.",
+          "et": "Plugin {plugin} tagastas funktsioonist {function} vigase väljundi."
+        }
+      },
+      "plugin.load-failed": {
+        "message": {
+          "en": "Plugin {plugin} could not be loaded.",
+          "et": "Pluginat {plugin} ei saanud laadida."
+        }
+      },
+      "plugin.memory-limit": {
+        "message": {
+          "en": "Plugin {plugin} exceeded its memory limit in {function}.",
+          "et": "Plugin {plugin} ületas funktsioonis {function} mälulimiidi."
+        }
+      },
+      "plugin.read-not-permitted": {
+        "message": {
+          "en": "Plugin {plugin} is not permitted to read category {category}.",
+          "et": "Pluginal {plugin} puudub õigus lugeda kategooriat {category}."
+        }
+      },
+      "plugin.timeout": {
+        "message": {
+          "en": "Plugin {plugin} timed out in {function}.",
+          "et": "Plugina {plugin} funktsioon {function} aegus."
+        }
+      },
+      "plugin.trap": {
+        "message": {
+          "en": "Plugin {plugin} trapped in {function}.",
+          "et": "Plugin {plugin} peatus funktsioonis {function} veaga."
         }
       },
       "policy.actor-kind-invalid": {

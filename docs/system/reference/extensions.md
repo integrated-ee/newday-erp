@@ -6,4 +6,6 @@
 | Command | Label (en / et) | Members |
 |---|---|---|
 | `extensions.install` | Install extension / Paigalda laiendus | `manifestJson`, `wasmBase64`, `signatureBase64`, `keyId`, `commandId` |
+| `extensions.remove-ui-extension` | Remove UI extension / Eemalda kasutajaliidese laiendus | `targetKind`, `targetId`, `commandId` |
+| `extensions.set-ui-extension` | Set UI extension / Määra kasutajaliidese laiendus | `targetKind`, `targetId`, `recordExtension`?, `viewExtension`?, `commandId` |
 | `extensions.uninstall` | Uninstall extension / Eemalda laiendus | `extensionId`, `commandId` |
