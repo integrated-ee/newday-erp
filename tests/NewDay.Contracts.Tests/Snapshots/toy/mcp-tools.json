@@ -576,10 +576,19 @@
     {
       "name": "list_companies",
       "title": "Companies",
-      "description": "The companies the signed-in caller may work in, by name. A caller with several companies names one in the X-Company-Id header for every other read. Reading only: calling it changes nothing.",
+      "description": "The companies the signed-in caller may work in, by name; archived companies only with `includeArchived` true. A caller with several companies names one in the X-Company-Id header for every other read. Reading only: calling it changes nothing.",
       "inputSchema": {
         "type": "object",
-        "properties": {},
+        "properties": {
+          "includeArchived": {
+            "title": "Include archived",
+            "description": "True to list archived companies too; each row says whether it is archived.",
+            "type": [
+              "boolean",
+              "null"
+            ]
+          }
+        },
         "additionalProperties": false
       },
       "annotations": {

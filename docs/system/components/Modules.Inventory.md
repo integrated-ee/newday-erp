@@ -603,6 +603,11 @@ The scenarios are INV1–INV104 of parts A1 and A2 in `tests/NewDay.Modules.Inve
 COST1–COST74 of part B (under `B/`). The host scenarios, COST75 (the hosted worker posts `CA-1` with nobody sending
 `cost.adjust`) and M1 (a throwing `cost.adjust` is logged and skipped), are in `tests/NewDay.Host.Tests/CostingHostTests.cs`.
 
+## Archived companies (#699)
+
+[company-archive](../../specs/company-archive.md) CA43: the cycle pass of `CostingWorker` (cyclic production contracts settled when their cycle ends) leaves an
+archived company out: its cycle plans are not asked for. Costing that follows a committed movement is not stopped.
+
 ## Known limits and follow-ups
 
 - Costing has no month-end default list of commands allowed in a soft-closed period (costing.md open question 6); a

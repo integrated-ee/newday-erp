@@ -2,7 +2,7 @@
   "openapi": "3.1.0",
   "info": {
     "title": "New Day ERP",
-    "version": "sha256:1b21f327556806f1",
+    "version": "sha256:fc09061492b71d99",
     "description": "Every state change is a typed command. Each command can be simulated before it is executed; both return the same result shape."
   },
   "paths": {
@@ -4240,6 +4240,192 @@
         }
       }
     },
+    "/commands/company.archive": {
+      "post": {
+        "operationId": "company_archive",
+        "summary": "Archive company",
+        "description": "Archives the company you are in, whose name is in the top bar: it leaves the company list and nothing in it can be changed until it is unarchived. Nothing is deleted. Executes and commits the command. A reason is required: give provenance.reason.",
+        "tags": [
+          "company"
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/company.archive"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Executed (or the stored result of an earlier execution with the same commandId).",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/CommandResult"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "The input is not valid JSON or does not match the schema (contract.invalid-payload), or names an unknown command in a plan.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Not signed in (auth.unauthenticated).",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "The caller may not use the command.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "No such command (contract.unknown-command).",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Refused: the result carries the typed errors; nothing was committed.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/CommandResult"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "No kernel is configured (contract.kernel-unavailable).",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          }
+        },
+        "x-requires-reason": true
+      }
+    },
+    "/commands/company.archive/simulate": {
+      "post": {
+        "operationId": "company_archive_simulate",
+        "summary": "Archive company (simulate)",
+        "description": "Simulates the command: the same result an execution would give now. Nothing is written; numbers are previewed, not consumed.",
+        "tags": [
+          "company"
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/company.archive"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Simulated; nothing was written.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/CommandResult"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "The input is not valid JSON or does not match the schema (contract.invalid-payload), or names an unknown command in a plan.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Not signed in (auth.unauthenticated).",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "The caller may not use the command.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "No such command (contract.unknown-command).",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Refused: the result carries the typed errors; nothing was committed.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/CommandResult"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "No kernel is configured (contract.kernel-unavailable).",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          }
+        },
+        "x-requires-reason": true
+      }
+    },
     "/commands/company.create": {
       "post": {
         "operationId": "company_create",
@@ -5083,6 +5269,192 @@
             "application/json": {
               "schema": {
                 "$ref": "#/components/schemas/company.set-time-zone"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Simulated; nothing was written.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/CommandResult"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "The input is not valid JSON or does not match the schema (contract.invalid-payload), or names an unknown command in a plan.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Not signed in (auth.unauthenticated).",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "The caller may not use the command.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "No such command (contract.unknown-command).",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Refused: the result carries the typed errors; nothing was committed.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/CommandResult"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "No kernel is configured (contract.kernel-unavailable).",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          }
+        },
+        "x-requires-reason": true
+      }
+    },
+    "/commands/company.unarchive": {
+      "post": {
+        "operationId": "company_unarchive",
+        "summary": "Unarchive company",
+        "description": "Brings the company you are in, whose name is in the top bar, back from the archive: it is listed again and can be changed again. Only a person can do this. Executes and commits the command. A reason is required: give provenance.reason.",
+        "tags": [
+          "company"
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/company.unarchive"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Executed (or the stored result of an earlier execution with the same commandId).",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/CommandResult"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "The input is not valid JSON or does not match the schema (contract.invalid-payload), or names an unknown command in a plan.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Not signed in (auth.unauthenticated).",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "The caller may not use the command.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "No such command (contract.unknown-command).",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Refused: the result carries the typed errors; nothing was committed.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/CommandResult"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "No kernel is configured (contract.kernel-unavailable).",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          }
+        },
+        "x-requires-reason": true
+      }
+    },
+    "/commands/company.unarchive/simulate": {
+      "post": {
+        "operationId": "company_unarchive_simulate",
+        "summary": "Unarchive company (simulate)",
+        "description": "Simulates the command: the same result an execution would give now. Nothing is written; numbers are previewed, not consumed.",
+        "tags": [
+          "company"
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/company.unarchive"
               }
             }
           }
@@ -48598,9 +48970,20 @@
       "get": {
         "operationId": "list_companies",
         "summary": "Companies",
-        "description": "The companies the signed-in caller may work in, by name.",
+        "description": "The companies the signed-in caller may work in, by name; archived companies only with includeArchived=true.",
         "tags": [
           "read"
+        ],
+        "parameters": [
+          {
+            "name": "includeArchived",
+            "in": "query",
+            "required": false,
+            "description": "True to list archived companies too; each row says whether it is archived.",
+            "schema": {
+              "type": "boolean"
+            }
+          }
         ],
         "responses": {
           "200": {
@@ -48612,6 +48995,16 @@
                   "items": {
                     "$ref": "#/components/schemas/CompanyResponse"
                   }
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "includeArchived is not true or false (contract.invalid-payload).",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
                 }
               }
             }
@@ -54368,6 +54761,14 @@
             "x-labels": {
               "en": "Time zone"
             }
+          },
+          "archived": {
+            "title": "Archived",
+            "type": "boolean",
+            "default": false,
+            "x-labels": {
+              "en": "Archived"
+            }
           }
         },
         "required": [
@@ -57144,6 +57545,42 @@
           "et": "Muuda kalendrit"
         }
       },
+      "company.archive": {
+        "title": "Archive company",
+        "description": "Archives the company you are in, whose name is in the top bar: it leaves the company list and nothing in it can be changed until it is unarchived. Nothing is deleted.",
+        "x-contract": "company.archive",
+        "x-module": "company",
+        "type": "object",
+        "properties": {
+          "commandId": {
+            "title": "Command id",
+            "description": "Idempotency key: a new UUID for each intent, reused unchanged when the same command is retried.",
+            "type": "string",
+            "format": "uuid",
+            "x-labels": {
+              "en": "Command id"
+            },
+            "x-hints": {
+              "en": "Idempotency key: a new UUID for each intent, reused unchanged when the same command is retried."
+            }
+          },
+          "provenance": {
+            "$ref": "#/components/schemas/Provenance"
+          }
+        },
+        "required": [
+          "commandId"
+        ],
+        "additionalProperties": false,
+        "x-labels": {
+          "en": "Archive company",
+          "et": "Arhiveeri ettevõte"
+        },
+        "x-hints": {
+          "en": "Archives the company you are in, whose name is in the top bar: it leaves the company list and nothing in it can be changed until it is unarchived. Nothing is deleted.",
+          "et": "Arhiveerib ettevõtte, milles oled (selle nimi on ülaribal): see kaob ettevõtete loendist ja selles ei saa midagi muuta, kuni see arhiivist taastatakse. Midagi ei kustutata."
+        }
+      },
       "company.create": {
         "title": "Create company",
         "x-contract": "company.create",
@@ -57588,6 +58025,42 @@
         "x-labels": {
           "en": "Set company time zone",
           "et": "Määra ettevõtte ajavöönd"
+        }
+      },
+      "company.unarchive": {
+        "title": "Unarchive company",
+        "description": "Brings the company you are in, whose name is in the top bar, back from the archive: it is listed again and can be changed again. Only a person can do this.",
+        "x-contract": "company.unarchive",
+        "x-module": "company",
+        "type": "object",
+        "properties": {
+          "commandId": {
+            "title": "Command id",
+            "description": "Idempotency key: a new UUID for each intent, reused unchanged when the same command is retried.",
+            "type": "string",
+            "format": "uuid",
+            "x-labels": {
+              "en": "Command id"
+            },
+            "x-hints": {
+              "en": "Idempotency key: a new UUID for each intent, reused unchanged when the same command is retried."
+            }
+          },
+          "provenance": {
+            "$ref": "#/components/schemas/Provenance"
+          }
+        },
+        "required": [
+          "commandId"
+        ],
+        "additionalProperties": false,
+        "x-labels": {
+          "en": "Unarchive company",
+          "et": "Taasta ettevõte arhiivist"
+        },
+        "x-hints": {
+          "en": "Brings the company you are in, whose name is in the top bar, back from the archive: it is listed again and can be changed again. Only a person can do this.",
+          "et": "Taastab ettevõtte, milles oled (selle nimi on ülaribal), arhiivist: see on jälle loendis ja selles saab jälle muudatusi teha. Seda saab teha ainult inimene."
         }
       },
       "contact.create": {

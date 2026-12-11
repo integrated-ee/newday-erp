@@ -302,6 +302,10 @@ mappings or of applied packs in this module.
 Shared explain fact codes: `TaxFacts` (`tax.*`), `PostingLineFacts` (`posting.*`, `document.*` including
 `document.due-date-rule` (#549), `reversal.of`),
 `PartySnapshotFacts` (`party.*`). `PartySnapshot` is the record a posted document stores of its party.
+The `party.*` fact labels have one text, the `[Text]` on each `PartySnapshotFacts` constant (*Party name*, *Party
+registration number*, *Party VAT number*, *Party address*, *Party record version*, with Estonian texts):
+`PartySnapshotFacts.Of` reads it with `CodeTexts.Of`, so the explain fact over the kernel, REST and MCP and the UI's
+`messages.facts` catalogue name a fact the same (`docs/specs/party-snapshot.md` S22–S23, #636).
 
 ## Extension points
 
@@ -423,6 +427,14 @@ Scenario tests by area: `CompanyTests`, `CompanyTimeZoneTests` (Z-series), `Comp
 `TaxEngineTests`, `TaxDatesTests`, `TaxReportingDateTests`, `TaxCategoryDefaultTests` (T-series), `CurrencyTests`,
 `RateLookupTests`, `ExchangeRateImportTests`, `ScheduledRateImportTests`, `RateImportReviewTests`, `SetupPackTests`,
 `CountryPackApplyTests`, `SetupReadSurfaceTests`, `CurrencyReadsTests`, `PagedFinanceListTests`.
+
+## Archived companies (#699)
+
+[company-archive](../../specs/company-archive.md): finance validates the kernel's `company.archive` and `company.unarchive` like `record.restore-version`
+(`CompanyHandlers.ArchiveCompanyGuard`): a company `company.create` never created in this tenant is refused
+`company.not-found`; the empty company is left to the kernel. `PackUpdateRunner.RunAsync` leaves archived companies out
+(`CompanyArchive.LeaveArchivedOutAsync`): no additions, no refusal record; the next run after the unarchive brings the
+company up to date (CA41).
 
 ## Known limits and follow-ups
 

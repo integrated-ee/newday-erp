@@ -6,9 +6,10 @@ follows from that, and a change from outside the team is held to the same rules.
 
 ## Before you start
 
-- **Outside contributions are not merged yet.** Contributions will be accepted under a contributor licence
-  agreement. Its text is being prepared and is not published yet; until it is, pull requests from outside the team
-  are read but not merged. Issues and questions are welcome now.
+- **Sign the contributor licence agreement.** Contributions from outside the team are accepted under the
+  [contributor agreement](docs/contributor-agreement/README.md): you keep your copyright and give the project a
+  licence. How to sign, as a person or for an organisation, is in its README. A pull request is merged only after it
+  is signed.
 - **Open an issue first** for anything larger than a typo, so that the behaviour can be agreed before code is
   written. A change of behaviour needs a spec: the scenarios (given these events, when this command, then these
   events or this error) in the epic's spec under [`docs/specs/`](docs/specs/).
@@ -69,4 +70,4 @@ for a pull request:
 ## Licence
 
 New Day ERP is licensed under the GNU Affero General Public License, version 3 only ([LICENSE](LICENSE)). A contribution is
-accepted under the contributor licence agreement described above, once it is published.
+accepted under the [contributor agreement](docs/contributor-agreement/README.md).

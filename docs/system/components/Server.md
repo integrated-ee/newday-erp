@@ -92,7 +92,11 @@ and no configuration key changes the clock. The demo company seed now asks the h
   needs `ConnectionStrings:newday` as the owner role and, for the app role, `Database:AppRole` and
   `Secrets:db-app-password`. It waits up to about three minutes for the database (36 × 5 s, also on PostgreSQL
   `57P03`), runs `NewDayDatabase.MigrateAsync` (see [Host](Host.md)) and exits. A deployment runs it before the server,
-  which then runs with `Database:MigrateOnStartup=false`.
+  which then runs with `Database:MigrateOnStartup=false` (outside Development and Testing that server fails to start
+  until the job has run, #666). The job also migrates the personal-data key store: `Migrate:KeysConnectionString` is
+  the owner's connection to the key database (the server's `PersonalData:KeysConnectionString` is the app role's);
+  empty means `{database}_keys` on the owner's server. It refuses, before changing anything, a key connection whose
+  user is `Database:AppRole`, that names no user, or that names the tenant database itself.
 - **Docker** (`src/NewDay.Server/Dockerfile`, build context the repository root): .NET 10 SDK publish, then the
   `aspnet:10.0` runtime image as the non-root `app` user on port 8080. `dotnet NewDay.Server.dll migrate` runs the
   migrations from the same image. Each module's agent skill is in the output as `skills/<project name>/skill.md`
@@ -139,6 +143,12 @@ elsewhere), and a `self` health check tagged `live`. `MapDefaultEndpoints()` map
   `WebAppTopologyTests` in `NewDay.Host.Tests`.
 - The checked-in contracts are generated from `Distribution.Modules()` (`ContractDriftTests` in `NewDay.Contracts.Tests`; regenerate with
   `NEWDAY_UPDATE_CONTRACTS=1 dotnet test tests/NewDay.Contracts.Tests`).
+
+## Archived companies (#699)
+
+[company-archive](../../specs/company-archive.md) CA44: `DemoCompanySeed` leaves an archived demo company alone: no year, pack, e-invoicing or demo data, and no
+refusal in the log (one Information line, event 5713). `Distribution` adds `CompanyArchiveModule`, which surfaces the
+two archive commands.
 
 ## Known limits and follow-ups
 

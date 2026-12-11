@@ -15,14 +15,14 @@
 [policy-engine](../../specs/slice-4/policy-engine.md), [reactor-follow-up-policy](../../specs/reactor-follow-up-policy.md), [policy-order-totals](../../specs/policy-order-totals.md), [feature-flags](../../specs/slice-4/feature-flags.md),
 [custom-fields](../../specs/slice-4/custom-fields.md), [personal-data](../../specs/slice-4/personal-data.md),
 [company-time-zone](../../specs/slice-4/company-time-zone.md), schedules in [currencies](../../specs/slice-2/currencies.md) §2,
-[system-modules](../../specs/system-modules.md).
+[system-modules](../../specs/system-modules.md), [company-archive](../../specs/company-archive.md).
 **ADRs:** [0001](../../adr/0001-solution-foundation.md), [0002 audit and explain](../../adr/0002-audit-and-explain.md),
 [0003 PostgreSQL kernel](../../adr/0003-postgresql-kernel.md), [0006](../../adr/0006-master-data-projections-simulate.md),
 [0013 account names](../../adr/0013-chart-of-accounts-and-account-names.md), [0015 list indexes](../../adr/0015-list-indexes.md),
 [0017](../../adr/0017-multi-event-projections-and-follow-up-retries.md), [0018](../../adr/0018-multi-key-sync-projections.md),
 [0022 record directories](../../adr/0022-record-directories.md), [0023 warnings](../../adr/0023-kernel-warnings.md),
 [0024 personal data](../../adr/0024-personal-data-crypto-shredding.md), [0028 provenance](../../adr/0028-provenance-envelope-and-activity-log.md),
-[0029 balance projection](../../adr/0029-balance-projection.md).
+[0029 balance projection](../../adr/0029-balance-projection.md), [0043 company archive](../../adr/0043-company-archive-gate.md).
 **Reference:** [period](../reference/period.md), [schedule](../reference/schedule.md), [feature](../reference/feature.md),
 [release-ring](../reference/release-ring.md), [policy](../reference/policy.md), [approval](../reference/approval.md),
 [notice](../reference/notice.md), [schema](../reference/schema.md), [queries](../reference/queries.md), [policy facts](../reference/policy-facts.md) (generated).
@@ -88,6 +88,7 @@ them, `KernelModule.OwnsCategory`; anything else is refused `kernel.reserved-str
 | `schedule-run` | `{company}:{code}` | events | `ScheduleRunState` |
 | `feature-set` | `{tenant}` | record | `FeatureSetState` |
 | `release-ring` | `{tenant}` | record | `ReleaseRingState` |
+| `company-archive` | `{company}` | record | `CompanyArchiveState` (`Archived`; no record = not archived; #699) |
 | `policy` | `{company}` | record | `PolicyState` (rules per actor kind and command) |
 | `approval` | `{company}:{approvalId}` | events | `ApprovalState` (stored steps and follow-ups, requester, scopes, status) |
 | `notice` | `{company}:{noticeId}` | events | `NoticeState` |
@@ -101,7 +102,7 @@ stored command waits in, so a command id waits in at most one approval).
 
 ## Commands
 
-Built-in commands live in every catalog. The `SchedulerModule`, `FeatureFlagsModule`, `PolicyModule`,
+Built-in commands live in every catalog. The `SchedulerModule`, `FeatureFlagsModule`, `CompanyArchiveModule`, `PolicyModule`,
 `CustomFieldsModule` and `ActivityLogModule` (in this project) only offer them on REST, MCP and the UI
 (`IModuleBuilder.Surface<T>`) and register their lists and views.
 
@@ -150,6 +151,29 @@ input that returns no command, no errors and no reason is still refused `schedul
 
 **Feature flags:** `feature.enable`, `feature.disable`, `release-ring.set` (person only, reason required). A command
 whose module or type carries `[Feature]` is refused `feature.not-enabled` before any hook while its feature is off.
+
+**Archiving a company** (#699, [company-archive](../../specs/company-archive.md), ADR 0043): `company.archive` and
+`company.unarchive` (reason required, no company id: they act on the context's company) save the record
+`company-archive/{company}` only when the value changes, so a repeat saves nothing. `company.unarchive` by anyone but a
+person is refused `company.unarchive-needs-person` (rule `person-required`); either command with an empty company is
+refused `auth.company-required` (field `companyId`). `record.restore-version` on the category is refused
+`company.archive-restore-not-supported`. **The gate:** in `PlanRunner.RunStep`, after the feature gate and before
+defaulters, custom fields, validators and the handler, a step whose context names a company is refused
+`company.archived` (rule `company-not-archived`, arg `command`, suggests `company.unarchive`) while that company is
+archived. The archive record is read with `IReadContext.Use`, a value read, so it is in every company command's read set
+and audit and an archive committed between the phases reruns the decision. Not gated: the empty company (tenant-level
+commands run without one), the system actor (workers that follow events finish committed work; work the system starts
+on its own leaves archived companies out itself, below), and commands whose type carries
+`[AllowedInArchivedCompany]`: the two archive commands and `person-data.erase` / `person-data.export`.
+`ModuleCatalog.CheckArchiveExemptions` makes the attribute on a module's command a catalog problem. **Schedules:**
+`ScheduleRunner` skips an archived company's schedules before resolving rejected occurrences (no `Missed` rows), never
+catches up after an unarchive (the run window starts no earlier than the latest unarchive's commit time), and a step
+refused `company.archived` (an archive that won the race) records nothing. The runner reads the tenant's archive records
+once per tick, and a company's latest unarchive time at most once per tick and only when its record exists.
+`schedule.record-run` reads the archive record itself and saves nothing in an archived company (CA37a), so no `Missed`
+row, rejected approval's outcome or refusal is written there whatever the timing. Helpers for passes outside a handler
+(`CompanyArchive.ArchivedAsync`, `IsArchivedAsync`, `LeaveArchivedOutAsync`) are in
+[Kernel.Abstractions](Kernel.Abstractions.md).
 
 **Policies and approvals:** `policy.update` (needs a recent sign-in), `approval.approve`, `approval.reject`,
 `notice.dismiss`; `approval.request` is kernel-only (a direct call is refused). `PlanPolicy.Apply` evaluates the
@@ -303,6 +327,17 @@ nothing, while the schema is missing or older than `CurrentVersion` (the worker'
 until the migration job has run). A subscriber built directly takes `migrateOnFirstUse` (default true; false checks with
 `KernelSchema.EnsureCurrentAsync` and never migrates). Only `NewDay.Kernel` constructs `EventSubscriber`; an
 architecture test (`EventSubscriberConstructionTests`) enforces it.
+
+**Key store and migration** (#666). `PostgresPersonalDataKeyStore.Open(connectionString, createOnFirstUse)`: with
+`false` the first use only checks (`EnsureCurrentAsync`: the key database and `personal_data_key` exist) and throws
+`InvalidOperationException` naming `NewDay.Server migrate` otherwise, creating nothing; the same instance works once
+the job has run. `Open(connectionString)` keeps creating on first use. `MigrateAsync(ownerConnectionString)` creates
+the database when missing and the table, safe to repeat and run concurrently. Every default store in the kernel
+(`PersonalDataProtector.DefaultKeys`, used by `PostgresKernel`, `PostgresKernel.CreateAsync`, `ReadModelProjector`
+and `EventSubscriber`) follows the opener's migration setting, and takes the password from a connection the data
+source makes (`CloneWith`). `KernelSchema.InstalledVersionAsync` returns the installed version, null without a kernel
+schema (also on an open connection). `PostgresPersonalDataKeyStore.MigrateAsync(connection, transaction)` creates the
+table inside a caller's transaction (the `migrate` job, after its takeover); the table's definition lives only here. `PostgresKernel.CreateAsync` with `MigrateOnFirstUse` off only checks the schema.
 
 **PostgreSQL kernel details** (`Postgres/`): `PostgresKernel` (two-phase execution, stored results, reads),
 `PgStateView` (phase-1 snapshot and phase-2 locked view, values cached per view), `LockSet` (advisory lock keys,

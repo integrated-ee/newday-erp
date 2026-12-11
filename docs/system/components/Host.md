@@ -76,7 +76,9 @@ Other host-owned tables (never kernel migrations):
   `delivery-status`; columns `holder`, `token`, `started`, `expires`. Read and written by the e-invoicing module's lease
   store. Migration adds the `kind` column to a pre-#307 table.
 - Subject keys for personal data live outside the tenant database (`PersonalData:KeysConnectionString`, by default the
-  database `{tenant}_keys`), via `PostgresPersonalDataKeyStore`.
+  database `{tenant}_keys`), via `PostgresPersonalDataKeyStore`. The host opens it with `createOnFirstUse` =
+  `Database:MigrateOnStartup`: with migration off the server only checks that the key database and `personal_data_key`
+  exist and never creates them (#666); the `migrate` job creates them.
 
 ## Commands
 
@@ -359,6 +361,7 @@ its owner can hold.
 |---|---|---|
 | `ScheduleWorker` | every `Scheduler:TickSeconds` (default 60) | For every tenant in `identity.tenants` (none while the one-tenant check fails, #449), `ScheduleRunner.RunDueAsync`: runs due schedule occurrences as their principals (authorized by `IdentitySchedulePrincipals` with the same rules as a token). Stateless; what is due comes from the run streams, so a restart or a second replica repeats nothing (X70). Logs commands whose module declares a scheduled input but none is registered (event 4703). |
 | `PersonalDataMaintenanceWorker` | at start, then every `PersonalData:MaintenanceHours` (default 24) | `RunPersonalDataMaintenanceAsync`: shreds the document key of every subject erased during retention whose retention has ended (PD27). Idempotent. |
+| `DatabaseStartCheck` | starting phase (`IHostedLifecycleService.StartingAsync`), only with a database and `Database:MigrateOnStartup` off | `NewDayDatabase.EnsureMigratedAsync`: outside Development and Testing a missing piece fails the start (below); in Development and Testing it logs one Warning and the host starts. Creates nothing. |
 | `IdentityStartup` | at start | Creates the `identity` schema when missing (`Database:MigrateOnStartup`), seeds the dev tenant, then applies the one-tenant-per-database check (refuses to start, or warns in Development and Testing). |
 
 **Subscriber leases** (`SubscriberLease.AcquireAsync`): `pg_try_advisory_lock` keyed by the first 8 bytes of
@@ -380,8 +383,40 @@ SELECT/INSERT/UPDATE/DELETE on `public`, `identity` and `e_invoicing` (also as d
 TEMPORARY. The app role owns no table, so it cannot disable the append-only triggers. The server then runs with
 `Database:MigrateOnStartup=false`: then nothing in the server creates or upgrades a table in the tenant database; the
 module workers' event subscribers (`PostgresKernel.Subscriber`) wait for the schema instead of migrating it
-([migration off](../../specs/migration-off.md), #643). The personal-data key store still creates its keys database and
-`personal_data_key` on first use whatever the setting (that spec's open question 2).
+([migration off](../../specs/migration-off.md), #643).
+
+The job also migrates the personal-data key store (#666): `MigrateAsync(owner, appRole, keysConnectionString)` (the
+two-argument form uses `{owner database}_keys` on the owner's server). It takes over a key database, its `public`
+schema or `personal_data_key` that the app role owns (from servers before #666: `GRANT <app> TO current_user`,
+`ALTER … OWNER`, `REVOKE`, one transaction; refused → error naming the object and owner), then creates the database
+when missing (needs `CREATEDB`; an existing database owned by another role, as on Azure, is accepted) and the table,
+creates or updates the app role on the key server, and grants it only `CONNECT`, `USAGE` on `public` and `SELECT,
+INSERT, UPDATE` on `personal_data_key` (no `DELETE`, no `TRUNCATE`). It revokes `CREATE` on `public` and `CONNECT`,
+`TEMPORARY` on the key database from `PUBLIC` where it may, and `CREATE`/`TEMPORARY` from the role, then verifies the
+role's effective rights and stops on any leftover. The tenant database's role lock (a session advisory lock) is held
+across both steps and the same lock is taken in the key database, so concurrent jobs never update the role row at
+once.
+
+**Start check with migration off** (`DatabaseStartCheck`, `NewDayDatabase.EnsureMigratedAsync`, #666). Before any
+hosted service starts (also with `servicesStartConcurrently`), the host checks the kernel schema version
+(`KernelSchema.InstalledVersionAsync`), `identity.tenants`, `e_invoicing.poll_lease`, the key database and
+`personal_data_key`, that the server's role does not own the key table and may `SELECT, INSERT, UPDATE` it. The
+environment is decided by `IHostEnvironment.EnvironmentName` alone (`OneTenantPerDatabase.IsDevelopmentLike`): outside
+exactly Development and Testing (Staging, Production, unset and unknown names) a missing piece throws
+`DatabaseNotMigratedException` (an `InvalidOperationException`, `Missing` lists the items) from the start, logged at
+Critical. Only socket and timeout errors, `57P03` and `53300` are retried, every 2 s for up to
+`Database:StartWaitSeconds` (default 180; 0 = one try); a missing database, a failed sign-in or a refused connect fail
+at once. No setting turns the check off. Without `ConnectionStrings:newday` it does not run. Error text (logged in
+English; Estonian for operators):
+
+- en: The database is not migrated for this server: {missing}. Database:MigrateOnStartup is off, so the server creates
+  no tables or databases itself. Run the migration first (NewDay.Server migrate), then start the server again.
+- et: Andmebaas pole selle serveri jaoks migreeritud: {missing}. Database:MigrateOnStartup on välja lülitatud, seega
+  server ise tabeleid ega andmebaase ei loo. Käivita kõigepealt migratsioon (NewDay.Server migrate) ja seejärel server
+  uuesti.
+
+The items and their Estonian texts are listed in the [spec](../../specs/migration-off.md). Deployments in Staging
+(dev, live) must run `migrate` before the server first starts.
 
 **Other configuration**: `Kernel:MaxSteps` (the PostgreSQL kernel's plan limit, `PostgresKernelOptions.MaxSteps`;
 default `CommandPlan.DefaultMaxSteps`; `GET /contracts` shows the running number as `limits.planMaxSteps`, spec
@@ -426,6 +461,21 @@ Spec: [rule bindings](../../specs/rule-bindings.md) §5–§6.
 Spec [invoice-line-person-names](../../specs/invoice-line-person-names.md). Scopes: `project.set-billing-settings` is in `setup.admin` (next to `project.set-posting-setup`);
 `resource-role.*` is in `resource.write`; `project.set-invoice-line-person` falls under `project.write`. The dev
 accountant gets no new scopes. `/system/modules` lists the decision rule `projects.invoice-line-text`.
+
+## Archived companies (#699)
+
+[company-archive](../../specs/company-archive.md), CA22: over the command gateway (REST and MCP) a plan made only of tenant-level commands runs with no company, whatever company the caller names, as the host's
+command routes already ran them ([identity ADR 0003](../../adr/0003-identity-slice-1.md)). So such a command is no
+longer in the named company's activity log, and that company's policy rules do not apply to it. Provenance sources are
+still checked in the company the caller names. `person-data.*` and a plan that mixes in a company-scoped command keep
+the company. `company.create` then moves the context to its new company, also when the header already names that id
+(CA22a).
+The host decides which commands those are (`ICommandAccessPolicy.RunsWithoutCompany`, implemented from
+`CommandAccess.RunsWithoutCompany`: tenant-level in the scope catalog and not `person-data.*`), so `identity.*`,
+`feature.*`, `release-ring.*` and `company.create` sent with an archived company's header are not gated.
+`schedule.record-run` saves nothing in an archived company (CA37a). `company.archive` and `company.unarchive` fall under `company.*` in `setup.admin` and are company-scoped.
+`ScheduleWorker` relies on the kernel's `ScheduleRunner`, which leaves archived companies out; `PersonalDataMaintenanceWorker`
+runs in every company (its system command is not gated).
 
 ## Known limits and follow-ups
 

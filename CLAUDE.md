@@ -109,7 +109,7 @@ say so in the PR and ask.
 
 ## Git and GitHub
 
-- Repo: `integrated-ee/newdayerp` (private). Never commit to `main`; work on a feature branch
+- Repo: `integrated-ee/newday-erp` (public since 10 Dec 2026; the earlier history is in the private archive). Never commit to `main`; work on a feature branch
   `<type>/<issue>-<short-name>` and merge through a pull request (squash).
 - Conventional commit messages (`feat:`, `fix:`, `docs:`, `test:`, `chore:`, `refactor:`).
 - **Standing authority (Villem, 2026-11-05):** agents push feature branches, open PRs and merge
@@ -122,7 +122,8 @@ say so in the PR and ask.
   `in-progress`, move on): design doc decisions, dependencies outside the allowed licences,
   anything that costs money, security choices, scope changes, and changes to `CLAUDE.md`,
   `.claude/agents/`, `.github/` or `tools/merge-when-green.sh`. Only Villem adds
-  `villem-approved`; the merge gate refuses those paths and `docs/specs/` without it.
+  `villem-approved`; the merge gate refuses those paths, `docs/specs/` and the design doc's
+  Markdown pages (`docs/design/*.md`) without it.
 - This project-level authority takes precedence over the general "ask before pushing" rule in
   Villem's personal settings, for this repository only.
 - Commit messages end with `Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>`; PR bodies

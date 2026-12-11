@@ -692,6 +692,11 @@ Consumption's reservation draw-down follows erratum E67 (Reservations, above).
 - A certified version never changes (MF11). The roll-up is deterministic: the same inputs give the same entries,
   marked unchanged (MF31). Simulate = commit (MF32).
 
+## Archived companies (#699)
+
+[company-archive](../../specs/company-archive.md) CA43: the period-end pass of `ProductionCostingWorker` leaves an archived company out (read in the same committed
+read as its day). Production costing that follows a committed event is not stopped.
+
 ## Known limits and follow-ups
 
 - M4: a cost line shared over several outputs is split per output total first and then by element (MF95), so the

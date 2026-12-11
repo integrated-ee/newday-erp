@@ -73,7 +73,10 @@ public sealed partial class PackUpdateRunner
     {
         var installed = _catalog.CountryPacks.Where(p => p.Version is not null).ToDictionary(p => p.Code, StringComparer.Ordinal);
         var order = DependencyOrder(installed);
-        foreach (var company in await AppliedAsync(tenant, cancellationToken).ConfigureAwait(false))
+        // An archived company gets nothing, not even a refusal record (spec company-archive CA41); after its unarchive
+        // the next run brings it up to date.
+        var companies = await AppliedAsync(tenant, cancellationToken).ConfigureAwait(false);
+        foreach (var company in await CompanyArchive.LeaveArchivedOutAsync(_states, tenant, companies, c => c.Company, cancellationToken).ConfigureAwait(false))
         {
             foreach (var applied in company.Packs.OrderBy(p => order.GetValueOrDefault(p.PackCode, int.MaxValue)).ThenBy(p => p.PackCode, StringComparer.Ordinal))
             {

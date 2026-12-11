@@ -4,7 +4,7 @@
 
 This spec lists the Estonian VAT, invoicing, e-invoicing, reporting and retention rules release 1 must meet, with the source of each rule and where it lands in New Day ERP. Status: draft v0.1, 5 November 2026, owned and signed off by Villem.
 
-**Status values.** **Verified**: checked on the linked official page on 5 November 2026. **In bc4est**: encoded in Integrated's BC localization (`products/bc4est`, branch `feat/einvoice-rik`, commit 952756e) but not yet checked against an official text. **To check**: needs Villem's answer (see the To check list).
+**Status values.** **Verified**: checked on the linked official page on 5 November 2026. **In bc4est**: encoded in Integrated's BC localization, bc4est, but not yet checked against an official text. **To check**: needs Villem's answer (see the To check list).
 
 The VAT Act (KMS) text cited is the Riigi Teataja version in force 01.01.2026–30.09.2026, read with the Ministry of Finance annotated edition of January 2026. The Accounting Act (RPS) text cited is the official English translation.
 
@@ -26,7 +26,7 @@ The VAT Act (KMS) text cited is the Riigi Teataja version in force 01.01.2026–
 | Deduction needs an invoice meeting §37. Intra-EU acquisitions and reverse-charged services from abroad need only other evidence | [KMS §31(1)–(3)](https://www.riigiteataja.ee/akt/130122025021) | Verified | Validator on purchase invoice |
 | Intra-EU supply and acquisition of goods: the 15th of the month after dispatch, or the invoice date if earlier | [KMS §11(2)](https://www.riigiteataja.ee/akt/130122025021) | Verified | `vat_date` rule per `vat_category` |
 | Reverse-charged services: output and input VAT fall on the same §11 tax point | [KMS §11(1), §29(3)](https://www.riigiteataja.ee/akt/130122025021) | Verified | Posting writes a paired output/input line |
-| Import: tax point is customs release; input VAT deducted in the release period, on the customs declaration | [KMS §11(6), §31(4),(8)](https://www.riigiteataja.ee/akt/130122025021) | Verified | Dedicated import-VAT category (bc4est `tasks/lessons.md`) |
+| Import: tax point is customs release; input VAT deducted in the release period, on the customs declaration | [KMS §11(6), §31(4),(8)](https://www.riigiteataja.ee/akt/130122025021) | Verified | Dedicated import-VAT category |
 | Foreign currency: VAT uses the ECB rate on the tax point date; imports use the customs rate | [KMS §29(13)](https://www.riigiteataja.ee/akt/130122025021) | Verified | Line stores a VAT rate when the accounting rate differs |
 
 **KMD return**
@@ -36,10 +36,10 @@ The VAT Act (KMS) text cited is the Riigi Teataja version in force 01.01.2026–
 | The tax period is a calendar month. KMD and annex are filed electronically by the 20th of the next month | [KMS §27(1),(1¹)](https://www.riigiteataja.ee/akt/130122025021) | Verified | VAT period entity, close workbench |
 | Changing a filed period requires a new declaration for that period | [KMS §27(5)](https://www.riigiteataja.ee/akt/130122025021) | Verified | `vat.amend-return` |
 | A credit note issued after filing goes into the credit note's period, for seller and buyer. It may cover only one specific invoice | [KMS §29(7)](https://www.riigiteataja.ee/akt/130122025021) | Verified | Credit-memo `vat_date` is its own date |
-| 28 rows, boxes 1–13; boxes 4, 12 and 13 are totals | bc4est `VAT/Cod50532.RFQKMDSetup.al` (Vorm KMD 07.2025) | In bc4est | Box table as data |
+| 28 rows, boxes 1–13; boxes 4, 12 and 13 are totals | bc4est (Vorm KMD 07.2025) | In bc4est | Box table as data |
 | Box 1 is the current standard rate; 20% goes to 1¹ and 22% to 1² | [EMTA XSD](https://ncfailid.emta.ee/s/W5ncAiYRyye2of3/download/vatdeclaration.xsd) | Verified | `vat_category` → box |
 | Reverse-charged EU acquisitions go in box 6 (goods also in 6.1); other reverse charge in 7; §41¹ purchases in 7.1 | [EMTA KMD guide](https://emta.ee/ariklient/maksud-ja-tasumine/kaibemaks/kaibedeklaratsiooni-ja-aruannete-esitamine/kaibedeklaratsiooni-taitmine) | Verified | `vat_category` → box |
-| Import VAT is already in box 5 through VAT entries; box 5.1 is a subset, not G/L turnover | bc4est `tasks/lessons.md` | In bc4est | Import-VAT category |
+| Import VAT is already in box 5 through VAT entries; box 5.1 is a subset, not G/L turnover | bc4est | In bc4est | Import-VAT category |
 | Cars in 5.3/5.4 require a declared number of cars | [EMTA XSD](https://ncfailid.emta.ee/s/W5ncAiYRyye2of3/download/vatdeclaration.xsd) | Verified | Company setting |
 
 **KMD INF annex**
@@ -79,17 +79,17 @@ The VAT Act (KMS) text cited is the Riigi Teataja version in force 01.01.2026–
 | Rule | Source | Status | Where it lands |
 | --- | --- | --- | --- |
 | From 1 Jul 2025, a buyer registered as an e-invoice recipient may require e-invoices. EN 16931-1 is proper format unless the parties agree otherwise | [RPS §7¹(3),(7)](https://www.riigiteataja.ee/en/eli/516062025001), [EC country page](https://ec.europa.eu/digital-building-blocks/sites/display/DIGITAL/eInvoicing+in+Estonia) | Verified | Send whenever the buyer is in the receiver register |
-| The receiver register comes from RIK's GetClientsFull, synced nightly, keyed by registry code | RIK specification V3 (in bc4est `docs/rik`), bc4est `EInvoice/Cod50557` | In bc4est | Receiver projection |
+| The receiver register comes from RIK's GetClientsFull, synced nightly, keyed by registry code | RIK specification V3, bc4est | In bc4est | Receiver projection |
 | The company confirms RIK as its provider in the e-Business Register portal within 7 days | [RIK help](https://abiinfo.rik.ee/avalduste-esitamine/e-arve-vastuvotmise-teenusepakkuja-kinnitamine) | Verified | Onboarding step |
-| Sending uses ForwardInvoiceService\_v2: e-arve 1.2 XML plus one PDF sent separately, at most 10 MB. RSA-SHA256 signature over `provider#time#xml#pdf`. `invoiceId` equals `sender_invoice_id` with the provider prefix. FileId at most 20 characters and unique | RIK specification V3, bc4est `docs/einvoice-rik-design.md` §9 | In bc4est | E-invoice service, outside the kernel |
+| Sending uses ForwardInvoiceService\_v2: e-arve 1.2 XML plus one PDF sent separately, at most 10 MB. RSA-SHA256 signature over `provider#time#xml#pdf`. `invoiceId` equals `sender_invoice_id` with the provider prefix. FileId at most 20 characters and unique | RIK specification V3, bc4est | In bc4est | E-invoice service, outside the kernel |
 | Receiving: poll every 5–10 minutes, never more than once per 2 minutes, de-duplicate locally. RIK deletes XML and PDF after 6 months | RIK specification V3 | In bc4est | Originals stored as evidence |
 
 **Reference numbers and Business Register**
 
 | Rule | Source | Status | Where it lands |
 | --- | --- | --- | --- |
-| Reference number: base of 1–19 digits plus a 7-3-1 check digit from the right, 2–20 digits in total, no spaces | [Pangaliit](https://pangaliit.ee/settlements-and-standards/reference-number-of-the-invoice), bc4est `Bank/Cod50515` | Verified | Reference-number value type, bank matching |
-| The public autocomplete returns name, code and address but no VAT number. Bulk API access needs a contract | [RIK API](https://abiinfo.rik.ee/e-ariregistri-paringud/api-teenused), bc4est `Intelligence/Cod50510` | Verified | Defaulter on customer and vendor |
+| Reference number: base of 1–19 digits plus a 7-3-1 check digit from the right, 2–20 digits in total, no spaces | [Pangaliit](https://pangaliit.ee/settlements-and-standards/reference-number-of-the-invoice), bc4est | Verified | Reference-number value type, bank matching |
+| The public autocomplete returns name, code and address but no VAT number. Bulk API access needs a contract | [RIK API](https://abiinfo.rik.ee/e-ariregistri-paringud/api-teenused), bc4est | Verified | Defaulter on customer and vendor |
 
 **Annual report, retention, foreign currency**
 
@@ -106,12 +106,26 @@ The VAT Act (KMS) text cited is the Riigi Teataja version in force 01.01.2026–
 
 We reuse rules, algorithms, schema knowledge and test cases, not the AL code.
 
-- **KMD:** box list and descriptions (`VAT/Cod50532`); box-to-XML mapping and standard-rate element by period (`VAT/Cod50533`); INF aggregation per partner, invoice and rate, with zero-net removal and the threshold (`VAT/Cod50534`); special codes configured per VAT setup; the import-VAT approach (`tasks/lessons.md`).
+- **KMD:** box list and descriptions; box-to-XML mapping and standard-rate element by period; INF aggregation per partner, invoice and rate, with zero-net removal and the threshold; special codes configured per VAT setup; the import-VAT approach.
 - **E-invoices:** the e-arve 1.2 export contract, including the invariant ItemSum + AddSum = SumBeforeVAT, one VAT block per (vatId, rate), and TAX/TAXEX/NOTTAX; RIK protocol details: UTC timestamps with offset, the sender ID format, "already sent" treated as success, PDF never embedded in the RIK call, a live-endpoint guard in sandboxes, a partial-sync guard, and conversion of e-arve to UBL on receipt.
-- **Test cases,** ported as data-driven conformance scenarios: reference numbers (`test/src/Cod50675`); receiver register, SOAP, signer, export, import and integration (`test/src/Cod50678–50685`); Business Register lookup (`test/src/Cod50699`).
+- **Test cases,** ported as data-driven conformance scenarios: reference numbers; receiver register, SOAP, signer, export, import and integration; Business Register lookup.
 - **Filed declarations.** The "matches to the cent" result was a one-off sandbox run against one customer's filed declarations for March and May 2026: 19 of 20 boxes. The filed files are not in the repo. Action: export filed KMD and INF XML from e-MTA for at least six periods plus the VAT entries behind them, anonymize partner codes consistently, and assert that New Day ERP output equals the filed figures, with known differences listed.
 
 **Where bc4est differs from the XSD or the law,** New Day ERP follows the official source; those differences are not copied.
+
+**bc4est defects found against the XSD and the law.** Do not copy these.
+
+1. Version mapping is half a year late: bc4est files 01–06.2025 as KMD4 and 07–12.2025 as KMD5. Periods from 2026 are correct.
+2. The INF special code is written as `specialCode`; the XSD element is `comments`.
+3. Boxes 3.2.1, 8 and 9 use element names that are not in the XSD. Box 4¹ has no element in the XSD at all.
+4. The INF B threshold is tested on totals including VAT; the law says excluding VAT.
+5. INF B keeps only "Normal VAT" lines, so §41¹ purchases (code 12) never appear.
+6. Code 03 is set only for 0% lines, not for invoices with two rates.
+7. INF selects lines by posting date, not by VAT date.
+8. The reference-number validator skips non-digits and has no 20-digit cap.
+9. Coop Pank's BIC is mapped to `COOP`.
+10. The VAT test codeunit is disabled.
+11. Box 4¹ is written as `importVatPayable`, which is not in the XSD (see the box 4¹ answer under To check).
 
 ## Upcoming changes
 
@@ -140,7 +154,7 @@ We reuse rules, algorithms, schema knowledge and test cases, not the AL code.
 - [x] Is the KMS version in force from 01.10.2026 unchanged for §11, §15, §27, §29, §31 and §37? Yes. Only §39 changed on 01.10.2026. From 01.01.2027 §27 changes (the annex and VD data merge into the KMD), and §28 and §30(6) are repealed.
 - [x] Is the RPS §7¹ text in force today the same as the July 2025 translation? Yes. It is the official translation of the version in force until 31.12.2026, and the 2027 version keeps §7¹ unchanged.
 - [x] Is the base of reverse-charged acquisitions also included in box 1 (or 2)? Yes, in box 1, 2 or 22. Boxes 6 and 7 are informative subsets.
-- [x] Does EMTA derive box 4¹ itself, given there is no XML element for it? Yes, from customs (Impulss) data; the taxpayer cannot fill it, so the file carries no element for it.
+- [x] Does EMTA derive box 4¹ itself, given there is no XML element for it? Yes, from customs (Impulss) data; the taxpayer cannot fill it, so the file carries no element for it. bc4est's `importVatPayable` element is therefore wrong (bc4est defect 11).
 - [x] Is the `taxRate` value written as "24" in the TAX\_RATE\_SALES classifier? Yes (KMD6, required from period 07.2025).
 - [x] Does RIK accept only e-arve 1.2 for sending, and not UBL? Yes. Sending is e-arve only. Receiving returns e-arve 1.2, or the original Peppol UBL on request (peppol\_xml\_file=true). Source: RIK spec V3; no newer version found.
 - [ ] Does an e-arve 1.2 delivered through an operator satisfy a buyer's §7¹(7) demand? Unclear in the law. Safe route: send e-arve when the buyer agrees to it, otherwise have the operator convert to UBL. Open.

@@ -175,6 +175,10 @@ is still built before pilot 1.
 | Web app | https://live.newdayerp.com |
 | REST, MCP, token service | https://api.live.newdayerp.com (`/health`, `/mcp`, `/openapi/v1.json`, `/.well-known/openid-configuration`) |
 
+The books have been here since 10 Dec 2026 (Villem's word that day): the database and the attachment
+files of the laptop's stack were brought in as they were ("Bring a database in from elsewhere" below).
+The laptop's copy is not the books any more.
+
 Where it differs from the design doc, each on purpose:
 
 | Design doc | live | Why |
@@ -252,8 +256,9 @@ server has the app registration's client id, the one allowed directory and the r
   restarting it again puts it right. Do it while you can reach Azure. None of this is tried here yet.
 - **The first attempt's certificate.** `entra.sh` first ran against the vault of the Sweden Central
   attempt ("Stop and tear down" below), so the registration accepts that vault's certificate too, until
-  9 Dec 2028. Once signing in with Microsoft works here, remove it from the registration as after a
-  rotation: of the two that `az ad app credential list --id <client id> --cert` shows, it is the one
+  9 Dec 2028. That vault was deleted with its group on 10 Dec 2026 and stays recoverable for 90 days,
+  so the certificate's private half is out of use but not yet gone. Once signing in with Microsoft
+  works here, remove it from the registration as after a rotation: of the two that `az ad app credential list --id <client id> --cert` shows, it is the one
   whose `customKeyIdentifier` is not the thumbprint of this vault's `identity-entra-client`
   (`az keyvault certificate show ... --query x509ThumbprintHex`). Then sign in again straight away.
 
@@ -488,6 +493,66 @@ as it is: the log may be newer than a restored database, never older.
 Storage (Azure Files) > the share > Restore (a whole share or single files, to the original or another
 place). Not scripted. Never restore `erasure-log` over a newer one.
 
+### Bring a database in from elsewhere
+
+How the books came here from a laptop's stack on 10 Dec 2026. The product cannot move one company
+(#699), so it is the whole database: every company in it, the people, and the attachment files. Done by
+hand; there is no script (#45). Nothing below opens the database firewall (the delete lock on the server
+would refuse removing the rule again): the work runs as a job inside the environment.
+
+1. **Same schema on both sides.** `pg_dump --schema-only --no-owner --no-privileges` of the source and
+   of live's `newday` must give the same tables, as they do when both run the same code. The restore
+   brings the source's schema with it, and the live server image must be the one that fits it.
+2. **Back up and rehearse at the source**: `tools/backup-local.sh`, then `tools/restore-local.sh` on
+   the result (`docs/runbooks/local-backup.md`). Nothing may write to the source after the backup.
+3. **Stop `server`** ("Stop and tear down" below).
+4. **Look at what live holds** before replacing it, and note the time now that nothing writes: it is the
+   point to restore to ("Restore" above) if the move goes wrong.
+5. **Restore both databases from inside the environment.** A temporary job with the PostgreSQL image of
+   the `dbinit` job and the identity and the two Key Vault references of the `migrate` job, and a
+   temporary Azure Files share that holds the two dumps, mounted through a temporary environment
+   storage. In it: `pg_restore --clean --if-exists --no-owner --no-privileges --single-transaction
+   --exit-on-error`, `newday` as the owner role and `newday_keys` as the app role, which owns its table
+   there. One transaction each, so a failure leaves that database as it was. Do not load the backup's
+   `globals.sql` (its roles are the source's), and do not load data only: the kernel's triggers would
+   stamp new transaction ids on old events.
+6. **Move the transaction counter past the source's**, before anything is posted. Events, journal
+   entries and the subscribers' cursors keep the source server's transaction ids, and a cursor lets
+   through only events with a higher one (#430): on a server whose counter is lower, new events would
+   never reach the subscribers. `SELECT pg_current_xact_id()` on live must exceed the highest `tx_id` in
+   `event`, `journal_entry`, `read_model` and `subscriber_position`. Each call of
+   `pg_current_xact_id()` in a transaction of its own uses up one id:
+   `DO $$ BEGIN WHILE pg_current_xact_id() < '<number>'::xid8 LOOP COMMIT; END LOOP; END $$;`. Run it
+   alone: it fails inside `BEGIN`, with `psql -1`, or with other statements in the same `-c`. On 10 Dec
+   the counter was already ahead (9610 against 8369) and was moved to 10001 all the same.
+7. **Run the `migrate` job, then `dbinit`**, as `release.sh` does: the restore drops the app role's
+   rights in the schemas it recreates, and these two give them back.
+8. **Copy the blob folder** to the root of the `blobs` share (`az storage file upload-batch`), all of
+   it. Check the copy from a job that mounts the share: the list of files with their sizes must equal
+   the source's (the backup's `blobs-list.txt` names them), and each content file
+   (`sha256/<first two hex digits>/<hash>`) is named by its own SHA-256. The pinned files (`pins/<name>`)
+   have no such name: for them the list and the sizes are the check.
+9. **Leave `erasure-log` alone.** A source that never had an erasure log (a laptop's stack has none)
+   brings no log head; the server then accepts the header-only log that is already on the share and
+   records it at its first commit. That holds because the tenant is the same on both sides (the seeded
+   dev tenant has a fixed id). A source that does have a log head needs its own log brought along,
+   never an older one.
+10. **Start `server`** and compare: the backup's `checks.sql` (row counts, a trial balance per company
+    and account, the ledger sums) must give the same output on live as at backup time, and after the
+    first new events the cursors in `subscriber_position` must have moved.
+11. **Remove the temporary job, the environment storage and the share.** The dumps hold the books and
+    the personal-data keys: delete the files, then the share.
+
+What comes along besides the books: the source's sign-in clients and agents, and its tokens, which do
+not validate here because the token keys differ. On 10 Dec that was the `newday-demo-data` client of a
+development stack: it has no secret and gets a token only through a person's sign-in, and it is still
+registered and active on live, because the server neither updates nor removes it outside Development
+and Testing; whether to deactivate it is open (#668). People's passwords do not come along: they are
+not in the database. The secret of a confidential client would, as a hash: look at the source's
+clients first (the 10 Dec source had none; the server removes its own service client at start-up when
+live has no secret for it). Every company of the source shows in the company list afterwards, and a
+company cannot be archived yet (#699).
+
 ### Stop and tear down
 
 Stop the apps (keeps everything): POST
@@ -499,13 +564,16 @@ but Azure starts it again after seven days; start it before running `deploy.sh`,
 server.
 
 Removing the environment deletes the books. Take a dump of both databases and a copy of both shares
-first. There is no script for that yet (#45): with `privateNetwork = false`, add your own address to the
-database firewall for the time of the dump (the delete lock on the server also refuses removing the rule
-again: it goes with the server); with a private network nothing outside it reaches the database or the
-shares, so the dump runs as a job inside the environment. Then, in the vault `rsv-newdayerp-live`: stop
-the backup of both shares and delete the backup data, unregister the storage account (Backup
-infrastructure > Storage accounts), and either turn the vault's soft delete off and delete the items
-again or wait the 14 days it keeps them; a vault that still holds anything cannot be deleted. Remove the
+first. There is no script for that yet (#45): run the dump as a job inside the environment, the way the
+books were brought in ("Bring a database in from elsewhere" above, the other way round). With
+`privateNetwork = false` your own address could also be added to the database firewall for the time of
+the dump, but the delete lock on the server refuses removing the rule again: it goes with the server.
+Then, in the vault `rsv-newdayerp-live`: stop the backup of both shares and delete the backup data, and
+unregister the storage account (Backup infrastructure > Storage accounts). The vault keeps the deleted
+items for 14 more days and cannot be deleted while it holds them; Azure refused turning that soft delete
+off on the first attempt's vault (`BMSUserErrorDisablingSoftDeleteStateNotAllowed`), so plan on the wait:
+deleting the group then removes everything else and fails on the vault, which stays behind in the
+otherwise empty group; delete the vault and the group after the 14 days. Remove the
 locks (the two named `live-data`, on the database
 server and on the storage account, and the one Azure Backup put on the storage account), delete the
 group `rg-newdayerp-live-ne`, delete the records `api.live`, `live`, `asuid.api.live` and `asuid.live` in
@@ -514,12 +582,16 @@ The Key Vault stays soft-deleted for 90 days and cannot be purged sooner:
 deploying the group again within that time needs `az keyvault recover` first.
 
 **The first attempt.** live was first deployed as `rg-newdayerp-live` in Sweden Central, up to the
-database that Azure refused (9 Dec 2026). That group still holds a Key Vault, a registry, a storage
-account with its backup, a Log Analytics workspace and an empty apps environment: no database, no apps,
-no books. It costs about 8 a month (registry 5, backup about 3, the rest cents). Removing it is
-Villem's word (#668) and follows the steps above, except that there is no database to dump or unlock,
-the DNS records stay (they are this environment's) and so does the app registration: this environment
-signs people in through it. Remove that group's certificate from the registration instead ("Signing
+database that Azure refused (9 Dec 2026). It held no database, no apps and no books. On Villem's word
+it was removed on 10 Dec 2026 (#668): everything in it is deleted except its Recovery Services vault,
+which Azure keeps while it holds the soft-deleted backups of the two empty shares, until about 24 Dec
+2026. **That vault has the same name as this environment's, `rsv-newdayerp-live`: only the resource
+group tells them apart**, and the one in `rg-newdayerp-live-ne` holds the backups of the books' files.
+So do nothing to it in the portal by name alone. After that date, delete the vault with its group
+spelled out (`az backup vault delete -g rg-newdayerp-live -n rsv-newdayerp-live`) and then the empty
+group `rg-newdayerp-live`, after looking at what the group holds. The DNS records and the app
+registration were never part of that group and stay: this environment uses them. Its Key Vault is
+deleted too but recoverable for 90 days; its certificate is still listed on the registration ("Signing
 in" above).
 
 ## shared

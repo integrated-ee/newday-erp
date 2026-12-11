@@ -7,6 +7,7 @@ Every command and event the REST API, MCP tools and the web client see, from `co
 |---|---|---|
 | [approval](approval.md) | 2 | 0 |
 | [bank](bank.md) | 16 | 17 |
+| [company](company.md) | 2 | 0 |
 | [contracts](contracts.md) | 5 | 5 |
 | [crm](crm.md) | 21 | 16 |
 | [documents](documents.md) | 9 | 13 |

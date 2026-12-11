@@ -75,11 +75,11 @@ public static class ReadRoutes
     public static IReadOnlyList<ReadRoute> All { get; } =
     [
         new("GET", ReadPaths.Companies, "list_companies", "Companies",
-            "The companies the signed-in caller may work in, by name. A caller with several companies names one in the X-Company-Id header for every other read.",
-            null, typeof(IReadOnlyList<CompanyResponse>))
+            "The companies the signed-in caller may work in, by name; archived companies only with `includeArchived` true. A caller with several companies names one in the X-Company-Id header for every other read.",
+            typeof(CompaniesReadInput), typeof(IReadOnlyList<CompanyResponse>))
         {
-            RestDescription = "The companies the signed-in caller may work in, by name.",
-            Refusals = [new(401, NotSignedIn), new(503, Unavailable)],
+            RestDescription = "The companies the signed-in caller may work in, by name; archived companies only with includeArchived=true.",
+            Refusals = [new(400, "includeArchived is not true or false (contract.invalid-payload)."), new(401, NotSignedIn), new(503, Unavailable)],
         },
         new("GET", ReadPaths.Queue, "get_queue", "Home queue",
             "Proposals and exceptions waiting for a person in the caller's company, newest first, one page at a time: `limit` (at most 500) and `after` (the previous page's `next`).",
@@ -153,6 +153,11 @@ public static class ReadRoutes
     /// <param name="toolName">A tool name.</param>
     public static ReadRoute? Find(string toolName) => All.FirstOrDefault(r => string.Equals(r.ToolName, toolName, StringComparison.Ordinal));
 }
+
+/// <summary>The input of <c>list_companies</c> (<c>GET /companies</c>).</summary>
+/// <param name="IncludeArchived">True to list archived companies too (spec company-archive CA29); left out, they are not listed.</param>
+public sealed record CompaniesReadInput(
+    [Hint("en", "True to list archived companies too; each row says whether it is archived.")] bool? IncludeArchived);
 
 /// <summary>The input of <c>get_queue</c> (<c>GET /queue</c>).</summary>
 /// <param name="Limit">Rows per page, 1–500 (default 100).</param>
