@@ -256,16 +256,18 @@ public sealed class CompanyArchiveWorkerHostTests(Postgres postgres) : IClassFix
         await app.StartAsync(Ct);
         var kernel = Assert.IsType<PostgresKernel>(app.Services.GetRequiredService<IKernel>());
 
-        // The pass knows the companies whose movements the costing worker has handled. The worker takes the log in order:
-        // A's receipt (costed in archived A, CA46), then B's, then C's; once all three are costed, the worker has met each.
+        // The pass knows the companies whose movements the costing worker has handled. The worker takes the log in order and
+        // may cost a company's receipt before it handles the receipt itself (when it meets the company's period events), so
+        // a company's cost.adjust proves only that the companies before it in the log are met. A's receipt comes before B's:
+        // once A (CA46) and B are costed, the worker has met A. C comes last, so it gets its own wait further down.
         bool CostedBy((CompanyId Company, Actor Actor, string Command) e, CompanyId company) =>
             e.Company == company && e.Actor == CostingWorker.Actor && e.Command == "cost.adjust";
         var costed = await WaitUntilAsync(async () =>
         {
             var after = await CommittedAfterAsync(kernel, tenant, logBefore);
-            return after.Any(e => CostedBy(e, a)) && after.Any(e => CostedBy(e, b)) && after.Any(e => CostedBy(e, c));
+            return after.Any(e => CostedBy(e, a)) && after.Any(e => CostedBy(e, b));
         });
-        Assert.True(costed, "The costing worker must cost the receipts of archived A (CA46), of B and of C after the host starts.");
+        Assert.True(costed, "The costing worker must cost the receipts of archived A (CA46) and of B after the host starts.");
 
         // Each pass asks B exactly once, and passes run one after another. Waits until B has been asked `more` times more.
         async Task PassesAsync(int more, string why)
@@ -278,7 +280,7 @@ public sealed class CompanyArchiveWorkerHostTests(Postgres postgres) : IClassFix
 
         // The first ask may come from a pass that began before the worker met A; the second from a pass that began with A in
         // its list but may still be busy (A's id may sort after B's); the third from a pass that starts only after that pass
-        // has finished. By then C has been asked too.
+        // has finished.
         await PassesAsync(3, "A whole pass with A in its list");
 
         Assert.Contains((b, CostingWorker.Actor), plans.Sent);
@@ -288,9 +290,12 @@ public sealed class CompanyArchiveWorkerHostTests(Postgres postgres) : IClassFix
         Assert.DoesNotContain(inA, e => e.Command == "cost.settle-cycle");
         Assert.All(inA, e => Assert.Contains((e.Actor.Id, e.Command), AllowedInArchivedA));
 
-        // C, archived while the host runs: the pass must not have looked at the archive once and kept the answer.
+        // C, archived while the host runs: the pass must not have looked at the archive once and kept the answer. Being asked
+        // and settled is the proof that the pass has C in its list and has acted on it.
         int SentFor(CompanyId company) => plans.Sent.Count(s => s.Company == company);
-        Assert.True(plans.Asked.GetValueOrDefault(c) > 0 && SentFor(c) > 0, $"While C is active the pass must ask C and settle it; asked {plans.Asked.GetValueOrDefault(c)}, sent {SentFor(c)}.");
+        Assert.True(
+            await WaitUntilAsync(() => Task.FromResult(plans.Asked.GetValueOrDefault(c) > 0 && SentFor(c) > 0)),
+            $"While C is active the pass must ask C and settle it; asked {plans.Asked.GetValueOrDefault(c)}, sent {SentFor(c)}.");
         await ArchiveAsync(kernel, tenant, c);
 
         // A pass already under way may still ask C once (decision 3). The second ask of B from here comes from a pass that
