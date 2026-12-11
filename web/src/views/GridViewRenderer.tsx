@@ -2,6 +2,7 @@ import { useEffect, useId, useMemo, useRef, useState } from 'react';
 import type { ExplainTarget, QueryMeta } from '../contracts/types';
 import { useI18n } from '../i18n';
 import { LazyExplainPanel } from '../records/lazy';
+import { formatAmount } from '../records/ExplainableAmount';
 import { displayRows, fieldColumns } from '../records/gridColumns';
 import { DateWidget, Grid, NumberWidget } from '../widgets';
 import type { GridSort } from '../widgets';
@@ -28,13 +29,36 @@ function clean(params: Record<string, string | undefined>): ListParams {
   return Object.fromEntries(Object.entries(params).filter((e): e is [string, string] => typeof e[1] === 'string' && e[1] !== ''));
 }
 
+interface WipReconciliationAccountSummary {
+  account: string;
+  accountBalance: string | number;
+  referencedLedgerWip: string | number;
+  unreferencedDifference: string | number;
+}
+
+interface WipReconciliationSummary {
+  accountBalance: string | number;
+  referencedLedgerWip: string | number;
+  unreferencedDifference: string | number;
+  accounts: WipReconciliationAccountSummary[];
+}
+
+function isWipReconciliationSummary(v: Record<string, unknown>): v is Record<string, unknown> & WipReconciliationSummary {
+  return (
+    (typeof v.accountBalance === 'string' || typeof v.accountBalance === 'number') &&
+    (typeof v.referencedLedgerWip === 'string' || typeof v.referencedLedgerWip === 'number') &&
+    (typeof v.unreferencedDifference === 'string' || typeof v.unreferencedDifference === 'number') &&
+    Array.isArray(v.accounts)
+  );
+}
+
 /**
  * Renders a grid view: the query's rows in the view's columns, with the search box, the sortable headers and the view's
  * filters the query offers (spec list-usability LU50-LU60). The server answers every search, sort and filter; the rows
  * are never filtered or sorted here. Explain-hinted amounts open the explain panel.
  */
 export function GridViewRenderer({ query, view, client, companyId, currency: baseCurrency, onOpen, records, commandLabel, onOpenRecord, actions, rowHref, params: given, onParamsChange }: GridViewRendererProps) {
-  const { t, text } = useI18n();
+  const { locale, t, text } = useI18n();
   const titleId = useId();
   const controlId = useId();
 
@@ -62,7 +86,7 @@ export function GridViewRenderer({ query, view, client, companyId, currency: bas
   }, [paramsKey]);
   // A query that needs filters reads nothing until each has a value; the first missing one is named (LV81, LV82).
   const missing = (query.filterRequired ?? []).find((f) => (params[f] ?? '') === '');
-  const { rows, failed, more, loadingMore } = usePagedQuery(client, query.name, companyId, request, missing === undefined);
+  const { rows, failed, more, loadingMore, summary } = usePagedQuery(client, query.name, companyId, request, missing === undefined);
   const [explain, setExplain] = useState<{ target: ExplainTarget; title: string } | null>(null);
 
   // The search box: what is typed, sent after a pause (never per key; Enter at once).
@@ -227,6 +251,42 @@ export function GridViewRenderer({ query, view, client, companyId, currency: bas
         </p>
       )}
       {missing === undefined && rows === null && !failed && <p className="muted">{t('app.loading')}</p>}
+      {summary && isWipReconciliationSummary(summary) && (
+        <section className={Number(summary.unreferencedDifference) !== 0 ? 'notice notice-warning' : 'notice'} aria-label={t('wip.summary.title')}>
+          <dl className="wip-reconciliation-summary">
+            <div>
+              <dt>{t('wip.summary.accountBalance')}</dt>
+              <dd>{formatAmount(String(summary.accountBalance), locale, 2)}</dd>
+            </div>
+            <div>
+              <dt>{t('wip.summary.referencedLedgerWip')}</dt>
+              <dd>{formatAmount(String(summary.referencedLedgerWip), locale, 2)}</dd>
+            </div>
+            <div>
+              <dt>{t('wip.summary.unreferencedDifference')}</dt>
+              <dd>{formatAmount(String(summary.unreferencedDifference), locale, 2)}</dd>
+            </div>
+          </dl>
+          {summary.accounts
+            .filter((a) => Number(a.unreferencedDifference) !== 0)
+            .map((a) => (
+              <div key={a.account} className="wip-reconciliation-unreferenced">
+                <button
+                  type="button"
+                  className="button"
+                  onClick={() =>
+                    setExplain({
+                      target: { kind: 'balance', account: a.account, withoutCostObject: true },
+                      title: t('wip.summary.explainUnreferenced', { account: a.account }),
+                    })
+                  }
+                >
+                  {t('wip.summary.explainUnreferenced', { account: a.account })}
+                </button>
+              </div>
+            ))}
+        </section>
+      )}
       {rows !== null && (
         <Grid
           caption={title}

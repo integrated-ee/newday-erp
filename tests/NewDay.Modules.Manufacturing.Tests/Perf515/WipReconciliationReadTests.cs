@@ -189,6 +189,50 @@ namespace NewDay.Modules.Manufacturing.Tests.Perf515
             Assert.Equal(0.00m, row.Difference);
             Assert.Equal(row.Charged - row.Attributed, row.LedgerWip);
         }
+
+        [Fact]
+        public async Task Issue538_summary_surfaces_unreferenced_WIP_lines_in_O1_and_explains_them_without_cost_object()
+        {
+            var (h, kit, table, orders) = History(10);
+            var definition = Assert.Single(h.Kernel.Catalog.Queries, q => q.Name == ProductionReadNames.WipReconciliation);
+            var scope = new ReadScope(TestContexts.Default.Tenant, Company, h.Kernel, h.Kernel, new ExplainService(h.Kernel.Catalog, h.Kernel))
+            {
+                Committed = h.Kernel,
+                Today = AsOf,
+            };
+
+            // Before unreferenced manual lines: WIP account balance == referenced ledger WIP, unreferenced == 0, no warning.
+            var cleanPage = await definition.Read(scope, new QueryRequest(new Dictionary<string, string>(), null, Page), Ct);
+            var cleanSummary = Assert.IsType<WipReconciliationSummary>(cleanPage.Summary);
+            Assert.Equal(0.00m, cleanSummary.UnreferencedDifference);
+            Assert.Equal(cleanSummary.AccountBalance, cleanSummary.ReferencedLedgerWip);
+            Assert.Empty(cleanSummary.Warnings);
+
+            // Post 300 unreferenced entries of 10 × 1.00 = 3,000.00 on 1520 plus 40 referenced entries (4.00) on two orders.
+            var (a, b) = await OffFirstPage(h.Kernel, [kit, table, .. orders]);
+            LongHistory(h.Kernel, 300, a, b);
+
+            var dirtyPage = await definition.Read(scope, new QueryRequest(new Dictionary<string, string>(), null, Page), Ct);
+            var summary = Assert.IsType<WipReconciliationSummary>(dirtyPage.Summary);
+            Assert.Equal(3000.00m, summary.UnreferencedDifference);
+            Assert.Equal(summary.ReferencedLedgerWip + 3000.00m, summary.AccountBalance);
+            var accountSummary = Assert.Single(summary.Accounts, acc => acc.Account == Wip);
+            Assert.Equal(3000.00m, accountSummary.UnreferencedDifference);
+            Assert.Equal(new BalanceTarget(Account: Wip, WithoutCostObject: true), accountSummary.ExplainUnreferenced);
+
+            var warning = Assert.Single(summary.Warnings);
+            Assert.Equal(ProductionErrors.WipUnreferencedBalance, warning.Code);
+            Assert.Equal(Wip, warning.Args!["account"]);
+            Assert.Equal("3000.00", warning.Args["balance"]);
+
+            // Following the next step explains only the 300 unreferenced entries totalling 3,000.00.
+            var explanation = await scope.Explain.ExplainAsync(TestContexts.Default, new ExplainRequest(accountSummary.ExplainUnreferenced, MaxEntries: 10), Ct);
+            Assert.NotNull(explanation);
+            Assert.Equal(3000.00m, explanation.Amount);
+            Assert.Equal(300, explanation.EntryCount);
+            Assert.True(explanation.Truncated);
+            Assert.All(explanation.Entries.SelectMany(e => e.Lines), l => Assert.Null(l.Line.CostObject));
+        }
     }
 
     /// <summary>

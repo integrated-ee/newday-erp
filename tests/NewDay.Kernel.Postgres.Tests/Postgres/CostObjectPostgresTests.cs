@@ -265,4 +265,33 @@ public sealed class CostObjectPostgresTests(PostgresServer server)
         Assert.Equal(2L, history.Version);
         Assert.Empty(history.Changes);
     }
+
+    [Fact]
+    public async Task Issue538_without_cost_object_explain_and_O1_cost_object_balances_on_postgres()
+    {
+        var (kernel, _) = await KernelAsync(History());
+        await using var __ = kernel;
+        var explain = new ExplainService(kernel.Catalog, kernel);
+
+        // History(): GJ-1 posts 100.00 to 1520 without cost object; MO-1 posts 10+20-5=25.00; MO-2 posts 7.00 (total 132.00).
+        var unref = await explain.ExplainAsync(Ctx, new ExplainRequest(new BalanceTarget(Wip, WithoutCostObject: true)), Ct);
+        Assert.Equal((100.00m, 1), (unref!.Amount, unref.EntryCount));
+        Assert.Equal(new[] { "GJ-1" }, unref.Entries.Select(e => e.DocumentNo).ToArray());
+
+        // Combining CostObject and WithoutCostObject is refused.
+        await Assert.ThrowsAsync<ArgumentException>(() =>
+            explain.ExplainAsync(Ctx, new ExplainRequest(new BalanceTarget(Wip, CostObject: new CostObjectRef(Order, "MO-1"), WithoutCostObject: true)), Ct));
+
+        // O(1) cost-object balances table matches referenced = 32.00, unreferenced = 100.00, total = 132.00.
+        var balances = await explain.AccountCostObjectBalancesAsync(Ctx, [Wip, "4430", "9999"], Ct);
+        Assert.Equal(new AccountCostObjectBalance(Wip, 32.00m, 100.00m), balances[Wip]);
+        Assert.Equal(132.00m, balances[Wip].Total);
+        Assert.Equal(new AccountCostObjectBalance("4430", 0m, -37.00m), balances["4430"]);
+        Assert.Equal(new AccountCostObjectBalance("9999", 0m, 0m), balances["9999"]);
+
+        // RebuildAccountBalancesAsync preserves account_cost_object_balance identically.
+        await kernel.RebuildAccountBalancesAsync(Ct);
+        var rebuilt = await explain.AccountCostObjectBalancesAsync(Ctx, [Wip], Ct);
+        Assert.Equal(new AccountCostObjectBalance(Wip, 32.00m, 100.00m), rebuilt[Wip]);
+    }
 }

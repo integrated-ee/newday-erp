@@ -507,7 +507,7 @@ export interface ActorRef {
  * document). Sequences are longs on the server, kept as digit strings here so they never lose digits.
  */
 export type ExplainTarget =
-  | { kind: 'balance'; account?: string; party?: { kind: string; id: string }; from?: string; to?: string }
+  | { kind: 'balance'; account?: string; party?: { kind: string; id: string }; from?: string; to?: string; withoutCostObject?: boolean }
   | { kind: 'entry'; sequence: string }
   | { kind: 'line'; sequence: string; line: number }
   | { kind: 'document'; documentNo: string };

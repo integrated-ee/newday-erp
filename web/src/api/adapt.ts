@@ -880,6 +880,7 @@ function adaptTarget(raw: unknown): ExplainTarget {
         ...(party ? { party } : {}),
         ...(str(t.from) ? { from: str(t.from) } : {}),
         ...(str(t.to) ? { to: str(t.to) } : {}),
+        ...(t.withoutCostObject === true ? { withoutCostObject: true } : {}),
       };
     }
   }

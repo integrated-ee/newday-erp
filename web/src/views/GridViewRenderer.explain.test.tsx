@@ -114,3 +114,60 @@ describe('GridViewRenderer: number columns', () => {
     expect(await screen.findByRole('gridcell', { name: '2.5' })).toBeInTheDocument();
   });
 });
+
+describe('GridViewRenderer: WIP reconciliation summary (#538)', () => {
+  it('shows WIP account balance, referenced WIP, unreferenced difference and opens explain withoutCostObject', async () => {
+    const wipQuery: QueryMeta = {
+      name: 'production.wip-reconciliation',
+      entity: 'production-order',
+      label: { en: 'WIP reconciliation', et: 'Lõpetamata toodangu võrdlus' },
+      columns: [
+        { name: 'orderNo', type: 'text', required: true, label: { en: 'Order no.', et: 'Tellimuse nr' } },
+        { name: 'difference', type: 'money', required: true, label: { en: 'Difference', et: 'Vahe' } },
+      ],
+      filters: [],
+    };
+    const client = fakeClient();
+    client.queryPage.mockResolvedValue({
+      rows: [{ id: 'MO-1', orderNo: 'MO-1', difference: '0.00' }],
+      nextAfter: null,
+      summary: {
+        accountBalance: '3100.00',
+        referencedLedgerWip: '100.00',
+        unreferencedDifference: '3000.00',
+        accounts: [
+          {
+            account: '1520',
+            accountBalance: '3100.00',
+            referencedLedgerWip: '100.00',
+            unreferencedDifference: '3000.00',
+            explainUnreferenced: { kind: 'balance', account: '1520', withoutCostObject: true },
+          },
+        ],
+        warnings: [],
+      },
+    });
+    client.explain.mockResolvedValue({
+      target: { kind: 'balance', account: '1520', withoutCostObject: true },
+      amount: '3000.00',
+      currency: 'EUR',
+      entryCount: 1,
+      truncated: false,
+      entries: [],
+    });
+
+    const { user } = renderGrid({ query: wipQuery, client });
+
+    expect(await screen.findByText('3,100.00')).toBeInTheDocument();
+    expect(screen.getByText('100.00')).toBeInTheDocument();
+    expect(screen.getByText('3,000.00')).toBeInTheDocument();
+
+    const btn = screen.getByRole('button', { name: /Explain unreferenced lines \(1520\)/i });
+    await user.click(btn);
+    await waitFor(() =>
+      expect(
+        client.explain.mock.calls.some(([t]) => sameTarget(t, { kind: 'balance', account: '1520', withoutCostObject: true })),
+      ).toBe(true),
+    );
+  });
+});

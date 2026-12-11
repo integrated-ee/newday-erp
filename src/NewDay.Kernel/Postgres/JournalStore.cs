@@ -27,6 +27,51 @@ internal static class JournalStore
         SELECT $2, n.account, $4, n.entry_id, n.line_no FROM n WHERE n.ledger IS NULL
         """;
 
+    // Adds a commit's primary-ledger movements to account_cost_object_balance (#538), ordered by account for deadlock freedom.
+    private const string AddCostObjectBalances = """
+        INSERT INTO account_cost_object_balance (company, account, referenced, unreferenced)
+        SELECT $1, r.a, r.ref, r.unref
+        FROM unnest($2::text[], $3::numeric[], $4::numeric[]) WITH ORDINALITY AS r(a, ref, unref, o)
+        ORDER BY r.o
+        ON CONFLICT (company, account)
+        DO UPDATE SET
+            referenced = account_cost_object_balance.referenced + excluded.referenced,
+            unreferenced = account_cost_object_balance.unreferenced + excluded.unreferenced
+        """;
+
+    /// <summary>
+    /// The statement that adds the primary-ledger lines of a commit's entries to <c>account_cost_object_balance</c> (#538),
+    /// or null when they have none. Ordered by account and placed directly before <see cref="AddToBalances"/> so lock
+    /// ordering stays strictly acyclic.
+    /// </summary>
+    public static NpgsqlBatchCommand? AddToCostObjectBalances(CompanyId company, IEnumerable<JournalEntry> entries)
+    {
+        var rows = new Dictionary<string, (decimal Referenced, decimal Unreferenced)>(StringComparer.Ordinal);
+        foreach (var entry in entries)
+        {
+            foreach (var line in entry.Lines.Where(l => l.Ledger is null))
+            {
+                var current = rows.GetValueOrDefault(line.Account);
+                rows[line.Account] = line.CostObject is not null
+                    ? (current.Referenced + line.Amount.Amount, current.Unreferenced)
+                    : (current.Referenced, current.Unreferenced + line.Amount.Amount);
+            }
+        }
+
+        if (rows.Count == 0)
+        {
+            return null;
+        }
+
+        var ordered = rows.OrderBy(r => r.Key, StringComparer.Ordinal).ToArray();
+        return Sql.Command(
+            AddCostObjectBalances,
+            company.Value,
+            ordered.Select(r => r.Key).ToArray(),
+            ordered.Select(r => r.Value.Referenced).ToArray(),
+            ordered.Select(r => r.Value.Unreferenced).ToArray());
+    }
+
     // Adds a commit's movements to the balance projection (#303): one row per key, in key order, so two commits that touch
     // the same rows lock them in the same order (no deadlock); ON CONFLICT adds to the row under its lock (no lost update).
     private const string AddBalances = """

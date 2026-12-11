@@ -211,7 +211,7 @@ internal static partial class ExplainWire
     internal static async Task<StockBalances?> StockBalancesAsync(
         NewDay.Kernel.IExplainService service, CommandContext context, Explanation explanation, CancellationToken cancellationToken)
     {
-        if (explanation.Target is not BalanceTarget { Account: { } account, Party: null, From: null, To: null, Stock: null, CostObject: null, CommandId: null })
+        if (explanation.Target is not BalanceTarget { Account: { } account, Party: null, From: null, To: null, Stock: null, CostObject: null, CommandId: null, WithoutCostObject: false })
         {
             return null;
         }

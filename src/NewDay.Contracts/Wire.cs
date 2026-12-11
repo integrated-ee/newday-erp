@@ -448,6 +448,7 @@ public sealed record QueueItemResponse(string Id, string Title, string? Command,
 /// <param name="Line">For a line: the line's index in the entry, from 0.</param>
 /// <param name="MaxEntries">The most entries to list (1 to 1000); default 200.</param>
 /// <param name="After">For paging: the last sequence of the previous page.</param>
+/// <param name="WithoutCostObject">For a balance: when true, include only lines without a cost object.</param>
 [Label("en", "Explain")]
 [Hint("en", "Explains a number or a document: the journal entries behind it, each with the command, the principal (person or agent), the time and the source document.")]
 public sealed record McpExplainInput(
@@ -461,4 +462,5 @@ public sealed record McpExplainInput(
     [Hint("en", "For kind 'entry' or 'line': the entry's sequence.")] long? Sequence = null,
     [Hint("en", "For kind 'line': the line's index in the entry, from 0.")] int? Line = null,
     [Hint("en", "The most entries to list, 1 to 1000; default 200.")] int? MaxEntries = null,
-    [Hint("en", "For paging: the last sequence of the previous page.")] long? After = null);
+    [Hint("en", "For paging: the last sequence of the previous page.")] long? After = null,
+    [Hint("en", "For kind 'balance': when true, include only lines without a cost object.")] bool? WithoutCostObject = null);

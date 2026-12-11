@@ -601,7 +601,8 @@ public enum SortOrder
 /// <summary>A page of query rows.</summary>
 /// <param name="Rows">The rows: instances of the definition's row type.</param>
 /// <param name="Next">The cursor of the next page, or null when this is the last page.</param>
-public sealed record QueryPage(IReadOnlyList<object> Rows, string? Next);
+/// <param name="Summary">Optional query-level summary returned alongside the page (e.g. WIP account balance vs referenced WIP, #538).</param>
+public sealed record QueryPage(IReadOnlyList<object> Rows, string? Next, object? Summary = null);
 
 /// <summary>
 /// A list query served by <c>GET /queries/{name}</c>: rows of one entity with equality filters and

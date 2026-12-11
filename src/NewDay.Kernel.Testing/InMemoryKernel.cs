@@ -33,6 +33,7 @@ public sealed class InMemoryKernel : IKernel, IPlanLimits, IStateView, INumberSe
     private readonly List<AuditRecord> _audit = [];
     private readonly Dictionary<Guid, IReadOnlyList<ProvenanceSeal>> _auditSeals = [];
     private readonly Dictionary<(TenantId Tenant, CompanyId Company), Dictionary<BalanceKey, (decimal Debit, decimal Credit)>> _balances = [];
+    private readonly Dictionary<(TenantId Tenant, CompanyId Company), Dictionary<string, (decimal Referenced, decimal Unreferenced)>> _costObjectBalances = [];
     private readonly Dictionary<Guid, (string Fingerprint, string Masked, ExecutionResult Result, TenantId Tenant, CompanyId Company)> _committedPlans = [];
     private readonly Dictionary<Guid, (string Fingerprint, string Masked, IReadOnlyList<StepResult> Steps)> _committedCommands = [];
     // Spec personal-data: the commands of the steps that named each subject (their journal entries are its books), the
@@ -619,6 +620,29 @@ public sealed class InMemoryKernel : IKernel, IPlanLimits, IStateView, INumberSe
         lock (_gate)
         {
             return Task.FromResult(_balances.TryGetValue((tenant, company), out var rows) ? BalanceReads.Select(rows, query) : (IReadOnlyList<PeriodBalance>)[]);
+        }
+    }
+
+    /// <inheritdoc />
+    public Task<IReadOnlyDictionary<string, AccountCostObjectBalance>> SummarizeCostObjectBalancesAsync(
+        TenantId tenant, CompanyId company, IReadOnlyCollection<string> accounts, CancellationToken cancellationToken = default)
+    {
+        ArgumentNullException.ThrowIfNull(accounts);
+        lock (_gate)
+        {
+            var found = new Dictionary<string, AccountCostObjectBalance>(StringComparer.Ordinal);
+            if (_costObjectBalances.TryGetValue((tenant, company), out var rows))
+            {
+                foreach (var account in accounts.Distinct(StringComparer.Ordinal))
+                {
+                    if (rows.TryGetValue(account, out var balance))
+                    {
+                        found[account] = new AccountCostObjectBalance(account, balance.Referenced, balance.Unreferenced);
+                    }
+                }
+            }
+
+            return Task.FromResult<IReadOnlyDictionary<string, AccountCostObjectBalance>>(found);
         }
     }
 
@@ -1372,10 +1396,19 @@ public sealed class InMemoryKernel : IKernel, IPlanLimits, IStateView, INumberSe
             _balances[scope] = rows = [];
         }
 
+        if (!_costObjectBalances.TryGetValue(scope, out var costObjectRows))
+        {
+            _costObjectBalances[scope] = costObjectRows = new Dictionary<string, (decimal Referenced, decimal Unreferenced)>(StringComparer.Ordinal);
+        }
+
         foreach (var line in entry.Lines.Where(l => l.Ledger is null))
         {
             var key = BalanceKey.Of(entry, line);
             rows[key] = BalanceReads.Add(rows.GetValueOrDefault(key), line.Amount.Amount);
+            var current = costObjectRows.GetValueOrDefault(line.Account);
+            costObjectRows[line.Account] = line.CostObject is not null
+                ? (current.Referenced + line.Amount.Amount, current.Unreferenced)
+                : (current.Referenced, current.Unreferenced + line.Amount.Amount);
         }
     }
 
