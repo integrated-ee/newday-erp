@@ -647,13 +647,18 @@ public sealed class PeriodEndPassTests
         Assert.True(kernel.State<ProductionVariancePendingRow>(ProductionStreams.VariancePending(OtherCompany, otherOrder))?.Pending);
         Assert.DoesNotContain(kernel.Audit, a => a.Company == OtherCompany && a.CommandName == "production.settle-variances");
 
-        // Every row of the company once, through the list; none through a read context and no single-row read.
-        Assert.Equal(31, store.CategoryRows);
+        // Only the 1 pending row of the company is read through the open-pending index (#631); no whole-category scan,
+        // no read-context reads and no single-row reads.
+        Assert.Equal(1, store.IndexRows);
+        Assert.Equal(0, store.CategoryRows);
         Assert.Equal(0, store.GetCalls);
         Assert.DoesNotContain(reads.Streams, s => s.Category is ProductionStreams.VariancePendingCategory or ProductionStreamsM2.VariancePendingDirectoryCategory);
 
-        // A second pass finds the order settled and sends nothing.
+        // A second pass reads 0 pending rows and sends nothing.
+        store.Reset();
         Assert.Empty(await h.Production.SettleEndedPeriodsAsync(Dec(1), TestContext.Current.CancellationToken));
+        Assert.Equal(0, store.IndexRows);
+        Assert.Equal(0, store.CategoryRows);
     }
 
     private static readonly CompanyId OtherCompany = new(new Guid("00000000-0000-0000-0000-000000000602"));
@@ -688,10 +693,11 @@ public sealed class PeriodEndPassTests
 
         Assert.Equal(orders.Order(StringComparer.Ordinal), attempts.Select(a => a.OrderNo));
         Assert.All(attempts, a => Assert.Equal(CostBatchOutcome.Committed, a.Outcome));
-        Assert.Equal(12, store!.CategoryRows);
+        Assert.Equal(12, store!.IndexRows);
+        Assert.Equal(0, store.CategoryRows);
     }
 
-    /// <summary>A state store whose category lists return at most <paramref name="max"/> rows, whatever the limit asked.</summary>
+    /// <summary>A state store whose category and index lists return at most <paramref name="max"/> rows, whatever the limit asked.</summary>
     private sealed class PagingStore(IStateStore inner, int max) : IStateStore
     {
         public Task<StateRow?> GetStateAsync(TenantId tenant, StreamId stream, CancellationToken cancellationToken = default) =>
@@ -699,5 +705,8 @@ public sealed class PeriodEndPassTests
 
         public Task<IReadOnlyList<StateRow>> ListStatesAsync(TenantId tenant, string category, string keyPrefix, string? after, int limit, CancellationToken cancellationToken = default) =>
             inner.ListStatesAsync(tenant, category, keyPrefix, after, Math.Min(limit, max), cancellationToken);
+
+        public Task<IReadOnlyList<ListIndexRow>> ListIndexAsync(TenantId tenant, ListIndexRead read, CancellationToken cancellationToken = default) =>
+            inner.ListIndexAsync(tenant, read with { Limit = Math.Min(read.Limit, max) }, cancellationToken);
     }
 }

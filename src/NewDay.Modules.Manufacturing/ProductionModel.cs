@@ -224,6 +224,13 @@ public static class ProductionStreamsM2
     /// <summary>The category of the company's variance-pending directory.</summary>
     public const string VariancePendingDirectoryCategory = "manufacturing.production-variance-pending-directory";
 
+    /// <summary>
+    /// List index over <see cref="ProductionStreams.VariancePendingCategory"/> holding only rows with
+    /// <c>Pending == true</c> (#631), partitioned by company and sorted by order number so the period-end pass reads
+    /// O(pending) instead of scanning settled history.
+    /// </summary>
+    public const string VariancePendingIndex = "manufacturing.production-variance-pending-open";
+
     /// <summary>The category of the company's fixed overhead hours rows directory.</summary>
     public const string FixedOverheadHoursDirectoryCategory = "manufacturing.production-overhead-hours-directory";
 

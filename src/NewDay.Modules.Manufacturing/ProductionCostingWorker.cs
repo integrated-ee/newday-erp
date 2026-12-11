@@ -299,13 +299,45 @@ public sealed partial class ProductionCostingWorker
     }
 
     /// <summary>
-    /// The orders of a company whose <c>production-variance-pending</c> row is pending, in ordinal order: the category's
-    /// rows under the company's key prefix, a page of up to <see cref="PendingPage"/> per query, until a page is empty.
+    /// The orders of a company whose <c>production-variance-pending</c> row is pending, in ordinal order (#631):
+    /// reads only pending rows through <see cref="ProductionStreamsM2.VariancePendingIndex"/> (O(pending)), in pages of
+    /// up to <see cref="PendingPage"/> per query, falling back to <see cref="IStateStore.ListStatesAsync"/> only when a
+    /// store has no list-index support.
     /// </summary>
     private async Task<string[]> PendingOrdersAsync(IStateStore store, CompanyId company, CancellationToken cancellationToken)
     {
-        var prefix = string.Create(CultureInfo.InvariantCulture, $"{company.Value:D}:");
         var orders = new SortedSet<string>(StringComparer.Ordinal);
+        var partition = company.Value.ToString("D", CultureInfo.InvariantCulture);
+        ListIndexCursor? afterIndex = null;
+        try
+        {
+            while (true)
+            {
+                var read = new ListIndexRead(ProductionStreamsM2.VariancePendingIndex, partition, PendingPage) { After = afterIndex };
+                var page = await store.ListIndexAsync(Tenant, read, cancellationToken).ConfigureAwait(false);
+                foreach (var entry in page)
+                {
+                    if (entry.Row.State is ProductionVariancePendingRow { Pending: true } pending)
+                    {
+                        orders.Add(pending.OrderNo);
+                    }
+                }
+
+                // A store may return fewer rows than asked: only an empty page ends the list.
+                if (page.Count == 0)
+                {
+                    return [.. orders];
+                }
+
+                afterIndex = page[^1].Cursor;
+            }
+        }
+        catch (NotSupportedException)
+        {
+            orders.Clear();
+        }
+
+        var prefix = string.Create(CultureInfo.InvariantCulture, $"{company.Value:D}:");
         string? after = null;
         while (true)
         {
@@ -318,7 +350,6 @@ public sealed partial class ProductionCostingWorker
                 }
             }
 
-            // A store may return fewer rows than asked: only an empty page ends the list.
             if (page.Count == 0)
             {
                 return [.. orders];
