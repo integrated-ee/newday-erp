@@ -442,6 +442,16 @@ optional in the contract and its hint shows under the lines grid.
   without one shows nothing extra.
 - **Provider titles.** `adaptCatalog` flattens the metadata's `rules[].providers` into `ContractCatalog.ruleProviders`;
   `AppFrame` provides them through `RuleProvidersContext`. An unlisted provider shows by its name.
+  `useRuleProviderTitle(slot?)` matches by name, and by slot too when one is given (the reservation and due-date
+  markers; the price-rule marker still matches by name).
+- **Reservation and due-date markers (#626,
+  [spec](../../specs/reservation-due-date-numbering-rules.md) Model §4, RDN16, RDN58).** `records/RuleMarkers.tsx`:
+  a record's lines grid with a `reservedByRule` member (the `production-order` components) shows under the reserved
+  quantity *Reserved by rule: {title}* / *Reserveeris reegel: {title}* (`withReservedByRuleMarker`, slot
+  `manufacturing.reserve-material`); a record with a `dueDateRule` member (`sales-invoice`, `purchase-invoice`) shows
+  *Due date rule: {title}* / *Maksetähtaja reegel: {title}* inside the due date's `<dd>`, under the date
+  (`withDueDateRuleMarker`, slot `finance.due-date`). Nothing when the member is null. The number series list shows the
+  generated *Family* / *Pere* column in the order the read gives (RDN107).
 - **Save proposals** no longer prefills `unitPrice` (the list action's prefill in `PlanningModule` and the mock's
   `planningViews.ts`): a purchase proposal's read price is the sourcing default, which the save fills and marks
   `priceDefaulted`; a price the person types is sent (decision 14).

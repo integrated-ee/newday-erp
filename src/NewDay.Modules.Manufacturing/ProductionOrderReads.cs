@@ -385,7 +385,8 @@ internal static class ProductionOrderReads
             var open = Reservations.Open(component);
             var shortage = order.Status == ProductionOrderStatus.Released && !component.Unplanned ? Math.Max(0m, open - reserved) : 0m;
             components.Add(new ProductionOrderComponentView(
-                component.LineNo, component.ItemNo, component.LocationCode, Normal(component.ExpectedQuantity), Normal(component.ConsumedQuantity), Normal(open), reserved, shortage, value, component.Unplanned));
+                component.LineNo, component.ItemNo, component.LocationCode, Normal(component.ExpectedQuantity), Normal(component.ConsumedQuantity), Normal(open), reserved, shortage, value, component.Unplanned,
+                order.Reservations.FirstOrDefault(r => r.ComponentLineNo == component.LineNo)?.Rule));
             if (shortage > 0m)
             {
                 warnings.Add(new TypedError(

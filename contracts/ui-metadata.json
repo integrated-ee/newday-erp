@@ -1,5 +1,5 @@
 {
-  "version": "sha256:fc09061492b71d99",
+  "version": "sha256:b18ae42db1ad61c0",
   "languages": [
     "en",
     "et"
@@ -95680,6 +95680,15 @@
           "hints": {
             "importance": "primary"
           }
+        },
+        {
+          "name": "family",
+          "type": "text",
+          "required": false,
+          "label": {
+            "en": "Family",
+            "et": "Pere"
+          }
         }
       ],
       "filters": [],
@@ -111435,6 +111444,15 @@
           "hints": {
             "importance": "primary"
           }
+        },
+        {
+          "name": "family",
+          "type": "text",
+          "required": false,
+          "label": {
+            "en": "Family",
+            "et": "Pere"
+          }
         }
       ],
       "related": [],
@@ -112233,6 +112251,18 @@
           },
           "hints": {
             "importance": "primary"
+          }
+        },
+        {
+          "name": "dueDateRule",
+          "type": "text",
+          "required": false,
+          "label": {
+            "en": "Due date rule",
+            "et": "Maksetähtaja reegel"
+          },
+          "hints": {
+            "hidden": true
           }
         }
       ],
@@ -114901,6 +114931,18 @@
           "label": {
             "en": "Vendor country",
             "et": "Hankija riik"
+          }
+        },
+        {
+          "name": "dueDateRule",
+          "type": "text",
+          "required": false,
+          "label": {
+            "en": "Due date rule",
+            "et": "Maksetähtaja reegel"
+          },
+          "hints": {
+            "hidden": true
           }
         }
       ],
@@ -126092,6 +126134,18 @@
               "label": {
                 "en": "Unplanned",
                 "et": "Plaaniväline"
+              }
+            },
+            {
+              "name": "reservedByRule",
+              "type": "text",
+              "required": false,
+              "label": {
+                "en": "Reserved by rule",
+                "et": "Reserveeris reegel"
+              },
+              "hints": {
+                "hidden": true
               }
             }
           ]

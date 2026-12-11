@@ -67,6 +67,8 @@ interface Component {
   consumed: string;
   reserved: string;
   value: string;
+  /** The bound provider that reserved the line (its last production.material-reserved's rule); null or absent when none (#626). */
+  rule?: string | null;
 }
 
 interface Operation {
@@ -334,6 +336,41 @@ function seedOrders(): Order[] {
       components: [component(1, "COIL-1000", "30", "0", "2", "0")],
       operations: [],
       outputs: [{ lineNo: 1, itemNo: "PANEL", planned: "10", output: "0" }],
+      charged: "0",
+      attributed: "0",
+      variances: [],
+    },
+    // RDN10 committed (spec reservation-due-date-numbering-rules RDN16, #626): the company binds
+    // manufacturing.reserve-material to toy.priority, which holds MO-91 back (reserved 0, shortage 30) and gives MO-92 its
+    // built-in answer (reserved 30). Both lines carry the rule. On COIL-2000, so MO-85's and MO-86's COIL-1000 story is untouched.
+    {
+      companyId,
+      no: "MO-91",
+      itemNo: "BLANK",
+      locationCode: "PLANT",
+      quantity: "10",
+      startDate: "2026-12-08",
+      dueDate: "2026-12-09",
+      status: "released",
+      components: [{ ...component(1, "COIL-2000", "30", "0", "0", "0"), rule: "toy.priority" }],
+      operations: [],
+      outputs: [{ lineNo: 1, itemNo: "BLANK", planned: "10", output: "0" }],
+      charged: "0",
+      attributed: "0",
+      variances: [],
+    },
+    {
+      companyId,
+      no: "MO-92",
+      itemNo: "BLANK",
+      locationCode: "PLANT",
+      quantity: "10",
+      startDate: "2026-12-05",
+      dueDate: "2026-12-06",
+      status: "released",
+      components: [{ ...component(1, "COIL-2000", "30", "0", "30", "0"), rule: "toy.priority" }],
+      operations: [],
+      outputs: [{ lineNo: 1, itemNo: "BLANK", planned: "10", output: "0" }],
       charged: "0",
       attributed: "0",
       variances: [],
@@ -931,6 +968,7 @@ export class ProductionMock {
         shortage: num(shortage(c)),
         value: num(money(c.value)),
         unplanned: false,
+        reservedByRule: c.rule ?? null,
       })),
       operations: o.operations.map((x) => ({
         operationNo: x.operationNo,

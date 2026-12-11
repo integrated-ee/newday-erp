@@ -163,7 +163,7 @@ internal static class SetupReads
             ["businessGroup", "productGroup", "salesAccount", "salesAccountName", "purchaseAccount", "purchaseAccountName"]),
         Grid(50, FinanceReadNames.TaxCategoryList, "Tax categories", "Maksukategooriad", ["code", "name", "treatment", "currentRate", "currentRateValidFrom", "payableAccount", "deductibleAccount"], ["treatment"]),
         Grid(60, FinanceReadNames.AccountingPeriodList, "Accounting periods", "Aruandeperioodid", ["start", "end", "status", "allowedCommands"], ["status", "start"]),
-        Grid(70, FinanceReadNames.NumberSeriesList, "Number series", "Numbriseeriad", ["code", "prefix", "width", "lastNumber", "nextNumber"], create: DefineNumberSeriesView),
+        Grid(70, FinanceReadNames.NumberSeriesList, "Number series", "Numbriseeriad", ["code", "family", "prefix", "width", "lastNumber", "nextNumber"], create: DefineNumberSeriesView),
         DefineNumberSeriesForm,
     ];
 
@@ -414,25 +414,58 @@ internal static class SetupReads
             return null;
         }
 
-        return new RecordSnapshot(row.Stream, row.Version, await SeriesRowAsync(scope, series, cancellationToken).ConfigureAwait(false));
+        var families = await FamiliesAsync(scope, cancellationToken).ConfigureAwait(false);
+        return new RecordSnapshot(row.Stream, row.Version, await SeriesRowAsync(scope, series, families, cancellationToken).ConfigureAwait(false));
     }
 
     private static async Task<QueryPage> NumberSeriesListAsync(ReadScope scope, QueryRequest request, CancellationToken cancellationToken)
     {
-        var rows = new List<NumberSeriesRow>();
-        foreach (var series in await StatesAsync<NumberSeriesState>(scope, NumberSeries.DefinitionCategory, cancellationToken).ConfigureAwait(false))
+        // The page is chosen on the rows without their numbers (no member the list searches, filters or sorts by), and only
+        // the page's rows read their last number, so a page reads O(page) counters, not one per series (#626, L20).
+        var families = await FamiliesAsync(scope, cancellationToken).ConfigureAwait(false);
+        var states = (await StatesAsync<NumberSeriesState>(scope, NumberSeries.DefinitionCategory, cancellationToken).ConfigureAwait(false))
+            .ToDictionary(s => s.Code, StringComparer.Ordinal);
+        var unnumbered = states.Values.Select(s => new NumberSeriesRow(s.Code, s.Code, s.Prefix, s.Width, null, "", families.GetValueOrDefault(s.Code)));
+        var page = ListPaging.Page(scope, unnumbered, request, r => r.Code, Codes<NumberSeriesRow>(r => r.Code));
+        var rows = new List<object>(page.Rows.Count);
+        foreach (var row in page.Rows.Cast<NumberSeriesRow>())
         {
-            rows.Add(await SeriesRowAsync(scope, series, cancellationToken).ConfigureAwait(false));
+            rows.Add(await SeriesRowAsync(scope, states[row.Code], families, cancellationToken).ConfigureAwait(false));
         }
 
-        return ListPaging.Page(scope, rows, request, r => r.Code, Codes<NumberSeriesRow>(r => r.Code));
+        return page with { Rows = rows };
     }
 
     /// <summary>The last committed number (the kernel's counter, never a simulated draw) and the next one (U46).</summary>
-    private static async Task<NumberSeriesRow> SeriesRowAsync(ReadScope scope, NumberSeriesState series, CancellationToken cancellationToken)
+    private static async Task<NumberSeriesRow> SeriesRowAsync(ReadScope scope, NumberSeriesState series, IReadOnlyDictionary<string, string> families, CancellationToken cancellationToken)
     {
         var last = await scope.State.LastNumberAsync(scope.Tenant, scope.Company, series.Code, cancellationToken).ConfigureAwait(false) ?? 0;
-        return new NumberSeriesRow(series.Code, series.Code, series.Prefix, series.Width, last > 0 ? Format(series, last) : null, Format(series, last + 1));
+        return new NumberSeriesRow(series.Code, series.Code, series.Prefix, series.Width, last > 0 ? Format(series, last) : null, Format(series, last + 1), families.GetValueOrDefault(series.Code));
+    }
+
+    /// <summary>
+    /// The family of every series <c>number-series.prefixes/{company}</c> lists as a <see cref="NumberSeriesKind.Member"/>: its
+    /// code before the first "." (#626). Empty while the record is absent or not indexed, so the read never fails on it and a
+    /// base or a legacy code has no family.
+    /// </summary>
+    private static async Task<IReadOnlyDictionary<string, string>> FamiliesAsync(ReadScope scope, CancellationToken cancellationToken)
+    {
+        if ((await scope.State.GetStateAsync(scope.Tenant, Numbering.Prefixes(scope.Company), cancellationToken).ConfigureAwait(false))?.State is not NumberSeriesPrefixesState { Indexed: true } record)
+        {
+            return new Dictionary<string, string>(StringComparer.Ordinal);
+        }
+
+        var families = new Dictionary<string, string>(StringComparer.Ordinal);
+        foreach (var series in record.Series)
+        {
+            var dot = series.Code.IndexOf('.', StringComparison.Ordinal);
+            if (series.Kind == NumberSeriesKind.Member && dot > 0)
+            {
+                families[series.Code] = series.Code[..dot];
+            }
+        }
+
+        return families;
     }
 
     private static string Format(NumberSeriesState series, long sequence) => NumberSeries.Format(series.Prefix, series.Width, sequence);

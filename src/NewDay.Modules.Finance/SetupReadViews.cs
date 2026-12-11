@@ -148,6 +148,9 @@ public sealed record AccountingPeriodRow(
 /// <param name="Width">The zero-padding width; 0 for none.</param>
 /// <param name="LastNumber">The last number drawn (committed), formatted, e.g. <c>SI-2</c>; null while the last sequence is 0.</param>
 /// <param name="NextNumber">The number the next draw gets, formatted, e.g. <c>SI-3</c>.</param>
+/// <param name="Family">The family's base (the code before its first ".", e.g. <c>SI</c> for <c>SI.2026</c>) of a series that
+/// <c>number-series.prefixes/{company}</c> lists as a member; null for a base, a legacy code and while the company's record is
+/// absent or not indexed (docs/specs/reservation-due-date-numbering-rules.md Model §4, #626).</param>
 [Label("en", "Number series")]
 [Label("et", "Numbriseeriad")]
 public sealed record NumberSeriesRow(
@@ -156,4 +159,5 @@ public sealed record NumberSeriesRow(
     [Label("en", "Prefix"), Label("et", "Eesliide"), Searchable] string Prefix,
     [Label("en", "Width"), Label("et", "Pikkus")] int Width,
     [Label("en", "Last number used"), Label("et", "Viimati kasutatud number")] string? LastNumber,
-    [Label("en", "Next number"), Label("et", "Järgmine number"), Importance(FieldImportance.Primary)] string NextNumber);
+    [Label("en", "Next number"), Label("et", "Järgmine number"), Importance(FieldImportance.Primary)] string NextNumber,
+    [Label("en", "Family"), Label("et", "Pere")] string? Family = null);

@@ -9,6 +9,7 @@ import { ExplainableAmount, formatAmount } from './ExplainableAmount';
 import { ExplainPanel } from './ExplainPanel';
 import { displayRows, fieldColumns, type OpenExplain } from './gridColumns';
 import { withPriceRuleMarker } from './PriceRuleMarker';
+import { withDueDateRuleMarker, withReservedByRuleMarker } from './RuleMarkers';
 import { ProposedByActorName, ProposedByText } from '../bank/proposedByDisplay';
 import { ATTACHMENT_ADD, ATTACHMENT_REMOVE } from './AttachmentUpload';
 import { AttachmentsPanel, DocumentEmailsSection, DocumentPdfSection, saveBlob } from './DocumentSections';
@@ -141,8 +142,11 @@ function LoadedRecord({
   const statusField = meta.statusField ? meta.fields.find((f) => f.name === meta.statusField) : undefined;
   const statusText = statusField ? formatFieldValue(statusField, values[statusField.name], locale, words) : '';
 
+  /** One field's value with the marker of the rule that decided it, if any (the due date's, #626). */
+  const valueOf = (field: FieldMeta): ReactNode => withDueDateRuleMarker(field, meta.fields, values, plainValueOf(field));
+
   /** One field's value: an explainable amount, a link to a referenced record, or formatted text. */
-  const valueOf = (field: FieldMeta): ReactNode => {
+  const plainValueOf = (field: FieldMeta): ReactNode => {
     const value = values[field.name];
     const hint = field.hints?.explain;
     if (field.type === 'money' && hint && typeof value === 'string' && value !== '') {
@@ -355,7 +359,7 @@ function LoadedRecord({
             <section key={field.name} className="record-section" aria-label={text(field.label)}>
               <Grid
                 caption={text(field.label)}
-                columns={withPriceRuleMarker(fieldColumns(children, { text, ...(currency ? { currency } : {}), openRecord: onOpenRecord, records }), field.fields ?? [])}
+                columns={withReservedByRuleMarker(withPriceRuleMarker(fieldColumns(children, { text, ...(currency ? { currency } : {}), openRecord: onOpenRecord, records }), field.fields ?? []), field.fields ?? [])}
                 rows={displayRows(children, rows, text)}
                 rowKey={(row) => String(rows.indexOf(row)) + JSON.stringify(row)}
               />

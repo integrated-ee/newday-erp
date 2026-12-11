@@ -824,7 +824,8 @@ public sealed record ProductionItemTotal(string ItemNo, decimal Quantity, decima
 /// <param name="ComponentLineNo">The component line.</param>
 /// <param name="Quantity">The quantity reserved.</param>
 /// <param name="Shortage">What could not be reserved.</param>
-public sealed record ProductionReservationLine(int ComponentLineNo, decimal Quantity, decimal Shortage);
+/// <param name="Rule">The bound provider that reserved the line, from its last <c>production.material-reserved</c>; null when none (#626).</param>
+public sealed record ProductionReservationLine(int ComponentLineNo, decimal Quantity, decimal Shortage, string? Rule = null);
 
 /// <summary>
 /// A journal line of a production posting other than inventory, kept on the posting so its reversal is exact. The amount
