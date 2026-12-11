@@ -52,6 +52,14 @@ The kernel records the tenant whose command first wrote each stream (`Replay()` 
 seeded stream (`Seed`) has no tenant and is listed for every tenant (#505, the pack update runner's tenant test). Other reads are not
 partitioned by tenant.
 
+So one kernel holds one tenant's data, as one PostgreSQL database does: streams and records are kept by category and
+key alone, and a command of a second tenant that names a key the first tenant wrote loads and saves that same stream
+(a handler's `Load`, `GetStateAsync` and `LoadVersion` do not look at the tenant). A test must not take two tenants in
+one kernel as proof that they are kept apart; what keeps tenants apart is one tenant in a database, which the host's
+tenancy guard holds (#449), and a test that needs it gives each tenant its own kernel or goes through the host. A filter
+on handler reads alone was tried for the company archive (#699) and taken back: it hid the stream from the second
+tenant's read while the save still met the first tenant's version.
+
 Differences from production, on purpose: no concurrency, so phase-2 conflicts cannot happen, but every committed read
 set is validated against the unchanged state it was decided on, and a read set the PostgreSQL kernel could not
 validate fails the test (`InMemoryKernel.Run`). `IAsyncReactor`s are not run; test them directly. A step an approval

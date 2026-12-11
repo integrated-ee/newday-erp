@@ -13,6 +13,11 @@ export interface Company {
    * Null or absent for a company without one; forms then use the browser's zone and say so (W4).
    */
   timeZone?: string | null;
+  /**
+   * The company is archived (`GET /companies?includeArchived=true`, spec company-archive section 3): readable, but it
+   * accepts no commands. Absent on an older server.
+   */
+  archived?: boolean;
 }
 
 /** An item in the home queue: a proposal or exception waiting for a person. */

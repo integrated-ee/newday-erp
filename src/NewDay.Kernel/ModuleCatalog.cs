@@ -425,6 +425,7 @@ public sealed partial class ModuleCatalog
         catalog.CheckCountryPacks();
         catalog.CheckAccountNames();
         catalog.CheckFeatures();
+        catalog.CheckArchiveExemptions();
         catalog.CheckReasonMembers();
         catalog.CheckEndpointCommands();
         catalog.CheckPolicyFacts();
@@ -815,6 +816,18 @@ public sealed partial class ModuleCatalog
             {
                 _problems.Add($"Module '{module}' is flagged '{feature}' and registers {what}; a flagged module may hook only its own commands, events and categories, so a tenant without the feature never runs its code.");
             }
+        }
+    }
+
+    /// <summary>
+    /// Only kernel commands may be accepted in an archived company (spec company-archive CA26, decision 4): a module
+    /// command that carries <see cref="AllowedInArchivedCompanyAttribute"/> would let a module open a hole in the gate.
+    /// </summary>
+    private void CheckArchiveExemptions()
+    {
+        foreach (var handler in _handlers.Where(h => h.Value.Module != KernelModule.ModuleName && AllowedInArchivedCompanyAttribute.IsOn(h.Key)).Select(h => h.Value))
+        {
+            _problems.Add($"Command '{handler.ContractName}' of module '{handler.Module}' carries [AllowedInArchivedCompany]; only kernel commands may be accepted in an archived company.");
         }
     }
 

@@ -227,7 +227,8 @@ public static class InboxMailboxes
 
     /// <summary>
     /// Assigns an address (<c>inbox.assign-address</c>, as <see cref="InboundMailWorker.Actor"/>) to every company of the
-    /// tenant (all pages of <c>finance.company</c>) that has none yet, from its current name; returns the new ones.
+    /// tenant (all pages of <c>finance.company</c>) that has none yet and is not archived (spec company-archive CA42), from
+    /// its current name; returns the new ones.
     /// </summary>
     /// <param name="kernel">The kernel.</param>
     /// <param name="state">The state store.</param>
@@ -240,6 +241,7 @@ public static class InboxMailboxes
         ArgumentNullException.ThrowIfNull(state);
         ArgumentNullException.ThrowIfNull(options);
         var assigned = new List<InboxMailboxState>();
+        var archived = await CompanyArchive.ArchivedAsync(state, tenant, cancellationToken).ConfigureAwait(false);
         await foreach (var row in RowsAsync(state, tenant, CompanyCategory, cancellationToken).ConfigureAwait(false))
         {
             if (row.State is not Finance.CompanyState company)
@@ -248,7 +250,7 @@ public static class InboxMailboxes
             }
 
             var id = new CompanyId(company.CompanyId);
-            if ((await state.GetStateAsync(tenant, InboxStreams.Mailbox(id), cancellationToken).ConfigureAwait(false))?.State is InboxMailboxState)
+            if (archived.Contains(id) || (await state.GetStateAsync(tenant, InboxStreams.Mailbox(id), cancellationToken).ConfigureAwait(false))?.State is InboxMailboxState)
             {
                 continue;
             }

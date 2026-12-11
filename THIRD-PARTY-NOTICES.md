@@ -40,7 +40,7 @@ image carries in `/app/licenses/`.
 | Grpc.Core.Api | 2.63.0 | Apache-2.0 | Copyright 2019 The gRPC Authors | https://github.com/grpc/grpc-dotnet |
 | MailKit | 4.18.2 | MIT | .NET Foundation and Contributors | http://www.mimekit.net/ |
 | Microsoft.AspNetCore.Authentication.OpenIdConnect | 10.0.14 | MIT | © Microsoft Corporation. All rights reserved. | https://asp.net/ |
-| Microsoft.Bcl.Cryptography | 10.0.2 | MIT | © Microsoft Corporation. All rights reserved. | https://dot.net/ |
+| Microsoft.Bcl.Cryptography | 10.0.16 | MIT | © Microsoft Corporation. All rights reserved. | https://dot.net/ |
 | Microsoft.EntityFrameworkCore | 10.0.14 | MIT | © Microsoft Corporation. All rights reserved. | https://docs.microsoft.com/ef/core/ |
 | Microsoft.EntityFrameworkCore.Abstractions | 10.0.14 | MIT | © Microsoft Corporation. All rights reserved. | https://docs.microsoft.com/ef/core/ |
 | Microsoft.EntityFrameworkCore.Relational | 10.0.14 | MIT | © Microsoft Corporation. All rights reserved. | https://docs.microsoft.com/ef/core/ |
