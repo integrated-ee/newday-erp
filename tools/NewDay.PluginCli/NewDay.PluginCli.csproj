@@ -1,0 +1,16 @@
+<Project Sdk="Microsoft.NET.Sdk">
+
+  <PropertyGroup>
+    <Description>Partner CLI and local WebAssembly test runner (#127): keygen, pack, sign, verify and run local scenario tests against compiled partner .wasm plugins.</Description>
+    <OutputType>Exe</OutputType>
+    <AssemblyName>newday-plugin</AssemblyName>
+    <RootNamespace>NewDay.PluginCli</RootNamespace>
+    <NoWarn>$(NoWarn);CA2007</NoWarn>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <ProjectReference Include="..\..\src\NewDay.Plugins\NewDay.Plugins.csproj" />
+    <ProjectReference Include="..\..\src\NewDay.Kernel.Abstractions\NewDay.Kernel.Abstractions.csproj" />
+  </ItemGroup>
+
+</Project>

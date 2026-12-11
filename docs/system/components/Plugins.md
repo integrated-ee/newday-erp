@@ -6,9 +6,9 @@
 > [Kernel.Abstractions](Kernel.Abstractions.md), [Kernel](Kernel.md), `Extism.Sdk`, `Extism.runtime.all` and
 > `BouncyCastle.Cryptography`.
 
-**Specs:** [wasm-plugin-host](../../specs/wasm-plugin-host.md) (#35), [wasm-partner-modules](../../specs/wasm-partner-modules.md) (#552), [ui-extensions](../../specs/ui-extensions.md) (#553), [deterministic-wasi](../../specs/deterministic-wasi.md) (#179).
+**Specs:** [wasm-plugin-host](../../specs/wasm-plugin-host.md) (#35), [wasm-partner-modules](../../specs/wasm-partner-modules.md) (#552), [ui-extensions](../../specs/ui-extensions.md) (#553), [deterministic-wasi](../../specs/deterministic-wasi.md) (#179), [partner-sdk](../../specs/partner-sdk.md) (#127).
 **Design doc:** [architecture — Extensibility and modules](../../design/architecture.md) (*Runtime*, *Packaging and distribution*, *Licence*).
-**Partner kit:** `sdk/rust/newday-plugin-sdk` (AGPL-3.0-only with Section 7 additional permission for Wasm plugins; #653, #683).
+**Partner kits & CLI:** `sdk/rust/newday-plugin-sdk` (with `testing::MockHost`), `sdk/ts/newday-plugin-sdk` (exact `Decimal` + `createMockHost`), `sdk/templates/`, `tools/NewDay.PluginCli` (`keygen`, `pack`, `verify`, `test`), and [Partner SDK docs](../../partner-sdk/index.md) (AGPL-3.0-only with Section 7 additional permission for Wasm plugins; #653, #683, #127).
 
 ## Concepts
 

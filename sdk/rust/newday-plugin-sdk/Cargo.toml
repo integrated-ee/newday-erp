@@ -7,6 +7,8 @@ description = "Rust WebAssembly plugin kit for New Day ERP (AGPL-3.0-only with S
 publish = false
 
 [dependencies]
-extism-pdk = { workspace = true }
 serde = { workspace = true }
 serde_json = { workspace = true }
+
+[target.'cfg(target_arch = "wasm32")'.dependencies]
+extism-pdk = { workspace = true }

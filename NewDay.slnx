@@ -61,5 +61,6 @@
   <Folder Name="/tools/">
     <Project Path="tools/NewDay.DemoData/NewDay.DemoData.csproj" />
     <Project Path="tools/NewDay.E2EHost/NewDay.E2EHost.csproj" />
+    <Project Path="tools/NewDay.PluginCli/NewDay.PluginCli.csproj" />
   </Folder>
 </Solution>
