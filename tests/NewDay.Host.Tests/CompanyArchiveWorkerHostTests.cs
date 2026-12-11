@@ -197,14 +197,52 @@ public sealed class CompanyArchiveWorkerHostTests(Postgres postgres) : IClassFix
 
     // ---- CA43, the inventory cycle pass -------------------------------------------------------------------------------
 
+    /// <summary>
+    /// The commands the spec lets commit in archived A once the host runs: the costing worker answering A's receipt that was
+    /// committed before the archive (CA46, decision 3), and the start-up work that runs in every company (CA45).
+    /// </summary>
+    private static readonly (string Actor, string Command)[] AllowedInArchivedA =
+    [
+        (CostingWorker.Actor.Id, "cost.adjust"),
+        (NumberSeriesIndexActor, "number-series.index-prefixes"),
+    ];
+
     [Fact]
     public async Task CA43_the_inventory_cycle_pass_settles_B_and_neither_asks_for_nor_commits_anything_in_archived_A()
     {
-        var plans = new RecordingCyclePlans();
+        // A and B each get a receipt nobody has costed yet; A is archived. All of it before the host starts, so no pass of
+        // the host can ever have read A as active (decision 3's race is out of the picture).
+        var database = await postgres.CreateDatabaseAsync();
+        var tenant = new TenantId(Guid.NewGuid());
+        var (a, b) = (new CompanyId(Guid.NewGuid()), new CompanyId(Guid.NewGuid()));
+        int logBefore;
+        await using (var bare = await PostgresKernel.CreateAsync(database, global::NewDay.Server.Distribution.Modules(), new PostgresKernelOptions(), Ct))
+        {
+            foreach (var company in new[] { a, b })
+            {
+                foreach (var command in new Command[]
+                {
+                    new CreateCompany(Guid.NewGuid(), company.Value, "Company", "12345678", "EUR", "EE", new DateOnly(2026, 1, 1), TimeZone: "Europe/Tallinn"),
+                    new ApplyCountryPack(Guid.NewGuid(), EstonianLocalizationModule.PackCode),
+                    new CreateItem(Guid.NewGuid(), "FILTER", "Filter", "PCS", "GOODS", ItemTracking.None, CostingMethod.Average),
+                    new CreateLocation(Guid.NewGuid(), "SHOP", "Shop"),
+                    new PostStockReceipt(Guid.NewGuid(), new DateOnly(2026, 12, 2), "SHOP", [new StockReceiptLine("FILTER", 10m, 2.00m)]),
+                })
+                {
+                    var result = await bare.ExecuteAsync(PersonIn(tenant, company, "Test setup"), CommandPlan.Of(command), Ct);
+                    Assert.True(result.Committed, string.Join("; ", result.Errors.Select(e => e.Code)));
+                }
+            }
+
+            await ArchiveAsync(bare, tenant, a);
+            logBefore = (await bare.ReadLogAsync(Ct)).Count;
+        }
+
+        var plans = new RecordingCyclePlans { Companies = [a, b] };
         var builder = NewDayHost.CreateBuilder(
             [
                 "--environment=Testing",
-                $"--ConnectionStrings:{NewDayHost.DatabaseName}={await postgres.CreateDatabaseAsync()}",
+                $"--ConnectionStrings:{NewDayHost.DatabaseName}={database}",
                 "--Costing:PollInterval=00:00:00.100",
                 "--Costing:CyclePassInterval=00:00:00.200",
             ],
@@ -215,35 +253,29 @@ public sealed class CompanyArchiveWorkerHostTests(Postgres postgres) : IClassFix
         await app.StartAsync(Ct);
         var kernel = Assert.IsType<PostgresKernel>(app.Services.GetRequiredService<IKernel>());
 
-        var tenant = new TenantId(Guid.NewGuid());
-        var (a, b) = (new CompanyId(Guid.NewGuid()), new CompanyId(Guid.NewGuid()));
-        foreach (var company in new[] { a, b })
+        // The pass knows the companies whose movements the costing worker has handled. The worker costs A's receipt in
+        // archived A (CA46) and then B's, which was committed after it; once both are costed, A's receipt is behind the worker.
+        bool CostedBy((CompanyId Company, Actor Actor, string Command) c, CompanyId company) =>
+            c.Company == company && c.Actor == CostingWorker.Actor && c.Command == "cost.adjust";
+        var costed = await WaitUntilAsync(async () =>
         {
-            foreach (var command in new Command[]
-            {
-                new CreateCompany(Guid.NewGuid(), company.Value, "Company", "12345678", "EUR", "EE", new DateOnly(2026, 1, 1), TimeZone: "Europe/Tallinn"),
-                new ApplyCountryPack(Guid.NewGuid(), EstonianLocalizationModule.PackCode),
-                new CreateItem(Guid.NewGuid(), "FILTER", "Filter", "PCS", "GOODS", ItemTracking.None, CostingMethod.Average),
-                new CreateLocation(Guid.NewGuid(), "SHOP", "Shop"),
-                new PostStockReceipt(Guid.NewGuid(), new DateOnly(2026, 12, 2), "SHOP", [new StockReceiptLine("FILTER", 10m, 2.00m)]),
-            })
-            {
-                var result = await kernel.ExecuteAsync(PersonIn(tenant, company, "Test setup"), CommandPlan.Of(command), Ct);
-                Assert.True(result.Committed, string.Join("; ", result.Errors.Select(e => e.Code)));
-            }
-        }
+            var after = await CommittedAfterAsync(kernel, tenant, logBefore);
+            return after.Any(c => CostedBy(c, a)) && after.Any(c => CostedBy(c, b));
+        });
+        Assert.True(costed, "The costing worker must cost the receipts of archived A (CA46) and of B after the host starts.");
 
-        await ArchiveAsync(kernel, tenant, a);
-        var logAfterArchive = (await kernel.ReadLogAsync(Ct)).Count;
-        plans.Clear();
-        plans.Companies = [a, b];
+        // B is asked on every pass. Two more asks mean at least one whole pass began after the worker had met A.
+        var askedForB = plans.Asked.GetValueOrDefault(b);
+        Assert.True(
+            await WaitUntilAsync(() => Task.FromResult(plans.Asked.GetValueOrDefault(b) >= askedForB + 2 && plans.Sent.Any(s => s.Company == b))),
+            $"The cycle pass must ask B's plans on two more passes and send B's cost.settle-cycle; asked {plans.Asked.GetValueOrDefault(b)} times (from {askedForB}), sent {plans.Sent.Any(s => s.Company == b)}.");
 
-        Assert.True(await WaitUntilAsync(() => Task.FromResult(plans.Sent.Any(s => s.Company == b))), "The cycle pass sent no cost.settle-cycle for B.");
-        await Task.Delay(TimeSpan.FromSeconds(1), Ct);
-
+        Assert.Contains((b, CostingWorker.Actor), plans.Sent);
         Assert.DoesNotContain(a, plans.Asked.Keys);
         Assert.DoesNotContain(plans.Sent, s => s.Company == a);
-        Assert.DoesNotContain(await CommittedAfterAsync(kernel, tenant, logAfterArchive), c => c.Company == a);
+        var inA = (await CommittedAfterAsync(kernel, tenant, logBefore)).Where(c => c.Company == a).ToArray();
+        Assert.DoesNotContain(inA, c => c.Command == "cost.settle-cycle");
+        Assert.All(inA, c => Assert.Contains((c.Actor.Id, c.Command), AllowedInArchivedA));
     }
 
     /// <summary>Answers each listed company's cycle plans with one plan; records each company asked and each settlement sent.</summary>
@@ -251,25 +283,13 @@ public sealed class CompanyArchiveWorkerHostTests(Postgres postgres) : IClassFix
     {
         private const string Key = "ARCHIVE-CYCLE";
 
-        private volatile CompanyId[] _companies = [];
-
-        public CompanyId[] Companies
-        {
-            get => _companies;
-            set => _companies = value;
-        }
+        public required CompanyId[] Companies { get; init; }
 
         public ConcurrentDictionary<CompanyId, int> Asked { get; } = new();
 
         public ConcurrentQueue<(CompanyId Company, Actor Actor)> Sent { get; } = new();
 
         public string Name => "test-archive-cycle-plans";
-
-        public void Clear()
-        {
-            Asked.Clear();
-            Sent.Clear();
-        }
 
         public void Register(IModuleBuilder builder) => builder
             .Provide(InventorySlots.CyclePlans, this)
