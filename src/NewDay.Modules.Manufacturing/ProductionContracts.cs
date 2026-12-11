@@ -707,7 +707,8 @@ public sealed record FixedOverheadSettled(
     decimal Excess,
     string? DocumentNo,
     IReadOnlyList<FixedOverheadReduction> Reductions,
-    IReadOnlyList<FixedOverheadReturn>? Returns = null) : Event;
+    IReadOnlyList<FixedOverheadReturn>? Returns = null,
+    string? AbsorptionAccount = null) : Event;
 
 [ContractName("production.material-reserved")]
 [Label("et", "Tootmise materjal reserveeritud")]

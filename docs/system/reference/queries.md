@@ -57,7 +57,7 @@
 | `planning.requirements` | Material requirements / Materjalivajadus | item | `id`, `itemNo`, `level`, `kind`, `document`, `date`, `pastDue`, `quantity`, `reserved`, `stock`, `incoming`, `proposed`, `uncovered`, `status`, `coverage`, `locationCode`, `asOf`, `horizonDays`, `basis` |
 | `planning.sourcing-list` | Sourcing / Hankeallikad | planning-sourcing | `id`, `itemNo`, `vendorId`, `vendorName`, `validFrom`, `unitPrice`, `currency`, `leadTimeDays`, `minimumQuantity`, `orderMultiple`, `blocked` |
 | `product-posting-group.list` | Product posting groups / Toote konteerimisgrupid | product-posting-group | `id`, `code`, `description` |
-| `production.absorption` | Absorption / Kapitaliseerimine | overhead-rule | `id`, `period`, `workCenterCode`, `ruleCode`, `hours`, `labour`, `machine`, `overhead`, `normalCapacityHours`, `actualFixedOverhead`, `volumeVariance`, `settlement`, `warnings` |
+| `production.absorption` | Absorption / Kapitaliseerimine | overhead-rule | `id`, `period`, `workCenterCode`, `ruleCode`, `hours`, `labour`, `machine`, `overhead`, `normalCapacityHours`, `actualFixedOverhead`, `volumeVariance`, `settlement`, `warnings`, `correctedHours`, `correctedOverhead`, `returnedReduction`, `returns` |
 | `production.fixed-overhead-actual` | Actual fixed overhead / Tegelikud püsiüldkulud | work-center | `id`, `ruleCode`, `period`, `account`, `amount`, `settled` |
 | `production.order-list` | Production orders / Tootmistellimused | production-order | `id`, `orderNo`, `itemNo`, `description`, `locationCode`, `status`, `startDate`, `dueDate`, `quantity`, `outputQuantity` |
 | `production.posting-list` | Production postings / Tootmiskanded | production-posting | `id`, `no`, `postingDate`, `kind`, `orderNo`, `value`, `reversed`, `itemNo` |

@@ -256,6 +256,13 @@ public static class ProductionErrors
     [Text("et", "Üldkulureegel ei ole püsireegel.")]
     public const string OverheadRuleNotFixed = "production.overhead-rule-not-fixed";
 
+    /// <summary>Reversing time into an earlier month before a closed month that already settled returns for the same order and original month would drift cumulative returns (#650).</summary>
+    [Text("en", "Cannot date a time reversal before a closed month that already settled fixed overhead returns for this order and original month.")]
+    [Text("et", "Ajakande tühistamist ei saa kuupäevastada enne suletud kuud, mis on selle tellimuse ja algkuu püsiüldkulu tagastused juba arveldanud.")]
+    [NextStep("en", "Date the reversal in an open month after the closed month, or reopen the closed month first.")]
+    [NextStep("et", "Määra tühistamise kuupäev suletud kuust hilisemasse avatud kuusse või ava suletud kuu uuesti.")]
+    public const string ReversalBeforeClosedReturnMonth = "production.reversal-before-closed-return-month";
+
     /// <summary>A by-nature consumption needs a capitalisation account in the manufacturing settings.</summary>
     [Text("en", "A by-nature consumption needs a capitalisation account in the manufacturing settings.")]
     [Text("et", "Liigipõhine tarbimine vajab tootmise seadetes kapitaliseerimise kontot.")]

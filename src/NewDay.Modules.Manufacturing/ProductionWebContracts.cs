@@ -256,9 +256,15 @@ public sealed record ProductionUnitCostRow(
     [Label("en", "Customer"), Label("et", "Klient")] string? CustomerName,
     [Hidden] Guid? CustomerId);
 
+/// <summary>Fixed overhead return in one month grouped by the original month whose reduction is returned (#646).</summary>
+public sealed record FixedOverheadAbsorptionReturn(
+    [Label("en", "Original month"), Label("et", "Algkuu")] DateOnly OriginalPeriod,
+    [Label("en", "Corrected hours"), Label("et", "Korrigeeritud tunnid"), Scale(6)] decimal CorrectedHours,
+    [Label("en", "Returned amount"), Label("et", "Tagastatud summa"), Money] decimal Amount);
+
 /// <summary>
 /// A row of production.absorption: per month and work center, and per month and fixed overhead rule with its volume
-/// variance and settlement state.
+/// variance, corrections, returns and settlement state.
 /// </summary>
 [Label("en", "Absorption"), Label("et", "Kapitaliseerimine")]
 public sealed record ProductionAbsorptionRow(
@@ -278,7 +284,11 @@ public sealed record ProductionAbsorptionRow(
      Option("settled", "en", "Settled"), Option("settled", "et", "Arveldatud"),
      Option("stale", "en", "Stale"), Option("stale", "et", "Aegunud"),
      Option("actual-changed", "en", "Actual changed"), Option("actual-changed", "et", "Tegelik muutunud")] string? Settlement,
-    [Hidden, Warnings, Label("en", "Warnings"), Label("et", "Hoiatused")] IReadOnlyList<TypedError>? Warnings);
+    [Hidden, Warnings, Label("en", "Warnings"), Label("et", "Hoiatused")] IReadOnlyList<TypedError>? Warnings,
+    [Label("en", "Corrected hours"), Label("et", "Korrigeeritud tunnid"), Scale(6)] decimal? CorrectedHours = null,
+    [Label("en", "Corrected overhead"), Label("et", "Korrigeeritud üldkulu"), Money] decimal? CorrectedOverhead = null,
+    [Label("en", "Returned reduction"), Label("et", "Tagastatud vähendus"), Money] decimal? ReturnedReduction = null,
+    [Hidden, Label("en", "Returns"), Label("et", "Tagastused")] IReadOnlyList<FixedOverheadAbsorptionReturn>? Returns = null);
 
 /// <summary>A row of production.wip-reconciliation: an order's WIP in the ledger against its cost stream.</summary>
 [Label("en", "WIP reconciliation"), Label("et", "Lõpetamata toodangu võrdlus")]

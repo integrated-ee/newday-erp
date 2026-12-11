@@ -3441,24 +3441,38 @@ into an earlier month.
   settlement is returned refused by every pass and the month stays blocked until its postings are corrected or a
   person settles it with an amount ≥ 0. A month already settled whose F_actual turns negative gets a refused
   re-settlement from decision 83 and shows only `production.overhead-actual-changed`, as for any changed F_actual.
-- **`production.absorption`** shows a month's own hours; its stale status compares (H, F_actual, returns). Showing a
-  month's corrections and returns as their own columns, so the read reconciles to the month's postings on the
-  absorption account, is a follow-up (#646); so is the read's stale status for an order without a posting setup, which does not yet use what was recorded for it.
+- **`production.absorption`** (#646) shows a month's own hours, reductions, volume variance, **corrected hours**,
+  **corrected overhead** (reversed at the rate), **returned reduction** and **returns** (grouped by original month), so
+  the read reconciles directly to the month's postings on the expense and absorption accounts (`4300 + 4430 = F_actual −
+  (carried − correctedOverhead + returnedReduction)`). (The read's stale status for an order without a posting setup
+  still reads raw returns rather than `KeepRecorded`.)
 - **Deterministic.** The handler reads the original month's settlement state; replaying the same commands gives the
   same rows, returns and entries.
 - **Not a company choice** (#549): this is the IAS 2.13 measurement itself, not a policy; no slot.
 - **No statutory mapping changes.** The amounts move between WIP, stock, COGS and the absorption account; no return's
   account mapping changes and no tax return reads them.
-- **Known gap, unchanged here.** Staleness compares a month's total H: hours moved between orders of the same month
-  with the same total leave the old split standing, and a re-settlement by hand is `production.cost-up-to-date`. A
-  per-order fingerprint is a follow-up.
+- **Per-order staleness fingerprint (#645).** Every settlement records every order with positive counted hours (also
+  with a 0 reduction when excess is 0), and staleness (`production.overhead-unsettled`, the pass,
+  `production.cost-up-to-date` and `production.absorption`'s `stale` status) compares the per-order hours vector alongside
+  total H, F_actual and returns.
+- **Recorded absorption account & non-fixed undo (#651).** `FixedOverheadSettled` records the `AbsorptionAccount` its
+  reductions posted on; subsequent undos and later-month returns post against that recorded account even if a rule
+  version is later backdated. A month whose rule version changed from fixed to non-fixed settles consistently to reverse
+  its earlier reductions whether or not it has returns.
+- **Out-of-order period closes (#650).** `production.reverse-posting` refuses dating a reversal of earlier-month fixed
+  overhead time into an open month before a later already-closed month that settled returns for the same order and
+  original month (`production.reversal-before-closed-return-month`), preserving exact cumulative returns with zero cent
+  drift.
 - **Unchanged.** MF242–MF249 and MF305–MF315 (no correction there).
 
 **Rulings on the test author's questions (#623).** A correction's `Hours` and `Amount` are positive (the hours
 reversed and the overhead reversed at the rate). A return's `CorrectedHours` is this month's corrected hours of that
 order and original month, and its `Amount` this month's return (from the cumulative formula). `FixedOverheadSettled.Hours`
-is the H the settlement used (the guarded H for legacy rows). With excess 0 the settlement lists no reductions. A month
-with only corrections has decision 96's id with H 0. A return posts against the **original month's** version's absorption account (where the reduction was credited and the reversal debited); reductions against the settled month's own. A settlement whose WIP changes cancel but whose absorption lines do not still posts, so it is period-checked and numbered like any other (a settlement posts whenever any line is non-zero). Corrected hours are capped at h_o (only matters while the original month's settlement is stale). Partial reversals in the scenarios are written as postings in parts
+is the H the settlement used (the guarded H for legacy rows). Every order with positive counted hours is recorded in
+`Reductions` (with `Amount` 0 when excess is 0, #645; pre-#645 zero-excess settlements with empty `Reductions` still
+match when total `Hours` match). A month with only corrections has decision 96's id with H 0. A return posts against the
+**original month's** recorded absorption account (#651, falling back to that month's version); reductions against the
+settled month's own. A settlement whose WIP changes cancel but whose absorption lines do not still posts, so it is period-checked and numbered like any other (a settlement posts whenever any line is non-zero). Corrected hours are capped at h_o (only matters while the original month's settlement is stale). Partial reversals in the scenarios are written as postings in parts
 with one part reversed (`production.reverse-posting` reverses a whole posting).
 
 | # | Given | When | Then |

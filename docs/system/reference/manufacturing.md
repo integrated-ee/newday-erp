@@ -45,7 +45,7 @@
 | `cost.cycle-settled` | Cost cycle settled / Tootmistsükkel arveldatud | `cycleKey`, `period`, `members`, `basis`, `fixedReason`, `fingerprint`, `solution`, `cursor`, `documentNo`, `equations`? |
 | `production.cost-applied` | Production cost applied / Tootmise kulu korrigeeritud | `orderNo`, `fromVersion`, `toVersion`, `fromNotice`, `toNotice`, `batchDate`, `documentNo`, `outputs`, `abnormalLoss`, `dependants` |
 | `production.cost-row-changed` | Production cost row changed / Tootmise kulurida muudetud | `header`, `detailChanged`, `detail`, `unitPoolCount`, `unitPools`, `outputCount`, `outputs`, `lineCount`, `lines`, `markCount`, `marks`, `progressCount`, `progresses` |
-| `production.fixed-overhead-settled` | Fixed overhead settled / Püsiüldkulu tasandatud | `ruleCode`, `period`, `hours`, `normalCapacityHours`, `actualFixedOverhead`, `absorbed`, `excess`, `documentNo`, `reductions`, `returns`? |
+| `production.fixed-overhead-settled` | Fixed overhead settled / Püsiüldkulu tasandatud | `ruleCode`, `period`, `hours`, `normalCapacityHours`, `actualFixedOverhead`, `absorbed`, `excess`, `documentNo`, `reductions`, `returns`?, `absorptionAccount`? |
 | `production.material-reserved` | Production material reserved / Tootmise materjal reserveeritud | `orderNo`, `componentLineNo`, `itemNo`, `locationCode`, `quantity`, `lot`, `shortage`, `rule`? |
 | `production.order-cancelled` | Production order cancelled / Tootmistellimus tühistatud | `orderNo` |
 | `production.order-changed` | Production order changed / Tootmistellimus muudetud | `orderNo`, `postingDate`, `quantity`, `components`, `operations`, `outputs`, `movementVersion`?, `startDate`?, `dueDate`?, `batches`?, `plannedLots`? |

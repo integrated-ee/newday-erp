@@ -594,8 +594,9 @@ internal static class ProductionReads
 
             for (var month = first; month <= last; month = month.AddMonths(1))
             {
-                if (FixedOverhead.Version(rule, month) is not { Behaviour: OverheadBehaviour.Fixed } version
-                    || (workCenter is not null && version.WorkCenterCode != workCenter))
+                var version = FixedOverhead.Version(rule, month);
+                var fixedMonth = version is { Behaviour: OverheadBehaviour.Fixed };
+                if (workCenter is not null && version?.WorkCenterCode != workCenter)
                 {
                     continue;
                 }
@@ -607,15 +608,21 @@ internal static class ProductionReads
                     continue;
                 }
 
-                var (hours, atRate, _) = FixedOverhead.Hours(hoursRow);
-                var actual = (await ActualAsync(scope, version, month, ct).ConfigureAwait(false)).Sum(a => a.Amount);
+                var hasCorrectionsOrReturns = (hoursRow?.Corrections is { Count: > 0 }) || (settled?.Returns is { Count: > 0 });
+                if (!fixedMonth && !hasCorrectionsOrReturns && settled?.Reductions.Any(r => r.Amount != 0m) != true)
+                {
+                    continue;
+                }
+
+                var (hours, atRate, orders) = fixedMonth ? FixedOverhead.Hours(hoursRow) : (0m, 0m, Array.Empty<FixedOverheadReduction>());
+                decimal? actual = fixedMonth ? (await ActualAsync(scope, version!, month, ct).ConfigureAwait(false)).Sum(a => a.Amount) : null;
                 var carried = atRate - (settled?.Reductions.Sum(r => r.Amount) ?? 0m);
                 var warnings = new List<TypedError>();
-                if (settled is not null && settled.ActualFixedOverhead != actual)
+                if (fixedMonth && settled is not null && actual is { } actualVal && settled.ActualFixedOverhead != actualVal)
                 {
                     warnings.Add(new TypedError(
                         ProductionErrors.OverheadActualChanged,
-                        string.Create(CultureInfo.InvariantCulture, $"The fixed overhead of {rule.Code} for {FixedOverhead.Text(month)} is {actual} now; the settlement used {settled.ActualFixedOverhead}."),
+                        string.Create(CultureInfo.InvariantCulture, $"The fixed overhead of {rule.Code} for {FixedOverhead.Text(month)} is {actualVal} now; the settlement used {settled.ActualFixedOverhead}."),
                         "actualFixedOverhead",
                         "settlement-on-current-actual",
                         new SuggestedCommand(ManufacturingRules.Name<SettleFixedOverhead>(), $"Settle {rule.Code} for {FixedOverhead.Text(month)} again."),
@@ -623,24 +630,41 @@ internal static class ProductionReads
                 }
 
                 var returns = await ReturnsAsync(scope, rule.Code, hoursRow, ct).ConfigureAwait(false);
-                var settlement = settled is null ? "not-settled"
-                    : settled.Hours != hours || !FixedOverhead.SameReturns(settled.Returns, returns) ? "stale"
-                    : settled.ActualFixedOverhead != actual ? "actual-changed"
+                var settlement = settled is null
+                    ? (fixedMonth || returns.Count > 0 ? "not-settled" : null)
+                    : (fixedMonth && (settled.Hours != hours || !FixedOverhead.SameOrderHours(settled, orders)))
+                        || (!fixedMonth && settled.Reductions.Any(r => r.Amount != 0m))
+                        || !FixedOverhead.SameReturns(settled.Returns, returns) ? "stale"
+                    : fixedMonth && actual is { } act && settled.ActualFixedOverhead != act ? "actual-changed"
                     : "settled";
+                var correctedHours = hoursRow?.Corrections?.Sum(c => c.Hours) ?? 0m;
+                var correctedOverhead = hoursRow?.Corrections?.Sum(c => c.Amount) ?? 0m;
+                var settledReturns = settled?.Returns ?? [];
+                var returnedReduction = settledReturns.Sum(r => r.Amount);
+                IReadOnlyList<FixedOverheadAbsorptionReturn>? returnsByMonth = settledReturns.Count == 0
+                    ? null
+                    : [.. settledReturns
+                        .GroupBy(r => r.OriginalPeriod)
+                        .OrderBy(g => g.Key)
+                        .Select(g => new FixedOverheadAbsorptionReturn(g.Key, g.Sum(x => x.CorrectedHours), g.Sum(x => x.Amount)))];
                 rows.Add(new KeyedAbsorption(Key(month, 1, rule.Code), new ProductionAbsorptionRow(
                     $"{rule.Code}:{FixedOverhead.Text(month)}",
                     month,
-                    version.WorkCenterCode,
+                    version?.WorkCenterCode,
                     rule.Code,
                     hours,
                     0m,
                     0m,
                     carried,
-                    version.NormalCapacityHours,
+                    fixedMonth ? version!.NormalCapacityHours : null,
                     actual,
-                    actual - carried,
+                    actual is { } aVal ? aVal - carried : null,
                     settlement,
-                    warnings.Count == 0 ? null : warnings)));
+                    warnings.Count == 0 ? null : warnings,
+                    correctedHours,
+                    correctedOverhead,
+                    returnedReduction,
+                    returnsByMonth)));
             }
         }
 

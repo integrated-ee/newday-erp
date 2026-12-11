@@ -220,10 +220,11 @@ public sealed class ProductionWebContractTests
         Assert.Contains("differenceOnly", StringsOrEmpty(reconciliation["filters"]));
 
         var absorption = Query("production.absorption");
-        Assert.Equal(["period", "workCenterCode", "ruleCode", "hours", "labour", "machine", "overhead", "normalCapacityHours", "actualFixedOverhead", "volumeVariance", "settlement"], Visible(absorption));
+        Assert.Equal(["period", "workCenterCode", "ruleCode", "hours", "labour", "machine", "overhead", "normalCapacityHours", "actualFixedOverhead", "volumeVariance", "settlement", "correctedHours", "correctedOverhead", "returnedReduction"], Visible(absorption));
         Assert.Equal(["period"], StringsOrEmpty(absorption["ranges"]));
         Assert.Equal(("overhead-rule", "ruleCode"), (Str(absorption["entity"]), Str(absorption["openField"])));
         Assert.True(Hidden(Column(absorption, "warnings")));
+        Assert.True(Hidden(Column(absorption, "returns")));
         Assert.Equal(
             [("not-settled", "Not settled", "Arveldamata"), ("settled", "Settled", "Arveldatud"), ("stale", "Stale", "Aegunud"), ("actual-changed", "Actual changed", "Tegelik muutunud")],
             Options(Column(absorption, "settlement")));

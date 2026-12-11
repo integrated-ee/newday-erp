@@ -726,6 +726,12 @@ internal static class ProductionPostings
         }
 
         var name = ManufacturingRules.Name<ReverseProductionPosting>();
+        if (posting.FixedHours.Count > 0
+            && FixedOverhead.CheckReversalBeforeClosedReturnMonth(company, order.No, c.PostingDate, posting.PostingDate, posting.FixedHours, reads) is { } closedReturnError)
+        {
+            return Decision.Refuse(closedReturnError);
+        }
+
         if (ProductionOrders.CheckDate(order, c.PostingDate, reads, name) is { } dateError)
         {
             return Decision.Refuse(dateError);

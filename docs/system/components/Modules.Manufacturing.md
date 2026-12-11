@@ -289,7 +289,11 @@ What is built of increment M2 (spec [manufacturing](../../specs/manufacturing.md
   An order without a posting setup keeps its recorded return, and the comparisons use that
   (`FixedOverhead.KeepRecorded`), so it never keeps a month unsettled. The handler's `production.cost-up-to-date`,
   `FixedOverhead.UnsettledMonth` (the close blocker and the pass) and `production.absorption`'s `stale` status compare
-  (H, F_actual, current returns); a month with only corrections whose returns are all 0 needs no settlement. A re-settlement of the original month
+  (H, per-order hours vector via `FixedOverhead.SameOrderHours` (#645), F_actual, current returns); a month with only
+  corrections whose returns are all 0 needs no settlement. `FixedOverheadSettled` records `AbsorptionAccount` so undos
+  and returns always post against the originally credited account (#651), and `production.reverse-posting` refuses
+  dating a reversal before a closed month that already settled returns for the same order and original month
+  (`production.reversal-before-closed-return-month`, #650). A re-settlement of the original month
   that changes a reduction makes the correction month stale, and its next settlement posts the difference in its own
   month. The pass and the worker's `production.fixed-overhead-settled` handler run the batches of the orders with
   corrections too. Legacy rows: `FixedOverhead.Hours` counts an order below 0 hours as 0 hours and 0 amount. F_actual
@@ -628,7 +632,9 @@ Consumption's reservation draw-down follows erratum E67 (Reservations, above).
     whether on hand, the shipment and the customer's name; `openField` `documentNo` (MF177).
   - Query `production.absorption` (filters `workCenterCode` and `ruleCode` (pickers), range `period`, default the last
     12 months, at most 120): one row per work center and month (hours, labour, machine, overhead) and per fixed rule and
-    month (normal capacity, F_actual, volume variance, `settlement`), with `production.overhead-actual-changed` when
+    month (normal capacity, F_actual, volume variance, `settlement`, plus `correctedHours`, `correctedOverhead`,
+    `returnedReduction` and `returns` grouped by original month so the read reconciles to the month's postings on the
+    expense and absorption accounts, #646), with `production.overhead-actual-changed` when
     F_actual moved after the settlement; `openField` `ruleCode`.
   - Query `production.fixed-overhead-actual` (filters `ruleCode`, `period` as `yyyy-MM` or a date): per expense account
     of the fixed rule, its net movement in the month and the F_actual the settlement used.
