@@ -219,9 +219,10 @@ postings of the same item and location serialise.
   forwarded), and one row per costed line, `inventory.cost-line/...:{version}:{line}` (`CostLineState`: actual = base
   + R, and `Followers`, the `follows` lines that brought it back: same-stream returns, and for a destination's
   transfer-reversal line the source's line that brought it back). A layer opened before part C gets its row
-  from the open layer on first use. The layer, take and notice rows are **internal records** (`InternalRecord`, ADR
-  0038; manufacturing.md E87, #515): saved like records, but `record.restore-version` refuses them
-  `record.not-a-record` and their history lists no versions.
+  from the open layer on first use. All costing worker rows — inbox, notice, layer, take, line and COGS adjustment
+  (`CostInboxState`, `CostNoticeState`, `CostLayerState`, `CostTakeState`, `CostLineState`, `CogsAdjustmentState`) — are
+  **internal records** (`InternalRecord`, ADR 0038; manufacturing.md E87, #515, #539): saved like records, but
+  `record.restore-version` refuses them `record.not-a-record` and their history lists no versions.
   - **Takes.** A take's share of its layer's R is round(R × T_j / in) − round(R × T_{j−1} / in), so a take made after
     a revaluation gets base + share at once and one made before gets the same cents later by forwarding (MF76). A
     specific item's outbound line that names a lot or serials takes first from the layers whose opening line carries

@@ -43,6 +43,7 @@ public sealed class ManufacturingHarness
         InventoryM2Streams.CostNoticeCategory,
         InventoryM2Streams.CostInboxCategory,
         ProductionStreams.CostCategory,
+        ProductionStreams.LegacyCostCategory,
     ];
 
     private static readonly HashSet<string> CostCommands = new(StringComparer.Ordinal)

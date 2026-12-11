@@ -161,8 +161,11 @@ What is built of increment M2 (spec [manufacturing](../../specs/manufacturing.md
   a batch writes does not grow with the order's earlier batches, lot-based or serial; not master data, so
   `record.restore-version` refuses it. Rows saved before #515 stay as read-only internal records under
   `manufacturing.production-cost`; every reader goes through `ProductionCostRows.Get` (the stream, else that row), and
-  an order's first batch after the upgrade starts its stream with the whole row as baseline;
-  scope `cost.adjust`): applies the order's movement rows of one date, or a run of the notices in its cost inbox
+  an order's first batch after the upgrade starts its stream with the whole row as baseline. All other costing worker
+  rows (`CostCycleState`, `CostCycleStreamState`, `CostCycleOrderRow`, `CostCycleLineState`, `ProductionMovementRow`,
+  `ProductionPendingRow`, `ProductionVariancePendingRow`, `FixedOverheadHoursRow`, `WorkCenterAbsorptionRow`) are also
+  registered as **internal records** (`InternalRecord`, ADR 0038, #539) so `record.restore-version` refuses them and
+  their history exposes no master-data changes. Scope `cost.adjust`: applies the order's movement rows of one date, or a run of the notices in its cost inbox
   (`inventory.cost-inbox` / `inventory.cost-notice`, target `production:{order}`) of one date, keeps every cost line at
   its current actual (posted value plus notice deltas), and recomputes each output's attributed value by the spec's
   formula (shared total first, split by element cumulatively; unit pools by cumulative quantity; frozen reversed

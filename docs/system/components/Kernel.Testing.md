@@ -44,8 +44,8 @@ fingerprints, audit records, and personal-data references. Personal-data keys an
 
 Test-only setters: `Seed(stream, events)` appends events without a command, `SeedRecord(record, state)` seeds a versioned record state (for migration tests, #552), `DefineNumberSeries(definition,
 lastSequence, company)` defines a series directly. Inspectors: `State<T>(stream)`, `Streams()` (in stream order, `KernelRebuild.InStreamOrder`), `NumberSeries()`,
-`Log`, `Journal`, `Audit`, `RecordVersions`, `Replay()` (a new kernel folded from this one's log, with records,
-journal, audit and committed plans copied), `RebuildReadModel(name)`, `Explainer()` (an `ExplainService` over it).
+`Log`, `Journal`, `Audit`, `RecordVersions`, `ReadLatestRecordVersionAsync`, `Replay()` (a new kernel folded from this one's log, with records,
+journal, audit and committed plans copied), `RebuildReadModel(name)`, `Explainer()` (an `ExplainService` over it). `CountingKernelHistory` delegates `ReadLatestRecordVersionAsync` alongside the other history reads.
 
 The kernel records the tenant whose command first wrote each stream (`Replay()` keeps the record), and
 `ListStatesAsync` lists only the streams of the tenant asked for, as the PostgreSQL kernel's tenant-scoped read does. A

@@ -24,9 +24,10 @@ O(n²) per order.
   record that nothing writes any more. Every reader goes through `ProductionCostRows.Get`: the new stream, else the
   legacy row. An order's first costing batch after the upgrade reads the legacy row as its starting state and appends
   the whole row (`production.cost-row-changed` from nothing) as the stream's first event.
-- Only these four kinds of row are internal for now: they are the ones #515 found growing or restorable by a person in
-  costing. The other worker rows (pending, posting, movement, fixed overhead hours and the like) are still plain
-  records; a follow-up applies `InternalRecord` to them too.
+- All costing worker rows are internal: Inventory's cost inbox, notice, layer, take, line and COGS adjustment rows,
+  and Manufacturing's legacy cost row, cycle settlement rows (`CostCycleState`, `CostCycleStreamState`,
+  `CostCycleOrderRow`, `CostCycleLineState`), movement, pending, variance-pending, fixed-overhead hours and work-center
+  absorption rows (#515 marked the first four; #539 applied `InternalRecord` to the remaining twelve).
 
 **Alternatives rejected.**
 - *A synchronous projection of the layer rows from `cost.applied`.* It meets COST71, but a newly registered sync
@@ -41,6 +42,9 @@ O(n²) per order.
   Rebuilding the kernel's state from the log (`KernelRebuild`) folds each order's stream from its first event, the full
   row, and gets the same state; the legacy rows are records and keep their stored state. A separate category also
   keeps the next append from colliding with the legacy row's record versions (`UNIQUE (category, key, version)`).
-- *Activity log.* The activity log still lists the saves of the internal records (layer, take, notice and legacy cost
-  rows), as it lists every audited command's writes; only restore and the master-data history treat them differently.
+- *Activity log.* Confirmed in #539: `IKernelHistory.FindActivityAsync` keeps listing all streams an audited command
+  wrote (including internal records) for audit completeness, while the user-facing `activity.list` query resolves its
+  `record` column exclusively through registered `RecordReads`, so internal records never surface as user records in the
+  activity log UI. Restore and master-data history (`IRecordHistory`) treat them as internal; `ExplainService.GetHistoryAsync`
+  reads only the latest version (`IKernelHistory.ReadLatestRecordVersionAsync`) rather than loading every past state.
 - *Kernel.* No change to how either kernel stores or rebuilds rows: `InternalRecord` marks the category, which restore and the history read.

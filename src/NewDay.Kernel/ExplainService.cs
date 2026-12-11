@@ -268,8 +268,8 @@ public sealed class ExplainService : IExplainService, IRecordHistory
         if (_catalog.IsInternalRecord(record.Category))
         {
             // An internal row (ADR 0038) is not master data: it has no history to show or set back, only its current version.
-            var versions = await _history.ReadRecordVersionsAsync(context.Tenant, record, cancellationToken).ConfigureAwait(false);
-            return new RecordHistory(record, versions.Count == 0 ? 0 : versions[^1].Version, []);
+            var latest = await _history.ReadLatestRecordVersionAsync(context.Tenant, record, cancellationToken).ConfigureAwait(false);
+            return new RecordHistory(record, latest, []);
         }
 
         if (_catalog.IsRecord(record.Category))
