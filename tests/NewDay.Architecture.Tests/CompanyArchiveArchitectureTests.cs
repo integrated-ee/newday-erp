@@ -103,6 +103,8 @@ public sealed partial class CompanyArchiveArchitectureTests
     /// <summary>Every hosted background service under <c>src/</c>, as "project:class name", with its class.</summary>
     private static readonly Dictionary<string, Work> HostedServices = new(StringComparer.Ordinal)
     {
+        // Checks at start that the database is migrated when Database:MigrateOnStartup is off (#666).
+        ["NewDay.Host:DatabaseStartCheck"] = Work.NoCompany,
         ["NewDay.Host:IdentityStartup"] = Work.NoCompany,
         ["NewDay.Host:PersonalDataMaintenanceWorker"] = Work.RunsInEveryCompany,
         ["NewDay.Host:ScheduleWorker"] = Work.StartsOnItsOwn,

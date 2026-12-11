@@ -328,6 +328,17 @@ until the migration job has run). A subscriber built directly takes `migrateOnFi
 `KernelSchema.EnsureCurrentAsync` and never migrates). Only `NewDay.Kernel` constructs `EventSubscriber`; an
 architecture test (`EventSubscriberConstructionTests`) enforces it.
 
+**Key store and migration** (#666). `PostgresPersonalDataKeyStore.Open(connectionString, createOnFirstUse)`: with
+`false` the first use only checks (`EnsureCurrentAsync`: the key database and `personal_data_key` exist) and throws
+`InvalidOperationException` naming `NewDay.Server migrate` otherwise, creating nothing; the same instance works once
+the job has run. `Open(connectionString)` keeps creating on first use. `MigrateAsync(ownerConnectionString)` creates
+the database when missing and the table, safe to repeat and run concurrently. Every default store in the kernel
+(`PersonalDataProtector.DefaultKeys`, used by `PostgresKernel`, `PostgresKernel.CreateAsync`, `ReadModelProjector`
+and `EventSubscriber`) follows the opener's migration setting, and takes the password from a connection the data
+source makes (`CloneWith`). `KernelSchema.InstalledVersionAsync` returns the installed version, null without a kernel
+schema (also on an open connection). `PostgresPersonalDataKeyStore.MigrateAsync(connection, transaction)` creates the
+table inside a caller's transaction (the `migrate` job, after its takeover); the table's definition lives only here. `PostgresKernel.CreateAsync` with `MigrateOnFirstUse` off only checks the schema.
+
 **PostgreSQL kernel details** (`Postgres/`): `PostgresKernel` (two-phase execution, stored results, reads),
 `PgStateView` (phase-1 snapshot and phase-2 locked view, values cached per view), `LockSet` (advisory lock keys,
 ascending order, shared or exclusive), `EventStore`, `JournalStore` (posting and balance rows), `KernelSchema`
@@ -354,6 +365,7 @@ categories registered after history exists and rebuilds list indexes whose defin
 | Subscribers see every event once, streams in version order | `SubscriberTests`, `HighWaterMarkTests` |
 | Read models apply every event exactly once | `ReadModelProjectorTests.Two_projectors_catching_up_at_once_and_a_small_batch_size_still_apply_each_event_once` |
 | One audit record per committed command | `AuditAssert`; the batch check in `WriteAsync` |
+| Only a person commits a command's person rule (a number series member or continued series); an agent's or plugin's simulation is a person's plus the warning (RDN215) | `NumberingPersonPropertyTests`, `NumberingPersonTests` (Orders.Tests), `NumberSeriesPersonScenarios` (both kernels) |
 
 Tests live in `tests/NewDay.Kernel.Tests` (in memory, toy modules in `Toy/`) and `tests/NewDay.Kernel.Postgres.Tests`
 (Testcontainers).
@@ -467,6 +479,30 @@ Spec: [rule bindings](../../specs/rule-bindings.md); decision record [ADR 0041](
   binding again (planning's `planning.sourcing-declined`, #549). Nothing is written or validated.
 - **System overview.** `SystemOverview.Build(..., bindings, ...)` adds the company's rules: the provider answering
   each (latest binding version; `built-in` without one), whether it is installed, and every registered provider.
+
+## Commands only a person commits (#549 decision 26)
+
+Spec: [reservation, due-date and numbering rules](../../specs/reservation-due-date-numbering-rules.md) decision 26,
+section 9 (RDN96–RDN105), invariant RDN215.
+
+- **Declared by the command.** A command implements `IPersonCommitRule` (`NewDay.Kernel.Abstractions`):
+  `TypedError? PersonRequired()`, pure, from its own members alone. The first is `number-series.define`: a code
+  containing "." (a family member) gives `number-series.needs-person` with field `code`, else `lastSequence` > 0 gives
+  it with field `lastSequence`; rule `person-required`, no suggestion.
+- **Checked per step by `PlanRunner.Decide`** (`PersonCommitRequired`) for the step's **run context**: the plan's
+  context, or for a command an approval runs the requesting actor (`origin.Run`), never the approver. Only `Agent` and
+  `Plugin` actors are checked; a person (also a person's own token in an AI client) and the system are not. Unlike the
+  reason rule it also holds for sync-reactor follow-ups and approval runs; a schedule occurrence runs as the schedule's
+  `RunAs`, so it is checked as that actor and its refusal is recorded as a refused occurrence. No policy lowers it.
+  It is checked again on the command as decided, so a defaulter or decision rule that changed the command cannot
+  turn an agent's plain define into a member after the first check.
+- **Execute** refuses the step before its hooks and handler: no reads, no numbers, nothing written, the whole plan
+  refused. **Simulate** runs the step as for a person and appends the error to the step's warnings, also when the
+  handler refused the step (`StepResult.Warnings`).
+- **Order and policy.** The plan-level agent-reason refusal comes first. The policy still judges the plan: suggest-only
+  refuses it `policy.suggest-only`; approval-required stores an approval only for a plan that succeeded, so a refused
+  define never waits. A refused outcome keeps only its steps' own reads (`PlanPolicy.WithReads` adds the policy's
+  reads only to a plan that succeeded; a refused plan commits nothing).
 
 ## Derived policy facts (#566)
 

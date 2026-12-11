@@ -10,12 +10,16 @@ import type { GridColumn } from '../widgets/types';
 // `priceRule`; the record and the form's simulated line show "Price rule: {provider title}" under the unit price
 // (PR55, PR56). A line without one shows nothing extra.
 
-/** The title of a rule provider in the UI language, or its name when the metadata does not list it. */
-export function useRuleProviderTitle(): (name: string) => string {
+/**
+ * The title of a rule provider in the UI language, or its name when the metadata does not list it. With `slot`, only a
+ * provider of that slot counts (docs/specs/reservation-due-date-numbering-rules.md #626: a provider of the same name on
+ * another slot is not used); without it, the first provider of that name (the price-rule marker, PR55).
+ */
+export function useRuleProviderTitle(slot?: string): (name: string) => string {
   const providers = useContext(RuleProvidersContext);
   const { text } = useI18n();
   return (name) => {
-    const provider = providers.find((p) => p.name === name);
+    const provider = providers.find((p) => p.name === name && (slot === undefined || p.slot === slot));
     return provider ? text(provider.label) : name;
   };
 }

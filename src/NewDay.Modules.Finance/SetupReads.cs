@@ -149,7 +149,7 @@ internal static class SetupReads
         return builder;
     }
 
-    /// <summary>The setup lists' grid views, in navigation order (U48).</summary>
+    /// <summary>The setup lists' grid views, in navigation order (U48), and the number series list's define form.</summary>
     internal static IReadOnlyList<string> Views { get; } =
     [
         Grid(10, FinanceReadNames.CustomerPostingGroupList, "Customer posting groups", "Kliendi konteerimisgrupid", ["code", "description", "receivablesAccount", "receivablesAccountName"]),
@@ -163,17 +163,37 @@ internal static class SetupReads
             ["businessGroup", "productGroup", "salesAccount", "salesAccountName", "purchaseAccount", "purchaseAccountName"]),
         Grid(50, FinanceReadNames.TaxCategoryList, "Tax categories", "Maksukategooriad", ["code", "name", "treatment", "currentRate", "currentRateValidFrom", "payableAccount", "deductibleAccount"], ["treatment"]),
         Grid(60, FinanceReadNames.AccountingPeriodList, "Accounting periods", "Aruandeperioodid", ["start", "end", "status", "allowedCommands"], ["status", "start"]),
-        Grid(70, FinanceReadNames.NumberSeriesList, "Number series", "Numbriseeriad", ["code", "prefix", "width", "lastNumber", "nextNumber"]),
+        Grid(70, FinanceReadNames.NumberSeriesList, "Number series", "Numbriseeriad", ["code", "family", "prefix", "width", "lastNumber", "nextNumber"], create: DefineNumberSeriesView),
+        DefineNumberSeriesForm,
     ];
+
+    /// <summary>The form view the number series list offers as *Define number series* (numbering-rules decision 26, RDN105).</summary>
+    internal const string DefineNumberSeriesView = "number-series.define";
+
+    /// <summary>
+    /// The *Define number series* form: the generated form of <c>number-series.define</c> (no sections, so every field of
+    /// the contract with its hints), named so the number series list can offer it as its create action (#221). The list
+    /// offers it only when the session permits the command (Model §4 "Number series setup").
+    /// </summary>
+    private const string DefineNumberSeriesForm = """
+        {
+          "id": "number-series.define",
+          "version": 1,
+          "kind": "form",
+          "title": { "et": "Määra numbriseeria", "en": "Define number series" },
+          "command": "number-series.define"
+        }
+        """;
 
     /// <summary>The section and scope members every setup list view carries (U48), as JSON members.</summary>
     internal const string SetupMembers = "\"section\": " + Section + ",\n  \"scope\": \"setup.admin\"";
 
-    /// <summary>A setup list's grid view at <paramref name="navOrder"/> in the Setup section (spec reports-and-navigation-ui RN60), with optional filter fields.</summary>
-    private static string Grid(int navOrder, string id, string en, string et, string[] columns, string[]? filters = null) =>
+    /// <summary>A setup list's grid view at <paramref name="navOrder"/> in the Setup section (spec reports-and-navigation-ui RN60), with optional filter fields and create form view (#221).</summary>
+    private static string Grid(int navOrder, string id, string en, string et, string[] columns, string[]? filters = null, string? create = null) =>
         "{\n  \"id\": \"" + id + "\",\n  \"version\": 1,\n  \"kind\": \"grid\",\n  \"title\": { \"et\": \"" + et + "\", \"en\": \"" + en + "\" },\n  \"query\": \""
         + id + "\",\n  " + SetupMembers + ",\n  \"navOrder\": " + navOrder.ToString(CultureInfo.InvariantCulture) + ",\n  \"columns\": [" + string.Join(", ", columns.Select(c => "{ \"field\": \"" + c + "\" }")) + "]"
-        + (filters is null ? "" : ",\n  \"filters\": [" + string.Join(", ", filters.Select(f => "{ \"field\": \"" + f + "\" }")) + "]") + "\n}";
+        + (filters is null ? "" : ",\n  \"filters\": [" + string.Join(", ", filters.Select(f => "{ \"field\": \"" + f + "\" }")) + "]")
+        + (create is null ? "" : ",\n  \"create\": { \"view\": \"" + create + "\" }") + "\n}";
 
     private static Dictionary<string, string> Labels(string en, string et) => new(StringComparer.Ordinal) { ["en"] = en, ["et"] = et };
 
@@ -394,25 +414,58 @@ internal static class SetupReads
             return null;
         }
 
-        return new RecordSnapshot(row.Stream, row.Version, await SeriesRowAsync(scope, series, cancellationToken).ConfigureAwait(false));
+        var families = await FamiliesAsync(scope, cancellationToken).ConfigureAwait(false);
+        return new RecordSnapshot(row.Stream, row.Version, await SeriesRowAsync(scope, series, families, cancellationToken).ConfigureAwait(false));
     }
 
     private static async Task<QueryPage> NumberSeriesListAsync(ReadScope scope, QueryRequest request, CancellationToken cancellationToken)
     {
-        var rows = new List<NumberSeriesRow>();
-        foreach (var series in await StatesAsync<NumberSeriesState>(scope, NumberSeries.DefinitionCategory, cancellationToken).ConfigureAwait(false))
+        // The page is chosen on the rows without their numbers (no member the list searches, filters or sorts by), and only
+        // the page's rows read their last number, so a page reads O(page) counters, not one per series (#626, L20).
+        var families = await FamiliesAsync(scope, cancellationToken).ConfigureAwait(false);
+        var states = (await StatesAsync<NumberSeriesState>(scope, NumberSeries.DefinitionCategory, cancellationToken).ConfigureAwait(false))
+            .ToDictionary(s => s.Code, StringComparer.Ordinal);
+        var unnumbered = states.Values.Select(s => new NumberSeriesRow(s.Code, s.Code, s.Prefix, s.Width, null, "", families.GetValueOrDefault(s.Code)));
+        var page = ListPaging.Page(scope, unnumbered, request, r => r.Code, Codes<NumberSeriesRow>(r => r.Code));
+        var rows = new List<object>(page.Rows.Count);
+        foreach (var row in page.Rows.Cast<NumberSeriesRow>())
         {
-            rows.Add(await SeriesRowAsync(scope, series, cancellationToken).ConfigureAwait(false));
+            rows.Add(await SeriesRowAsync(scope, states[row.Code], families, cancellationToken).ConfigureAwait(false));
         }
 
-        return ListPaging.Page(scope, rows, request, r => r.Code, Codes<NumberSeriesRow>(r => r.Code));
+        return page with { Rows = rows };
     }
 
     /// <summary>The last committed number (the kernel's counter, never a simulated draw) and the next one (U46).</summary>
-    private static async Task<NumberSeriesRow> SeriesRowAsync(ReadScope scope, NumberSeriesState series, CancellationToken cancellationToken)
+    private static async Task<NumberSeriesRow> SeriesRowAsync(ReadScope scope, NumberSeriesState series, IReadOnlyDictionary<string, string> families, CancellationToken cancellationToken)
     {
         var last = await scope.State.LastNumberAsync(scope.Tenant, scope.Company, series.Code, cancellationToken).ConfigureAwait(false) ?? 0;
-        return new NumberSeriesRow(series.Code, series.Code, series.Prefix, series.Width, last > 0 ? Format(series, last) : null, Format(series, last + 1));
+        return new NumberSeriesRow(series.Code, series.Code, series.Prefix, series.Width, last > 0 ? Format(series, last) : null, Format(series, last + 1), families.GetValueOrDefault(series.Code));
+    }
+
+    /// <summary>
+    /// The family of every series <c>number-series.prefixes/{company}</c> lists as a <see cref="NumberSeriesKind.Member"/>: its
+    /// code before the first "." (#626). Empty while the record is absent or not indexed, so the read never fails on it and a
+    /// base or a legacy code has no family.
+    /// </summary>
+    private static async Task<IReadOnlyDictionary<string, string>> FamiliesAsync(ReadScope scope, CancellationToken cancellationToken)
+    {
+        if ((await scope.State.GetStateAsync(scope.Tenant, Numbering.Prefixes(scope.Company), cancellationToken).ConfigureAwait(false))?.State is not NumberSeriesPrefixesState { Indexed: true } record)
+        {
+            return new Dictionary<string, string>(StringComparer.Ordinal);
+        }
+
+        var families = new Dictionary<string, string>(StringComparer.Ordinal);
+        foreach (var series in record.Series)
+        {
+            var dot = series.Code.IndexOf('.', StringComparison.Ordinal);
+            if (series.Kind == NumberSeriesKind.Member && dot > 0)
+            {
+                families[series.Code] = series.Code[..dot];
+            }
+        }
+
+        return families;
     }
 
     private static string Format(NumberSeriesState series, long sequence) => NumberSeries.Format(series.Prefix, series.Width, sequence);

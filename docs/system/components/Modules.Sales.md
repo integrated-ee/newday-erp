@@ -165,6 +165,9 @@ Views (forms and grids) are JSON in `SalesViews`.
   `sales.post-invoice` and `sales.post-credit-memo`; CRM validates and fills `quoteId`; Orders adds contributors to
   `sales.post-invoice`, `sales.post-credit-memo` and `sales.reverse-credit-memo` (cost of goods sold against shipped
   not invoiced).
+- The `sales-invoice` record (`SalesInvoiceView`) carries `dueDateRule` (`[Hidden]`, last member), the posted event's
+  `dueDateRule`, so the web shows *Due date rule: {title}* under the due date without a second call
+  ([spec](../../specs/reservation-due-date-numbering-rules.md) Model §4, RDN58b, #626).
 - Declares `SalesSlots.ShipmentMatch` (chained from null; Orders provides it) and the lookup names
   `sales-shipment-to-invoice` and `sales-shipment-line-to-invoice`, which Orders registers.
 

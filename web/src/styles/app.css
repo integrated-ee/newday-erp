@@ -1352,6 +1352,13 @@ kbd {
   align-items: flex-end;
 }
 
+/* A header value with a rule marker under it (the due date's "Due date rule: …", #626). */
+.field-marked {
+  display: inline-flex;
+  flex-direction: column;
+  align-items: flex-start;
+}
+
 .line-marker {
   display: block;
   color: var(--color-text-muted);

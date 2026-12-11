@@ -147,13 +147,16 @@ writes nothing: it returns the same `ExecutionResult` shape (events, journal ent
 versions, warnings, errors, policy decision) with `Mode = Simulate` and `Committed = false`. Numbers are previewed, not
 consumed. Sync reactors run in a simulation too; async workers do not. The single deliberate difference: a missing
 reason that is required refuses an execution but is only a warning in a simulation (spec
-[provenance and activity log](../specs/provenance-and-activity-log.md) PV20, PV21). Simulating a plan that already
+[provenance and activity log](../specs/provenance-and-activity-log.md) PV20, PV21), and likewise a command's person rule
+(`IPersonCommitRule`, e.g. an agent's define of a number series member) refuses an agent's or plugin's execution but is a
+warning of its simulation ([numbering rules](../specs/reservation-due-date-numbering-rules.md) decision 26). Simulating a plan that already
 committed returns the stored result as a duplicate, not committed. Every scenario test simulates, checks nothing
 changed, executes and compares the two results (`Scenario.SimulateThenExecute`).
 
 ## Number series
 
-A series is defined per company with the kernel command `number-series.define` (code, prefix, width, last sequence):
+A series is defined per company with the kernel command `number-series.define` (code, prefix, width, last sequence;
+offered under `setup.admin` on REST, MCP and the UI; only a person commits a family member or a last sequence above 0):
 stream `number-series.definition/{company}:{code}` and a row in the `number_series` table (company, code, prefix,
 width, last_sequence). A handler asks with `Decision.WithNumber(series, no => …)` or `WithNumbers`. The runner draws
 `last + 1` (plus earlier draws in the same plan), formats it as prefix plus zero-padded sequence (e.g. `SI-000042`) and
@@ -292,7 +295,7 @@ tables). In outline:
 | `personal_data_reference`, `erasure_log_head`, `erasure_log_pending` | which commands named which subject; erasure log state | |
 
 Personal texts are sealed with per-subject keys kept outside the database (`PostgresPersonalDataKeyStore`, by default
-database `{tenant database}_keys`); erasure shreds the keys and appends to a file-based erasure log
+database `{tenant database}_keys`, created by the `migrate` job, or by the server only with migration on); erasure shreds the keys and appends to a file-based erasure log
 (`PersonalData:ErasureLogDirectory`). The identity store (EF Core, schema `identity`) and module tables such as the
 e-invoicing poll leases live in the same database. Business data is written only by the kernel (design rule 1).
 
@@ -358,7 +361,9 @@ the AppHost runs the app on port 5173 against the real server. Decisions: [ADR 0
 `aspire run` (or `dotnet run --project src/NewDay.AppHost`) starts PostgreSQL 17, Gotenberg (PDF rendering, JavaScript
 off), Mailpit (catches email), the server and the web app; nothing needs Azure. External services (e-invoice operator,
 tax authority filing, registries, ECB rates) have local fakes selected by configuration. With
-`Database:MigrateOnStartup` on (the default) the kernel migrates its tables on first use.
+`Database:MigrateOnStartup` on (the default) the kernel migrates its tables on first use. With it off, the host checks
+the database at start: outside Development and Testing it refuses to start until `NewDay.Server migrate` has run
+(#666).
 
 In Azure there are two small environments, both built from `infra/` and described in
 [`infra/README.md`](../../infra/README.md): `dev` (capped, for trying things out) and `live` (our own books, #668).

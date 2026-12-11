@@ -1072,13 +1072,21 @@ export class MockServer {
     };
   }
 
-  /** The number series of the mock's documents: the last number drawn and the next (spec ui-polish U46). */
+  /**
+   * The number series of the mock's documents: the last number drawn and the next (spec ui-polish U46), and RDN106's family
+   * members SI.2026, SI.2027 and SO.SHOP with their base as `family` (null for a base; spec reservation-due-date-numbering-rules
+   * Model §4 "Number series setup", #626).
+   */
   private numberSeries(companyId: string) {
     const series = [
-      { code: 'SC', prefix: 'SC-', last: this.creditMemos.filter((m) => m.companyId === companyId).length },
-      { code: 'SI', prefix: 'SI-', last: this.invoices.filter((i) => i.companyId === companyId).length },
+      { code: 'SC', prefix: 'SC-', last: this.creditMemos.filter((m) => m.companyId === companyId).length, family: null },
+      { code: 'SI', prefix: 'SI-', last: this.invoices.filter((i) => i.companyId === companyId).length, family: null },
+      { code: 'SI.2026', prefix: 'SI-2026-', last: 0, family: 'SI' },
+      { code: 'SI.2027', prefix: 'SI-2027-', last: 0, family: 'SI' },
+      { code: 'SO', prefix: 'SO-', last: 0, family: null },
+      { code: 'SO.SHOP', prefix: 'SO-SHOP-', last: 0, family: 'SO' },
     ];
-    return series.map((x) => ({ id: x.code, code: x.code, prefix: x.prefix, width: 0, lastNumber: x.last > 0 ? `${x.prefix}${x.last}` : null, nextNumber: `${x.prefix}${x.last + 1}` }));
+    return series.map((x) => ({ id: x.code, code: x.code, family: x.family, prefix: x.prefix, width: 0, lastNumber: x.last > 0 ? `${x.prefix}${x.last}` : null, nextNumber: `${x.prefix}${x.last + 1}` }));
   }
 
   private history(stream: string, freeText: boolean) {

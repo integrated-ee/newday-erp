@@ -173,6 +173,9 @@ matching) and `Localization.EE` (party VAT numbers).
 - Asks Finance's decision rule `finance.due-date` (`DueDates.Decide`) for an invoice posted without a due date
   ([reservation-due-date-numbering-rules](../../specs/reservation-due-date-numbering-rules.md), #549). `skill.md` (shipped with the module) tells an agent to leave `dueDate` out unless the
   person or the document states it, and that changing the binding is a person's job.
+- The `purchase-invoice` record (`PurchaseInvoiceView`) carries `dueDateRule` (`[Hidden]`, last member), the posted
+  event's `dueDateRule`, for the web's *Due date rule: {title}* marker under the due date
+  ([spec](../../specs/reservation-due-date-numbering-rules.md) Model §4, RDN58b, #626).
 - Public helper `VendorBankAccountLookups.VendorsWithIbanInEffect` for other modules (Banking).
 - Hooked by EInvoicing: `PurchaseInvoiceValidator` and `PurchaseInvoiceContributor` on `purchase.post-invoice`.
 - Declares `PurchasingSlots.ReceiptMatch` (`purchase.receipt-match`, chained from null; spec orders, ADR 0033 item 3),
