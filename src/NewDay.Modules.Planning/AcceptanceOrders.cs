@@ -10,11 +10,12 @@ namespace NewDay.Modules.Planning;
 public sealed record PendingCreatedOrder(ProposalKind Kind, string? ProposalId);
 
 /// <summary>
-/// The synchronous row <c>planning.acceptance-orders/{company:D}:{setNo}</c> (C1, #610): the orders the acceptance of one
-/// set created. The acceptance's <see cref="ProposalsAccepted"/> lists its create-order follow-ups as pending; each
-/// <c>production.order-created</c> or <c>purchase.order-created</c> that one of them makes in the same commit takes its
-/// pending entry and adds its number. An order made later, by hand, with the same source text finds nothing pending and
-/// is never added, so the row never trusts a source text alone.
+/// The synchronous row <c>planning.acceptance-orders/{company:D}:{sha256(setNo)}</c> (C1, #610, #680): the orders the
+/// acceptance of one set created. The acceptance's <see cref="ProposalsAccepted"/> lists its create-order follow-ups as
+/// pending; each <c>production.order-created</c> or <c>purchase.order-created</c> that one of them makes in the same
+/// commit takes its pending entry and adds its number. An order made later, by hand, with the same source text finds
+/// nothing pending and is never added, so the row never trusts a source text alone; hashing the set part keeps free-text
+/// <c>sourceRef</c> values out of stream keys, locks and audit reads.
 /// </summary>
 /// <param name="Pending">The create follow-ups still to come (empty once the acceptance committed).</param>
 /// <param name="OrderNos">The numbers of the orders the acceptance created, in step order.</param>
@@ -37,9 +38,9 @@ internal static class AcceptanceOrders
     /// <param name="event">The event.</param>
     public static string? Key(StreamId stream, Event @event) => @event switch
     {
-        ProposalsAccepted a when a.FollowUps.Any(f => f.OrderNo is null) => PlanningStreams.CompanyPart(stream) + ":" + a.No,
-        ProductionOrderCreated c when Split(c.SourceRef) is { Proposal: not null } source => PlanningStreams.CompanyPart(stream) + ":" + source.SetNo,
-        PurchaseOrderCreated p when Split(p.SourceRef) is { Proposal: null } source => PlanningStreams.CompanyPart(stream) + ":" + source.SetNo,
+        ProposalsAccepted a when a.FollowUps.Any(f => f.OrderNo is null) => PlanningStreams.AcceptanceOrdersKey(PlanningStreams.CompanyPart(stream), a.No),
+        ProductionOrderCreated c when Split(c.SourceRef) is { Proposal: not null } source => PlanningStreams.AcceptanceOrdersKey(PlanningStreams.CompanyPart(stream), source.SetNo),
+        PurchaseOrderCreated p when Split(p.SourceRef) is { Proposal: null } source => PlanningStreams.AcceptanceOrdersKey(PlanningStreams.CompanyPart(stream), source.SetNo),
         _ => null,
     };
 
