@@ -379,4 +379,46 @@ public sealed class DraftOrderJoinTests
             WithChanges(plan)[0]);
         Assert.Single(plan.Proposals, p => Opt(p, "changesOrder") is not null);
     }
+
+    [Fact]
+    public async Task Issue680_acceptance_orders_key_hashes_source_ref_and_handles_slashes_in_free_text()
+    {
+        // #680: planning.acceptance-orders keys rows by {company:D}:{sha256(setNo)} so free-text sourceRef values
+        // (including slashes, spaces or sensitive notes) never enter stream keys, locks or audit reads.
+        var secretRef = "customer/secret note: project alpha/P-1";
+        var key = PlanningStreams.AcceptanceOrders(Company, secretRef);
+        Assert.Equal(PlanningStreams.AcceptanceOrdersCategory, key.Category);
+        Assert.DoesNotContain("secret", key.Key, StringComparison.OrdinalIgnoreCase);
+        Assert.DoesNotContain("/", key.Key, StringComparison.Ordinal);
+        Assert.Equal(Company.Value.ToString("D").Length + 1 + 64, key.Key.Length);
+
+        var w = DraftMo();
+        var handMadeMo = Run(w.Kernel, new CreateProductionOrder(
+            Id(),
+            Door,
+            Plant,
+            Dec(9),
+            1m,
+            DueDate: Dec(10),
+            SourceRef: secretRef));
+        Assert.True(handMadeMo.Committed, string.Join("; ", handMadeMo.Errors.Select(e => e.Message)));
+
+        var secretPoRef = "vendor/confidential: quote #42";
+        var handMadePo = Run(w.Kernel, Po(V1, Dec(3), Plant, PoLine(Coil1000, 10m, 16.50m) with { ExpectedDate = Dec(16) }) with { SourceRef = secretPoRef });
+        Assert.True(handMadePo.Committed, string.Join("; ", handMadePo.Errors.Select(e => e.Message)));
+
+        // No planning.acceptance-orders row is written for the hand-made orders (#627), and no stored key or audit read leaks the free text.
+        var rows = await w.Kernel.ListStatesAsync(Proposals.ProposalKit.Tenant, PlanningStreams.AcceptanceOrdersCategory, string.Empty, null, 100, TestContext.Current.CancellationToken);
+        Assert.NotEmpty(rows);
+        Assert.All(rows, r =>
+        {
+            Assert.DoesNotContain("secret", r.Stream.Key, StringComparison.OrdinalIgnoreCase);
+            Assert.DoesNotContain("confidential", r.Stream.Key, StringComparison.OrdinalIgnoreCase);
+            Assert.Equal(Company.Value.ToString("D").Length + 1 + 64, r.Stream.Key.Length);
+        });
+
+        var createdOrderNo = OrderNo(handMadeMo);
+        var plan = await ReadAsync(w.Kernel, Door);
+        Assert.DoesNotContain(plan.Proposals, p => Opt(p, "changesOrder") == createdOrderNo);
+    }
 }

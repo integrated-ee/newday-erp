@@ -1,3 +1,5 @@
+using System.Security.Cryptography;
+using System.Text;
 using System.Text.Json.Serialization;
 using NewDay.Kernel;
 
@@ -118,15 +120,24 @@ public static class PlanningStreams
     public static StreamId Acceptance(CompanyId company, string locationCode) => StreamId.For(AcceptanceCategory, company.Value.ToString("D") + ":" + locationCode);
 
     /// <summary>
-    /// C1 (#610): the category of the synchronous rows that record the orders an acceptance created,
-    /// <c>planning.acceptance-orders/{company:D}:{setNo}</c> (<see cref="AcceptanceOrders"/>).
+    /// C1 (#610, #680): the category of the synchronous rows that record the orders an acceptance created,
+    /// <c>planning.acceptance-orders/{company:D}:{sha256(setNo)}</c> (<see cref="AcceptanceOrders"/>).
+    /// The set number is hashed with SHA-256 so free-text <c>sourceRef</c> values on hand-made orders never enter stream
+    /// keys, advisory locks or audit reads.
     /// </summary>
     public const string AcceptanceOrdersCategory = "planning.acceptance-orders";
 
     /// <summary>C1: the row of the orders the acceptance of set number <paramref name="setNo"/> created.</summary>
     /// <param name="company">The company.</param>
     /// <param name="setNo">The set's number (<c>PLN-n</c>).</param>
-    public static StreamId AcceptanceOrders(CompanyId company, string setNo) => StreamId.For(AcceptanceOrdersCategory, company.Value.ToString("D") + ":" + setNo);
+    public static StreamId AcceptanceOrders(CompanyId company, string setNo) =>
+        StreamId.For(AcceptanceOrdersCategory, AcceptanceOrdersKey(company.Value.ToString("D"), setNo));
+
+    /// <summary>The hashed row key <c>{company:D}:{sha256(setNo)}</c> of <see cref="AcceptanceOrdersCategory"/> (#680).</summary>
+    /// <param name="companyPart">The company id in <c>D</c> format.</param>
+    /// <param name="setNo">The set number (or free-text prefix from an order's <c>sourceRef</c>).</param>
+    internal static string AcceptanceOrdersKey(string companyPart, string setNo) =>
+        companyPart + ":" + Convert.ToHexStringLower(SHA256.HashData(Encoding.UTF8.GetBytes(setNo)));
 
     /// <summary>The company part of a stream key (<c>{company:D}:…</c>).</summary>
     /// <param name="stream">The stream.</param>

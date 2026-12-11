@@ -122,7 +122,7 @@ kernel's [rule bindings](../../specs/rule-bindings.md).
 | `planning-cut-pattern/{company}:{item}:{alternative}` | `CutPatternState`: pieces, blocked, used width, piece length ℓ, input item, BOM version code (record, each save a version) | `Decision.Save` |
 | `planning-proposal-set/{company}:{setId}` (P3) | `ProposalSetState`: the saved event, status (`saved`, `accepted`, `discarded`), accepted and declined ids, follow-ups, who accepted or discarded and why; `Origin` `plan` (saved with a scope) or `external` | `proposals-saved`, `proposals-accepted`, `proposals-discarded` |
 | `planning-acceptance/{company}:{location}` (P3) | `AcceptanceState(Count)`: how many sets were accepted at the location (the acceptance version) | `acceptance-recorded` |
-| `planning.acceptance-orders/{company}:{setNo}` (C1) | sync projection: the orders an acceptance's create follow-ups created in the same commit (from `proposals-accepted` and the `order-created` events); a hand-made order with a planning-like `sourceRef` is never in it. Read by the plan loader (in the basis), the save validator and the acceptance | kernel |
+| `planning.acceptance-orders/{company}:{sha256(setNo)}` (C1, #680) | sync projection: the orders an acceptance's create follow-ups created in the same commit (from `proposals-accepted` and the `order-created` events); the set number is SHA-256 hashed so free-text `sourceRef` values never enter stream keys, locks or audit reads, and a hand-made order with a planning-like `sourceRef` is never in it. Read by the plan loader (in the basis), the save validator and the acceptance | kernel |
 | `planning.cut-pattern-directory/{company}` (P3) | record keys of the company's cut patterns (`RecordDirectory`), so the save's validator finds them without a list read | kernel |
 
 List indexes: `planning.item-parameters` (by company, item and location; key item, location) and
@@ -370,8 +370,7 @@ improve a cut plan, simulate and save, and never to accept.
 - C1: the loader looks for acceptance drafts of an item, and reads `planning.acceptance-orders`, only when the item's
   `joinDraftOrders` is on or `planning.draft-order-join` is bound to a provider other than built-in; otherwise plans
   and their basis are as before C1 (C1E3).
-- C1: an order created by hand with a planning-like `sourceRef` still writes an empty `planning.acceptance-orders`
-  row for the set its `sourceRef` names: a synchronous projection's keys depend only on the event, not on the row.
+- C1: an order created by hand with a planning-like `sourceRef` writes no `planning.acceptance-orders` row (nothing-to-null folds write nothing, #627), and the row key hashes the `sourceRef` set prefix with SHA-256 (#680) so free text never enters stream keys, locks or audit reads.
 
 - Accepting a set does not release its orders; a released order reserves its planned lots (Manufacturing).
 - The web's *Save proposals* takes the read as it is; editing a cut plan in the browser is not offered (an agent
