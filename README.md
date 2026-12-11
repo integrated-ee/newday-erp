@@ -8,9 +8,11 @@ app; agents use the same commands through MCP and REST, under the same rules.
 **Status:** in active development, not ready for production use. It runs end to end on a laptop
 with a demo company. The country packs so far are Estonia and the EU.
 
-| Home | Sales invoice with simulation | VAT return (KMD) |
-| --- | --- | --- |
-| ![Home: key figures, VAT due and what is waiting](docs/design/screenshots/readme-home.png) | ![A new sales invoice: the simulation shows the number, totals and journal lines before anything is saved](docs/design/screenshots/readme-invoice-simulate.png) | ![The Estonian VAT return (KMD) with annex INF](docs/design/screenshots/readme-vat-return.png) |
+| Home | Sales invoice with simulation |
+| --- | --- |
+| ![Home: key figures, VAT due and what is waiting](docs/design/screenshots/readme-home.png) | ![A new sales invoice: the simulation shows the number, totals and journal lines before anything is saved](docs/design/screenshots/readme-invoice-simulate.png) |
+| **VAT return (KMD)** | **What the AI agent did, and why** |
+| ![The Estonian VAT return (KMD) with annex INF](docs/design/screenshots/readme-vat-return.png) | ![The activity log filtered to the AI agent: each command with the person it acted for, the record, its reason and its sources](docs/design/screenshots/readme-agent-reasons.png) |
 
 Screenshots from the generated demo company (`tools/NewDay.DemoData`); every name and number in them is made up.
 
