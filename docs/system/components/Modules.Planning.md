@@ -213,8 +213,10 @@ P3: `planning.proposals-saved`, `planning.proposals-accepted`, `planning.accepta
 - `PlanningReads.PlanAsync(scope, PlanRequest)` computes the whole plan once (`PlanLoader` reads, `Planner` plans) and
   returns the header, the requirement rows and the proposals. Purchase prices are converted with
   `ExchangeRates.Lookup` over a read context of the states the loader already read (the company and its currencies,
-  all part of the basis); only the rate calendar provider comes from the host. Both hosting paths give the same plan
-  (erratum PE19). A currency without a usable rate skips its sourcings with the warning `planning.rate-missing`.
+  all part of the basis); only the rate calendar provider comes from the host. When `ICommittedReads` is present, both
+  hosting paths give the same plan (erratum PE19); without committed reads, no rate calendar is consulted (so the
+  rate-outdated check is skipped). A currency without a usable rate skips its sourcings with the warning
+  `planning.rate-missing`.
 - `planning.requirements` and `planning.proposals` page over that plan with the cursor `p1.{offset}.{basis}`; a cursor
   of another basis is refused `planning.plan-changed` (field `after`), a malformed one is `query.invalid-paging`.
   Filters: `itemNo` (several, comma-separated, required), `locationCode` (required), `asOf` (default the company's
