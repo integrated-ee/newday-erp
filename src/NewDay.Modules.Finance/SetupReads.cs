@@ -64,6 +64,24 @@ internal static class SetupReads
                         Labels("Edit", "Muuda")),
                 ],
             })
+            .RecordRead(RecordReadDefinition.For<ResourcePostingGroupRow>(FinanceReadNames.ResourcePostingGroup, FinanceStreams.ResourcePostingGroupCategory, ReadResourceGroupAsync) with
+            {
+                TitleField = "code",
+                History = true,
+                Actions =
+                [
+                    new RecordAction(
+                        "posting.update-resource-group",
+                        new Dictionary<string, string>
+                        {
+                            ["code"] = "$self",
+                            ["description"] = "description",
+                            ["productGroup"] = "productGroup",
+                            ["costAccount"] = "costAccount",
+                        },
+                        Labels("Edit", "Muuda")),
+                ],
+            })
             .RecordRead(RecordReadDefinition.For<GeneralPostingSetupRow>(FinanceReadNames.GeneralPostingSetup, FinanceStreams.GeneralPostingSetupCategory, ReadGeneralSetupAsync) with
             {
                 TitleField = "id",
@@ -107,6 +125,18 @@ internal static class SetupReads
                         Labels("Set tax rate", "Määra maksumäär")),
                 ],
             })
+            .RecordRead(RecordReadDefinition.For<TaxTreatmentMappingView>(FinanceReadNames.TaxTreatmentMapping, FinanceStreams.TaxTreatmentMappingCategory, ReadTaxTreatmentMappingAsync) with
+            {
+                TitleField = "treatment",
+                History = true,
+                Actions =
+                [
+                    new RecordAction(
+                        "tax.set-treatment-mapping",
+                        new Dictionary<string, string> { ["treatment"] = "$self", ["rows"] = "rows" },
+                        Labels("Edit", "Muuda")),
+                ],
+            })
             .RecordRead(RecordReadDefinition.For<AccountingPeriodRow>(FinanceReadNames.AccountingPeriod, AccountingPeriodCategory, ReadPeriodAsync) with
             {
                 TitleField = "id",
@@ -136,11 +166,14 @@ internal static class SetupReads
             .Query(QueryDefinition.For<CustomerPostingGroupRow>(FinanceReadNames.CustomerPostingGroupList, FinanceReadNames.CustomerPostingGroup, CustomerGroupListAsync))
             .Query(QueryDefinition.For<VendorPostingGroupRow>(FinanceReadNames.VendorPostingGroupList, FinanceReadNames.VendorPostingGroup, VendorGroupListAsync))
             .Query(QueryDefinition.For<ProductPostingGroupRow>(FinanceReadNames.ProductPostingGroupList, FinanceReadNames.ProductGroup, ProductGroupListAsync))
+            .Query(QueryDefinition.For<ResourcePostingGroupRow>(FinanceReadNames.ResourcePostingGroupList, FinanceReadNames.ResourcePostingGroup, ResourceGroupListAsync))
             .Query(QueryDefinition.For<GeneralPostingSetupRow>(FinanceReadNames.GeneralPostingSetupList, FinanceReadNames.GeneralPostingSetup, GeneralSetupListAsync))
             .Query(QueryDefinition.For<TaxCategoryListRow>(FinanceReadNames.TaxCategoryList, FinanceReadNames.TaxCategory, TaxCategoryListAsync))
+            .Query(QueryDefinition.For<TaxTreatmentMappingListRow>(FinanceReadNames.TaxTreatmentMappingList, FinanceReadNames.TaxTreatmentMapping, TaxTreatmentMappingListAsync))
             .Query(QueryDefinition.For<AccountingPeriodRow>(FinanceReadNames.AccountingPeriodList, FinanceReadNames.AccountingPeriod, PeriodListAsync))
             .Query(QueryDefinition.For<NumberSeriesRow>(FinanceReadNames.NumberSeriesList, FinanceReadNames.NumberSeries, NumberSeriesListAsync))
-            .Lookup(new LookupDefinition(FinanceReadNames.BusinessPostingGroup, BusinessGroupsAsync));
+            .Lookup(new LookupDefinition(FinanceReadNames.BusinessPostingGroup, BusinessGroupsAsync))
+            .Lookup(new LookupDefinition(FinanceReadNames.ResourcePostingGroup, ResourceGroupsAsync));
         foreach (var view in Views)
         {
             builder.View(view);
@@ -155,6 +188,7 @@ internal static class SetupReads
         Grid(10, FinanceReadNames.CustomerPostingGroupList, "Customer posting groups", "Kliendi konteerimisgrupid", ["code", "description", "receivablesAccount", "receivablesAccountName"]),
         Grid(20, FinanceReadNames.VendorPostingGroupList, "Vendor posting groups", "Hankija konteerimisgrupid", ["code", "description", "payablesAccount", "payablesAccountName"]),
         Grid(30, FinanceReadNames.ProductPostingGroupList, "Product posting groups", "Toote konteerimisgrupid", ["code", "description"]),
+        Grid(35, FinanceReadNames.ResourcePostingGroupList, "Resource posting groups", "Ressursi konteerimisgrupid", ["code", "description", "productGroup", "costAccount", "costAccountName"]),
         Grid(
             40,
             FinanceReadNames.GeneralPostingSetupList,
@@ -162,6 +196,7 @@ internal static class SetupReads
             "Üldine konteerimisseadistus",
             ["businessGroup", "productGroup", "salesAccount", "salesAccountName", "purchaseAccount", "purchaseAccountName"]),
         Grid(50, FinanceReadNames.TaxCategoryList, "Tax categories", "Maksukategooriad", ["code", "name", "treatment", "currentRate", "currentRateValidFrom", "payableAccount", "deductibleAccount"], ["treatment"]),
+        Grid(55, FinanceReadNames.TaxTreatmentMappingList, "VAT treatment mappings", "Käibemaksukohtlemise vastavused", ["treatment", "rowCount", "version"], ["treatment"]),
         Grid(60, FinanceReadNames.AccountingPeriodList, "Accounting periods", "Aruandeperioodid", ["start", "end", "status", "allowedCommands"], ["status", "start"]),
         Grid(70, FinanceReadNames.NumberSeriesList, "Number series", "Numbriseeriad", ["code", "family", "prefix", "width", "lastNumber", "nextNumber"], create: DefineNumberSeriesView),
         DefineNumberSeriesForm,
@@ -268,6 +303,41 @@ internal static class SetupReads
             r => r.Code,
             Codes<ProductPostingGroupRow>(r => r.Code));
 
+    private static async Task<RecordSnapshot?> ReadResourceGroupAsync(ReadScope scope, string id, CancellationToken cancellationToken)
+    {
+        if (!FinanceCodes.IsValid(id)
+            || (await scope.State.GetStateAsync(scope.Tenant, FinanceStreams.ResourcePostingGroup(scope.Company, id), cancellationToken).ConfigureAwait(false)) is not { State: ResourcePostingGroupState group } row)
+        {
+            return null;
+        }
+
+        var names = new AccountNames(scope);
+        return new RecordSnapshot(row.Stream, row.Version, await ResourceGroupRowAsync(group, names, cancellationToken).ConfigureAwait(false));
+    }
+
+    private static async Task<QueryPage> ResourceGroupListAsync(ReadScope scope, QueryRequest request, CancellationToken cancellationToken)
+    {
+        var names = new AccountNames(scope);
+        var rows = new List<ResourcePostingGroupRow>();
+        foreach (var group in await StatesAsync<ResourcePostingGroupState>(scope, FinanceStreams.ResourcePostingGroupCategory, cancellationToken).ConfigureAwait(false))
+        {
+            rows.Add(await ResourceGroupRowAsync(group, names, cancellationToken).ConfigureAwait(false));
+        }
+
+        return ListPaging.Page(scope, rows, request, r => r.Code, Codes<ResourcePostingGroupRow>(r => r.Code));
+    }
+
+    private static async Task<ResourcePostingGroupRow> ResourceGroupRowAsync(ResourcePostingGroupState g, AccountNames names, CancellationToken cancellationToken) =>
+        new(g.Code, g.Code, g.Description, g.ProductGroup, g.CostAccount, await names.NameAsync(g.CostAccount, cancellationToken).ConfigureAwait(false));
+
+    private static async Task<IReadOnlyList<LookupOption>> ResourceGroupsAsync(ReadScope scope, string text, int limit, CancellationToken cancellationToken) =>
+        LookupDefinition.Match(
+            (await StatesAsync<ResourcePostingGroupState>(scope, FinanceStreams.ResourcePostingGroupCategory, cancellationToken).ConfigureAwait(false))
+                .OrderBy(g => g.Code, StringComparer.Ordinal)
+                .Select(g => new LookupOption(g.Code, g.Code, g.Description)),
+            text,
+            limit);
+
     /// <summary>The customer and the vendor posting groups by code, each code once (the customer group's description first), U47.</summary>
     private static async Task<IReadOnlyList<LookupOption>> BusinessGroupsAsync(ReadScope scope, string text, int limit, CancellationToken cancellationToken)
     {
@@ -369,6 +439,44 @@ internal static class SetupReads
         TaxTreatment.OutsideScope => "outside-scope",
         _ => treatment.ToString().ToLowerInvariant(),
     };
+
+    // ---- VAT treatment mappings -------------------------------------------------------------------------------------
+
+    private static async Task<RecordSnapshot?> ReadTaxTreatmentMappingAsync(ReadScope scope, string id, CancellationToken cancellationToken)
+    {
+        PartyVatTreatment? treatment = id switch
+        {
+            "eu" => PartyVatTreatment.Eu,
+            "non-eu" => PartyVatTreatment.NonEu,
+            _ => null,
+        };
+        if (treatment is not { } t
+            || (await scope.State.GetStateAsync(scope.Tenant, FinanceStreams.TaxTreatmentMapping(scope.Company, t), cancellationToken).ConfigureAwait(false)) is not { State: TaxTreatmentMappingState mapping } row)
+        {
+            return null;
+        }
+
+        return new RecordSnapshot(row.Stream, row.Version, new TaxTreatmentMappingView(
+            TaxCategoryDefaults.Code(mapping.Treatment),
+            [.. mapping.Rows.Select(r => new TaxTreatmentMappingRowView(
+                r.Direction == TaxDirection.Sales ? "sales" : "purchase",
+                r.Category,
+                r.EffectiveCategory,
+                r.ProductGroup))]));
+    }
+
+    private static async Task<QueryPage> TaxTreatmentMappingListAsync(ReadScope scope, QueryRequest request, CancellationToken cancellationToken) =>
+        ListPaging.Page(
+            scope,
+            (await StatesAsync<TaxTreatmentMappingState>(scope, FinanceStreams.TaxTreatmentMappingCategory, cancellationToken).ConfigureAwait(false))
+                .Select(m =>
+                {
+                    var code = TaxCategoryDefaults.Code(m.Treatment);
+                    return new TaxTreatmentMappingListRow(code, code, m.Rows.Count, m.Version);
+                }),
+            request,
+            r => r.Treatment,
+            new Dictionary<string, Func<TaxTreatmentMappingListRow, string?>>(StringComparer.Ordinal) { ["treatment"] = r => r.Treatment });
 
     // ---- accounting periods -----------------------------------------------------------------------------------------
 

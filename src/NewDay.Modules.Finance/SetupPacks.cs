@@ -281,6 +281,18 @@ public sealed class SetupPackBuilder
             (company, reads) => Rules.IsCode(code) &&
                 reads.Use<ProductPostingGroupState, bool>(FinanceStreams.ProductPostingGroup(company, code), s => s is not null));
 
+    /// <summary>Adds a resource posting group (<c>posting.create-resource-group</c>); key <c>resource-posting-group:{code}</c>; skipped when the company already has the group.</summary>
+    /// <param name="code">The group code.</param>
+    /// <param name="description">The description, in the company's language.</param>
+    /// <param name="productGroup">The optional product posting group code.</param>
+    /// <param name="costAccount">The optional direct cost account number.</param>
+    public SetupPackBuilder ResourcePostingGroup(string code, string description, string? productGroup = null, string? costAccount = null) =>
+        Add(
+            $"resource-posting-group:{code}",
+            id => new CreateResourcePostingGroup(id, code, description, productGroup, costAccount),
+            (company, reads) => Rules.IsCode(code) &&
+                reads.Use<ResourcePostingGroupState, bool>(FinanceStreams.ResourcePostingGroup(company, code), s => s is not null));
+
     /// <summary>
     /// Sets the default tax category of a product posting group (<c>posting.update-product-group</c>); key
     /// <c>product-group-tax-default:{code}</c>; skipped when the group already has a default, so a company's own choice

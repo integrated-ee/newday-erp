@@ -49,6 +49,24 @@ public sealed record ProductPostingGroupRow(
     [Label("en", "Code"), Label("et", "Kood"), Searchable, Sortable(SortOrder.Ascending)] string Code,
     [Label("en", "Description"), Label("et", "Kirjeldus"), Searchable] string Description);
 
+/// <summary>A resource posting group as its list and record show it (spec posting-groups-setup PG9).</summary>
+/// <param name="Id">The code (the record id).</param>
+/// <param name="Code">The group code, e.g. CONSULTING.</param>
+/// <param name="Description">The description.</param>
+/// <param name="ProductGroup">The product posting group for revenue/VAT lines, or null.</param>
+/// <param name="CostAccount">The direct cost account number, or null when not set up.</param>
+/// <param name="CostAccountName">The cost account's name, or null.</param>
+[Label("en", "Resource posting groups")]
+[Label("et", "Ressursi konteerimisgrupid")]
+[AgentVisible(TrustReasons.CompanyText)]
+public sealed record ResourcePostingGroupRow(
+    [Hidden] string Id,
+    [Label("en", "Code"), Label("et", "Kood"), Searchable, Sortable(SortOrder.Ascending)] string Code,
+    [Label("en", "Description"), Label("et", "Kirjeldus"), Searchable] string Description,
+    [Label("en", "Product posting group"), Label("et", "Toote konteerimisgrupp"), Reference(FinanceReadNames.ProductGroup)] string? ProductGroup,
+    [Label("en", "Cost account"), Label("et", "Kulukonto")] string? CostAccount,
+    [Label("en", "Cost account name"), Label("et", "Kulukonto nimi")] string? CostAccountName);
+
 /// <summary>A row of the general posting setup (business group × product group → accounts) as its list and record show it.</summary>
 /// <param name="Id"><c>{business}:{product}</c> (the record id).</param>
 /// <param name="BusinessGroup">The business posting group code.</param>
@@ -125,6 +143,43 @@ public sealed record TaxCategoryView(
     [Label("en", "Reverse charge payable account"), Label("et", "Pöördmaksustatud maksu konto")] string? ReverseChargePayableAccount,
     [Label("en", "Report code"), Label("et", "Aruande kood")] string? ReportCode,
     [Label("en", "Invoice note"), Label("et", "Märkus arvel")] string? InvoiceNote);
+
+/// <summary>A row of the VAT treatment mapping list (spec posting-groups-setup PG20).</summary>
+/// <param name="Id">The treatment code (<c>eu</c> or <c>non-eu</c>, the record id).</param>
+/// <param name="Treatment">The party VAT treatment.</param>
+/// <param name="RowCount">How many mapping rows are configured for this treatment.</param>
+/// <param name="Version">The mapping version.</param>
+[Label("en", "VAT treatment mappings")]
+[Label("et", "Käibemaksukohtlemise vastavused")]
+[AgentVisible(TrustReasons.CompanyText)]
+public sealed record TaxTreatmentMappingListRow(
+    [Hidden] string Id,
+    [Label("en", "VAT treatment"), Label("et", "Käibemaksukohtlemine"), Option("eu", "en", "EU"), Option("eu", "et", "EL"), Option("non-eu", "en", "Non-EU"), Option("non-eu", "et", "Väljaspool EL-i"), Sortable(SortOrder.Ascending), Filter] string Treatment,
+    [Label("en", "Rows"), Label("et", "Read")] int RowCount,
+    [Label("en", "Version"), Label("et", "Versioon")] long Version);
+
+/// <summary>One row of a VAT treatment mapping as its record shows it (named as <see cref="TaxTreatmentMappingRow"/> so Edit prefills it).</summary>
+/// <param name="Direction"><c>sales</c> or <c>purchase</c>.</param>
+/// <param name="Category">The product group's default tax category.</param>
+/// <param name="EffectiveCategory">The effective tax category for a party of this treatment.</param>
+/// <param name="ProductGroup">Optional product posting group; null for any group.</param>
+[Label("en", "Mapping row")]
+[Label("et", "Vastavuse rida")]
+public sealed record TaxTreatmentMappingRowView(
+    [Label("en", "Direction"), Label("et", "Suund"), Option("sales", "en", "Sales"), Option("sales", "et", "Müük"), Option("purchase", "en", "Purchase"), Option("purchase", "et", "Ost")] string Direction,
+    [Label("en", "Tax category"), Label("et", "Maksukategooria"), Reference(FinanceReadNames.TaxCategory)] string Category,
+    [Label("en", "Effective tax category"), Label("et", "Rakenduv maksukategooria"), Reference(FinanceReadNames.TaxCategory)] string EffectiveCategory,
+    [Label("en", "Product posting group"), Label("et", "Toote konteerimisgrupp"), Reference(FinanceReadNames.ProductGroup)] string? ProductGroup);
+
+/// <summary>A party VAT treatment mapping as its record shows it (spec posting-groups-setup PG21).</summary>
+/// <param name="Treatment">The party VAT treatment (<c>eu</c> or <c>non-eu</c>).</param>
+/// <param name="Rows">The mapping rows.</param>
+[Label("en", "VAT treatment mapping")]
+[Label("et", "Käibemaksukohtlemise vastavus")]
+[AgentVisible(TrustReasons.CompanyText)]
+public sealed record TaxTreatmentMappingView(
+    [Label("en", "VAT treatment"), Label("et", "Käibemaksukohtlemine"), Option("eu", "en", "EU"), Option("eu", "et", "EL"), Option("non-eu", "en", "Non-EU"), Option("non-eu", "et", "Väljaspool EL-i"), Importance(FieldImportance.Primary)] string Treatment,
+    [Label("en", "Rows"), Label("et", "Read")] IReadOnlyList<TaxTreatmentMappingRowView> Rows);
 
 /// <summary>An accounting period as its list and record show it.</summary>
 /// <param name="Id">The first day, <c>yyyy-MM-dd</c> (the record id).</param>

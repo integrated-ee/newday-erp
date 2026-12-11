@@ -21,9 +21,9 @@
 | `project.update` | Change project / Muuda projekti | `projectCode`, `name`?, `tasks`?, `budget`?, `billingPlan`?, `resourcePrices`?, `dimensions`?, `startDate`?, `endDate`?, `expectedVersion`?, `commandId` |
 | `resource-role.create` | Create resource role / Loo ressursi roll | `code`, `name`, `commandId` |
 | `resource-role.update` | Change resource role / Muuda ressursi rolli | `code`, `name`, `expectedVersion`?, `commandId` |
-| `resource.create` | Create resource / Loo ressurss | `resourceId`, `name`, `unitCost`, `unitPrice`, `calendarCode`, `userId`?, `roleCode`?, `commandId` |
+| `resource.create` | Create resource / Loo ressurss | `resourceId`, `name`, `unitCost`, `unitPrice`, `calendarCode`, `userId`?, `roleCode`?, `postingGroup`?, `commandId` |
 | `resource.set-price` | Set resource price / Määra ressursi hind | `resourceId`, `validFrom`, `unitCost`, `unitPrice`, `commandId` |
-| `resource.update` | Change resource / Muuda ressurssi | `resourceId`, `name`?, `calendarCode`?, `userId`?, `blocked`?, `expectedVersion`?, `roleCode`?, `commandId` |
+| `resource.update` | Change resource / Muuda ressurssi | `resourceId`, `name`?, `calendarCode`?, `userId`?, `blocked`?, `expectedVersion`?, `roleCode`?, `postingGroup`?, `commandId` |
 
 ## Events
 

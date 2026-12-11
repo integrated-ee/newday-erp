@@ -2,7 +2,7 @@
   "openapi": "3.1.0",
   "info": {
     "title": "New Day ERP",
-    "version": "sha256:b18ae42db1ad61c0",
+    "version": "sha256:ee8ef2f89766e608",
     "description": "Every state change is a typed command. Each command can be simulated before it is executed; both return the same result shape."
   },
   "paths": {
@@ -24520,6 +24520,190 @@
         }
       }
     },
+    "/commands/posting.create-resource-group": {
+      "post": {
+        "operationId": "posting_create_resource_group",
+        "summary": "Create resource posting group",
+        "description": "Create resource posting group. Executes and commits the command.",
+        "tags": [
+          "finance"
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/posting.create-resource-group"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Executed (or the stored result of an earlier execution with the same commandId).",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/CommandResult"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "The input is not valid JSON or does not match the schema (contract.invalid-payload), or names an unknown command in a plan.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Not signed in (auth.unauthenticated).",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "The caller may not use the command.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "No such command (contract.unknown-command).",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Refused: the result carries the typed errors; nothing was committed.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/CommandResult"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "No kernel is configured (contract.kernel-unavailable).",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/commands/posting.create-resource-group/simulate": {
+      "post": {
+        "operationId": "posting_create_resource_group_simulate",
+        "summary": "Create resource posting group (simulate)",
+        "description": "Simulates the command: the same result an execution would give now. Nothing is written; numbers are previewed, not consumed.",
+        "tags": [
+          "finance"
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/posting.create-resource-group"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Simulated; nothing was written.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/CommandResult"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "The input is not valid JSON or does not match the schema (contract.invalid-payload), or names an unknown command in a plan.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Not signed in (auth.unauthenticated).",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "The caller may not use the command.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "No such command (contract.unknown-command).",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Refused: the result carries the typed errors; nothing was committed.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/CommandResult"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "No kernel is configured (contract.kernel-unavailable).",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/commands/posting.create-vendor-group": {
       "post": {
         "operationId": "posting_create_vendor_group",
@@ -25180,6 +25364,190 @@
             "application/json": {
               "schema": {
                 "$ref": "#/components/schemas/posting.update-product-group"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Simulated; nothing was written.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/CommandResult"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "The input is not valid JSON or does not match the schema (contract.invalid-payload), or names an unknown command in a plan.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Not signed in (auth.unauthenticated).",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "The caller may not use the command.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "No such command (contract.unknown-command).",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Refused: the result carries the typed errors; nothing was committed.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/CommandResult"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "No kernel is configured (contract.kernel-unavailable).",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/commands/posting.update-resource-group": {
+      "post": {
+        "operationId": "posting_update_resource_group",
+        "summary": "Change resource posting group",
+        "description": "Change resource posting group. Executes and commits the command.",
+        "tags": [
+          "finance"
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/posting.update-resource-group"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Executed (or the stored result of an earlier execution with the same commandId).",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/CommandResult"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "The input is not valid JSON or does not match the schema (contract.invalid-payload), or names an unknown command in a plan.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Not signed in (auth.unauthenticated).",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "The caller may not use the command.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "No such command (contract.unknown-command).",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Refused: the result carries the typed errors; nothing was committed.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/CommandResult"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "No kernel is configured (contract.kernel-unavailable).",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/commands/posting.update-resource-group/simulate": {
+      "post": {
+        "operationId": "posting_update_resource_group_simulate",
+        "summary": "Change resource posting group (simulate)",
+        "description": "Simulates the command: the same result an execution would give now. Nothing is written; numbers are previewed, not consumed.",
+        "tags": [
+          "finance"
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/posting.update-resource-group"
               }
             }
           }
@@ -55141,6 +55509,7 @@
                     "purchase-return",
                     "recurring-journal",
                     "resource",
+                    "resource-posting-group",
                     "resource-role",
                     "routing",
                     "sales-credit-memo",
@@ -55155,6 +55524,7 @@
                     "tax-category",
                     "tax-period",
                     "tax-return-start",
+                    "tax-treatment-mapping",
                     "vendor",
                     "vendor-posting-group",
                     "work-center"
@@ -67632,6 +68002,81 @@
           "et": "Loo toote konteerimisgrupp"
         }
       },
+      "posting.create-resource-group": {
+        "title": "Create resource posting group",
+        "x-contract": "posting.create-resource-group",
+        "x-module": "finance",
+        "type": "object",
+        "properties": {
+          "code": {
+            "title": "Code",
+            "type": "string",
+            "x-labels": {
+              "en": "Code",
+              "et": "Kood"
+            }
+          },
+          "description": {
+            "title": "Description",
+            "type": "string",
+            "x-labels": {
+              "en": "Description",
+              "et": "Kirjeldus"
+            }
+          },
+          "productGroup": {
+            "title": "Product posting group",
+            "type": [
+              "string",
+              "null"
+            ],
+            "default": null,
+            "x-reference": "product-posting-group",
+            "x-labels": {
+              "en": "Product posting group",
+              "et": "Toote konteerimisgrupp"
+            }
+          },
+          "costAccount": {
+            "title": "Cost account",
+            "type": [
+              "string",
+              "null"
+            ],
+            "default": null,
+            "x-reference": "posting-account",
+            "x-labels": {
+              "en": "Cost account",
+              "et": "Kulukonto"
+            }
+          },
+          "commandId": {
+            "title": "Command id",
+            "description": "Idempotency key: a new UUID for each intent, reused unchanged when the same command is retried.",
+            "type": "string",
+            "format": "uuid",
+            "x-labels": {
+              "en": "Command id"
+            },
+            "x-hints": {
+              "en": "Idempotency key: a new UUID for each intent, reused unchanged when the same command is retried."
+            }
+          },
+          "provenance": {
+            "$ref": "#/components/schemas/Provenance"
+          }
+        },
+        "required": [
+          "code",
+          "description",
+          "commandId"
+        ],
+        "additionalProperties": false,
+        "x-labels": {
+          "en": "Create resource posting group",
+          "et": "Loo ressursi konteerimisgrupp"
+        }
+      },
       "posting.create-vendor-group": {
         "title": "Create vendor posting group",
         "x-contract": "posting.create-vendor-group",
@@ -67902,6 +68347,86 @@
         "x-labels": {
           "en": "Change product posting group",
           "et": "Muuda toote konteerimisgruppi"
+        }
+      },
+      "posting.update-resource-group": {
+        "title": "Change resource posting group",
+        "x-contract": "posting.update-resource-group",
+        "x-module": "finance",
+        "type": "object",
+        "properties": {
+          "code": {
+            "title": "Code",
+            "type": "string",
+            "x-reference": "resource-posting-group",
+            "x-labels": {
+              "en": "Code",
+              "et": "Kood"
+            }
+          },
+          "description": {
+            "title": "Description",
+            "type": [
+              "string",
+              "null"
+            ],
+            "default": null,
+            "x-labels": {
+              "en": "Description",
+              "et": "Kirjeldus"
+            }
+          },
+          "productGroup": {
+            "title": "Product posting group",
+            "type": [
+              "string",
+              "null"
+            ],
+            "x-reference": "product-posting-group",
+            "x-labels": {
+              "en": "Product posting group",
+              "et": "Toote konteerimisgrupp"
+            },
+            "description": "Left out, the stored value is kept; null clears it.",
+            "x-null-clears": true
+          },
+          "costAccount": {
+            "title": "Cost account",
+            "type": [
+              "string",
+              "null"
+            ],
+            "default": null,
+            "x-reference": "posting-account",
+            "x-labels": {
+              "en": "Cost account",
+              "et": "Kulukonto"
+            }
+          },
+          "commandId": {
+            "title": "Command id",
+            "description": "Idempotency key: a new UUID for each intent, reused unchanged when the same command is retried.",
+            "type": "string",
+            "format": "uuid",
+            "x-labels": {
+              "en": "Command id"
+            },
+            "x-hints": {
+              "en": "Idempotency key: a new UUID for each intent, reused unchanged when the same command is retried."
+            }
+          },
+          "provenance": {
+            "$ref": "#/components/schemas/Provenance"
+          }
+        },
+        "required": [
+          "code",
+          "commandId"
+        ],
+        "additionalProperties": false,
+        "x-labels": {
+          "en": "Change resource posting group",
+          "et": "Muuda ressursi konteerimisgruppi"
         }
       },
       "posting.update-vendor-group": {
@@ -74391,6 +74916,19 @@
               "et": "Roll"
             }
           },
+          "postingGroup": {
+            "title": "Posting group",
+            "type": [
+              "string",
+              "null"
+            ],
+            "default": null,
+            "x-reference": "resource-posting-group",
+            "x-labels": {
+              "en": "Posting group",
+              "et": "Konteerimisgrupp"
+            }
+          },
           "commandId": {
             "title": "Command id",
             "description": "Idempotency key: a new UUID for each intent, reused unchanged when the same command is retried.",
@@ -74585,6 +75123,20 @@
             "x-labels": {
               "en": "Role",
               "et": "Roll"
+            },
+            "description": "Left out, the stored value is kept; null clears it.",
+            "x-null-clears": true
+          },
+          "postingGroup": {
+            "title": "Posting group",
+            "type": [
+              "string",
+              "null"
+            ],
+            "x-reference": "resource-posting-group",
+            "x-labels": {
+              "en": "Posting group",
+              "et": "Konteerimisgrupp"
             },
             "description": "Left out, the stored value is kept; null clears it.",
             "x-null-clears": true

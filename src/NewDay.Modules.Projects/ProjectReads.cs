@@ -82,7 +82,7 @@ internal static class ProjectReads
                 [
                     new RecordAction(
                         "resource.update",
-                        new Dictionary<string, string> { ["resourceId"] = "$self", ["name"] = "name", ["calendarCode"] = "calendarCode", ["roleCode"] = "roleCode", ["expectedVersion"] = "$version" },
+                        new Dictionary<string, string> { ["resourceId"] = "$self", ["name"] = "name", ["calendarCode"] = "calendarCode", ["roleCode"] = "roleCode", ["postingGroup"] = "postingGroup", ["expectedVersion"] = "$version" },
                         Labels("Edit", "Muuda")),
                     new RecordAction("resource.set-price", new Dictionary<string, string> { ["resourceId"] = "$self", ["validFrom"] = "$today" }, Labels("Set price", "Määra hind")),
                 ],
@@ -317,7 +317,8 @@ internal static class ProjectReads
             today.UnitCost,
             today.UnitPrice,
             [.. resource.Prices.Select(p => new ResourcePriceView(p.ValidFrom, p.UnitCost, p.UnitPrice))],
-            resource.RoleCode));
+            resource.RoleCode,
+            resource.PostingGroup));
     }
 
     private static async Task<RecordSnapshot?> ReadEntryAsync(ReadScope scope, string id, CancellationToken cancellationToken)

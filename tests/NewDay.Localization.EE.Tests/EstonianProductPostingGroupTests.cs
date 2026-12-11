@@ -30,9 +30,11 @@ public sealed class EstonianProductPostingGroupTests
     private static bool IsVatDefaultStep(SetupStep step) =>
         step.Key.StartsWith("product-group-tax-default:", StringComparison.Ordinal) || step.Key.StartsWith("tax-treatment-mapping:", StringComparison.Ordinal);
 
-    /// <summary>Version 2 as it shipped: today's pack without its product posting group steps and the steps that build on them.</summary>
+    private static bool IsGeneralSetupStep(SetupStep step) => step.Key.StartsWith("general-posting-setup:", StringComparison.Ordinal);
+
+    /// <summary>Version 2 as it shipped: today's pack without its product posting group steps and the steps that build on them (legacy general setups are seeded directly onto the v2 log, since #58 now requires product groups on new commands).</summary>
     private static SetupPack Version2() =>
-        new(EstonianLocalizationModule.PackCode, 2, "EE", [.. EstonianSetup.Pack.Steps.Where(s => !IsProductGroupStep(s) && !IsVatDefaultStep(s))]);
+        new(EstonianLocalizationModule.PackCode, 2, "EE", [.. EstonianSetup.Pack.Steps.Where(s => !IsProductGroupStep(s) && !IsVatDefaultStep(s) && !IsGeneralSetupStep(s))]);
 
     /// <summary>A group as the current pack leaves it: created (version 1), then given its default tax category (version 2, spec T26).</summary>
     private static ProductPostingGroupState Shipped(string code, string description) =>
@@ -87,6 +89,17 @@ public sealed class EstonianProductPostingGroupTests
         foreach (var recorded in onVersion2.Kernel.Log)
         {
             upgrade.Given(recorded.Stream, recorded.Event);
+        }
+
+        // Seed the legacy general posting setup rows that version 2 committed before product posting groups existed.
+        foreach (var biz in new[] { EstonianPostingGroups.Domestic, EstonianPostingGroups.EuropeanUnion, EstonianPostingGroups.Foreign })
+        {
+            foreach (var prod in new[] { EstonianPostingGroups.Services, EstonianPostingGroups.Goods })
+            {
+                upgrade.Given(
+                    FinanceStreams.GeneralPostingSetup(Company, biz, prod),
+                    new GeneralPostingSetupSet(biz, prod, 1, EstonianAccounts.Revenue, EstonianAccounts.Purchases));
+            }
         }
 
         var pack = EstonianSetup.Pack;

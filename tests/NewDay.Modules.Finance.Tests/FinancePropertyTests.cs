@@ -14,6 +14,9 @@ public sealed class FinancePropertyTests
     private static readonly string[] Accounts = ["1000", "1100", "1200"];
     private static readonly string?[] OptionalAccounts = [null, "1000", "1100", "1200"];
     private static readonly string[] Groups = ["DOMESTIC", "FOREIGN"];
+    private static readonly string[] ProductGroups = ["SERVICES", "GOODS"];
+    private static readonly string[] ResourceGroups = ["CONSULTING", "DEV"];
+    private static readonly string?[] OptionalProductGroups = [null, "SERVICES", "GOODS"];
     private static readonly string[] TaxCodes = ["STD", "ZERO"];
     private static readonly DateOnly[] RateDates = [new(2024, 1, 1), new(2025, 1, 1), new(2026, 7, 1)];
     private static readonly decimal[] Percents = [0m, 9m, 20m, 24m];
@@ -27,8 +30,16 @@ public sealed class FinancePropertyTests
             (Command)new CreateCustomerPostingGroup(id, code, "Group " + code, receivables)),
         Gen.Select(Gen.Guid, Gen.OneOf(Groups), Gen.OneOf(OptionalAccounts), (id, code, receivables) =>
             (Command)new UpdateCustomerPostingGroup(id, code, null, receivables)),
-        Gen.Select(Gen.Guid, Gen.OneOf(Groups), Gen.OneOf(OptionalAccounts), Gen.OneOf(OptionalAccounts), (id, business, sales, purchase) =>
-            (Command)new SetGeneralPostingSetup(id, business, "SERVICES", sales, purchase)),
+        Gen.Select(Gen.Guid, Gen.OneOf(Groups), Gen.OneOf(OptionalAccounts), (id, code, payables) =>
+            (Command)new CreateVendorPostingGroup(id, code, "Vendor " + code, payables)),
+        Gen.Select(Gen.Guid, Gen.OneOf(ProductGroups), (id, code) =>
+            (Command)new CreateProductPostingGroup(id, code, "Product " + code)),
+        Gen.Select(Gen.Guid, Gen.OneOf(ResourceGroups), Gen.OneOf(OptionalProductGroups), Gen.OneOf(OptionalAccounts), (id, code, product, cost) =>
+            (Command)new CreateResourcePostingGroup(id, code, "Resource " + code, product, cost)),
+        Gen.Select(Gen.Guid, Gen.OneOf(ResourceGroups), Gen.OneOf(OptionalProductGroups), Gen.OneOf(OptionalAccounts), (id, code, product, cost) =>
+            (Command)new UpdateResourcePostingGroup(id, code, null, Optional.Of(product), cost)),
+        Gen.Select(Gen.Guid, Gen.OneOf(Groups), Gen.OneOf(ProductGroups), Gen.OneOf(OptionalAccounts), Gen.OneOf(OptionalAccounts), (id, business, product, sales, purchase) =>
+            (Command)new SetGeneralPostingSetup(id, business, product, sales, purchase)),
         Gen.Select(Gen.Guid, Gen.OneOf(TaxCodes), Gen.OneOf(TaxTreatment.Normal, TaxTreatment.ZeroRated), Gen.OneOf(Percents), Gen.OneOf(OptionalAccounts), (id, code, treatment, percent, payable) =>
             (Command)new CreateTaxCategory(id, code, "Tax " + code, treatment, [new TaxRate(RateDates[0], percent)], new TaxPointRule(TaxPointBasis.SupplyDate), PayableAccount: payable)),
         Gen.Select(Gen.Guid, Gen.OneOf(TaxCodes), Gen.OneOf(RateDates), Gen.OneOf(Percents), (id, code, date, percent) =>
@@ -61,6 +72,34 @@ public sealed class FinancePropertyTests
                 if (kernel.State<CustomerPostingGroupState>(FinanceStreams.CustomerPostingGroup(Company, code))?.ReceivablesAccount is { } receivables)
                 {
                     Assert.NotNull(kernel.State<AccountState>(FinanceStreams.Account(Company, receivables)));
+                }
+
+                // A general posting setup row always points at existing business and product groups.
+                foreach (var product in ProductGroups)
+                {
+                    if (kernel.State<GeneralPostingSetupState>(FinanceStreams.GeneralPostingSetup(Company, code, product)) is { } setup)
+                    {
+                        var hasBusiness = kernel.State<CustomerPostingGroupState>(FinanceStreams.CustomerPostingGroup(Company, setup.BusinessGroup)) is not null
+                            || kernel.State<VendorPostingGroupState>(FinanceStreams.VendorPostingGroup(Company, setup.BusinessGroup)) is not null;
+                        Assert.True(hasBusiness, $"General posting setup business group {setup.BusinessGroup} must exist.");
+                        Assert.NotNull(kernel.State<ProductPostingGroupState>(FinanceStreams.ProductPostingGroup(Company, setup.ProductGroup)));
+                    }
+                }
+            }
+
+            foreach (var code in ResourceGroups)
+            {
+                if (kernel.State<ResourcePostingGroupState>(FinanceStreams.ResourcePostingGroup(Company, code)) is { } rg)
+                {
+                    if (rg.ProductGroup is { } pg)
+                    {
+                        Assert.NotNull(kernel.State<ProductPostingGroupState>(FinanceStreams.ProductPostingGroup(Company, pg)));
+                    }
+
+                    if (rg.CostAccount is { } cost)
+                    {
+                        Assert.NotNull(kernel.State<AccountState>(FinanceStreams.Account(Company, cost)));
+                    }
                 }
             }
 

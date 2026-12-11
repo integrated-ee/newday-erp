@@ -16,6 +16,7 @@ namespace NewDay.Modules.Projects;
 /// <param name="CalendarCode">The working calendar; must exist.</param>
 /// <param name="UserId">The sign-in user who is this resource, or null.</param>
 /// <param name="RoleCode">The resource's role, or null; must exist (spec invoice-line-person-names decision 5).</param>
+/// <param name="PostingGroup">The resource's posting group, or null; must exist (spec posting-groups-setup PG10).</param>
 [ContractName("resource.create")]
 [ConsequenceClass(ConsequenceClass.Price)]
 [Keywords("en", "new resource")]
@@ -31,7 +32,8 @@ public sealed record CreateResource(
     [Label("en", "Unit price"), Label("et", "Ühikuhind"), Scale(6), Money] decimal UnitPrice,
     [Label("en", "Calendar"), Label("et", "Kalender"), Reference(FinanceReadNames.Calendar)] string CalendarCode,
     [Label("en", "User"), Label("et", "Kasutaja")] string? UserId = null,
-    [Label("en", "Role"), Label("et", "Roll"), Reference(ProjectReadNames.ResourceRole)] string? RoleCode = null) : Command(CommandId);
+    [Label("en", "Role"), Label("et", "Roll"), Reference(ProjectReadNames.ResourceRole)] string? RoleCode = null,
+    [Label("en", "Posting group"), Label("et", "Konteerimisgrupp"), Reference(FinanceReadNames.ResourcePostingGroup)] string? PostingGroup = null) : Command(CommandId);
 
 /// <summary>
 /// Changes a resource (spec services J9). Left out (or null) keeps a member, except <paramref name="UserId"/>, which an
@@ -45,6 +47,7 @@ public sealed record CreateResource(
 /// <param name="Blocked">True blocks new entries; null keeps it.</param>
 /// <param name="ExpectedVersion">The version the caller looked at; null skips the check.</param>
 /// <param name="RoleCode">The new role: left out keeps it, an explicit null clears it; must exist.</param>
+/// <param name="PostingGroup">The new resource posting group: left out keeps it, an explicit null clears it; must exist.</param>
 [ContractName("resource.update")]
 [Label("en", "Change resource")]
 [Label("et", "Muuda ressurssi")]
@@ -57,7 +60,8 @@ public sealed record UpdateResource(
     [Label("en", "User"), Label("et", "Kasutaja")] Optional<string?>? UserId = null,
     [Label("en", "Blocked"), Label("et", "Blokeeritud")] bool? Blocked = null,
     [Label("en", "Expected version"), Label("et", "Oodatav versioon")] long? ExpectedVersion = null,
-    [Label("en", "Role"), Label("et", "Roll"), Reference(ProjectReadNames.ResourceRole)] Optional<string?>? RoleCode = null) : Command(CommandId);
+    [Label("en", "Role"), Label("et", "Roll"), Reference(ProjectReadNames.ResourceRole)] Optional<string?>? RoleCode = null,
+    [Label("en", "Posting group"), Label("et", "Konteerimisgrupp"), Reference(FinanceReadNames.ResourcePostingGroup)] Optional<string?>? PostingGroup = null) : Command(CommandId);
 
 /// <summary>
 /// Sets a resource's unit cost and unit price from a date on (spec services J8): adds a dated price row, or replaces the
@@ -94,6 +98,7 @@ public sealed record ResourcePrice(DateOnly? ValidFrom, decimal UnitCost, decima
 /// <param name="Prices">The creation row first, then the dated rows in date order.</param>
 /// <param name="Version">The record version, from 1.</param>
 /// <param name="RoleCode">The resource's role (spec invoice-line-person-names decision 5), or null.</param>
+/// <param name="PostingGroup">The resource's posting group (spec posting-groups-setup PG10), or null.</param>
 [AgentVisible(TrustReasons.CompanyText)]
 public sealed record ResourceState(
     Guid ResourceId,
@@ -103,4 +108,5 @@ public sealed record ResourceState(
     bool Blocked,
     IReadOnlyList<ResourcePrice> Prices,
     long Version,
-    string? RoleCode = null);
+    string? RoleCode = null,
+    string? PostingGroup = null);

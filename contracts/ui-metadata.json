@@ -1,5 +1,5 @@
 {
-  "version": "sha256:b18ae42db1ad61c0",
+  "version": "sha256:ee8ef2f89766e608",
   "languages": [
     "en",
     "et"
@@ -24227,6 +24227,147 @@
       ]
     },
     {
+      "name": "posting.create-resource-group",
+      "module": "finance",
+      "tool": "posting_create_resource_group",
+      "labels": {
+        "en": "Create resource posting group",
+        "et": "Loo ressursi konteerimisgrupp"
+      },
+      "hints": {},
+      "schema": {
+        "title": "Create resource posting group",
+        "x-contract": "posting.create-resource-group",
+        "x-module": "finance",
+        "type": "object",
+        "properties": {
+          "code": {
+            "title": "Code",
+            "type": "string",
+            "x-labels": {
+              "en": "Code",
+              "et": "Kood"
+            }
+          },
+          "description": {
+            "title": "Description",
+            "type": "string",
+            "x-labels": {
+              "en": "Description",
+              "et": "Kirjeldus"
+            }
+          },
+          "productGroup": {
+            "title": "Product posting group",
+            "type": [
+              "string",
+              "null"
+            ],
+            "default": null,
+            "x-reference": "product-posting-group",
+            "x-labels": {
+              "en": "Product posting group",
+              "et": "Toote konteerimisgrupp"
+            }
+          },
+          "costAccount": {
+            "title": "Cost account",
+            "type": [
+              "string",
+              "null"
+            ],
+            "default": null,
+            "x-reference": "posting-account",
+            "x-labels": {
+              "en": "Cost account",
+              "et": "Kulukonto"
+            }
+          },
+          "commandId": {
+            "title": "Command id",
+            "description": "Idempotency key: a new UUID for each intent, reused unchanged when the same command is retried.",
+            "type": "string",
+            "format": "uuid",
+            "x-labels": {
+              "en": "Command id"
+            },
+            "x-hints": {
+              "en": "Idempotency key: a new UUID for each intent, reused unchanged when the same command is retried."
+            }
+          }
+        },
+        "required": [
+          "code",
+          "description",
+          "commandId"
+        ],
+        "additionalProperties": false,
+        "x-labels": {
+          "en": "Create resource posting group",
+          "et": "Loo ressursi konteerimisgrupp"
+        }
+      },
+      "fields": [
+        {
+          "path": "code",
+          "kind": "text",
+          "required": true,
+          "nullable": false,
+          "labels": {
+            "en": "Code",
+            "et": "Kood"
+          },
+          "hints": {},
+          "scale": null,
+          "options": null
+        },
+        {
+          "path": "description",
+          "kind": "text",
+          "required": true,
+          "nullable": false,
+          "labels": {
+            "en": "Description",
+            "et": "Kirjeldus"
+          },
+          "hints": {},
+          "scale": null,
+          "options": null
+        },
+        {
+          "path": "productGroup",
+          "kind": "text",
+          "required": false,
+          "nullable": true,
+          "labels": {
+            "en": "Product posting group",
+            "et": "Toote konteerimisgrupp"
+          },
+          "hints": {},
+          "scale": null,
+          "options": null,
+          "reference": "product-posting-group"
+        },
+        {
+          "path": "costAccount",
+          "kind": "text",
+          "required": false,
+          "nullable": true,
+          "labels": {
+            "en": "Cost account",
+            "et": "Kulukonto"
+          },
+          "hints": {},
+          "scale": null,
+          "options": null,
+          "reference": "posting-account"
+        }
+      ],
+      "scopes": [
+        "setup.admin"
+      ]
+    },
+    {
       "name": "posting.create-vendor-group",
       "module": "finance",
       "tool": "posting_create_vendor_group",
@@ -24720,6 +24861,154 @@
           "options": null,
           "reference": "tax-category",
           "nullClears": true
+        }
+      ],
+      "scopes": [
+        "setup.admin"
+      ]
+    },
+    {
+      "name": "posting.update-resource-group",
+      "module": "finance",
+      "tool": "posting_update_resource_group",
+      "labels": {
+        "en": "Change resource posting group",
+        "et": "Muuda ressursi konteerimisgruppi"
+      },
+      "hints": {},
+      "schema": {
+        "title": "Change resource posting group",
+        "x-contract": "posting.update-resource-group",
+        "x-module": "finance",
+        "type": "object",
+        "properties": {
+          "code": {
+            "title": "Code",
+            "type": "string",
+            "x-reference": "resource-posting-group",
+            "x-labels": {
+              "en": "Code",
+              "et": "Kood"
+            }
+          },
+          "description": {
+            "title": "Description",
+            "type": [
+              "string",
+              "null"
+            ],
+            "default": null,
+            "x-labels": {
+              "en": "Description",
+              "et": "Kirjeldus"
+            }
+          },
+          "productGroup": {
+            "title": "Product posting group",
+            "type": [
+              "string",
+              "null"
+            ],
+            "x-reference": "product-posting-group",
+            "x-labels": {
+              "en": "Product posting group",
+              "et": "Toote konteerimisgrupp"
+            },
+            "description": "Left out, the stored value is kept; null clears it.",
+            "x-null-clears": true
+          },
+          "costAccount": {
+            "title": "Cost account",
+            "type": [
+              "string",
+              "null"
+            ],
+            "default": null,
+            "x-reference": "posting-account",
+            "x-labels": {
+              "en": "Cost account",
+              "et": "Kulukonto"
+            }
+          },
+          "commandId": {
+            "title": "Command id",
+            "description": "Idempotency key: a new UUID for each intent, reused unchanged when the same command is retried.",
+            "type": "string",
+            "format": "uuid",
+            "x-labels": {
+              "en": "Command id"
+            },
+            "x-hints": {
+              "en": "Idempotency key: a new UUID for each intent, reused unchanged when the same command is retried."
+            }
+          }
+        },
+        "required": [
+          "code",
+          "commandId"
+        ],
+        "additionalProperties": false,
+        "x-labels": {
+          "en": "Change resource posting group",
+          "et": "Muuda ressursi konteerimisgruppi"
+        }
+      },
+      "fields": [
+        {
+          "path": "code",
+          "kind": "text",
+          "required": true,
+          "nullable": false,
+          "labels": {
+            "en": "Code",
+            "et": "Kood"
+          },
+          "hints": {},
+          "scale": null,
+          "options": null,
+          "reference": "resource-posting-group"
+        },
+        {
+          "path": "description",
+          "kind": "text",
+          "required": false,
+          "nullable": true,
+          "labels": {
+            "en": "Description",
+            "et": "Kirjeldus"
+          },
+          "hints": {},
+          "scale": null,
+          "options": null
+        },
+        {
+          "path": "productGroup",
+          "kind": "text",
+          "required": false,
+          "nullable": true,
+          "labels": {
+            "en": "Product posting group",
+            "et": "Toote konteerimisgrupp"
+          },
+          "hints": {},
+          "scale": null,
+          "options": null,
+          "reference": "product-posting-group",
+          "nullClears": true
+        },
+        {
+          "path": "costAccount",
+          "kind": "text",
+          "required": false,
+          "nullable": true,
+          "labels": {
+            "en": "Cost account",
+            "et": "Kulukonto"
+          },
+          "hints": {},
+          "scale": null,
+          "options": null,
+          "reference": "posting-account"
         }
       ],
       "scopes": [
@@ -37397,6 +37686,19 @@
               "et": "Roll"
             }
           },
+          "postingGroup": {
+            "title": "Posting group",
+            "type": [
+              "string",
+              "null"
+            ],
+            "default": null,
+            "x-reference": "resource-posting-group",
+            "x-labels": {
+              "en": "Posting group",
+              "et": "Konteerimisgrupp"
+            }
+          },
           "commandId": {
             "title": "Command id",
             "description": "Idempotency key: a new UUID for each intent, reused unchanged when the same command is retried.",
@@ -37520,6 +37822,20 @@
           "scale": null,
           "options": null,
           "reference": "resource-role"
+        },
+        {
+          "path": "postingGroup",
+          "kind": "text",
+          "required": false,
+          "nullable": true,
+          "labels": {
+            "en": "Posting group",
+            "et": "Konteerimisgrupp"
+          },
+          "hints": {},
+          "scale": null,
+          "options": null,
+          "reference": "resource-posting-group"
         }
       ],
       "scopes": [
@@ -37778,6 +38094,20 @@
             "description": "Left out, the stored value is kept; null clears it.",
             "x-null-clears": true
           },
+          "postingGroup": {
+            "title": "Posting group",
+            "type": [
+              "string",
+              "null"
+            ],
+            "x-reference": "resource-posting-group",
+            "x-labels": {
+              "en": "Posting group",
+              "et": "Konteerimisgrupp"
+            },
+            "description": "Left out, the stored value is kept; null clears it.",
+            "x-null-clears": true
+          },
           "commandId": {
             "title": "Command id",
             "description": "Idempotency key: a new UUID for each intent, reused unchanged when the same command is retried.",
@@ -37896,6 +38226,21 @@
           "scale": null,
           "options": null,
           "reference": "resource-role",
+          "nullClears": true
+        },
+        {
+          "path": "postingGroup",
+          "kind": "text",
+          "required": false,
+          "nullable": true,
+          "labels": {
+            "en": "Posting group",
+            "et": "Konteerimisgrupp"
+          },
+          "hints": {},
+          "scale": null,
+          "options": null,
+          "reference": "resource-posting-group",
           "nullClears": true
         }
       ],
@@ -68570,6 +68915,138 @@
       }
     },
     {
+      "name": "posting.resource-group-created",
+      "module": "finance",
+      "labels": {
+        "en": "Resource posting group created",
+        "et": "Ressursi konteerimisgrupp loodud"
+      },
+      "hints": {},
+      "schema": {
+        "title": "Resource posting group created",
+        "x-contract": "posting.resource-group-created",
+        "x-module": "finance",
+        "type": "object",
+        "properties": {
+          "code": {
+            "title": "Code",
+            "type": "string",
+            "x-labels": {
+              "en": "Code"
+            }
+          },
+          "description": {
+            "title": "Description",
+            "type": "string",
+            "x-labels": {
+              "en": "Description"
+            }
+          },
+          "productGroup": {
+            "title": "Product group",
+            "type": [
+              "string",
+              "null"
+            ],
+            "x-labels": {
+              "en": "Product group"
+            }
+          },
+          "costAccount": {
+            "title": "Cost account",
+            "type": [
+              "string",
+              "null"
+            ],
+            "x-labels": {
+              "en": "Cost account"
+            }
+          }
+        },
+        "required": [
+          "code",
+          "description",
+          "productGroup",
+          "costAccount"
+        ],
+        "additionalProperties": false,
+        "x-labels": {
+          "en": "Resource posting group created",
+          "et": "Ressursi konteerimisgrupp loodud"
+        }
+      }
+    },
+    {
+      "name": "posting.resource-group-updated",
+      "module": "finance",
+      "labels": {
+        "en": "Resource posting group updated",
+        "et": "Ressursi konteerimisgrupp muudetud"
+      },
+      "hints": {},
+      "schema": {
+        "title": "Resource posting group updated",
+        "x-contract": "posting.resource-group-updated",
+        "x-module": "finance",
+        "type": "object",
+        "properties": {
+          "code": {
+            "title": "Code",
+            "type": "string",
+            "x-labels": {
+              "en": "Code"
+            }
+          },
+          "version": {
+            "title": "Version",
+            "type": "integer",
+            "x-labels": {
+              "en": "Version"
+            }
+          },
+          "description": {
+            "title": "Description",
+            "type": "string",
+            "x-labels": {
+              "en": "Description"
+            }
+          },
+          "productGroup": {
+            "title": "Product group",
+            "type": [
+              "string",
+              "null"
+            ],
+            "x-labels": {
+              "en": "Product group"
+            }
+          },
+          "costAccount": {
+            "title": "Cost account",
+            "type": [
+              "string",
+              "null"
+            ],
+            "x-labels": {
+              "en": "Cost account"
+            }
+          }
+        },
+        "required": [
+          "code",
+          "version",
+          "description",
+          "productGroup",
+          "costAccount"
+        ],
+        "additionalProperties": false,
+        "x-labels": {
+          "en": "Resource posting group updated",
+          "et": "Ressursi konteerimisgrupp muudetud"
+        }
+      }
+    },
+    {
       "name": "posting.vendor-group-created",
       "module": "finance",
       "labels": {
@@ -95298,6 +95775,86 @@
       "filterLookups": {}
     },
     {
+      "name": "resource-posting-group.list",
+      "label": {
+        "en": "Resource posting groups",
+        "et": "Ressursi konteerimisgrupid"
+      },
+      "entity": "resource-posting-group",
+      "columns": [
+        {
+          "name": "id",
+          "type": "text",
+          "required": true,
+          "label": {
+            "en": "Id"
+          },
+          "hints": {
+            "hidden": true
+          }
+        },
+        {
+          "name": "code",
+          "type": "text",
+          "required": true,
+          "label": {
+            "en": "Code",
+            "et": "Kood"
+          }
+        },
+        {
+          "name": "description",
+          "type": "text",
+          "required": true,
+          "label": {
+            "en": "Description",
+            "et": "Kirjeldus"
+          }
+        },
+        {
+          "name": "productGroup",
+          "type": "reference",
+          "required": false,
+          "label": {
+            "en": "Product posting group",
+            "et": "Toote konteerimisgrupp"
+          },
+          "reference": {
+            "entity": "product-posting-group"
+          }
+        },
+        {
+          "name": "costAccount",
+          "type": "text",
+          "required": false,
+          "label": {
+            "en": "Cost account",
+            "et": "Kulukonto"
+          }
+        },
+        {
+          "name": "costAccountName",
+          "type": "text",
+          "required": false,
+          "label": {
+            "en": "Cost account name",
+            "et": "Kulukonto nimi"
+          }
+        }
+      ],
+      "filters": [],
+      "search": [
+        "code",
+        "description"
+      ],
+      "sortable": [
+        "code"
+      ],
+      "ranges": [],
+      "defaultSort": "code",
+      "filterLookups": {}
+    },
+    {
       "name": "general-posting-setup.list",
       "label": {
         "en": "General posting setup",
@@ -95520,6 +96077,80 @@
       ],
       "ranges": [],
       "defaultSort": "code",
+      "filterLookups": {}
+    },
+    {
+      "name": "tax-treatment-mapping.list",
+      "label": {
+        "en": "VAT treatment mappings",
+        "et": "Käibemaksukohtlemise vastavused"
+      },
+      "entity": "tax-treatment-mapping",
+      "columns": [
+        {
+          "name": "id",
+          "type": "text",
+          "required": true,
+          "label": {
+            "en": "Id"
+          },
+          "hints": {
+            "hidden": true
+          }
+        },
+        {
+          "name": "treatment",
+          "type": "enum",
+          "required": true,
+          "label": {
+            "en": "VAT treatment",
+            "et": "Käibemaksukohtlemine"
+          },
+          "options": [
+            {
+              "value": "eu",
+              "label": {
+                "en": "EU",
+                "et": "EL"
+              }
+            },
+            {
+              "value": "non-eu",
+              "label": {
+                "en": "Non-EU",
+                "et": "Väljaspool EL-i"
+              }
+            }
+          ]
+        },
+        {
+          "name": "rowCount",
+          "type": "integer",
+          "required": true,
+          "label": {
+            "en": "Rows",
+            "et": "Read"
+          }
+        },
+        {
+          "name": "version",
+          "type": "integer",
+          "required": true,
+          "label": {
+            "en": "Version",
+            "et": "Versioon"
+          }
+        }
+      ],
+      "filters": [
+        "treatment"
+      ],
+      "search": [],
+      "sortable": [
+        "treatment"
+      ],
+      "ranges": [],
+      "defaultSort": "treatment",
       "filterLookups": {}
     },
     {
@@ -109277,6 +109908,13 @@
               }
             },
             {
+              "value": "posting.create-resource-group",
+              "label": {
+                "en": "Create resource posting group",
+                "et": "Loo ressursi konteerimisgrupp"
+              }
+            },
+            {
               "value": "posting.create-vendor-group",
               "label": {
                 "en": "Create vendor posting group",
@@ -109302,6 +109940,13 @@
               "label": {
                 "en": "Change product posting group",
                 "et": "Muuda toote konteerimisgruppi"
+              }
+            },
+            {
+              "value": "posting.update-resource-group",
+              "label": {
+                "en": "Change resource posting group",
+                "et": "Muuda ressursi konteerimisgruppi"
               }
             },
             {
@@ -110969,6 +111614,94 @@
       ]
     },
     {
+      "entity": "resource-posting-group",
+      "label": {
+        "en": "Resource posting groups",
+        "et": "Ressursi konteerimisgrupid"
+      },
+      "stream": "finance.resource-posting-group",
+      "titleField": "code",
+      "history": true,
+      "journal": false,
+      "fields": [
+        {
+          "name": "id",
+          "type": "text",
+          "required": true,
+          "label": {
+            "en": "Id"
+          },
+          "hints": {
+            "hidden": true
+          }
+        },
+        {
+          "name": "code",
+          "type": "text",
+          "required": true,
+          "label": {
+            "en": "Code",
+            "et": "Kood"
+          }
+        },
+        {
+          "name": "description",
+          "type": "text",
+          "required": true,
+          "label": {
+            "en": "Description",
+            "et": "Kirjeldus"
+          }
+        },
+        {
+          "name": "productGroup",
+          "type": "reference",
+          "required": false,
+          "label": {
+            "en": "Product posting group",
+            "et": "Toote konteerimisgrupp"
+          },
+          "reference": {
+            "entity": "product-posting-group"
+          }
+        },
+        {
+          "name": "costAccount",
+          "type": "text",
+          "required": false,
+          "label": {
+            "en": "Cost account",
+            "et": "Kulukonto"
+          }
+        },
+        {
+          "name": "costAccountName",
+          "type": "text",
+          "required": false,
+          "label": {
+            "en": "Cost account name",
+            "et": "Kulukonto nimi"
+          }
+        }
+      ],
+      "related": [],
+      "actions": [
+        {
+          "command": "posting.update-resource-group",
+          "label": {
+            "en": "Edit",
+            "et": "Muuda"
+          },
+          "prefill": {
+            "code": "$self",
+            "description": "description",
+            "productGroup": "productGroup",
+            "costAccount": "costAccount"
+          }
+        }
+      ]
+    },
+    {
       "entity": "general-posting-setup",
       "label": {
         "en": "General posting setup",
@@ -111256,6 +111989,133 @@
           "prefill": {
             "category": "$self",
             "validFrom": "$today"
+          }
+        }
+      ]
+    },
+    {
+      "entity": "tax-treatment-mapping",
+      "label": {
+        "en": "VAT treatment mapping",
+        "et": "Käibemaksukohtlemise vastavus"
+      },
+      "stream": "finance.tax-treatment-mapping",
+      "titleField": "treatment",
+      "history": true,
+      "journal": false,
+      "fields": [
+        {
+          "name": "treatment",
+          "type": "enum",
+          "required": true,
+          "label": {
+            "en": "VAT treatment",
+            "et": "Käibemaksukohtlemine"
+          },
+          "options": [
+            {
+              "value": "eu",
+              "label": {
+                "en": "EU",
+                "et": "EL"
+              }
+            },
+            {
+              "value": "non-eu",
+              "label": {
+                "en": "Non-EU",
+                "et": "Väljaspool EL-i"
+              }
+            }
+          ],
+          "hints": {
+            "importance": "primary"
+          }
+        },
+        {
+          "name": "rows",
+          "type": "lines",
+          "required": true,
+          "label": {
+            "en": "Rows",
+            "et": "Read"
+          },
+          "fields": [
+            {
+              "name": "direction",
+              "type": "enum",
+              "required": true,
+              "label": {
+                "en": "Direction",
+                "et": "Suund"
+              },
+              "options": [
+                {
+                  "value": "sales",
+                  "label": {
+                    "en": "Sales",
+                    "et": "Müük"
+                  }
+                },
+                {
+                  "value": "purchase",
+                  "label": {
+                    "en": "Purchase",
+                    "et": "Ost"
+                  }
+                }
+              ]
+            },
+            {
+              "name": "category",
+              "type": "reference",
+              "required": true,
+              "label": {
+                "en": "Tax category",
+                "et": "Maksukategooria"
+              },
+              "reference": {
+                "entity": "tax-category"
+              }
+            },
+            {
+              "name": "effectiveCategory",
+              "type": "reference",
+              "required": true,
+              "label": {
+                "en": "Effective tax category",
+                "et": "Rakenduv maksukategooria"
+              },
+              "reference": {
+                "entity": "tax-category"
+              }
+            },
+            {
+              "name": "productGroup",
+              "type": "reference",
+              "required": false,
+              "label": {
+                "en": "Product posting group",
+                "et": "Toote konteerimisgrupp"
+              },
+              "reference": {
+                "entity": "product-posting-group"
+              }
+            }
+          ]
+        }
+      ],
+      "related": [],
+      "actions": [
+        {
+          "command": "tax.set-treatment-mapping",
+          "label": {
+            "en": "Edit",
+            "et": "Muuda"
+          },
+          "prefill": {
+            "treatment": "$self",
+            "rows": "rows"
           }
         }
       ]
@@ -116872,6 +117732,18 @@
           "reference": {
             "entity": "resource-role"
           }
+        },
+        {
+          "name": "postingGroup",
+          "type": "reference",
+          "required": false,
+          "label": {
+            "en": "Posting group",
+            "et": "Konteerimisgrupp"
+          },
+          "reference": {
+            "entity": "resource-posting-group"
+          }
         }
       ],
       "related": [],
@@ -116887,6 +117759,7 @@
             "name": "name",
             "calendarCode": "calendarCode",
             "roleCode": "roleCode",
+            "postingGroup": "postingGroup",
             "expectedVersion": "$version"
           }
         },
@@ -128444,6 +129317,10 @@
     },
     {
       "entity": "business-posting-group",
+      "filters": []
+    },
+    {
+      "entity": "resource-posting-group",
       "filters": []
     },
     {

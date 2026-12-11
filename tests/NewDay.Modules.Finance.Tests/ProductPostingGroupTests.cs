@@ -224,7 +224,8 @@ public sealed class ProductPostingGroupTests
         // [SCENARIO] ADR 0009 item 5: companies set up before product groups were master data have only codes in
         // the general posting setup; their revenue lines read "SI-1 SERVICES" until the group is created.
         WithCompany(new ProductGroupNameModule())
-            .GivenExecuted(NewAccount("3000", AccountCategory.Income), new SetGeneralPostingSetup(Id(), "DOMESTIC", "SERVICES", SalesAccount: "3000"))
+            .GivenExecuted(NewAccount("3000", AccountCategory.Income))
+            .Given(FinanceStreams.GeneralPostingSetup(Company, "DOMESTIC", "SERVICES"), new GeneralPostingSetupSet("DOMESTIC", "SERVICES", 1, "3000", null))
             .When(new NameProductGroup(Id(), "SERVICES"))
             .ThenEvents(new ProductGroupNamed("SERVICES"));
     }
@@ -319,11 +320,12 @@ public sealed class ProductPostingGroupTests
         var result = WithCompany()
             .GivenExecuted(
                 NewAccount("3000", AccountCategory.Income),
+                new CreateCustomerPostingGroup(Id(), "DOMESTIC", "Domestic"),
                 Services(),
-                new CreateProductPostingGroup(Id(), "GOODS", "Goods"),
-                new SetGeneralPostingSetup(Id(), "DOMESTIC", "SERVICES", SalesAccount: "3000"),
-                new SetGeneralPostingSetup(Id(), "DOMESTIC", "LICENCES", SalesAccount: "3000"))
-            .When(new SetGeneralPostingSetup(Id(), "EXPORT", "LICENCES", SalesAccount: "3000"));
+                new CreateProductPostingGroup(Id(), "GOODS", "Goods"))
+            .Given(FinanceStreams.GeneralPostingSetup(Company, "DOMESTIC", "LICENCES"), new GeneralPostingSetupSet("DOMESTIC", "LICENCES", 1, "3000", null))
+            .Given(FinanceStreams.GeneralPostingSetup(Company, "EXPORT", "LICENCES"), new GeneralPostingSetupSet("EXPORT", "LICENCES", 1, "3000", null))
+            .When(new SetGeneralPostingSetup(Id(), "DOMESTIC", "SERVICES", SalesAccount: "3000"));
         var kernel = result.Kernel;
         var lookup = Assert.Single(kernel.Catalog.Lookups, l => l.Entity == FinanceReadNames.ProductGroup);
         var scope = new ReadScope(TestContexts.Default.Tenant, Company, kernel, kernel, new ExplainService(kernel.Catalog, kernel));

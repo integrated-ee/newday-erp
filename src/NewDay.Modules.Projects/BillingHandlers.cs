@@ -1,4 +1,5 @@
 using NewDay.Kernel;
+using NewDay.Modules.Finance;
 using NewDay.Modules.Sales;
 
 namespace NewDay.Modules.Projects;
@@ -91,12 +92,42 @@ internal static class BillingHandlers
         var dimensions = project.Dimensions.Count == 0 ? null : project.Dimensions;
 
         // Decision 6 (M4): the request holds the entry's own description and its ids, never a text about the person; the
-        // line text is composed when the invoice is built (Reactor, decision 8).
-        var lines = ordered
-            .Select(e => e.Kind == ProjectEntryKind.Time
-                ? new SalesLine(e.Description, e.Quantity, e.UnitPrice, project.ProductGroup, project.TaxCategory, dimensions)
-                : new SalesLine(e.Description, 1m, e.Value, project.ProductGroup, project.TaxCategory, dimensions))
-            .ToArray();
+        // line text is composed when the invoice is built (Reactor, decision 8). A time entry whose resource belongs to
+        // a resource posting group with a product group uses that product group (spec posting-groups-setup PG12).
+        var groupErrors = new List<TypedError>();
+        var missingGroups = new HashSet<string>(StringComparer.Ordinal);
+        var lines = new SalesLine[ordered.Length];
+        for (var i = 0; i < ordered.Length; i++)
+        {
+            var e = ordered[i];
+            var productGroup = project.ProductGroup;
+            if (e.Kind == ProjectEntryKind.Time && e.ResourceId is { } resourceId
+                && ProjectRules.Resource(resourceId, reads) is { PostingGroup: { } resourceGroup })
+            {
+                var lookup = PostingSetup.ResourceProductGroup(reads.Context.Company, resourceGroup, "projectCode", reads);
+                if (!lookup.Found)
+                {
+                    if (missingGroups.Add(resourceGroup))
+                    {
+                        groupErrors.Add(lookup.Error!);
+                    }
+
+                    continue;
+                }
+
+                productGroup = lookup.ProductGroup ?? project.ProductGroup;
+            }
+
+            lines[i] = e.Kind == ProjectEntryKind.Time
+                ? new SalesLine(e.Description, e.Quantity, e.UnitPrice, productGroup, project.TaxCategory, dimensions)
+                : new SalesLine(e.Description, 1m, e.Value, productGroup, project.TaxCategory, dimensions);
+        }
+
+        if (ProjectRules.RefuseIfAny(groupErrors) is { } groupRefusal)
+        {
+            return groupRefusal;
+        }
+
         ProjectBillingLineRef[] refs = [.. ordered.Select(e => new ProjectBillingLineRef(e.EntryId, e.Kind, e.Date, e.ResourceId))];
         return Request(c.CommandId, project, c.PostingDate, c.DocumentDate, c.UpTo, c.DueDate, lines, ordered.Sum(e => e.Value), [.. ordered.Select(e => e.EntryId)], [], refs, reads);
     }

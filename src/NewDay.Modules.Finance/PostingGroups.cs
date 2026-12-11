@@ -63,8 +63,7 @@ public sealed record SetGeneralPostingSetup(
 
 /// <summary>
 /// Creates a product posting group, e.g. <c>SERVICES</c>: the product side of the general posting setup,
-/// with a description in the company's language that names revenue lines (e.g. "Teenused"). The general
-/// posting setup does not require the group to exist.
+/// with a description in the company's language that names revenue lines (e.g. "Teenused").
 /// </summary>
 /// <param name="CommandId">The idempotency key.</param>
 /// <param name="Code">1–20 characters: uppercase letters, digits, '.', '-' or '_'; unique per company.</param>
@@ -181,6 +180,15 @@ public sealed record AccountLookup(string? Account, TypedError? Error)
     public bool Found => Error is null;
 }
 
+/// <summary>The product posting group a resource posting group maps to, or why the resource group could not be resolved.</summary>
+/// <param name="ProductGroup">The product posting group code; null when the resource group has none or when <see cref="Error"/> is set.</param>
+/// <param name="Error">The missing-setup error, with the command that fixes it; null when the resource group exists.</param>
+public sealed record ProductGroupLookup(string? ProductGroup, TypedError? Error)
+{
+    /// <summary>True when the resource posting group exists (its <see cref="ProductGroup"/> may still be null).</summary>
+    public bool Found => Error is null;
+}
+
 /// <summary>
 /// The lookups posting handlers (sales, purchase) use to find accounts from setup. Each returns the
 /// account, or a typed error that names what is missing and suggests the command that sets it up:
@@ -264,6 +272,68 @@ public static class PostingSetup
         }
 
         return Postable(company, group.PayablesAccount, field, reads);
+    }
+
+    /// <summary>
+    /// The cost account of a resource posting group: <see cref="FinanceErrors.SetupMissingPostingGroup"/>
+    /// (suggesting <c>posting.create-resource-group</c>) when the group does not exist,
+    /// <see cref="FinanceErrors.SetupMissingAccount"/> (suggesting <c>posting.update-resource-group</c>) when it
+    /// has no cost account, and the account checks of a posting rule (<c>account.not-found</c>,
+    /// <c>account.blocked</c>).
+    /// </summary>
+    /// <param name="company">The company.</param>
+    /// <param name="resourceGroup">The resource's posting group code.</param>
+    /// <param name="field">JSON path of the field the error should point at, or null.</param>
+    /// <param name="reads">The read context.</param>
+    public static AccountLookup ResourceCostAccount(CompanyId company, string resourceGroup, string? field, IReadContext reads)
+    {
+        ArgumentNullException.ThrowIfNull(reads);
+        var group = Rules.IsCode(resourceGroup) ? reads.Get<ResourcePostingGroupState>(FinanceStreams.ResourcePostingGroup(company, resourceGroup)) : null;
+        if (group is null)
+        {
+            return Missing(new TypedError(
+                FinanceErrors.SetupMissingPostingGroup,
+                $"Resource posting group '{resourceGroup}' does not exist.",
+                field,
+                "resource-posting-group-exists",
+                new SuggestedCommand(Rules.Name<CreateResourcePostingGroup>(), $"Create resource posting group {resourceGroup} with a cost account.")));
+        }
+
+        if (group.CostAccount is null)
+        {
+            return Missing(new TypedError(
+                FinanceErrors.SetupMissingAccount,
+                $"Resource posting group {group.Code} has no cost account.",
+                field,
+                "cost-account-set",
+                new SuggestedCommand(Rules.Name<UpdateResourcePostingGroup>(), $"Set the cost account of resource posting group {group.Code}."),
+                ErrorArgs.Of(("setup", group.Code))));
+        }
+
+        return Postable(company, group.CostAccount, field, reads);
+    }
+
+    /// <summary>
+    /// The product posting group of a resource posting group: <see cref="FinanceErrors.SetupMissingPostingGroup"/>
+    /// (suggesting <c>posting.create-resource-group</c>) when the resource posting group does not exist; otherwise
+    /// its <see cref="ResourcePostingGroupState.ProductGroup"/> (which may be null when the group sets no override).
+    /// </summary>
+    /// <param name="company">The company.</param>
+    /// <param name="resourceGroup">The resource's posting group code.</param>
+    /// <param name="field">JSON path of the field the error should point at, or null.</param>
+    /// <param name="reads">The read context.</param>
+    public static ProductGroupLookup ResourceProductGroup(CompanyId company, string resourceGroup, string? field, IReadContext reads)
+    {
+        ArgumentNullException.ThrowIfNull(reads);
+        var group = Rules.IsCode(resourceGroup) ? reads.Get<ResourcePostingGroupState>(FinanceStreams.ResourcePostingGroup(company, resourceGroup)) : null;
+        return group is null
+            ? new ProductGroupLookup(null, new TypedError(
+                FinanceErrors.SetupMissingPostingGroup,
+                $"Resource posting group '{resourceGroup}' does not exist.",
+                field,
+                "resource-posting-group-exists",
+                new SuggestedCommand(Rules.Name<CreateResourcePostingGroup>(), $"Create resource posting group {resourceGroup}.")))
+            : new ProductGroupLookup(group.ProductGroup, null);
     }
 
     /// <summary>

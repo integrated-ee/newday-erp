@@ -39,6 +39,9 @@ public static class FinanceStreams
     /// <summary>Category of product posting group streams.</summary>
     public const string ProductPostingGroupCategory = "finance.product-posting-group";
 
+    /// <summary>Category of resource posting group streams.</summary>
+    public const string ResourcePostingGroupCategory = "finance.resource-posting-group";
+
     /// <summary>Category of general posting setup streams.</summary>
     public const string GeneralPostingSetupCategory = "finance.general-posting-setup";
 
@@ -111,6 +114,11 @@ public static class FinanceStreams
     /// <param name="company">The company.</param>
     /// <param name="code">The group code.</param>
     public static StreamId ProductPostingGroup(CompanyId company, string code) => StreamId.For(ProductPostingGroupCategory, Key(company, code));
+
+    /// <summary>The stream of a resource posting group.</summary>
+    /// <param name="company">The company.</param>
+    /// <param name="code">The group code.</param>
+    public static StreamId ResourcePostingGroup(CompanyId company, string code) => StreamId.For(ResourcePostingGroupCategory, Key(company, code));
 
     /// <summary>The stream of one general posting setup row (business group × product group).</summary>
     /// <param name="company">The company.</param>

@@ -179,10 +179,29 @@ internal static class PostingHandlers
         {
             errors.Add(CodeInvalid(c.BusinessGroup, "businessGroup"));
         }
+        else if (reads.Get<CustomerPostingGroupState>(FinanceStreams.CustomerPostingGroup(company, c.BusinessGroup)) is null
+            && reads.Get<VendorPostingGroupState>(FinanceStreams.VendorPostingGroup(company, c.BusinessGroup)) is null)
+        {
+            errors.Add(new TypedError(
+                FinanceErrors.PostingGroupNotFound,
+                $"Business posting group '{c.BusinessGroup}' does not exist as a customer or vendor posting group.",
+                "businessGroup",
+                "posting-group-exists",
+                new SuggestedCommand(Rules.Name<CreateCustomerPostingGroup>(), $"Create customer or vendor posting group {c.BusinessGroup} first.")));
+        }
 
         if (!Rules.IsCode(c.ProductGroup))
         {
             errors.Add(CodeInvalid(c.ProductGroup, "productGroup"));
+        }
+        else if (reads.Get<ProductPostingGroupState>(FinanceStreams.ProductPostingGroup(company, c.ProductGroup)) is null)
+        {
+            errors.Add(new TypedError(
+                FinanceErrors.PostingGroupNotFound,
+                $"Product posting group '{c.ProductGroup}' does not exist.",
+                "productGroup",
+                "posting-group-exists",
+                new SuggestedCommand(Rules.Name<CreateProductPostingGroup>(), $"Create product posting group {c.ProductGroup} first.")));
         }
 
         Rules.CheckOptionalAccount(company, c.SalesAccount, "salesAccount", reads, errors);

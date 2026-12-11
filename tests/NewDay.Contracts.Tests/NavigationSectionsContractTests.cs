@@ -103,8 +103,10 @@ public sealed class NavigationSectionsContractTests
         ("customer-posting-group.list", "setup", 10, "setup.admin"),
         ("vendor-posting-group.list", "setup", 20, "setup.admin"),
         ("product-posting-group.list", "setup", 30, "setup.admin"),
+        ("resource-posting-group.list", "setup", 35, "setup.admin"), // posting-groups-setup PG9 (#58)
         ("general-posting-setup.list", "setup", 40, "setup.admin"),
         ("tax-category.list", "setup", 50, "setup.admin"),
+        ("tax-treatment-mapping.list", "setup", 55, "setup.admin"), // posting-groups-setup PG22 (#58)
         ("accounting-period.list", "setup", 60, "setup.admin"),
         ("number-series.list", "setup", 70, "setup.admin"),
         ("calendar.list", "setup", 80, "setup.admin"),
