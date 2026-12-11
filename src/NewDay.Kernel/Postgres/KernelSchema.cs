@@ -621,6 +621,28 @@ public static class KernelSchema
         }
     }
 
+    /// <summary>
+    /// The installed kernel schema version, or null when the database has no kernel schema; reads only (the host's start
+    /// check with migration off, docs/specs/migration-off.md decision 5).
+    /// </summary>
+    /// <param name="dataSource">The tenant database.</param>
+    /// <param name="cancellationToken">Cancels the call.</param>
+    public static async Task<int?> InstalledVersionAsync(NpgsqlDataSource dataSource, CancellationToken cancellationToken = default)
+    {
+        ArgumentNullException.ThrowIfNull(dataSource);
+        await using var connection = await dataSource.OpenConnectionAsync(cancellationToken).ConfigureAwait(false);
+        return await VersionAsync(connection, null, cancellationToken).ConfigureAwait(false);
+    }
+
+    /// <summary>As <see cref="InstalledVersionAsync(NpgsqlDataSource, CancellationToken)"/>, on a connection the caller has open.</summary>
+    /// <param name="connection">An open connection to the tenant database.</param>
+    /// <param name="cancellationToken">Cancels the call.</param>
+    public static Task<int?> InstalledVersionAsync(NpgsqlConnection connection, CancellationToken cancellationToken = default)
+    {
+        ArgumentNullException.ThrowIfNull(connection);
+        return VersionAsync(connection, null, cancellationToken);
+    }
+
     /// <summary>The installed schema version, or null when the kernel's tables do not exist yet.</summary>
     private static async Task<int?> VersionAsync(NpgsqlConnection connection, NpgsqlTransaction? transaction, CancellationToken cancellationToken) =>
         await Sql.ScalarAsync(connection, transaction, "SELECT to_regclass('kernel_schema_version') IS NOT NULL", cancellationToken).ConfigureAwait(false) is true
