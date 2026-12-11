@@ -64,7 +64,9 @@ public sealed class NavigationSectionsContractTests
         ("inventory-posting-setup.list", "inventory", 80, "inventory.setup"),
         ("order-posting-setup.list", "inventory", 90, "inventory.setup"),
         ("production.order-list", "manufacturing", 10, null), // production-web.md (#517, PW1): the production entries first
+        ("production.shop-floor", "manufacturing", 15, null), // shop-floor-planning-board.md (#154, SF1)
         ("production.posting-list", "manufacturing", 20, null),
+        ("production.planning-board", "manufacturing", 25, null), // shop-floor-planning-board.md (#154, PB1)
         ("production.wip", "manufacturing", 30, null),
         ("production.wip-reconciliation", "manufacturing", 32, "cost.adjust"),
         ("production.absorption", "manufacturing", 35, null),

@@ -105,6 +105,18 @@ public sealed class ProductionWebContractTests
         Assert.Empty(placed);
     }
 
+    [Theory]
+    [InlineData("production.shop-floor", "shop-floor", 15, "Shop floor terminal", "Tootmistsehhi terminal")]
+    [InlineData("production.planning-board", "planning-board", 25, "Planning board", "Planeerimistahvel")]
+    public void SF1_PB1_shop_floor_and_planning_board_are_page_views_in_manufacturing(string id, string page, int navOrder, string en, string et)
+    {
+        // [SCENARIO] SF1, PB1 (docs/specs/shop-floor-planning-board.md, #154)
+        var view = View(id);
+        Assert.Equal(("page", page, "manufacturing", navOrder), (Str(view["kind"]), Str(view["page"]), Str(Obj(view["section"])["id"]), (int)Num(view["navOrder"])));
+        Assert.Equal((en, et), Label(view["title"]));
+        Assert.Null(view["scope"]);
+    }
+
     // ==== Thin form views and the forms with line grids =================================================================
 
     public static TheoryData<string, string, string, string?, bool> Forms() => new()

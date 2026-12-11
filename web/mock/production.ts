@@ -643,6 +643,17 @@ export class ProductionMock {
             ),
           params: rest,
         };
+      case "work-center.list":
+        return {
+          rows: Object.keys(WORK_CENTER_RATES).map((code) => ({
+            id: code,
+            code,
+            name: code,
+            kind: "internal",
+            blocked: false,
+          })),
+          params: rest,
+        };
       case "item.costing-method-change-effect": {
         // PW101's effect: GLUE at PLANT on 1 Jan 2027, the date of the change. The mock has it for that date only.
         const itemNo = rest.get("itemNo");
@@ -1077,6 +1088,10 @@ export class ProductionMock {
     switch (name) {
       case "production.create-order":
         return this.createOrder(p, companyId, simulate, commandId);
+      case "production.change-order":
+        return this.withOrder(p, companyId, commandId, (o) =>
+          this.changeOrder(o, p, simulate, commandId),
+        );
       case "production.release-order":
         return this.withOrder(p, companyId, commandId, (o) =>
           this.release(o, p, simulate, commandId),
@@ -1278,6 +1293,54 @@ export class ProductionMock {
       events: [event],
       apply: () => {
         this.orders.push(order);
+      },
+    };
+  }
+
+  private changeOrder(
+    o: Order,
+    p: Payload,
+    simulate: boolean,
+    commandId: string,
+  ): ProductionOutcome {
+    if (o.status === "closed") {
+      return refused(commandId, [
+        error(
+          "production.order-closed",
+          `Production order ${o.no} is closed.`,
+          "orderNo",
+          "order-open",
+        ),
+      ]);
+    }
+    const nextStart = text(p.startDate) || o.startDate;
+    const nextDue =
+      p.dueDate === undefined ? o.dueDate : text(p.dueDate) || null;
+    if (nextDue && nextDue < nextStart) {
+      return refused(commandId, [
+        error(
+          "production.date-invalid",
+          "Due date cannot be earlier than start date.",
+          "dueDate",
+          "due-after-start",
+        ),
+      ]);
+    }
+    const event: EventSummary = {
+      type: "production.order-changed",
+      stream: orderStream(o.companyId, o.no),
+      data: {
+        orderNo: o.no,
+        startDate: nextStart,
+        dueDate: nextDue,
+      },
+    };
+    return {
+      result: this.result(simulate, commandId, [event], [], []),
+      events: [event],
+      apply: () => {
+        o.startDate = nextStart;
+        o.dueDate = nextDue;
       },
     };
   }

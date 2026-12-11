@@ -25,6 +25,11 @@ const VatReturnsPage = vatPage('VatReturnsPage');
 const VatPeriodPage = vatPage('VatPeriodPage');
 // Setup → System and modules loads on first use too (spec system-modules §5).
 const SystemModulesPage = lazy(() => import('./system/SystemModulesPage').then((m) => ({ default: m.SystemModulesPage })));
+// Manufacturing shop floor terminal and planning board (spec shop-floor-planning-board #154).
+const manufacturingPage = (name: 'ShopFloorPage' | 'PlanningBoardPage') =>
+  lazy(() => import('./manufacturing/pages').then((m) => ({ default: m[name] })));
+const ShopFloorPage = manufacturingPage('ShopFloorPage');
+const PlanningBoardPage = manufacturingPage('PlanningBoardPage');
 
 function Loading({ children }: { children: ReactNode }) {
   return <Suspense fallback={null}>{children}</Suspense>;
@@ -79,6 +84,9 @@ function routes(apiBaseUrl: string) {
         <Route path="vat-returns/:returnCode/:periodStart" element={<Loading><VatPeriodPage /></Loading>} />
         {/* Setup → System and modules (spec system-modules section 5). */}
         <Route path="setup/system" element={<Loading><SystemModulesPage /></Loading>} />
+        {/* Manufacturing → Shop floor terminal and Planning board (spec shop-floor-planning-board #154). */}
+        <Route path="manufacturing/shop-floor" element={<Loading><ShopFloorPage /></Loading>} />
+        <Route path="manufacturing/planning-board" element={<Loading><PlanningBoardPage /></Loading>} />
         <Route path="catalog" element={<WidgetCatalogPage />} />
         <Route path="*" element={<NotFoundPage />} />
       </Route>

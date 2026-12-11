@@ -236,12 +236,14 @@ export interface ViewIssue {
   message: string;
 }
 
-/** The app pages a page view may name, with their address (spec reports-and-navigation-ui RN63, bank-web BW64, vat-returns-web). */
+/** The app pages a page view may name, with their address (spec reports-and-navigation-ui RN63, bank-web BW64, vat-returns-web, shop-floor-planning-board #154). */
 export const APP_PAGES: Readonly<Record<string, string>> = Object.freeze({
   reports: '/reports',
   'bank-statement-upload': '/bank/statements/upload',
   'vat-returns': '/vat-returns',
   'system-modules': '/setup/system',
+  'shop-floor': '/manufacturing/shop-floor',
+  'planning-board': '/manufacturing/planning-board',
 });
 
 /** The address of an app page, or undefined when the web app has no page of that name. */
