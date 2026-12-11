@@ -7,7 +7,8 @@
     official C# MCP SDK) Apache-2.0, Fluid.Core MIT (Liquid templates of documents; brings Parlot MIT), MailKit MIT (SMTP for email; brings MimeKit MIT and BouncyCastle.Cryptography MIT), PdfPig Apache-2.0 (tests only: text of rendered PDFs),
     Cel.NET Apache-2.0 (policy conditions, #32; brings Antlr4.Runtime.Standard BSD-3-Clause, Apache.Avro Apache-2.0,
     Google.Protobuf BSD-3-Clause, Grpc.Core.Api Apache-2.0, Newtonsoft.Json MIT, NodaTime Apache-2.0, System.CodeDom MIT),
-    BouncyCastle.Cryptography MIT (AES-256-GCM-SIV for sealing personal data, ADR 0024: .NET 10 has no GCM-SIV).
+    BouncyCastle.Cryptography MIT (AES-256-GCM-SIV for sealing personal data, ADR 0024: .NET 10 has no GCM-SIV; Ed25519 plugin package signing, #35),
+    Extism.Sdk and Extism.runtime.all BSD-3-Clause (WebAssembly plugin host runtime, #35).
   -->
   <PropertyGroup>
     <ManagePackageVersionsCentrally>true</ManagePackageVersionsCentrally>
@@ -25,6 +26,8 @@
     <PackageVersion Include="BouncyCastle.Cryptography" Version="2.7.0" />
     <PackageVersion Include="Cel.NET" Version="2.3.1" />
     <PackageVersion Include="Cronos" Version="0.13.0" />
+    <PackageVersion Include="Extism.Sdk" Version="1.10.0" />
+    <PackageVersion Include="Extism.runtime.all" Version="1.13.0" />
     <PackageVersion Include="Fluid.Core" Version="2.41.1" />
     <PackageVersion Include="MailKit" Version="4.18.2" />
     <PackageVersion Include="Microsoft.EntityFrameworkCore.Relational" Version="10.0.14" />

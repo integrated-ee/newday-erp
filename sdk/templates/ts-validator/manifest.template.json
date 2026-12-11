@@ -1,0 +1,19 @@
+{
+  "schemaVersion": 1,
+  "id": "partner.ts-validator",
+  "version": "1.0.0",
+  "abiVersion": "1",
+  "title": { "en": "TS validator", "et": "TS validaator" },
+  "description": { "en": "Starter TypeScript/JS validator merged with the deterministic WASI layer.", "et": "Algne TypeScript/JS validaator deterministliku WASI kihiga." },
+  "publisher": { "keyId": "partner-key-1", "name": "Partner Ltd" },
+  "wasm": { "digest": "sha256:0000000000000000000000000000000000000000000000000000000000000000", "size": 1, "requiresWasi": true },
+  "permissions": { "readCategories": [] },
+  "hooks": [
+    {
+      "kind": "Validator",
+      "target": "toy.deposit",
+      "function": "validate",
+      "validatorMode": "Enforcing"
+    }
+  ]
+}

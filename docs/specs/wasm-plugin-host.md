@@ -1,0 +1,102 @@
+# WebAssembly plugin host, signed packages and Rust plugin kit (#35)
+
+**Goal.** Partner code runs in-process as WebAssembly through Extism (Wasmtime underneath) with the same extension hooks as trusted in-process .NET modules (design rule 6: *same contract, different trust level*).
+
+**Status.** Implemented on branch `feat/35-wasm-plugin-host`.
+
+**Issues.** #35 (depends on #34 and #22; incorporates the #640 `GetWithVersion` requirement and the #653 / #683 licensing decision).
+
+**Design doc.** `docs/design/architecture.md` (*Extensibility and modules — Runtime, Packaging and distribution*, *Licence*).
+
+## Decisions
+
+1. **Runtime: `Extism.Sdk` 1.10.0 + `Extism.runtime.all` 1.13.0 (BSD-3-Clause).** Added to `Directory.Packages.props` and referenced by the new platform project `src/NewDay.Plugins/NewDay.Plugins.csproj`. `NewDay.Plugins` is a core platform project and references no business module (`NewDay.Modules.*`).
+2. **Fresh instance per call.** Every plugin invocation creates a fresh instance from the compiled Wasm module and disposes it in `finally`. No plugin linear memory or globals survive between commands, and fuel usage is strictly deterministic across runs and replays (spike Q6).
+3. **WASI off by default (Release 1).** Before handing bytes to Extism, the host parses the WebAssembly binary's import section (section 2) and refuses any module importing `wasi_snapshot_preview1` or `wasi_unstable` (`extensions.wasi-not-allowed`), as well as any unknown host import outside `extism:host/env` and our declared host functions (`extensions.unknown-import`). TypeScript/JS plugins requiring a deterministic WASI layer follow in #179.
+4. **Limits and failure isolation.** Every call enforces a fuel limit (default 50,000,000 instructions), a memory cap in 64 KiB WebAssembly pages (default 256 = 16 MiB), a wall-clock timeout (default 2 s), and cancellation. No .NET exception ever crosses the native FFI boundary (every host function wraps its body in a catch-all and records a failure sentinel on the per-call context). Every plugin failure maps to a stable typed error (`plugin.*`) and never crashes or poisons the host.
+5. **Host read functions recorded into `IReadContext`.** Plugins read ERP state exclusively through host functions bridged to `IReadContext`:
+   - `get_context()` — returns tenant, company, actor (`id`, `kind`), correlationId. **Never exposes `Provenance`** (design rule 7).
+   - `read_stream({ category, key })` — delegates to `IReadContext.Get<TState>`, recording a `VersionRead`.
+   - `read_stream_with_version({ category, key, expectedType? })` — delegates to `IReadContext.GetWithVersion<TState>`, returning `{ found, version, state }` and recording the exact same `VersionRead` (#640 parity with `GetWithVersionScenarios`).
+   - `read_record_version({ category, key, version })` — delegates to `IReadContext.GetVersion<TState>`, recording the record's current version.
+   - `report_progress(n)` — records diagnostic progress values (no state, no I/O).
+   - **Least privilege:** Every `read_*` call checks that `category` is declared in the package manifest's `permissions.readCategories` and is not a forbidden internal/personal-data category (`person-data.*`, `extensions.*`, `identity.*`, `number-series`). Undeclared or unknown categories fail the call with a typed error without touching the store.
+   - **Pass-through kernel exceptions:** If `IReadContext` throws `StreamNotLoadedException` (during a read-side rule session) or `OperationCanceledException`, the host function captures it on the call context, returns a sentinel to Wasm, and rethrows it in managed .NET after the native call returns.
+6. **Money as canonical decimal strings.** `PluginJson` serializes all `decimal` values as invariant strings (`"100.00"`, `"1.005"`) and accepts either JSON strings or numbers when deserializing back to C# `decimal`, so plugins never suffer binary floating-point rounding drift (spike Q6).
+7. **Same hooks through `ModuleCatalog`.** `IModuleBuilder` gains by-contract-name hook registration (`ValidateByName`, `DefaultByName`, `ContributeByName`, `ProvideByName`, `RuleByName`, `ReactByName`) resolved in a post-pass of `ModuleCatalog.Build`, plus optional defaulted-field ownership checks (`fields` on `Default` / `DefaultByName`). `WasmPluginModule : IModule` binds a verified signed extension package directly into `ModuleCatalog` for all five synchronous hook kinds:
+   - **Validator** (`enforcing` refuses on errors or plugin failure; `advisory` attaches errors/failures as `StepResult.Warnings`).
+   - **Defaulter** (returns patched command fields; cannot change `CommandId`; two modules claiming the same `(command, field)` fail at catalog build / install time).
+   - **Contributor** (returns events/records/errors; cannot modify or remove handler events; plugin failure refuses the command).
+   - **Provider** (exclusive or chained `ProviderSlot`, and named decision-rule providers `RuleProvider` per ADR 0041).
+   - **Sync reactor** (returns follow-up commands with deterministic `CommandId`s).
+8. **Signed packages (OCI-compatible bundle with Ed25519).** An extension package carries canonical UTF-8 `manifestJson`, raw `.wasm` bytes (SHA-256 digest and byte size verified against the manifest), and an Ed25519 signature over `manifestJson` verified against a configured `ExtensionTrustStore` using `BouncyCastle.Cryptography`. Unsigned, tampered, unknown-key, or WASI-importing packages are refused at install time.
+9. **Install / uninstall commands (`extensions.install`, `extensions.uninstall`).** Offered by `ExtensionsModule : IModule` (tenant-level, person-only, `setup.admin` scope, simulatable). State lives in versioned kernel-style records `extensions.package/{tenant}:{id}` and `extensions.registry/{tenant}`. `extensions.install` verifies signature, digest, WASI-off, exports, permissions, and hook conflicts against installed packages and the catalog; `extensions.uninstall` removes the package from the active registry and marks its package record `uninstalled`. `record.restore-version` on `extensions.package` / `extensions.registry` is refused.
+10. **Licence (#653 / #683).** The Rust partner plugin kit (`sdk/rust/newday-plugin-sdk`) lives in the repository under `AGPL-3.0-only` with the repository's Section 7 additional permission for WebAssembly plugins (no separate MIT fork). Reproducible `.wasm` fixtures are built with `--remap-path-prefix` so no local host path leaks into binaries (#655).
+
+## Scenarios
+
+### 1. Extism runtime, determinism and sandbox limits
+
+- **WPH1 — Fresh instance per call prevents state leakage.** Given a Wasm plugin with a mutable global counter, when called three times in a row, then every call observes counter `1` (no state survives between calls).
+- **WPH2 — Deterministic fuel limit.** Given a Wasm plugin with a runaway loop calling `report_progress` every 1,000 iterations and a fuel limit of `1_000_000`, when called five times in a row, then every call fails with `plugin.fuel-exhausted` at the exact same progress count.
+- **WPH3 — Memory page limit.** Given a Wasm plugin allocating 8 MiB and a limit of `64` pages (4 MiB), when called, then it fails with `plugin.memory-limit` and the host remains healthy.
+- **WPH4 — Wall-clock timeout.** Given a Wasm plugin with no fuel limit running an infinite loop and a timeout of `150 ms`, when called, then it fails with `plugin.timeout`.
+- **WPH5 — Cancellation.** Given a Wasm plugin running a long loop and a `CancellationToken` cancelled after `50 ms`, when called, then it fails with `plugin.cancelled`.
+- **WPH6 — Trap isolation.** Given a Wasm plugin that executes `unreachable`, when called 100 times in a row, then every call returns `plugin.trap`, no exception escapes, and subsequent valid calls succeed.
+- **WPH7 — Host function exception isolation.** Given a host read callback that throws an unexpected exception, when the plugin calls `read_stream`, then the exception never crosses native FFI, the call returns `plugin.host-function-failed`, and the host stays alive.
+- **WPH8 — Invalid / malformed plugin output.** Given a Wasm export returning invalid JSON or an incomplete validation object, when invoked as a validator, then the command is refused with `plugin.invalid-output`.
+- **WPH9 — WASI-importing binary refused.** Given a Wasm binary whose import section imports `wasi_snapshot_preview1`, when verified or loaded with WASI off, then it is refused with `extensions.wasi-not-allowed`.
+- **WPH10 — Unknown host import refused.** Given a Wasm binary importing an undeclared function from `env` or `extism:host/user`, when verified, then it is refused with `extensions.unknown-import`.
+
+### 2. Host read functions, read set and `GetWithVersion` parity (#640)
+
+- **WPH11 — `read_stream` records a `VersionRead`.** Given account `A1` at version 2, when a Wasm validator reads `toy.account/A1` via `read_stream`, then `StepResult.Reads` contains `toy.account/A1@2` and a concurrent commit to `A1` invalidates it in `ReadSet.FindChanged`.
+- **WPH12 — `read_stream` on missing stream records version 0.** Given account `Z1` does not exist, when a Wasm hook calls `read_stream`, then it receives `{ found: false, state: null }` and `StepResult.Reads` contains `toy.account/Z1@0`.
+- **WPH13 — `read_stream_with_version` returns committed event count.** Given account `A1` opened and deposited twice (3 events), when a Wasm hook reads `toy.account/A1` via `read_stream_with_version`, then it receives `{ found: true, version: 3, state: { balance: "125" ... } }` and records one `VersionRead` at version 3.
+- **WPH14 — `read_stream_with_version` returns record save count.** Given versioned record `toy-version.card/K` saved 3 times, when read via `read_stream_with_version`, then it receives `{ found: true, version: 3, state: ... }` and records `VersionRead` at 3; a missing card receives `{ found: false, version: 0, state: null }` and records `@0`.
+- **WPH15 — `read_stream_with_version` inside a multi-step plan sees overlay version and records committed version.** Given `A1` committed at version 1 and plan `[Deposit(A1, 5), ReadViaWasm(A1)]`, when simulated and executed, then step 1 observes version `2` and balance `"5"`, while `StepResult.Reads` records committed version `1`, `ObservedVersion = 2`, `PlanStep = 0`.
+- **WPH16 — `read_stream` + `read_stream_with_version` on same stream records one `VersionRead`.** Given both calls in one hook execution for `toy.account/A1`, then `StepResult.Reads` holds a single `VersionRead` for `toy.account/A1`.
+- **WPH17 — `read_stream_with_version` stale expected version refuses cleanly.** Given `A1` at version 2, when a Wasm validator checks `expectedVersion: 1`, then the command is refused with typed error and writes nothing; with `expectedVersion: 2` it succeeds.
+- **WPH18 — `read_stream_with_version` wrong expected type fails call.** Given `read_stream_with_version` passes an `expectedType` that does not match the registered state type of the category, then the host fails the call with `plugin.host-function-failed` (never silently returns null).
+- **WPH19 — `read_record_version` reads historical record version.** Given record `K` saved twice (`v1`, `v2`), when a Wasm hook calls `read_record_version(K, 1)`, then it receives `v1` and records current version `2` in the read set.
+- **WPH20 — Least-privilege read categories enforced.** Given a manifest permitting only `["toy.account"]`, when the plugin calls `read_stream` for `toy.settings/default`, then the host refuses with `plugin.read-not-permitted` without reading the stream.
+- **WPH21 — Provenance never reaches plugins (design rule 7).** Given a `CommandContext` with `Provenance("agent reason", sources)`, when a Wasm hook calls `get_context`, then the returned JSON has `tenantId`, `companyId`, `actor`, `correlationId` and zero `provenance` or `reason` fields.
+- **WPH22 — Decimal money crosses boundary as exact string.** Given a command carrying `1.005m`, when serialized to a Wasm plugin and returned, then the plugin receives `"1.005"` (not binary float) and rounds `1 × 1.005` cleanly to `1.01`.
+
+### 3. Extension hooks through `ModuleCatalog` (design rule 6)
+
+- **WPH23 — Wasm validator (enforcing and advisory).**
+  - Enforcing validator returning errors refuses the command before the handler runs; simulate and execute return identical results.
+  - Enforcing validator that traps or exhausts fuel refuses the command with `plugin.trap` / `plugin.fuel-exhausted`.
+  - Advisory validator returning errors (or failing) lets the command commit and attaches the errors to `StepResult.Warnings`.
+- **WPH24 — Wasm defaulter and field conflict detection.**
+  - Wasm defaulter fills empty fields on a command before validation and handler run; cannot alter `CommandId` (an attempt refuses with `plugin.invalid-output`).
+  - Two modules (in-process or Wasm) claiming the same `(command, field)` fail `ModuleCatalog.Build` with a clear conflict message (#34 + #35).
+- **WPH25 — Wasm contributor.**
+  - Wasm contributor emits additional events (or returns refusal errors) after the handler runs; cannot remove handler events; simulate and execute match.
+- **WPH26 — Wasm provider (exclusive, chained, and decision-rule provider).**
+  - Wasm exclusive provider fills an exclusive `ProviderSlot`; a second provider fails `ModuleCatalog.Build`.
+  - Wasm chained provider refines the previous value in registration order.
+  - Wasm named `rule-provider` registers on a decision rule (ADR 0041) and runs when the company binds that rule with `rule-binding.set`.
+- **WPH27 — Wasm sync reactor.**
+  - Wasm sync reactor reacts to a committed/decided event and returns follow-up commands with deterministic `CommandId`s that execute in the same atomic plan (and appear in `simulate`).
+
+### 4. Signed packages and `extensions.install` / `extensions.uninstall`
+
+- **WPH28 — Valid Ed25519 signed package installs cleanly (simulate = execute).** Given a package signed by a trusted key in `ExtensionTrustStore` and a person actor, when `extensions.install` is simulated then executed, then simulate returns the exact same saved records and writes nothing; execute saves `extensions.package/{tenant}:{id}` and adds the extension to `extensions.registry/{tenant}`.
+- **WPH29 — Unsigned, tampered manifest, tampered Wasm, or unknown key refused.**
+  - Missing/empty signature → `extensions.unsigned-package`.
+  - Unknown `keyId` → `extensions.untrusted-key`.
+  - Modified `manifestJson` after signing → `extensions.invalid-signature`.
+  - Modified `.wasm` bytes after manifest digest → `extensions.digest-mismatch`.
+- **WPH30 — Install-time hook conflict detection.**
+  - Installing the same extension ID twice → `extensions.already-installed`.
+  - Installing a package declaring a Wasm export that does not exist in the binary → `extensions.missing-export`.
+  - Installing a package whose defaulter claims a `(command, field)` already claimed by an installed extension → `extensions.defaulter-field-conflict`.
+  - Installing a package filling an exclusive slot already filled by an installed extension or core module → `extensions.slot-conflict`.
+  - Installing a package requesting a forbidden read category (`personal-data.*`) → `extensions.forbidden-category`.
+- **WPH31 — Person-only and `extensions.uninstall`.**
+  - Agent calling `extensions.install` or `extensions.uninstall` is refused (`extensions.person-required`).
+  - `extensions.uninstall` removes an installed extension from `extensions.registry/{tenant}`, marks `extensions.package/{tenant}:{id}` uninstalled, and frees its slots/fields so another extension can claim them. Uninstalling a missing extension refuses with `extensions.not-installed`.
+  - `record.restore-version` on `extensions.package` or `extensions.registry` is refused (`extensions.restore-not-supported`).
+- **WPH32 — Reproducible Rust fixture without host path leakage (#655).** Committed `.wasm` test fixtures built with `sdk/rust/newday-plugin-sdk` contain no local machine/user paths (`C:\Users\`, `/Users/`, `/home/`).

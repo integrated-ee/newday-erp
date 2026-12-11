@@ -50,6 +50,7 @@ public static class KernelJson
         if (canonical)
         {
             options.Converters.Add(new NormalizedDecimalConverter());
+            options.Converters.Add(new CanonicalJsonElementConverter());
         }
 
         options.Converters.Add(new StreamIdConverter());
@@ -165,6 +166,49 @@ public static class KernelJson
             writer.WriteNumberValue(value / 1.0000000000000000000000000000m);
     }
 
+    /// <summary>
+    /// Writes arbitrary <see cref="JsonElement"/> trees (e.g. <see cref="PartnerCommand.Payload"/>) canonically for
+    /// idempotency fingerprinting: object keys sorted ordinally and numeric tokens normalized via <see cref="decimal"/>
+    /// without trailing fractional zeros so reordered keys or <c>80.50</c> vs <c>80.5</c> produce the same fingerprint (#552).
+    /// </summary>
+    private sealed class CanonicalJsonElementConverter : JsonConverter<JsonElement>
+    {
+        public override JsonElement Read(ref Utf8JsonReader reader, Type typeToConvert, JsonSerializerOptions options) =>
+            JsonElement.ParseValue(ref reader);
+
+        public override void Write(Utf8JsonWriter writer, JsonElement value, JsonSerializerOptions options)
+        {
+            switch (value.ValueKind)
+            {
+                case JsonValueKind.Object:
+                    writer.WriteStartObject();
+                    foreach (var prop in value.EnumerateObject().OrderBy(p => p.Name, StringComparer.Ordinal))
+                    {
+                        writer.WritePropertyName(prop.Name);
+                        Write(writer, prop.Value, options);
+                    }
+
+                    writer.WriteEndObject();
+                    break;
+                case JsonValueKind.Array:
+                    writer.WriteStartArray();
+                    foreach (var item in value.EnumerateArray())
+                    {
+                        Write(writer, item, options);
+                    }
+
+                    writer.WriteEndArray();
+                    break;
+                case JsonValueKind.Number when value.TryGetDecimal(out var dec):
+                    writer.WriteNumberValue(dec / 1.0000000000000000000000000000m);
+                    break;
+                default:
+                    value.WriteTo(writer);
+                    break;
+            }
+        }
+    }
+
     /// <summary>Writes a value declared as <typeparamref name="TBase"/> as its runtime type, tagged with its contract name.</summary>
     private sealed class ContractConverter<TBase> : JsonConverter<TBase>
         where TBase : class
@@ -178,8 +222,14 @@ public static class KernelJson
         {
             var type = value.GetType();
             using var document = JsonSerializer.SerializeToDocument(value, type, options);
+            var contractName = value switch
+            {
+                PartnerCommand pc => pc.ContractName,
+                PartnerEvent pe => pe.EventType,
+                _ => ContractNameAttribute.Of(type) ?? type.FullName,
+            };
             writer.WriteStartObject();
-            writer.WriteString("$type", ContractNameAttribute.Of(type) ?? type.FullName);
+            writer.WriteString("$type", contractName);
             foreach (var property in document.RootElement.EnumerateObject())
             {
                 property.WriteTo(writer);

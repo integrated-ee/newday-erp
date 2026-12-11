@@ -1,0 +1,15 @@
+<Project Sdk="Microsoft.NET.Sdk">
+
+  <ItemGroup>
+    <ProjectReference Include="..\..\src\NewDay.Contracts\NewDay.Contracts.csproj" />
+    <ProjectReference Include="..\..\src\NewDay.Host\NewDay.Host.csproj" />
+    <ProjectReference Include="..\..\src\NewDay.Kernel.Testing\NewDay.Kernel.Testing.csproj" />
+    <ProjectReference Include="..\..\src\NewDay.Plugins\NewDay.Plugins.csproj" />
+    <ProjectReference Include="..\..\tools\NewDay.PluginCli\NewDay.PluginCli.csproj" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <Content Include="wasm\*.wasm" CopyToOutputDirectory="PreserveNewest" />
+  </ItemGroup>
+
+</Project>

@@ -28,7 +28,7 @@ public sealed partial class ModuleCatalog
     private HashSet<string>? _customFieldEntities;
     private readonly Dictionary<Type, List<Func<Command, IReadContext, Command>>> _defaulters = [];
     private readonly Dictionary<Type, List<Func<Command, IReadContext, IEnumerable<TypedError>>>> _validators = [];
-    private readonly Dictionary<Type, List<Func<Command, Decision, IReadContext, Contribution>>> _contributors = [];
+    private readonly Dictionary<Type, List<RegisteredContributor>> _contributors = [];
     private readonly Dictionary<string, SlotRegistration> _slots = new(StringComparer.Ordinal);
     private readonly Dictionary<Type, List<Func<Event, IReadContext, IEnumerable<Command>>>> _syncReactors = [];
     private readonly Dictionary<Type, List<object>> _asyncReactors = [];
@@ -416,8 +416,11 @@ public sealed partial class ModuleCatalog
             module.Register(new Builder(catalog, module.Name));
         }
 
+        catalog.ResolveNamedHooks();
         catalog.ApplyRecordExtensions();
+        catalog.ApplyRecordUiExtensions();
         catalog.ApplyViewKeywords();
+        catalog.ApplyViewExtensions();
         catalog.BuildPartitionVocabulary();
         catalog.CheckRecordProjections();
         catalog.CheckListIndexes();
@@ -438,6 +441,7 @@ public sealed partial class ModuleCatalog
 
         // A pending approval stores its commands as JSON; the inventory reads them as these types (personal-data 12 (v)).
         PersonalDataInventory.RegisterCommands(catalog._handlers.Select(h => KeyValuePair.Create(h.Key, h.Value.ContractName)));
+        catalog.NotifyCatalogBuilt();
         return catalog;
     }
 
@@ -653,7 +657,7 @@ public sealed partial class ModuleCatalog
 
     internal IReadOnlyList<Func<Command, IReadContext, IEnumerable<TypedError>>> Validators(Type commandType) => _validators.TryGetValue(commandType, out var l) ? l : [];
 
-    internal IReadOnlyList<Func<Command, Decision, IReadContext, Contribution>> Contributors(Type commandType) => _contributors.TryGetValue(commandType, out var l) ? l : [];
+    internal IReadOnlyList<RegisteredContributor> Contributors(Type commandType) => _contributors.TryGetValue(commandType, out var l) ? l : [];
 
     internal IReadOnlyList<Func<Event, IReadContext, IEnumerable<Command>>> SyncReactors(Type eventType) => _syncReactors.TryGetValue(eventType, out var l) ? l : [];
 
@@ -667,7 +671,7 @@ public sealed partial class ModuleCatalog
         return slot.Mode == mode ? slot.Providers : throw new InvalidOperationException($"Slot '{slotName}' was registered as {slot.Mode}, used as {mode}.");
     }
 
-    /// <summary>Appends the related lists and actions modules added to other modules' records (<see cref="IModuleBuilder.ExtendRecord"/>).</summary>
+    /// <summary>Appends the related lists and actions modules added to other modules' records (<c>IModuleBuilder.ExtendRecord</c>).</summary>
     /// <summary>Appends the keywords modules added to other modules' views (<see cref="IModuleBuilder.ViewKeywords"/>).</summary>
     private void ApplyViewKeywords()
     {
@@ -1272,7 +1276,7 @@ public sealed partial class ModuleCatalog
             {
                 catalog._problems.Add($"Command {typeof(TCommand).Name} has two handlers (modules '{existing.Module}' and '{moduleName}').");
             }
-            else if (name is not null && catalog._handlers.Values.Any(h => h.ContractName == name))
+            else if (name is not null && (catalog._handlers.Values.Any(h => h.ContractName == name) || catalog._partnerCommands.ContainsKey(name)))
             {
                 catalog._problems.Add($"Contract name '{name}' is used by two commands.");
             }
@@ -1293,7 +1297,7 @@ public sealed partial class ModuleCatalog
                 return this;
             }
 
-            if (!catalog._eventTypes.TryAdd(name, typeof(TEvent)))
+            if (catalog._partnerEvents.ContainsKey(name) || !catalog._eventTypes.TryAdd(name, typeof(TEvent)))
             {
                 catalog._problems.Add($"Contract name '{name}' is used by two events.");
                 return this;
@@ -1525,19 +1529,28 @@ public sealed partial class ModuleCatalog
         }
 
         public IModuleBuilder Default<TCommand>(ICommandDefaulter<TCommand> defaulter)
+            where TCommand : Command => Default(defaulter, []);
+
+        public IModuleBuilder Default<TCommand>(ICommandDefaulter<TCommand> defaulter, IReadOnlyList<string> fields)
             where TCommand : Command
         {
             ArgumentNullException.ThrowIfNull(defaulter);
+            ArgumentNullException.ThrowIfNull(fields);
+            catalog.ClaimDefaulterFields(moduleName, typeof(TCommand), ContractNameAttribute.Of(typeof(TCommand)) ?? typeof(TCommand).Name, fields);
             Add(catalog._defaulters, typeof(TCommand), (c, r) => defaulter.Default((TCommand)c, r));
             catalog.HookCommand(moduleName, "defaulter", typeof(TCommand));
             return this;
         }
 
         public IModuleBuilder Validate<TCommand>(ICommandValidator<TCommand> validator)
+            where TCommand : Command => Validate(validator, ValidatorMode.Enforcing);
+
+        public IModuleBuilder Validate<TCommand>(ICommandValidator<TCommand> validator, ValidatorMode mode)
             where TCommand : Command
         {
             ArgumentNullException.ThrowIfNull(validator);
-            Add(catalog._validators, typeof(TCommand), (c, r) => validator.Validate((TCommand)c, r));
+            var target = mode == ValidatorMode.Advisory ? catalog._advisoryValidators : catalog._validators;
+            Add(target, typeof(TCommand), (c, r) => validator.Validate((TCommand)c, r));
             catalog.HookCommand(moduleName, "validator", typeof(TCommand));
             return this;
         }
@@ -1546,7 +1559,7 @@ public sealed partial class ModuleCatalog
             where TCommand : Command
         {
             ArgumentNullException.ThrowIfNull(contributor);
-            Add(catalog._contributors, typeof(TCommand), (c, d, r) => contributor.Contribute((TCommand)c, d, r));
+            Add(catalog._contributors, typeof(TCommand), new RegisteredContributor(moduleName, (c, d, r) => contributor.Contribute((TCommand)c, d, r)));
             catalog.HookCommand(moduleName, "contributor", typeof(TCommand));
             return this;
         }
@@ -1563,6 +1576,21 @@ public sealed partial class ModuleCatalog
         {
             catalog._hooks.Add((moduleName, $"a provider of slot '{slot?.Name}', which other modules' commands call", () => false));
             return AddProvider(slot!, SlotMode.Exclusive, provider);
+        }
+
+        public IModuleBuilder DeclareSlot<TRequest, TResult>(ProviderSlot<TRequest, TResult> slot)
+        {
+            ArgumentNullException.ThrowIfNull(slot);
+            if (!catalog._slots.TryGetValue(slot.Name, out var registration))
+            {
+                catalog._slots[slot.Name] = new(slot.Mode, typeof(TRequest), typeof(TResult), []);
+            }
+            else if (registration.Mode != slot.Mode || registration.RequestType != typeof(TRequest) || registration.ResultType != typeof(TResult))
+            {
+                catalog._problems.Add($"Slot '{slot.Name}' is declared twice with different types or modes (module '{moduleName}').");
+            }
+
+            return this;
         }
 
         public IModuleBuilder Provide<TRequest, TResult>(ProviderSlot<TRequest, TResult> slot, IChainedProvider<TRequest, TResult> provider)
@@ -1736,6 +1764,22 @@ public sealed partial class ModuleCatalog
             return this;
         }
 
+        public IModuleBuilder ExtendRecord(string entity, RecordExtension extension)
+        {
+            ArgumentException.ThrowIfNullOrWhiteSpace(entity);
+            ArgumentNullException.ThrowIfNull(extension);
+            catalog._recordUiExtensions.Add((moduleName, entity, extension));
+            return this;
+        }
+
+        public IModuleBuilder ExtendView(ViewExtension extension)
+        {
+            ArgumentNullException.ThrowIfNull(extension);
+            ArgumentException.ThrowIfNullOrWhiteSpace(extension.ViewId);
+            catalog._viewUiExtensions.Add((moduleName, extension));
+            return this;
+        }
+
         public IModuleBuilder Query(QueryDefinition query)
         {
             ArgumentNullException.ThrowIfNull(query);
@@ -1869,6 +1913,84 @@ public sealed partial class ModuleCatalog
         public IModuleBuilder CompanyCountryPacks(ICompanyCountryPacks reader)
         {
             catalog.DeclareCompanyCountryPacks(moduleName, reader);
+            return this;
+        }
+
+        public IModuleBuilder ValidateByName(string commandName, Func<Command, IReadContext, IEnumerable<TypedError>> validator, ValidatorMode mode = ValidatorMode.Enforcing)
+        {
+            ArgumentException.ThrowIfNullOrWhiteSpace(commandName);
+            ArgumentNullException.ThrowIfNull(validator);
+            catalog._pendingNamedHooks.Add(new PendingValidator(moduleName, commandName, validator, mode));
+            return this;
+        }
+
+        public IModuleBuilder DefaultByName(string commandName, Func<Command, IReadContext, Command> defaulter, IReadOnlyList<string>? fields = null)
+        {
+            ArgumentException.ThrowIfNullOrWhiteSpace(commandName);
+            ArgumentNullException.ThrowIfNull(defaulter);
+            catalog._pendingNamedHooks.Add(new PendingDefaulter(moduleName, commandName, defaulter, fields));
+            return this;
+        }
+
+        public IModuleBuilder ContributeByName(string commandName, Func<Command, Decision, IReadContext, Contribution> contributor)
+        {
+            ArgumentException.ThrowIfNullOrWhiteSpace(commandName);
+            ArgumentNullException.ThrowIfNull(contributor);
+            catalog._pendingNamedHooks.Add(new PendingContributor(moduleName, commandName, contributor));
+            return this;
+        }
+
+        public IModuleBuilder ProvideByName(string slotName, SlotMode mode, Func<object, object?, IReadContext, object> provider)
+        {
+            ArgumentException.ThrowIfNullOrWhiteSpace(slotName);
+            ArgumentNullException.ThrowIfNull(provider);
+            catalog._pendingNamedHooks.Add(new PendingProvider(moduleName, slotName, mode, provider));
+            return this;
+        }
+
+        public IModuleBuilder RuleByName(string slotName, RuleProviderDefinition definition, Func<object, object?, IReadContext, object> provider)
+        {
+            ArgumentException.ThrowIfNullOrWhiteSpace(slotName);
+            ArgumentNullException.ThrowIfNull(definition);
+            ArgumentNullException.ThrowIfNull(provider);
+            catalog._pendingNamedHooks.Add(new PendingRuleProvider(moduleName, slotName, definition, provider));
+            return this;
+        }
+
+        public IModuleBuilder ReactByName(string eventName, Func<Event, IReadContext, IEnumerable<Command>> reactor)
+        {
+            ArgumentException.ThrowIfNullOrWhiteSpace(eventName);
+            ArgumentNullException.ThrowIfNull(reactor);
+            catalog._pendingNamedHooks.Add(new PendingSyncReactor(moduleName, eventName, reactor));
+            return this;
+        }
+
+        public IModuleBuilder OnCatalogBuilt(Action<ICatalogTypeLookup> callback)
+        {
+            ArgumentNullException.ThrowIfNull(callback);
+            catalog._onCatalogBuilt.Add(callback);
+            return this;
+        }
+
+        public IModuleBuilder PartnerCommand(PartnerCommandDefinition definition, Func<PartnerCommand, IReadContext, Decision> handler)
+        {
+            ArgumentNullException.ThrowIfNull(definition);
+            ArgumentNullException.ThrowIfNull(handler);
+            catalog.RegisterPartnerCommand(moduleName, definition, handler);
+            return this;
+        }
+
+        public IModuleBuilder PartnerEvent(PartnerEventDefinition definition)
+        {
+            ArgumentNullException.ThrowIfNull(definition);
+            catalog.RegisterPartnerEvent(moduleName, definition);
+            return this;
+        }
+
+        public IModuleBuilder PartnerRecord(PartnerRecordDefinition definition)
+        {
+            ArgumentNullException.ThrowIfNull(definition);
+            catalog.RegisterPartnerRecord(moduleName, definition);
             return this;
         }
 

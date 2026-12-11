@@ -264,6 +264,15 @@ internal sealed class KernelModule(ModuleCatalog catalog) : IModule
             return CustomFieldRules.RefuseRestore();
         }
 
+        if (record is { } partnerRec && catalog.PartnerRecordOf(partnerRec.Category) is not null)
+        {
+            return Decision.Refuse(new TypedError(
+                RecordErrorCodes.NotARecord,
+                $"Partner record '{partnerRec.Category}' cannot be restored directly with record.restore-version; use the partner module's commands.",
+                "record",
+                "partner-record-not-restorable"));
+        }
+
         return record is { } r && catalog.IsRecord(r.Category) && !catalog.IsInternalRecord(r.Category)
             ? MasterData.Restore(reads, r, c.Version)
             : Decision.Refuse(new TypedError(

@@ -251,11 +251,31 @@ public interface IModuleBuilder
     IModuleBuilder Default<TCommand>(ICommandDefaulter<TCommand> defaulter)
         where TCommand : Command;
 
+    /// <summary>
+    /// Registers a defaulter for a command type declaring the command fields it owns (spec docs/specs/wasm-plugin-host.md WPH24).
+    /// Two modules claiming the same <c>(command, field)</c> fail catalog build at startup / install time.
+    /// </summary>
+    /// <typeparam name="TCommand">The command type.</typeparam>
+    /// <param name="defaulter">The defaulter.</param>
+    /// <param name="fields">The command field names this defaulter sets (case-insensitive).</param>
+    IModuleBuilder Default<TCommand>(ICommandDefaulter<TCommand> defaulter, IReadOnlyList<string> fields)
+        where TCommand : Command => Default(defaulter);
+
     /// <summary>Registers a validator for a command type (any module may add one).</summary>
     /// <typeparam name="TCommand">The command type.</typeparam>
     /// <param name="validator">The validator.</param>
     IModuleBuilder Validate<TCommand>(ICommandValidator<TCommand> validator)
         where TCommand : Command;
+
+    /// <summary>
+    /// Registers a validator for a command type as enforcing or advisory (spec docs/specs/wasm-plugin-host.md WPH23).
+    /// Advisory validators attach their errors to <see cref="StepResult.Warnings"/> and never refuse the command.
+    /// </summary>
+    /// <typeparam name="TCommand">The command type.</typeparam>
+    /// <param name="validator">The validator.</param>
+    /// <param name="mode">Whether failures refuse the command or warn.</param>
+    IModuleBuilder Validate<TCommand>(ICommandValidator<TCommand> validator, ValidatorMode mode)
+        where TCommand : Command => Validate(validator);
 
     /// <summary>Registers a contributor for a command type (any module may add one).</summary>
     /// <typeparam name="TCommand">The command type.</typeparam>
@@ -288,6 +308,15 @@ public interface IModuleBuilder
     /// <param name="slot">The slot; must be <see cref="SlotMode.Exclusive"/>.</param>
     /// <param name="provider">The provider.</param>
     IModuleBuilder Provide<TRequest, TResult>(ProviderSlot<TRequest, TResult> slot, IProvider<TRequest, TResult> provider);
+
+    /// <summary>
+    /// Declares a provider slot's request and result types on the catalog without filling it yet, so by-name providers
+    /// (such as WebAssembly plugins, #35) can bind to the slot even when no in-process provider is registered.
+    /// </summary>
+    /// <typeparam name="TRequest">The slot's request type.</typeparam>
+    /// <typeparam name="TResult">The slot's result type.</typeparam>
+    /// <param name="slot">The slot.</param>
+    IModuleBuilder DeclareSlot<TRequest, TResult>(ProviderSlot<TRequest, TResult> slot) => this;
 
     /// <summary>Adds a step to a chained provider slot.</summary>
     /// <typeparam name="TRequest">The slot's request type.</typeparam>
@@ -461,6 +490,25 @@ public interface IModuleBuilder
     /// <exception cref="ArgumentException">The id is empty.</exception>
     IModuleBuilder ViewKeywords(string viewId, IReadOnlyDictionary<string, IReadOnlyList<string>> keywords);
 
+    /// <summary>
+    /// Extends another module's record read with actions, related lists, named field sections, field order and hidden
+    /// fields (#553, spec <c>docs/specs/ui-extensions.md</c>). Ignored with a notice when no installed module registers
+    /// <paramref name="entity"/>.
+    /// </summary>
+    /// <param name="entity">Target entity name.</param>
+    /// <param name="extension">The UI extension to merge onto the record.</param>
+    IModuleBuilder ExtendRecord(string entity, RecordExtension extension) =>
+        throw new NotSupportedException("ExtendRecord(entity, RecordExtension) is not implemented by this builder.");
+
+    /// <summary>
+    /// Extends a registered grid or form view with column additions/relabels/hiding/reordering, toolbar list actions,
+    /// filter-bar fields or form sections (#553, spec <c>docs/specs/ui-extensions.md</c>). Ignored with a notice when no
+    /// installed module registers the target view.
+    /// </summary>
+    /// <param name="extension">The view extension to merge into the view JSON.</param>
+    IModuleBuilder ExtendView(ViewExtension extension) =>
+        throw new NotSupportedException("ExtendView(ViewExtension) is not implemented by this builder.");
+
     /// <summary>Declares that this module is a localization pack for a country or a group of countries.</summary>
     /// <param name="pack">The pack.</param>
     IModuleBuilder CountryPack(CountryPack pack);
@@ -494,6 +542,127 @@ public interface IModuleBuilder
     /// <summary>Registers how a company's country and applied packs are read (spec system-modules §1). At most one module registers it.</summary>
     /// <param name="reader">The reader.</param>
     IModuleBuilder CompanyCountryPacks(ICompanyCountryPacks reader);
+
+    /// <summary>
+    /// Registers a validator targeting a command by contract name (resolved after all modules register, so sandboxed
+    /// plugin adapters need no compile-time reference to business modules; spec docs/specs/wasm-plugin-host.md).
+    /// </summary>
+    /// <param name="commandName">The target command's contract name, e.g. <c>sales.post-invoice</c>.</param>
+    /// <param name="validator">Pure validator function.</param>
+    /// <param name="mode">Enforcing (default) or advisory.</param>
+    IModuleBuilder ValidateByName(string commandName, Func<Command, IReadContext, IEnumerable<TypedError>> validator, ValidatorMode mode = ValidatorMode.Enforcing) =>
+        throw new NotSupportedException("This module builder does not support by-name hook registration.");
+
+    /// <summary>Registers a defaulter targeting a command by contract name, with optional owned field names for conflict detection.</summary>
+    /// <param name="commandName">The target command's contract name.</param>
+    /// <param name="defaulter">Pure defaulter function.</param>
+    /// <param name="fields">Optional command field names this defaulter claims.</param>
+    IModuleBuilder DefaultByName(string commandName, Func<Command, IReadContext, Command> defaulter, IReadOnlyList<string>? fields = null) =>
+        throw new NotSupportedException("This module builder does not support by-name hook registration.");
+
+    /// <summary>Registers a contributor targeting a command by contract name.</summary>
+    /// <param name="commandName">The target command's contract name.</param>
+    /// <param name="contributor">Pure contributor function.</param>
+    IModuleBuilder ContributeByName(string commandName, Func<Command, Decision, IReadContext, Contribution> contributor) =>
+        throw new NotSupportedException("This module builder does not support by-name hook registration.");
+
+    /// <summary>
+    /// Registers an exclusive or chained provider targeting a declared slot by name. The catalog resolves the slot's
+    /// request and result types after all modules register.
+    /// </summary>
+    /// <param name="slotName">The slot name.</param>
+    /// <param name="mode">Exclusive or chained.</param>
+    /// <param name="provider">Function receiving <c>(request, previousOrNull, reads)</c> and returning the result.</param>
+    IModuleBuilder ProvideByName(string slotName, SlotMode mode, Func<object, object?, IReadContext, object> provider) =>
+        throw new NotSupportedException("This module builder does not support by-name hook registration.");
+
+    /// <summary>Registers a named rule provider on a declared decision rule by slot name (ADR 0041).</summary>
+    /// <param name="slotName">The decision rule slot name.</param>
+    /// <param name="definition">The provider's name, title and description.</param>
+    /// <param name="provider">Function receiving <c>(request, previous, reads)</c> and returning the refined result.</param>
+    IModuleBuilder RuleByName(string slotName, RuleProviderDefinition definition, Func<object, object?, IReadContext, object> provider) =>
+        throw new NotSupportedException("This module builder does not support by-name hook registration.");
+
+    /// <summary>Registers a synchronous reactor targeting an event by contract name.</summary>
+    /// <param name="eventName">The target event's contract name.</param>
+    /// <param name="reactor">Pure reactor function returning follow-up commands.</param>
+    IModuleBuilder ReactByName(string eventName, Func<Event, IReadContext, IEnumerable<Command>> reactor) =>
+        throw new NotSupportedException("This module builder does not support by-name hook registration.");
+
+    /// <summary>
+    /// Registers a callback invoked once the catalog has collected every module's commands, events, categories and
+    /// slots, so dynamic adapters (such as WebAssembly plugin hosts) can resolve registered CLR types by contract name.
+    /// </summary>
+    /// <param name="callback">Receives the read-only catalog type lookup.</param>
+    IModuleBuilder OnCatalogBuilt(Action<ICatalogTypeLookup> callback) => this;
+
+    /// <summary>Registers a manifest-driven partner command (#552, spec <c>docs/specs/wasm-partner-modules.md</c>).</summary>
+    /// <param name="definition">Command contract metadata and field schema.</param>
+    /// <param name="handler">Pure handler returning a <see cref="Decision"/>.</param>
+    IModuleBuilder PartnerCommand(PartnerCommandDefinition definition, Func<PartnerCommand, IReadContext, Decision> handler) =>
+        throw new NotSupportedException("This module builder does not support partner commands.");
+
+    /// <summary>Registers a manifest-driven partner event (#552).</summary>
+    /// <param name="definition">Event contract metadata, schema version and field schema.</param>
+    IModuleBuilder PartnerEvent(PartnerEventDefinition definition) =>
+        throw new NotSupportedException("This module builder does not support partner events.");
+
+    /// <summary>Registers a manifest-driven versioned partner record category with optional schema migrations (#552).</summary>
+    /// <param name="definition">Record category metadata, schema version, fields and migrations.</param>
+    IModuleBuilder PartnerRecord(PartnerRecordDefinition definition) =>
+        throw new NotSupportedException("This module builder does not support partner records.");
+}
+
+/// <summary>
+/// Read-only lookup of registered contract types and slots on a built <c>ModuleCatalog</c>, used by dynamic plugin
+/// adapters without coupling them to concrete business module assemblies.
+/// </summary>
+public interface ICatalogTypeLookup
+{
+    /// <summary>The state CLR type registered for a stream, record or sync-projection category, or null.</summary>
+    /// <param name="category">The stream category.</param>
+    Type? StateType(string category);
+
+    /// <summary>True when <paramref name="category"/> is a versioned record category.</summary>
+    /// <param name="category">The category.</param>
+    bool IsRecord(string category);
+
+    /// <summary>The command CLR type for a contract name, or null.</summary>
+    /// <param name="contractName">The command contract name.</param>
+    Type? CommandType(string contractName);
+
+    /// <summary>The event CLR type for a contract name, or null.</summary>
+    /// <param name="contractName">The event contract name.</param>
+    Type? EventType(string contractName);
+
+    /// <summary>Describes a registered provider slot, or null when unknown.</summary>
+    /// <param name="name">The slot name.</param>
+    SlotDescription? DescribeSlot(string name);
+
+    /// <summary>True when an exclusive slot already has a registered provider in the catalog.</summary>
+    /// <param name="slotName">The slot name.</param>
+    bool HasExclusiveProvider(string slotName);
+
+    /// <summary>True when any installed module already claims defaulter ownership of <paramref name="field"/> on <paramref name="commandName"/>.</summary>
+    /// <param name="commandName">The command contract name.</param>
+    /// <param name="field">The command field name (case-insensitive).</param>
+    bool HasDefaulterFieldClaim(string commandName, string field) => false;
+
+    /// <summary>The request and result CLR types of a registered slot, or null when unknown.</summary>
+    /// <param name="slotName">The slot name.</param>
+    (SlotMode Mode, Type RequestType, Type ResultType)? SlotTypes(string slotName);
+
+    /// <summary>The partner record definition for <paramref name="category"/>, or null when not a partner record.</summary>
+    /// <param name="category">The stream category.</param>
+    PartnerRecordDefinition? PartnerRecordOf(string category) => null;
+
+    /// <summary>True when <paramref name="eventName"/> is a registered partner event.</summary>
+    /// <param name="eventName">The event contract name.</param>
+    bool IsPartnerEvent(string eventName) => false;
+
+    /// <summary>True when <paramref name="commandName"/> is a registered partner command.</summary>
+    /// <param name="commandName">The command contract name.</param>
+    bool IsPartnerCommand(string commandName) => false;
 }
 
 /// <summary>

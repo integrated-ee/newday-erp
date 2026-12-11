@@ -1,0 +1,14 @@
+[package]
+name = "newday-plugin-sdk"
+version = "0.1.0"
+edition = "2021"
+license = "AGPL-3.0-only"
+description = "Rust WebAssembly plugin kit for New Day ERP (AGPL-3.0-only with Section 7 additional permission for Wasm plugins; #35, #683)."
+publish = false
+
+[dependencies]
+serde = { workspace = true }
+serde_json = { workspace = true }
+
+[target.'cfg(target_arch = "wasm32")'.dependencies]
+extism-pdk = { workspace = true }

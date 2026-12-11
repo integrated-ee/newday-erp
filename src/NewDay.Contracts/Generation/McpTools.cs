@@ -101,7 +101,7 @@ internal static class McpTools
             command.ToolName,
             command.Title,
             (command.Description ?? command.Title + ".") + ExecuteNote + ProvenanceEnvelope.AgentNote
-                + (ReasonRules.IsMarked(command.CommandType) ? ProvenanceEnvelope.RequiredNote : ""),
+                + (command.RequiresReason ? ProvenanceEnvelope.RequiredNote : ""),
             input,
             ReadOnly: false);
     }

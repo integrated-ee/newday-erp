@@ -35,7 +35,7 @@ public static class ReasonRules
         ArgumentNullException.ThrowIfNull(context);
         ArgumentNullException.ThrowIfNull(first);
         return context.Actor.Kind == ActorKind.Agent && !HasText(context.Provenance?.Reason)
-            ? Error(AgentRule, NameOf(first.GetType()), ReasonField)
+            ? Error(AgentRule, first is PartnerCommand pc ? pc.ContractName : NameOf(first.GetType()), ReasonField)
             : null;
     }
 
@@ -50,7 +50,12 @@ public static class ReasonRules
     /// The command type of a contract name, for a schedule's steps: a schedule that runs a marked command needs a reason
     /// when it is saved (review M3 of #368); null to skip that check.
     /// </param>
-    public static TypedError? MarkedWithoutReason(CommandContext context, Command command, Func<string, Type?>? commandType = null)
+    /// <param name="partnerRequiresReason">Optional predicate returning true for partner commands declared <c>requiresReason: true</c> (#552).</param>
+    public static TypedError? MarkedWithoutReason(
+        CommandContext context,
+        Command command,
+        Func<string, Type?>? commandType = null,
+        Func<string, bool>? partnerRequiresReason = null)
     {
         ArgumentNullException.ThrowIfNull(context);
         ArgumentNullException.ThrowIfNull(command);
@@ -61,12 +66,20 @@ public static class ReasonRules
 
         if (ScheduleOf(command) is { } schedule)
         {
-            return commandType is not null
-                && schedule.Steps.Any(s => s?.Command is { } name && commandType(name) is { } type && IsMarked(type))
+            return (commandType is not null || partnerRequiresReason is not null)
+                && schedule.Steps.Any(s => s?.Command is { } name
+                    && ((commandType?.Invoke(name) is { } type && IsMarked(type)) || (partnerRequiresReason?.Invoke(name) == true)))
                 && !HasText(context.Provenance?.Reason)
                 && !HasText(schedule.Reason)
                     ? Error(MarkedRule, NameOf(command.GetType()), ReasonField)
                     : null;
+        }
+
+        if (command is PartnerCommand partnerCommand)
+        {
+            return partnerRequiresReason?.Invoke(partnerCommand.ContractName) == true && !HasText(context.Provenance?.Reason)
+                ? Error(MarkedRule, partnerCommand.ContractName, ReasonField)
+                : null;
         }
 
         if (MarkingOf(command.GetType()) is not { } marking)

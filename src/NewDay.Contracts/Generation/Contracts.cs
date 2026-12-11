@@ -11,12 +11,13 @@ public sealed class CommandContract
     private readonly string _schema;
     private readonly string _toolSchema;
 
-    internal CommandContract(string name, string module, Type commandType, IReadOnlyDictionary<string, string> labels, IReadOnlyDictionary<string, string> hints, JsonObject schema, string? feature = null)
+    internal CommandContract(string name, string module, Type commandType, IReadOnlyDictionary<string, string> labels, IReadOnlyDictionary<string, string> hints, JsonObject schema, string? feature = null, bool requiresReason = false)
     {
         Name = name;
         Module = module;
         CommandType = commandType;
         Feature = feature;
+        RequiresReason = requiresReason || NewDay.Kernel.ReasonRules.IsMarked(commandType);
         ToolName = McpToolSchema.ToolName(name);
         Labels = labels;
         Hints = hints;
@@ -49,6 +50,9 @@ public sealed class CommandContract
     /// module), or null. A tenant's view leaves the command out unless the tenant turned the feature on.
     /// </summary>
     public string? Feature { get; }
+
+    /// <summary>True when callers must give a reason (<see cref="NewDay.Kernel.RequiresReasonAttribute"/> or partner manifest <c>requiresReason</c>).</summary>
+    public bool RequiresReason { get; }
 
     /// <summary>Labels by language; always has <see cref="ContractSet.DefaultLanguage"/>.</summary>
     public IReadOnlyDictionary<string, string> Labels { get; }

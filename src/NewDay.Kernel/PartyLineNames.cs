@@ -71,7 +71,7 @@ public static class PartyLineNames
         }
 
         var command = step.Command;
-        var commandName = catalog.CommandName(command.GetType()) ?? ContractNameAttribute.Of(command.GetType()) ?? command.GetType().Name;
+        var commandName = catalog.CommandNameOf(command) ?? ContractNameAttribute.Of(command.GetType()) ?? command.GetType().Name;
         var audit = new AuditRecord(
             planId,
             stepIndex,
@@ -93,7 +93,7 @@ public static class PartyLineNames
             0,
             i,
             command.CommandId,
-            catalog.EventName(e.Event.GetType()) ?? e.Event.GetType().Name,
+            catalog.EventNameOf(e.Event) ?? e.Event.GetType().Name,
             e.Event,
             default))];
         for (var j = 0; j < step.JournalEntries.Count; j++)

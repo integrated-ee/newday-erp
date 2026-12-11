@@ -1,0 +1,11 @@
+{
+  "name": "@newdayerp/plugin-sdk",
+  "version": "1.0.0",
+  "description": "TypeScript/JavaScript partner plugin kit for New Day ERP WebAssembly plugins (extism-js + deterministic WASI).",
+  "main": "index.js",
+  "types": "index.d.ts",
+  "license": "SEE LICENSE IN ../../../LICENSE",
+  "scripts": {
+    "test": "node test.mjs"
+  }
+}

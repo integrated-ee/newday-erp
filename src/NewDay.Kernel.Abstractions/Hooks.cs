@@ -32,6 +32,46 @@ public interface ICommandDefaulter<TCommand>
     TCommand Default(TCommand command, IReadContext reads);
 }
 
+/// <summary>Whether a command validator refuses the command on failure or only attaches warnings (spec docs/specs/wasm-plugin-host.md).</summary>
+public enum ValidatorMode
+{
+    /// <summary>Any returned error (or plugin failure) refuses the command before the handler runs.</summary>
+    Enforcing,
+
+    /// <summary>Returned errors (or plugin failures) are attached to the step as warnings and do not refuse the command.</summary>
+    Advisory,
+}
+
+/// <summary>
+/// Thrown by a hook (such as a WebAssembly defaulter, provider or sync reactor) to refuse the current command with a
+/// typed error (e.g. <c>plugin.fuel-exhausted</c>, <c>plugin.trap</c>). The kernel catches it in <c>PlanRunner</c> and
+/// refuses the step while keeping its recorded reads.
+/// </summary>
+public sealed class HookRefusedException : Exception
+{
+    /// <summary>Creates the exception.</summary>
+    public HookRefusedException() => Error = new TypedError("plugin.failed", "A hook refused the command.");
+
+    /// <summary>Creates the exception with a message.</summary>
+    /// <param name="message">The message.</param>
+    public HookRefusedException(string message)
+        : base(message) => Error = new TypedError("plugin.failed", message);
+
+    /// <summary>Creates the exception with a message and an inner exception.</summary>
+    /// <param name="message">The message.</param>
+    /// <param name="innerException">The cause.</param>
+    public HookRefusedException(string message, Exception innerException)
+        : base(message, innerException) => Error = new TypedError("plugin.failed", message);
+
+    /// <summary>Creates the exception carrying <paramref name="error"/>.</summary>
+    /// <param name="error">The typed refusal error.</param>
+    public HookRefusedException(TypedError error)
+        : base((error ?? throw new ArgumentNullException(nameof(error))).Message) => Error = error;
+
+    /// <summary>The typed refusal error.</summary>
+    public TypedError Error { get; }
+}
+
 /// <summary>
 /// Checks a command before the handler runs and returns every problem found. Pure. Every
 /// registered validator runs; if any returns an error the handler does not run and the command is

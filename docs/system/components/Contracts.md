@@ -88,6 +88,15 @@ The component declares no commands; it carries every module's. Generation (`Cont
 Any problem throws `ContractGenerationException` with every problem listed, so a module whose records cannot become
 contracts stops the server at startup.
 
+- **Partner modules (`PartnerContractSchema.cs`, #552):** commands, events, records and generated queries declared in a
+  Wasm partner module manifest (`PartnerCommandDefinition`, `PartnerEventDefinition`, `PartnerRecordDefinition`) flow
+  through `ContractSet.Generate` into the same OpenAPI, MCP tools and UI metadata surfaces as compiled C# modules, and
+  `CommandReader.Read` validates incoming JSON for `PartnerCommand` against the generated `FieldContract`s (required,
+  nullable, types, enums, dates, UUIDs, decimal scale, no extra properties).
+- **UI extensions (`ReadMetadata.cs`, `ContractSet.WithUiExtensions`, #553):** `ReadMetadata.Record` emits `sections`,
+  `fieldOrder` and `hiddenFields` when present (omitted when empty) and validates field references; `ContractSet.WithUiExtensions`
+  overlays company-level `RecordExtension`s deterministically onto `ToUiMetadata()` with a `~ui:<hash>` version suffix.
+
 Outputs, each a fresh `JsonObject`: `ToOpenApi()` (OpenAPI 3.1; internal commands left out), `ToMcpTools()` (one tool
 per non-internal command, then `simulate`, `explain` and `execute_plan`, then the declared endpoint tools in module
 order, mcp-parity decision 10), `ToUiMetadata()` (commands, events,

@@ -1,0 +1,26 @@
+<Project Sdk="Microsoft.NET.Sdk">
+
+  <PropertyGroup>
+    <Description>WebAssembly plugin host on Extism (Wasmtime), Ed25519 signed extension packages, install-time verification and hook bridges onto the kernel ModuleCatalog (#35).</Description>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <ProjectReference Include="..\NewDay.Kernel.Abstractions\NewDay.Kernel.Abstractions.csproj" />
+    <ProjectReference Include="..\NewDay.Kernel\NewDay.Kernel.csproj" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <PackageReference Include="BouncyCastle.Cryptography" />
+    <PackageReference Include="Extism.Sdk" />
+    <PackageReference Include="Extism.runtime.all" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <EmbeddedResource Include="..\..\sdk\wasi\deterministic_wasi.wasm" LogicalName="deterministic_wasi.wasm" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <InternalsVisibleTo Include="NewDay.Plugins.Tests" />
+  </ItemGroup>
+
+</Project>

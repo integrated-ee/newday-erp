@@ -1,0 +1,63 @@
+{
+  "schemaVersion": 1,
+  "id": "partner.checklist",
+  "version": "1.0.0",
+  "abiVersion": "1",
+  "title": { "en": "Partner checklist", "et": "Partneri kontrollnimekiri" },
+  "description": { "en": "Starter partner module with own record, command, event and UI extension.", "et": "Algne partnerimoodul oma kirje, käsu, sündmuse ja UI laiendusega." },
+  "publisher": { "keyId": "partner-key-1", "name": "Partner Ltd" },
+  "wasm": { "digest": "sha256:0000000000000000000000000000000000000000000000000000000000000000", "size": 1, "requiresWasi": false },
+  "permissions": { "readCategories": [] },
+  "hooks": [],
+  "records": [
+    {
+      "category": "partner.checklist.item",
+      "entity": "partner-checklist-item",
+      "labels": { "en": "Checklist item", "et": "Kontrolli punkt" },
+      "titleField": "title",
+      "statusField": "status",
+      "fields": [
+        { "name": "id", "kind": "text", "labels": { "en": "ID", "et": "ID" }, "sortable": true },
+        { "name": "title", "kind": "text", "labels": { "en": "Title", "et": "Pealkiri" }, "searchable": true },
+        { "name": "status", "kind": "enum", "options": ["open", "done"], "labels": { "en": "Status", "et": "Staatus" }, "filter": true }
+      ],
+      "list": {
+        "queryName": "partner.checklist.item.list",
+        "defaultSort": "id",
+        "navSection": "operations",
+        "navSectionTitle": { "en": "Operations", "et": "Operatsioonid" },
+        "createCommand": "partner.checklist.create-item"
+      }
+    }
+  ],
+  "commands": [
+    {
+      "name": "partner.checklist.create-item",
+      "function": "create_item",
+      "labels": { "en": "Create checklist item", "et": "Loo kontrolli punkt" },
+      "fields": [
+        { "name": "id", "kind": "text", "labels": { "en": "ID", "et": "ID" } },
+        { "name": "title", "kind": "text", "labels": { "en": "Title", "et": "Pealkiri" } }
+      ]
+    }
+  ],
+  "events": [
+    {
+      "name": "partner.checklist.item-created",
+      "schemaVersion": 1,
+      "labels": { "en": "Checklist item created", "et": "Kontrolli punkt loodud" },
+      "fields": [
+        { "name": "id", "kind": "text" },
+        { "name": "title", "kind": "text" }
+      ]
+    }
+  ],
+  "scopes": [
+    {
+      "name": "partner.checklist.write",
+      "description": "Manage partner checklist items",
+      "commands": ["partner.checklist.*"],
+      "labels": { "en": "Checklist", "et": "Kontrollnimekiri" }
+    }
+  ]
+}

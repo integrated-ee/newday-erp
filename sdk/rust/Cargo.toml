@@ -1,0 +1,21 @@
+[workspace]
+resolver = "2"
+members = [
+    "newday-plugin-sdk",
+    "examples/invoice-guard",
+    "examples/test-hooks",
+    "examples/quality-inspection",
+]
+
+[workspace.dependencies]
+extism-pdk = "=1.4.1"
+serde = { version = "1.0", features = ["derive"] }
+serde_json = "1.0"
+
+[profile.release]
+opt-level = "s"
+lto = true
+codegen-units = 1
+panic = "abort"
+strip = true
+overflow-checks = true

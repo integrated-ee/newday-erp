@@ -47,6 +47,7 @@ public sealed class CountryNeutralityTests
         typeof(NewDay.Modules.Orders.OrdersModule).Assembly, // spec orders
         typeof(NewDay.Modules.Manufacturing.ManufacturingModule).Assembly, // spec manufacturing (MF196)
         typeof(NewDay.Modules.Planning.PlanningModule).Assembly, // spec planning (MRP84)
+        typeof(NewDay.Plugins.WasmPluginHost).Assembly, // spec wasm-plugin-host (#35)
         typeof(ServiceDefaultsExtensions).Assembly,
     ];
 

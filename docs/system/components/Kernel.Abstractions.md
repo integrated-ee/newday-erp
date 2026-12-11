@@ -25,6 +25,14 @@
 - **`Command`** (`Contracts.cs`): `abstract record Command(Guid CommandId)`. Modules declare `sealed record`s with
   `[ContractName("module.verb-noun")]`; the name is the REST route, MCP tool, schema and stored type and never changes.
   `CommandId` is the idempotency key. `[InternalCommand]` marks commands only the platform issues.
+- **Partner contracts (`PartnerContracts.cs`, #552):** `PartnerCommand`, `PartnerEvent`, `PartnerRecordState`,
+  `PartnerFieldDefinition`, `PartnerRecordMigration` / `PartnerRecordMigrator` (deterministic sequential schema upcast),
+  and `PartnerCommandDefinition` / `PartnerEventDefinition` / `PartnerRecordDefinition` let sandboxed partner modules
+  register manifest-driven records, commands and events onto `IModuleBuilder` without CLR types per contract.
+- **UI extensions (`UiExtensions.cs`, `ViewExtensionApplier.cs`, #553):** `RecordSection`, `RecordExtension`,
+  `ViewColumnExtension`, `ViewListActionExtension`, `ViewFormSectionExtension`, `ViewExtension`, and pure
+  `ViewExtensionApplier.Apply` let modules, Wasm partner manifests and companies add actions, sections and layout
+  changes onto generated record, grid and form views through metadata (design rule 5).
 - **`Event`**: `abstract record Event`, business data only; stream, version, position and commit time travel in
   `RecordedEvent`.
 - **`StreamId`** (`StreamId.cs`): `category/key`; category is lowercase letters, digits, dots and hyphens, key any
@@ -176,8 +184,9 @@ What a module can register (`IModuleBuilder`, `Modules.cs`):
 | `SyncProjection` (3 overloads), `SyncProjectionByKeys` | rows folded from events in the commit, keyed by the event, the stream, or several keys |
 | `ReadModel<TRow>(name, version, apply)` | an asynchronous read model |
 | `ListIndex<TState>` | sorted, partitioned list entries over a category's states |
-| `Default`, `Validate`, `Contribute` | command hooks (any module, any command) |
-| `Provide` (exclusive or chained) | a provider for a slot |
+| `Default`, `Validate`, `Contribute` | command hooks (any module, any command); `Default` supports declared field ownership for conflict checks; `Validate` supports `ValidatorMode` (`Enforcing`, `Advisory`) |
+| `Provide`, `DeclareSlot` | a provider for a slot (exclusive or chained), or declaring slot types without filling it yet |
+| `ValidateByName`, `DefaultByName`, `ContributeByName`, `ProvideByName`, `RuleByName`, `ReactByName`, `OnCatalogBuilt` | by-contract-name hook registration and `ICatalogTypeLookup` for dynamic/Wasm plugin adapters (#35) |
 | `React` (sync or async) | an event reactor |
 | `Explain(ILineExplainer)` | facts on explained journal lines |
 | `AccountNames` | how account numbers get names (one module) |

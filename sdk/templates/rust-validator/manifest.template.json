@@ -1,0 +1,19 @@
+{
+  "schemaVersion": 1,
+  "id": "partner.my-validator",
+  "version": "1.0.0",
+  "abiVersion": "1",
+  "title": { "en": "My validator", "et": "Minu validaator" },
+  "description": { "en": "Validates deposit limits.", "et": "Kontrollib sissemakse limiite." },
+  "publisher": { "keyId": "partner-key-1", "name": "Partner Ltd" },
+  "wasm": { "digest": "sha256:0000000000000000000000000000000000000000000000000000000000000000", "size": 1, "requiresWasi": false },
+  "permissions": { "readCategories": [] },
+  "hooks": [
+    {
+      "kind": "Validator",
+      "target": "toy.deposit",
+      "function": "validate_deposit",
+      "validatorMode": "Enforcing"
+    }
+  ]
+}

@@ -35,6 +35,9 @@
 - **Command pattern**: `*`, a module wildcard such as `sales.*`, or an exact contract name (`CommandPattern`).
 - **Scope**: an OAuth scope `<area>.<read|write|post|admin>` that covers a set of command patterns (`ScopeCatalog`).
   Every command maps to exactly one scope (most specific pattern wins); a command with no scope is refused.
+  `ScopeCatalog.WithScopes(...)` (#552) extends the catalog with partner-declared scopes without duplicating core scopes.
+  `extensions.install` and `extensions.uninstall` are tenant-level, while `extensions.set-ui-extension` and
+  `extensions.remove-ui-extension` (#553) are company-scoped under `setup.admin`.
 - **Member operation**: a route operation every member with a role in the company may use, whatever their scopes:
   `home.read`, `system.read`, `documents.read` (a document's render status and an attachment's bytes, spec
   [mcp-parity](../../specs/mcp-parity.md) decision 6) (`MemberOperations`). The route operation `documents.preview` is
@@ -215,7 +218,7 @@ two-state `NewDay.Kernel.MembershipStatus` in files that import both.
 scope pattern covers them. Commands deliberately without a scope (only workers run them): `documents.record-rendering`,
 `documents.record-render-failure`, `email.record-*`, `e-invoice.record-*`, `e-invoice.receive`, `inbox.receive`,
 `vat.record-filing-result`, `approval.request`. Tenant-level patterns: `company.create`, `identity.*`, `feature.*`,
-`release-ring.*`, `person-data.*`. Inventory (#140): `inventory.setup` covers `item.*`, `location.*` and `inventory.*`;
+`release-ring.*`, `person-data.*`, `extensions.*` (`setup.admin` covers `extensions.*`, #35). Inventory (#140): `inventory.setup` covers `item.*`, `location.*` and `inventory.*`;
 `stock.post` covers `stock.*`. Orders (#139): `purchase.order` covers the six purchase order commands
 (`purchase.create-order` … `purchase.reopen-order`), `purchase.receive` covers `purchase.post-receipt` and
 `purchase.reverse-receipt`, and `inventory.setup` also covers `order.set-posting-setup`. The Bookkeeping set's

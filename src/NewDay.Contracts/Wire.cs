@@ -191,7 +191,7 @@ public sealed record CommandResult(
         ArgumentNullException.ThrowIfNull(result);
         ArgumentNullException.ThrowIfNull(catalog);
         var steps = result.Steps.Select((step, index) => new StepOutcome(
-                catalog.CommandName(step.Command.GetType()) ?? ContractNameAttribute.Of(step.Command.GetType()) ?? step.Command.GetType().Name,
+                catalog.CommandNameOf(step.Command) ?? ContractNameAttribute.Of(step.Command.GetType()) ?? step.Command.GetType().Name,
                 step.Command.CommandId,
                 step.Succeeded,
                 step.Events.Select(e =>
@@ -199,7 +199,7 @@ public sealed record CommandResult(
                     var (data, hidden) = Data(e.Event);
                     return new EventOutcome(
                         e.Stream.ToString(),
-                        catalog.EventName(e.Event.GetType()) ?? ContractNameAttribute.Of(e.Event.GetType()) ?? e.Event.GetType().Name,
+                        catalog.EventNameOf(e.Event) ?? ContractNameAttribute.Of(e.Event.GetType()) ?? e.Event.GetType().Name,
                         data) { Redacted = hidden };
                 }).ToArray(),
                 JournalEntries(step, index),

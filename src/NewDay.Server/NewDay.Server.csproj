@@ -11,6 +11,7 @@
 
   <ItemGroup>
     <ProjectReference Include="..\NewDay.Host\NewDay.Host.csproj" />
+    <ProjectReference Include="..\NewDay.Plugins\NewDay.Plugins.csproj" />
     <ProjectReference Include="..\NewDay.Modules.Finance\NewDay.Modules.Finance.csproj" />
     <ProjectReference Include="..\NewDay.Modules.Inventory\NewDay.Modules.Inventory.csproj" />
     <ProjectReference Include="..\NewDay.Modules.Orders\NewDay.Modules.Orders.csproj" />

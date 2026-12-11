@@ -162,7 +162,7 @@ internal sealed class EventStore(ModuleCatalog catalog, PersonalDataProtector pr
         while (await reader.ReadAsync(cancellationToken).ConfigureAwait(false))
         {
             var contractName = reader.GetString(5);
-            var type = catalog.EventType(contractName)
+            var type = catalog.EventTypeOrPartner(contractName)
                 ?? throw new InvalidOperationException($"Stored event type '{contractName}' is not registered by any installed module.");
             var json = reader.GetString(6);
             result.Add((new RecordedEvent(
@@ -175,7 +175,7 @@ internal sealed class EventStore(ModuleCatalog catalog, PersonalDataProtector pr
     private RecordedEvent Read(NpgsqlDataReader reader, int first, PersonalDataKeyring keyring)
     {
         var contractName = reader.GetString(first + 5);
-        var type = catalog.EventType(contractName)
+        var type = catalog.EventTypeOrPartner(contractName)
             ?? throw new InvalidOperationException($"Stored event type '{contractName}' is not registered by any installed module.");
         var @event = (Event)(keyring.Deserialize(reader.GetString(first + 6), type)
             ?? throw new InvalidOperationException($"Stored event {reader.GetInt64(first)} is null."));

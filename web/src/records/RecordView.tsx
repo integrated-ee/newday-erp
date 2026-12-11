@@ -131,12 +131,39 @@ function LoadedRecord({
     if (focusTitle) root.current?.querySelector<HTMLElement>('.record-header h1')?.focus();
   }, [focusTitle]);
   const currency = typeof values.currency === 'string' && values.currency !== '' ? values.currency : baseCurrency;
-  const visible = meta.fields.filter((f) => f.type !== 'id' && !f.hints?.hidden);
+  const special = new Set([meta.titleField, meta.numberField, meta.statusField].filter(Boolean));
+  // UI extensions (#553): hiddenFields hides detail fields only, never title/number/status or warning fields.
+  const hiddenByExtension = new Set((meta.hiddenFields ?? []).filter((name) => !special.has(name)));
+  const fieldOrderRank = new Map<string, number>();
+  (meta.fieldOrder ?? []).forEach((name, idx) => {
+    if (!fieldOrderRank.has(name)) fieldOrderRank.set(name, idx);
+  });
+  const orderFields = (list: FieldMeta[]): FieldMeta[] =>
+    fieldOrderRank.size === 0
+      ? list
+      : [...list].sort((a, b) => {
+          const ra = fieldOrderRank.get(a.name) ?? Number.MAX_SAFE_INTEGER;
+          const rb = fieldOrderRank.get(b.name) ?? Number.MAX_SAFE_INTEGER;
+          return ra - rb;
+        });
+  const visible = orderFields(
+    meta.fields.filter((f) => f.type !== 'id' && !f.hints?.hidden && (!hiddenByExtension.has(f.name) || Boolean(f.hints?.warnings))),
+  );
   // [Hidden, Warnings] members (production-web.md mechanism 4, PW114): shown as notices above the details, never as a table.
   const warningFields = meta.fields.filter((f) => f.hints?.warnings);
-  const special = new Set([meta.titleField, meta.numberField, meta.statusField].filter(Boolean));
   const primary = visible.filter((f) => f.hints?.importance === 'primary' && f.type !== 'lines' && !special.has(f.name));
-  const details = visible.filter((f) => f.hints?.importance !== 'primary' && f.type !== 'lines' && !special.has(f.name));
+  const allDetails = visible.filter((f) => f.hints?.importance !== 'primary' && f.type !== 'lines' && !special.has(f.name));
+  const detailByName = new Map(allDetails.map((f) => [f.name, f]));
+  const orderedSections = [...(meta.sections ?? [])]
+    .map((sec, idx) => ({ sec, idx }))
+    .sort((a, b) => (a.sec.order ?? 100) - (b.sec.order ?? 100) || a.idx - b.idx)
+    .map(({ sec }) => ({
+      ...sec,
+      resolvedFields: sec.fields.map((name) => detailByName.get(name)).filter((f): f is FieldMeta => f !== undefined),
+    }))
+    .filter((sec) => sec.resolvedFields.length > 0);
+  const sectionedNames = new Set(orderedSections.flatMap((s) => s.resolvedFields.map((f) => f.name)));
+  const details = allDetails.filter((f) => !sectionedNames.has(f.name));
   const lines = visible.filter((f) => f.type === 'lines');
   const numberValue = meta.numberField ? formatFieldValue(meta.fields.find((f) => f.name === meta.numberField), values[meta.numberField], locale, words) : '';
   const statusField = meta.statusField ? meta.fields.find((f) => f.name === meta.statusField) : undefined;
@@ -350,6 +377,33 @@ function LoadedRecord({
             ))}
           </dl>
         )}
+
+        {orderedSections.map((section) => {
+          const heading = text(section.label);
+          const list = (
+            <dl className="record-fields">
+              {section.resolvedFields.map((field) => (
+                <div key={field.name} className="record-field">
+                  <dt>{text(field.label)}</dt>
+                  <dd>{valueOf(field) || <span className="muted">—</span>}</dd>
+                </div>
+              ))}
+            </dl>
+          );
+          return section.collapsed ? (
+            <section key={section.id} className="record-section" aria-label={heading}>
+              <details>
+                <summary>{heading}</summary>
+                {list}
+              </details>
+            </section>
+          ) : (
+            <section key={section.id} className="record-section" aria-label={heading}>
+              <h3>{heading}</h3>
+              {list}
+            </section>
+          );
+        })}
 
         {lines.map((field) => {
           const rows = Array.isArray(values[field.name]) ? (values[field.name] as Record<string, unknown>[]) : [];

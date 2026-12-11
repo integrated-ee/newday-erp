@@ -1,0 +1,15 @@
+[package]
+name = "invoice-guard"
+version = "0.1.0"
+edition = "2021"
+license = "AGPL-3.0-only"
+publish = false
+
+[lib]
+crate-type = ["cdylib"]
+
+[dependencies]
+extism-pdk = { workspace = true }
+newday-plugin-sdk = { path = "../../newday-plugin-sdk" }
+serde = { workspace = true }
+serde_json = { workspace = true }
