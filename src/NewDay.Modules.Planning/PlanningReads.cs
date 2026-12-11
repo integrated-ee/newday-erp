@@ -110,9 +110,9 @@ public static class PlanningReads
     /// <summary>One run of the planner over <paramref name="input"/>, with the finance module's rate lookup.</summary>
     private static async Task<PlanResult> RunAsync(ReadScope scope, PlanInput input, IPlanningRules rules, CancellationToken cancellationToken)
     {
-        if (input.CompanyRecord is null)
+        if (!input.Items.Any(i => i.Sourcings.Count > 0 || i.IsCut))
         {
-            // No sourcing in the scope: no price to convert.
+            // No sourcing or cut material price in the scope: no price to convert.
             return Planner.Plan(input, (_, _) => (1m, null), rules);
         }
 
@@ -122,6 +122,9 @@ public static class PlanningReads
             ?? scope.State as ICommittedReads
             ?? scope.Services?.GetService(typeof(ICommittedReads)) as ICommittedReads;
         var context = new CommandContext(scope.Tenant, scope.Company, new Actor("planning.read", ActorKind.System));
+        // Without a host-supplied ICommittedReads (for example direct read-scope calls in tests),
+        // LoadedReads answers provider slots (the rate calendars) as absent on purpose so no rate-outdated
+        // calendar check runs; with ICommittedReads, both hosting paths share the same provider slots.
         if (committed is null)
         {
             return Planner.Plan(input, Rates(input, new LoadedReads(input, context, null)), rules);

@@ -643,7 +643,7 @@ internal sealed partial class Planner
 
         /// <summary>The item's receipts in date order, with what is still outstanding.</summary>
         public IReadOnlyList<ReceiptSlot> Receipts => receipts;
-        private readonly Dictionary<(string Order, int Line), List<(LotSlot? Slot, string? Lot, decimal Quantity)>> reserved = [];
+        private readonly Dictionary<(string Order, int Line), List<(LotSlot Slot, decimal Quantity)>> reserved = [];
 
         public ItemPlan(ItemInput item, PlanInput plan, Planner planner)
         {
@@ -668,7 +668,7 @@ internal sealed partial class Planner
             // reserved for a lot takes it off that lot (at most what the lot has), then the parts for no lot take what
             // is left, in creation order, from the lots in the supply order's order.
             var entries = item.Reservations.OrderBy(e => e.CreationSequence).ToArray();
-            var held = entries.Select(_ => new List<(LotSlot? Slot, string? Lot, decimal Quantity)>()).ToArray();
+            var held = entries.Select(_ => new List<(LotSlot Slot, decimal Quantity)>()).ToArray();
             for (var e = 0; e < entries.Length; e++)
             {
                 foreach (var lot in entries[e].Lots.Where(l => l.Lot is not null && l.Quantity > 0m))
@@ -678,7 +678,7 @@ internal sealed partial class Planner
                     if (take > 0m)
                     {
                         slot!.Available -= take;
-                        held[e].Add((slot, lot.Lot, take));
+                        held[e].Add((slot, take));
                     }
                 }
             }
@@ -700,7 +700,7 @@ internal sealed partial class Planner
                         {
                             slot.Available -= take;
                             left -= take;
-                            held[e].Add((slot, slot.Supply.Key, take));
+                            held[e].Add((slot, take));
                         }
                     }
                 }
@@ -788,8 +788,8 @@ internal sealed partial class Planner
                             continue;
                         }
 
-                        parts[i] = (parts[i].Slot, parts[i].Lot, parts[i].Quantity - take);
-                        row.Add(CoverageSource.Reserved, parts[i].Slot?.Supply.Lot ?? (parts[i].Slot is null ? parts[i].Lot : null), parts[i].Slot?.Supply.Serial, take);
+                        parts[i] = (parts[i].Slot, parts[i].Quantity - take);
+                        row.Add(CoverageSource.Reserved, parts[i].Slot.Supply.Lot, parts[i].Slot.Supply.Serial, take);
                     }
                 }
 

@@ -1465,7 +1465,7 @@ behaviour; the questions the orchestrator must rule on are in the PR.
 - **PE18 (Changes to other specs, Orders; ruling).** Orders adds the list index `sales-open-item-lines` over
   `sales-order`, mirroring `purchase-open-item-lines`:
   - partition `{company}|{item}|{location}`, where the location is the line's, else the order's;
-  - one entry per line of a `released` order with quantity − shipped > 0;
+  - one entry per line of a `released` order with `Outstanding` > 0 (quantity − shipped − closed > 0, erratum #546);
   - ordered by requested date (else order date), then order no., then line.
 
   Planning reads sales demand through it, so open sales lines of a scope item at other locations add no reads (MRP44).

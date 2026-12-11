@@ -297,4 +297,33 @@ public sealed class SourcingTests
         ],
             plan.AllProposals);
     }
+
+    [Fact]
+    public async Task Missing_company_record_with_sourcings_warns_rate_missing_instead_of_using_rate_one()
+    {
+        // #546 item 1: when sourcings exist in scope but no company record is present, ExchangeRates.Lookup refuses
+        // company.not-found and the planner emits planning.rate-missing rather than taking the 'no sourcing' shortcut.
+        var (k, _, so3) = Mrp30();
+        var plan = await PlanAsync(k, Coil1000, store: new HideCompanyStore(k));
+
+        Assert.Equal([$"P-1 purchase {Coil1000} no-vendor - q=19 excess=0 order 2027-01-03 due 2027-01-10 for [{so3}/1 19]"], plan.AllProposals);
+        Assert.Contains(plan.Warnings, w => w.StartsWith(PlanningErrors.RateMissing, StringComparison.Ordinal) && w.Contains(FinanceErrors.CompanyNotFound, StringComparison.Ordinal));
+    }
+
+    private sealed class HideCompanyStore(IStateStore inner) : IStateStore
+    {
+        public Task<StateRow?> GetStateAsync(TenantId tenant, StreamId stream, CancellationToken cancellationToken = default) =>
+            stream.Category == FinanceStreams.CompanyCategory
+                ? Task.FromResult<StateRow?>(null)
+                : inner.GetStateAsync(tenant, stream, cancellationToken);
+
+        public Task<IReadOnlyList<StateRow>> ListStatesAsync(TenantId tenant, string category, string keyPrefix, string? after, int limit, CancellationToken cancellationToken = default) =>
+            inner.ListStatesAsync(tenant, category, keyPrefix, after, limit, cancellationToken);
+
+        public Task<IReadOnlyList<ListIndexRow>> ListIndexAsync(TenantId tenant, ListIndexRead read, CancellationToken cancellationToken = default) =>
+            inner.ListIndexAsync(tenant, read, cancellationToken);
+
+        public Task<long?> LastNumberAsync(TenantId tenant, CompanyId company, string series, CancellationToken cancellationToken = default) =>
+            inner.LastNumberAsync(tenant, company, series, cancellationToken);
+    }
 }
