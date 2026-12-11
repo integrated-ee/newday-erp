@@ -405,6 +405,10 @@ public sealed record RecordResponse(string Id, string Entity, string Stream, lon
     /// <summary>The JSON paths of the view hidden from this reader (spec agent-redaction decision 10); null (absent) when none.</summary>
     [System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)]
     public IReadOnlyList<string>? Redacted { get; init; }
+
+    /// <summary>All streams composing a multi-stream record (e.g. BOM alternatives, #528); null (absent) for single-stream records.</summary>
+    [System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)]
+    public IReadOnlyList<string>? Streams { get; init; }
 }
 
 /// <summary>An option of <c>GET /lookup/{entity}</c>.</summary>

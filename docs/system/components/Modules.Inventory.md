@@ -383,7 +383,8 @@ errata E22, E29, E30, E34), decision 64.
   earlier hops (once each) as `cost.source` facts before the `cost.forwarded` fact (MF125, E42).
 - **Method-change residue.** `CostingMethodChanged.streams[].residue` is the pool value the sold-out stream held
   (positive, as the spec says), for the change and its reversal alike (MF279); the reversal gives back the movement
-  line's own value, so a negative residue is restated and reversed with its sign (E41).
+  line's own value, so a negative residue is restated and reversed with its sign (E41); if the movement row is absent,
+  the fallback preserves the recorded residue's sign rather than assuming positive (#528).
 - **Items.** `inventory.create-item` and `inventory.update-item` take `defaultBomAlternative` (Manufacturing).
 
 ## Lot traceability (manufacturing M5, #524)

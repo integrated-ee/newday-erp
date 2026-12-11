@@ -708,11 +708,24 @@ internal static class ProductionCosting
 
             var units = _lines.Where(l => l.Unit is not null).Select(l => l.Unit!).Distinct().ToList();
             var outputUnits = active.Select(UnitOf).Where(u => u is not null).Select(u => u!).ToHashSet();
-            var shared = Elements.Sum(_lines.Where(l => l.Unit is null || (_closed && !outputUnits.Contains(l.Unit))).Select(l => l.Actual));
+            // Shared pool (#528): subtract earlier outputs' Shared (not Attributed, which includes Direct), and on close add
+            // any unattributed remainder of unit pools that have no active outputs (total pool minus what earlier outputs of
+            // that unit already took as Direct).
+            var shared = Elements.Sum(_lines.Where(l => l.Unit is null).Select(l => l.Actual));
+            if (_closed)
+            {
+                foreach (var unit in units.Where(u => !outputUnits.Contains(u)))
+                {
+                    var unitPool = Elements.Sum(_lines.Where(l => l.Unit == unit).Select(l => l.Actual));
+                    var unitEarlier = Elements.Sum(earlier.Where(e => UnitOf(e) == unit).Select(e => e.Cost.Direct));
+                    shared = Elements.Add(shared, Elements.Subtract(unitPool, unitEarlier));
+                }
+            }
+
             shared = Elements.Subtract(shared, Frozen);
             Abnormal = ComputeAbnormal(decimals);
             shared = Elements.Subtract(shared, Abnormal);
-            shared = Elements.Subtract(shared, Elements.Sum(earlier.Select(o => o.Cost.Attributed)));
+            shared = Elements.Subtract(shared, Elements.Sum(earlier.Select(o => o.Cost.Shared)));
 
             // By-products and returned outputs keep their fixed value; it comes off the joint material (M3).
             foreach (var output in fixedOutputs)
@@ -742,7 +755,8 @@ internal static class ProductionCosting
 
             foreach (var unit in units.Where(outputUnits.Contains))
             {
-                var pool = Elements.Sum(_lines.Where(l => l.Unit == unit).Select(l => l.Actual));
+                var unitEarlier = Elements.Sum(earlier.Where(e => UnitOf(e) == unit).Select(e => e.Cost.Direct));
+                var pool = Elements.Subtract(Elements.Sum(_lines.Where(l => l.Unit == unit).Select(l => l.Actual)), unitEarlier);
                 var lines = active.Where(a => UnitOf(a) == unit).ToList();
                 var q = lines.Sum(l => l.Cost.Quantity);
                 var parts = Elements.ToArray(pool);

@@ -239,14 +239,15 @@ internal static class ReceiptMatching
         "credit-at-most-charged",
         args: ErrorArgs.Of(("notCredited", OrderRules.Number(notCredited)), ("requested", OrderRules.Number(requested))));
 
-    /// <summary>A charge line of a document, before the share is known: the request is null for a standard item (PPV, MF135).</summary>
+    /// <summary>A charge line of a document, before the share is known: standard-item and zero-amount requests still flow through <see cref="StockPostings.Revalue"/> to record the movement-date late-cost rule (#528).</summary>
     private sealed record ChargeItem(PurchaseReceiptState Receipt, PurchaseReceiptLineState Line, decimal Amount, RevalueRequest? Request, int? Rule);
 
     /// <summary>
     /// A document's landed-cost charge lines (MF123, MF137), signed by <paramref name="sign"/>: the receipt must stand
     /// (review M3; errors on <paramref name="field"/>), and with <paramref name="checkCredit"/> the charges of a line may
-    /// not go below 0. Each becomes a <c>landed-cost</c> revalue request of the receipt's stock line (none for a standard
-    /// item, whose charge stays on PPV), following the rule of the charge record of <paramref name="compensates"/> when
+    /// not go below 0. Each becomes a <c>landed-cost</c> revalue request of the receipt's stock line (standard items
+    /// short-circuit inside <see cref="StockPostings.Revalue"/> without moving stock while still recording the
+    /// movement-date rule, #528), following the rule of the charge record of <paramref name="compensates"/> when
     /// it compensates one (erratum E36). <see cref="Build"/> moves them with the document's matched takes.
     /// </summary>
     private static (IReadOnlyList<ChargeItem> Items, IReadOnlyList<TypedError> Errors) Charges(
@@ -281,19 +282,17 @@ internal static class ReceiptMatching
             // A compensated record without a rule followed rule 1 (no rule record when it posted).
             var rule = compensates is not null && receiptLine.Charges?.LastOrDefault(c => c.DocumentNo == compensates) is { } original ? original.Rule ?? 1 : (int?)null;
             var stock = receiptLine.Line;
-            var request = amount != 0m && !IsStandard(company, stock.ItemNo, reads)
-                ? new RevalueRequest(
-                    stock.ItemNo,
-                    stock.LocationCode,
-                    amount,
-                    stock.Quantity,
-                    new StockLineRef(stock.ItemNo, stock.LocationCode, stock.StockVersion, stock.StockLine),
-                    match.PriceDifferenceAccount,
-                    line.Dimensions,
-                    party,
-                    LandedCost: true,
-                    Rule: rule)
-                : null;
+            var request = new RevalueRequest(
+                stock.ItemNo,
+                stock.LocationCode,
+                amount,
+                stock.Quantity,
+                new StockLineRef(stock.ItemNo, stock.LocationCode, stock.StockVersion, stock.StockLine),
+                match.PriceDifferenceAccount,
+                line.Dimensions,
+                party,
+                LandedCost: true,
+                Rule: rule);
             items.Add(new ChargeItem(receipt, receiptLine, amount, request, rule));
         }
 
@@ -486,7 +485,7 @@ internal static class ReceiptMatching
         var (result, shares) = StockPostings.Revalue(
             documentNo,
             date,
-            [.. requests.Where((r, i) => r.Difference != 0m && r.MatchedQuantity > 0m && takes[i].Line.Line.Kind == PurchaseOrderLineKind.Item && !IsStandard(company, r.ItemNo, reads)), .. charges.Select(c => c.Request).OfType<RevalueRequest>()],
+            [.. requests.Where((_, i) => takes[i].Line.Line.Kind == PurchaseOrderLineKind.Item), .. charges.Select(c => c.Request).OfType<RevalueRequest>()],
             commandName,
             reads,
             errors);

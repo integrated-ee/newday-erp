@@ -379,8 +379,9 @@ Spec [manufacturing](../../specs/manufacturing.md) §13 (MF123–MF126, MF135, M
 - The stock ledger opens the purchase invoice or credit memo of a `landed-cost` row, as of a `price-difference` row.
 - One revalue per document covers its matched takes and its charges (E36); `purchase.receipt-invoiced` lines and
   `purchase.receipt-charged` record the late-cost rule `StockPostings.Revalue` followed on the movement date (also when
-  no row was written), and the receipt keeps each charge
-  (`PurchaseReceiptLineState.Charges`), so a credit memo or reversal compensates with the original's rule (E40).
+  no row was written, including zero-difference and standard-item lines passed through `StockPostings.Revalue`, #528),
+  and the receipt keeps each charge (`PurchaseReceiptLineState.Charges`), so a credit memo or reversal compensates with
+  the original's rule (E40).
 - `purchase.reverse-receipt` is refused while a line carries charges not credited
   (`purchase.receipt-charged-uncredited` on `receiptNo`, args `receipt`, `lines`; E38), and a charge on a reversed
   receipt is refused on every document, credit memos included.

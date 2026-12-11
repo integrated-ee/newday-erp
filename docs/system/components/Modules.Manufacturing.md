@@ -432,7 +432,12 @@ What increment M3 adds (spec [manufacturing](../../specs/manufacturing.md) §4, 
   later charge reaching the order becomes material cost variance per co-product, and
   `production.settle-variances` of a co-product order posts each co-product's own variances (its cumulative less what
   it already posted, recorded per item and type in `production.variances-settled.itemDeltas`) on the variance accounts
-  of the manufacturing posting setup of that co-product's product group, the WIP line on the order's (MF130, E37, E53+).
+  of the manufacturing posting setup of that co-product's product group, the WIP line on the order's (MF130, E37, E53+;
+  #528 refuses `manufacturing.setup-missing` with a `manufacturing.set-posting-setup` suggestion instead of falling back
+  to the order's setup when a co-product's group has no setup).
+  Changing a co-product order's `batches` refuses `bom.not-found` if the order's BOM version is missing (#528). In
+  multi-month period-pooled orders with per-unit direct costs, earlier outputs' `Shared` comes off the shared pool and
+  earlier outputs' `Direct` comes off each unit's pool so later outputs receive only the remaining direct cost (#528).
   The items are those active now and every item posted before, so a co-product whose outputs were all reversed takes
   its variances back; the per-type `posted` amounts are the sums of the item amounts, so the entry always balances, and
   the entry posts whenever an item amount changes. A settlement without `itemDeltas` (before M3) counts as the primary
@@ -575,8 +580,9 @@ Consumption's reservation draw-down follows erratum E67 (Reservations, above).
 - Lookup `work-center` (code, name).
 - Records `bom` and `routing` (id = item no.): every version with status, valid-from, lines or operations, and who
   certified it. The `bom` record lists the versions of every alternative of the item (each with its `alternative`,
-  alternative 1 first); the `bom-version` lookup offers one option per alternative and version (the label names an
-  alternative other than 1).
+  alternative 1 first) and populates `RecordSnapshot.Streams` with every alternative's stream when there is more than
+  one (#528); the `bom-version` lookup offers one option per alternative and version (the label names an alternative
+  other than 1) and accepts an `alternative` filter alongside `itemNo` and `status` (#528).
 - Query `bom.where-used` (filter `componentItemNo`, an item picker): one row per certified BOM version that uses the
   component, with the summed quantity; `openField` `itemNo` (a row opens the parent's BOM).
 - Web lists (#504, `ManufacturingListReads.cs`, docs/specs/operations-web.md): `bom.list`, `routing.list` (current
@@ -584,7 +590,7 @@ Consumption's reservation draw-down follows erratum E67 (Reservations, above).
   `blocked`) and `overhead-rule.list` (filter `basis`), with `work-center` and `overhead-rule` records. The `bom` and
   `routing` records gain *Used in* (bom) and the version actions *Certify* / *Kinnita* (while a draft exists, hidden
   `HasDraft`) and *Close version* / *Sulge versioon* (while a certified version exists, hidden `HasCertified`), each
-  prefilled with the item and picking the version in the form; lookups `bom-version` and `routing-version` (filters `itemNo`, `status`). Inventory's `cost-version`
+  prefilled with the item and picking the version in the form; lookups `bom-version` (filters `itemNo`, `status`, `alternative`) and `routing-version` (filters `itemNo`, `status`). Inventory's `cost-version`
   record gets *Roll up* (`standard-cost.roll-up`, `versionCode` prefilled), whose `itemNos` are item references.
   Views: the *Manufacturing* section (scope `manufacturing.setup`), each grid naming its bar filters; where-used says
   `create: false`. Reads and views only: no command or event changed.

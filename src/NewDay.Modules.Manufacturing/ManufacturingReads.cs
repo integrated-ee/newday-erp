@@ -84,7 +84,8 @@ internal static class ManufacturingReads
         }
 
         var versions = rows.SelectMany(r => ((BomState)r.State).Versions.Select(v => v with { Alternative = ((BomState)r.State).Alternative })).ToArray();
-        return new RecordSnapshot(rows[0].Stream, rows.Sum(r => r.Version), new BomView(item, versions, Flag(versions.Any(v => v.Status == VersionStatus.Draft)), Flag(versions.Any(v => v.Status == VersionStatus.Certified))));
+        var streams = rows.Count > 1 ? rows.Select(r => r.Stream).ToArray() : null;
+        return new RecordSnapshot(rows[0].Stream, rows.Sum(r => r.Version), new BomView(item, versions, Flag(versions.Any(v => v.Status == VersionStatus.Draft)), Flag(versions.Any(v => v.Status == VersionStatus.Certified))), streams);
     }
 
     /// <summary>The BOM streams of every alternative of an item, alternative 1 first, then by alternative.</summary>

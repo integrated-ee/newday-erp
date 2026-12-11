@@ -240,20 +240,32 @@ internal static class ProductionOrders
         }
 
         ProductionOutput[] outputs = [.. order.Outputs.Select((o, i) => i == 0 ? o with { PlannedQuantity = quantity } : o)];
-        if (coProduct && c.Batches is { } batches && coBom is not null && errors.Count == 0)
+        if (coProduct && c.Batches is { } batches && errors.Count == 0)
         {
-            outputs = [.. order.Outputs.Select((o, i) => i < coBom.Outputs.Count
-                ? o with { PlannedQuantity = ManufacturingRules.Round(coBom.Outputs[i].QuantityPerBatch * batches, ManufacturingRules.Decimals6) }
-                : o)];
-            quantity = outputs[0].PlannedQuantity;
-            foreach (var shortfall in outputs.Where(o => o.PlannedQuantity < o.OutputQuantity))
+            if (coBom is null)
             {
                 errors.Add(new TypedError(
-                    ProductionErrors.QuantityBelowOutput,
-                    $"{order.No} has output {ManufacturingRules.Number(shortfall.OutputQuantity)} of {shortfall.ItemNo}; its batches cannot plan less.",
+                    ManufacturingErrors.BomNotFound,
+                    $"BOM version {order.BomVersion} of {order.ItemNo} was not found.",
                     "batches",
-                    "quantity-not-below-output",
-                    args: ErrorArgs.Of(("output", ManufacturingRules.Number(shortfall.OutputQuantity)), ("item", shortfall.ItemNo))));
+                    "bom-version-exists",
+                    args: ErrorArgs.Of(("item", order.ItemNo), ("version", order.BomVersion))));
+            }
+            else
+            {
+                outputs = [.. order.Outputs.Select((o, i) => i < coBom.Outputs.Count
+                    ? o with { PlannedQuantity = ManufacturingRules.Round(coBom.Outputs[i].QuantityPerBatch * batches, ManufacturingRules.Decimals6) }
+                    : o)];
+                quantity = outputs[0].PlannedQuantity;
+                foreach (var shortfall in outputs.Where(o => o.PlannedQuantity < o.OutputQuantity))
+                {
+                    errors.Add(new TypedError(
+                        ProductionErrors.QuantityBelowOutput,
+                        $"{order.No} has output {ManufacturingRules.Number(shortfall.OutputQuantity)} of {shortfall.ItemNo}; its batches cannot plan less.",
+                        "batches",
+                        "quantity-not-below-output",
+                        args: ErrorArgs.Of(("output", ManufacturingRules.Number(shortfall.OutputQuantity)), ("item", shortfall.ItemNo))));
+                }
             }
         }
 

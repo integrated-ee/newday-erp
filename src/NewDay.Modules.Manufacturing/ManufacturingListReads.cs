@@ -209,7 +209,7 @@ internal static class ManufacturingListReads
                     new RecordAction(ManufacturingRules.Name<SettleFixedOverhead>(), Map(("ruleCode", "$self")), Labels("Settle fixed overhead", "Arvelda püsiüldkulud"), WhenField: "fixed", WhenEquals: "true"),
                 ],
             })
-            .Lookup(new LookupDefinition(ManufacturingListNames.BomVersion, (_, _, _, _) => Task.FromResult<IReadOnlyList<LookupOption>>([])) { Filters = ["itemNo", "status"], FilteredSearch = BomVersionsAsync })
+            .Lookup(new LookupDefinition(ManufacturingListNames.BomVersion, (_, _, _, _) => Task.FromResult<IReadOnlyList<LookupOption>>([])) { Filters = ["itemNo", "status", "alternative"], FilteredSearch = BomVersionsAsync })
             .Lookup(new LookupDefinition(ManufacturingListNames.RoutingVersion, (_, _, _, _) => Task.FromResult<IReadOnlyList<LookupOption>>([])) { Filters = ["itemNo", "status"], FilteredSearch = RoutingVersionsAsync })
             .ExtendRecord(
                 StandardCostReadNames.CostVersion,
@@ -388,8 +388,15 @@ internal static class ManufacturingListReads
         }
 
         var status = request.Filters.GetValueOrDefault("status");
+        var alternative = request.Filters.GetValueOrDefault("alternative");
+        if (alternative is not null && !ManufacturingRules.IsCode(alternative))
+        {
+            return [];
+        }
+
         return [.. (await ManufacturingReads.BomAlternativesAsync(scope, item, ct).ConfigureAwait(false))
             .Select(r => (BomState)r.State)
+            .Where(b => alternative is null || string.Equals(b.Alternative, alternative, StringComparison.Ordinal))
             .SelectMany(b => b.Versions.Select(v => (b.Alternative, Version: v)))
             .DistinctBy(x => (x.Alternative, x.Version.VersionCode))
             .Where(x => status is null || Wire(x.Version.Status) == status)
