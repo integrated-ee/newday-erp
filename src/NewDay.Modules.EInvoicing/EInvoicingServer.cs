@@ -229,7 +229,9 @@ internal sealed partial class EInvoicingWorker(IServiceProvider services, ILogge
             var (outbound, inbound) = Workers(kernel, tenant);
 
             // Every setup, page by page to the end (spec N95): statuses of all, received e-invoices of those that receive.
-            foreach (var (company, receive) in await EInvoiceInboundWorker.SetupsAsync(kernel, tenant, cancellationToken).ConfigureAwait(false))
+            // An archived company is left out: the operator is not asked on its behalf (spec company-archive CA42).
+            var setups = await EInvoiceInboundWorker.SetupsAsync(kernel, tenant, cancellationToken).ConfigureAwait(false);
+            foreach (var (company, receive) in await CompanyArchive.LeaveArchivedOutAsync(kernel, tenant, setups, s => s.Company, cancellationToken).ConfigureAwait(false))
             {
                 // A failed poll stops neither the company's refresh nor the other companies, nor the other way round (N119).
                 try

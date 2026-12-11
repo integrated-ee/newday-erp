@@ -425,6 +425,7 @@ public static class PersonalDataSlots
 /// <param name="On">The day of the erasure: set by the kernel from its clock, never by a caller.</param>
 [ContractName("person-data.erase")]
 [RequiresReason]
+[AllowedInArchivedCompany]
 [RequiresRecentSignIn]
 [Label("en", "Erase personal data")]
 [Label("et", "Kustuta isikuandmed")]
@@ -440,6 +441,7 @@ public sealed record ErasePersonalData(
 /// <param name="On">The day of the export: set by the kernel from its clock.</param>
 [ContractName("person-data.export")]
 [RequiresRecentSignIn]
+[AllowedInArchivedCompany]
 [Label("en", "Export personal data")]
 [Label("et", "Ekspordi isikuandmed")]
 public sealed record ExportPersonalData(

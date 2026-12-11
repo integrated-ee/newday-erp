@@ -400,7 +400,10 @@ export function adaptCommand(raw: Json): CommandMeta {
   const name = str(raw.name) ?? '';
   const rawFields = Array.isArray(raw.fields) ? raw.fields.filter(isObject) : null;
   let fields: FieldMeta[];
-  if (rawFields && rawFields.some((f) => 'path' in f)) {
+  // The server's shape: flattened fields with paths, or none at all for a command whose only member is its command id
+  // (`company.archive`, spec company-archive CA59), which still gets the command id below.
+  const serverShape = rawFields !== null && (rawFields.some((f) => 'path' in f) || (rawFields.length === 0 && isObject(raw.schema)));
+  if (rawFields && serverShape) {
     fields = fromServerFields(rawFields);
     // The server lists commandId only in the schema; the client fills it (idempotency key).
     const schemaProps = isObject(raw.schema) && isObject(raw.schema.properties) ? raw.schema.properties : {};
@@ -410,14 +413,18 @@ export function adaptCommand(raw: Json): CommandMeta {
   } else {
     fields = isObject(raw.schema) ? fieldsFromSchema(raw.schema) : [];
   }
-  const { groups: _groups, keywords: _keywords, ...rest } = raw;
+  const { groups: _groups, keywords: _keywords, hint: _hint, ...rest } = raw;
   const groups = adaptGroups(raw.groups);
   const keywords = adaptKeywords(raw.keywords);
+  const hint = adaptHint(raw.hints ?? raw.hint);
   return {
     ...(rest as unknown as CommandMeta),
     name,
     module: str(raw.module) ?? name.split('.')[0] ?? '',
     label: adaptLabel(raw.label ?? raw.labels ?? raw.title, name),
+    // The command's own hint ([Hint] on the record, `hints`), per language: a form with nothing to fill in shows it
+    // under its title in the person's language (company-archive CA59).
+    ...(hint ? { hint } : {}),
     fields,
     // The form's field groups, in the order the record's members use them ([FieldGroup] / [GroupLabel]).
     ...(groups ? { groups } : {}),
@@ -427,6 +434,19 @@ export function adaptCommand(raw: Json): CommandMeta {
     // Palette words exactly as generated from the C# record ([Keywords], docs/specs/explain-palette-et.md decision 8).
     ...(keywords ? { keywords } : {}),
   };
+}
+
+/**
+ * The command's hint in each language it is written in, with no fallback to the other language (company-archive CA59:
+ * the form shows it only in the person's language); undefined when it has none. A plain string is English, the base
+ * language.
+ */
+function adaptHint(raw: unknown): Partial<LocalizedText> | undefined {
+  const own = (value: unknown) => (typeof value === 'string' && value.trim() !== '' ? value : undefined);
+  const en = isObject(raw) ? own(raw.en) : own(raw);
+  const et = isObject(raw) ? own(raw.et) : undefined;
+  if (en === undefined && et === undefined) return undefined;
+  return { ...(en !== undefined ? { en } : {}), ...(et !== undefined ? { et } : {}) };
 }
 
 /** The command's field groups: `{ id, labels }` from the server (Estonian falls back to English), or the client's `{ id, label }`. */

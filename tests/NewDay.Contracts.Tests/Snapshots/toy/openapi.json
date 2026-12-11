@@ -2,7 +2,7 @@
   "openapi": "3.1.0",
   "info": {
     "title": "New Day ERP",
-    "version": "sha256:e4fbffa522c20736",
+    "version": "sha256:e7d63edc4f6eea6e",
     "description": "Every state change is a typed command. Each command can be simulated before it is executed; both return the same result shape."
   },
   "paths": {
@@ -838,9 +838,20 @@
       "get": {
         "operationId": "list_companies",
         "summary": "Companies",
-        "description": "The companies the signed-in caller may work in, by name.",
+        "description": "The companies the signed-in caller may work in, by name; archived companies only with includeArchived=true.",
         "tags": [
           "read"
+        ],
+        "parameters": [
+          {
+            "name": "includeArchived",
+            "in": "query",
+            "required": false,
+            "description": "True to list archived companies too; each row says whether it is archived.",
+            "schema": {
+              "type": "boolean"
+            }
+          }
         ],
         "responses": {
           "200": {
@@ -852,6 +863,16 @@
                   "items": {
                     "$ref": "#/components/schemas/CompanyResponse"
                   }
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "includeArchived is not true or false (contract.invalid-payload).",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
                 }
               }
             }
@@ -4552,6 +4573,14 @@
             "default": null,
             "x-labels": {
               "en": "Time zone"
+            }
+          },
+          "archived": {
+            "title": "Archived",
+            "type": "boolean",
+            "default": false,
+            "x-labels": {
+              "en": "Archived"
             }
           }
         },

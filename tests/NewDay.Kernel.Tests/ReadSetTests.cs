@@ -25,7 +25,8 @@ public sealed class ReadSetTests
     {
         var (_, step) = DecideTransfer();
 
-        Assert.Equal(["toy.account/A1@2", "toy.account/B1@1", "toy.settings/default=1"], step.Reads.Select(r => r.ToString()));
+        // The archive gate's value read of the context's company comes first (spec company-archive, Model).
+        Assert.Equal([CompanyArchive.RecordOf(TestContexts.Default.Company) + "=False", "toy.account/A1@2", "toy.account/B1@1", "toy.settings/default=1"], step.Reads.Select(r => r.ToString()));
     }
 
     [Fact]
@@ -68,7 +69,7 @@ public sealed class ReadSetTests
     {
         var kernel = new InMemoryKernel(new ToyModule());
         var step = kernel.Simulate(TestContexts.Default, CommandPlan.Of(new OpenAccount(Guid.NewGuid(), "A1", "Alice"))).Steps.Single();
-        Assert.Equal("toy.account/A1@0", Assert.Single(step.Reads).ToString());
+        Assert.Equal([CompanyArchive.RecordOf(TestContexts.Default.Company) + "=False", "toy.account/A1@0"], step.Reads.Select(r => r.ToString()));
 
         kernel.Seed(Account("A1"), new AccountOpened("A1", "Someone else"));
 

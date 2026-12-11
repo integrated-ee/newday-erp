@@ -133,6 +133,14 @@ internal static partial class ReadEndpoints
             return ContractEndpoints.Unauthenticated();
         }
 
+        // Archived companies only on request (spec company-archive CA28, CA29, decision 11); every row says archived.
+        var includeArchived = false;
+        if (http.Request.Query["includeArchived"] is { Count: > 0 } given
+            && (given.Count > 1 || !bool.TryParse(given[0], out includeArchived)))
+        {
+            return ExplainEndpoints.Refused(StatusCodes.Status400BadRequest, CommandGateway.Invalid("includeArchived must be true or false.", "includeArchived", "boolean"));
+        }
+
         var services = http.RequestServices;
         var readable = services.GetRequiredService<ICompanyAccess>().Readable(caller);
         var query = services.GetRequiredService<ModuleCatalog>().Queries
@@ -159,6 +167,10 @@ internal static partial class ReadEndpoints
         }
         while (after is not null && rows.Count < MaxCompanies);
 
+        // The archive records of the tenant, read fresh (no cache); a server whose kernel cannot read state has none.
+        var archived = (services.GetService<IStateStore>() ?? services.GetService<IKernel>() as IStateStore) is { } states
+            ? await CompanyArchive.ArchivedAsync(states, caller.Context.Tenant, http.RequestAborted).ConfigureAwait(false)
+            : new HashSet<CompanyId>();
         var companies = rows
             .Select(Row)
             .Select(r => (Row: r, Id: Guid.TryParse(r["id"]?.GetValue<string>(), out var id) ? id : Guid.Empty))
@@ -169,7 +181,9 @@ internal static partial class ReadEndpoints
                 r.Row["registrationNumber"]?.GetValue<string>(),
                 r.Row["baseCurrency"]?.GetValue<string>() ?? "",
                 r.Row["country"]?.GetValue<string>() ?? "",
-                r.Row["timeZone"]?.GetValue<string>()))
+                r.Row["timeZone"]?.GetValue<string>(),
+                archived.Contains(new CompanyId(r.Id))))
+            .Where(c => includeArchived || !c.Archived)
             .OrderBy(c => c.Name, StringComparer.CurrentCultureIgnoreCase)
             .ThenBy(c => c.Id)
             .ToArray();

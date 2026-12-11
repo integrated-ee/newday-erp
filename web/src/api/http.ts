@@ -141,8 +141,12 @@ export class HttpApiClient implements ApiClient, DocumentsClient, ReportsClient,
     }
   }
 
+  /**
+   * Every company the user may see, the archived ones too (spec company-archive section 6, CA29): the switcher shows
+   * those in their own group, and a remembered archived company is opened (CA56). Each row keeps its `archived`.
+   */
   async listCompanies(): Promise<Company[]> {
-    const json = await this.getJson('/companies');
+    const json = await this.getJson('/companies?includeArchived=true');
     return Array.isArray(json) ? (json as Company[]) : [];
   }
 

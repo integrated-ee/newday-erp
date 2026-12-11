@@ -611,6 +611,40 @@ kbd {
   display: inline-flex;
 }
 
+/* The switcher's archived companies (spec company-archive CA49): a separator, then the group's toggle. */
+.menu-separator {
+  height: var(--border-width);
+  margin: var(--space-1) 0;
+  background: var(--color-border);
+}
+
+.menu-group-toggle {
+  color: var(--color-text-muted);
+}
+
+.menu-group-chevron {
+  transition: transform 0.12s ease;
+}
+
+.menu-group-toggle[aria-expanded='true'] .menu-group-chevron {
+  transform: rotate(90deg);
+}
+
+/* The shell's notices above the page: the archived company's banner and the notice after a move (CA51, CA53). */
+.shell-notice {
+  max-width: var(--content-max-width);
+  margin-bottom: var(--space-4);
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--space-3);
+  flex-wrap: wrap;
+}
+
+.shell-notice p {
+  margin: 0;
+}
+
 .menu-detail {
   margin-left: auto;
   color: var(--color-text-muted);

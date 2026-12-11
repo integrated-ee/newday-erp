@@ -18,11 +18,9 @@ You need:
 
 Ports 5173, 5180, 15180, 19180 and 20180 must be free. No cloud account and no configuration is needed.
 
-The repository is private for now, so cloning needs access to it.
-
 ```
-git clone https://github.com/integrated-ee/newdayerp.git
-cd newdayerp
+git clone https://github.com/integrated-ee/newday-erp.git
+cd newday-erp
 dotnet run --project src/NewDay.AppHost
 ```
 

@@ -426,6 +426,14 @@ Scenario tests by area: `CompanyTests`, `CompanyTimeZoneTests` (Z-series), `Comp
 `RateLookupTests`, `ExchangeRateImportTests`, `ScheduledRateImportTests`, `RateImportReviewTests`, `SetupPackTests`,
 `CountryPackApplyTests`, `SetupReadSurfaceTests`, `CurrencyReadsTests`, `PagedFinanceListTests`.
 
+## Archived companies (#699)
+
+[company-archive](../../specs/company-archive.md): finance validates the kernel's `company.archive` and `company.unarchive` like `record.restore-version`
+(`CompanyHandlers.ArchiveCompanyGuard`): a company `company.create` never created in this tenant is refused
+`company.not-found`; the empty company is left to the kernel. `PackUpdateRunner.RunAsync` leaves archived companies out
+(`CompanyArchive.LeaveArchivedOutAsync`): no additions, no refusal record; the next run after the unarchive brings the
+company up to date (CA41).
+
 ## Known limits and follow-ups
 
 - No delete or block of dimensions, dimension values, posting groups, tax categories or currencies; dimensions and
