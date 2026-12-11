@@ -185,14 +185,14 @@ public sealed class ListUsability2ContractTests
         view.TryGetProperty("filters", out var filters) ? [.. filters.EnumerateArray().Select(f => f.GetProperty("field").GetString()!)] : [];
 
     /// <summary>
-    /// What the bar can show of a query: equality filters on an option or boolean column or with a lookup (a picker,
-    /// docs/specs/filter-pickers.md section 4, amending LV50), then the ranges, each in the query's order.
+    /// What the bar can show of a query: equality filters on an option, boolean or single-date column (#544) or with a
+    /// lookup (a picker, docs/specs/filter-pickers.md section 4, amending LV50), then the ranges, each in the query's order.
     /// </summary>
     private static string[] Showable(JsonObject query)
     {
         var columns = Arr(query["columns"]).Select(Obj).ToDictionary(c => Str(c["name"]), StringComparer.Ordinal);
         var pickers = query["filterLookups"] is JsonObject lookups ? lookups.Select(p => p.Key).ToHashSet(StringComparer.Ordinal) : [];
-        var equality = List(query, "filters").Where(f => pickers.Contains(f) || (columns.TryGetValue(f, out var c) && (c["options"] is JsonArray { Count: > 0 } || Str(c["type"]) == "boolean")));
+        var equality = List(query, "filters").Where(f => pickers.Contains(f) || (columns.TryGetValue(f, out var c) && (c["options"] is JsonArray { Count: > 0 } || Str(c["type"]) is "boolean" or "date")));
         return [.. equality, .. List(query, "ranges")];
     }
 
@@ -217,6 +217,8 @@ public sealed class ListUsability2ContractTests
         { "purchase.invoice-list", ["vendorId", "status", "postingDate"] },
         { "sales.credit-memo-list", ["customerId", "postingDate"] },
         { "purchase.credit-memo-list", ["vendorId", "postingDate"] },
+        { "planning.requirements", ["itemNo", "locationCode", "asOf"] },
+        { "planning.proposals", ["itemNo", "locationCode", "asOf"] },
     };
 
     [Theory]

@@ -25,7 +25,7 @@ export const PLN1_SET_ID = "5e7a1c00-0000-4000-8000-000000000001";
 const header = { locationCode: PLANT, asOf: AS_OF, horizonDays: HORIZON, basis: BASIS };
 
 /** MRP51's six requirement rows (DOOR, BLANK, COIL-1000, COIL-2000 at PLANT), as planning.requirements answers them. */
-function requirementRows(): Row[] {
+function requirementRows(asOf = AS_OF): Row[] {
   const row = (
     itemNo: string,
     level: number,
@@ -51,6 +51,7 @@ function requirementRows(): Row[] {
     status,
     coverage: [],
     ...header,
+    asOf,
   });
   return [
     row("DOOR", 0, "sales-line", "SO-1/1", "2026-12-14", "proposed", [10, 0, 2, 4, 4, 0]),
@@ -82,7 +83,7 @@ const cut = (lot: string, cls: string, batches: number, lengthUsed: number, leng
 });
 
 /** MRP51's proposals P-1, P-2 and P-3, as planning.proposals answers them. */
-function proposalRows(): Row[] {
+function proposalRows(asOf = AS_OF): Row[] {
   const production = (
     id: string,
     itemNo: string,
@@ -119,6 +120,7 @@ function proposalRows(): Row[] {
     totalCost: costs[0] + costs[1],
     costPerUnit: costs[2],
     ...header,
+    asOf,
   });
   return [
     production("P-1", "DOOR", "1", "2026-12-12", "2026-12-14", 4, null, 0, [], [0, 0, 0]),
@@ -236,12 +238,12 @@ export class PlanningMock {
       case "planning.proposals": {
         const items = (take("itemNo") ?? "").split(",").filter((i) => i !== "");
         const location = take("locationCode");
-        take("asOf");
+        const asOf = take("asOf") || AS_OF;
         take("horizonDays");
         // MRP51 is DOOR's plan at PLANT: its scope takes in BLANK and the coils too.
         const planned = location === PLANT && items.some((i) => ["DOOR", "BLANK", "COIL-1000", "COIL-2000"].includes(i));
         if (!planned) return { rows: [], params: rest };
-        return { rows: query === "planning.requirements" ? requirementRows() : proposalRows(), params: rest };
+        return { rows: query === "planning.requirements" ? requirementRows(asOf) : proposalRows(asOf), params: rest };
       }
       case "planning.proposal-set-list":
         return {

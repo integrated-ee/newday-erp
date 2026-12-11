@@ -40,4 +40,9 @@ describe('validateView: required filters (LV84)', () => {
     const view: ViewDefinition = { ...requirementsView, filters: [{ field: 'locationCode' }, { field: 'itemNo' }] };
     expect(codes(validateView(view, planningCatalog()))).toEqual([]);
   });
+
+  it('LV85 (#544): a single-date equality filter (asOf) is valid on a grid view', () => {
+    const view: ViewDefinition = { ...requirementsView, filters: [{ field: 'itemNo' }, { field: 'locationCode' }, { field: 'asOf' }] };
+    expect(codes(validateView(view, planningCatalog()))).toEqual([]);
+  });
 });

@@ -1020,6 +1020,10 @@ kbd {
   flex: 0 0 auto;
 }
 
+.list-filter-date .field {
+  width: 9rem;
+}
+
 /* A reference filter: a picker over the filter's lookup (spec filter-pickers section 4), wide enough for a name. */
 .list-picker {
   width: 15rem;

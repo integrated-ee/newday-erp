@@ -418,10 +418,10 @@ export function validateView(view: unknown, catalog: ContractCatalog, views: rea
           if ((query.ranges ?? []).includes(field)) return;
           if ((query.filters ?? []).includes(field)) {
             const column = query.columns.find((c) => c.name === field);
-            // A filter shows as a select (options), a yes/no select, or a picker over the lookup the query names for it
-            // (spec filter-pickers FP42).
+            // A filter shows as a select (options), a yes/no select, a single date (list-usability-2 §6, #544),
+            // or a picker over the lookup the query names for it (spec filter-pickers FP42).
             const picker = typeof query.filterLookups?.[field] === 'string' && query.filterLookups[field] !== '';
-            if (!column?.options?.length && column?.type !== 'boolean' && !picker) add('view.invalid-shape', at, `"${field}" has no values to choose from, so it cannot be shown as a filter.`);
+            if (!column?.options?.length && column?.type !== 'boolean' && column?.type !== 'date' && !picker) add('view.invalid-shape', at, `"${field}" has no values to choose from, so it cannot be shown as a filter.`);
             return;
           }
           const takes = [...(query.filters ?? []), ...(query.ranges ?? [])];

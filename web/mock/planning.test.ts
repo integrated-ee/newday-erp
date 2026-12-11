@@ -102,16 +102,16 @@ describe('MRP87: the four planning entries', () => {
     return found[0]!;
   };
 
-  it('36 Material requirements on planning.requirements, no New, item picker and location filters', () => {
+  it('36 Material requirements on planning.requirements, no New, item picker, location and asOf filters', () => {
     const v = entry(36);
     expect([v.query, v.title, v.create, v.scope]).toEqual(['planning.requirements', { en: 'Material requirements', et: 'Materjalivajadus' }, false, undefined]);
-    expect((v.filters ?? []).map((f) => f.field)).toEqual(expect.arrayContaining(['itemNo', 'locationCode']));
+    expect((v.filters ?? []).map((f) => f.field)).toEqual(['itemNo', 'locationCode', 'asOf']);
   });
 
   it('37 Planned orders on planning.proposals, no New', () => {
     const v = entry(37);
     expect([v.query, v.title, v.create, v.scope]).toEqual(['planning.proposals', { en: 'Planned orders', et: 'Planeeritud tellimused' }, false, undefined]);
-    expect((v.filters ?? []).map((f) => f.field)).toEqual(expect.arrayContaining(['itemNo', 'locationCode']));
+    expect((v.filters ?? []).map((f) => f.field)).toEqual(['itemNo', 'locationCode', 'asOf']);
   });
 
   it('38 Planning proposals on planning.proposal-set-list, no New, no scope', () => {

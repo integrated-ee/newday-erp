@@ -244,7 +244,7 @@ internal static class PlanningViews
 
     private static JsonArray Filters(params string[] fields) => new([.. fields.Select(f => (JsonNode)new JsonObject { ["field"] = f })]);
 
-    /// <summary>A plan grid: no scope (every member reads the plan), no New, the item picker then the location picker.</summary>
+    /// <summary>A plan grid: no scope (every member reads the plan), no New, the item picker, the location picker, and the planning date (#544).</summary>
     private static string PlanGrid(string query, int navOrder, string en, string et) => new JsonObject
     {
         ["id"] = query,
@@ -254,7 +254,7 @@ internal static class PlanningViews
         ["query"] = query,
         ["section"] = Section(),
         ["navOrder"] = navOrder,
-        ["filters"] = Filters("itemNo", "locationCode"),
+        ["filters"] = Filters("itemNo", "locationCode", "asOf"),
         ["create"] = false,
     }.ToJsonString();
 

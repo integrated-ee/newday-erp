@@ -14,7 +14,7 @@ const planGrid = (query: string, navOrder: number, en: string, et: string): View
   query,
   section,
   navOrder,
-  filters: filters("itemNo", "locationCode"),
+  filters: filters("itemNo", "locationCode", "asOf"),
   create: false,
 });
 

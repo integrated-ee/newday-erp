@@ -152,12 +152,13 @@ public sealed class ListUsabilityContractTests
             foreach (var field in fields)
             {
                 var isRange = List(query, "ranges").Contains(field);
-                // Amended by docs/specs/list-usability-2.md LV50/LV57 (#364): an equality filter on a yes/no column shows too.
+                // Amended by docs/specs/list-usability-2.md LV50/LV57 (#364) and §6 (#544): an equality filter on a yes/no or single-date column shows too.
                 var isOptionFilter = List(query, "filters").Contains(field)
-                    && (columns[field]["options"] is JsonArray { Count: > 0 } || (columns[field]["type"] is JsonValue type && type.GetValue<string>() == "boolean"));
+                    && (columns[field]["options"] is JsonArray { Count: > 0 }
+                        || (columns[field]["type"] is JsonValue type && type.GetValue<string>() is "boolean" or "date"));
                 // Amended by docs/specs/filter-pickers.md FP42 (#367): an equality filter whose query names its lookup shows as a picker.
                 var isPicker = List(query, "filters").Contains(field) && query["filterLookups"] is JsonObject lookups && lookups.ContainsKey(field);
-                Assert.True(isRange || isOptionFilter || isPicker, $"View {view.GetProperty("id").GetString()}: filter '{field}' is neither a range nor an option, yes/no or picker filter of its query.");
+                Assert.True(isRange || isOptionFilter || isPicker, $"View {view.GetProperty("id").GetString()}: filter '{field}' is neither a range nor an option, yes/no, date or picker filter of its query.");
             }
         }
 
