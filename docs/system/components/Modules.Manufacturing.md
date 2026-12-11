@@ -253,9 +253,10 @@ What is built of increment M2 (spec [manufacturing](../../specs/manufacturing.md
   tenant it serves (`TenancyGuard`) or has seen. So a long-running standard order no longer holds
   `production.variance-unsettled` on every month close until it closes. Demo-data test hosts run with the interval at
   zero; the demo engine drives the pass itself in every costing pass (#602).
-  The pending orders are read by listing the company's `production-variance-pending` rows (`IStateStore.ListStatesAsync`,
-  key prefix `{company}:`, pages of up to 500, until a page is empty) rather than reading the directory and then
-  each row one at a time (#602). The worker's internal `State` (for tests; it must be the same store as `Reads`) sets
+  The pending orders are read through the `manufacturing.production-variance-pending-open` list index
+  (`IStateStore.ListIndexAsync`, partition `{company}`, pages of up to 500, holding only `Pending == true` rows so the
+  pass reads O(pending) instead of scanning settled history, #631; falling back to `ListStatesAsync` only when a store
+  lacks list-index support). The worker's internal `State` (for tests; it must be the same store as `Reads`) sets
   the store; when it is null the worker uses `Reads` if it is a state store (both kernels are), else it falls back to
   the directory read. Today and the list are read separately; each settlement rereads the order and uses a derived id. The directory's keys are never removed,
   so reading one row at a time cost one database read per standard order ever settled, on every pass.

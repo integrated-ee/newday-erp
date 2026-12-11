@@ -99,6 +99,10 @@ public sealed class ManufacturingModule : IHostedModule
             .Projection<FixedOverheadSettlementState>(ProductionStreamsM2.FixedOverheadCategory, FixedOverheadSettlementState.Fold)
             .Projection<ProductionVarianceState>(ProductionStreamsM2.VarianceCategory, ProductionVarianceState.Fold)
             .Record<ProductionVariancePendingRow>(ProductionStreams.VariancePendingCategory)
+            .ListIndex<ProductionVariancePendingRow>(
+                ProductionStreamsM2.VariancePendingIndex,
+                ProductionStreams.VariancePendingCategory,
+                (stream, row) => row.Pending ? [new ListIndexEntry(ListKeys.Company(stream), row.OrderNo)] : [])
             .RecordDirectory(ProductionStreamsM2.VariancePendingDirectoryCategory, ProductionStreams.VariancePendingCategory, MasterDataHandlers.CompanyPart)
             .RecordDirectory(ManufacturingStreams.OverheadRuleDirectoryCategory, ManufacturingStreams.OverheadRuleCategory, MasterDataHandlers.CompanyPart)
             .RecordProjection<ManufacturingPostingSetupState, ManufacturingAccountUsesRow>(
