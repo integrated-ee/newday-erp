@@ -166,7 +166,9 @@ public sealed record StepResult(
     /// <summary>
     /// Warnings the step was accepted with (<see cref="Decision.Warnings"/>), in order; empty for a refused step. The same in
     /// a simulation; stored on the step's audit record, so a duplicate returns the stored warnings (spec
-    /// docs/specs/command-warnings.md, #324).
+    /// docs/specs/command-warnings.md, #324). A simulation by an agent or a plugin also appends the error execution would
+    /// refuse the step with (a missing reason, provenance-and-activity-log PV21; an <see cref="IPersonCommitRule"/>,
+    /// numbering-rules decision 26), also to a step the handler refused: only then does a refused step carry warnings.
     /// </summary>
     public IReadOnlyList<TypedError> Warnings { get; init; } = [];
 

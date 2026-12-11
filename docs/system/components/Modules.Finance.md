@@ -292,7 +292,8 @@ Registered in `FinanceReads`, `AccountReads`, `CurrencyReads`, `CalendarReads` a
 | `general-posting-setup(.list)` | record + query + grid | rows with account names |
 | `tax-category(.list)` | record + query + grid + lookup | `TaxCategoryView` with rate table; list shows the rate valid today |
 | `accounting-period(.list)` | record + query + grid | the kernel's periods, with allowed commands |
-| `number-series(.list)` | record + query + grid | kernel series with last committed and next number |
+| `number-series(.list)` | record + query + grid | kernel series with last committed and next number; the grid's `create` names the form `number-series.define` |
+| `number-series.define` | form view | *Define number series* / *Määra numbriseeria*: the generated form of `number-series.define` (no sections), offered by the list when permitted (RDN105) |
 | `business-posting-group` | lookup | customer and vendor group codes, each once |
 
 Setup grids sit in the Setup section with scope `setup.admin` (U48). There is no list or record view of tax treatment
@@ -401,8 +402,9 @@ Pure helpers other modules call inside their handlers:
   duplicate. A conflict or database error is delivered again until it succeeds; any other failure is skipped after
   three attempts (the next start indexes the company).
   The module surfaces the kernel's internal `number-series.index-prefixes` (`builder.Surface`), so it is in the
-  contracts but never offered by the gateway. `number-series.define` stays off REST and MCP as before #549: whether
-  people or agents may define series there is an open security question for Villem.
+  contracts but never offered by the gateway. Since decision 26 (Villem, 9 Dec 2026) it also surfaces
+  `number-series.define` under `setup.admin` on REST, MCP and the UI; the kernel refuses an agent's or plugin's define of
+  a family member or of a last sequence above 0 (`number-series.needs-person`, `IPersonCommitRule`, see Kernel.md).
 - The dev demo company is seeded by the host (ADR 0005 item 13).
 
 ## Invariants

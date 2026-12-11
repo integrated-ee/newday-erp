@@ -84,7 +84,7 @@ The project declares, but does not handle, the kernel's built-in commands and ev
 | Area | Commands | Events |
 |---|---|---|
 | Periods (`Periods.cs`) | `period.open`, `period.soft-close`, `period.close`, `period.reopen` (`[RequiresReason]`) | `period.opened`, `period.soft-closed`, `period.closed`, `period.reopened` |
-| Number series (`NumberSeries.cs`, `Numbering.cs`) | `number-series.define`, `number-series.index-prefixes` (`[InternalCommand]`, #549) | `number-series.defined` |
+| Number series (`NumberSeries.cs`, `Numbering.cs`) | `number-series.define` (implements `IPersonCommitRule`; `lastSequence` hint), `number-series.index-prefixes` (`[InternalCommand]`, #549) | `number-series.defined` |
 | Records (`Records.cs`) | `record.restore-version` | — |
 | Schedules (`Schedules.cs`) | `schedule.create`, `schedule.update`, `schedule.pause`, `schedule.resume`, `schedule.record-run` | `schedule.run-recorded` |
 | Features (`Features.cs`) | `feature.enable`, `feature.disable`, `release-ring.set` (all `[RequiresReason]`) | — (records) |
@@ -301,6 +301,11 @@ Spec: [rule bindings](../../specs/rule-bindings.md); decision record [ADR 0041](
   (`kernel.rule-result-invalid`, problem `Numbering.NotCheckedMember`). `Numbering.Collide`, `IsMemberCode`,
   `InFamily` and `TryFindCollision` are the family rules the kernel's `number-series.define` uses; new error codes
   `number-series.prefix-collides` and `number-series.prefixes-not-indexed`.
+- **`IPersonCommitRule` (`PersonCommitRule.cs`, #549 decision 26).** A command that only a person commits in some cases
+  implements `TypedError? PersonRequired()`: pure, from the command's own members, never throws. The kernel evaluates it
+  for agent and plugin run contexts (execute refuses before any hook; simulate adds the error as a warning, also on a
+  refused step, `StepResult.Warnings`). `DefineNumberSeries` implements it with `number-series.needs-person` (field
+  `code` for a member, else `lastSequence`; rule `person-required`).
 
 ## Derived policy facts (#566)
 

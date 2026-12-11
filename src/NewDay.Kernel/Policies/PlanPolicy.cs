@@ -652,11 +652,12 @@ internal static class PlanPolicy
 
     /// <summary>
     /// The outcome with the policy's reads (the policy record and the stored command rows, so a change before the commit
-    /// decides again) on its first step.
+    /// decides again) on its first step. A refused outcome commits nothing, so it keeps only what its own steps read: a
+    /// step the kernel refused before any hook (e.g. numbering-rules decision 26's person rule) shows no reads.
     /// </summary>
     private static PlanOutcome WithReads(PlanOutcome outcome, List<RecordedRead> reads)
     {
-        if (reads.Count == 0 || outcome.Steps.Count == 0)
+        if (reads.Count == 0 || outcome.Steps.Count == 0 || !outcome.Succeeded)
         {
             return outcome;
         }

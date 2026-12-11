@@ -563,7 +563,10 @@ export const VIEWS: ViewDefinition[] = [
   ]),
   setupList('tax-category.list', 'Tax categories', 'Maksukategooriad', 50, ['code', 'name', 'treatment', 'currentRate', 'currentRateValidFrom', 'payableAccount', 'deductibleAccount']),
   setupList('accounting-period.list', 'Accounting periods', 'Aruandeperioodid', 60, ['start', 'end', 'status', 'allowedCommands']),
-  setupList('number-series.list', 'Number series', 'Numbriseeriad', 70, ['code', 'prefix', 'width', 'lastNumber', 'nextNumber']),
+  // The list offers Define number series, the generated form of number-series.define (SetupReads.cs; numbering-rules
+  // decision 26, RDN105).
+  { ...setupList('number-series.list', 'Number series', 'Numbriseeriad', 70, ['code', 'prefix', 'width', 'lastNumber', 'nextNumber']), create: { view: 'number-series.define' } },
+  { id: 'number-series.define', version: 1, kind: 'form', title: { et: 'Määra numbriseeria', en: 'Define number series' }, command: 'number-series.define' },
 ];
 
 // The ledger module's views (LedgerViews.cs: general-journal-ui GJU30, GJU60; recurring-journal-ui RJ40, RJ70).

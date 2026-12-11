@@ -20,6 +20,11 @@ the coordinator's rulings on the five open questions, which are now decisions 21
 under *For Villem*, decided and for Villem to confirm. Everything else is the orchestrator's under the delegation of
 5 Nov.
 
+**Amendment, 9 Dec 2026 (who may define number series).** The implementation (#630) kept `number-series.define` off
+REST, MCP and the UI while Villem decided who may define series. He decided on 9 Dec 2026 (#549, #194): decision 26,
+section 9 of the scenarios (RDN96–RDN105, RDN103b, RDN103c), invariant RDN215, the error `number-series.needs-person` and the *Define*
+form of the number series list (*Model* §4).
+
 **Issue.** #549 (plan items 5, 6 and 9). Touches:
 - Manufacturing (the reservation code, one slot, one shipped provider, one event member);
 - Finance (one slot), Sales and Purchasing (the two invoice handlers, two event members, the explainers);
@@ -40,12 +45,13 @@ ruled by the coordinator on 8 Dec 2026 (decisions 21–25).
 Notation as in `docs/specs/slice-1.md`: **Given** state or events · **When** command or read · **Then** events, rows
 or a typed error (`code`, field). Every command scenario is also simulated: the simulation returns exactly what execute
 writes and writes nothing. Scenario ids: **RDN1–RDN39** reservations, **RDN40–RDN69** due dates, **RDN70–RDN109**
-numbering, **RDN200–RDN214** invariants.
+numbering, **RDN200–RDN215** invariants.
 
 ## Decisions
 
 These are the orchestrator's decisions under Villem's delegation (5 Nov). Each is logged on #194 with this spec's PR.
-Decisions 21–25 are the coordinator's rulings of 8 Dec 2026 on the spec's open questions.
+Decisions 21–25 are the coordinator's rulings of 8 Dec 2026 on the spec's open questions. Decision 26 is Villem's of
+9 Dec 2026.
 
 ### Common
 
@@ -257,6 +263,53 @@ Decisions 21–25 are the coordinator's rulings of 8 Dec 2026 on the spec's open
     that the SI or SC series could draw. It now covers every member of the SI and SC families listed in
     `number-series.prefixes/{company}`. The comparison stays case-insensitive (`IssuedNumbers.IsSeriesNumber`,
     `IssuedNumbers.cs` 176), so `si-2026-7` is refused like `SI-2026-7` (RDN93).
+
+### Villem's decision (9 Dec 2026)
+
+26. **[Villem, 9 Dec 2026] Who may define number series.** Villem: "need mis minu otsust ootavad, tee nagu soovitad"
+    (do as recommended; recorded on #549 and #194).
+    - `number-series.define` is offered under `setup.admin` on REST, MCP and the UI, generated from the contract like
+      every command (design rule 5). `number-series.index-prefixes` stays internal (RDN78).
+    - **Only a person commits a define whose code contains "." (a family member, or an invalid code the handler would
+      refuse anyway) or whose `lastSequence` is above 0.** Such a define by an agent (also one acting for a person) or
+      a plugin is refused `number-series.needs-person` (rule `person-required`, as `rule-binding.needs-person` and the bank account's
+      person-only rule). Field `code` for a member, else `lastSequence`.
+    - **An agent may simulate it.** The check follows the kernel's reason rule (provenance-and-activity-log PV20, PV21):
+      - **The mechanism is generic.** A command declares the rule by implementing the kernel interface
+        `IPersonCommitRule` (`NewDay.Kernel.Abstractions`): `TypedError? PersonRequired()`, pure, from the command's
+        own members alone (no reads, no context). `DefineNumberSeries` implements it: `code` containing "." gives the
+        error with field `code`, else `lastSequence` > 0 gives it with field `lastSequence`, else null. The kernel checks
+        it on the command as submitted and again on the command as decided, should a defaulter or rule change it. A null or empty
+        `code` is not a member (null): the handler then refuses it `number-series.invalid-code`; the check never throws.
+      - **Which actor.** PlanRunner evaluates it for each step whose **run context's** actor is `Agent` or `Plugin`:
+        the plan's context, or, for a command an approval runs, the requesting actor (`approval.RequestedBy`), never the
+        approver. Unlike the reason rule it is not skipped for approval runs or for sync-reactor follow-ups.
+      - **Execute** refuses the step before any hook runs, so before the handler: nothing read, drawn or written, the
+        whole plan refused. An agent's define the handler would also refuse is refused `number-series.needs-person`.
+      - **Simulate** runs the step exactly as for a person and appends the error to the step's warnings, also when the
+        handler refuses the step (a refused step then carries warnings, which it otherwise never does). So an agent's simulation and execution differ by design, as with the reason rule: G
+        simulating `SI.SHOP` (prefix `SI-`) gets `number-series.prefix-collides` with the warning, while executing it
+        gets `number-series.needs-person`.
+      - **Order.** The agent-reason refusal (plan level) comes first. A policy's `suggest-only` for the agent gives
+        `policy.suggest-only` as for any refused or successful plan (PlanPolicy); an `approval-required` rule stores an
+        approval only for a plan that succeeded, so a refused member define never waits.
+
+      The handler stays pure and decides the same for every actor (design rules 2 and 3). The check reads no state, so
+      re-simulating a committed command is stable (RDN212).
+    - **No path around it.** The check runs on every step the kernel decides: a submitted command, each step of a plan
+      (`execute_plan`), every sync-reactor follow-up (a pack's steps included), a command an approval runs (as the
+      agent that asked, policy-engine decision 8) and a schedule's occurrence (it runs as the schedule's `RunAs`, not as
+      the scheduler). A policy cannot lower it. A follow-up a future plugin hook adds is to be checked as `Plugin`
+      (noted for the plugin runtime; none exists yet).
+    - **Where the boundary sits.** A person's own token used by an AI client is `ActorKind.Person` (`Callers`), as for
+      every person-only rule; an agent identity is `Agent`. After a refusal the agent suggests the define to a person
+      in its answer; the person runs it from the *Define* form (an approval would run as the agent and be refused).
+    - **A plain define is the agent's.** An agent with `setup.admin` commits a define of a base code (no ".") with
+      `lastSequence` 0 like a person. Such a series starts at 1, so it cannot skip numbers. A member, which a number
+      rule can make documents draw from, and a series that continues an earlier one stay a person's choice.
+    - System actors are not checked, nor the follow-ups of a System plan. No caller obtains a System actor (a service
+      client maps to `Plugin`), and the only System code that runs `number-series.define` is the seeds, the pack steps
+      run by the pack update worker (bases, `lastSequence` 0) and test fixtures.
 
 ## Model
 
@@ -519,7 +572,10 @@ That is 37 sites. The type keeps it complete: product code can only draw a numbe
     rule: {title}* (the raw name when the provider is no longer installed).
   - `sales.invoice` and `purchase.invoice` show *Due date rule: {title}* under the due date when `dueDateRule` is set.
 - **Number series setup.** The number series list shows family members under their base, and its *Define* form
-  explains the `{default}.{suffix}` form in its code hint (*Labels*).
+  explains the `{default}.{suffix}` form in its code hint (*Labels*). The list offers *Define number series* /
+  *Määra numbriseeria*: the generated form of `number-series.define`, shown only when `permitted('number-series.define')`
+  (decision 26). Like every command form it simulates before it commits. The `lastSequence` field carries the hint of
+  *Labels*.
 - **Generated contracts.** The six request and result schemas appear in the schemas and on the reference's *Decision
   rules* page. `production.material-reserved`, `sales.invoice-posted` and `purchase.invoice-posted` gain their member.
 - **Skills.** The Manufacturing skill gains: "Release reserves by the company's reservation rule. Use
@@ -533,6 +589,7 @@ That is 37 sites. The type keeps it complete: product code can only draw a numbe
 | --- | --- | --- | --- | --- |
 | `number-series.prefix-collides` (new) | `prefix` | `series-prefix-unique-in-company` | `series` | none |
 | `number-series.prefixes-not-indexed` (new) | `code` | `series-prefixes-indexed` | — | none (the host indexes at start-up) |
+| `number-series.needs-person` (new, decision 26) | `code` for a member, else `lastSequence` | `person-required` | — | none |
 | `number-series.invalid-code` (existing; family shape added) | `code` | `series-code-valid` | — | — |
 | `kernel.unknown-number-series` (existing) | — | `number-series-exists` | — | — |
 | `reservation.over-expected`, `reservation.unavailable` (existing, `production.reserve`) | `quantity` | as today | as today | as today |
@@ -718,6 +775,29 @@ That is 37 sites. The type keeps it complete: product code can only draw a numbe
 | RDN94 | Agent G (for P) | `rule-binding.set` `numbering.series` `toy.yearly` | `rule-binding.needs-person` |
 | RDN95 | The product code | Build | `Decision.WithNumber` and `WithNumbers` take only `ChosenSeries` outside the kernel and `NewDay.Kernel.Testing`; only `SeriesFor` creates one. A handler that passes a string does not compile (review m3) |
 
+### 9. Numbering: who may define series (decision 26, Villem 9 Dec 2026)
+
+Agent G acts for P (G-CO) with `setup.admin` and gives a reason (provenance-and-activity-log PV22) unless a scenario
+says otherwise. "Refused `number-series.needs-person`" means: field as decision 26, rule `person-required`, no
+suggestion, an empty read set, nothing written, no number drawn, and `number-series.prefixes/{A}` unchanged. Here an
+agent's simulation and execution differ by design (decision 26, as provenance-and-activity-log PV20 and PV21): the
+simulation is the person's plus a warning. Steps are counted from 0.
+
+| # | Given | When | Then |
+| --- | --- | --- | --- |
+| RDN96 | The shipped catalog | Run the contracts generator; `GET /me/commands` for P and for G | `number-series.define` is in the REST, MCP and UI metadata contracts with scope `setup.admin`. Its form carries the code hint and the `lastSequence` hint (*Labels*). Both P's and G's commands include it. `number-series.index-prefixes` is still offered on none of them. The error `number-series.needs-person` is in the error catalog with its en and et texts |
+| RDN97 | G-NUM | G executes `number-series.define` `RC`, prefix `RC-`, width 0, `lastSequence` 0 (REST `POST /commands/number-series.define`; MCP `execute`) | Defined, with the same event and prefixes record as P's define. The audit record's actor is G on behalf of P. The first draw from RC is RC-1 |
+| RDN98 | G-NUM | G executes `SI.2026`, prefix `SI-2026-`, width 0 | Refused `number-series.needs-person` (field `code`) |
+| RDN99 | G-NUM | G executes `RC` (prefix `RC-`) with `lastSequence` 41; then `SI.2026` (prefix `SI-2026-`) with `lastSequence` 5 | Both refused `number-series.needs-person`: the first with field `lastSequence`, the second with field `code` (the member is named first) |
+| RDN100 | G-NUM | G simulates RDN98's and RDN99's commands | Each simulation succeeds with exactly the events, read set and records of P's simulation of the same command (for `SI.2026`, RDN70's) and writes nothing. Step 0's warnings end with `number-series.needs-person` (the same field and rule as RDN98 and RDN99). A command P's simulation refuses is refused with the same error in G's simulation, and the refused step still carries the warning: `SI.SHOP` with prefix `SI-` gives `number-series.prefix-collides` (RDN71), `SI.` gives `number-series.invalid-code`. G's execution of either is refused `number-series.needs-person`. P's simulations carry no such warning |
+| RDN101 | G-NUM | P executes RDN98's and RDN99's commands; a plugin actor executes `SI.2027` (prefix `SI-2027-`); a system actor executes `TS.1` (prefix `TS1-`) with `lastSequence` 9 | Each in its own G-NUM world, P's commit: `SI.2026` as RDN70; RC's first draw is RC-42; `SI.2026` with `lastSequence` 5 draws SI-2026-6. The plugin's is refused `number-series.needs-person` (field `code`). The system actor's is defined |
+| RDN102 | G-NUM | G runs a plan (MCP `execute_plan`; REST plan) [`RC` prefix `RC-` `lastSequence` 0, then `SI.2026` prefix `SI-2026-`] | The plan is refused at step 1 with `number-series.needs-person`; RC is not defined either (one plan, one transaction). Simulated, the plan succeeds with the warning on step 1 only |
+| RDN103 | G-NUM; A's policy: actor kind agent, command `number-series.*`, approval required | (a) G executes `RC` (`lastSequence` 0); Q, a second person with `setup.admin`, approves it (P may not approve what G asked for P, policy-engine PE59). (b) G executes `SI.2026`. (c) G simulates `SI.2026`. (d) An approval stored as a fixture, requested by G, holding `SI.2026` (prefix `SI-2026-`); Q runs `approval.approve` | (a) RC waits for approval and is defined when Q approves (it runs as G, allowed). (b) Refused `number-series.needs-person` at submission; no approval and no pending command stored. (c) The simulation shows the approval it would request, and step 0 carries the warning. (d) The approval's run is refused `number-series.needs-person` (checked as G, the requester, not Q); nothing of the run is written and `SI.2026` is not defined |
+| RDN103b | G-NUM; A's policy: agent, `number-series.*`, suggest only | G executes `SI.2026` | `policy.suggest-only`, as for every plan under that rule; nothing written |
+| RDN103c | G-NUM | G saves an enabled schedule (run as G) whose step is `number-series.define` `SI.2026`; its occurrence runs | The occurrence is refused `number-series.needs-person` and recorded as refused; `SI.2026` is not defined |
+| RDN104 | A test module `toy.series-steps` whose sync reactor follows its command `toy.series-step` with `number-series.define` of the code, prefix and `lastSequence` in the command | G executes `toy.series-step` (`TP`, `TP-`, 0); then (`TP.1`, `TP1-`, 0); then (`TQ`, `TQ-`, 3). P executes the last two | G: the first commits; the second and third are refused `number-series.needs-person` (fields `code` and `lastSequence`), the follow-up checked like a submitted command; nothing of either plan is written. P: both commit. The Estonian pack applied by G to a new company (RDN74's steps, bases with `lastSequence` 0) commits as before |
+| RDN105 | Web (mock), P with `setup.admin`; then a session without `number-series.define` | Open *Setup → Number series* | P sees *Define number series* / *Määra numbriseeria*; it opens the generated form of `number-series.define`, whose code field shows the code hint and whose last sequence field shows its hint; *Simulate*, then *Execute*, as every command form. The other session sees no such action |
+
 ## Invariants (property-tested)
 
 Over random worlds of each kind: production orders with planned lots, several lots per item and location, releases,
@@ -739,9 +819,10 @@ definitions; and random bindings to the toy providers, valid and invalid, in mem
 | RDN209 | **The answer stays in the family.** Every drawn number's series is the site's default or a `Member` of its family listed in the prefixes record; never a `Legacy` code (review B1b) |
 | RDN210 | **The binding and provider reads are in what decided.** Every committed command that asked one of the three rules has the slot's binding stream and every stream its provider read in its read set; changing any before commit reruns it |
 | RDN211 | **Markers are derived.** `rule` and `dueDateRule` are R exactly when the rule was asked and the binding at the command's read versions named R (not `built-in`) |
-| RDN212 | **Simulate is execute; replay is stable.** Simulating gives the events, read set and number preview that execute commits. Re-simulating a committed command at its read versions gives the same decision, markers included |
+| RDN212 | **Simulate is execute; replay is stable.** Simulating gives the events, read set and number preview that execute commits, for an actor the kernel lets execute (decision 26 and the reason rule excepted). Re-simulating a committed command at its read versions gives the same decision, markers included |
 | RDN213 | **Companies are independent.** A binding or provider record in company A never changes a reservation, due date or series in company B |
 | RDN214 | **Checked or refused.** Every command commits or is refused with a code of *Errors* or one it gives today; it never throws. This includes the `toy.null` providers of each slot (null results, null lists and entries, empty series, `default(DateOnly)`; review m2) |
+| RDN215 | **Only a person defines members and continued series** (decision 26). Over random defines (base or member codes, valid or invalid, `lastSequence` 0 to 1000; a null code never reaches the kernel, because the contract refuses it, and `PersonRequired` treats it as not a member) by random actors (person, agent with a reason, plugin, system), submitted alone, in plans, as sync-reactor follow-ups and as schedule occurrences: an execution by an agent or plugin of a code containing "." or a `lastSequence` above 0 is refused `number-series.needs-person` and writes nothing; every other execution gives P's outcome (the same events, records and numbers; the audit actor is the caller's). A simulation by any actor gives exactly P's simulation, plus the warning on that step in the first case (also when the step is refused). Nothing throws |
 
 ## Labels (en / et)
 
@@ -760,6 +841,8 @@ definitions; and random bindings to the toy providers, valid and invalid, in mem
 | `number-series.prefix-collides` | The prefix can give the same numbers as series {series}. | Eesliide võib anda samu numbreid kui seeria {series}. |
 | `number-series.prefixes-not-indexed` | The company's number series are being indexed; try again in a moment. | Ettevõtte numbriseeriaid indekseeritakse; proovi hetke pärast uuesti. |
 | series code hint | A code like SI.2026 is a member of series SI's family; a number rule may choose it. | Kood kujul SI.2026 kuulub seeria SI perre; numbrireegel võib selle valida. |
+| last sequence hint | The last number already used; the first new number follows it. Above 0, only a person can define the series. | Viimane juba kasutatud number; esimene uus number tuleb selle järel. Kui see on nullist suurem, saab seeria määrata ainult inimene. |
+| `number-series.needs-person` | Only a person can define a family member or a series that continues after a number above 0. | Pereliiget või seeriat, mis jätkub nullist suurema numbri järel, saab määrata ainult inimene. |
 
 ## For Villem
 

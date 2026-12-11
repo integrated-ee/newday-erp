@@ -112,7 +112,7 @@ public sealed class NumberingRulesContractTests
         Assert.Equal(et, (string?)entry["message"]?["et"]);
     }
 
-    [Fact(Skip = "#549: number-series.define is not surfaced until Villem decides who may define series (security question on the #549 PR)")]
+    [Fact]
     public void The_define_form_explains_the_family_form_in_its_code_hint()
     {
         // Model §4 (Number series setup) and the Labels table's series code hint.

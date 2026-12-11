@@ -413,6 +413,14 @@ built-in rule and the providers, and an optional reason; it simulates first and 
 command id), then re-reads the page. Field labels come from the command's UI metadata. `adaptSystemModules` reads
 `company.rules` (none from an older server).
 
+## Define number series (#549 decision 26)
+
+Spec: [numbering rules](../../specs/reservation-due-date-numbering-rules.md) Model §4, RDN105. No web code of its own:
+the server's number series grid (`number-series.list`) names the form view `number-series.define` as its `create`, a
+form view without sections, so the list's create button (`listCreateAction`) offers *Define number series* /
+*Määra numbriseeria* only when `permitted('number-series.define')`, and it opens the generated form of the command with
+the code and last sequence hints from the metadata. The mock's views (`mock/data.ts`) mirror it.
+
 ## Prices on order lines (#549)
 
 Spec [price-rules](../../specs/price-rules.md) "Web and agents" (PR55, PR56, PR38), ADR
