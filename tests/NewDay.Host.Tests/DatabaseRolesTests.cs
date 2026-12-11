@@ -9,7 +9,7 @@ using Npgsql;
 namespace NewDay.Host.Tests;
 
 /// <summary>
-/// A database owned by a non-superuser role with LOGIN CREATEROLE, as on Azure Database for PostgreSQL Flexible
+/// A database owned by a non-superuser role with LOGIN CREATEROLE (and CREATEDB), as on Azure Database for PostgreSQL Flexible
 /// Server, where the admin is not a superuser. Roles are cluster-wide, so every name is unique per test.
 /// </summary>
 internal sealed record OwnedDatabase(string Name, string Owner, string OwnerConnectionString)
@@ -19,7 +19,12 @@ internal sealed record OwnedDatabase(string Name, string Owner, string OwnerConn
     private static CancellationToken Ct => TestContext.Current.CancellationToken;
 
     /// <summary>Creates the owner role and a database it owns, as the container's superuser.</summary>
-    public static async Task<OwnedDatabase> CreateAsync(Postgres postgres)
+    /// <param name="postgres">The container.</param>
+    /// <param name="createDatabases">
+    /// Whether the owner has <c>CREATEDB</c>, as the Azure admin does: the job creates the key database
+    /// <c>{database}_keys</c> when it is missing (docs/specs/migration-off.md decision 7, #666). False for MO24c.
+    /// </param>
+    public static async Task<OwnedDatabase> CreateAsync(Postgres postgres, bool createDatabases = true)
     {
         ArgumentNullException.ThrowIfNull(postgres);
         var suffix = Guid.NewGuid().ToString("N")[..16];
@@ -27,7 +32,7 @@ internal sealed record OwnedDatabase(string Name, string Owner, string OwnerConn
         var name = "nd_db_" + suffix;
         await using (var admin = NpgsqlDataSource.Create(postgres.ConnectionString))
         {
-            await ExecAsync(admin, $"CREATE ROLE {owner} LOGIN CREATEROLE PASSWORD '{OwnerPassword}'");
+            await ExecAsync(admin, $"CREATE ROLE {owner} LOGIN CREATEROLE {(createDatabases ? "CREATEDB " : "")}PASSWORD '{OwnerPassword}'");
             await ExecAsync(admin, $"CREATE DATABASE {name} OWNER {owner}");
         }
 

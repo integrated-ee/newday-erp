@@ -328,6 +328,17 @@ until the migration job has run). A subscriber built directly takes `migrateOnFi
 `KernelSchema.EnsureCurrentAsync` and never migrates). Only `NewDay.Kernel` constructs `EventSubscriber`; an
 architecture test (`EventSubscriberConstructionTests`) enforces it.
 
+**Key store and migration** (#666). `PostgresPersonalDataKeyStore.Open(connectionString, createOnFirstUse)`: with
+`false` the first use only checks (`EnsureCurrentAsync`: the key database and `personal_data_key` exist) and throws
+`InvalidOperationException` naming `NewDay.Server migrate` otherwise, creating nothing; the same instance works once
+the job has run. `Open(connectionString)` keeps creating on first use. `MigrateAsync(ownerConnectionString)` creates
+the database when missing and the table, safe to repeat and run concurrently. Every default store in the kernel
+(`PersonalDataProtector.DefaultKeys`, used by `PostgresKernel`, `PostgresKernel.CreateAsync`, `ReadModelProjector`
+and `EventSubscriber`) follows the opener's migration setting, and takes the password from a connection the data
+source makes (`CloneWith`). `KernelSchema.InstalledVersionAsync` returns the installed version, null without a kernel
+schema (also on an open connection). `PostgresPersonalDataKeyStore.MigrateAsync(connection, transaction)` creates the
+table inside a caller's transaction (the `migrate` job, after its takeover); the table's definition lives only here. `PostgresKernel.CreateAsync` with `MigrateOnFirstUse` off only checks the schema.
+
 **PostgreSQL kernel details** (`Postgres/`): `PostgresKernel` (two-phase execution, stored results, reads),
 `PgStateView` (phase-1 snapshot and phase-2 locked view, values cached per view), `LockSet` (advisory lock keys,
 ascending order, shared or exclusive), `EventStore`, `JournalStore` (posting and balance rows), `KernelSchema`
