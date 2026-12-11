@@ -147,17 +147,21 @@ internal static class ManufacturingListReads
     private const string OverheadRuleIndex = "manufacturing.overhead-rule-list";
     private const string OverheadRuleLookupIndex = "manufacturing.overhead-rule-lookup";
 
-    /// <summary>The label of an overhead basis (as the rule list's options).</summary>
-    private static string BasisLabel(OverheadBasis basis) => basis switch
+    /// <summary>Language-neutral rate detail for an overhead rule option (#535).</summary>
+    private static string RateDetail(OverheadRuleVersion v)
     {
-        OverheadBasis.WorkCenterHour => "Work center hour",
-        OverheadBasis.MaterialPercent => "Material %",
-        _ => "Per unit",
-    };
+        var rate = (v.Rate / 1.000000000000000000000000000000000m).ToString(System.Globalization.CultureInfo.InvariantCulture);
+        return v.Basis switch
+        {
+            OverheadBasis.WorkCenterHour => $"{rate} / h",
+            OverheadBasis.MaterialPercent => $"{rate} %",
+            _ => rate,
+        };
+    }
 
-    /// <summary>A rule's lookup option: code · code · the basis of its version valid on <paramref name="today"/>.</summary>
+    /// <summary>A rule's lookup option: code · code · language-neutral rate of its version valid on <paramref name="today"/>.</summary>
     private static LookupOption RuleOption(OverheadRuleState rule, DateOnly today) =>
-        new(rule.Code, rule.Code, Today(rule, today) is { } v ? BasisLabel(v.Basis) : null);
+        new(rule.Code, rule.Code, Today(rule, today) is { } v ? RateDetail(v) : null);
 
     internal static Dictionary<string, string> Labels(string en, string et) => new(StringComparer.Ordinal) { ["en"] = en, ["et"] = et };
 

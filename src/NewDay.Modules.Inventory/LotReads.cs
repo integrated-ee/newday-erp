@@ -46,17 +46,33 @@ internal static class LotReads
     /// </summary>
     private static async Task<RecordSnapshot?> ReadLotAsync(ReadScope scope, string id, CancellationToken ct)
     {
-        // The id arrives as the route carries it (an item or lot may hold a '/' or a space), as production-order's does.
-        id = Uri.UnescapeDataString(id ?? "");
-        var colon = id.IndexOf(':', StringComparison.Ordinal);
-        if (colon <= 0 || colon == id.Length - 1)
+        // Try the raw route id first so a lot literally containing '%' (e.g. A%20B) is not double-unescaped (#535);
+        // fall back to unescaping only when the host left an encoded character such as %2F in the segment.
+        async Task<(string ItemNo, StateRow Row)?> FindAsync(string candidate)
         {
-            return null;
+            var colon = candidate.IndexOf(':', StringComparison.Ordinal);
+            if (colon <= 0 || colon == candidate.Length - 1)
+            {
+                return null;
+            }
+
+            var (itemNo, lotNo) = (candidate[..colon], candidate[(colon + 1)..]);
+            var row = await scope.State.GetStateAsync(scope.Tenant, InventoryStreams.Lot(scope.Company, itemNo, lotNo), ct).ConfigureAwait(false);
+            return row is { State: StockLotState } ? (itemNo, row) : null;
         }
 
-        var (itemNo, lotNo) = (id[..colon], id[(colon + 1)..]);
-        var stream = InventoryStreams.Lot(scope.Company, itemNo, lotNo);
-        if (await scope.State.GetStateAsync(scope.Tenant, stream, ct).ConfigureAwait(false) is not { State: StockLotState lot } row)
+        var raw = id ?? "";
+        var found = await FindAsync(raw).ConfigureAwait(false);
+        if (found is null)
+        {
+            var unescaped = Uri.UnescapeDataString(raw);
+            if (!string.Equals(unescaped, raw, StringComparison.Ordinal))
+            {
+                found = await FindAsync(unescaped).ConfigureAwait(false);
+            }
+        }
+
+        if (found is not { ItemNo: var itemNo, Row: { State: StockLotState lot } row })
         {
             return null;
         }

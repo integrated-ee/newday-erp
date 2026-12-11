@@ -662,11 +662,13 @@ Consumption's reservation draw-down follows erratum E67 (Reservations, above).
     `variancesUnsettledFrom`: the oldest unsettled month that has ended, or for a closed order any unsettled month
     (#598).
   - Record `production-posting`: kind, order, posting date, reversed on, lines; *Reverse* while not reversed and the
-    order is open (hidden `orderOpen`: not closed and not cancelled).
-  - Lookups `production-order` (status in the detail), `production-component-line`, `production-operation` and
+    order is open (hidden `orderOpen`: not closed and not cancelled). Both `production-order` and `production-posting`
+    look up the raw route id before falling back to `Uri.UnescapeDataString` so literal `%` is never double-unescaped (#535).
+  - Lookups `production-order`, `production-posting`, `production-component-line`, `production-operation`,
     `production-output-line` (filter `orderNo`; the line number as the id, matched exactly or by item / work center),
     `production-component-lot` (filters `orderNo`, `componentLineNo`; a lot's availability plus the line's own
-    reservation), and `overhead-rule`.
+    reservation), and `overhead-rule` all use language-neutral detail strings (item/quantity/location, dates, hours,
+    rate/unit rather than English-only status/kind/basis prose, #535).
   - The `overhead-rule` record gains *Absorption by month* and *Settle fixed overhead* (fixed rules only, hidden
     `fixed`). The `item` record gains *Production orders* and *Reserved for production*.
   - Views: the five grids of the *Manufacturing* section (*Production orders* 10 with *New production order*,

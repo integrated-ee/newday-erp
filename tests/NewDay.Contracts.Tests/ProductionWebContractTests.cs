@@ -511,4 +511,32 @@ public sealed class ProductionWebContractTests
         }
         Assert.DoesNotContain(Arr(Metadata.Value["commands"]).Select(c => Str(Obj(c)["name"])), n => n.StartsWith("production.", StringComparison.Ordinal) && !Labelled.Contains(n));
     }
+
+    [Fact]
+    public void Issue535_mock_production_views_match_server_views()
+    {
+        // #535: web/mock/productionViews.json is checked against the server's registered production views
+        // (Inventory's item.change-costing-method + Manufacturing's production.* views) so the mock cannot drift.
+        var serverViews = Catalog.Value.Views
+            .Select(v => JsonNode.Parse(v)!.AsObject())
+            .Where(o =>
+            {
+                var id = Str(o["id"]);
+                return id == "item.change-costing-method" || id.StartsWith("production.", StringComparison.Ordinal);
+            })
+            .ToArray();
+        var rendered = new JsonArray(serverViews.Select(o => (JsonNode)o.DeepClone()).ToArray())
+            .ToJsonString(new JsonSerializerOptions { WriteIndented = true, Encoder = System.Text.Encodings.Web.JavaScriptEncoder.UnsafeRelaxedJsonEscaping })
+            .Replace("\r\n", "\n", StringComparison.Ordinal) + "\n";
+
+        var path = Path.Combine(ContractSnapshots.RepoRoot, "web", "mock", "productionViews.json");
+        if (string.Equals(Environment.GetEnvironmentVariable(ContractSnapshots.UpdateVariable), "1", StringComparison.Ordinal))
+        {
+            File.WriteAllText(path, rendered, new System.Text.UTF8Encoding(encoderShouldEmitUTF8Identifier: false));
+        }
+
+        Assert.True(File.Exists(path), $"Missing {path}; run with {ContractSnapshots.UpdateVariable}=1 to generate.");
+        var actual = File.ReadAllText(path).Replace("\r\n", "\n", StringComparison.Ordinal);
+        Assert.Equal(rendered, actual);
+    }
 }

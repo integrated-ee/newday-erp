@@ -10,6 +10,8 @@ export type ExactLookupProps = Omit<LookupWidgetProps, 'value'> & {
    * one scope: the prefilled value is found among them, so a line past the first page of the lookup still resolves.
    */
   options: () => Promise<LookupOption[]>;
+  /** Bumped when the parent invalidates its cached lookup options (e.g. after simulate/commit, #535). */
+  optionsEpoch?: number;
 };
 
 /**
@@ -17,26 +19,44 @@ export type ExactLookupProps = Omit<LookupWidgetProps, 'value'> & {
  * mechanism 6, PW116): the lookup is asked with its filters and no text (every option of one order), never with the
  * value as search text, which would also match 10 and 11 for 1. With no such option the value is shown as typed.
  */
-export function ExactLookup({ value, search, options, blocked, searchKey, ...rest }: ExactLookupProps) {
+export function ExactLookup({ value, search, options, optionsEpoch = 0, blocked, searchKey, ...rest }: ExactLookupProps) {
   const plain = typeof value === 'string' || typeof value === 'number' ? String(value) : '';
   const [resolved, setResolved] = useState<LookupOption | null>(null);
 
   useEffect(() => {
     setResolved(null);
+  }, [plain, blocked, searchKey]);
+
+  useEffect(() => {
     if (plain === '' || blocked !== undefined) return;
     let live = true;
     options().then(
-      (all) => {
-        if (live) setResolved(all.find((o) => o.id === plain) ?? null);
+      async (all) => {
+        const match = all.find((o) => o.id === plain);
+        if (match) {
+          if (live) setResolved(match);
+          return;
+        }
+        // Orders with > 100 lines may have a prefilled line past the first 100 options (#535): resolve by exact id search.
+        if (all.length >= 100) {
+          try {
+            const searched = await search(plain);
+            if (live) setResolved(searched.find((o) => o.id === plain) ?? null);
+          } catch {
+            if (live) setResolved(null);
+          }
+          return;
+        }
+        if (live) setResolved(null);
       },
       () => {},
     );
     return () => {
       live = false;
     };
-    // `options` is rebuilt on every render; the lookup's scope is `searchKey`.
+    // `options` is rebuilt on every render; the lookup's scope is `searchKey` and invalidation is `optionsEpoch`.
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [plain, blocked, searchKey]);
+  }, [plain, blocked, searchKey, optionsEpoch]);
 
   const shown: LookupOption | null =
     value && typeof value === 'object' ? (value as LookupOption) : plain === '' ? null : resolved?.id === plain ? resolved : { id: plain, label: plain };

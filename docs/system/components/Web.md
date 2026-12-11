@@ -273,11 +273,15 @@ production screens need, generic for every command and record:
    (`view.unknown-field`), when the catalog's queries are known (`FormRendererProps.queries`).
 6. *Line-number pickers*: a view's `lookup` hint may sit on an integer field (`lookupInteger`); a prefilled number is
    shown as the option whose id equals it, found among the lookup's options for its filters (no text, limit 100: the
-   lookup's most), fetched once per scope and shared by every row of the form (`ExactLookup`); the picked id is sent
+   lookup's most; falling back to `search(plain)` and exact id match when the first page is full at 100 options so
+   line numbers past 100 resolve, #535), fetched once per scope and shared by every row of the form (`ExactLookup`,
+   cleared on simulate completion and commit so freshly created options stay current, #535); the picked id is sent
    as a JSON number. An option whose id is no whole number is left out of the picker and reported in the console as
    `view.invalid-shape` (PW-E7). A check-box group is labelled by its field's label (`aria-labelledby`), and a record's
    action buttons are keyed by command, condition and label, so one command offered twice (*Change*, *Change lines*)
    keeps two buttons.
+   The mock server's production views (`mock/productionViews.ts`) load `mock/productionViews.json`, generated directly
+   from the server's views and pinned against drift by `ProductionWebContractTests` (#535).
 A record shows a text or date list as its values joined by ", " and an enum list as its option labels.
 
 ### List actions (planning P3, #492)
