@@ -100,6 +100,27 @@ public sealed class NumberingPersonPropertyTests
 
     private static SeriesStep FollowUpOf(DefineNumberSeries define) => new(Id(), define.Code, define.Prefix, define.LastSequence);
 
+    /// <summary>
+    /// P's result as the caller's must equal it. For the system actor that is P's result without the archive gate's read of
+    /// company A's archive record: docs/specs/company-archive.md (Model, "The gate"; decision 3) does not gate the system
+    /// actor, and a read set lists only what a decision used (Model, "Reading"), so the system's steps never read the
+    /// record, while P's, G's and the plugin's do. Everything else (events, records, numbers, errors, every other read)
+    /// stays P's.
+    /// </summary>
+    private static ExecutionResult AsSeenBy(CommandContext caller, ExecutionResult byPerson)
+    {
+        if (caller.Actor.Kind != ActorKind.System)
+        {
+            return byPerson;
+        }
+
+        var archive = CompanyArchive.RecordOf(caller.Company);
+        return byPerson with
+        {
+            Steps = [.. byPerson.Steps.Select(s => s with { Reads = [.. s.Reads.Where(r => r.Stream != archive)] })],
+        };
+    }
+
     private static void Check(NumWorld world, NumWorld twin, CommandContext context, bool isChecked, Command[] commands, string what)
     {
         var plan = CommandPlan.Of(commands);
@@ -110,7 +131,7 @@ public sealed class NumberingPersonPropertyTests
         var byPerson = world.Kernel.Simulate(AsP, plan);
         var byCaller = world.Kernel.Simulate(context, plan);
         Assert.True(footprint == Footprint(world.Kernel), $"{what}: a simulation wrote.");
-        Assert.True(Shape(byPerson) == Shape(byCaller), $"{what}: the caller's simulation differs from P's.\nP: {Shape(byPerson)}\ncaller: {Shape(byCaller)}");
+        Assert.True(Shape(AsSeenBy(context, byPerson)) == Shape(byCaller), $"{what}: the caller's simulation differs from P's.\nP: {Shape(byPerson)}\ncaller: {Shape(byCaller)}");
         Assert.True(byPerson.Steps.Count == byCaller.Steps.Count, what);
 
         // Which steps the rule names: each step that is a define (submitted or a follow-up), when the caller is checked.
@@ -150,7 +171,7 @@ public sealed class NumberingPersonPropertyTests
         // Every other execution gives P's outcome; the twin runs the same plan as P.
         var asPerson = twin.Kernel.Execute(AsP, plan);
         Assert.True(executed.Committed == asPerson.Committed, $"{what}: committed {executed.Committed}, P's {asPerson.Committed}: {Json(executed.Errors)} / {Json(asPerson.Errors)}");
-        Assert.True(Shape(asPerson) == Shape(executed), $"{what}: the outcome differs from P's.\nP: {Shape(asPerson)}\ncaller: {Shape(executed)}");
+        Assert.True(Shape(AsSeenBy(context, asPerson)) == Shape(executed), $"{what}: the outcome differs from P's.\nP: {Shape(asPerson)}\ncaller: {Shape(executed)}");
         Assert.Equal(Entries(Prefixes(twin)), Entries(Prefixes(world)));
         if (executed.Committed)
         {
