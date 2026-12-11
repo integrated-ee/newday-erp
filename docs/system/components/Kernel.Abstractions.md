@@ -335,6 +335,18 @@ wire) marks an error whose message quotes an outside file. `SourceIds.OfEmail` s
 `sha256:` plus the hex SHA-256 of its Message-ID; `SourceIds.Shown` maps any other stored e-mail id (an older raw one, or one that only starts with `sha256:`) to that form on read.
 `Provenance.Reason` and `SourceReference.Label` are untrusted.
 
+## Archived companies (#699, [ADR 0043](../../adr/0043-company-archive-gate.md))
+
+`CompanyArchive.cs` ([company-archive](../../specs/company-archive.md)): the commands `ArchiveCompany` (`company.archive`) and `UnarchiveCompany`
+(`company.unarchive`), both `[RequiresReason]` with no company id; the record state `CompanyArchiveState(Archived)`;
+`[AllowedInArchivedCompany]` (`IsOn(Type)`), which only kernel commands may carry (the two archive commands,
+`person-data.erase`, `person-data.export`); `CompanyArchiveErrorCodes` (`company.archived`,
+`company.unarchive-needs-person`, `company.archive-restore-not-supported`, with en/et texts and next steps). The
+static `CompanyArchive` gives the record id (`company-archive/{company}`), `IsArchived(reads, company)` (a value read
+inside a handler or the gate, so it joins the read set), the gate's error, and for passes outside a handler
+`ArchivedAsync` (every archived company of a tenant, paged), `IsArchivedAsync` and `LeaveArchivedOutAsync` (the one
+filter every pass the system starts on its own uses).
+
 ## Known limits and follow-ups
 
 - `ActorKind.Plugin` exists but no plugin runtime does.

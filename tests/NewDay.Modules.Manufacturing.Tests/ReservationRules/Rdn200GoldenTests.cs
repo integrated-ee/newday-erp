@@ -127,6 +127,9 @@ public sealed class Rdn200GoldenTests
         var golden = Golden();
         Assert.Equal(Seeds, golden.Keys.Select(k => k.Seed).Distinct().Count());
         var binding = RuleBindings.RecordOf(Company, Slot) + "@0";
+
+        // The archive gate's value read of the context company (spec company-archive, Model).
+        var archive = CompanyArchive.RecordOf(Company) + "=False";
         var failures = new List<string>();
         var compared = 0;
         for (var seed = 1; seed <= Seeds; seed++)
@@ -150,7 +153,7 @@ public sealed class Rdn200GoldenTests
                 if (expectedReads is not null)
                 {
                     var missing = expectedReads.Except(actualReads!).ToArray();
-                    var extra = actualReads!.Except(expectedReads).Where(r => r != binding).ToArray();
+                    var extra = actualReads!.Except(expectedReads).Where(r => r != binding && r != archive).ToArray();
                     if (missing.Length > 0 || extra.Length > 0)
                     {
                         failures.Add($"Seed {seed}, command {step.Index}: read set lost [{string.Join(", ", missing)}], gained [{string.Join(", ", extra)}]");

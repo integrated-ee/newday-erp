@@ -1,5 +1,5 @@
 {
-  "version": "sha256:210df1b0fca8c013",
+  "version": "sha256:e7d63edc4f6eea6e",
   "languages": [
     "en",
     "de",
@@ -729,6 +729,20 @@
               }
             },
             {
+              "value": "company.archive",
+              "label": {
+                "en": "Archive company",
+                "et": "Arhiveeri ettevõte"
+              }
+            },
+            {
+              "value": "company.unarchive",
+              "label": {
+                "en": "Unarchive company",
+                "et": "Taasta ettevõte arhiivist"
+              }
+            },
+            {
               "value": "feature.disable",
               "label": {
                 "en": "Turn off feature",
@@ -1184,6 +1198,36 @@
           "et": "Seda toimingut ei saa kellelegi lubada."
         }
       },
+      "company.archive-restore-not-supported": {
+        "message": {
+          "en": "A company's archive is not set back to an earlier version; archive or unarchive the company instead.",
+          "et": "Ettevõtte arhiveerimist ei taastata varasemast versioonist; arhiveeri ettevõte või taasta see hoopis arhiivist."
+        },
+        "nextStep": {
+          "en": "Archive or unarchive the company.",
+          "et": "Arhiveeri ettevõte või taasta see arhiivist."
+        }
+      },
+      "company.archived": {
+        "message": {
+          "en": "This company is archived: {command:command} cannot change anything in it.",
+          "et": "See ettevõte on arhiveeritud: {command:command} ei saa selles midagi muuta."
+        },
+        "nextStep": {
+          "en": "A person with the company setup role can unarchive the company.",
+          "et": "Ettevõtte seadistamise rolliga inimene saab ettevõtte arhiivist taastada."
+        }
+      },
+      "company.unarchive-needs-person": {
+        "message": {
+          "en": "Only a person can unarchive a company.",
+          "et": "Ettevõtet saab arhiivist taastada ainult inimene."
+        },
+        "nextStep": {
+          "en": "Ask a person with the company setup role to do it.",
+          "et": "Palu seda teha ettevõtte seadistamise rolliga inimesel."
+        }
+      },
       "contract.invalid-payload": {
         "message": {
           "en": "The input does not fit this command.",
@@ -1492,12 +1536,6 @@
         "message": {
           "en": "The number format is not valid.",
           "et": "Numbri vorming ei sobi."
-        }
-      },
-      "number-series.needs-person": {
-        "message": {
-          "en": "Only a person can define a family member or a series that continues after a number above 0.",
-          "et": "Pereliiget või seeriat, mis jätkub nullist suurema numbri järel, saab määrata ainult inimene."
         }
       },
       "number-series.prefix-collides": {

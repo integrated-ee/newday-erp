@@ -427,6 +427,21 @@ Spec [invoice-line-person-names](../../specs/invoice-line-person-names.md). Scop
 `resource-role.*` is in `resource.write`; `project.set-invoice-line-person` falls under `project.write`. The dev
 accountant gets no new scopes. `/system/modules` lists the decision rule `projects.invoice-line-text`.
 
+## Archived companies (#699)
+
+[company-archive](../../specs/company-archive.md), CA22: over the command gateway (REST and MCP) a plan made only of tenant-level commands runs with no company, whatever company the caller names, as the host's
+command routes already ran them ([identity ADR 0003](../../adr/0003-identity-slice-1.md)). So such a command is no
+longer in the named company's activity log, and that company's policy rules do not apply to it. Provenance sources are
+still checked in the company the caller names. `person-data.*` and a plan that mixes in a company-scoped command keep
+the company. `company.create` then moves the context to its new company, also when the header already names that id
+(CA22a).
+The host decides which commands those are (`ICommandAccessPolicy.RunsWithoutCompany`, implemented from
+`CommandAccess.RunsWithoutCompany`: tenant-level in the scope catalog and not `person-data.*`), so `identity.*`,
+`feature.*`, `release-ring.*` and `company.create` sent with an archived company's header are not gated.
+`schedule.record-run` saves nothing in an archived company (CA37a). `company.archive` and `company.unarchive` fall under `company.*` in `setup.admin` and are company-scoped.
+`ScheduleWorker` relies on the kernel's `ScheduleRunner`, which leaves archived companies out; `PersonalDataMaintenanceWorker`
+runs in every company (its system command is not gated).
+
 ## Known limits and follow-ups
 
 - Only the local folder blob store exists; a cloud store is "a later issue" (`DocumentsHosting.BlobStore`).

@@ -13,7 +13,7 @@ subscription="$AZURE_SUBSCRIPTION_ID"
 group="rg-newdayerp-shared"
 app="newdayerp-docs"
 domain="docs.newdayerp.com"
-repo="integrated-ee/newdayerp"
+repo="integrated-ee/newday-erp"
 swa_cli="@azure/static-web-apps-cli@2.1.0"
 root=$(git rev-parse --show-toplevel)
 cd "$root"

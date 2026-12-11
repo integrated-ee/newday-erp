@@ -17,6 +17,7 @@
 [slice-4/company-time-zone](../../specs/slice-4/company-time-zone.md),
 [generated-module-routes](../../specs/generated-module-routes.md) (GR27–GR28, the generated route types),
 [command-warnings](../../specs/command-warnings.md) (section 9, warnings in the web),
+[company-archive](../../specs/company-archive.md) (section 6, archived companies in the web),
 [slice-1](../../specs/slice-1.md) (acceptance test).
 **ADRs:** [0004 web UI shell](../../adr/0004-web-ui-shell.md),
 [0005 record and explain UI](../../adr/0005-record-and-explain-ui.md),
@@ -38,7 +39,16 @@
 - **Widget catalog**: the fixed set of widgets a view may use (`src/views/catalog.ts`): `text`, `number`, `money`,
   `date`, `lookup`, `grid`, `journal-lines`, `form-section`, `error-display`, `record-header`, `tag`.
 - **Session**: the signed-in user, the loaded catalog and views, the companies and the active company, and the
-  `permitted` / `operationPermitted` predicates (`src/shell/session.tsx`).
+  `permitted` / `operationPermitted` predicates (`src/shell/session.tsx`). The companies are every company the person
+  may see, archived ones too, each with `archived` (a row without it, from an older server, is active), in one order by
+  name that the app makes itself (`byName` in `src/shell/companies.ts`: `Intl.Collator` in the UI language,
+  case-insensitive, numbers by value, equal names by id), whatever order the list arrives in. The active company is the
+  remembered one when it is in the list, archived or not; else the first active company by name; with no active
+  company, the first archived one by name (spec company-archive CA56–CA58). After a committed `company.set-time-zone`,
+  `company.archive` or `company.unarchive` the session reads `/companies` again (`refreshingCompanies`). After
+  `company.archive` of the company the app is in, it moves to the first active company by name, remembers it and keeps
+  the names of both for the notice (`archiveMove`, CA53), and the app frame then opens Home; with no other active
+  company it stays there, on the same page, remembered, and the banner shows (CA54).
 
 ## Stack and build
 
@@ -58,7 +68,9 @@ Node 22.15 or later. Modes (`vite.config.ts`):
   `http://localhost:5180`, with the `/api` prefix stripped. Port `PORT` or 5173, strict.
 - `npm run dev:mock` (or `NEWDAY_MOCK=1`): the Vite plugin `mock/vitePlugin.ts` serves `/api/*` from `MockServer`
   (`mock/handlers.ts`, `mock/data.ts`) and the app uses dev sign-in. **Building with the mock is refused**, so dev
-  sign-in never ships.
+  sign-in never ships. The mock's `/companies` says `archived` on every row and leaves archived companies out unless
+  asked with `includeArchived=true`; its `company.archive` / `company.unarchive` archive and unarchive the header's
+  company, but it does not refuse other commands in an archived company (company-archive).
 
 Runtime configuration (`src/config.ts`, Vite env): `VITE_API_BASE_URL` (default `/api`), `VITE_OIDC_AUTHORITY`
 (default `http://localhost:5180`), `VITE_OIDC_CLIENT_ID` (default `newday-web`), `VITE_OIDC_SCOPE` (unset: ask for the
@@ -77,7 +89,8 @@ MIT.
 ## Streams and state
 
 None on the server. In the browser: the OIDC user in `sessionStorage`; the chosen language (`newday.locale`), the
-active company and the open/closed navigation sections in `localStorage`. List state (search, sort, filters) lives in
+active company (`newday.company`, an archived one too, spec company-archive CA56) and the open/closed navigation
+sections in `localStorage`. List state (search, sort, filters) lives in
 the address bar (LU59, LU60).
 
 ## Commands
@@ -132,8 +145,10 @@ and the module clients (documents, reports, bank, downloads, VAT returns, key fi
 token and `X-Company-Id`, pages with `after` and the `X-Next-After` header, reloads the catalog after `feature.*` or
 `release-ring.set` commits (FF43), and on 401 signs in again. `src/api/adapt.ts` adapts the wire format (including
 commands that arrive as JSON Schema with `x-` annotations) to the client model and parses JSON with exact decimals.
+A command's own `hints` become `CommandMeta.hint`, per language and without falling back to the other one. A command with no members (`fields: []` beside a schema, e.g.
+`company.archive`) is read in the server's shape, so its form still sends a `commandId` (spec company-archive CA59).
 
-Routes it reads: `/contracts`, `/views`, `/companies`, `/queue`, `/me/commands`, `/queries/{name}`, `/lookup/{entity}`,
+Routes it reads: `/contracts`, `/views`, `/companies?includeArchived=true` (company-archive CA29), `/queue`, `/me/commands`, `/queries/{name}`, `/lookup/{entity}`,
 `/records/{entity}/{id}`, `/history/{category}/{key}`, `/explain`, `/principals/{id}`, `/home/key-figures`,
 `/reports`, `/reports/run/{code}`, `/reports/gl-detail`, `/reports/aged/{kind}`, `/reports/explain`, `/vat/periods`,
 `/vat/periods/{returnCode}/{periodStart}`, `/system/modules`, `/bank/statements`, `/attachments/content`,
@@ -160,7 +175,10 @@ the test `reports.generatedTypes.test.ts` run it. Used by `src/api/reports.ts`, 
    else the first in navigation order regardless (`item` → *Items*, never *Stock on hand*; a hidden *Cost versions*
    is still the breadcrumb; spec operations-web OW6, OW6a).
 3. **Forms** (`FormRenderer`): `/commands/:name` uses the command's designed form view if there is one, otherwise the
-   generated form. Without designed sections the layout algorithm (`layoutAlgorithm.ts`) groups fields by importance
+   generated form. Only a form with nothing to fill in (no visible field; the Reason box does not count, e.g.
+   `company.archive`) shows its command's hint (`[Hint]`, metadata `hints`) under the title until the command commits,
+   and only in the person's language: with no hint in that language nothing is shown, never the other language's
+   (company-archive CA59). Forms with fields show no command hint; those hints are written for API callers. Without designed sections the layout algorithm (`layoutAlgorithm.ts`) groups fields by importance
    (primary, secondary, tertiary → a "More" section), puts wide fields (lines, long text) across, and uses 1 column
    under 640 px, at most 2 under 1024 px, at most 3 above. The widget is the hinted one if compatible, else the
    default per field type (`reference`/`enum`/`boolean` → `lookup`, `lines` → `grid`, ...). Hidden and `id` fields are
@@ -317,7 +335,20 @@ e.g. *Created orders* / *Loodud tellimused* on a planning proposal set (spec pla
 | `/catalog` | Widget catalog (development aid) |
 
 Report, bank, VAT and system pages load lazily, so the first load stays small. The app frame has the top bar (company
-switch, palette, language, user), the grouped sidebar and the page. The command palette (Ctrl+K / Cmd+K) is a
+switch, palette, language, user), the grouped sidebar and the page.
+**Company switch and archived companies** (spec company-archive section 6). The switcher lists the active companies by
+name; below them, when there are archived ones, a separator and a closed group "Archived (n)" / "Arhiveeritud (n)": a
+menu item with `aria-expanded` that folds the archived companies open (by name) inside the menu, and is closed again
+whenever the switcher opens. A closed group's companies are not rendered, so the arrow keys pass it. While the app is
+in an archived company every page shows, above the page, the banner "This company is archived. Everything can be
+looked at; nothing can be changed." / "See ettevõte on arhiveeritud. Kõike saab vaadata, midagi muuta ei saa." (a
+`notice-warning`, role `status`, so it is announced once) with the link "Unarchive company" / "Taasta arhiivist" to the
+`company.unarchive` form when the person may run it. After an archive moved the person (CA53), the app opens the new
+company's Home page (never the Archive company form again, now pointing at the next company), and a notice (role
+`status`) there says "{B} was archived. You are now in {C}." / "{B} arhiveeriti. Oled nüüd ettevõttes {C}." until they
+close it, go to another page themselves or switch company; the app's own move to Home does not close it. With no other
+active company (CA54) nothing moves: the app stays on the same page, in the archived company, with the banner. Commands are not hidden in an archived company: the server refuses them with
+`company.archived`, shown like any typed error. The palette still offers every company. The command palette (Ctrl+K / Cmd+K) is a
 structured search over commands, views, companies and settings with per-language keywords; no AI.
 Each query word matches a word of the item by prefix, inside a word when it has 3+ letters, or with one typo
 (optimal string alignment distance 1 against a beginning of the word) when it has 5+ letters; prefix matches rank

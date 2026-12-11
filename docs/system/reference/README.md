@@ -7,6 +7,7 @@ Every command and event the REST API, MCP tools and the web client see, from `co
 |---|---|---|
 | [approval](approval.md) | 2 | 0 |
 | [bank](bank.md) | 16 | 17 |
+| [company](company.md) | 2 | 0 |
 | [contracts](contracts.md) | 5 | 5 |
 | [crm](crm.md) | 21 | 16 |
 | [documents](documents.md) | 9 | 13 |
@@ -19,7 +20,6 @@ Every command and event the REST API, MCP tools and the web client see, from `co
 | [ledger](ledger.md) | 11 | 8 |
 | [manufacturing](manufacturing.md) | 29 | 25 |
 | [notice](notice.md) | 1 | 0 |
-| [number-series](number-series.md) | 1 | 0 |
 | [orders](orders.md) | 21 | 38 |
 | [payments](payments.md) | 10 | 8 |
 | [period](period.md) | 2 | 0 |
