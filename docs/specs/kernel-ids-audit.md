@@ -101,6 +101,80 @@ first event (or, when the plan appended none, everything committed before it). T
 | K22 | 1200 named "Receivables" | Plan [post P **without events**, rename 1200]; retry the plan and P alone | `{1200: Receivables}` — the name as P saw it, not the plan's end |
 | K23 | SI-1 posted with the Estonian chart | `account.update` 1200 to another name; retry the posting | The retry's names equal the first execution's (the Estonian names before the rename); both kernels |
 
+## 3a. A synchronous projection writes no row for nothing (#627)
+
+A synchronous projection's key function names the rows an event may change; it cannot say whether the fold cares
+(found in #610: an order with a `sourceRef` keys a `planning.acceptance-orders` row even when no acceptance exists).
+Scenario ids here are **KN**, to stay apart from slice-1's K-scenarios (the issue's "K10 rebuild" is slice-1 K10) and
+the tax returns' K24–K31.
+
+**Rule.** When a row **does not exist** (version 0: no stored row and no earlier fold in the same plan or replay) and
+the fold returns **null**, the kernel writes nothing for it: no `stream` row, no `projection_row_version`, no
+list-index entry. The row stays absent and the next fold that gives a state creates it at version 1. A row that exists
+(version ≥ 1) and folds to null is written as before: a version with a null state. Every synchronous projection is
+covered, including those that keep versions (ADR 0036): with nothing there, there is nothing to version.
+
+**One helper, every path.** The rule lives in one catalog helper (e.g. `ModuleCatalog.FoldRow(StreamSnapshot before,
+Func<object?, object?> apply)` returning the new snapshot, or null for "write nothing"), used by all five sites that
+fold sync rows: `PostgresKernel.Project`, the in-memory kernel's commit, the in-plan overlay
+(`OverlayStateView.Append`), `KernelRebuild.Streams` and `KernelRebuild.SyncProjectionRows` (rebuilds and the
+first-use build). A skipped fold sets no final row in `Project` (or `UpsertStreams` would write a version-0 row), and
+the in-memory kernel creates no version-0 entry (its `Streams()` must equal a rebuild).
+
+**Locks and reads are unchanged.** The rule changes what is written, not what is locked or read. The overlay still
+lists every row an event keys among the plan's projected rows; one that stays absent is listed at version 0 with a
+null state, so phase 2 locks it exclusively as before (`LockSet.For`): `PlanOutcome.Projections` holds it as (row, 0, null). Otherwise a concurrent commit could create the
+row between this plan's read and its commit, and this plan's event would be missing from the row. Only the commit's
+writes skip it, and the overlay does not mark the step (`MarkStep`) for it: a later step's read of the row sees
+version 0 and no `PlanStep`. A decision that read absent R at version 0 stays valid when another commit's fold leaves
+R absent (its state did not change); that is the only change to conflict detection.
+
+**Databases written before this change.** A new kernel schema step marks every synchronous projection category it
+folded for a refold (`UPDATE sync_projection SET built_at = '-infinity'`), so the first start after the upgrade refolds
+every registered category from the log under this rule (the first-use build, ADR 0015), and still finds and removes the
+rows of a category no installed module registers any more. Null rows the rule would not write are gone afterwards, and the stored
+state equals a replay at once, not only after an operator rebuild. The cost is a one-time refold at the start, and
+that an audit read written before the upgrade of such a row (it read null) names a version number the refolded
+database numbers differently; the read's state is unchanged. Accepted: those reads are of rows that said "nothing
+here", and it happens once, at a known moment.
+
+**Kept versions (ADR 0036).** `projection_row_version` is append-only with key (category, key, version). If a
+keep-versions row had a pre-change null version, the refold would number it lower than its kept versions, and the
+next fold's insert would collide. The one keep-versions category today, `inventory.lot`, cannot hold such a row: a
+`stock.movement-posted` keys only the lots its lines name, whose fold is never null, and `lot.correct-attributes` of a
+lot that does not exist is refused (`lot.not-found`). A test proves both. As a guard, the first-use build and
+`RebuildProjectionsAsync` refuse, naming the row, when a keep-versions row's rebuilt version is below the highest
+version kept for it: a clear error instead of silent corruption.
+
+**Out of scope.** Record projections and record directories (ADR 0023, ADR 0022): their keys see the record before
+and after, so they name only rows they change, and a directory fold always adds a key. `planning.acceptance-orders`
+itself is on #628 (not on main); its scenario belongs there (KN10 below is written for it to adopt).
+
+The toy used below: `toy.tally`, keyed by `ToyTallied.Tag`, fold `e.Clear ? null : e.Count is { } c ? new Tally((row?.Total ?? 0) + c) : row`.
+It is registered both as `SyncProjection` and as `SyncProjectionByKeys` (and once with `keepVersions: true`), and the
+scenarios hold for each registration form.
+
+| # | Given | When | Then |
+| --- | --- | --- | --- |
+| KN1 | Nothing tallied | Commit a `ToyTallied` with tag T and no count | No `toy.tally/T` row: `Load` gives version 0, null state; the list index has no entry for it. Both kernels; simulate answers the same |
+| KN2 | KN1 | Then commit tag T with count 3 | `toy.tally/T` at version 1, total 3 (not version 2) |
+| KN3 | `toy.tally/T` at version 1 | Commit tag T with `Clear` | The row is written: version 2, null state (an existing row's null fold is a version, as before) |
+| KN4 | One plan [T without a count, T with count 3] | Execute; and simulate | The row is at version 1 after the plan. A handler of step 2 reading `toy.tally/T` before its own fold sees version 0 and `PlanStep` null. Simulate equals execute |
+| KN5 | The keep-versions registration | T without a count, then T with count 3 | `LoadVersion(row, 1)` is total 3; before the second event `LoadVersion(row, 1)` is empty (version 0, no `projection_row_version` row); there is no version 2 |
+| KN6 | PostgreSQL | A plan whose only fold is T without a count on absent T | Its lock set (`LockSet.For`) holds `toy.tally/T` exclusive |
+| KN7 | PostgreSQL; several concurrent writers committing random null, non-null and `Clear` events on two or three tags, with retries | They finish | Every stored row equals a replay of the log (`KernelRebuild.Streams` / the replay check), version and canonical JSON |
+| KN8 | Random toy logs mixing null, non-null and `Clear` folds on a few tags, both kernels | Commit them; then rebuild (in-memory `Streams()`, `KernelRebuild.Streams`, `RebuildProjectionsAsync`, the first-use build) | Stored equals rebuilt (version and canonical JSON) for every row; the two kernels hold the same rows; no stored row has only null versions (every row a replay creates is non-null at version 1; for keep-versions rows whose versions were committed, `LoadVersion(row, 1)` is non-null; a first-use build keeps no earlier versions, ADR 0036); simulate of each plan equals its execute |
+| KN9 | A PostgreSQL database at the previous schema with a null-only row `toy.tally/T` at version 2 and the category's `sync_projection` entry (inserted by the test as the old kernel stored them) | Start the kernel (schema upgrade); then commit T with count 3 | After the start `toy.tally/T` is absent; the commit writes version 1; stored equals replay |
+| KN8b | PostgreSQL, keep-versions registration; tag T committed so it has kept versions 1..3, and another tag | `RebuildProjectionsAsync`; then commit T with count 4 | The kept versions are unchanged by the rebuild; the commit keeps exactly version 4 of T (no `(category, key, version)` collision); stored equals replay |
+| KN9b | A keep-versions row whose rebuilt version would be below its highest kept version (inserted by the test) | The first-use build or `RebuildProjectionsAsync` | Refused with an error whose message names the row's category and key (not a database key violation); nothing is written |
+| KN9d | As KN9, and the database also holds `toy.retired`, a category the old kernel folded (in `sync_projection`, with stream rows) that no installed module registers | Start the kernel (schema upgrade) | The retired category's stream rows and `sync_projection` entry are removed; the registered category is refolded under the rule; stored equals replay |
+| KN9e | A PostgreSQL database the shipped modules (`Distribution.Modules()`) wrote: the server's seed and the small manufacturing demo run on `local` (sales, purchasing, inventory, manufacturing, ledger, bank) | Mark every `sync_projection` category for a refold (`built_at = '-infinity'`, as the schema step does); start the shipped kernel again | No category is still marked and none is dropped; every stored row equals the row committed before the refold (version and canonical JSON), and a replay |
+| KN9c | `inventory.lot` | A `stock.movement-posted` naming lot L; `lot.correct-attributes` of a lot that does not exist | The movement's fold of L is not null; the correction is refused `lot.not-found` |
+| KN10 | (for #628) `planning.acceptance-orders` | A purchase order with `sourceRef` `PLN-99` and a production order with `PLN-99/P-1`, no acceptance of PLN-99 | `Load(planning.acceptance-orders/{company}:PLN-99)` is version 0, null; an order naming an accepted set still versions the existing row |
+
+The PR amends ADR 0036 ("A fold that leaves a row null is a version too" becomes "…of a row that exists; a fold from
+nothing to null writes nothing (#627)") and `docs/system/components/Kernel.md`.
+
 ## 4. Invariants (property-tested)
 
 - **Derived ids** (K1, K3, K4): deterministic, version 8, injective over tenant × kind × parts; the module

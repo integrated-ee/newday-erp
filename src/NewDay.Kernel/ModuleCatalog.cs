@@ -535,6 +535,21 @@ public sealed partial class ModuleCatalog
         return rows;
     }
 
+    /// <summary>
+    /// Folds one event into a synchronous projection row (one of <see cref="SyncProjectionsOf"/>): the row's next snapshot,
+    /// version plus one; or null, "write nothing", when the row does not exist (version 0) and the fold leaves it null
+    /// (docs/specs/kernel-ids-audit.md section 3a, #627). A row that exists and folds to null is a version with a null
+    /// state. Every path that folds these rows (commits, the plan overlay, rebuilds) goes through this.
+    /// </summary>
+    /// <param name="before">The row before the event.</param>
+    /// <param name="apply">The fold from the row's state before the event to its state after.</param>
+    public static StreamSnapshot? FoldRow(StreamSnapshot before, Func<object?, object?> apply)
+    {
+        ArgumentNullException.ThrowIfNull(apply);
+        var state = apply(before.State);
+        return before.Version == 0 && state is null ? null : new StreamSnapshot(state, before.Version + 1);
+    }
+
     /// <summary>The record directories (<see cref="IModuleBuilder.RecordDirectory"/>): each directory's category and the record category it lists.</summary>
     public IReadOnlyDictionary<string, string> RecordDirectories =>
         _directoriesByRecord.Values.SelectMany(l => l).ToDictionary(d => d.Category, d => d.RecordCategory, StringComparer.Ordinal);

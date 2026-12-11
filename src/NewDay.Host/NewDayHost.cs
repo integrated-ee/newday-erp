@@ -106,6 +106,7 @@ public static partial class NewDayHost
                     PersonalDataKeys = keys,
                     ErasureLog = erasureLog,
                     MaxSteps = builder.Configuration.GetValue(KernelMaxStepsKey, CommandPlan.DefaultMaxSteps),
+                    Logger = services.GetRequiredService<ILoggerFactory>().CreateLogger<PostgresKernel>(),
                 }));
             builder.Services.AddHostedService<NewDay.Host.PersonalData.PersonalDataMaintenanceWorker>();
 

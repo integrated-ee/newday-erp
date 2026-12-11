@@ -420,7 +420,8 @@ The items and their Estonian texts are listed in the [spec](../../specs/migratio
 
 **Other configuration**: `Kernel:MaxSteps` (the PostgreSQL kernel's plan limit, `PostgresKernelOptions.MaxSteps`;
 default `CommandPlan.DefaultMaxSteps`; `GET /contracts` shows the running number as `limits.planMaxSteps`, spec
-operations-web OW59), `Cors:AllowedOrigins` (bearer-token CORS for the API and token service), `Storage:BlobRoot`
+operations-web OW59; the host also gives the kernel its `ILogger<PostgresKernel>` as `PostgresKernelOptions.Logger`, so the
+first-use projection build and `RebuildProjectionsAsync` log their duration, #627), `Cors:AllowedOrigins` (bearer-token CORS for the API and token service), `Storage:BlobRoot`
 (default `{contentRoot}/.data/blobs`), the `newday` connection string (without it there is no kernel, no identity and
 no workers; the contract surfaces keep development stand-ins that answer only in Development and Testing).
 Health: `/health` (includes `postgres`: `SELECT 1` with a 5 s timeout, and `one-tenant-per-database`) and `/alive`

@@ -342,13 +342,15 @@ table inside a caller's transaction (the `migrate` job, after its takeover); the
 **PostgreSQL kernel details** (`Postgres/`): `PostgresKernel` (two-phase execution, stored results, reads),
 `PgStateView` (phase-1 snapshot and phase-2 locked view, values cached per view), `LockSet` (advisory lock keys,
 ascending order, shared or exclusive), `EventStore`, `JournalStore` (posting and balance rows), `KernelSchema`
-(14 migrations, the 14th the partial index `journal_line_cost_object` on `(cost_object_kind, cost_object_id)`, the 13th `audit_record.warnings`; the 10th the stock reference columns with their pair check added `NOT VALID` then validated; append-only triggers, the deferred balance constraint trigger `journal_entry_balanced`, forward-only
+(16 migrations, the 16th marks every folded synchronous projection category for a refold (`UPDATE sync_projection SET built_at = '-infinity'`, below), the 15th `journal_entry.closing`, the 14th the partial index `journal_line_cost_object` on `(cost_object_kind, cost_object_id)`, the 13th `audit_record.warnings`; the 10th the stock reference columns with their pair check added `NOT VALID` then validated; append-only triggers, the deferred balance constraint trigger `journal_entry_balanced`, forward-only
 number series), `PostgresPersonalDataKeyStore` (keys in a separate database, default `{tenant database}_keys`),
 `PostgresKernelOptions` (`MaxAttempts` 100, `MaxSteps` `CommandPlan.DefaultMaxSteps` (250, ADR 0032), `HotStreams` lock-first, `HotStreamWindow` 10 s,
-`MigrateOnFirstUse`, test hooks between the phases and before commit). `PostgresKernel` implements `IPlanLimits`
+`MigrateOnFirstUse`, `Logger` (the host passes its `ILogger<PostgresKernel>`; default none), test hooks between the phases and before commit). `PostgresKernel` implements `IPlanLimits`
 (its `MaxSteps`), which `GET /contracts` reports as `limits.planMaxSteps` (spec operations-web OW59). On first use the kernel folds sync projection
-categories registered after history exists and rebuilds list indexes whose definition version changed
-(`BuildOnFirstUseAsync`).
+categories registered after history exists or marked for a refold (`sync_projection.built_at = '-infinity'`) and rebuilds
+list indexes whose definition version changed (`BuildOnFirstUseAsync`). The first-use build and `RebuildProjectionsAsync`
+read the event log and the change log and write their batch without a command timeout, and log what they did and how
+long it took (Information, event ids 1 `ProjectionsBuiltOnFirstUse` and 2 `ProjectionsRebuilt`).
 
 ## Invariants
 
@@ -384,9 +386,50 @@ keepVersions: true)` keeps every version of every row. Kernel schema 12 adds `pr
 and the commit inserts them next to the `stream` upsert. `PgStateView.LoadVersion` reads `record_version` and then
 `projection_row_version`, so `LoadVersion` answers for these rows as for records. `ModuleCatalog.KeepsVersions(category)`
 says which categories do. The first user is the Inventory lot row (`inventory.lot`), whose attributes are corrected
-without a version read of the movements that fold into it (MF233, INV83). A fold to null is a version too, stored as
-SQL `NULL` and returned by `LoadVersion` with a null state. `RebuildProjectionsAsync` refolds `stream` only and leaves
-`projection_row_version` as it is (append-only; a deterministic fold of the same log gives the same versions; ADR 0036).
+without a version read of the movements that fold into it (MF233, INV83). A fold of an existing row to null is a version
+too, stored as SQL `NULL` and returned by `LoadVersion` with a null state; a fold from nothing to null writes nothing
+(below). `RebuildProjectionsAsync` refolds `stream` only and leaves `projection_row_version` as it is (append-only; a
+deterministic fold of the same log gives the same versions; ADR 0036).
+
+## Schema 16: no projection row for nothing (#627)
+
+Spec: [kernel-ids-audit](../../specs/kernel-ids-audit.md) section 3a; ADR 0036.
+
+- **The rule.** A synchronous projection row that does not exist (version 0) and whose fold returns null is not
+  written: no `stream` row, no `projection_row_version` row, no list-index entry. The next fold that gives a state
+  creates it at version 1. A row that exists and folds to null is a version with a null state, as before. Record
+  projections and record directories are not affected.
+- **One helper.** `ModuleCatalog.FoldRow(before, apply)` returns the row's next snapshot, or null for "write nothing".
+  Every path that folds sync rows uses it: `PostgresKernel.Project` (a skipped row gets no final row), the in-memory
+  kernel's commit (no version-0 entry), `OverlayStateView.Append`, `KernelRebuild.Streams` and
+  `KernelRebuild.SyncProjectionRows` (rebuilds and the first-use build).
+- **Locks and reads unchanged.** The overlay still lists every keyed row among the plan's projected rows; one that stays
+  absent is `(row, 0, null)` in `PlanOutcome.Projections`, so `LockSet.For` locks it exclusively. The overlay does not
+  mark the step for it: a later step reads version 0 and no `PlanStep`.
+- **Upgrade.** Migration 16 marks every category in `sync_projection` for a refold (`UPDATE sync_projection SET
+  built_at = '-infinity'`; a few bookkeeping rows, no table rewrite). `PendingBuildAsync` counts a marked category that a
+  module registers as not folded, so the first start after the upgrade refolds every registered synchronous projection
+  category from the event log under the rule (the first-use build, one transaction holding `stream` in ACCESS EXCLUSIVE
+  mode): rows an earlier kernel wrote for a fold from nothing to null are gone, and stored state equals a replay at once.
+  Recording the category as folded sets `built_at` to the build time, which clears the mark. A marked category that no
+  module registers any more is still found and forgotten, and its `stream` rows removed, as for any retired category
+  (KN9d). The full refold reads the whole event log at that first start, so it takes as long as a
+  `RebuildProjectionsAsync` of those categories; the log line says how long. It holds the whole event log and every
+  record version (`record_version`) in memory while it folds, in one transaction that keeps commits waiting; no
+  statement on the build path has a command timeout (the advisory lock, the table locks, the reads, the kept-version
+  guard and the writes).
+- **Stop all instances before upgrading to schema 16.** An instance of an earlier release still running against the
+  upgraded database does not know the mark and would keep writing rows for nothing until the refold; stop every
+  instance, migrate, then start the new release.
+- **Kept-version guard.** The first-use build and `RebuildProjectionsAsync` refuse with an `InvalidOperationException`
+  naming the category and key, before writing anything, when a keep-versions row's rebuilt version is below its highest
+  version in `projection_row_version` (the next commit's version would collide with a kept one).
+- **Kept versions below a rebuild (recovery).** The guard's error names the row. `projection_row_version` is append-only
+  (trigger `projection_row_version_append_only`), so only the database owner can correct it: disable the trigger
+  (`ALTER TABLE projection_row_version DISABLE TRIGGER projection_row_version_append_only`), delete the row's kept
+  versions an earlier kernel wrote for a fold from nothing to null and renumber the rest so the highest kept version is
+  the rebuilt one (compare with a replay of the log), enable the trigger again (`... ENABLE TRIGGER ...`) and start the
+  kernel again or rerun the rebuild. Nothing was written by the refused build, so the database is as before until then.
 
 ## Stored warnings (#324, ADR 0023)
 
