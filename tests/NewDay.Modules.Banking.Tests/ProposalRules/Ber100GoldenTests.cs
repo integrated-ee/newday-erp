@@ -261,7 +261,7 @@ public sealed class Ber100GoldenTests
 
     /// <summary>
     /// Why a stream the import now reads, and today's did not, is outside BER100's allow-list; null when it is allowed. For
-    /// any import: <c>rule-binding</c>, only <c>{company}:bank.entry-proposal</c>. Money in: <c>payments.reference</c>,
+    /// any import: <c>rule-binding</c>, only <c>{company}:bank.entry-proposal</c>; <c>company-archive</c>, only the company's. Money in: <c>payments.reference</c>,
     /// <c>payments.open-item</c>, <c>payments.setup</c> (the EE-731 and RF scheme providers read nothing). Money out:
     /// <c>payments.payment</c>, <c>bank.payment-entry</c>, <c>bank.entry</c>, <c>purchasing.vendor-iban</c>,
     /// <c>purchasing.vendor</c>, <c>bank.vendor-invoices</c>, <c>payments.open-item</c>. A key that comes only from a line
@@ -286,6 +286,9 @@ public sealed class Ber100GoldenTests
         {
             case RuleBindings.Category:
                 return stream == RuleBindings.RecordOf(Company, Slot).ToString() ? null : "only the binding of bank.entry-proposal may be added";
+            case CompanyArchive.Category:
+                // The archive gate's value read of the import's company (spec company-archive, Model).
+                return stream == CompanyArchive.RecordOf(Company).ToString() ? null : "only the archive record of the import's company may be added";
             case PaymentStreams.ReferenceCategory:
                 return moneyIn.Length == 0 ? "a money-in category in an import without money-in lines"
                     : keyOf is not null && inKeys.Contains(keyOf) ? null : $"reference {keyOf} is not a reference or token of a money-in line";

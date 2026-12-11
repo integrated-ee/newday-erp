@@ -3,7 +3,7 @@ progress, and every issue under "### Depends on" is closed.
 Usage: python tools/ready_issues.py [--json] [--villem]   (--villem lists what waits for Villem instead)"""
 import json, re, subprocess, sys
 
-REPO = "integrated-ee/newdayerp"
+REPO = "integrated-ee/newday-erp"
 ORDER = ["M0 Kernel spike", "Slice 1", "R1 Service business", "R2 Reseller", "R3 Manufacturer", "Later"]
 VILLEM = {"villem", "needs-villem", "decision"}
 BLOCKING = {"epic", "in-progress"} | VILLEM

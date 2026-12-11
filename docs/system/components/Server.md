@@ -144,6 +144,12 @@ elsewhere), and a `self` health check tagged `live`. `MapDefaultEndpoints()` map
 - The checked-in contracts are generated from `Distribution.Modules()` (`ContractDriftTests` in `NewDay.Contracts.Tests`; regenerate with
   `NEWDAY_UPDATE_CONTRACTS=1 dotnet test tests/NewDay.Contracts.Tests`).
 
+## Archived companies (#699)
+
+[company-archive](../../specs/company-archive.md) CA44: `DemoCompanySeed` leaves an archived demo company alone: no year, pack, e-invoicing or demo data, and no
+refusal in the log (one Information line, event 5713). `Distribution` adds `CompanyArchiveModule`, which surfaces the
+two archive commands.
+
 ## Known limits and follow-ups
 
 - No real e-invoice operator or tax authority channel is registered yet; outside development both are absent.

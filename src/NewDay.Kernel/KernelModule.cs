@@ -5,8 +5,9 @@ namespace NewDay.Kernel;
 /// <summary>
 /// What the kernel itself registers in every catalog, ahead of the installed modules: the period
 /// calendar (<c>period.*</c>), number series definitions (<c>number-series.define</c>), the generic
-/// set-back of versioned master data (<c>record.restore-version</c>), schedules (<c>schedule.*</c>) and the tenant's
-/// feature flags and release ring (<c>feature.*</c>, <c>release-ring.set</c>). These are
+/// set-back of versioned master data (<c>record.restore-version</c>), schedules (<c>schedule.*</c>), the tenant's
+/// feature flags and release ring (<c>feature.*</c>, <c>release-ring.set</c>) and a company's archive
+/// (<c>company.archive</c>, <c>company.unarchive</c>). These are
 /// kernel rules every company depends on, so they cannot be left out by a host that forgets a module.
 /// They are not listed in <see cref="ModuleCatalog.Modules"/>.
 /// </summary>
@@ -28,7 +29,7 @@ internal sealed class KernelModule(ModuleCatalog catalog) : IModule
     public static bool OwnsCategory(string category) =>
         category is Periods.Category or NumberSeries.DefinitionCategory or Schedules.Category or Schedules.RunCategory
             or PersonalDataStreams.SubjectCategory or PersonalDataLedgers.Category
-            or FeatureFlags.Category or FeatureFlags.RingCategory
+            or FeatureFlags.Category or FeatureFlags.RingCategory or CompanyArchive.Category
             or Policies.Category or Approvals.Category or Notices.Category
             or CustomFields.Category or RuleBindings.Category or Numbering.PrefixesCategory;
 
@@ -85,6 +86,11 @@ internal sealed class KernelModule(ModuleCatalog catalog) : IModule
         .Handle<EnableFeature>(FeatureFlagHandlers.Enable)
         .Handle<DisableFeature>(FeatureFlagHandlers.Disable)
         .Handle<SetReleaseRing>(FeatureFlagHandlers.SetRing)
+        // Archiving a company (#699, docs/specs/company-archive.md): the company's archive record and its two commands;
+        // offered by CompanyArchiveModule. The plan runner's gate reads the record.
+        .Record<CompanyArchiveState>(CompanyArchive.Category)
+        .Handle<ArchiveCompany>(CompanyArchiveHandlers.Archive)
+        .Handle<UnarchiveCompany>(CompanyArchiveHandlers.Unarchive)
         // Policies (#32): the policy record, approval and notice streams and their commands; offered on the surfaces by PolicyModule.
         .Event<ApprovalRequested>()
         .Event<ApprovalApproved>()
@@ -230,6 +236,11 @@ internal sealed class KernelModule(ModuleCatalog catalog) : IModule
         if (record is { } feature && FeatureFlagHandlers.IsFeatureRecord(feature.Category))
         {
             return FeatureFlagHandlers.RefuseRestore();
+        }
+
+        if (record is { Category: CompanyArchive.Category })
+        {
+            return CompanyArchiveHandlers.RefuseRestore();
         }
 
         if (record is { Category: Policies.Category })
