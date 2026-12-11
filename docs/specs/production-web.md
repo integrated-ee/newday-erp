@@ -1339,3 +1339,11 @@ says otherwise.
   `production.wip-unreferenced-balance` (args `account`, `balance`, next step to explain the account filtered to lines
   without a cost object) whenever an account's unreferenced difference is non-zero. The web grid displays the summary
   and opens the explain panel directly on `{ kind: 'balance', account, withoutCostObject: true }`.
+- **PW-E32. Language-neutral lookup details and mock view drift check (#535).** Lookup details on `production-order`
+  (`{item} · {qty} · {location}`), `production-posting` (`{order} · {date}`), `overhead-rule` (`{rate} / h`, `{rate} %`,
+  `{rate}`), `production-component-line` (`{open} · {location}`), `production-operation` (`{expected} h`), and
+  `production-output-line` (`{output} / {planned}`) contain no English prose so they read cleanly in Estonian as well.
+  `web/mock/productionViews.json` is generated from the server's registered views and drift-checked by
+  `ProductionWebContractTests`. `stock-lot`, `production-order`, and `production-posting` record reads try the raw route
+  id before unescaping so literal `%` in ids is not double-unescaped. `FormRenderer` clears its `ExactLookup` cache on
+  simulate/commit and `ExactLookup` falls back to exact-id search when an order has more than 100 lines.

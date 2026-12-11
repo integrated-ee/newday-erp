@@ -149,6 +149,12 @@ export function FormRenderer({
   // A line-number picker's options per scope (entity, company, filters), fetched once and shared by every row of the
   // form (production-web.md mechanism 6, PW116); a failed fetch is forgotten so the next row asks again.
   const exactOptions = useRef(new Map<string, Promise<LookupOption[]>>());
+  const [exactOptionsEpoch, setExactOptionsEpoch] = useState(0);
+  const clearExactOptions = () => {
+    if (exactOptions.current.size === 0) return;
+    exactOptions.current.clear();
+    setExactOptionsEpoch((n) => n + 1);
+  };
   // The command as the designed view shows it (lookups and money the generated metadata does not say yet).
   const command = useMemo(() => applyFieldHints(contractCommand, usableView), [contractCommand, usableView]);
   // A command that needs a reason (spec provenance-and-activity-log PV51-PV54): its own reason member is required on the
@@ -332,6 +338,7 @@ export function FormRenderer({
     lastSimulated.current = json;
     client.simulate(command.name, payload, companyId, controller?.signal).then(
       (result) => {
+        clearExactOptions();
         if (seq === simulateSeq.current) setPreview({ running: false, result });
       },
       () => {
@@ -413,6 +420,7 @@ export function FormRenderer({
             throw error;
           });
           lastSimulated.current = json;
+          clearExactOptions();
           if (seq === simulateSeq.current) setPreview({ running: false, result: fresh });
           if (fresh.status === 'refused') {
             setErrors(withMissing(toFormLines(command, sent, fresh.errors), missing));
@@ -421,6 +429,7 @@ export function FormRenderer({
         }
         const result = await client.execute(command.name, asksReason ? { ...payload, provenance: { reason: given } } : payload, companyId);
         if (result.status === 'committed') {
+          clearExactOptions();
           // The files are linked only to a committed posting (FU37, FU38), each with its own command id.
           const stored = takesFiles ? uploads.stored : [];
           const failures = stored.length > 0 ? await linkFiles(result, stored) : [];
@@ -909,6 +918,7 @@ export function FormRenderer({
                 searchKey={JSON.stringify(filter)}
                 search={(q) => search(q).then(wholeNumbers)}
                 options={allOptions}
+                optionsEpoch={exactOptionsEpoch}
                 placeholder={value ? undefined : cell?.placeholder}
               />
             );

@@ -141,30 +141,16 @@ internal static class ProductionOrderReads
     private static string Wire<TEnum>(TEnum value)
         where TEnum : struct, Enum => JsonNamingPolicy.KebabCaseLower.ConvertName(value.ToString());
 
-    private static string StatusLabel(ProductionOrderStatus status) => status switch
-    {
-        ProductionOrderStatus.Draft => "Draft",
-        ProductionOrderStatus.Released => "Released",
-        ProductionOrderStatus.Closed => "Closed",
-        _ => "Cancelled",
-    };
-
-    private static string KindLabel(ProductionPostingKind kind) => kind switch
-    {
-        ProductionPostingKind.Consumption => "Consumption",
-        ProductionPostingKind.Time => "Time",
-        _ => "Output",
-    };
-
     /// <summary>A quantity without trailing zeros (5.0 reads 5), as the person typed it.</summary>
     internal static decimal Normal(decimal value) => value / 1.000000000000000000000000000000000m;
 
     internal static string Plain(decimal value) => (value / 1.000000000000000000000000000000000m).ToString(CultureInfo.InvariantCulture);
 
-    private static LookupOption OrderOption(ProductionOrderState o) => new(o.No, o.No, $"{o.ItemNo} · {StatusLabel(o.Status)}");
+    // Language-neutral lookup details (#535): no English-only prose in non-English UIs.
+    private static LookupOption OrderOption(ProductionOrderState o) => new(o.No, o.No, $"{o.ItemNo} · {Plain(o.Quantity)} · {o.LocationCode}");
 
     private static LookupOption PostingOption(ProductionPostingState p) =>
-        new(p.DocumentNo, p.DocumentNo, $"{p.OrderNo} · {KindLabel(p.Kind)} · {p.PostingDate.ToString("d.M.yyyy", CultureInfo.InvariantCulture)}");
+        new(p.DocumentNo, p.DocumentNo, $"{p.OrderNo} · {p.PostingDate.ToString("d.M.yyyy", CultureInfo.InvariantCulture)}");
 
     // ---- the order list -------------------------------------------------------------------------------------------------
 
@@ -292,11 +278,29 @@ internal static class ProductionOrderReads
 
     // ---- the posting record ---------------------------------------------------------------------------------------------
 
+    private static async Task<StateRow?> GetByRouteIdAsync(ReadScope scope, string id, Func<CompanyId, string, StreamId> streamOf, CancellationToken ct)
+    {
+        if (string.IsNullOrEmpty(id))
+        {
+            return null;
+        }
+
+        // Try the raw route id first so a literal '%' (e.g. A%20B) is not double-unescaped (#535); fall back to
+        // unescaping only when the host left an encoded character such as %2F in the segment.
+        if (await scope.State.GetStateAsync(scope.Tenant, streamOf(scope.Company, id), ct).ConfigureAwait(false) is { } direct)
+        {
+            return direct;
+        }
+
+        var unescaped = Uri.UnescapeDataString(id);
+        return string.Equals(unescaped, id, StringComparison.Ordinal)
+            ? null
+            : await scope.State.GetStateAsync(scope.Tenant, streamOf(scope.Company, unescaped), ct).ConfigureAwait(false);
+    }
+
     private static async Task<RecordSnapshot?> ReadPostingAsync(ReadScope scope, string id, CancellationToken ct)
     {
-        var no = Uri.UnescapeDataString(id ?? "");
-        if (no.Length == 0
-            || await scope.State.GetStateAsync(scope.Tenant, ProductionStreams.Posting(scope.Company, no), ct).ConfigureAwait(false) is not { State: ProductionPostingState p } row)
+        if (await GetByRouteIdAsync(scope, id ?? "", ProductionStreams.Posting, ct).ConfigureAwait(false) is not { State: ProductionPostingState p } row)
         {
             return null;
         }
@@ -334,9 +338,7 @@ internal static class ProductionOrderReads
 
     private static async Task<RecordSnapshot?> ReadOrderAsync(ReadScope scope, string id, CancellationToken ct)
     {
-        var no = Uri.UnescapeDataString(id ?? "");
-        if (no.Length == 0
-            || await scope.State.GetStateAsync(scope.Tenant, ProductionStreams.Order(scope.Company, no), ct).ConfigureAwait(false) is not { State: ProductionOrderState order } row)
+        if (await GetByRouteIdAsync(scope, id ?? "", ProductionStreams.Order, ct).ConfigureAwait(false) is not { State: ProductionOrderState order } row)
         {
             return null;
         }
@@ -582,7 +584,7 @@ internal static class ProductionOrderReads
                 .Select(c => new LookupOption(
                     c.LineNo.ToString(CultureInfo.InvariantCulture),
                     $"{c.LineNo} · {c.ItemNo}",
-                    $"open {Plain(Reservations.Open(c))} at {c.LocationCode}"))]
+                    $"{Plain(Reservations.Open(c))} · {c.LocationCode}"))]
             : [];
 
     private static async Task<IReadOnlyList<LookupOption>> OperationsAsync(ReadScope scope, LookupRequest request, CancellationToken ct) =>
@@ -593,7 +595,7 @@ internal static class ProductionOrderReads
                 .Select(o => new LookupOption(
                     o.OperationNo.ToString(CultureInfo.InvariantCulture),
                     $"{o.OperationNo} · {o.WorkCenterCode}",
-                    $"{o.ExpectedHours.ToString("0.0#####", CultureInfo.InvariantCulture)} h expected"))]
+                    $"{o.ExpectedHours.ToString("0.0#####", CultureInfo.InvariantCulture)} h"))]
             : [];
 
     private static async Task<IReadOnlyList<LookupOption>> OutputLinesAsync(ReadScope scope, LookupRequest request, CancellationToken ct) =>
@@ -604,7 +606,7 @@ internal static class ProductionOrderReads
                 .Select(o => new LookupOption(
                     o.LineNo.ToString(CultureInfo.InvariantCulture),
                     $"{o.LineNo} · {o.ItemNo}",
-                    $"{Plain(o.OutputQuantity)} of {Plain(o.PlannedQuantity)}"))]
+                    $"{Plain(o.OutputQuantity)} / {Plain(o.PlannedQuantity)}"))]
             : [];
 
     /// <summary>

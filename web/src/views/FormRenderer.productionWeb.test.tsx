@@ -317,6 +317,56 @@ describe('PW116 review: line pickers', () => {
       warn.mockRestore();
     }
   });
+
+  it('a prefilled line number past 100 resolves via exact id search (#535)', async () => {
+    const many = Array.from({ length: 120 }, (_, i) => ({ id: String(i + 1), label: `${i + 1} · ITEM-${i + 1}`, detail: '1 · PLANT' }));
+    renderLines(many, [{ componentLineNo: '115', quantity: '1' }]);
+
+    expect(await screen.findByDisplayValue('115 · ITEM-115')).toBeInTheDocument();
+  });
+
+  it('clears the line-picker options cache after simulate so newly added lines resolve (#535)', async () => {
+    const current: LookupOption[] = [{ id: '1', label: '1 · BOARD', detail: '40 · PLANT' }];
+    const client = fakeClient();
+    client.lookup.mockImplementation((...args) => serverLike(current)(...args));
+    const { user } = renderIn(
+      <FormRenderer
+        companyId="co-1"
+        width={1280}
+        currency="EUR"
+        simulateDelay={0}
+        command={consumption}
+        view={consumptionView}
+        initialValues={{
+          orderNo: 'MO-1',
+          postingDate: '2026-11-03',
+          lines: [
+            { componentLineNo: '1', quantity: '10' },
+            { componentLineNo: '2', quantity: '5' },
+          ],
+        }}
+        client={client}
+      />,
+      'en',
+    );
+    // Initial lookup resolves line 1 and leaves line 2 unresolved ('2') via one shared empty-query lookup.
+    expect(await screen.findByDisplayValue('1 · BOARD')).toBeInTheDocument();
+    expect(screen.getByDisplayValue('2')).toBeInTheDocument();
+    const emptyLookups = () => client.lookup.mock.calls.filter((c) => c[0] === 'production-component-line' && c[1] === '').length;
+    expect(emptyLookups()).toBe(1);
+
+    // Line 2 is added on the server; editing quantity and blurring runs simulate, which clears the exactOptions cache
+    // and re-resolves already-mounted ExactLookup rows.
+    current.push({ id: '2', label: '2 · NEW-PART', detail: '5 · PLANT' });
+    const qty = screen.getAllByRole('textbox', { name: /Quantity/ })[0]!;
+    await user.clear(qty);
+    await user.type(qty, '12');
+    await user.tab();
+    await waitFor(() => expect(client.simulate).toHaveBeenCalled());
+
+    expect(await screen.findByDisplayValue('2 · NEW-PART')).toBeInTheDocument();
+    expect(emptyLookups()).toBe(1 + client.simulate.mock.calls.length);
+  });
 });
 
 describe('PW110 review: the check-box group of an enum list', () => {

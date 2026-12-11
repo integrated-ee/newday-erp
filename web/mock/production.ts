@@ -769,7 +769,7 @@ export class ProductionMock {
           .map((o) => ({
             id: o.no,
             label: o.no,
-            detail: this.item(o.itemNo)?.description ?? o.itemNo,
+            detail: `${o.itemNo} · ${o.quantity} · ${o.locationCode}`,
           }))
           .filter(matches);
       case "production-component-line":
@@ -777,7 +777,7 @@ export class ProductionMock {
           .map((c) => ({
             id: String(c.lineNo),
             label: `${c.lineNo} · ${c.itemNo}`,
-            detail: `open ${max0(sub(c.expected, c.consumed))} at ${c.locationCode}`,
+            detail: `${max0(sub(c.expected, c.consumed))} · ${c.locationCode}`,
           }))
           .filter(matches);
       case "production-operation":
@@ -785,7 +785,7 @@ export class ProductionMock {
           .map((o) => ({
             id: String(o.operationNo),
             label: `${o.operationNo} · ${o.workCenterCode}`,
-            detail: `${roundDecimal(o.expectedHours, 1)} h expected`,
+            detail: `${roundDecimal(o.expectedHours, 1)} h`,
           }))
           .filter(matches);
       case "production-output-line":
@@ -793,7 +793,7 @@ export class ProductionMock {
           .map((o) => ({
             id: String(o.lineNo),
             label: `${o.lineNo} · ${o.itemNo}`,
-            detail: `${o.output} of ${o.planned}`,
+            detail: `${o.output} / ${o.planned}`,
           }))
           .filter(matches);
       case "production-component-lot":
@@ -802,7 +802,7 @@ export class ProductionMock {
           .map((code) => ({ id: code, label: code, detail: null }))
           .filter((o) => entity === "work-center" && matches(o));
       case "overhead-rule":
-        return [{ id: "OH-CNC", label: "OH-CNC", detail: "CNC" }].filter(
+        return [{ id: "OH-CNC", label: "OH-CNC", detail: "10 / h" }].filter(
           matches,
         );
       default:

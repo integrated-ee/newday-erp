@@ -92,14 +92,14 @@ public sealed class LotsReservationsTests
     [Fact]
     public async Task PW86_the_line_picker_and_the_lot_picker_offer_what_the_line_may_reserve_and_the_reservation_names_the_lot()
     {
-        // [SCENARIO] PW86: the line picker offers 1 · COIL-2000 (open 21 at PLANT); the lot picker K-1 (60 · 2000 mm:
-        // available 39 plus the line's own 21). Execute: Reservations shows K-1 21.
+        // [SCENARIO] PW86: the line picker offers 1 · COIL-2000 (21 · PLANT, language-neutral #535); the lot picker K-1
+        // (60 · 2000 mm: available 39 plus the line's own 21). Execute: Reservations shows K-1 21.
         var (h, mo80) = Mo80Released();
         var today = Dec(2);
 
         Assert.Empty(await LookupAsync(h.Kernel, "production-component-line", "", today));
         var line = Assert.Single(await LookupAsync(h.Kernel, "production-component-line", "", today, Filters(("orderNo", mo80))));
-        Assert.Equal(new LookupOption("1", $"1 · {Coil2000}", $"open 21 at {Plant}"), line);
+        Assert.Equal(new LookupOption("1", $"1 · {Coil2000}", $"21 · {Plant}"), line);
 
         Assert.Empty(await LookupAsync(h.Kernel, "production-component-lot", "", today, Filters(("orderNo", mo80))));
         var lot = Assert.Single(await LookupAsync(h.Kernel, "production-component-lot", "", today, Filters(("orderNo", mo80), ("componentLineNo", "1"))));
@@ -362,37 +362,59 @@ public sealed class LotsReservationsTests
     [Fact]
     public async Task Lookups_production_order_posting_rule_operation_and_output_line_with_their_details()
     {
-        // [SCENARIO] "Lookups": production-order MO no. · {item} · {status label}; production-posting MP no. · {order} ·
-        // {kind label} · {date}; overhead-rule code · {basis label}; production-operation {operation} · {work center},
-        // {expected} h expected; production-output-line {line} · {item}, {output} of {planned}; the line lookups match the
-        // number exactly (q "1" is not 10).
+        // [SCENARIO] "Lookups" (#535 language-neutral details): production-order {item} · {qty} · {location};
+        // production-posting {order} · {date}; overhead-rule {rate} / h | % | rate; production-operation {expected} h;
+        // production-output-line {output} / {planned}; the line lookups match the number exactly (q "1" is not 10).
         var h = NewHarness();
         var m = GMo1(h);
 
         var order = Assert.Single(await LookupAsync(h.Kernel, "production-order", m.Order.ToLowerInvariant(), Dec(1)), o => o.Id == m.Order);
-        Assert.Equal((m.Order, $"{T} · Released"), (order.Label, order.Detail));
+        Assert.Equal((m.Order, $"{T} · 10 · {Plant}"), (order.Label, order.Detail));
 
         var posting = Assert.Single(await LookupAsync(h.Kernel, "production-posting", m.Consumption, Dec(1)));
-        Assert.Equal((m.Consumption, m.Consumption, $"{m.Order} · Consumption · 3.11.2026"), (posting.Id, posting.Label, posting.Detail));
+        Assert.Equal((m.Consumption, m.Consumption, $"{m.Order} · 3.11.2026"), (posting.Id, posting.Label, posting.Detail));
 
         var rules = await LookupAsync(h.Kernel, "overhead-rule", "", Dec(1));
         Assert.Equal([MohT, OhCnc], rules.Select(r => r.Id).Order(StringComparer.Ordinal));
-        Assert.Equal("Work center hour", Assert.Single(rules, r => r.Id == OhCnc).Detail);
+        Assert.Equal("20 / h", Assert.Single(rules, r => r.Id == OhCnc).Detail);
 
         var operations = await LookupAsync(h.Kernel, "production-operation", "", Dec(1), Filters(("orderNo", m.Order)));
         Assert.Equal(
-            [new LookupOption("10", $"10 · {Cnc}", "3.0 h expected"), new LookupOption("20", $"20 · {Assy}", "5.0 h expected")],
+            [new LookupOption("10", $"10 · {Cnc}", "3.0 h"), new LookupOption("20", $"20 · {Assy}", "5.0 h")],
             operations);
         Assert.Equal(["10"], (await LookupAsync(h.Kernel, "production-operation", "10", Dec(1), Filters(("orderNo", m.Order)))).Select(o => o.Id));
         Assert.Empty(await LookupAsync(h.Kernel, "production-operation", "1", Dec(1), Filters(("orderNo", m.Order))));
         Assert.Equal(["20"], (await LookupAsync(h.Kernel, "production-operation", "as", Dec(1), Filters(("orderNo", m.Order)))).Select(o => o.Id));
 
         var output = Assert.Single(await LookupAsync(h.Kernel, "production-output-line", "", Dec(1), Filters(("orderNo", m.Order))));
-        Assert.Equal(new LookupOption("1", $"1 · {T}", "10 of 10"), output);
+        Assert.Equal(new LookupOption("1", $"1 · {T}", "10 / 10"), output);
 
         var components = await LookupAsync(h.Kernel, "production-component-line", "", Dec(1), Filters(("orderNo", m.Order)));
         Assert.Equal(["1", "2", "3"], components.Select(c => c.Id));
         Assert.Equal(["2"], (await LookupAsync(h.Kernel, "production-component-line", "scr", Dec(1), Filters(("orderNo", m.Order)))).Select(c => c.Id));
         Assert.Empty(await LookupAsync(h.Kernel, "production-component-line", "", Dec(1), Filters(("orderNo", "MO-99"))));
+    }
+
+    [Fact]
+    public async Task Issue535_stock_lot_record_does_not_double_unescape_percent_in_lot_id()
+    {
+        // A lot literally named "A%20B" must resolve to "A%20B" rather than being double-unescaped to "A B",
+        // while a lot named "A/B" requested as "A%2FB" (as ASP.NET Core leaves %2F encoded) still resolves.
+        var h = NewHarness(
+            StockIn(Nov(1), Plant, RLine(R, 5m, 10m, lot: "A%20B")),
+            StockIn(Nov(1), Plant, RLine(R, 3m, 10m, lot: "A B")),
+            StockIn(Nov(1), Plant, RLine(R, 2m, 10m, lot: "A/B")));
+
+        var literalPercent = await RecordAsync(h.Kernel, Lot, $"{R}:A%20B", Dec(1));
+        Assert.Equal("A%20B", Txt(literalPercent, "lot"));
+        Assert.Equal(5m, Num(literalPercent, "onHand"));
+
+        var literalSpace = await RecordAsync(h.Kernel, Lot, $"{R}:A B", Dec(1));
+        Assert.Equal("A B", Txt(literalSpace, "lot"));
+        Assert.Equal(3m, Num(literalSpace, "onHand"));
+
+        var encodedSlash = await RecordAsync(h.Kernel, Lot, $"{R}:A%2FB", Dec(1));
+        Assert.Equal("A/B", Txt(encodedSlash, "lot"));
+        Assert.Equal(2m, Num(encodedSlash, "onHand"));
     }
 }
