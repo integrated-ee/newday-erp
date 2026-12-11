@@ -54,6 +54,7 @@ public enum ExtensionInstallStatus
 /// <param name="WasmBase64">Verified Base64-encoded WebAssembly binary (empty once uninstalled).</param>
 /// <param name="Hooks">Declared hooks.</param>
 /// <param name="ReadCategories">Declared least-privilege read categories.</param>
+/// <param name="MergedWasmDigest">SHA-256 digest of the deterministic-WASI merged binary when merged at install time (#179); null otherwise.</param>
 public sealed record InstalledExtensionState(
     string ExtensionId,
     string Version,
@@ -64,7 +65,8 @@ public sealed record InstalledExtensionState(
     string SignatureBase64,
     string WasmBase64,
     IReadOnlyList<ExtensionHookDeclaration> Hooks,
-    IReadOnlyList<string> ReadCategories);
+    IReadOnlyList<string> ReadCategories,
+    string? MergedWasmDigest = null);
 
 /// <summary>Active hook ownership summary for one installed extension inside <see cref="ExtensionRegistryState"/>.</summary>
 /// <param name="ExtensionId">Extension identifier.</param>
@@ -119,10 +121,15 @@ public sealed record UninstallExtension(
 /// </summary>
 /// <param name="trustStore">Trusted publisher Ed25519 keys (defaults to <see cref="ExtensionTrustStore.Empty"/>).</param>
 /// <param name="allowWasi">False in Release 1; true only when deterministic WASI verification is enabled (#179).</param>
-public sealed class ExtensionsModule(ExtensionTrustStore? trustStore = null, bool allowWasi = false) : IModule
+/// <param name="wasiMerger">Optional install-time deterministic WASI merger (#179) for signed packages declaring <c>wasm.requiresWasi = true</c>.</param>
+public sealed class ExtensionsModule(
+    ExtensionTrustStore? trustStore = null,
+    bool allowWasi = false,
+    IDeterministicWasiMerger? wasiMerger = null) : IModule
 {
     private readonly ExtensionTrustStore _trustStore = trustStore ?? ExtensionTrustStore.Empty;
     private readonly bool _allowWasi = allowWasi;
+    private readonly IDeterministicWasiMerger? _wasiMerger = wasiMerger;
     private ICatalogTypeLookup? _catalog;
 
     /// <summary>The module's name.</summary>
@@ -182,7 +189,8 @@ public sealed class ExtensionsModule(ExtensionTrustStore? trustStore = null, boo
             wasmBytes,
             new ExtensionSignature(ExtensionSigner.Algorithm, c.KeyId ?? string.Empty, c.SignatureBase64 ?? string.Empty));
 
-        var verification = ExtensionPackageVerifier.Verify(bundle, _trustStore, _allowWasi);
+        var allowWasiInput = _allowWasi || _wasiMerger is not null;
+        var verification = ExtensionPackageVerifier.Verify(bundle, _trustStore, allowWasiInput);
         if (!verification.Succeeded || verification.Package is null)
         {
             return Decision.Refuse([.. verification.Errors]);
@@ -207,15 +215,123 @@ public sealed class ExtensionsModule(ExtensionTrustStore? trustStore = null, boo
             return Decision.Refuse([.. conflictErrors]);
         }
 
-        // Compile probe ensures Extism/Wasmtime accepts the verified bytecode before committing.
+        var effectiveWasmBytes = verification.Package.WasmBytes;
+        var effectiveWasmBase64 = c.WasmBase64;
+        var needsWasi = verification.Package.WasmInfo.ImportsWasi || manifest.Wasm.RequiresWasi;
+        var effectiveWithWasi = _allowWasi && needsWasi;
+        string? mergedDigest = null;
+
+        // Install-time deterministic WASI merge (#179): if the verified package uses WASI and a merger is configured,
+        // merge the deterministic WASI shim now so the stored binary has ZERO WASI imports and runs with WithWasi = false.
+        if (needsWasi)
+        {
+            if (_wasiMerger is not null)
+            {
+                try
+                {
+                    effectiveWasmBytes = _wasiMerger.Merge(effectiveWasmBytes);
+                    if (effectiveWasmBytes.Length > ExtensionPackageVerifier.MaxWasmBytes)
+                    {
+                        return Decision.Refuse(new TypedError(
+                            PluginErrorCodes.InvalidWasm,
+                            $"Merged WebAssembly binary ({effectiveWasmBytes.Length} bytes) exceeds maximum allowed size ({ExtensionPackageVerifier.MaxWasmBytes} bytes).",
+                            "wasmBase64",
+                            "wasm-size-limit"));
+                    }
+
+                    if (!WasmBinaryInspector.TryInspect(effectiveWasmBytes, out var mergedInfo, out var mergedErr) || mergedInfo is null)
+                    {
+                        return Decision.Refuse(new TypedError(
+                            PluginErrorCodes.InvalidWasm,
+                            $"Merged WebAssembly binary is malformed: {mergedErr}",
+                            "wasmBase64",
+                            "wasm-valid"));
+                    }
+
+                    if (mergedInfo.ImportsWasi)
+                    {
+                        return Decision.Refuse(new TypedError(
+                            PluginErrorCodes.WasiNotAllowed,
+                            $"Plugin '{manifest.Id}' still contains WASI imports after deterministic WASI merge.",
+                            "wasmBase64",
+                            "wasi-off"));
+                    }
+
+                    foreach (var import in mergedInfo.Imports)
+                    {
+                        if (!ExtensionPackageVerifier.IsAllowedImport(import, allowWasi: false))
+                        {
+                            var qualified = $"{import.Module}.{import.Name}";
+                            return Decision.Refuse(new TypedError(
+                                PluginErrorCodes.UnknownImport,
+                                $"Merged plugin imports an unsupported host function '{qualified}'.",
+                                "wasmBase64",
+                                "imports-allowed",
+                                args: ErrorArgs.Of(("import", qualified))));
+                        }
+                    }
+
+                    foreach (var hook in manifest.Hooks)
+                    {
+                        if (!mergedInfo.ExportsFunction(hook.Function))
+                        {
+                            return Decision.Refuse(new TypedError(
+                                PluginErrorCodes.MissingExport,
+                                $"Merged plugin does not export hook function '{hook.Function}'.",
+                                "hooks",
+                                "hook-export-exists",
+                                args: ErrorArgs.Of(("function", hook.Function))));
+                        }
+                    }
+
+                    foreach (var cmd in manifest.Commands ?? [])
+                    {
+                        if (cmd is not null && !string.IsNullOrWhiteSpace(cmd.Function) && !mergedInfo.ExportsFunction(cmd.Function))
+                        {
+                            return Decision.Refuse(new TypedError(
+                                PluginErrorCodes.MissingExport,
+                                $"Merged plugin does not export command handler '{cmd.Function}'.",
+                                "commands",
+                                "hook-export-exists",
+                                args: ErrorArgs.Of(("function", cmd.Function))));
+                        }
+                    }
+
+                    mergedDigest = ExtensionSigner.ComputeDigest(effectiveWasmBytes);
+                    effectiveWasmBase64 = Convert.ToBase64String(effectiveWasmBytes);
+                    effectiveWithWasi = false;
+                }
+#pragma warning disable CA1031
+                catch (Exception ex)
+#pragma warning restore CA1031
+                {
+                    return Decision.Refuse(new TypedError(
+                        PluginErrorCodes.LoadFailed,
+                        $"Deterministic WASI merge failed for '{manifest.Id}': {ex.Message}",
+                        "wasmBase64",
+                        "wasi-merge-succeeded",
+                        args: ErrorArgs.Of(("plugin", manifest.Id))));
+                }
+            }
+            else if (!_allowWasi)
+            {
+                return Decision.Refuse(new TypedError(
+                    PluginErrorCodes.WasiNotAllowed,
+                    $"Plugin '{manifest.Id}' requires WASI, which is disabled on this host.",
+                    "wasmBase64",
+                    "wasi-off"));
+            }
+        }
+
+        // Compile probe ensures Extism/Wasmtime accepts the verified (and merged) bytecode before committing.
         try
         {
             using var probe = new WasmPluginHost(
                 manifest.Id,
-                verification.Package.WasmBytes,
+                effectiveWasmBytes,
                 manifest.Permissions?.ReadCategories,
                 PluginLimits.Clamp(manifest.Limits),
-                _allowWasi);
+                effectiveWithWasi);
         }
 #pragma warning disable CA1031
         catch (Exception ex)
@@ -238,9 +354,10 @@ public sealed class ExtensionsModule(ExtensionTrustStore? trustStore = null, boo
             manifest.Wasm.Digest,
             verification.Package.ManifestJson,
             bundle.Signature.Value,
-            c.WasmBase64,
+            effectiveWasmBase64,
             manifest.Hooks,
-            manifest.Permissions?.ReadCategories ?? []);
+            manifest.Permissions?.ReadCategories ?? [],
+            mergedDigest);
 
         var entry = new ExtensionRegistryEntry(
             manifest.Id,

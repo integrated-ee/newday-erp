@@ -25,6 +25,12 @@ public static class WasmHostFunctions
 
     /// <summary>Records a diagnostic progress counter (used by fuel-determinism tests).</summary>
     public const string ReportProgress = "report_progress";
+
+    /// <summary>Returns the command-supplied UTC timestamp in nanoseconds for the deterministic WASI layer (#179).</summary>
+    public const string WasiClockTimeNs = "wasi_clock_time_ns";
+
+    /// <summary>Returns the deterministic 64-bit PRNG seed derived from CommandId for the deterministic WASI layer (#179).</summary>
+    public const string WasiRandomSeed = "wasi_random_seed";
 }
 
 /// <summary>Everything one WebAssembly plugin call produced. Failures are values, never thrown across FFI.</summary>
@@ -96,6 +102,8 @@ public sealed class WasmPluginHost : IDisposable
             HostFunction.FromMethod<long, long>(WasmHostFunctions.ReadStreamWithVersion, this, HostReadStreamWithVersion),
             HostFunction.FromMethod<long, long>(WasmHostFunctions.ReadRecordVersion, this, HostReadRecordVersion),
             HostFunction.FromMethod<long>(WasmHostFunctions.ReportProgress, this, HostReportProgress),
+            HostFunction.FromMethod<long>(WasmHostFunctions.WasiClockTimeNs, this, HostWasiClockTimeNs),
+            HostFunction.FromMethod<long>(WasmHostFunctions.WasiRandomSeed, this, HostWasiRandomSeed),
         ];
 
         try
@@ -134,17 +142,19 @@ public sealed class WasmPluginHost : IDisposable
     /// <param name="reads">Read context for host read functions (null only when no reads are expected).</param>
     /// <param name="catalog">Catalog type lookup for resolving category state types.</param>
     /// <param name="cancellationToken">Optional cancellation token.</param>
+    /// <param name="determinism">Optional command-supplied clock and PRNG seed for deterministic WASI plugins (#179).</param>
     public WasmCallResult Call(
         string function,
         string inputJson,
         IReadContext? reads,
         ICatalogTypeLookup? catalog,
-        CancellationToken? cancellationToken = null)
+        CancellationToken? cancellationToken = null,
+        WasmCallDeterminism? determinism = null)
     {
         ArgumentException.ThrowIfNullOrWhiteSpace(function);
         ArgumentNullException.ThrowIfNull(inputJson);
 
-        var context = new CallContext(reads, catalog);
+        var context = new CallContext(reads, catalog, determinism ?? WasmCallDeterminism.Default);
         var sw = Stopwatch.StartNew();
         string? output = null;
         TypedError? error = null;
@@ -545,11 +555,43 @@ public sealed class WasmPluginHost : IDisposable
         }
     }
 
-    private sealed class CallContext(IReadContext? reads, ICatalogTypeLookup? catalog)
+    private static long HostWasiClockTimeNs(CurrentPlugin plugin)
+    {
+        try
+        {
+            var call = plugin.GetCallHostContext<CallContext>();
+            return call?.Determinism.ClockTimeNs ?? WasmCallDeterminism.DefaultClockTimeNs;
+        }
+#pragma warning disable CA1031
+        catch
+        {
+            return WasmCallDeterminism.DefaultClockTimeNs;
+        }
+#pragma warning restore CA1031
+    }
+
+    private static long HostWasiRandomSeed(CurrentPlugin plugin)
+    {
+        try
+        {
+            var call = plugin.GetCallHostContext<CallContext>();
+            return call?.Determinism.RandomSeed ?? WasmCallDeterminism.Default.RandomSeed;
+        }
+#pragma warning disable CA1031
+        catch
+        {
+            return WasmCallDeterminism.Default.RandomSeed;
+        }
+#pragma warning restore CA1031
+    }
+
+    private sealed class CallContext(IReadContext? reads, ICatalogTypeLookup? catalog, WasmCallDeterminism determinism)
     {
         public IReadContext? Reads { get; } = reads;
 
         public ICatalogTypeLookup? Catalog { get; } = catalog;
+
+        public WasmCallDeterminism Determinism { get; } = determinism;
 
         public List<long> Progress { get; } = [];
 

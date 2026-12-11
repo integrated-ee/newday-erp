@@ -103,7 +103,7 @@ public sealed partial class WasmPluginModule
         Dictionary<string, PartnerRecordDefinition> ownRecords)
     {
         var input = PluginJson.Serialize(new ValidatorInput(command.ContractName, NumbersAsStrings(command.Payload)));
-        var call = _host.Call(commandManifest.Function, input, reads, _catalog);
+        var call = _host.Call(commandManifest.Function, input, reads, _catalog, determinism: WasmCallDeterminism.FromCommand(reads.Context, command));
         if (!call.Succeeded)
         {
             return Decision.Refuse(call.Error!);

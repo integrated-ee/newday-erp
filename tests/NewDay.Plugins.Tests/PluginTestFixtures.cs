@@ -12,6 +12,10 @@ public static class PluginTestFixtures
 
     public static byte[] QualityInspectionWasm { get; } = File.ReadAllBytes(WasmPath("quality_inspection.wasm"));
 
+    public static byte[] JsValidatorShimmedWasm { get; } = File.ReadAllBytes(WasmPath("js_validator_shimmed.wasm"));
+
+    public static byte[] WasiProbeShimmedWasm { get; } = File.ReadAllBytes(WasmPath("wasi_probe_shimmed.wasm"));
+
     public static string WasmPath(string fileName) => Path.Combine(AppContext.BaseDirectory, "wasm", fileName);
 
     public static (ExtensionKeyPair KeyPair, ExtensionTrustStore TrustStore) CreateTrust(string keyId = "test-partner-key")
@@ -78,6 +82,27 @@ public static class PluginTestFixtures
         bytes.Add(0x02); // Import section id
         WriteVarUInt32(bytes, (uint)importSection.Count);
         bytes.AddRange(importSection);
+        return [.. bytes];
+    }
+
+    /// <summary>Builds a minimal synthetic Wasm module with one import and one exported function.</summary>
+    public static byte[] BuildSyntheticImportExportWasm(string module, string importName, string exportName)
+    {
+        var bytes = BuildSyntheticImportWasm(module, importName).ToList();
+        // Function section (id=3): 1 func of type 0 (index 1, after imported func index 0)
+        bytes.AddRange([0x03, 0x02, 0x01, 0x00]);
+        // Export section (id=7): export func index 1 under exportName
+        var expBytes = Encoding.UTF8.GetBytes(exportName);
+        var exportSection = new List<byte> { 0x01 };
+        WriteVarUInt32(exportSection, (uint)expBytes.Length);
+        exportSection.AddRange(expBytes);
+        exportSection.Add(0x00); // kind = func
+        exportSection.Add(0x01); // funcidx = 1
+        bytes.Add(0x07);
+        WriteVarUInt32(bytes, (uint)exportSection.Count);
+        bytes.AddRange(exportSection);
+        // Code section (id=10): 1 empty function body (size=2, locals=0, end=0x0b)
+        bytes.AddRange([0x0A, 0x04, 0x01, 0x02, 0x00, 0x0B]);
         return [.. bytes];
     }
 

@@ -180,13 +180,24 @@ public sealed class WasmSandboxTests
     [Fact]
     public void WPH32_committed_wasm_fixtures_contain_no_local_host_paths()
     {
-        foreach (var fileName in new[] { "test_hooks.wasm", "invoice_guard.wasm", "quality_inspection.wasm" })
+        foreach (var fileName in new[] { "test_hooks.wasm", "invoice_guard.wasm", "quality_inspection.wasm", "wasi_probe_shimmed.wasm" })
         {
             var raw = Encoding.Latin1.GetString(File.ReadAllBytes(PluginTestFixtures.WasmPath(fileName)));
             Assert.DoesNotContain(@"C:\Users\", raw, StringComparison.OrdinalIgnoreCase);
             Assert.DoesNotContain(@"/Users/", raw, StringComparison.OrdinalIgnoreCase);
             Assert.DoesNotMatch(@"/home/(?!builder\b)[a-zA-Z0-9._-]+", raw);
         }
+
+        var shimRaw = Encoding.Latin1.GetString(DeterministicWasiLayer.ShimWasmBytes());
+        Assert.DoesNotContain(@"C:\Users\", shimRaw, StringComparison.OrdinalIgnoreCase);
+        Assert.DoesNotContain(@"/Users/", shimRaw, StringComparison.OrdinalIgnoreCase);
+        Assert.DoesNotMatch(@"/home/(?!builder\b)[a-zA-Z0-9._-]+", shimRaw);
+
+        // extism-js upstream ships prebuilt QuickJS compiled on GitHub Actions (/home/runner/); verify zero personal paths.
+        var jsRaw = Encoding.Latin1.GetString(PluginTestFixtures.JsValidatorShimmedWasm);
+        Assert.DoesNotContain(@"C:\Users\", jsRaw, StringComparison.OrdinalIgnoreCase);
+        Assert.DoesNotContain(@"/Users/", jsRaw, StringComparison.OrdinalIgnoreCase);
+        Assert.DoesNotMatch(@"/home/(?!(?:builder|runner)\b)[a-zA-Z0-9._-]+", jsRaw);
     }
 
     [Fact]

@@ -111,7 +111,7 @@ public sealed partial class WasmPluginModule : IModule, IDisposable
     {
         var payload = command is PartnerCommand pc ? pc.Payload : PluginJson.SerializeToElement(command);
         var input = PluginJson.Serialize(new ValidatorInput(hook.Target, payload));
-        var call = _host.Call(hook.Function, input, reads, _catalog);
+        var call = _host.Call(hook.Function, input, reads, _catalog, determinism: WasmCallDeterminism.FromCommand(reads.Context, command));
         if (!call.Succeeded)
         {
             return [call.Error!];
@@ -150,7 +150,7 @@ public sealed partial class WasmPluginModule : IModule, IDisposable
             ? NumbersAsStrings(partnerIn.Payload)
             : PluginJson.SerializeToElement(command);
         var input = PluginJson.Serialize(new DefaulterInput(hook.Target, inputElement));
-        var call = _host.Call(hook.Function, input, reads, _catalog);
+        var call = _host.Call(hook.Function, input, reads, _catalog, determinism: WasmCallDeterminism.FromCommand(reads.Context, command));
         if (!call.Succeeded)
         {
             throw new HookRefusedException(call.Error!);
@@ -230,7 +230,7 @@ public sealed partial class WasmPluginModule : IModule, IDisposable
             .ToArray();
         var cmdPayload = command is PartnerCommand pc ? NumbersAsStrings(pc.Payload) : PluginJson.SerializeToElement(command);
         var input = PluginJson.Serialize(new ContributorInput(hook.Target, cmdPayload, eventsDto));
-        var call = _host.Call(hook.Function, input, reads, _catalog);
+        var call = _host.Call(hook.Function, input, reads, _catalog, determinism: WasmCallDeterminism.FromCommand(reads.Context, command));
         if (!call.Succeeded)
         {
             return new Contribution([], [], [call.Error!]);
@@ -314,7 +314,7 @@ public sealed partial class WasmPluginModule : IModule, IDisposable
             hook.Target,
             PluginJson.SerializeToElement(request),
             previous is null ? null : PluginJson.SerializeToElement(previous)));
-        var call = _host.Call(hook.Function, input, reads, _catalog);
+        var call = _host.Call(hook.Function, input, reads, _catalog, determinism: WasmCallDeterminism.FromHookContext(reads.Context, hook.Target, request));
         if (!call.Succeeded)
         {
             throw new HookRefusedException(call.Error!);
@@ -342,7 +342,7 @@ public sealed partial class WasmPluginModule : IModule, IDisposable
     {
         var eventPayload = @event is PartnerEvent pe ? NumbersAsStrings(pe.Payload) : PluginJson.SerializeToElement(@event);
         var input = PluginJson.Serialize(new ReactorInput(hook.Target, eventPayload));
-        var call = _host.Call(hook.Function, input, reads, _catalog);
+        var call = _host.Call(hook.Function, input, reads, _catalog, determinism: WasmCallDeterminism.FromHookContext(reads.Context, hook.Target, @event));
         if (!call.Succeeded)
         {
             throw new HookRefusedException(call.Error!);
@@ -403,13 +403,29 @@ public sealed partial class WasmPluginModule : IModule, IDisposable
             rule: "plugin-output-valid",
             args: ErrorArgs.Of(("plugin", _package.Manifest.Id), ("function", function)));
 
-    private static TypedError ToTypedError(PluginTypedErrorDto dto) =>
-        new(
+    private static TypedError ToTypedError(PluginTypedErrorDto dto)
+    {
+        Dictionary<string, string>? cleanArgs = null;
+        if (dto.Args is { Count: > 0 })
+        {
+            foreach (var (k, v) in dto.Args)
+            {
+                if (!string.IsNullOrWhiteSpace(k) && v is not null)
+                {
+                    cleanArgs ??= new Dictionary<string, string>(StringComparer.Ordinal);
+                    cleanArgs[k] = v;
+                }
+            }
+        }
+
+        return new(
             dto.Code,
             dto.Message,
             dto.Field,
             dto.Rule,
-            string.IsNullOrWhiteSpace(dto.Suggestion) ? null : new SuggestedCommand(dto.Suggestion, dto.SuggestionReason ?? "Resolve the validation error."));
+            string.IsNullOrWhiteSpace(dto.Suggestion) ? null : new SuggestedCommand(dto.Suggestion, dto.SuggestionReason ?? "Resolve the validation error."),
+            cleanArgs);
+    }
 
     private sealed record ValidatorInput(string Command, JsonElement Input);
 
@@ -423,7 +439,14 @@ public sealed partial class WasmPluginModule : IModule, IDisposable
 
     private sealed record ReactorInput(string EventType, JsonElement Event);
 
-    private sealed record PluginTypedErrorDto(string Code, string Message, string? Field = null, string? Rule = null, string? Suggestion = null, string? SuggestionReason = null);
+    private sealed record PluginTypedErrorDto(
+        string Code,
+        string Message,
+        string? Field = null,
+        string? Rule = null,
+        string? Suggestion = null,
+        string? SuggestionReason = null,
+        Dictionary<string, string>? Args = null);
 
     private sealed record ValidationResponseDto(bool Valid, IReadOnlyList<PluginTypedErrorDto>? Errors);
 

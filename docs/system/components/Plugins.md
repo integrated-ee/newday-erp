@@ -6,7 +6,7 @@
 > [Kernel.Abstractions](Kernel.Abstractions.md), [Kernel](Kernel.md), `Extism.Sdk`, `Extism.runtime.all` and
 > `BouncyCastle.Cryptography`.
 
-**Specs:** [wasm-plugin-host](../../specs/wasm-plugin-host.md) (#35), [wasm-partner-modules](../../specs/wasm-partner-modules.md) (#552), [ui-extensions](../../specs/ui-extensions.md) (#553).
+**Specs:** [wasm-plugin-host](../../specs/wasm-plugin-host.md) (#35), [wasm-partner-modules](../../specs/wasm-partner-modules.md) (#552), [ui-extensions](../../specs/ui-extensions.md) (#553), [deterministic-wasi](../../specs/deterministic-wasi.md) (#179).
 **Design doc:** [architecture — Extensibility and modules](../../design/architecture.md) (*Runtime*, *Packaging and distribution*, *Licence*).
 **Partner kit:** `sdk/rust/newday-plugin-sdk` (AGPL-3.0-only with Section 7 additional permission for Wasm plugins; #653, #683).
 
@@ -24,6 +24,10 @@
   - `read_stream_with_version` — delegates to `IReadContext.GetWithVersion<TState>` (#640 parity), recording the same `VersionRead`.
   - `read_record_version` — delegates to `IReadContext.GetVersion<TState>`.
   - `report_progress` — diagnostic progress markers for deterministic fuel testing.
+  - `wasi_clock_time_ns` & `wasi_random_seed` (#179) — command-supplied UTC nanoseconds and SHA-256 derived PRNG seed
+    backing the embedded deterministic WASI shim (`sdk/wasi/deterministic-wasi.wat` → `deterministic_wasi.wasm`).
+    Merged at install time via `IDeterministicWasiMerger` (`BinaryenWasiMerger`) so TypeScript/JS plugins run with
+    `WithWasi = false`, zero real clock/randomness/filesystem access, and identical results and fuel on replay.
   - Least-privilege enforcement: every `read_*` call verifies that the requested category is listed in the manifest's
     `permissions.readCategories` and is not a protected category (`person-data.*`, `extensions.*`, `identity.*`,
     `number-series`).

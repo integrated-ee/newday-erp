@@ -16,6 +16,10 @@
   </ItemGroup>
 
   <ItemGroup>
+    <EmbeddedResource Include="..\..\sdk\wasi\deterministic_wasi.wasm" LogicalName="deterministic_wasi.wasm" />
+  </ItemGroup>
+
+  <ItemGroup>
     <InternalsVisibleTo Include="NewDay.Plugins.Tests" />
   </ItemGroup>
 

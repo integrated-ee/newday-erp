@@ -44,6 +44,8 @@ public static partial class ExtensionPackageVerifier
         WasmHostFunctions.ReadStreamWithVersion,
         WasmHostFunctions.ReadRecordVersion,
         WasmHostFunctions.ReportProgress,
+        WasmHostFunctions.WasiClockTimeNs,
+        WasmHostFunctions.WasiRandomSeed,
     };
 
     /// <summary>Category prefixes a partner plugin may never request read access to.</summary>
@@ -151,18 +153,29 @@ public static partial class ExtensionPackageVerifier
                 "wasm-valid"));
         }
 
-        if (info.ImportsWasi && !allowWasi)
+        if (info.ImportsWasi)
         {
-            return Fail(new TypedError(
-                PluginErrorCodes.WasiNotAllowed,
-                "WebAssembly plugins that import WASI (wasi_snapshot_preview1 / wasi_unstable) are refused.",
-                "wasm",
-                "wasi-off"));
+            if (!allowWasi)
+            {
+                return Fail(new TypedError(
+                    PluginErrorCodes.WasiNotAllowed,
+                    "WebAssembly plugins that import WASI (wasi_snapshot_preview1 / wasi_unstable) are refused.",
+                    "wasm",
+                    "wasi-off"));
+            }
+
+            var wasiErrors = DeterministicWasiLayer.ValidateWasiImports(info);
+            if (wasiErrors.Count > 0)
+            {
+                errors.AddRange(wasiErrors);
+            }
         }
 
         foreach (var import in info.Imports)
         {
-            if (IsAllowedImport(import, allowWasi))
+            if (IsAllowedImport(import, allowWasi)
+                || (allowWasi && (string.Equals(import.Module, "wasi_snapshot_preview1", StringComparison.Ordinal)
+                    || string.Equals(import.Module, "wasi_unstable", StringComparison.Ordinal))))
             {
                 continue;
             }
@@ -218,7 +231,7 @@ public static partial class ExtensionPackageVerifier
         string.IsNullOrWhiteSpace(category)
         || ForbiddenCategoryPrefixes.Any(p => category.Equals(p, StringComparison.Ordinal) || category.StartsWith(p, StringComparison.Ordinal));
 
-    private static bool IsAllowedImport(WasmImport import, bool allowWasi)
+    internal static bool IsAllowedImport(WasmImport import, bool allowWasi)
     {
         if (string.Equals(import.Module, "extism:host/env", StringComparison.Ordinal))
         {
@@ -230,8 +243,7 @@ public static partial class ExtensionPackageVerifier
             return AllowedUserHostFunctions.Contains(import.Name);
         }
 
-        if (allowWasi && (string.Equals(import.Module, "wasi_snapshot_preview1", StringComparison.Ordinal)
-            || string.Equals(import.Module, "wasi_unstable", StringComparison.Ordinal)))
+        if (allowWasi && DeterministicWasiLayer.IsSupportedWasiImport(import))
         {
             return true;
         }
