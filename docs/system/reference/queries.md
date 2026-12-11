@@ -75,6 +75,7 @@
 | `purchase.receipt-list` | Purchase receipt list row | purchase-receipt | `id`, `no`, `orderNo`, `vendorName`, `postingDate`, `opening`, `reversed`, `vendorId` |
 | `purchase.received-not-invoiced` | Received not invoiced row | purchase-receipt | `id`, `vendorId`, `receiptNo`, `receiptLineNo`, `orderNo`, `postingDate`, `itemNo`, `locationCode`, `quantity`, `value`, `unitPrice`, `currency`, `returnShipmentNo`, `productionOrderNo`, `operationNo` |
 | `purchase.return-list` | Purchase return list row | purchase-return | `id`, `no`, `vendorName`, `postingDate`, `notCreditedValue`, `reversed`, `vendorId` |
+| `resource-posting-group.list` | Resource posting groups / Ressursi konteerimisgrupid | resource-posting-group | `id`, `code`, `description`, `productGroup`, `costAccount`, `costAccountName` |
 | `resource-role.list` | Resource roles / Ressursside rollid | resource-role | `id`, `code`, `name` |
 | `resource.list` | Resources / Ressursid | resource | `id`, `name`, `calendarCode`, `unitPrice`, `blocked` |
 | `routing.list` | Manufacturing version list row | routing | `id`, `itemNo`, `description`, `currentVersion`, `currentValidFrom`, `versions`, `hasDraft` |
@@ -97,6 +98,7 @@
 | `stock.position` | Stock position row | item | `id`, `itemNo`, `description`, `unit`, `locationCode`, `quantity`, `value`, `unitCost`, `costPending` |
 | `stock.reservations` | Reservations / Reserveeringud | production-order | `id`, `itemNo`, `locationCode`, `orderNo`, `componentLineNo`, `lot`, `quantity`, `creationSequence` |
 | `tax-category.list` | Tax categories / Maksukategooriad | tax-category | `id`, `code`, `name`, `treatment`, `currentRate`, `currentRateValidFrom`, `payableAccount`, `deductibleAccount` |
+| `tax-treatment-mapping.list` | VAT treatment mappings / Käibemaksukohtlemise vastavused | tax-treatment-mapping | `id`, `treatment`, `rowCount`, `version` |
 | `vendor-posting-group.list` | Vendor posting groups / Hankija konteerimisgrupid | vendor-posting-group | `id`, `code`, `description`, `payablesAccount`, `payablesAccountName` |
 | `vendor.list` | Vendors / Hankijad | vendor | `id`, `name`, `registrationNumber`, `vatNumber`, `postingGroup`, `paymentTermsDays`, `balance`, `number`, `blocked` |
 | `work-center.list` | Work center list row | work-center | `id`, `code`, `name`, `kind`, `vendorName`, `labourRate`, `machineRate`, `blocked` |
