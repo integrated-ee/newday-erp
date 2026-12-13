@@ -493,3 +493,8 @@ runs in every company (its system command is not gated).
 - The erasure log is local files; immutable blob storage in Azure is planned behind the same interface.
 - Scopes are a hard-coded table in the host; a module cannot declare its own scope.
 - One kernel database serves one tenant (#449); tenant-to-database routing is #266.
+
+## Tenant read scope collation (#327)
+
+`IdentitySchedulePrincipals` builds its tenant scope (no company) with `ReadScope.Collation` set to the invariant
+collation, explicitly ([list-usability-2 section 7](../../specs/list-usability-2.md)).

@@ -245,6 +245,24 @@ public interface IModuleBuilder
     IModuleBuilder ListIndex<TState>(string name, int version, string category, Func<StreamId, TState, IReadOnlyList<ListIndexEntry>> entries)
         where TState : class;
 
+    /// <summary>
+    /// Registers a list index whose keys hold text in the company's language order (docs/specs/list-usability-2.md section
+    /// 7, #327): like the overload without a collation, with the collation of the state's company (the answer of
+    /// <see cref="TextCollations.Company"/> for the company of the stream key, <c>{company}:…</c>; the invariant collation
+    /// for a stream of no company), resolved by the kernel when it writes the entries, so a page stays one index range
+    /// read. Keys spell names with <see cref="ListKeys.Text(string?, TextCollation)"/> or
+    /// <see cref="ListKeys.PersonalText(string?, TextCollation)"/>. A change of what a company collates by (a pack
+    /// installed later) reaches the written keys when the index is rebuilt: raise <paramref name="version"/>.
+    /// </summary>
+    /// <typeparam name="TState">The category's state type.</typeparam>
+    /// <param name="name">The index name, shaped like a contract name and unique.</param>
+    /// <param name="version">The definition version, at least 1.</param>
+    /// <param name="category">The indexed category.</param>
+    /// <param name="entries">The pure entries of a state in a collation; empty to leave it out.</param>
+    IModuleBuilder ListIndex<TState>(string name, int version, string category, Func<StreamId, TState, TextCollation, IReadOnlyList<ListIndexEntry>> entries)
+        where TState : class =>
+        ListIndex<TState>(name, version, category, (stream, state) => entries(stream, state, TextCollation.Invariant));
+
     /// <summary>Registers a defaulter for a command type (any module may add one).</summary>
     /// <typeparam name="TCommand">The command type.</typeparam>
     /// <param name="defaulter">The defaulter.</param>

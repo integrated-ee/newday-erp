@@ -188,6 +188,38 @@ public sealed record ReadScope(TenantId Tenant, CompanyId Company, IStateStore S
     public ICommittedReads? Committed { get; init; }
 
     /// <summary>
+    /// The company's collation for lists sorted in memory (docs/specs/list-usability-2.md section 7): what
+    /// <see cref="TextCollations.Company"/> answers for <see cref="Company"/>. The read endpoints set it per read; null where
+    /// nobody did (an in-process read), and <see cref="CollationAsync"/> then asks the slot.
+    /// </summary>
+    public TextCollation? Collation { get; init; }
+
+    /// <summary>
+    /// The company's collation: <see cref="Collation"/> when set, else the answer of <see cref="TextCollations.Company"/>
+    /// over committed state (<see cref="Committed"/>), else <see cref="TextCollation.Invariant"/> (no reads to ask with, or
+    /// a tenant-wide read). A list that sorts names in memory sorts them by it, so it orders them as an index would.
+    /// </summary>
+    /// <param name="cancellationToken">Cancels the read.</param>
+    public async Task<TextCollation> CollationAsync(CancellationToken cancellationToken = default)
+    {
+        if (Collation is { } known)
+        {
+            return known;
+        }
+
+        if (Company.Value == Guid.Empty || (Committed ?? ReadModels as ICommittedReads ?? State as ICommittedReads) is not { } committed)
+        {
+            return TextCollation.Invariant;
+        }
+
+        var context = new CommandContext(Tenant, Company, new Actor("read", ActorKind.System));
+        return await committed.ReadCommittedAsync(
+            context,
+            reads => reads.Provide(TextCollations.Company, new CompanyCollationRequest(Company)) ?? TextCollation.Invariant,
+            cancellationToken).ConfigureAwait(false);
+    }
+
+    /// <summary>
     /// The host's services, for a read that needs a platform store besides state (e.g. whether the company holds a stored
     /// file); null for an in-process read.
     /// </summary>

@@ -264,3 +264,8 @@ email, inbox hand-on) and the seller details upgrade run as the system and are n
 - `FileDrop` has no worker; the only mailbox provider is the in-memory local one.
 - Render attempts are counted in memory and restart from zero when the worker restarts.
 - `documents.company-profile` still carries the legacy seller fields; they are read only by `SellerDetailsUpgrade`.
+
+## Language-aware inbox file names (#327)
+
+`inbox.item-list` (v3) keys its `fileName` sort in the company's collation ([list-usability-2 section 7](../../specs/list-usability-2.md)); a module that refines the slot
+`company.collation` decides the order.

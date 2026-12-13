@@ -229,8 +229,11 @@ public sealed class PlanningProposalsInput(Func<ScheduledInputRequest, ReadScope
         PlanResult plan;
         try
         {
+            // The company's collation, as the host's reads set it (docs/specs/list-usability-2.md section 7).
+            var readScope = _readScope(request);
+            readScope = readScope with { Collation = await readScope.CollationAsync(cancellationToken).ConfigureAwait(false) };
             plan = await PlanningReads.PlanAsync(
-                _readScope(request),
+                readScope,
                 new PlanRequest(step.LocationCode, scope.ItemNo, request.OccurrenceDate, scope.HorizonDays),
                 cancellationToken).ConfigureAwait(false);
         }

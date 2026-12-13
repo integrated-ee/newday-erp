@@ -323,6 +323,9 @@ public static class KernelSchema
         // the event log, so a category registered on a database with history is folded once before commits keep it.
         // The scheduler's run history moved from the asynchronous read model schedule.runs to the synchronous projection
         // schedule.run-row (folded from the log on first use), so the old read model's rows go.
+        // list_index.category holds what an index was built from: its category, and for an index keyed by the company
+        // collation (docs/specs/list-usability-2.md section 7, #327) `{category}|collation:{fingerprint}` while a collation
+        // provider is installed (ModuleCatalog.CollationFingerprint; ADR 0015 item 4). A different value rebuilds the index.
         """
         CREATE TABLE list_index_entry (
             index_name text NOT NULL,

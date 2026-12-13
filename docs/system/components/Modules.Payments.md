@@ -304,3 +304,13 @@ From the specs' "not in this change" sections:
 - Write-off reasons are stored in plaintext as `[UnattributedPersonalData]` (ADR 0024 known limits).
 - No `settlement.apply-credit-memo` form view; the generated form is used.
 - Agents that apply payments automatically: release 8.
+
+## Language-aware party names and accent-insensitive lookups (#327)
+
+`payments.open-item-list` (v4) keys its `partyName` sort by the party name's prefix in the company's collation
+([list-usability-2 section 7](../../specs/list-usability-2.md)).
+
+
+Spec [list-usability-2 section 7](../../specs/list-usability-2.md): lookup word keys are folded (`ListKeys.SearchFold`, marks off), so the open item, open item per party and bank account lookups raised their definition version to 2
+and are rebuilt on the next start; a search without accents (`pohja`) finds accented options. Their sort keys are
+unchanged (names in this module's lists keep the invariant order; a collated order can follow with the same overload).

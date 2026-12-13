@@ -738,3 +738,9 @@ read as its day). Production costing that follows a committed event is not stopp
   outside the cycle are external values; the settlement writes no `production-cost-row` state itself (concurrency with a
   worker batch on a cycle order is caught by the order's notices); the loop read handles purchase receipts of standard
   items (no charges on them).
+
+## Accent-insensitive lookups (#327)
+
+Spec [list-usability-2 section 7](../../specs/list-usability-2.md): lookup word keys are folded (`ListKeys.SearchFold`, marks off), so the work center, overhead rule, production order and production posting lookups raised their definition version to 2
+and are rebuilt on the next start; a search without accents (`pohja`) finds accented options. Their sort keys are
+unchanged (names in this module's lists keep the invariant order; a collated order can follow with the same overload).
