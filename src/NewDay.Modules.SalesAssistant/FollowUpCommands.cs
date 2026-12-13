@@ -35,7 +35,7 @@ public sealed record SetFollowUpSettings(
     [Label("en", "Settings"), Label("et", "Seaded")] FollowUpSettings Settings) : Command(CommandId), IPersonCommitRule
 {
     /// <inheritdoc />
-    public TypedError? PersonRequired() => throw new NotImplementedException();
+    public TypedError? PersonRequired() => AccountHandlers.PersonOnly();
 }
 
 /// <summary>

@@ -88,6 +88,9 @@ public static class ShippedWarnings
         // Planning P3 (spec planning "Proposal sets and acceptance"): a vendorless proposal, or one drawing only on one, is not saved.
         new("planning.proposal-skipped", [A("id", WarningArgKind.Code), A("reason", WarningArgKind.Enum, "no-vendor", "depends-on-skipped")]),
 
+        // Sales assistant (spec sales-assistant SA50): signals people's feedback mutes are ignored, counted, never named.
+        new("follow-up.muted-ignored", [A("count", WarningArgKind.Amount)]),
+
         // A simulation's warning only (an execution refuses); its args are the refusal's: none.
         new(KernelErrorCodes.ReasonRequired, []),
     ];

@@ -1,3 +1,6 @@
+using System.Text.RegularExpressions;
+using NewDay.Kernel;
+
 namespace NewDay.Modules.SalesAssistant;
 
 // Settings of docs/specs/sales-assistant.md (#582), "Settings". Stubs of increment A, tests first.
@@ -75,5 +78,148 @@ public static class FollowUpDefaults
     /// days, opportunity idle 14 days, turnover drop 30 % above 0, key customer meeting 60 days, no top N, overdue 15 days,
     /// done cooldown 14 days, dismiss 90 days, no seasonal reminders.
     /// </summary>
-    public static FollowUpSettings Settings => throw new NotImplementedException();
+    public static FollowUpSettings Settings { get; } = new(
+        Enabled: false,
+        RecordSource: BuiltInSource,
+        RhythmBasis: RhythmBasis.Auto,
+        RhythmMinDates: 4,
+        RhythmFactor: 2.0m,
+        RhythmMinDays: 7,
+        OrderRhythm: true,
+        QuoteFollowUp: true,
+        QuoteFollowUpDays: 7,
+        QuoteExpiring: true,
+        QuoteExpiringDays: 3,
+        OpportunityOverdue: true,
+        OpportunityIdle: true,
+        OpportunityIdleDays: 14,
+        TurnoverDrop: true,
+        TurnoverDropPercent: 30,
+        TurnoverMinPrevious: 0m,
+        ProductGroupLost: true,
+        KeyCustomerNoMeeting: true,
+        KeyCustomerMeetingDays: 60,
+        KeyCustomerTopN: null,
+        OverdueSuppressDays: 15,
+        DoneCooldownDays: 14,
+        DismissDays: 90,
+        Seasonal: []);
+
+    /// <summary>The source of the built-in scheduled input (decision 12).</summary>
+    public const string BuiltInSource = "built-in";
+}
+
+/// <summary>The checks of <c>follow-up.set-settings</c> (SA10, SA11). Pure.</summary>
+internal static partial class SettingsRules
+{
+    /// <summary>The errors of <paramref name="settings"/>, each <c>follow-up.settings-invalid</c> on its field.</summary>
+    /// <param name="settings">The settings.</param>
+    public static IReadOnlyList<TypedError> Check(FollowUpSettings settings)
+    {
+        var errors = new List<TypedError>();
+        if (settings is null)
+        {
+            errors.Add(new TypedError(FollowUpErrors.SettingsInvalid, "The settings are required.", "settings", "required"));
+            return errors;
+        }
+
+        void Add(string field, string message, string rule) =>
+            errors.Add(new TypedError(FollowUpErrors.SettingsInvalid, message, "settings." + field, rule, new SuggestedCommand("follow-up.set-settings", "Correct the setting and save again.")));
+
+        if (settings.RecordSource is not { } source || !SourcePattern().IsMatch(source))
+        {
+            Add("recordSource", "The record source is 1 to 64 of a-z, 0-9, '.' and '-'.", "source-label");
+        }
+
+        if (settings.RhythmMinDates < 3)
+        {
+            Add("rhythmMinDates", "A rhythm needs at least 3 dates.", "min-3");
+        }
+
+        if (settings.RhythmFactor < 1.0m)
+        {
+            Add("rhythmFactor", "The rhythm factor is at least 1.0.", "min-1");
+        }
+
+        foreach (var (field, value) in new[]
+        {
+            ("rhythmMinDays", settings.RhythmMinDays), ("quoteFollowUpDays", settings.QuoteFollowUpDays), ("quoteExpiringDays", settings.QuoteExpiringDays),
+            ("opportunityIdleDays", settings.OpportunityIdleDays), ("keyCustomerMeetingDays", settings.KeyCustomerMeetingDays),
+            ("overdueSuppressDays", settings.OverdueSuppressDays), ("doneCooldownDays", settings.DoneCooldownDays), ("dismissDays", settings.DismissDays),
+        })
+        {
+            if (value < 0)
+            {
+                Add(field, "A number of days is 0 or more.", "days-not-negative");
+            }
+        }
+
+        if (settings.TurnoverDropPercent is < 1 or > 100)
+        {
+            Add("turnoverDropPercent", "The turnover drop is 1 to 100 percent.", "percent-1-100");
+        }
+
+        if (settings.TurnoverMinPrevious < 0m)
+        {
+            Add("turnoverMinPrevious", "The minimum turnover is 0 or more.", "not-negative");
+        }
+
+        if (settings.KeyCustomerTopN is < 1)
+        {
+            Add("keyCustomerTopN", "The number of top customers is 1 or more.", "min-1");
+        }
+
+        var codes = new HashSet<string>(StringComparer.Ordinal);
+        var seasonal = settings.Seasonal ?? [];
+        for (var i = 0; i < seasonal.Count; i++)
+        {
+            var reminder = seasonal[i];
+            var at = FormattableString.Invariant($"seasonal[{i}]");
+            if (reminder is null)
+            {
+                Add(at, "A seasonal reminder is required.", "required");
+                continue;
+            }
+
+            if (reminder.Code is not { } code || !CodePattern().IsMatch(code))
+            {
+                Add(at + ".code", "A reminder code is 1 to 20 of A-Z, 0-9 and '-'.", "code-pattern");
+            }
+            else if (!codes.Add(code))
+            {
+                Add(at + ".code", "Two reminders have the same code.", "code-unique");
+            }
+
+            if (string.IsNullOrWhiteSpace(reminder.Name))
+            {
+                Add(at + ".name", "A reminder needs a name.", "required");
+            }
+
+            if (reminder.Month is < 1 or > 12)
+            {
+                Add(at + ".month", "The month is 1 to 12.", "month-1-12");
+            }
+            else if (reminder.Day < 1 || reminder.Day > (reminder.Month == 2 ? 28 : DateTime.DaysInMonth(2025, reminder.Month)))
+            {
+                Add(at + ".day", "The day must be one every year has in that month.", "day-every-year");
+            }
+
+            if (reminder.LeadDays is < 0 or > 120)
+            {
+                Add(at + ".leadDays", "The lead time is 0 to 120 days.", "lead-0-120");
+            }
+        }
+
+        return errors;
+    }
+
+    /// <summary>True for a source label: 1 to 64 of <c>a-z 0-9 . -</c>.</summary>
+    /// <param name="source">The source.</param>
+    public static bool IsSource(string? source) => source is not null && SourcePattern().IsMatch(source);
+
+    [GeneratedRegex("^[a-z0-9.-]{1,64}$", RegexOptions.CultureInvariant)]
+    private static partial Regex SourcePattern();
+
+    [GeneratedRegex("^[A-Z0-9-]{1,20}$", RegexOptions.CultureInvariant)]
+    private static partial Regex CodePattern();
 }

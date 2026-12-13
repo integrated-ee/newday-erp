@@ -614,6 +614,10 @@ public sealed class KeyFiguresService
         new("bank-proposals", BankReadNames.ProposalList, [], "Bank proposals to confirm", "Kinnitamata pangaettepanekud"),
         new("inbox", "inbox.items", [("status", "new")], "New in the inbox", "Uued sisendkaustas"),
         new("e-invoices", "e-invoice.inbound-list", [("status", "received")], "Received e-invoices", "Saabunud elektroonilised arved"),
+
+        // The sales assistant's list (spec sales-assistant decision 18): the query resolves $me to its reader, so the
+        // count is the reader's own follow-ups, 0 while the feature is off (the web hides a 0 item, HK85).
+        new("follow-ups", "follow-up.list", [("ownerId", "$me")], "Follow-ups", "Järelkontaktid"),
     ];
 
     /// <summary>

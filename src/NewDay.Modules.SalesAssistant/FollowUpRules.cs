@@ -94,7 +94,7 @@ public static class FollowUpRules
 {
     /// <summary>The built-in rule: the signals of section 3 for the request's target. Pure and total.</summary>
     /// <param name="request">The request.</param>
-    public static FollowUpSignalsResult BuiltIn(FollowUpSignalsRequest request) => throw new NotImplementedException();
+    public static FollowUpSignalsResult BuiltIn(FollowUpSignalsRequest request) => SignalRules.BuiltIn(request);
 
     /// <summary>
     /// The slot's check, run on every answer that did not come from the built-in rule: null when it passes, else the
@@ -102,7 +102,7 @@ public static class FollowUpRules
     /// </summary>
     /// <param name="request">The request.</param>
     /// <param name="result">The answer.</param>
-    public static string? Check(FollowUpSignalsRequest request, FollowUpSignalsResult result) => throw new NotImplementedException();
+    public static string? Check(FollowUpSignalsRequest request, FollowUpSignalsResult result) => SignalRules.Check(request, result);
 }
 
 /// <summary>The sales assistant's slots.</summary>

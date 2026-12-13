@@ -4,12 +4,8 @@
     <Description>Sales assistant module (docs/specs/sales-assistant.md, #582): who to contact today and why. Follow-up signals from the books (quotes, opportunities, ordering rhythm, turnover, product groups, key customers, seasonal reminders) recorded as a stored list, with feedback by stated rules. Country-neutral; never posts to the ledger.</Description>
   </PropertyGroup>
 
-  <!--
-    Increment A, tests first (#582): every public type here is a stub that throws NotImplementedException. The
-    implementation replaces the bodies; the shapes follow the spec's Model section.
-  -->
-
   <ItemGroup>
+    <FrameworkReference Include="Microsoft.AspNetCore.App" />
     <ProjectReference Include="..\NewDay.Kernel.Abstractions\NewDay.Kernel.Abstractions.csproj" />
     <ProjectReference Include="..\NewDay.Modules.Finance\NewDay.Modules.Finance.csproj" />
     <ProjectReference Include="..\NewDay.Modules.Sales\NewDay.Modules.Sales.csproj" />
