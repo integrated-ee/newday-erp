@@ -150,6 +150,25 @@ internal static class PaymentViews
         }
         """;
 
+    /// <summary>Apply a credit memo to its party's open items (docs/specs/ui-polish.md U39a, #267).</summary>
+    internal const string ApplyCreditMemo = """
+        {
+          "id": "settlement.apply-credit-memo",
+          "version": 1,
+          "kind": "form",
+          "title": { "et": "Seo kreeditarve", "en": "Apply credit memo" },
+          "command": "settlement.apply-credit-memo",
+          "preview": "journal-lines",
+          "fieldHints": {
+            "applications[].documentNo": { "lookupFilter": { "partyOf": "$creditMemoNo" } }
+          },
+          "sections": [
+            { "id": "header", "columns": 2, "fields": [{ "field": "creditMemoNo" }, { "field": "postingDate" }] },
+            { "id": "applications", "title": { "et": "Seotud dokumendid", "en": "Applies to" }, "columns": 1, "fields": [{ "field": "applications" }] }
+          ]
+        }
+        """;
+
     /// <summary>The open item list.</summary>
     internal const string OpenItemList = """
         {
@@ -185,5 +204,5 @@ internal static class PaymentViews
         """;
 
     /// <summary>Every view, in navigation order.</summary>
-    internal static IReadOnlyList<string> All { get; } = [Receive, Pay, VendorRefund, CustomerRefund, Apply, OpenItemList];
+    internal static IReadOnlyList<string> All { get; } = [Receive, Pay, VendorRefund, CustomerRefund, Apply, ApplyCreditMemo, OpenItemList];
 }
