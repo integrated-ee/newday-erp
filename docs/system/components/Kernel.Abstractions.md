@@ -377,7 +377,7 @@ Spec [list-usability-2 section 7](../../specs/list-usability-2.md); index rebuil
   gives the entries function the collation of the stream's company (resolved by the kernel when it writes entries). The
   default interface implementation passes the invariant collation. Keys spell names with
   `ListKeys.Text(text, collation)` and `ListKeys.PersonalText(text, collation)` (three-character prefix of a person's
-  name, personal-data decision 3); with the invariant collation both equal the one-argument forms.
+  name, personal-data decision 3); with the invariant collation both equal the one-argument forms (`PersonalText` exactly for a composed text).
 - **Accent-insensitive search**: `ListKeys.SearchFold` removes the marks Unicode canonical decomposition (NFD) separates
   and upper-cases (`Põhja` → `POHJA`); letters without a decomposition (ø, ł, æ, ß) stay. `SearchText`, `Matches`,
   `SearchMatches` and the lookup word keys (`SearchKeys`, `Lookup`, `PersonalLookup`) are folded, so a search without

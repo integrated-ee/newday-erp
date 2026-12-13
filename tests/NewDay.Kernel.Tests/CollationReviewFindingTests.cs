@@ -202,6 +202,26 @@ public sealed class CollationReviewFindingTests
         Assert.Equal(["1ALPHA", "1BETA"], await Keys(kernel));
     }
 
+    [Fact]
+    public void Rereview_a_collation_read_only_from_a_commits_own_rows_is_not_remembered()
+    {
+        // Re-review of #736: at a commit the PostgreSQL kernel asks over the commit's rows on the committed view. A company
+        // whose country exists only in those rows must not be remembered: the commit may roll back and the id be used
+        // again with another country.
+        var catalog = ModuleCatalog.Build([new ItemsModule(), new CollationModule(new Marked(1))]);
+        var cache = new CompanyCollationCache(catalog);
+        var empty = new RowsStateView([], null);
+        var commit = new RowsStateView([(CountryStream(Company), 1L, new Country("XX"))], empty);
+
+        Assert.Equal("x-marked", cache.For(commit, empty)(ItemStream("k1")).Name);
+        Assert.Equal("invariant", cache.For(empty)(ItemStream("k1")).Name);
+
+        // Once committed, the answer is remembered: later asks need no state at all.
+        var committed = new RowsStateView([(CountryStream(Company), 1L, new Country("XX"))], null);
+        Assert.Equal("x-marked", cache.For(commit, committed)(ItemStream("k1")).Name);
+        Assert.Equal("x-marked", cache.For(empty)(ItemStream("k1")).Name);
+    }
+
     // ---- m2: in-process read scopes ------------------------------------------------------------------
 
     [Fact]

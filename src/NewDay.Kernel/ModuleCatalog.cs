@@ -342,9 +342,21 @@ public sealed partial class ModuleCatalog
     /// <param name="company">The company.</param>
     /// <param name="state">What the providers read.</param>
     /// <param name="settled">True when the answer may be remembered.</param>
-    public TextCollation CompanyCollation(CompanyId company, IStateView state, out bool settled)
+    public TextCollation CompanyCollation(CompanyId company, IStateView state, out bool settled) => CompanyCollation(company, state, state, out settled);
+
+    /// <summary>
+    /// <see cref="CompanyCollation(CompanyId, IStateView, out bool)"/>, settled only when every stream the providers read
+    /// exists in <paramref name="committed"/>: a commit's own rows (not yet committed, and maybe rolled back) never make
+    /// an answer one to remember.
+    /// </summary>
+    /// <param name="company">The company.</param>
+    /// <param name="state">What the providers read.</param>
+    /// <param name="committed">The committed state the streams read must exist in.</param>
+    /// <param name="settled">True when the answer may be remembered.</param>
+    public TextCollation CompanyCollation(CompanyId company, IStateView state, IStateView committed, out bool settled)
     {
         ArgumentNullException.ThrowIfNull(state);
+        ArgumentNullException.ThrowIfNull(committed);
         if (SlotProviders(TextCollations.Company.Name, SlotMode.Chained).Count == 0)
         {
             settled = true;
@@ -353,7 +365,7 @@ public sealed partial class ModuleCatalog
 
         var reads = new RecordingReadContext(new CommandContext(new TenantId(Guid.Empty), company, CollationActor), state, this);
         var collation = reads.Provide(TextCollations.Company, new CompanyCollationRequest(company)) ?? TextCollation.Invariant;
-        settled = reads.Reads.Select(r => r.Stream).Distinct().All(stream => state.Load(stream).Version > 0);
+        settled = reads.Reads.Select(r => r.Stream).Distinct().All(stream => committed.Load(stream).Version > 0);
         return collation;
     }
 

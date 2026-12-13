@@ -261,8 +261,8 @@ public static class ListKeys
     /// A person's name in the list order of <paramref name="collation"/>: the collation's key of its first
     /// <see cref="PersonalDataSortKey.PrefixLength"/> characters (personal-data decision 3, docs/specs/list-usability-2.md
     /// section 7). The text is composed (NFC) before it is cut, so a name typed with combining marks (<c>O</c> + U+0303)
-    /// keeps the same three letters, and the same key, as the composed name (<c>Õ</c>). For a composed text with
-    /// <see cref="TextCollation.Invariant"/> exactly <see cref="PersonalText(string?)"/>.
+    /// keeps the same three letters, and the same key, as the composed name (<c>Õ</c>). With
+    /// <see cref="TextCollation.Invariant"/>, exactly <see cref="PersonalText(string?)"/> for a composed text.
     /// </summary>
     /// <param name="text">The text; null or empty sorts first.</param>
     /// <param name="collation">The company's collation.</param>

@@ -20,7 +20,12 @@ public sealed class CompanyCollationCache(ModuleCatalog catalog)
     /// company exists there); invariant for a stream of no company.
     /// </summary>
     /// <param name="state">What the providers read when the company is not yet remembered.</param>
-    public Func<StreamId, TextCollation> For(IStateView state)
+    /// <param name="committed">
+    /// The committed state when <paramref name="state"/> also holds a commit's own rows: an answer is remembered only when
+    /// every stream it read is committed there, so a rolled-back commit never leaves a wrong answer behind. Null when
+    /// <paramref name="state"/> is committed state.
+    /// </param>
+    public Func<StreamId, TextCollation> For(IStateView state, IStateView? committed = null)
     {
         ArgumentNullException.ThrowIfNull(state);
         return stream =>
@@ -35,7 +40,7 @@ public sealed class CompanyCollationCache(ModuleCatalog catalog)
                 return known;
             }
 
-            var collation = catalog.CompanyCollation(new CompanyId(company), state, out var settled);
+            var collation = catalog.CompanyCollation(new CompanyId(company), state, committed ?? state, out var settled);
             if (settled)
             {
                 _known.TryAdd(company, collation);

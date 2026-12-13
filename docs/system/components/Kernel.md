@@ -634,7 +634,9 @@ installed it answers invariant without reading). The plan runner checks entries 
 PostgreSQL kernel writes them at commit with the commit's projected rows over the locked view (`RowsStateView`), on a
 full rebuild over every folded state, on a first-use rebuild and after an erasure over the rows plus a `PgStateView`.
 `CompanyCollationCache` (one per kernel) remembers each company's answer once every stream the providers read exists
-(`CompanyCollation(company, view, out settled)`), so commits do not ask the slot again; the plan runner still asks per
+in committed state (`CompanyCollation(company, view, committed, out settled)`; at a commit the PostgreSQL kernel passes
+the locked committed view, so a company that exists only in the commit's own rows, which may roll back, is not
+remembered), so commits do not ask the slot again; the plan runner still asks per
 run over its overlay. A collated key holding NUL or `ListKeys.Separator` (a broken collation) is refused by
 `CheckListIndexEntries` as `kernel.invalid-index-key`. The two-argument `CheckListIndexEntries` is internal; the
 two-argument `ListIndexEntries` (tests and tools) gives collated indexes the invariant collation.

@@ -1479,12 +1479,14 @@ public sealed partial class PostgresKernel : IKernel, IPlanLimits, IKernelHistor
 
     /// <summary>
     /// The statement that inserts the list index entries of <paramref name="states"/> (of the given indexes only, or of all),
-    /// collated indexes in the collation of each state's company as <paramref name="collationView"/> answers it.
+    /// collated indexes in the collation of each state's company as <paramref name="collationView"/> answers it. At a commit,
+    /// <paramref name="committedView"/> is the committed state under the commit's own rows: the kernel remembers a company's
+    /// collation only from streams committed there (a rollback leaves nothing wrong behind).
     /// </summary>
     private NpgsqlBatchCommand InsertListIndexEntries(
-        IEnumerable<(StreamId Stream, long Version, object? State)> states, IStateView collationView, HashSet<string>? only = null)
+        IEnumerable<(StreamId Stream, long Version, object? State)> states, IStateView collationView, HashSet<string>? only = null, IStateView? committedView = null)
     {
-        var collations = CollationCache.For(collationView);
+        var collations = CollationCache.For(collationView, committedView);
         var entries = states
             .Where(s => Catalog.HasListIndexes(s.Stream.Category))
             .SelectMany(s => Catalog.ListIndexEntries(s.Stream, s.State, collations).Where(p => only is null || only.Contains(p.Index)).Select(p => (s.Stream, Placement: p)))
@@ -1874,7 +1876,7 @@ public sealed partial class PostgresKernel : IKernel, IPlanLimits, IKernelHistor
                 continue;
             }
 
-            collations ??= CollationCache.For(new RowsStateView(projected, view));
+            collations ??= CollationCache.For(new RowsStateView(projected, view), view);
             if (Catalog.CheckListIndexEntries(stream, state, collations) is { } error)
             {
                 return error;
@@ -2036,7 +2038,7 @@ public sealed partial class PostgresKernel : IKernel, IPlanLimits, IKernelHistor
                     indexed.Select(p => p.Stream.Category).ToArray(),
                     indexed.Select(p => p.Stream.Key).ToArray()));
                 // Collated indexes in the company's collation, read from the commit's rows over the locked view (section 7).
-                batch.BatchCommands.Add(InsertListIndexEntries(indexed, new RowsStateView(projected, view)));
+                batch.BatchCommands.Add(InsertListIndexEntries(indexed, new RowsStateView(projected, view), committedView: view));
             }
         }
 
