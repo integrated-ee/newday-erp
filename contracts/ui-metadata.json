@@ -1,5 +1,5 @@
 {
-  "version": "sha256:6e03afc36dd6c7c7",
+  "version": "sha256:3810731390174f60",
   "languages": [
     "en",
     "et"
@@ -428,6 +428,333 @@
       ],
       "scopes": [
         "setup.admin"
+      ]
+    },
+    {
+      "name": "annual-report.set-comparatives",
+      "module": "reporting",
+      "tool": "annual_report_set_comparatives",
+      "labels": {
+        "en": "Set annual report comparatives",
+        "et": "Määra majandusaasta aruande võrdlusandmed"
+      },
+      "hints": {},
+      "schema": {
+        "title": "Set annual report comparatives",
+        "x-contract": "annual-report.set-comparatives",
+        "x-module": "reporting",
+        "type": "object",
+        "properties": {
+          "definition": {
+            "title": "Definition",
+            "type": "string",
+            "x-labels": {
+              "en": "Definition",
+              "et": "Aruande vorm"
+            }
+          },
+          "fiscalYearStart": {
+            "title": "Fiscal year start",
+            "type": "string",
+            "format": "date",
+            "x-labels": {
+              "en": "Fiscal year start",
+              "et": "Majandusaasta algus"
+            }
+          },
+          "priorStart": {
+            "title": "Prior year start",
+            "type": "string",
+            "format": "date",
+            "x-labels": {
+              "en": "Prior year start",
+              "et": "Eelmise aasta algus"
+            }
+          },
+          "amounts": {
+            "title": "Amounts",
+            "type": "array",
+            "items": {
+              "type": "object",
+              "properties": {
+                "line": {
+                  "title": "Line",
+                  "type": "string",
+                  "x-labels": {
+                    "en": "Line",
+                    "et": "Rida"
+                  }
+                },
+                "amount": {
+                  "title": "Amount",
+                  "type": "number",
+                  "x-labels": {
+                    "en": "Amount",
+                    "et": "Summa"
+                  }
+                }
+              },
+              "required": [
+                "line",
+                "amount"
+              ],
+              "additionalProperties": false
+            },
+            "x-labels": {
+              "en": "Amounts",
+              "et": "Summad"
+            }
+          },
+          "commandId": {
+            "title": "Command id",
+            "description": "Idempotency key: a new UUID for each intent, reused unchanged when the same command is retried.",
+            "type": "string",
+            "format": "uuid",
+            "x-labels": {
+              "en": "Command id"
+            },
+            "x-hints": {
+              "en": "Idempotency key: a new UUID for each intent, reused unchanged when the same command is retried."
+            }
+          }
+        },
+        "required": [
+          "definition",
+          "fiscalYearStart",
+          "priorStart",
+          "amounts",
+          "commandId"
+        ],
+        "additionalProperties": false,
+        "x-labels": {
+          "en": "Set annual report comparatives",
+          "et": "Määra majandusaasta aruande võrdlusandmed"
+        }
+      },
+      "fields": [
+        {
+          "path": "definition",
+          "kind": "text",
+          "required": true,
+          "nullable": false,
+          "labels": {
+            "en": "Definition",
+            "et": "Aruande vorm"
+          },
+          "hints": {},
+          "scale": null,
+          "options": null
+        },
+        {
+          "path": "fiscalYearStart",
+          "kind": "date",
+          "required": true,
+          "nullable": false,
+          "labels": {
+            "en": "Fiscal year start",
+            "et": "Majandusaasta algus"
+          },
+          "hints": {},
+          "scale": null,
+          "options": null
+        },
+        {
+          "path": "priorStart",
+          "kind": "date",
+          "required": true,
+          "nullable": false,
+          "labels": {
+            "en": "Prior year start",
+            "et": "Eelmise aasta algus"
+          },
+          "hints": {},
+          "scale": null,
+          "options": null
+        },
+        {
+          "path": "amounts",
+          "kind": "array",
+          "required": true,
+          "nullable": false,
+          "labels": {
+            "en": "Amounts",
+            "et": "Summad"
+          },
+          "hints": {},
+          "scale": null,
+          "options": null
+        },
+        {
+          "path": "amounts[].line",
+          "kind": "text",
+          "required": true,
+          "nullable": false,
+          "labels": {
+            "en": "Line",
+            "et": "Rida"
+          },
+          "hints": {},
+          "scale": null,
+          "options": null
+        },
+        {
+          "path": "amounts[].amount",
+          "kind": "number",
+          "required": true,
+          "nullable": false,
+          "labels": {
+            "en": "Amount",
+            "et": "Summa"
+          },
+          "hints": {},
+          "scale": null,
+          "options": null
+        }
+      ],
+      "scopes": [
+        "reporting.admin"
+      ]
+    },
+    {
+      "name": "annual-report.set-mapping",
+      "module": "reporting",
+      "tool": "annual_report_set_mapping",
+      "labels": {
+        "en": "Set annual report mapping",
+        "et": "Määra majandusaasta aruande vastavused"
+      },
+      "hints": {},
+      "schema": {
+        "title": "Set annual report mapping",
+        "x-contract": "annual-report.set-mapping",
+        "x-module": "reporting",
+        "type": "object",
+        "properties": {
+          "definition": {
+            "title": "Definition",
+            "type": "string",
+            "x-labels": {
+              "en": "Definition",
+              "et": "Aruande vorm"
+            }
+          },
+          "rows": {
+            "title": "Rows",
+            "type": "array",
+            "items": {
+              "type": "object",
+              "properties": {
+                "account": {
+                  "title": "Account",
+                  "type": "string",
+                  "x-labels": {
+                    "en": "Account",
+                    "et": "Konto"
+                  }
+                },
+                "line": {
+                  "title": "Line",
+                  "type": [
+                    "string",
+                    "null"
+                  ],
+                  "x-labels": {
+                    "en": "Line",
+                    "et": "Rida"
+                  }
+                }
+              },
+              "required": [
+                "account",
+                "line"
+              ],
+              "additionalProperties": false
+            },
+            "x-labels": {
+              "en": "Rows",
+              "et": "Read"
+            }
+          },
+          "commandId": {
+            "title": "Command id",
+            "description": "Idempotency key: a new UUID for each intent, reused unchanged when the same command is retried.",
+            "type": "string",
+            "format": "uuid",
+            "x-labels": {
+              "en": "Command id"
+            },
+            "x-hints": {
+              "en": "Idempotency key: a new UUID for each intent, reused unchanged when the same command is retried."
+            }
+          }
+        },
+        "required": [
+          "definition",
+          "rows",
+          "commandId"
+        ],
+        "additionalProperties": false,
+        "x-labels": {
+          "en": "Set annual report mapping",
+          "et": "Määra majandusaasta aruande vastavused"
+        }
+      },
+      "fields": [
+        {
+          "path": "definition",
+          "kind": "text",
+          "required": true,
+          "nullable": false,
+          "labels": {
+            "en": "Definition",
+            "et": "Aruande vorm"
+          },
+          "hints": {},
+          "scale": null,
+          "options": null
+        },
+        {
+          "path": "rows",
+          "kind": "array",
+          "required": true,
+          "nullable": false,
+          "labels": {
+            "en": "Rows",
+            "et": "Read"
+          },
+          "hints": {},
+          "scale": null,
+          "options": null
+        },
+        {
+          "path": "rows[].account",
+          "kind": "text",
+          "required": true,
+          "nullable": false,
+          "labels": {
+            "en": "Account",
+            "et": "Konto"
+          },
+          "hints": {},
+          "scale": null,
+          "options": null
+        },
+        {
+          "path": "rows[].line",
+          "kind": "text",
+          "required": true,
+          "nullable": true,
+          "labels": {
+            "en": "Line",
+            "et": "Rida"
+          },
+          "hints": {},
+          "scale": null,
+          "options": null
+        }
+      ],
+      "scopes": [
+        "reporting.admin"
       ]
     },
     {
@@ -96378,6 +96705,21 @@
       "providers": []
     },
     {
+      "slot": "reporting.annual-report-line",
+      "module": "reporting",
+      "labels": {
+        "en": "Annual report line of an account",
+        "et": "Konto rida majandusaasta aruandes"
+      },
+      "descriptions": {
+        "en": "Which line of an annual report definition an account feeds: the company's mapping row, else the definition's default mapping.",
+        "et": "Millisele majandusaasta aruande vormi reale konto läheb: ettevõtte vastavus, muidu vormi vaikimisi vastavus."
+      },
+      "request": "reporting.annual-report-line-request",
+      "result": "reporting.annual-report-line-result",
+      "providers": []
+    },
+    {
       "slot": "sales.price",
       "module": "orders",
       "labels": {
@@ -110565,6 +110907,20 @@
               "label": {
                 "en": "Change G/L account",
                 "et": "Muuda pearaamatukontot"
+              }
+            },
+            {
+              "value": "annual-report.set-comparatives",
+              "label": {
+                "en": "Set annual report comparatives",
+                "et": "Määra majandusaasta aruande võrdlusandmed"
+              }
+            },
+            {
+              "value": "annual-report.set-mapping",
+              "label": {
+                "en": "Set annual report mapping",
+                "et": "Määra majandusaasta aruande vastavused"
               }
             },
             {
@@ -131395,6 +131751,16 @@
         "nextStep": {
           "en": "Choose the first day of a fiscal year, or open the fiscal year.",
           "et": "Vali majandusaasta esimene päev või ava majandusaasta."
+        }
+      },
+      "annual-report.format-unavailable": {
+        "message": {
+          "en": "No installed module writes the annual report format {format}.",
+          "et": "Ükski paigaldatud moodul ei koosta majandusaasta aruande vormingut {format}."
+        },
+        "nextStep": {
+          "en": "Install the localization that offers the annual report.",
+          "et": "Paigalda lokaliseering, mis majandusaasta aruande vormi pakub."
         }
       },
       "annual-report.line-unknown": {

@@ -143,6 +143,17 @@ public static class AnnualReportErrors
     [NextStep("en", "Book the months before, for example as an opening balance and monthly summaries.")]
     [NextStep("et", "Kirjenda varasemad kuud, näiteks algsaldode ja kuu kokkuvõtetena.")]
     public const string YearPartlyBooked = "annual-report.year-partly-booked";
+
+    /// <summary>
+    /// No installed module writes the definition's format (the slot <c>reporting.annual-report-format</c> answered null).
+    /// Field <c>definition</c>, rule <c>format-installed</c>, arg <c>format</c>. Not in the spec's table: a definition
+    /// whose localization offers no format is a deployment error, reported rather than leaving the file silently empty.
+    /// </summary>
+    [Text("en", "No installed module writes the annual report format {format}.")]
+    [Text("et", "Ükski paigaldatud moodul ei koosta majandusaasta aruande vormingut {format}.")]
+    [NextStep("en", "Install the localization that offers the annual report.")]
+    [NextStep("et", "Paigalda lokaliseering, mis majandusaasta aruande vormi pakub.")]
+    public const string FormatUnavailable = "annual-report.format-unavailable";
 }
 
 /// <summary>A read of the annual report was refused (definition unknown, year not found, no version, known-at too recent, a rule refused).</summary>

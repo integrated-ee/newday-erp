@@ -1,4 +1,5 @@
 using NewDay.Kernel;
+using NewDay.Modules.Finance;
 
 namespace NewDay.Modules.Reporting;
 
@@ -121,6 +122,65 @@ public static class AnnualReportVersions
     /// <param name="definitions">What the slot offers (every code, every version).</param>
     /// <param name="code">The definition's code.</param>
     /// <param name="on">The filing date.</param>
-    public static AnnualReportDefinition? Pick(IReadOnlyList<AnnualReportDefinition> definitions, string code, DateOnly on) =>
-        throw new NotImplementedException();
+    public static AnnualReportDefinition? Pick(IReadOnlyList<AnnualReportDefinition> definitions, string code, DateOnly on)
+    {
+        ArgumentNullException.ThrowIfNull(definitions);
+        AnnualReportDefinition? picked = null;
+        foreach (var definition in Of(definitions, code))
+        {
+            if (definition.ValidFrom <= on && (picked is null || definition.ValidFrom > picked.ValidFrom))
+            {
+                picked = definition;
+            }
+        }
+
+        return picked;
+    }
+
+    /// <summary>The versions of <paramref name="code"/> the slot offers, oldest first (the first of equal dates wins).</summary>
+    /// <param name="definitions">What the slot offers.</param>
+    /// <param name="code">The definition's code.</param>
+    public static IReadOnlyList<AnnualReportDefinition> Of(IReadOnlyList<AnnualReportDefinition> definitions, string code)
+    {
+        ArgumentNullException.ThrowIfNull(definitions);
+        return [.. definitions
+            .Where(d => d is not null && string.Equals(d.Code, code, StringComparison.Ordinal))
+            .GroupBy(d => d.ValidFrom)
+            .Select(g => g.First())
+            .OrderBy(d => d.ValidFrom)];
+    }
+
+    /// <summary>The newest version of <paramref name="code"/> (what the commands check lines against), or null.</summary>
+    /// <param name="definitions">What the slot offers.</param>
+    /// <param name="code">The definition's code.</param>
+    public static AnnualReportDefinition? Latest(IReadOnlyList<AnnualReportDefinition> definitions, string code) =>
+        Of(definitions, code) is { Count: > 0 } versions ? versions[^1] : null;
+
+    /// <summary>The <c>Mapped</c> and <c>YearResult</c> lines of <paramref name="definition"/> with their statements' kinds, in order.</summary>
+    /// <param name="definition">A definition version.</param>
+    public static IReadOnlyList<MappableLine> Mappable(AnnualReportDefinition definition)
+    {
+        ArgumentNullException.ThrowIfNull(definition);
+        return [.. definition.Statements
+            .SelectMany(s => s.Lines.Where(l => l.Kind is AnnualReportLineKind.Mapped or AnnualReportLineKind.YearResult).Select(l => new MappableLine(l.Code, s.Kind)))];
+    }
+
+    /// <summary>The line the definition's default mapping gives the account (the first selector that picks it wins), or null.</summary>
+    /// <param name="definition">A definition version.</param>
+    /// <param name="account">The account number.</param>
+    /// <param name="category">The account's category.</param>
+    public static string? DefaultLine(AnnualReportDefinition definition, string account, AccountCategory category)
+    {
+        ArgumentNullException.ThrowIfNull(definition);
+        var chart = new ChartAccount(account, category);
+        foreach (var row in definition.DefaultMapping)
+        {
+            if (AccountSelector.Parse(row.Selector) is { } selector && selector.Picks(chart))
+            {
+                return row.Line;
+            }
+        }
+
+        return null;
+    }
 }

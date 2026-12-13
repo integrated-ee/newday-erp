@@ -1,3 +1,7 @@
+using System.Globalization;
+using System.Text;
+using System.Xml;
+
 namespace NewDay.Modules.Reporting;
 
 // The generic XBRL 2.1 instance writer (docs/specs/annual-report.md decisions 4 and 15). XBRL 2.1 is an international
@@ -58,7 +62,186 @@ public static class XbrlInstanceWriter
 {
     /// <summary>The instance as UTF-8 bytes without BOM, <c>\n</c> line ends, two-space indentation.</summary>
     /// <param name="instance">The instance.</param>
-    public static byte[] Write(XbrlInstance instance) => throw new NotImplementedException();
+    public static byte[] Write(XbrlInstance instance)
+    {
+        ArgumentNullException.ThrowIfNull(instance);
+        var namespaces = instance.Namespaces ?? [];
+        string UriOf(string prefix) =>
+            namespaces.FirstOrDefault(n => string.Equals(n.Prefix, prefix, StringComparison.Ordinal))?.Uri
+            ?? throw new ArgumentException($"The prefix {prefix} is not one of the instance's namespaces.", nameof(instance));
+
+        // The contexts the facts use: per base in the fixed order, the plain context first, then the member contexts
+        // numbered from 2 in order of first use (decision 15).
+        var facts = instance.Facts ?? [];
+        var contexts = new List<(string Id, string Base, IReadOnlyList<XbrlMember> Members)>();
+        var factContexts = new string[facts.Count];
+        foreach (var contextBase in Bases)
+        {
+            if (facts.Any(f => f.ContextBase == contextBase && (f.Members ?? []).Count == 0))
+            {
+                contexts.Add((contextBase, contextBase, []));
+            }
+
+            var numbered = new List<(string Key, string Id, IReadOnlyList<XbrlMember> Members)>();
+            for (var i = 0; i < facts.Count; i++)
+            {
+                if (facts[i].ContextBase != contextBase)
+                {
+                    continue;
+                }
+
+                var members = Canonical(facts[i].Members);
+                if (members.Count == 0)
+                {
+                    factContexts[i] = contextBase;
+                    continue;
+                }
+
+                var key = string.Join("\n", members.Select(m => m.Dimension + "=" + m.Member));
+                var found = numbered.FindIndex(n => n.Key == key);
+                if (found < 0)
+                {
+                    numbered.Add((key, contextBase + "-" + (numbered.Count + 2).ToString(CultureInfo.InvariantCulture), members));
+                    found = numbered.Count - 1;
+                }
+
+                factContexts[i] = numbered[found].Id;
+            }
+
+            contexts.AddRange(numbered.Select(n => (n.Id, contextBase, n.Members)));
+        }
+
+        if (factContexts.Any(c => c is null))
+        {
+            throw new ArgumentException("A fact's context base is not one of CY_END, CY, PY_END and PY.", nameof(instance));
+        }
+
+        var settings = new XmlWriterSettings
+        {
+            Encoding = new UTF8Encoding(false),
+            Indent = true,
+            IndentChars = "  ",
+            NewLineChars = "\n",
+            NewLineHandling = NewLineHandling.Replace,
+            OmitXmlDeclaration = false,
+        };
+        using var stream = new MemoryStream();
+        using (var xml = XmlWriter.Create(stream, settings))
+        {
+            xml.WriteStartDocument();
+            xml.WriteStartElement("xbrli", "xbrl", XbrliNs);
+
+            // Declared explicitly, in the fixed order of decision 15 (the writer would put its own element's last).
+            xml.WriteAttributeString("xmlns", "xbrli", null, XbrliNs);
+            xml.WriteAttributeString("xmlns", "link", null, LinkNs);
+            xml.WriteAttributeString("xmlns", "xlink", null, XlinkNs);
+            xml.WriteAttributeString("xmlns", "iso4217", null, Iso4217Ns);
+            if (contexts.Any(c => c.Members.Count > 0))
+            {
+                xml.WriteAttributeString("xmlns", "xbrldi", null, XbrldiNs);
+            }
+
+            foreach (var ns in namespaces)
+            {
+                xml.WriteAttributeString("xmlns", ns.Prefix, null, ns.Uri);
+            }
+
+            xml.WriteStartElement("link", "schemaRef", LinkNs);
+            xml.WriteAttributeString("xlink", "type", XlinkNs, "simple");
+            xml.WriteAttributeString("xlink", "href", XlinkNs, instance.SchemaRef);
+            xml.WriteEndElement();
+
+            foreach (var (id, contextBase, members) in contexts)
+            {
+                var period = contextBase is XbrlContextBases.Current or XbrlContextBases.CurrentEnd
+                    ? instance.Current
+                    : instance.Prior ?? throw new ArgumentException("A fact uses a prior context but the instance has no prior year.", nameof(instance));
+                xml.WriteStartElement("xbrli", "context", XbrliNs);
+                xml.WriteAttributeString("id", id);
+                xml.WriteStartElement("xbrli", "entity", XbrliNs);
+                xml.WriteStartElement("xbrli", "identifier", XbrliNs);
+                xml.WriteAttributeString("scheme", instance.EntityScheme);
+                xml.WriteString(instance.EntityIdentifier);
+                xml.WriteEndElement();
+                xml.WriteEndElement();
+                xml.WriteStartElement("xbrli", "period", XbrliNs);
+                if (contextBase is XbrlContextBases.CurrentEnd or XbrlContextBases.PriorEnd)
+                {
+                    xml.WriteElementString("xbrli", "instant", XbrliNs, Date(period.End));
+                }
+                else
+                {
+                    xml.WriteElementString("xbrli", "startDate", XbrliNs, Date(period.Start));
+                    xml.WriteElementString("xbrli", "endDate", XbrliNs, Date(period.End));
+                }
+
+                xml.WriteEndElement();
+                if (members.Count > 0)
+                {
+                    xml.WriteStartElement("xbrli", "scenario", XbrliNs);
+                    foreach (var member in members)
+                    {
+                        xml.WriteStartElement("xbrldi", "explicitMember", XbrldiNs);
+                        xml.WriteAttributeString("dimension", member.Dimension);
+                        xml.WriteString(member.Member);
+                        xml.WriteEndElement();
+                    }
+
+                    xml.WriteEndElement();
+                }
+
+                xml.WriteEndElement();
+            }
+
+            xml.WriteStartElement("xbrli", "unit", XbrliNs);
+            xml.WriteAttributeString("id", Unit);
+            xml.WriteElementString("xbrli", "measure", XbrliNs, "iso4217:" + Unit);
+            xml.WriteEndElement();
+
+            for (var i = 0; i < facts.Count; i++)
+            {
+                var fact = facts[i];
+                var colon = fact.Element.IndexOf(':', StringComparison.Ordinal);
+                if (colon <= 0 || colon == fact.Element.Length - 1)
+                {
+                    throw new ArgumentException($"The element {fact.Element} is not a prefixed name.", nameof(instance));
+                }
+
+                var prefix = fact.Element[..colon];
+                xml.WriteStartElement(prefix, fact.Element[(colon + 1)..], UriOf(prefix));
+                xml.WriteAttributeString("contextRef", factContexts[i]);
+                xml.WriteAttributeString("unitRef", Unit);
+                xml.WriteAttributeString("decimals", "2");
+                xml.WriteString(Amount(fact.Value));
+                xml.WriteEndElement();
+            }
+
+            xml.WriteEndElement();
+            xml.WriteEndDocument();
+        }
+
+        stream.WriteByte((byte)'\n');
+        return stream.ToArray();
+    }
+
+    /// <summary>An amount in invariant culture with exactly two decimals (decision 15); never a negative zero.</summary>
+    /// <param name="value">The amount.</param>
+    public static string Amount(decimal value) => (value == 0m ? 0m : value).ToString("0.00", CultureInfo.InvariantCulture);
+
+    private const string XbrliNs = "http://www.xbrl.org/2003/instance";
+    private const string LinkNs = "http://www.xbrl.org/2003/linkbase";
+    private const string XlinkNs = "http://www.w3.org/1999/xlink";
+    private const string Iso4217Ns = "http://www.xbrl.org/2003/iso4217";
+    private const string XbrldiNs = "http://xbrl.org/2006/xbrldi";
+    private const string Unit = "EUR";
+
+    private static readonly string[] Bases = [XbrlContextBases.CurrentEnd, XbrlContextBases.Current, XbrlContextBases.PriorEnd, XbrlContextBases.Prior];
+
+    private static string Date(DateOnly date) => date.ToString("yyyy-MM-dd", CultureInfo.InvariantCulture);
+
+    /// <summary>The members sorted by dimension QName (ordinal), each dimension once.</summary>
+    private static IReadOnlyList<XbrlMember> Canonical(IReadOnlyList<XbrlMember>? members) =>
+        [.. (members ?? []).OrderBy(m => m.Dimension, StringComparer.Ordinal).ThenBy(m => m.Member, StringComparer.Ordinal)];
 }
 
 /// <summary>Turns a computed report into XBRL facts as decision 15 says. Pure.</summary>
@@ -70,5 +253,32 @@ public static class AnnualReportXbrl
     /// required; none for headings and for a column that does not exist. Each fact carries its line's element and members.
     /// </summary>
     /// <param name="input">The format's input.</param>
-    public static IReadOnlyList<XbrlFact> Facts(AnnualReportFormatInput input) => throw new NotImplementedException();
+    public static IReadOnlyList<XbrlFact> Facts(AnnualReportFormatInput input)
+    {
+        ArgumentNullException.ThrowIfNull(input);
+        var facts = new List<XbrlFact>();
+        foreach (var statement in input.Statements)
+        {
+            var balance = statement.Kind == StatementKind.BalanceAtEnd;
+            foreach (var line in statement.Lines)
+            {
+                if (line.Kind == AnnualReportLineKind.Heading || string.IsNullOrEmpty(line.Element))
+                {
+                    continue;
+                }
+
+                if (line.Current is { } current && (current.Value != 0m || line.Required))
+                {
+                    facts.Add(new XbrlFact(line.Element, balance ? XbrlContextBases.CurrentEnd : XbrlContextBases.Current, line.Members, current.Value));
+                }
+
+                if (input.PriorYear is not null && line.Prior is { } prior && (prior.Value != 0m || line.Required))
+                {
+                    facts.Add(new XbrlFact(line.Element, balance ? XbrlContextBases.PriorEnd : XbrlContextBases.Prior, line.Members, prior.Value));
+                }
+            }
+        }
+
+        return facts;
+    }
 }

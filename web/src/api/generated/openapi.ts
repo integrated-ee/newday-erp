@@ -263,6 +263,86 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/annual-reports": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * List annual reports
+         * @description Lists the annual report definitions the company may use (code, labels, versions with their first filing date and taxonomy) and the company's fiscal years (dates, whether ended, ledger status, filings).
+         */
+        get: operations["list_annual_reports"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/annual-reports/{definition}/mapping": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Get an annual report mapping
+         * @description Lists every account of the chart with the line of the annual report definition it feeds, where that comes from (company, default, rule or none), the company's own row and, for a fiscal year, its amounts; unmapped accounts with an amount are flagged.
+         */
+        get: operations["get_annual_report_mapping"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/annual-reports/{definition}/{fiscalYearStart}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Get an annual report
+         * @description Computes the annual report of a fiscal year from the books: the balance sheet and the income statement with the prior year's comparatives, each amount with the queries that explain_report_cell explains, the checks, errors and warnings, and the file to upload (null while there are errors). Nothing is saved.
+         */
+        get: operations["get_annual_report"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/annual-reports/{definition}/{fiscalYearStart}/file": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Download an annual report file
+         * @description The annual report's file (e.g. an XBRL instance) as an attachment, exactly get_annual_report's file.content; 400 with the report's errors when the file cannot be written.
+         */
+        get: operations["download_annual_report"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/home/key-figures": {
         parameters: {
             query?: never;
@@ -2034,6 +2114,396 @@ export interface components {
             /** Truncated */
             truncated: boolean;
         };
+        AnnualReportList: {
+            /** Definitions */
+            definitions: {
+                /** Code */
+                code: string;
+                /** Labels */
+                labels: {
+                    [key: string]: string;
+                };
+                /** Versions */
+                versions: {
+                    /**
+                     * Valid from
+                     * Format: date
+                     */
+                    validFrom: string;
+                    /** Taxonomy */
+                    taxonomy: string;
+                }[];
+            }[];
+            /** Fiscal years */
+            fiscalYears: {
+                /**
+                 * Start
+                 * Format: date
+                 */
+                start: string;
+                /**
+                 * End
+                 * Format: date
+                 */
+                end: string;
+                /** Ended */
+                ended: boolean;
+                /** Ledger status */
+                ledgerStatus: string | null;
+                /** Filings */
+                filings: {
+                    /** Filing no */
+                    filingNo: number;
+                    /**
+                     * On
+                     * Format: date
+                     */
+                    on: string;
+                    /** Sha 256 */
+                    sha256: string;
+                }[];
+                /** Latest hash */
+                latestHash: string | null;
+            }[];
+        };
+        AnnualReportMappingView: {
+            /** Definition */
+            definition: string;
+            /**
+             * Version
+             * Format: date
+             */
+            version: string;
+            /**
+             * Fiscal year start
+             * Format: date
+             */
+            fiscalYearStart: string | null;
+            /** Accounts */
+            accounts: {
+                /** Account */
+                account: string;
+                /** Name */
+                name: string;
+                /**
+                 * Category
+                 * @enum {unknown}
+                 */
+                category: "asset" | "liability" | "equity" | "income" | "expense";
+                /** Line */
+                line: string | null;
+                /**
+                 * Source
+                 * @enum {unknown}
+                 */
+                source: "company" | "default" | "rule" | "none";
+                /** Company line */
+                companyLine: string | null;
+                /** Current */
+                current: number | null;
+                /** Prior */
+                prior: number | null;
+                /** Unmapped with amount */
+                unmappedWithAmount: boolean;
+            }[];
+        };
+        AnnualReportPreview: {
+            /** Definition */
+            definition: string;
+            /**
+             * Version
+             * Format: date
+             */
+            version: string;
+            /** Taxonomy */
+            taxonomy: string;
+            /**
+             * On
+             * Format: date
+             */
+            on: string;
+            /** Fiscal year */
+            fiscalYear: {
+                /**
+                 * Start
+                 * Format: date
+                 */
+                start: string;
+                /**
+                 * End
+                 * Format: date
+                 */
+                end: string;
+            };
+            /** Prior year */
+            priorYear: {
+                /**
+                 * Start
+                 * Format: date
+                 */
+                start: string | null;
+                /**
+                 * End
+                 * Format: date
+                 */
+                end: string | null;
+                /**
+                 * Source
+                 * @enum {unknown}
+                 */
+                source: "books" | "entered" | "none";
+            };
+            /** Statements */
+            statements: {
+                /** Code */
+                code: string;
+                /** Labels */
+                labels: {
+                    [key: string]: string;
+                };
+                /**
+                 * Kind
+                 * @enum {unknown}
+                 */
+                kind: "balance-at-end" | "change-over-year";
+                /** Lines */
+                lines: {
+                    /** Code */
+                    code: string;
+                    /** Labels */
+                    labels: {
+                        [key: string]: string;
+                    };
+                    /** Element */
+                    element: string | null;
+                    /**
+                     * Kind
+                     * @enum {unknown}
+                     */
+                    kind: "mapped" | "total" | "year-result" | "heading";
+                    /**
+                     * Sign
+                     * @enum {unknown}
+                     */
+                    sign: "debit" | "credit";
+                    /** Required */
+                    required: boolean;
+                    /** Current */
+                    current: {
+                        /** Value */
+                        value: number;
+                        /** Legs */
+                        legs: {
+                            /** Cell */
+                            cell: {
+                                /** Row */
+                                row: string;
+                                /** Column */
+                                column: string;
+                            };
+                            /**
+                             * Measure
+                             * @enum {unknown}
+                             */
+                            measure: "net" | "debit" | "credit" | "formula";
+                            /** Accounts */
+                            accounts: string[];
+                            /**
+                             * From
+                             * Format: date
+                             */
+                            from: string | null;
+                            /**
+                             * To
+                             * Format: date
+                             */
+                            to: string;
+                            /**
+                             * Known at
+                             * Format: date-time
+                             */
+                            knownAt: string | null;
+                            /** Dimensions */
+                            dimensions: {
+                                /** Dimension */
+                                dimension: string;
+                                /** Value */
+                                value: string;
+                            }[];
+                            /** Flip sign */
+                            flipSign: boolean;
+                            /** Operands */
+                            operands: {
+                                /** Row */
+                                row: string;
+                                /** Column */
+                                column: string;
+                            }[];
+                            /**
+                             * Closing entries
+                             * @default include
+                             * @enum {unknown}
+                             */
+                            closingEntries: "include" | "exclude" | "only";
+                        }[];
+                    } | null;
+                    /** Prior */
+                    prior: {
+                        /** Value */
+                        value: number;
+                        /** Legs */
+                        legs: {
+                            /** Cell */
+                            cell: {
+                                /** Row */
+                                row: string;
+                                /** Column */
+                                column: string;
+                            };
+                            /**
+                             * Measure
+                             * @enum {unknown}
+                             */
+                            measure: "net" | "debit" | "credit" | "formula";
+                            /** Accounts */
+                            accounts: string[];
+                            /**
+                             * From
+                             * Format: date
+                             */
+                            from: string | null;
+                            /**
+                             * To
+                             * Format: date
+                             */
+                            to: string;
+                            /**
+                             * Known at
+                             * Format: date-time
+                             */
+                            knownAt: string | null;
+                            /** Dimensions */
+                            dimensions: {
+                                /** Dimension */
+                                dimension: string;
+                                /** Value */
+                                value: string;
+                            }[];
+                            /** Flip sign */
+                            flipSign: boolean;
+                            /** Operands */
+                            operands: {
+                                /** Row */
+                                row: string;
+                                /** Column */
+                                column: string;
+                            }[];
+                            /**
+                             * Closing entries
+                             * @default include
+                             * @enum {unknown}
+                             */
+                            closingEntries: "include" | "exclude" | "only";
+                        }[];
+                    } | null;
+                    /** Operands */
+                    operands: string[];
+                    /** Members */
+                    members: {
+                        /** Dimension */
+                        dimension: string;
+                        /** Member */
+                        member: string;
+                    }[];
+                }[];
+            }[];
+            /** Errors */
+            errors: {
+                /** Code */
+                code: string;
+                /** Message */
+                message: string;
+                /**
+                 * Field
+                 * @default null
+                 */
+                field: string | null;
+                /**
+                 * Rule
+                 * @default null
+                 */
+                rule: string | null;
+                /**
+                 * Suggestion
+                 * @default null
+                 */
+                suggestion: {
+                    /** Command */
+                    command: string;
+                    /** Reason */
+                    reason: string;
+                } | null;
+                /**
+                 * Args
+                 * @default null
+                 */
+                args: {
+                    [key: string]: string;
+                } | null;
+            }[];
+            /** Warnings */
+            warnings: {
+                /** Code */
+                code: string;
+                /** Message */
+                message: string;
+                /**
+                 * Field
+                 * @default null
+                 */
+                field: string | null;
+                /**
+                 * Rule
+                 * @default null
+                 */
+                rule: string | null;
+                /**
+                 * Suggestion
+                 * @default null
+                 */
+                suggestion: {
+                    /** Command */
+                    command: string;
+                    /** Reason */
+                    reason: string;
+                } | null;
+                /**
+                 * Args
+                 * @default null
+                 */
+                args: {
+                    [key: string]: string;
+                } | null;
+            }[];
+            /** File */
+            file: {
+                /** File name */
+                fileName: string;
+                /** Media type */
+                mediaType: string;
+                /** Content */
+                content: string;
+                /** Sha 256 */
+                sha256: string;
+            } | null;
+            /** Journal position */
+            journalPosition: number;
+            /**
+             * Read at
+             * Format: date-time
+             */
+            readAt: string;
+        };
         KeyFigures: {
             /**
              * As of
@@ -3690,6 +4160,329 @@ export interface operations {
             };
             /** @description The caller may not read reports: the token lacks the scope reporting.read (auth.missing-scope), or has no membership (auth.no-membership) or role in the company (auth.not-permitted). */
             403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description The read would exceed the row cap (read.too-many-rows); narrow it. */
+            500: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description No kernel is configured on this server (read.not-available). */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+        };
+    };
+    list_annual_reports: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The definitions and fiscal years. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["AnnualReportList"];
+                };
+            };
+            /** @description The request is not valid (contract.invalid-payload, auth.company-required), no version is in force (annual-report.no-version), "known at" is too recent (report.known-at-too-recent) or a rule refused (kernel.rule-*). */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Not signed in (auth.unauthenticated). */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description The caller may not read reports: the token lacks the scope reporting.read (auth.missing-scope), or has no membership (auth.no-membership) or role in the company (auth.not-permitted). */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description The company has no such annual report definition (annual-report.definition-unknown) or no fiscal year starts on the date (annual-report.fiscal-year-not-found). */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description The read would exceed the row cap (read.too-many-rows); narrow it. */
+            500: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description No kernel is configured on this server (read.not-available). */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+        };
+    };
+    get_annual_report_mapping: {
+        parameters: {
+            query?: {
+                /** @description The first day of the fiscal year whose amounts to show beside each account, as yyyy-MM-dd; left out for no amounts. */
+                fiscalYearStart?: string;
+            };
+            header?: never;
+            path: {
+                /** @description The annual report definition's code, as list_annual_reports names it. */
+                definition: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The accounts and their lines. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["AnnualReportMappingView"];
+                };
+            };
+            /** @description The request is not valid (contract.invalid-payload, auth.company-required), no version is in force (annual-report.no-version), "known at" is too recent (report.known-at-too-recent) or a rule refused (kernel.rule-*). */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Not signed in (auth.unauthenticated). */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description The caller may not read reports: the token lacks the scope reporting.read (auth.missing-scope), or has no membership (auth.no-membership) or role in the company (auth.not-permitted). */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description The company has no such annual report definition (annual-report.definition-unknown) or no fiscal year starts on the date (annual-report.fiscal-year-not-found). */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description The read would exceed the row cap (read.too-many-rows); narrow it. */
+            500: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description No kernel is configured on this server (read.not-available). */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+        };
+    };
+    get_annual_report: {
+        parameters: {
+            query?: {
+                /** @description The filing date, as yyyy-MM-dd: it chooses the definition's version in force; left out for the company's today. */
+                on?: string;
+                /** @description Read the books as they were known at this instant (ISO 8601, e.g. 2026-11-30T10:00:00Z, at least 5 seconds ago); left out for now. */
+                knownAt?: string;
+            };
+            header?: never;
+            path: {
+                /** @description The annual report definition's code, as list_annual_reports names it. */
+                definition: string;
+                /** @description The first day of the fiscal year, as yyyy-MM-dd. */
+                fiscalYearStart: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The annual report preview. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["AnnualReportPreview"];
+                };
+            };
+            /** @description The request is not valid (contract.invalid-payload, auth.company-required), no version is in force (annual-report.no-version), "known at" is too recent (report.known-at-too-recent) or a rule refused (kernel.rule-*). */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Not signed in (auth.unauthenticated). */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description The caller may not read reports: the token lacks the scope reporting.read (auth.missing-scope), or has no membership (auth.no-membership) or role in the company (auth.not-permitted). */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description The company has no such annual report definition (annual-report.definition-unknown) or no fiscal year starts on the date (annual-report.fiscal-year-not-found). */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description The read would exceed the row cap (read.too-many-rows); narrow it. */
+            500: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description No kernel is configured on this server (read.not-available). */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+        };
+    };
+    download_annual_report: {
+        parameters: {
+            query?: {
+                /** @description The filing date, as yyyy-MM-dd: it chooses the definition's version in force; left out for the company's today. */
+                on?: string;
+                /** @description Read the books as they were known at this instant (ISO 8601, e.g. 2026-11-30T10:00:00Z, at least 5 seconds ago); left out for now. */
+                knownAt?: string;
+            };
+            header?: never;
+            path: {
+                /** @description The annual report definition's code, as list_annual_reports names it. */
+                definition: string;
+                /** @description The first day of the fiscal year, as yyyy-MM-dd. */
+                fiscalYearStart: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The file. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/xml": string;
+                    "application/octet-stream": string;
+                };
+            };
+            /** @description The request is not valid (contract.invalid-payload, auth.company-required), no version is in force (annual-report.no-version), "known at" is too recent (report.known-at-too-recent) or a rule refused (kernel.rule-*). */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Not signed in (auth.unauthenticated). */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description The caller may not read reports: the token lacks the scope reporting.read (auth.missing-scope), or has no membership (auth.no-membership) or role in the company (auth.not-permitted). */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description The company has no such annual report definition (annual-report.definition-unknown) or no fiscal year starts on the date (annual-report.fiscal-year-not-found). */
+            404: {
                 headers: {
                     [name: string]: unknown;
                 };

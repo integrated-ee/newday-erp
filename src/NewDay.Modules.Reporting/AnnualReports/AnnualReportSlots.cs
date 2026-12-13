@@ -71,7 +71,13 @@ public static class AnnualReportLineRule
 {
     /// <summary>The company row (source company), else the default line (source default), else none.</summary>
     /// <param name="request">The request.</param>
-    public static AnnualReportLineResult BuiltIn(AnnualReportLineRequest request) => throw new NotImplementedException();
+    public static AnnualReportLineResult BuiltIn(AnnualReportLineRequest request)
+    {
+        ArgumentNullException.ThrowIfNull(request);
+        return request.CompanyLine is { } company ? new AnnualReportLineResult(company, AnnualReportLineSource.Company)
+            : request.DefaultLine is { } fallback ? new AnnualReportLineResult(fallback, AnnualReportLineSource.Default)
+            : new AnnualReportLineResult(null, AnnualReportLineSource.None);
+    }
 
     /// <summary>
     /// The check of a provider step's answer: null when the line is null, equals the request's company row or default
@@ -80,11 +86,32 @@ public static class AnnualReportLineRule
     /// </summary>
     /// <param name="request">The request.</param>
     /// <param name="result">A provider step's answer.</param>
-    public static string? Check(AnnualReportLineRequest request, AnnualReportLineResult result) => throw new NotImplementedException();
+    public static string? Check(AnnualReportLineRequest request, AnnualReportLineResult result)
+    {
+        ArgumentNullException.ThrowIfNull(request);
+        ArgumentNullException.ThrowIfNull(result);
+        if (result.Line is not { } line
+            || string.Equals(line, request.CompanyLine, StringComparison.Ordinal)
+            || string.Equals(line, request.DefaultLine, StringComparison.Ordinal))
+        {
+            return null;
+        }
+
+        var mappable = (request.Lines ?? []).FirstOrDefault(l => string.Equals(l.Code, line, StringComparison.Ordinal));
+        if (mappable is null)
+        {
+            return $"{line} is not a line of {request.Definition} that accounts can feed.";
+        }
+
+        return mappable.Statement == StatementOf(request.Category)
+            ? null
+            : $"Account {request.Account} ({request.Category}) cannot feed {line}, a line of a {mappable.Statement} statement.";
+    }
 
     /// <summary>The statement kind an account of <paramref name="category"/> feeds (decision 6).</summary>
     /// <param name="category">The account's category.</param>
-    public static StatementKind StatementOf(AccountCategory category) => throw new NotImplementedException();
+    public static StatementKind StatementOf(AccountCategory category) =>
+        category is AccountCategory.Income or AccountCategory.Expense ? StatementKind.ChangeOverYear : StatementKind.BalanceAtEnd;
 }
 
 /// <summary>The company as the file names it.</summary>
@@ -127,7 +154,12 @@ public sealed record AnnualReportFile(string FileName, string MediaType, string 
     /// <param name="fileName">The file name.</param>
     /// <param name="mediaType">The media type.</param>
     /// <param name="content">The text content.</param>
-    public static AnnualReportFile Of(string fileName, string mediaType, string content) => throw new NotImplementedException();
+    public static AnnualReportFile Of(string fileName, string mediaType, string content)
+    {
+        ArgumentNullException.ThrowIfNull(content);
+        var hash = System.Security.Cryptography.SHA256.HashData(new System.Text.UTF8Encoding(false).GetBytes(content));
+        return new AnnualReportFile(fileName, mediaType, content, "sha256:" + Convert.ToHexStringLower(hash));
+    }
 }
 
 /// <summary>What a format answers: the file, or its own errors.</summary>
