@@ -155,7 +155,7 @@ The schedule `contract-billing` "Contract billing", one step `contract.run-billi
 | C29 | C28 | The next occurrence (2 Nov) | Succeeded with nothing billed: no new number |
 | C30 | CT-1 and the schedule; the principal check refuses `test-user` | 1 Nov 04:00:30Z | Refused with the access error; no invoice, no number |
 | C31 | CT-1 and the schedule; November closed | 1 Nov; then November reopened, 2 Nov | Refused with `period.closed`, nothing billed; on 2 Nov SI-1 for November posted 2 Nov, VAT date 2 Nov (EE pack) (missed billing catches up) |
-| C32 | — | `ContractBillingInput` for an occurrence on 1 Nov with arguments `{"contractCode":"CT-1"}` (or a stale billing date); with another command | `contract.run-billing` {billing date 1 Nov, CT-1}, no errors, no I/O; `schedule.invalid-arguments`. *Amended by §9 (#304):* `refused` stays null here (a run for one contract is not pre-checked, and `new ContractBillingInput()` without a kernel never pre-checks); with arguments `{}` and a kernel the input pre-checks and fills it (C50) |
+| C32 | — | `ContractBillingInput` for an occurrence on 1 Nov with arguments `{"contractCode":"CT-1"}` (or a stale billing date); with another command | `contract.run-billing` {billing date 1 Nov, CT-1}, no errors, no I/O; `schedule.invalid-arguments`. *Amended by §9 (#304):* the input sets `refused` to null here, also when the arguments name it (a run for one contract is not pre-checked, and `new ContractBillingInput()` without a kernel never pre-checks); with arguments `{}` and a kernel the input pre-checks and fills it (C50) |
 | C33 | CT-1 and the schedule | Two schedule workers tick at the same moment | One occurrence, one invoice (SI-1) |
 
 ## 6. Retries and concurrency
@@ -333,7 +333,14 @@ while current contracts wait.
 
    `refused` is filled by the input only. The module declares it as a filled member next to `billingDate`
    (`ScheduledInput<RunContractBilling>(BillingDate, Refused)`), and the input always overwrites it, as it does the
-   billing date (open question 12). A run for one contract is not pre-checked.
+   billing date (open question 12). A run for one contract is not pre-checked, and the input sets its `refused` to
+   null.
+
+   **Schedule arguments naming `refused`.** `schedule.create` and `schedule.update` do not refuse arguments that name
+   `refused`, for example `{"contractCode": …, "refused": […]}`. The step decoder (`ScheduleHandlers.Decode`) reads
+   the arguments as plain JSON, without the command reader's server-filled check. Such arguments are saved, but the
+   input overwrites `refused` at every occurrence: the pre-check's list for a run over all contracts, null for a run
+   for one contract. They never reach the run (C60).
 
    **Without a kernel or without state there is no pre-check.** `new ContractBillingInput()`, and a request with
    `State` null, give the command with `refused` null, and the run is atomic as today. `ServerApp` registers the input
@@ -508,7 +515,7 @@ These are for the test author; the names are binding, and the members are listed
 
 | # | Given | When | Then |
 | --- | --- | --- | --- |
-| C60 | As C50 | (a) REST `POST` and MCP `contract_run_billing` naming `refused` (even null). (b) In process, `contract.run-billing` 1 Nov with `refused` [CT-1 …] and a client (version 4) id. (c) The same with a derived id and `contractCode` CT-8. (d) A derived id with two entries for CT-8, or one entry with no errors, or 51 entries. (e) A client run with no `refused`. (f) A schedule saved with arguments `{"refused":[…]}` | (a) `contract.invalid-payload` (`refused`, rule `server-filled`); the generated contracts have no `refused`. (b) and (c) `contract.refused-list-scheduler-only` (`refused`, rule `refused-list-from-scheduler`). (d) The same code with rule `refused-list-invalid`. Nothing is written in (a)–(d). (e) Atomic as today: refused with `customer.blocked` (`customerId`) from CT-8's invoice step, no refusal recorded. (f) The input overwrites `refused` at each occurrence (as C50 shows) |
+| C60 | As C50 | (a) REST `POST` and MCP `contract_run_billing` naming `refused` (even null). (b) In process, `contract.run-billing` 1 Nov with `refused` [CT-1 …] and a client (version 4) id. (c) The same with a derived id and `contractCode` CT-8. (d) A derived id with two entries for CT-8, or one entry with no errors, or 51 entries. (e) A client run with no `refused`. (f) A schedule saved with arguments `{"refused":[…]}`, and one with `{"contractCode":"CT-8","refused":[…]}` | (a) `contract.invalid-payload` (`refused`, rule `server-filled`); the generated contracts have no `refused`. (b) and (c) `contract.refused-list-scheduler-only` (`refused`, rule `refused-list-from-scheduler`). (d) The same code with rule `refused-list-invalid`. Nothing is written in (a)–(d). (e) Atomic as today: refused with `customer.blocked` (`customerId`) from CT-8's invoice step, no refusal recorded. (f) Both schedules are saved; the arguments are not checked for server-filled members at save. At each occurrence the input overwrites `refused`: the first with the pre-check's list (as C50 shows), the second with null, so its run is atomic as C66 |
 | C61 | CT-1 | Run 1 Nov, nobody refused | The command has `refused` null and its canonical JSON has no `refused` member, so a command without it keeps the fingerprint it had before #304; {1 Nov, null, 1, 0} with no `refused` member, as C28 |
 | C62 | CT-1; CT-8 (E blocked) | Run 1 Nov: the pre-check lists CT-8; E is unblocked after the pre-check and before the commit | CT-8 is not billed in this occurrence. Its refusal is recorded as listed, and the occurrence is Succeeded with SI-1 for CT-1. Run 2 Nov: SI-2 for CT-8; the refusal is closed |
 | C63 | CT-1; CT-8 (E not blocked) | Run 1 Nov: E is blocked after the pre-check passed CT-8 and before the commit | The plan is refused at CT-8's invoice step with `customer.blocked`, as today. The occurrence is Refused with that error; nothing is billed or recorded for any contract. Run 2 Nov: the pre-check lists CT-8; SI-1 for CT-1, posted 2 Nov, and CT-8's refusal is recorded |
@@ -548,7 +555,9 @@ Each needs `villem-approved` with this section:
 - **Other documents.**
   - ADR 0021, Consequences: the follow-up named there is now #742, not #304 (changed in this PR).
   - With the implementation: `docs/system/components/Modules.Contracts.md` (the input's pre-check, `refused`, the
-    queue source, and "Declares: none", which stays true).
+    queue source, and "Declares: none", which stays true), and `docs/system/components/Server.md` line 72. That
+    line says the `ContractBillingInput` row is "always; the billing date is the occurrence's date (C32)". It becomes:
+    registered with a kernel factory; it pre-checks a run over all contracts and fills `refused`.
 
 **Labels and texts (en / et).**
 
