@@ -152,6 +152,14 @@ public static class ListKeys
     }
 
     /// <summary>
+    /// A text as search compares it (docs/specs/list-usability-2.md section 7, #327): the marks Unicode canonical
+    /// decomposition separates removed, then upper-cased invariant (<c>Põhja</c> → <c>POHJA</c>); letters without a
+    /// decomposition are kept. The same in every company and language.
+    /// </summary>
+    /// <param name="text">The text; null gives the empty text.</param>
+    public static string SearchFold(string? text) => throw new NotImplementedException("#327: ListKeys.SearchFold");
+
+    /// <summary>
     /// True when one of <paramref name="fields"/> matches the search text as a list search matches
     /// (docs/specs/slice-4/list-usability.md LU10): the field starts with it, or the text from one of its word starts
     /// does (<see cref="Matches"/>), case-insensitive; an empty text matches every row.
