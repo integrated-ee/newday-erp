@@ -182,7 +182,9 @@ public sealed class LanguageAwareListTests
 
         Assert.Equal(expected, names);
         Assert.Equal("Zoja AS", names[0]);
-        Assert.Equal("Aknad AS", names[^1]);
+        // Today's key keeps Š, Ž, Õ, Ä, Ö, Ü above Z, so with A and Z swapped Žanr (ŽZN) ends the list, not Aknad (ZKN).
+        Assert.Equal("Žanr OÜ", names[^1]);
+        Assert.True(Array.IndexOf(names, "Aknad AS") > Array.IndexOf(names, "Yoga OÜ"), "Aknad (ZKN) sorts after Yoga (YOG).");
     }
 
     // ---- LV100 deterministic, total order (property) ----------------------------------------------------------------
