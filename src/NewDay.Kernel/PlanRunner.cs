@@ -910,9 +910,12 @@ public sealed class PlanRunner
             .Concat(step.Records.Select(r => r.Record))
             .Where(s => _catalog.HasListIndexes(s.Category))
             .Distinct();
+        Func<StreamId, TextCollation>? collations = null;
         foreach (var stream in changed)
         {
-            if (_catalog.CheckListIndexEntries(stream, overlay.Load(stream).State) is { } error)
+            // The entries as the commit writes them: collated indexes in the company's collation, read on the overlay.
+            collations ??= _catalog.Collations(overlay);
+            if (_catalog.CheckListIndexEntries(stream, overlay.Load(stream).State, collations) is { } error)
             {
                 return error;
             }

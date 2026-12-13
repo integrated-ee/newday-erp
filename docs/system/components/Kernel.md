@@ -622,3 +622,16 @@ surface nulls them for a redacted reader, so the read model no longer checks the
 - `IAsyncReactor` is declared and dispatchable (`AsyncReactorDispatch`) but no host runs it.
 - Only the primary ledger (`Ledger = null`) is used; parallel ledgers are reserved.
 - No WebAssembly plugin host.
+
+## Company collation in list index keys (#327)
+
+Spec [list-usability-2 section 7](../../specs/list-usability-2.md). `ModuleCatalog` keeps a collated flag per list index (registered with the `(stream, state, collation)`
+overload). `ListIndexEntries(stream, state, collations)` and `CheckListIndexEntries(stream, state, collations)` give a
+collated index the collation of the stream's company (the stream key's first part, `{company}:…`; invariant for a
+stream of no company); the two-argument forms use the invariant collation. `Collations(IStateView)` asks the slot
+`company.collation` once per company through a `RecordingReadContext` over the view (nothing recorded; with no provider
+installed it answers invariant without reading). The plan runner checks entries with the overlay's collations; the
+PostgreSQL kernel writes them at commit with the commit's projected rows over the locked view (`RowsStateView`), on a
+full rebuild over every folded state, on a first-use rebuild and after an erasure over the rows plus a `PgStateView`.
+A change of what a company collates by (a pack installed later) reaches written keys only when an index's definition
+version rises ([ADR 0015](../../adr/0015-list-indexes.md) item 4); the indexes changed by #327 raised theirs, so a database rebuilds them on the next start.

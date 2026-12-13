@@ -200,11 +200,23 @@ public sealed partial class ModuleCatalog
 
     /// <summary>
     /// Where a state is listed: the entries of every list index over the stream's category, as the indexes' pure
-    /// functions give them (none for a null state). The kernel stores exactly these in the commit of the state.
+    /// functions give them (none for a null state), the collated indexes in <see cref="TextCollation.Invariant"/> (a company
+    /// without a language collation). The kernel stores what
+    /// <see cref="ListIndexEntries(StreamId, object?, Func{StreamId, TextCollation})"/> gives with the company's collation.
     /// </summary>
     /// <param name="stream">The stream, record or synchronous projection row.</param>
     /// <param name="state">Its state, or null.</param>
-    public IReadOnlyList<ListIndexPlacement> ListIndexEntries(StreamId stream, object? state)
+    public IReadOnlyList<ListIndexPlacement> ListIndexEntries(StreamId stream, object? state) => ListIndexEntries(stream, state, null);
+
+    /// <summary>
+    /// Where a state is listed: the entries of every list index over the stream's category, as the indexes' pure
+    /// functions give them (none for a null state), a collated index's in the collation of the stream's company
+    /// (docs/specs/list-usability-2.md section 7). The kernel stores exactly these in the commit of the state.
+    /// </summary>
+    /// <param name="stream">The stream, record or synchronous projection row.</param>
+    /// <param name="state">Its state, or null.</param>
+    /// <param name="collations">The collation of a stream's company (<see cref="Collations"/>); null for the invariant one.</param>
+    public IReadOnlyList<ListIndexPlacement> ListIndexEntries(StreamId stream, object? state, Func<StreamId, TextCollation>? collations)
     {
         if (state is null || !_listIndexesByCategory.TryGetValue(stream.Category, out var indexes))
         {
@@ -212,9 +224,15 @@ public sealed partial class ModuleCatalog
         }
 
         var placements = new List<ListIndexPlacement>();
+        TextCollation? collation = null;
         foreach (var index in indexes)
         {
-            foreach (var entry in index.Entries(stream, state) ?? [])
+            if (index.Collated)
+            {
+                collation ??= collations?.Invoke(stream) ?? TextCollation.Invariant;
+            }
+
+            foreach (var entry in index.Entries(stream, state, collation ?? TextCollation.Invariant) ?? [])
             {
                 placements.Add(new ListIndexPlacement(index.Name, entry?.Partition ?? "", entry?.SortKey ?? ""));
             }
@@ -224,15 +242,71 @@ public sealed partial class ModuleCatalog
     }
 
     /// <summary>
+    /// The collation of each stream's company as <paramref name="state"/> answers <see cref="TextCollations.Company"/>
+    /// (docs/specs/list-usability-2.md section 7): the company is the stream key's first part (<c>{company}:…</c>); a
+    /// stream of no company is invariant. Asked once per company and remembered by the returned function, so use one per
+    /// commit or rebuild. The providers read through <paramref name="state"/> (e.g. the company's country); nothing is
+    /// recorded: the collation is configuration of the company, and an index whose keys it changes is rebuilt by its
+    /// definition version.
+    /// </summary>
+    /// <param name="state">What the providers read: the committed state with the commit's own changes.</param>
+    public Func<StreamId, TextCollation> Collations(IStateView state)
+    {
+        ArgumentNullException.ThrowIfNull(state);
+        var known = new Dictionary<Guid, TextCollation>();
+        return stream =>
+        {
+            if (!Guid.TryParse(ListKeys.Company(stream), System.Globalization.CultureInfo.InvariantCulture, out var company))
+            {
+                return TextCollation.Invariant;
+            }
+
+            if (!known.TryGetValue(company, out var collation))
+            {
+                known[company] = collation = CompanyCollation(new CompanyId(company), state);
+            }
+
+            return collation;
+        };
+    }
+
+    /// <summary>The answer of <see cref="TextCollations.Company"/> for <paramref name="company"/> over <paramref name="state"/>.</summary>
+    /// <param name="company">The company.</param>
+    /// <param name="state">What the providers read.</param>
+    public TextCollation CompanyCollation(CompanyId company, IStateView state)
+    {
+        ArgumentNullException.ThrowIfNull(state);
+        if (SlotProviders(TextCollations.Company.Name, SlotMode.Chained).Count == 0)
+        {
+            return TextCollation.Invariant;
+        }
+
+        var reads = new RecordingReadContext(new CommandContext(new TenantId(Guid.Empty), company, CollationActor), state, this);
+        return reads.Provide(TextCollations.Company, new CompanyCollationRequest(company)) ?? TextCollation.Invariant;
+    }
+
+    /// <summary>Who asks the collation slot when the kernel writes list index entries.</summary>
+    private static readonly Actor CollationActor = new("kernel", ActorKind.System);
+
+    /// <summary>
     /// The refusal of a state whose list index entries cannot be stored (docs/specs/paged-read-models.md L8): an empty
     /// partition or sort key, a NUL character in either, or the same entry twice in one index; null when they are valid.
     /// </summary>
     /// <param name="stream">The stream, record or synchronous projection row.</param>
     /// <param name="state">Its state, or null.</param>
-    public TypedError? CheckListIndexEntries(StreamId stream, object? state)
+    public TypedError? CheckListIndexEntries(StreamId stream, object? state) => CheckListIndexEntries(stream, state, null);
+
+    /// <summary>
+    /// <see cref="CheckListIndexEntries(StreamId, object?)"/> of the entries the kernel would store, with the collation of
+    /// the stream's company (<see cref="ListIndexEntries(StreamId, object?, Func{StreamId, TextCollation})"/>).
+    /// </summary>
+    /// <param name="stream">The stream, record or synchronous projection row.</param>
+    /// <param name="state">Its state, or null.</param>
+    /// <param name="collations">The collation of a stream's company; null for the invariant one.</param>
+    public TypedError? CheckListIndexEntries(StreamId stream, object? state, Func<StreamId, TextCollation>? collations)
     {
         var seen = new HashSet<ListIndexPlacement>();
-        foreach (var placement in ListIndexEntries(stream, state))
+        foreach (var placement in ListIndexEntries(stream, state, collations))
         {
             var problem = placement.Partition.Length == 0 ? "an empty partition"
                 : placement.SortKey.Length == 0 ? "an empty sort key"
@@ -1172,7 +1246,7 @@ public sealed partial class ModuleCatalog
 
     private sealed record ReadModelRegistration(ReadModelInfo Info, Action<RecordedEvent, ReadModelBatch> Apply);
 
-    private sealed record ListIndexRegistration(string Module, string Name, int Version, string Category, Type StateType, Func<StreamId, object, IReadOnlyList<ListIndexEntry>> Entries);
+    private sealed record ListIndexRegistration(string Module, string Name, int Version, string Category, Type StateType, Func<StreamId, object, TextCollation, IReadOnlyList<ListIndexEntry>> Entries, bool Collated);
 
     /// <summary>Claims a category for one registration; false (and a problem) when it is taken or reserved.</summary>
     private bool ClaimCategory(string category, string module)
@@ -1624,6 +1698,19 @@ public sealed partial class ModuleCatalog
             where TState : class
         {
             ArgumentNullException.ThrowIfNull(entries);
+            return AddListIndex<TState>(name, version, category, (stream, state, _) => entries(stream, state), collated: false);
+        }
+
+        public IModuleBuilder ListIndex<TState>(string name, int version, string category, Func<StreamId, TState, TextCollation, IReadOnlyList<ListIndexEntry>> entries)
+            where TState : class
+        {
+            ArgumentNullException.ThrowIfNull(entries);
+            return AddListIndex(name, version, category, entries, collated: true);
+        }
+
+        private Builder AddListIndex<TState>(string name, int version, string category, Func<StreamId, TState, TextCollation, IReadOnlyList<ListIndexEntry>> entries, bool collated)
+            where TState : class
+        {
             if (version < 1)
             {
                 catalog._problems.Add($"List index '{name}' of module '{moduleName}' has version {version}; versions start at 1.");
@@ -1638,7 +1725,7 @@ public sealed partial class ModuleCatalog
             }
             else
             {
-                catalog._listIndexes[name] = new(moduleName, name, version, category, typeof(TState), (stream, state) => state is TState typed ? entries(stream, typed) : []);
+                catalog._listIndexes[name] = new(moduleName, name, version, category, typeof(TState), (stream, state, collation) => state is TState typed ? entries(stream, typed, collation) : [], collated);
                 catalog._hooks.Add((moduleName, $"list index '{name}' over category '{category}', which it does not register",
                     () => catalog._categoryModules.GetValueOrDefault(category) == moduleName));
             }

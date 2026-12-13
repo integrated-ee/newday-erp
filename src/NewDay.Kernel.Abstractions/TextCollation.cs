@@ -22,10 +22,10 @@ public abstract class TextCollation
     public string Name { get; }
 
     /// <summary>
-    /// Today's order (upper-cased invariant, ordinal): the key is exactly <see cref="ListKeys.Text"/>, so a company
+    /// Today's order (upper-cased invariant, ordinal): the key is exactly <see cref="ListKeys.Text(string?)"/>, so a company
     /// whose language has no collation sees no change. Named <c>invariant</c>.
     /// </summary>
-    public static TextCollation Invariant => throw new NotImplementedException("#327: TextCollation.Invariant");
+    public static TextCollation Invariant { get; } = new InvariantCollation();
 
     /// <summary>The text's sort key: its code point order is the language's order, case ignored. Pure.</summary>
     /// <param name="text">The text; null or empty gives the empty key.</param>
@@ -33,6 +33,12 @@ public abstract class TextCollation
 
     /// <inheritdoc />
     public override string ToString() => Name;
+
+    /// <summary>Today's key: <see cref="ListKeys.Text(string?)"/>.</summary>
+    private sealed class InvariantCollation() : TextCollation("invariant")
+    {
+        public override string SortKey(string? text) => ListKeys.Text(text);
+    }
 }
 
 /// <summary>Asks for the collation of a company's lists (slot <see cref="TextCollations.Company"/>).</summary>

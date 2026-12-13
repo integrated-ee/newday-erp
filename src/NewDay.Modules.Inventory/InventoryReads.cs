@@ -330,6 +330,24 @@ internal static partial class InventoryReads
     private const string LedgerIndex = "inventory.ledger";
     private const string CostVersionLookupIndex = "inventory.cost-version-lookup";
 
+    /// <summary>
+    /// Version 2 of the item, location, lot, document and cost version lookups (list-usability-2 section 7, #327): word keys
+    /// folded (marks off), so a search without accents is a prefix read.
+    /// </summary>
+    private const int ItemLookupVersion = 2;
+
+    /// <summary>See <see cref="ItemLookupVersion"/>.</summary>
+    private const int LocationLookupVersion = 2;
+
+    /// <summary>See <see cref="ItemLookupVersion"/>.</summary>
+    private const int LotLookupVersion = 2;
+
+    /// <summary>See <see cref="ItemLookupVersion"/>.</summary>
+    private const int DocumentLookupVersion = 2;
+
+    /// <summary>See <see cref="ItemLookupVersion"/>.</summary>
+    private const int CostVersionLookupVersion = 2;
+
     /// <summary>The definition version of the stock ledger index: 2 since A2 (the follow part, and lines newest first).</summary>
     private const int LedgerIndexVersion = 2;
 
@@ -340,16 +358,16 @@ internal static partial class InventoryReads
 
     internal static IModuleBuilder Register(IModuleBuilder builder) => RegisterOperations(builder
         .ListIndex<ItemState>(ItemIndex, InventoryStreams.ItemCategory, (s, i) => [new(ListKeys.Company(s), i.No)])
-        .ListIndex<ItemState>(ItemLookupIndex, InventoryStreams.ItemCategory, (s, i) => ListKeys.Lookup(ListKeys.Company(s), i.No, ItemOption(i)))
+        .ListIndex<ItemState>(ItemLookupIndex, ItemLookupVersion, InventoryStreams.ItemCategory, (s, i) => ListKeys.Lookup(ListKeys.Company(s), i.No, ItemOption(i)))
         .ListIndex<LocationState>(LocationIndex, InventoryStreams.LocationCategory, (s, l) => [new(ListKeys.Company(s), l.Code)])
-        .ListIndex<LocationState>(LocationLookupIndex, InventoryStreams.LocationCategory, (s, l) => ListKeys.Lookup(ListKeys.Company(s), l.Code, LocationOption(l)))
-        .ListIndex<StockLotState>(LotLookupIndex, InventoryStreams.LotCategory, LotEntries)
+        .ListIndex<LocationState>(LocationLookupIndex, LocationLookupVersion, InventoryStreams.LocationCategory, (s, l) => ListKeys.Lookup(ListKeys.Company(s), l.Code, LocationOption(l)))
+        .ListIndex<StockLotState>(LotLookupIndex, LotLookupVersion, InventoryStreams.LotCategory, LotEntries)
         .ListIndex<StockDocumentState>(DocumentIndex, DocumentIndexVersion, InventoryStreams.DocumentCategory, DocumentEntries)
-        .ListIndex<StockDocumentState>(DocumentLookupIndex, InventoryStreams.DocumentCategory, (s, d) => ListKeys.Lookup(ListKeys.Company(s), ListKeys.Number(d.No), DocumentOption(d)))
+        .ListIndex<StockDocumentState>(DocumentLookupIndex, DocumentLookupVersion, InventoryStreams.DocumentCategory, (s, d) => ListKeys.Lookup(ListKeys.Company(s), ListKeys.Number(d.No), DocumentOption(d)))
         .ListIndex<StockOnHandState>(OnHandIndex, InventoryStreams.OnHandCategory, OnHandEntries)
         .ListIndex<StockState>(PositionIndex, InventoryStreams.StockCategory, PositionEntries)
         .ListIndex<StockMovementRow>(LedgerIndex, LedgerIndexVersion, InventoryStreams.MovementCategory, LedgerEntries)
-        .ListIndex<CostVersionState>(CostVersionLookupIndex, StandardCostStreams.CostVersionCategory, (s, v) => ListKeys.Lookup(ListKeys.Company(s), v.Code, CostVersionOption(v)))
+        .ListIndex<CostVersionState>(CostVersionLookupIndex, CostVersionLookupVersion, StandardCostStreams.CostVersionCategory, (s, v) => ListKeys.Lookup(ListKeys.Company(s), v.Code, CostVersionOption(v)))
         .RecordRead(RecordReadDefinition.For<ItemView>(InventoryReadNames.Item, InventoryStreams.ItemCategory, ReadItemAsync) with
         {
             TitleField = "description",

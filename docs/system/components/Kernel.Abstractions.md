@@ -361,3 +361,27 @@ filter every pass the system starts on its own uses).
 - `ActorKind.Plugin` exists but no plugin runtime does.
 - `JournalLine.Ledger` is reserved for parallel ledgers; only the primary ledger (`null`) is used.
 - `IAsyncReactor` is declared but not dispatched by the server (see [Kernel](Kernel.md#known-limits-and-follow-ups)).
+
+## Language-aware order and accent-insensitive search (#327)
+
+Spec [list-usability-2 section 7](../../specs/list-usability-2.md); index rebuilds per [ADR 0015](../../adr/0015-list-indexes.md) item 4.
+
+- **`TextCollation`**: a named, pure function from a text to a sort key whose code point order (`ListIndexOrder`,
+  PostgreSQL `COLLATE "C"`) is a language's alphabetical order, case ignored; a key never holds NUL or
+  `ListKeys.Separator`. The core ships only `TextCollation.Invariant` (name `invariant`), whose key is exactly
+  `ListKeys.Text` (upper-cased invariant, ordinal), so a company without a language collation keeps today's order. The
+  core names no language.
+- **Slot `company.collation`** (`TextCollations.Company`, chained, request `CompanyCollationRequest(Company)`, initial
+  `TextCollation.Invariant`): a localization pack answers for the companies of its country; a later provider wins.
+- **Collated list indexes**: `IModuleBuilder.ListIndex<TState>(name, version, category, (stream, state, collation) => …)`
+  gives the entries function the collation of the stream's company (resolved by the kernel when it writes entries). The
+  default interface implementation passes the invariant collation. Keys spell names with
+  `ListKeys.Text(text, collation)` and `ListKeys.PersonalText(text, collation)` (three-character prefix of a person's
+  name, personal-data decision 3); with the invariant collation both equal the one-argument forms.
+- **Accent-insensitive search**: `ListKeys.SearchFold` removes the marks Unicode canonical decomposition (NFD) separates
+  and upper-cases (`Põhja` → `POHJA`); letters without a decomposition (ø, ł, æ, ß) stay. `SearchText`, `Matches`,
+  `SearchMatches` and the lookup word keys (`SearchKeys`, `Lookup`, `PersonalLookup`) are folded, so a search without
+  accents finds accented names and a lookup search stays a prefix read; the word-start rule is unchanged.
+- **Lists sorted in memory**: `ReadScope.Collation` (set by the read endpoints per read) and
+  `ReadScope.CollationAsync` (that, else the slot over `Committed`, else invariant). `ListPaging.Page` sorts text
+  columns with `ReadScope.Collation` (invariant when unset).

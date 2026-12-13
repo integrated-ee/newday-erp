@@ -32,11 +32,17 @@ internal static class PaymentReads
     /// <summary>The settlement picker: open items only, in number order, word starts of number and detail.</summary>
     internal const string OpenItemLookupIndex = "payments.open-item-lookup";
 
+    /// <summary>Version 2 (list-usability-2 section 7, #327): word keys folded (marks off), so a search without accents is a prefix read.</summary>
+    private const int OpenItemLookupVersion = 2;
+
     /// <summary>
     /// The settlement picker narrowed to one party (docs/specs/ui-polish.md U31-U34): open items only, under their party
     /// (<c>{company}|party:{id}</c>), in number order, word starts of number and detail.
     /// </summary>
     internal const string OpenItemPartyLookupIndex = "payments.open-item-party-lookup";
+
+    /// <summary>Version 2 (list-usability-2 section 7, #327): word keys folded (marks off), so a search without accents is a prefix read.</summary>
+    private const int OpenItemPartyLookupVersion = 2;
 
     /// <summary>The open-item lookup's filters: the party's id, or the document whose party it is (U30, U32).</summary>
     internal static IReadOnlyList<string> OpenItemFilters { get; } = ["partyId", "partyOf"];
@@ -44,22 +50,28 @@ internal static class PaymentReads
     /// <summary>The bank account picker over finance's accounts: unblocked asset accounts that allow direct posting.</summary>
     internal const string BankAccountLookupIndex = "payments.bank-account-lookup";
 
+    /// <summary>Version 2 (list-usability-2 section 7, #327): word keys folded (marks off), so a search without accents is a prefix read.</summary>
+    private const int BankAccountLookupVersion = 2;
+
     internal static IModuleBuilder Register(IModuleBuilder builder)
     {
         builder
             .ListIndex<OpenItemState>(OpenItemIndex, OpenItemIndexVersion, PaymentStreams.OpenItemCategory, OpenItemEntries)
             .ListIndex<OpenItemState>(
                 OpenItemLookupIndex,
+                OpenItemLookupVersion,
                 PaymentStreams.OpenItemCategory,
                 (stream, item) => Settlements.IsOpen(item) ? ListKeys.PersonalLookup(ListKeys.Company(stream), ListKeys.Number(item.Item.DocumentNo), OpenItemOption(item)) : [])
             .ListIndex<OpenItemState>(
                 OpenItemPartyLookupIndex,
+                OpenItemPartyLookupVersion,
                 PaymentStreams.OpenItemCategory,
                 (stream, item) => Settlements.IsOpen(item)
                     ? ListKeys.PersonalLookup(ListKeys.Filter(ListKeys.Company(stream), "party", item.Item.Party.Id), ListKeys.Number(item.Item.DocumentNo), OpenItemOption(item))
                     : [])
             .ListIndex<AccountState>(
                 BankAccountLookupIndex,
+                BankAccountLookupVersion,
                 FinanceStreams.AccountCategory,
                 (stream, a) => IsBankAccount(a) ? ListKeys.Lookup(ListKeys.Company(stream), a.No, BankAccountOption(a)) : [])
             .RecordRead(RecordReadDefinition.For<OpenItemView>(PaymentReadNames.OpenItem, PaymentStreams.OpenItemCategory, ReadItemAsync) with

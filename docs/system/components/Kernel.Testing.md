@@ -189,3 +189,9 @@ each entry ([year-end close](../../specs/year-end-close.md), ADR 0040).
 - No concurrency in memory: races are tested only on PostgreSQL.
 - Async reactors are not run by `InMemoryKernel`.
 - `LedgerAssert.TrialBalance` covers the primary ledger only.
+
+## Company collation (#327)
+
+`InMemoryKernel` writes collated list index entries ([list-usability-2 section 7](../../specs/list-usability-2.md)) with the collation of the stream's company as its own
+committed state answers the slot `company.collation` (`ModuleCatalog.Collations(this)`), as the PostgreSQL kernel
+does; a replay seeds the log in order, so the company exists before its customers and the pages are the same.

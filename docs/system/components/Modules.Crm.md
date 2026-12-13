@@ -167,3 +167,9 @@ Spec [invoice-line-person-names](../../specs/invoice-line-person-names.md). `sal
 - The opportunity list's stage filter offers the default stage codes (`FixedCodes`), not a redefined pipeline's.
 - `ContactPersonalData` reports no linked subjects, although a contact can be linked to customers.
 - Quotes have no printable document yet: the Documents module renders only posted sales documents.
+
+## Accent-insensitive lookups (#327)
+
+Spec [list-usability-2 section 7](../../specs/list-usability-2.md): lookup word keys are folded (`ListKeys.SearchFold`, marks off), so the contact, opportunity, interaction and quote lookups raised their definition version to 2
+and are rebuilt on the next start; a search without accents (`pohja`) finds accented options. Their sort keys are
+unchanged (names in this module's lists keep the invariant order; a collated order can follow with the same overload).

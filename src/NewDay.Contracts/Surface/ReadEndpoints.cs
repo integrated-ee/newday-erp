@@ -725,8 +725,11 @@ internal static partial class ReadEndpoints
 
         var now = (services.GetService<TimeProvider>() ?? TimeProvider.System).GetUtcNow();
         var zone = company.Value == Guid.Empty ? null : await CompanyZoneAsync(services, caller, company, state, cancellationToken).ConfigureAwait(false);
+        var collation = company.Value == Guid.Empty ? TextCollation.Invariant : await CompanyCollationAsync(services, caller, company, state, cancellationToken).ConfigureAwait(false);
         return new ReadScope(caller.Context.Tenant, company, state, readModels, explain)
         {
+            // Lists sorted in memory order names as the company's list indexes do (docs/specs/list-usability-2.md section 7).
+            Collation = collation,
             Today = CompanyTime.Today(now, zone),
             Reader = caller.Context.Actor,
             SeesUntrustedText = caller.SeesUntrustedText,
@@ -759,6 +762,30 @@ internal static partial class ReadEndpoints
             }
 
             return null;
+        }
+    }
+
+    /// <summary>
+    /// The company's collation for the lists a read sorts in memory (docs/specs/list-usability-2.md section 7). A provider
+    /// that fails never fails the read: the failure is logged as a warning and the read sorts in the invariant order.
+    /// </summary>
+    [System.Diagnostics.CodeAnalysis.SuppressMessage("Design", "CA1031:Do not catch general exception types", Justification = "Any provider failure falls back to the invariant order; cancellation is rethrown.")]
+    private static async Task<TextCollation> CompanyCollationAsync(IServiceProvider services, Caller caller, CompanyId company, IStateStore state, CancellationToken cancellationToken)
+    {
+        try
+        {
+            return await services.GetRequiredService<ModuleCatalog>()
+                .ProvideAsync(TextCollations.Company, new CompanyCollationRequest(company), caller.Context with { Company = company }, state, cancellationToken)
+                .ConfigureAwait(false) ?? TextCollation.Invariant;
+        }
+        catch (Exception e) when (e is not OperationCanceledException)
+        {
+            if (services.GetService<ILoggerFactory>()?.CreateLogger("NewDay.Contracts.ReadEndpoints") is { } logger)
+            {
+                LogCollationFailed(logger, e, company.Value);
+            }
+
+            return TextCollation.Invariant;
         }
     }
 
@@ -857,6 +884,9 @@ internal static partial class ReadEndpoints
 
     [LoggerMessage(Level = LogLevel.Warning, Message = "The time zone of company {Company} could not be read; today is the {Fallback} date for this read.")]
     private static partial void LogZoneFailed(ILogger logger, Exception exception, Guid company, string fallback);
+
+    [LoggerMessage(Level = LogLevel.Warning, Message = "The collation of company {Company} could not be read; this read sorts names in the invariant order.")]
+    private static partial void LogCollationFailed(ILogger logger, Exception exception, Guid company);
 
     private static IResult Unavailable() =>
         ExplainEndpoints.Refused(StatusCodes.Status503ServiceUnavailable, new TypedError(

@@ -50,6 +50,9 @@ internal static class LedgerReads
     /// </summary>
     internal const string RecurringJournalIndex = "ledger.recurring-journal-list";
 
+    /// <summary>Version 2 (list-usability-2 section 7, #327): word keys folded (marks off), so a search without accents is a prefix read.</summary>
+    private const int RecurringJournalIndexVersion = 2;
+
     /// <summary>The order of the template list without <c>sort</c>: by code.</summary>
     private static readonly QuerySort ByCode = new("code", Descending: false);
 
@@ -66,6 +69,7 @@ internal static class LedgerReads
                 [("number", null)]))
             .ListIndex<RecurringJournalState>(
                 RecurringJournalIndex,
+                RecurringJournalIndexVersion,
                 LedgerStreams.RecurringJournalCategory,
                 (stream, t) => ListKeys.Lookup(ListKeys.Company(stream), t.Code, TemplateOption(t)))
             .RecordRead(RecordReadDefinition.For<GeneralJournalView>(LedgerReadNames.Journal, LedgerStreams.JournalCategory, ReadJournalAsync) with

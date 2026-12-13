@@ -16,8 +16,14 @@ internal static class ProductionOrderReads
 {
     private const string OrderIndex = "manufacturing.production-order-list";
     private const string OrderLookupIndex = "manufacturing.production-order-lookup";
+
+    /// <summary>Version 2 (list-usability-2 section 7, #327): word keys folded (marks off), so a search without accents is a prefix read.</summary>
+    private const int OrderLookupVersion = 2;
     private const string PostingIndex = "manufacturing.production-posting-list";
     private const string PostingLookupIndex = "manufacturing.production-posting-lookup";
+
+    /// <summary>Version 2 (list-usability-2 section 7, #327): word keys folded (marks off), so a search without accents is a prefix read.</summary>
+    private const int PostingLookupVersion = 2;
 
     private static Dictionary<string, string> Labels(string en, string et) => ManufacturingListReads.Labels(en, et);
 
@@ -84,11 +90,11 @@ internal static class ProductionOrderReads
 
     public static void Register(IModuleBuilder builder) => builder
         .ListIndex<ProductionOrderState>(OrderIndex, ProductionStreams.OrderCategory, OrderEntries)
-        .ListIndex<ProductionOrderState>(OrderLookupIndex, ProductionStreams.OrderCategory, (s, o) => ListKeys.Lookup(ListKeys.Company(s), ListKeys.Number(o.No), OrderOption(o)))
+        .ListIndex<ProductionOrderState>(OrderLookupIndex, OrderLookupVersion, ProductionStreams.OrderCategory, (s, o) => ListKeys.Lookup(ListKeys.Company(s), ListKeys.Number(o.No), OrderOption(o)))
         .ListIndex<ProductionPostingState>(PostingIndex, ProductionStreams.PostingCategory, PostingEntries)
         .ListIndex<ProductionOrderState>(ProductionStreams.OpenComponentIndex, ProductionStreams.OrderCategory, OpenComponentEntries)
         .ListIndex<ProductionOrderState>(ProductionStreams.OpenOutputIndex, ProductionStreams.OrderCategory, OpenOutputEntries)
-        .ListIndex<ProductionPostingState>(PostingLookupIndex, ProductionStreams.PostingCategory, (s, p) => ListKeys.Lookup(ListKeys.Company(s), ListKeys.Number(p.DocumentNo), PostingOption(p)))
+        .ListIndex<ProductionPostingState>(PostingLookupIndex, PostingLookupVersion, ProductionStreams.PostingCategory, (s, p) => ListKeys.Lookup(ListKeys.Company(s), ListKeys.Number(p.DocumentNo), PostingOption(p)))
         .RecordRead(RecordReadDefinition.For<ProductionOrderView>(ProductionReadNames.Order, ProductionStreams.OrderCategory, ReadOrderAsync) with
         {
             TitleField = "no",

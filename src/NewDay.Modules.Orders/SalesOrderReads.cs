@@ -291,24 +291,33 @@ internal static class SalesOrderReads
 {
     private const string OrderIndex = "orders.sales-order-list";
     private const string OrderLookupIndex = "orders.sales-order-lookup";
+
+    /// <summary>Version 2 (list-usability-2 section 7, #327): word keys folded (marks off), so a search without accents is a prefix read.</summary>
+    private const int OrderLookupVersion = 2;
     private const string OpenLineIndex = "orders.sales-open-order-lines";
     private const string ShipmentIndex = "orders.sales-shipment-list";
     private const string ShipmentLookupIndex = "orders.sales-shipment-lookup";
+
+    /// <summary>Version 2 (list-usability-2 section 7, #327): word keys folded (marks off), so a search without accents is a prefix read.</summary>
+    private const int ShipmentLookupVersion = 2;
     private const string NotInvoicedIndex = "orders.shipped-not-invoiced";
     private const string ToInvoiceLookupIndex = "orders.shipment-to-invoice";
+
+    /// <summary>Version 2 (list-usability-2 section 7, #327): word keys folded (marks off), so a search without accents is a prefix read.</summary>
+    private const int ToInvoiceLookupVersion = 2;
     private const string StockIndex = "orders.availability-stock";
     private const string SalesLineIndex = "orders.availability-sales";
     private const string PurchaseLineIndex = "orders.availability-purchase";
 
     internal static IModuleBuilder Register(IModuleBuilder builder) => builder
         .ListIndex<SalesOrderState>(OrderIndex, OrderStreams.SalesOrderCategory, OrderEntries)
-        .ListIndex<SalesOrderState>(OrderLookupIndex, OrderStreams.SalesOrderCategory, (s, o) => ListKeys.Lookup(ListKeys.Company(s), ListKeys.Number(o.No), OrderOption(o)))
+        .ListIndex<SalesOrderState>(OrderLookupIndex, OrderLookupVersion, OrderStreams.SalesOrderCategory, (s, o) => ListKeys.Lookup(ListKeys.Company(s), ListKeys.Number(o.No), OrderOption(o)))
         .ListIndex<SalesOrderState>(OpenLineIndex, OrderStreams.SalesOrderCategory, OpenLineEntries)
         .ListIndex<SalesOrderState>(OrderStreams.SalesOpenItemLineIndex, OrderStreams.SalesOrderCategory, OpenItemLineEntries)
         .ListIndex<SalesShipmentState>(ShipmentIndex, OrderStreams.SalesShipmentCategory, ShipmentEntries)
-        .ListIndex<SalesShipmentState>(ShipmentLookupIndex, OrderStreams.SalesShipmentCategory, (s, r) => ListKeys.Lookup(ListKeys.Company(s), ListKeys.Number(r.No), ShipmentOption(r)))
+        .ListIndex<SalesShipmentState>(ShipmentLookupIndex, ShipmentLookupVersion, OrderStreams.SalesShipmentCategory, (s, r) => ListKeys.Lookup(ListKeys.Company(s), ListKeys.Number(r.No), ShipmentOption(r)))
         .ListIndex<SalesShipmentState>(NotInvoicedIndex, OrderStreams.SalesShipmentCategory, NotInvoicedEntries)
-        .ListIndex<SalesShipmentState>(ToInvoiceLookupIndex, OrderStreams.SalesShipmentCategory, ToInvoiceEntries)
+        .ListIndex<SalesShipmentState>(ToInvoiceLookupIndex, ToInvoiceLookupVersion, OrderStreams.SalesShipmentCategory, ToInvoiceEntries)
         .ListIndex<StockState>(StockIndex, InventoryStreams.StockCategory, StockEntries)
         .ListIndex<SalesOrderState>(SalesLineIndex, OrderStreams.SalesOrderCategory, SalesLineEntries)
         .ListIndex<PurchaseOrderState>(PurchaseLineIndex, OrderStreams.PurchaseOrderCategory, PurchaseLineEntries)

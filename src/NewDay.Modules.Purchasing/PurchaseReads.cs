@@ -14,14 +14,20 @@ internal static class PurchaseReads
     /// <summary>The most vendor posting groups the setup lookup reads per company (a small category read whole).</summary>
     private const int MaxRows = 5000;
 
-    /// <summary>Vendors by name ignoring case (then id); partition <c>{company}</c>.</summary>
+    /// <summary>Vendors by name in the company's collation (then id); partition <c>{company}</c>.</summary>
     internal const string VendorIndex = "purchasing.vendor-list";
+
+    /// <summary>Version 2 (list-usability-2 section 7, #327): the name's prefix in the company's collation.</summary>
+    private const int VendorIndexVersion = 2;
 
     /// <summary>The vendor lookup: display order by name, word starts of name and registration or VAT number.</summary>
     internal const string VendorLookupIndex = "purchasing.vendor-lookup";
 
-    /// <summary>Version 2 (spec slice-4/parties decision 8): the option's detail and search keys have the vendor's number.</summary>
-    private const int VendorLookupVersion = 2;
+    /// <summary>
+    /// Version 3 (list-usability-2 section 7, #327): display order in the company's collation, word keys folded (marks off).
+    /// Version 2 (spec slice-4/parties decision 8): the option's detail and search keys have the vendor's number.
+    /// </summary>
+    private const int VendorLookupVersion = 3;
 
     /// <summary>
     /// Invoices by posting date, then number in number order (read descending); per company, per vendor and per status;
@@ -29,17 +35,20 @@ internal static class PurchaseReads
     /// </summary>
     internal const string InvoiceIndex = "purchasing.invoice-list";
 
-    /// <summary>Version 2 (list-usability): status and sort partitions.</summary>
-    private const int InvoiceIndexVersion = 2;
+    /// <summary>Version 3 (list-usability-2 section 7, #327): the vendor name sort in the company's collation. Version 2 (list-usability): status and sort partitions.</summary>
+    private const int InvoiceIndexVersion = 3;
 
     /// <summary>The invoice lookup: number order, word starts of number, vendor name and vendor invoice number.</summary>
     internal const string InvoiceLookupIndex = "purchasing.invoice-lookup";
 
+    /// <summary>Version 2 (list-usability-2 section 7, #327): word keys folded (marks off), so a search without accents is a prefix read.</summary>
+    private const int InvoiceLookupVersion = 2;
+
     /// <summary>Credit memos as invoices; per company, per vendor and per credited invoice, and per sortable column.</summary>
     internal const string CreditMemoIndex = "purchasing.credit-memo-list";
 
-    /// <summary>Version 2 (list-usability): sort partitions.</summary>
-    private const int CreditMemoIndexVersion = 2;
+    /// <summary>Version 3 (list-usability-2 section 7, #327): the vendor name sort in the company's collation. Version 2 (list-usability): sort partitions.</summary>
+    private const int CreditMemoIndexVersion = 3;
 
     /// <summary>
     /// The credit memo lookup: the credit memos that can still be reversed (its one user is <c>purchase.reverse-credit-memo</c>:
@@ -47,6 +56,9 @@ internal static class PurchaseReads
     /// and detail.
     /// </summary>
     internal const string CreditMemoLookupIndex = "purchasing.credit-memo-lookup";
+
+    /// <summary>Version 2 (list-usability-2 section 7, #327): word keys folded (marks off), so a search without accents is a prefix read.</summary>
+    private const int CreditMemoLookupVersion = 2;
 
     /// <summary>The order of the document lists without <c>sort</c>: newest first (paged-read-models L21).</summary>
     private static readonly QuerySort NewestFirst = new("postingDate", Descending: true);
@@ -57,27 +69,28 @@ internal static class PurchaseReads
     internal static IModuleBuilder Register(IModuleBuilder builder)
     {
         builder
-            .ListIndex<VendorState>(VendorIndex, PurchaseStreams.VendorCategory, (stream, v) => [new(ListKeys.Company(stream), ListKeys.PersonalText(v.Name))])
-            .ListIndex<VendorState>(VendorLookupIndex, VendorLookupVersion, PurchaseStreams.VendorCategory, (stream, v) => ListKeys.PersonalLookup(ListKeys.Company(stream), ListKeys.PersonalText(v.Name), VendorOption(v)))
-            .ListIndex<PurchaseInvoiceState>(InvoiceIndex, InvoiceIndexVersion, PurchaseStreams.InvoiceCategory, (stream, s) => ListKeys.DocumentEntries(
+            .ListIndex<VendorState>(VendorIndex, VendorIndexVersion, PurchaseStreams.VendorCategory, (stream, v, collation) => [new(ListKeys.Company(stream), ListKeys.PersonalText(v.Name, collation))])
+            .ListIndex<VendorState>(VendorLookupIndex, VendorLookupVersion, PurchaseStreams.VendorCategory, (stream, v, collation) => ListKeys.PersonalLookup(ListKeys.Company(stream), ListKeys.PersonalText(v.Name, collation), VendorOption(v)))
+            .ListIndex<PurchaseInvoiceState>(InvoiceIndex, InvoiceIndexVersion, PurchaseStreams.InvoiceCategory, (stream, s, collation) => ListKeys.DocumentEntries(
                 ListKeys.Company(stream),
                 s.Invoice.PostingDate,
                 s.Invoice.No,
                 [("vendor", s.Invoice.VendorId.ToString("D")), ("status", Status(s))],
-                [("number", null), ("vendorName", ListKeys.PersonalText(s.Invoice.VendorName)), ("dueDate", ListKeys.Date(s.Invoice.DueDate))]))
-            .ListIndex<PurchaseInvoiceState>(InvoiceLookupIndex, PurchaseStreams.InvoiceCategory, (stream, s) => ListKeys.PersonalLookup(ListKeys.Company(stream), ListKeys.Number(s.Invoice.No), InvoiceOption(s)))
+                [("number", null), ("vendorName", ListKeys.PersonalText(s.Invoice.VendorName, collation)), ("dueDate", ListKeys.Date(s.Invoice.DueDate))]))
+            .ListIndex<PurchaseInvoiceState>(InvoiceLookupIndex, InvoiceLookupVersion, PurchaseStreams.InvoiceCategory, (stream, s) => ListKeys.PersonalLookup(ListKeys.Company(stream), ListKeys.Number(s.Invoice.No), InvoiceOption(s)))
             .ListIndex<PurchaseCreditMemoState>(
                 CreditMemoIndex,
                 CreditMemoIndexVersion,
                 PurchaseStreams.CreditMemoCategory,
-                (stream, s) => ListKeys.DocumentEntries(
+                (stream, s, collation) => ListKeys.DocumentEntries(
                     ListKeys.Company(stream),
                     s.CreditMemo.PostingDate,
                     s.CreditMemo.No,
                     [("vendor", s.CreditMemo.VendorId.ToString("D")), ("invoice", s.CreditMemo.InvoiceNo)],
-                    [("number", null), ("vendorName", ListKeys.PersonalText(s.CreditMemo.VendorName))]))
+                    [("number", null), ("vendorName", ListKeys.PersonalText(s.CreditMemo.VendorName, collation))]))
             .ListIndex<PurchaseCreditMemoState>(
                 CreditMemoLookupIndex,
+                CreditMemoLookupVersion,
                 PurchaseStreams.CreditMemoCategory,
                 (stream, s) => Reversible(s) ? ListKeys.PersonalLookup(ListKeys.Company(stream), ListKeys.Number(s.CreditMemo.No), CreditMemoOption(s)) : [])
             .RecordRead(RecordReadDefinition.For<VendorView>(PurchaseReadNames.Vendor, PurchaseStreams.VendorCategory, ReadVendorAsync) with
@@ -416,14 +429,18 @@ internal static class PurchaseReads
     private static bool InRange(QueryRange? range, DateOnly date) =>
         range is null || ((range.From is not { } from || date >= from) && (range.To is not { } to || date <= to));
 
-    internal static Task<IReadOnlyList<LookupOption>> VendorLookupAsync(ReadScope scope, string text, int limit, CancellationToken cancellationToken) =>
-        scope.PersonalLookupAsync(
+    internal static async Task<IReadOnlyList<LookupOption>> VendorLookupAsync(ReadScope scope, string text, int limit, CancellationToken cancellationToken)
+    {
+        // The found options in the index's display order: the name's prefix in the company's collation.
+        var collation = await scope.CollationAsync(cancellationToken).ConfigureAwait(false);
+        return await scope.PersonalLookupAsync(
             VendorLookupIndex,
             text,
             limit,
             r => r.State is VendorState v ? VendorOption(v) : null,
-            r => ListKeys.PersonalText(((VendorState)r.State).Name),
-            cancellationToken);
+            r => ListKeys.PersonalText(((VendorState)r.State).Name, collation),
+            cancellationToken).ConfigureAwait(false);
+    }
 
     private static Task<IReadOnlyList<LookupOption>> InvoiceLookupAsync(ReadScope scope, string text, int limit, CancellationToken cancellationToken) =>
         scope.PersonalLookupAsync(

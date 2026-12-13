@@ -40,11 +40,23 @@ internal static class CrmReads
 
     internal const string ContactLookupIndex = "crm.contact-lookup";
 
+    /// <summary>Version 2 (list-usability-2 section 7, #327): word keys folded (marks off), so a search without accents is a prefix read.</summary>
+    private const int ContactLookupVersion = 2;
+
     internal const string OpportunityLookupIndex = "crm.opportunity-lookup";
+
+    /// <summary>Version 2 (list-usability-2 section 7, #327): word keys folded (marks off), so a search without accents is a prefix read.</summary>
+    private const int OpportunityLookupVersion = 2;
 
     internal const string InteractionLookupIndex = "crm.interaction-lookup";
 
+    /// <summary>Version 2 (list-usability-2 section 7, #327): word keys folded (marks off), so a search without accents is a prefix read.</summary>
+    private const int InteractionLookupVersion = 2;
+
     internal const string QuoteLookupIndex = "crm.quote-lookup";
+
+    /// <summary>Version 2 (list-usability-2 section 7, #327): word keys folded (marks off), so a search without accents is a prefix read.</summary>
+    private const int QuoteLookupVersion = 2;
 
     private const string Open = "open";
     private const string Done = "done";
@@ -66,10 +78,10 @@ internal static class CrmReads
                 new ListIndexEntry(ListKeys.Sort(ListKeys.Company(stream), "customerName"), ListKeys.Join(ListKeys.PersonalText(q.CustomerName), QuoteNumberKey(q))),
                 new ListIndexEntry(ListKeys.Sort(ListKeys.Company(stream), "validUntil"), ListKeys.Join(ListKeys.Date(q.ValidUntil), QuoteNumberKey(q))),
             ])
-            .ListIndex<ContactState>(ContactLookupIndex, CrmStreams.ContactCategory, (stream, c) => ListKeys.PersonalLookup(ListKeys.Company(stream), ListKeys.PersonalText(c.Name), ContactOption(c)))
-            .ListIndex<OpportunityState>(OpportunityLookupIndex, CrmStreams.OpportunityCategory, (stream, o) => ListKeys.Lookup(ListKeys.Company(stream), OpportunityLookupKey(o), OpportunityOption(o)))
-            .ListIndex<InteractionState>(InteractionLookupIndex, CrmStreams.InteractionCategory, (stream, i) => ListKeys.Lookup(ListKeys.Company(stream), InteractionLookupKey(i), InteractionOption(i)))
-            .ListIndex<SalesQuoteState>(QuoteLookupIndex, CrmStreams.QuoteCategory, (stream, q) => ListKeys.PersonalLookup(ListKeys.Company(stream), QuoteLookupKey(q), QuoteOption(q)))
+            .ListIndex<ContactState>(ContactLookupIndex, ContactLookupVersion, CrmStreams.ContactCategory, (stream, c) => ListKeys.PersonalLookup(ListKeys.Company(stream), ListKeys.PersonalText(c.Name), ContactOption(c)))
+            .ListIndex<OpportunityState>(OpportunityLookupIndex, OpportunityLookupVersion, CrmStreams.OpportunityCategory, (stream, o) => ListKeys.Lookup(ListKeys.Company(stream), OpportunityLookupKey(o), OpportunityOption(o)))
+            .ListIndex<InteractionState>(InteractionLookupIndex, InteractionLookupVersion, CrmStreams.InteractionCategory, (stream, i) => ListKeys.Lookup(ListKeys.Company(stream), InteractionLookupKey(i), InteractionOption(i)))
+            .ListIndex<SalesQuoteState>(QuoteLookupIndex, QuoteLookupVersion, CrmStreams.QuoteCategory, (stream, q) => ListKeys.PersonalLookup(ListKeys.Company(stream), QuoteLookupKey(q), QuoteOption(q)))
             .RecordRead(RecordReadDefinition.For<ContactView>(CrmReadNames.Contact, CrmStreams.ContactCategory, ReadContactAsync) with
             {
                 TitleField = "name",

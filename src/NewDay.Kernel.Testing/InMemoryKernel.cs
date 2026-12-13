@@ -1253,13 +1253,16 @@ public sealed class InMemoryKernel : IKernel, IPlanLimits, IStateView, INumberSe
         }
 
         // The plan runner refused invalid entries; only test setup (Seed) can still bring one.
+        // Collated indexes in the collation of the stream's company, as the committed state answers it (list-usability-2
+        // section 7); the lock is held, and the kernel reads its own state.
         var shown = Hidden(snapshot.State);
-        if (Catalog.CheckListIndexEntries(stream, shown) is { } invalid)
+        var collations = Catalog.Collations(this);
+        if (Catalog.CheckListIndexEntries(stream, shown, collations) is { } invalid)
         {
             throw new InvalidOperationException(invalid.Message);
         }
 
-        var placements = Catalog.ListIndexEntries(stream, shown);
+        var placements = Catalog.ListIndexEntries(stream, shown, collations);
         foreach (var placement in placements)
         {
             if (!_partitions.TryGetValue((placement.Index, placement.Partition), out var rows))

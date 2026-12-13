@@ -1,4 +1,5 @@
 using System.Globalization;
+using System.Text;
 
 namespace NewDay.Kernel;
 
@@ -49,6 +50,20 @@ public static class ListKeys
     {
         var clean = Cut(Clean(text ?? "").ToUpperInvariant());
         return clean.Length == 0 ? " " : clean;
+    }
+
+    /// <summary>
+    /// A name in the list order of <paramref name="collation"/> (docs/specs/list-usability-2.md section 7): its sort key, or
+    /// a space for a text without one (an entry needs a non-empty key; an empty text sorts first either way). With
+    /// <see cref="TextCollation.Invariant"/> exactly <see cref="Text(string?)"/>.
+    /// </summary>
+    /// <param name="text">The text; null or empty sorts first.</param>
+    /// <param name="collation">The company's collation (<see cref="TextCollations.Company"/>).</param>
+    public static string Text(string? text, TextCollation collation)
+    {
+        ArgumentNullException.ThrowIfNull(collation);
+        var key = collation.SortKey(text);
+        return string.IsNullOrEmpty(key) ? " " : key;
     }
 
     /// <summary>
@@ -137,7 +152,7 @@ public static class ListKeys
     /// <param name="date">The date the list is ordered by by default (a posting date).</param>
     /// <param name="number">The document number.</param>
     /// <param name="filters">Filter name and value, e.g. <c>("customer", id)</c>, <c>("status", "posted")</c>; null values are left out.</param>
-    /// <param name="sorts">Sortable column and its key (<see cref="Text"/>, <see cref="Date"/>, …); <c>number</c> takes no key.</param>
+    /// <param name="sorts">Sortable column and its key (<see cref="Text(string?)"/>, <see cref="Date"/>, …); <c>number</c> takes no key.</param>
     public static IReadOnlyList<ListIndexEntry> DocumentEntries(
         string company, DateOnly date, string number, IEnumerable<(string Filter, string? Value)> filters, IEnumerable<(string Field, string? Key)> sorts)
     {
@@ -157,12 +172,38 @@ public static class ListKeys
     /// decomposition are kept. The same in every company and language.
     /// </summary>
     /// <param name="text">The text; null gives the empty text.</param>
-    public static string SearchFold(string? text) => throw new NotImplementedException("#327: ListKeys.SearchFold");
+    public static string SearchFold(string? text)
+    {
+        var clean = Clean(text ?? "");
+        if (clean.Length == 0)
+        {
+            return "";
+        }
+
+        // Marks off, upper-cased, and marks off again: an upper-case letter can decompose where its lower-case form did
+        // not, so folding a folded text changes nothing.
+        return StripMarks(StripMarks(clean).ToUpperInvariant());
+
+        static string StripMarks(string value)
+        {
+            var decomposed = value.Normalize(NormalizationForm.FormD);
+            var kept = new StringBuilder(decomposed.Length);
+            foreach (var rune in decomposed.EnumerateRunes())
+            {
+                if (Rune.GetUnicodeCategory(rune) != UnicodeCategory.NonSpacingMark)
+                {
+                    kept.Append(rune.ToString());
+                }
+            }
+
+            return kept.ToString();
+        }
+    }
 
     /// <summary>
     /// True when one of <paramref name="fields"/> matches the search text as a list search matches
     /// (docs/specs/slice-4/list-usability.md LU10): the field starts with it, or the text from one of its word starts
-    /// does (<see cref="Matches"/>), case-insensitive; an empty text matches every row.
+    /// does (<see cref="Matches"/>), case- and accent-insensitive; an empty text matches every row.
     /// </summary>
     /// <param name="text">The search text.</param>
     /// <param name="fields">The row's searchable fields; nulls never match.</param>
@@ -194,13 +235,13 @@ public static class ListKeys
     /// options in memory.
     /// </summary>
     /// <param name="company">The company partition.</param>
-    /// <param name="displayKey">The option's place in the lookup's display order (e.g. <see cref="PersonalText"/>).</param>
+    /// <param name="displayKey">The option's place in the lookup's display order (e.g. <see cref="PersonalText(string?)"/>).</param>
     /// <param name="option">The option.</param>
     public static IReadOnlyList<ListIndexEntry> PersonalLookup(string company, string displayKey, LookupOption option)
     {
         ArgumentNullException.ThrowIfNull(option);
         var words = WordsPartition(company);
-        var id = Cut(Clean(option.Id).ToUpperInvariant());
+        var id = Cut(SearchFold(option.Id));
         var keys = SearchKeys(option)
             .Select(k => k == id ? k : k.Length <= PersonalDataSortKey.PrefixLength ? k : k[..PersonalDataSortKey.PrefixLength])
             .Where(k => !HasLoneSurrogate(k))
@@ -215,20 +256,32 @@ public static class ListKeys
     /// <param name="text">The text; null or empty sorts first.</param>
     public static string PersonalText(string? text) => Text(PersonalDataSortKey.Prefix(text));
 
+    /// <summary>
+    /// A person's name in the list order of <paramref name="collation"/>: the collation's key of its first
+    /// <see cref="PersonalDataSortKey.PrefixLength"/> characters (personal-data decision 3, docs/specs/list-usability-2.md
+    /// section 7). With <see cref="TextCollation.Invariant"/> exactly <see cref="PersonalText(string?)"/>.
+    /// </summary>
+    /// <param name="text">The text; null or empty sorts first.</param>
+    /// <param name="collation">The company's collation.</param>
+    public static string PersonalText(string? text, TextCollation collation) => Text(PersonalDataSortKey.Prefix(text), collation);
+
     /// <summary>The partition of a lookup index that holds the word starts.</summary>
     /// <param name="company">The company partition.</param>
     public static string WordsPartition(string company) => company + "|words";
 
-    /// <summary>The upper-cased id and the text from each word start of the label and detail, each once.</summary>
+    /// <summary>
+    /// The folded id and the text from each word start of the label and detail, each once: folded as search compares
+    /// (<see cref="SearchFold"/>), so a search without the marks is a prefix read (docs/specs/list-usability-2.md LV93).
+    /// </summary>
     /// <param name="option">The option.</param>
     public static IReadOnlyList<string> SearchKeys(LookupOption option)
     {
         ArgumentNullException.ThrowIfNull(option);
         var keys = new List<string>();
-        Add(Clean(option.Id).ToUpperInvariant());
+        Add(SearchFold(option.Id));
         foreach (var text in new[] { option.Label, option.Detail })
         {
-            var clean = Clean(text ?? "").ToUpperInvariant();
+            var clean = SearchFold(text);
             for (var i = 0; i < clean.Length; i++)
             {
                 if (IsWordStart(clean, i))
@@ -250,13 +303,17 @@ public static class ListKeys
         }
     }
 
-    /// <summary>The search text as the word keys hold it: trimmed and upper-cased; empty for no search.</summary>
+    /// <summary>
+    /// The search text as the word keys hold it: trimmed and folded (<see cref="SearchFold"/>: marks off, upper-cased); empty
+    /// for no search.
+    /// </summary>
     /// <param name="text">The search text.</param>
-    public static string SearchText(string? text) => Clean(text ?? "").Trim().ToUpperInvariant();
+    public static string SearchText(string? text) => SearchFold(text).Trim();
 
     /// <summary>
     /// True when the option matches the search text: its id starts with it, or the text from a word start of its label
-    /// or detail does (words split at spaces and punctuation), case-insensitive; empty text matches every option.
+    /// or detail does (words split at spaces and punctuation), case- and accent-insensitive (both folded,
+    /// <see cref="SearchFold"/>); empty text matches every option.
     /// </summary>
     /// <param name="option">The option.</param>
     /// <param name="text">The search text.</param>
@@ -269,14 +326,14 @@ public static class ListKeys
             return true;
         }
 
-        if (Clean(option.Id).ToUpperInvariant().StartsWith(q, StringComparison.Ordinal))
+        if (SearchFold(option.Id).StartsWith(q, StringComparison.Ordinal))
         {
             return true;
         }
 
         foreach (var value in new[] { option.Label, option.Detail })
         {
-            var clean = Clean(value ?? "").ToUpperInvariant();
+            var clean = SearchFold(value);
             for (var i = 0; i + q.Length <= clean.Length; i++)
             {
                 if (IsWordStart(clean, i) && clean.AsSpan(i).StartsWith(q, StringComparison.Ordinal))

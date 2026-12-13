@@ -29,7 +29,7 @@ public static class ListPaging
     /// <param name="request">The request.</param>
     /// <param name="key">The list's key, unique per row (a code or number in its order, else the id); null for the row's <c>Id</c>.</param>
     /// <param name="sortKeys">
-    /// The order of a sortable column where it is not the default for its type (text upper-cased, dates and moments
+    /// The order of a sortable column where it is not the default for its type (text in the scope's collation, dates and moments
     /// chronologically): e.g. a code compared ordinally or a document number in number order (<see cref="ListKeys.Number"/>).
     /// </param>
     /// <exception cref="FormatException">The request's cursor is not one this list made for this query, or its row is gone.</exception>
@@ -48,7 +48,7 @@ public static class ListPaging
         Func<TRow, string?>? column = null;
         if (sort is not null)
         {
-            column = sortKeys?.GetValueOrDefault(sort.Field) ?? ColumnKey<TRow>(Member(members, sort.Field, typeof(SortableAttribute)));
+            column = sortKeys?.GetValueOrDefault(sort.Field) ?? ColumnKey<TRow>(Member(members, sort.Field, typeof(SortableAttribute)), scope.Collation ?? TextCollation.Invariant);
         }
 
         var keep = Keep<TRow>(members, request);
@@ -164,17 +164,21 @@ public static class ListPaging
         return r => id.GetValue(r)?.ToString() ?? "";
     }
 
-    /// <summary>A column's order by its type: text upper-cased (<see cref="ListKeys.Text"/>), dates and moments chronologically; null first.</summary>
-    private static Func<TRow, string?> ColumnKey<TRow>(ReadMember member)
+    /// <summary>
+    /// A column's order by its type: text in the company's collation (<see cref="ReadScope.Collation"/>, else upper-cased as
+    /// <see cref="ListKeys.Text(string?)"/>; docs/specs/list-usability-2.md section 7), dates and moments chronologically;
+    /// null first.
+    /// </summary>
+    private static Func<TRow, string?> ColumnKey<TRow>(ReadMember member, TextCollation collation)
     {
         var type = Nullable.GetUnderlyingType(member.Property.PropertyType) ?? member.Property.PropertyType;
         Func<object, string> key = type switch
         {
-            _ when type == typeof(string) => v => ListKeys.Text((string)v),
+            _ when type == typeof(string) => v => ListKeys.Text((string)v, collation),
             _ when type == typeof(DateOnly) => v => ListKeys.Date((DateOnly)v),
             _ when type == typeof(DateTimeOffset) => v => ListKeys.Moment((DateTimeOffset)v),
             _ when type == typeof(bool) => v => (bool)v ? "1" : "0",
-            _ when type == typeof(RecordRef) => v => ListKeys.Text(((RecordRef)v).Label),
+            _ when type == typeof(RecordRef) => v => ListKeys.Text(((RecordRef)v).Label, collation),
             _ => throw new ArgumentException($"Member '{member.Name}' of type {type.Name} has no list order; give its sort key.", nameof(member)),
         };
         return r => member.Property.GetValue(r) is { } value ? key(value) : null;
