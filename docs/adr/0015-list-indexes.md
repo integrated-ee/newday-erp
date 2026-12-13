@@ -42,6 +42,13 @@ orchestrator under the delegation of 5 Nov (logged on #194); Villem reviews them
    - a list index never built, built over another category or at another definition version, or over a category just
      folded, is built from the stored states of its category under `LOCK TABLE stream IN SHARE MODE` (commits wait,
      reads go on) and recorded with its version;
+   - a list index keyed by the company collation (docs/specs/list-usability-2.md section 7, #327) records in
+     `list_index.category` what it was built from as `{category}|collation:{fingerprint}`, the fingerprint being
+     `ModuleCatalog.CollationFingerprint` (the `company.collation` providers in order: module, type, and the names and
+     versions of the collations each declares); with no provider installed it records the bare category, as every index
+     built before. A different recorded value (a pack or refining module installed or removed, a collation at a new
+     version) rebuilds the index like a new definition version, so written keys equal an in-memory replay. The
+     fingerprint moves to its own column with the next kernel schema migration;
    - indexes and categories the catalog no longer has are forgotten (an index's entries are deleted), so registering
      them again builds them again rather than trusting entries the commits in between did not keep.
 

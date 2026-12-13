@@ -2,7 +2,7 @@
   "openapi": "3.1.0",
   "info": {
     "title": "New Day ERP",
-    "version": "sha256:12e6aefb9b3e1a2e",
+    "version": "sha256:867104578a21ddae",
     "description": "Every state change is a typed command. Each command can be simulated before it is executed; both return the same result shape."
   },
   "paths": {
@@ -296,6 +296,374 @@
             "application/json": {
               "schema": {
                 "$ref": "#/components/schemas/account.update"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Simulated; nothing was written.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/CommandResult"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "The input is not valid JSON or does not match the schema (contract.invalid-payload), or names an unknown command in a plan.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Not signed in (auth.unauthenticated).",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "The caller may not use the command.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "No such command (contract.unknown-command).",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Refused: the result carries the typed errors; nothing was committed.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/CommandResult"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "No kernel is configured (contract.kernel-unavailable).",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/commands/annual-report.set-comparatives": {
+      "post": {
+        "operationId": "annual_report_set_comparatives",
+        "summary": "Set annual report comparatives",
+        "description": "Set annual report comparatives. Executes and commits the command.",
+        "tags": [
+          "reporting"
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/annual-report.set-comparatives"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Executed (or the stored result of an earlier execution with the same commandId).",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/CommandResult"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "The input is not valid JSON or does not match the schema (contract.invalid-payload), or names an unknown command in a plan.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Not signed in (auth.unauthenticated).",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "The caller may not use the command.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "No such command (contract.unknown-command).",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Refused: the result carries the typed errors; nothing was committed.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/CommandResult"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "No kernel is configured (contract.kernel-unavailable).",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/commands/annual-report.set-comparatives/simulate": {
+      "post": {
+        "operationId": "annual_report_set_comparatives_simulate",
+        "summary": "Set annual report comparatives (simulate)",
+        "description": "Simulates the command: the same result an execution would give now. Nothing is written; numbers are previewed, not consumed.",
+        "tags": [
+          "reporting"
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/annual-report.set-comparatives"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Simulated; nothing was written.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/CommandResult"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "The input is not valid JSON or does not match the schema (contract.invalid-payload), or names an unknown command in a plan.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Not signed in (auth.unauthenticated).",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "The caller may not use the command.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "No such command (contract.unknown-command).",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Refused: the result carries the typed errors; nothing was committed.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/CommandResult"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "No kernel is configured (contract.kernel-unavailable).",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/commands/annual-report.set-mapping": {
+      "post": {
+        "operationId": "annual_report_set_mapping",
+        "summary": "Set annual report mapping",
+        "description": "Set annual report mapping. Executes and commits the command.",
+        "tags": [
+          "reporting"
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/annual-report.set-mapping"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Executed (or the stored result of an earlier execution with the same commandId).",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/CommandResult"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "The input is not valid JSON or does not match the schema (contract.invalid-payload), or names an unknown command in a plan.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Not signed in (auth.unauthenticated).",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "The caller may not use the command.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "No such command (contract.unknown-command).",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Refused: the result carries the typed errors; nothing was committed.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/CommandResult"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "No kernel is configured (contract.kernel-unavailable).",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/commands/annual-report.set-mapping/simulate": {
+      "post": {
+        "operationId": "annual_report_set_mapping_simulate",
+        "summary": "Set annual report mapping (simulate)",
+        "description": "Simulates the command: the same result an execution would give now. Nothing is written; numbers are previewed, not consumed.",
+        "tags": [
+          "reporting"
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/annual-report.set-mapping"
               }
             }
           }
@@ -53787,6 +54155,452 @@
         }
       }
     },
+    "/annual-reports": {
+      "get": {
+        "operationId": "list_annual_reports",
+        "summary": "List annual reports",
+        "description": "Lists the annual report definitions the company may use (code, labels, versions with their first filing date and taxonomy) and the company's fiscal years (dates, whether ended, ledger status, filings).",
+        "tags": [
+          "reporting"
+        ],
+        "x-operation": "reporting.read",
+        "x-scope": "reporting.read",
+        "responses": {
+          "200": {
+            "description": "The definitions and fiscal years.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AnnualReportList"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "The request is not valid (contract.invalid-payload, auth.company-required), no version is in force (annual-report.no-version), \"known at\" is too recent (report.known-at-too-recent) or a rule refused (kernel.rule-*).",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Not signed in (auth.unauthenticated).",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "The caller may not read reports: the token lacks the scope reporting.read (auth.missing-scope), or has no membership (auth.no-membership) or role in the company (auth.not-permitted).",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "The company has no such annual report definition (annual-report.definition-unknown) or no fiscal year starts on the date (annual-report.fiscal-year-not-found).",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "The read would exceed the row cap (read.too-many-rows); narrow it.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "No kernel is configured on this server (read.not-available).",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/annual-reports/{definition}/mapping": {
+      "get": {
+        "operationId": "get_annual_report_mapping",
+        "summary": "Get an annual report mapping",
+        "description": "Lists every account of the chart with the line of the annual report definition it feeds, where that comes from (company, default, rule or none), the company's own row and, for a fiscal year, its amounts; unmapped accounts with an amount are flagged.",
+        "tags": [
+          "reporting"
+        ],
+        "x-operation": "reporting.read",
+        "x-scope": "reporting.read",
+        "parameters": [
+          {
+            "name": "definition",
+            "in": "path",
+            "required": true,
+            "description": "The annual report definition's code, as list_annual_reports names it.",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "fiscalYearStart",
+            "in": "query",
+            "required": false,
+            "description": "The first day of the fiscal year whose amounts to show beside each account, as yyyy-MM-dd; left out for no amounts.",
+            "schema": {
+              "type": "string",
+              "format": "date"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "The accounts and their lines.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AnnualReportMappingView"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "The request is not valid (contract.invalid-payload, auth.company-required), no version is in force (annual-report.no-version), \"known at\" is too recent (report.known-at-too-recent) or a rule refused (kernel.rule-*).",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Not signed in (auth.unauthenticated).",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "The caller may not read reports: the token lacks the scope reporting.read (auth.missing-scope), or has no membership (auth.no-membership) or role in the company (auth.not-permitted).",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "The company has no such annual report definition (annual-report.definition-unknown) or no fiscal year starts on the date (annual-report.fiscal-year-not-found).",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "The read would exceed the row cap (read.too-many-rows); narrow it.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "No kernel is configured on this server (read.not-available).",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/annual-reports/{definition}/{fiscalYearStart}": {
+      "get": {
+        "operationId": "get_annual_report",
+        "summary": "Get an annual report",
+        "description": "Computes the annual report of a fiscal year from the books: the balance sheet and the income statement with the prior year's comparatives, each amount with the queries that explain_report_cell explains, the checks, errors and warnings, and the file to upload (null while there are errors). Nothing is saved.",
+        "tags": [
+          "reporting"
+        ],
+        "x-operation": "reporting.read",
+        "x-scope": "reporting.read",
+        "parameters": [
+          {
+            "name": "definition",
+            "in": "path",
+            "required": true,
+            "description": "The annual report definition's code, as list_annual_reports names it.",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "fiscalYearStart",
+            "in": "path",
+            "required": true,
+            "description": "The first day of the fiscal year, as yyyy-MM-dd.",
+            "schema": {
+              "type": "string",
+              "format": "date"
+            }
+          },
+          {
+            "name": "on",
+            "in": "query",
+            "required": false,
+            "description": "The filing date, as yyyy-MM-dd: it chooses the definition's version in force; left out for the company's today.",
+            "schema": {
+              "type": "string",
+              "format": "date"
+            }
+          },
+          {
+            "name": "knownAt",
+            "in": "query",
+            "required": false,
+            "description": "Read the books as they were known at this instant (ISO 8601, e.g. 2026-11-30T10:00:00Z, at least 5 seconds ago); left out for now.",
+            "schema": {
+              "type": "string",
+              "format": "date-time"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "The annual report preview.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AnnualReportPreview"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "The request is not valid (contract.invalid-payload, auth.company-required), no version is in force (annual-report.no-version), \"known at\" is too recent (report.known-at-too-recent) or a rule refused (kernel.rule-*).",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Not signed in (auth.unauthenticated).",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "The caller may not read reports: the token lacks the scope reporting.read (auth.missing-scope), or has no membership (auth.no-membership) or role in the company (auth.not-permitted).",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "The company has no such annual report definition (annual-report.definition-unknown) or no fiscal year starts on the date (annual-report.fiscal-year-not-found).",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "The read would exceed the row cap (read.too-many-rows); narrow it.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "No kernel is configured on this server (read.not-available).",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/annual-reports/{definition}/{fiscalYearStart}/file": {
+      "get": {
+        "operationId": "download_annual_report",
+        "summary": "Download an annual report file",
+        "description": "The annual report's file (e.g. an XBRL instance) as an attachment, exactly get_annual_report's file.content; 400 with the report's errors when the file cannot be written. Sent as application/xml when the format says so, otherwise as application/octet-stream.",
+        "tags": [
+          "reporting"
+        ],
+        "x-operation": "reporting.read",
+        "x-scope": "reporting.read",
+        "parameters": [
+          {
+            "name": "definition",
+            "in": "path",
+            "required": true,
+            "description": "The annual report definition's code, as list_annual_reports names it.",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "fiscalYearStart",
+            "in": "path",
+            "required": true,
+            "description": "The first day of the fiscal year, as yyyy-MM-dd.",
+            "schema": {
+              "type": "string",
+              "format": "date"
+            }
+          },
+          {
+            "name": "on",
+            "in": "query",
+            "required": false,
+            "description": "The filing date, as yyyy-MM-dd: it chooses the definition's version in force; left out for the company's today.",
+            "schema": {
+              "type": "string",
+              "format": "date"
+            }
+          },
+          {
+            "name": "knownAt",
+            "in": "query",
+            "required": false,
+            "description": "Read the books as they were known at this instant (ISO 8601, e.g. 2026-11-30T10:00:00Z, at least 5 seconds ago); left out for now.",
+            "schema": {
+              "type": "string",
+              "format": "date-time"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "The file.",
+            "content": {
+              "application/xml": {
+                "schema": {
+                  "type": "string",
+                  "format": "binary"
+                }
+              },
+              "application/octet-stream": {
+                "schema": {
+                  "type": "string",
+                  "format": "binary"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "The request is not valid (contract.invalid-payload, auth.company-required), no version is in force (annual-report.no-version), \"known at\" is too recent (report.known-at-too-recent) or a rule refused (kernel.rule-*).",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Not signed in (auth.unauthenticated).",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "The caller may not read reports: the token lacks the scope reporting.read (auth.missing-scope), or has no membership (auth.no-membership) or role in the company (auth.not-permitted).",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "The company has no such annual report definition (annual-report.definition-unknown) or no fiscal year starts on the date (annual-report.fiscal-year-not-found).",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "The read would exceed the row cap (read.too-many-rows); narrow it.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "No kernel is configured on this server (read.not-available).",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/home/key-figures": {
       "get": {
         "operationId": "get_key_figures",
@@ -57890,6 +58704,179 @@
         "x-labels": {
           "en": "Change G/L account",
           "et": "Muuda pearaamatukontot"
+        }
+      },
+      "annual-report.set-comparatives": {
+        "title": "Set annual report comparatives",
+        "x-contract": "annual-report.set-comparatives",
+        "x-module": "reporting",
+        "type": "object",
+        "properties": {
+          "definition": {
+            "title": "Definition",
+            "type": "string",
+            "x-labels": {
+              "en": "Definition",
+              "et": "Aruande vorm"
+            }
+          },
+          "fiscalYearStart": {
+            "title": "Fiscal year start",
+            "type": "string",
+            "format": "date",
+            "x-labels": {
+              "en": "Fiscal year start",
+              "et": "Majandusaasta algus"
+            }
+          },
+          "priorStart": {
+            "title": "Prior year start",
+            "type": "string",
+            "format": "date",
+            "x-labels": {
+              "en": "Prior year start",
+              "et": "Eelmise aasta algus"
+            }
+          },
+          "amounts": {
+            "title": "Amounts",
+            "type": "array",
+            "items": {
+              "type": "object",
+              "properties": {
+                "line": {
+                  "title": "Line",
+                  "type": "string",
+                  "x-labels": {
+                    "en": "Line",
+                    "et": "Rida"
+                  }
+                },
+                "amount": {
+                  "title": "Amount",
+                  "type": "number",
+                  "x-labels": {
+                    "en": "Amount",
+                    "et": "Summa"
+                  }
+                }
+              },
+              "required": [
+                "line",
+                "amount"
+              ],
+              "additionalProperties": false
+            },
+            "x-labels": {
+              "en": "Amounts",
+              "et": "Summad"
+            }
+          },
+          "commandId": {
+            "title": "Command id",
+            "description": "Idempotency key: a new UUID for each intent, reused unchanged when the same command is retried.",
+            "type": "string",
+            "format": "uuid",
+            "x-labels": {
+              "en": "Command id"
+            },
+            "x-hints": {
+              "en": "Idempotency key: a new UUID for each intent, reused unchanged when the same command is retried."
+            }
+          },
+          "provenance": {
+            "$ref": "#/components/schemas/Provenance"
+          }
+        },
+        "required": [
+          "definition",
+          "fiscalYearStart",
+          "priorStart",
+          "amounts",
+          "commandId"
+        ],
+        "additionalProperties": false,
+        "x-labels": {
+          "en": "Set annual report comparatives",
+          "et": "Määra majandusaasta aruande võrdlusandmed"
+        }
+      },
+      "annual-report.set-mapping": {
+        "title": "Set annual report mapping",
+        "x-contract": "annual-report.set-mapping",
+        "x-module": "reporting",
+        "type": "object",
+        "properties": {
+          "definition": {
+            "title": "Definition",
+            "type": "string",
+            "x-labels": {
+              "en": "Definition",
+              "et": "Aruande vorm"
+            }
+          },
+          "rows": {
+            "title": "Rows",
+            "type": "array",
+            "items": {
+              "type": "object",
+              "properties": {
+                "account": {
+                  "title": "Account",
+                  "type": "string",
+                  "x-labels": {
+                    "en": "Account",
+                    "et": "Konto"
+                  }
+                },
+                "line": {
+                  "title": "Line",
+                  "type": [
+                    "string",
+                    "null"
+                  ],
+                  "x-labels": {
+                    "en": "Line",
+                    "et": "Rida"
+                  }
+                }
+              },
+              "required": [
+                "account",
+                "line"
+              ],
+              "additionalProperties": false
+            },
+            "x-labels": {
+              "en": "Rows",
+              "et": "Read"
+            }
+          },
+          "commandId": {
+            "title": "Command id",
+            "description": "Idempotency key: a new UUID for each intent, reused unchanged when the same command is retried.",
+            "type": "string",
+            "format": "uuid",
+            "x-labels": {
+              "en": "Command id"
+            },
+            "x-hints": {
+              "en": "Idempotency key: a new UUID for each intent, reused unchanged when the same command is retried."
+            }
+          },
+          "provenance": {
+            "$ref": "#/components/schemas/Provenance"
+          }
+        },
+        "required": [
+          "definition",
+          "rows",
+          "commandId"
+        ],
+        "additionalProperties": false,
+        "x-labels": {
+          "en": "Set annual report mapping",
+          "et": "Määra majandusaasta aruande vastavused"
         }
       },
       "approval.approve": {
@@ -95007,6 +95994,1323 @@
         ],
         "additionalProperties": false
       },
+      "AnnualReportList": {
+        "type": "object",
+        "properties": {
+          "definitions": {
+            "title": "Definitions",
+            "type": "array",
+            "items": {
+              "type": "object",
+              "properties": {
+                "code": {
+                  "title": "Code",
+                  "type": "string",
+                  "x-labels": {
+                    "en": "Code"
+                  }
+                },
+                "labels": {
+                  "title": "Labels",
+                  "type": "object",
+                  "additionalProperties": {
+                    "type": "string"
+                  },
+                  "x-labels": {
+                    "en": "Labels"
+                  }
+                },
+                "versions": {
+                  "title": "Versions",
+                  "type": "array",
+                  "items": {
+                    "type": "object",
+                    "properties": {
+                      "validFrom": {
+                        "title": "Valid from",
+                        "type": "string",
+                        "format": "date",
+                        "x-labels": {
+                          "en": "Valid from"
+                        }
+                      },
+                      "taxonomy": {
+                        "title": "Taxonomy",
+                        "type": "string",
+                        "x-labels": {
+                          "en": "Taxonomy"
+                        }
+                      }
+                    },
+                    "required": [
+                      "validFrom",
+                      "taxonomy"
+                    ],
+                    "additionalProperties": false
+                  },
+                  "x-labels": {
+                    "en": "Versions"
+                  }
+                }
+              },
+              "required": [
+                "code",
+                "labels",
+                "versions"
+              ],
+              "additionalProperties": false
+            },
+            "x-labels": {
+              "en": "Definitions"
+            }
+          },
+          "fiscalYears": {
+            "title": "Fiscal years",
+            "type": "array",
+            "items": {
+              "type": "object",
+              "properties": {
+                "start": {
+                  "title": "Start",
+                  "type": "string",
+                  "format": "date",
+                  "x-labels": {
+                    "en": "Start"
+                  }
+                },
+                "end": {
+                  "title": "End",
+                  "type": "string",
+                  "format": "date",
+                  "x-labels": {
+                    "en": "End"
+                  }
+                },
+                "ended": {
+                  "title": "Ended",
+                  "type": "boolean",
+                  "x-labels": {
+                    "en": "Ended"
+                  }
+                },
+                "ledgerStatus": {
+                  "title": "Ledger status",
+                  "type": [
+                    "string",
+                    "null"
+                  ],
+                  "x-labels": {
+                    "en": "Ledger status"
+                  }
+                },
+                "filings": {
+                  "title": "Filings",
+                  "type": "array",
+                  "items": {
+                    "type": "object",
+                    "properties": {
+                      "filingNo": {
+                        "title": "Filing no",
+                        "type": "integer",
+                        "x-labels": {
+                          "en": "Filing no"
+                        }
+                      },
+                      "on": {
+                        "title": "On",
+                        "type": "string",
+                        "format": "date",
+                        "x-labels": {
+                          "en": "On"
+                        }
+                      },
+                      "sha256": {
+                        "title": "Sha 256",
+                        "type": "string",
+                        "x-labels": {
+                          "en": "Sha 256"
+                        }
+                      }
+                    },
+                    "required": [
+                      "filingNo",
+                      "on",
+                      "sha256"
+                    ],
+                    "additionalProperties": false
+                  },
+                  "x-labels": {
+                    "en": "Filings"
+                  }
+                },
+                "latestHash": {
+                  "title": "Latest hash",
+                  "type": [
+                    "string",
+                    "null"
+                  ],
+                  "x-labels": {
+                    "en": "Latest hash"
+                  }
+                }
+              },
+              "required": [
+                "start",
+                "end",
+                "ended",
+                "ledgerStatus",
+                "filings",
+                "latestHash"
+              ],
+              "additionalProperties": false
+            },
+            "x-labels": {
+              "en": "Fiscal years"
+            }
+          }
+        },
+        "required": [
+          "definitions",
+          "fiscalYears"
+        ],
+        "additionalProperties": false
+      },
+      "AnnualReportMappingView": {
+        "type": "object",
+        "properties": {
+          "definition": {
+            "title": "Definition",
+            "type": "string",
+            "x-labels": {
+              "en": "Definition"
+            }
+          },
+          "version": {
+            "title": "Version",
+            "type": "string",
+            "format": "date",
+            "x-labels": {
+              "en": "Version"
+            }
+          },
+          "fiscalYearStart": {
+            "title": "Fiscal year start",
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "date",
+            "x-labels": {
+              "en": "Fiscal year start"
+            }
+          },
+          "accounts": {
+            "title": "Accounts",
+            "type": "array",
+            "items": {
+              "type": "object",
+              "properties": {
+                "account": {
+                  "title": "Account",
+                  "type": "string",
+                  "x-labels": {
+                    "en": "Account"
+                  }
+                },
+                "name": {
+                  "title": "Name",
+                  "type": "string",
+                  "x-labels": {
+                    "en": "Name"
+                  }
+                },
+                "category": {
+                  "title": "Category",
+                  "enum": [
+                    "asset",
+                    "liability",
+                    "equity",
+                    "income",
+                    "expense"
+                  ],
+                  "x-labels": {
+                    "en": "Category"
+                  }
+                },
+                "line": {
+                  "title": "Line",
+                  "type": [
+                    "string",
+                    "null"
+                  ],
+                  "x-labels": {
+                    "en": "Line"
+                  }
+                },
+                "source": {
+                  "title": "Source",
+                  "enum": [
+                    "company",
+                    "default",
+                    "rule",
+                    "none"
+                  ],
+                  "x-labels": {
+                    "en": "Source"
+                  }
+                },
+                "companyLine": {
+                  "title": "Company line",
+                  "type": [
+                    "string",
+                    "null"
+                  ],
+                  "x-labels": {
+                    "en": "Company line"
+                  }
+                },
+                "current": {
+                  "title": "Current",
+                  "type": [
+                    "number",
+                    "null"
+                  ],
+                  "x-labels": {
+                    "en": "Current"
+                  }
+                },
+                "prior": {
+                  "title": "Prior",
+                  "type": [
+                    "number",
+                    "null"
+                  ],
+                  "x-labels": {
+                    "en": "Prior"
+                  }
+                },
+                "unmappedWithAmount": {
+                  "title": "Unmapped with amount",
+                  "type": "boolean",
+                  "x-labels": {
+                    "en": "Unmapped with amount"
+                  }
+                }
+              },
+              "required": [
+                "account",
+                "name",
+                "category",
+                "line",
+                "source",
+                "companyLine",
+                "current",
+                "prior",
+                "unmappedWithAmount"
+              ],
+              "additionalProperties": false
+            },
+            "x-labels": {
+              "en": "Accounts"
+            }
+          }
+        },
+        "required": [
+          "definition",
+          "version",
+          "fiscalYearStart",
+          "accounts"
+        ],
+        "additionalProperties": false
+      },
+      "AnnualReportPreview": {
+        "type": "object",
+        "properties": {
+          "definition": {
+            "title": "Definition",
+            "type": "string",
+            "x-labels": {
+              "en": "Definition"
+            }
+          },
+          "version": {
+            "title": "Version",
+            "type": "string",
+            "format": "date",
+            "x-labels": {
+              "en": "Version"
+            }
+          },
+          "taxonomy": {
+            "title": "Taxonomy",
+            "type": "string",
+            "x-labels": {
+              "en": "Taxonomy"
+            }
+          },
+          "on": {
+            "title": "On",
+            "type": "string",
+            "format": "date",
+            "x-labels": {
+              "en": "On"
+            }
+          },
+          "fiscalYear": {
+            "title": "Fiscal year",
+            "type": "object",
+            "properties": {
+              "start": {
+                "title": "Start",
+                "type": "string",
+                "format": "date",
+                "x-labels": {
+                  "en": "Start"
+                }
+              },
+              "end": {
+                "title": "End",
+                "type": "string",
+                "format": "date",
+                "x-labels": {
+                  "en": "End"
+                }
+              }
+            },
+            "required": [
+              "start",
+              "end"
+            ],
+            "additionalProperties": false,
+            "x-labels": {
+              "en": "Fiscal year"
+            }
+          },
+          "priorYear": {
+            "title": "Prior year",
+            "type": "object",
+            "properties": {
+              "start": {
+                "title": "Start",
+                "type": [
+                  "string",
+                  "null"
+                ],
+                "format": "date",
+                "x-labels": {
+                  "en": "Start"
+                }
+              },
+              "end": {
+                "title": "End",
+                "type": [
+                  "string",
+                  "null"
+                ],
+                "format": "date",
+                "x-labels": {
+                  "en": "End"
+                }
+              },
+              "source": {
+                "title": "Source",
+                "enum": [
+                  "books",
+                  "entered",
+                  "none"
+                ],
+                "x-labels": {
+                  "en": "Source"
+                }
+              }
+            },
+            "required": [
+              "start",
+              "end",
+              "source"
+            ],
+            "additionalProperties": false,
+            "x-labels": {
+              "en": "Prior year"
+            }
+          },
+          "statements": {
+            "title": "Statements",
+            "type": "array",
+            "items": {
+              "type": "object",
+              "properties": {
+                "code": {
+                  "title": "Code",
+                  "type": "string",
+                  "x-labels": {
+                    "en": "Code"
+                  }
+                },
+                "labels": {
+                  "title": "Labels",
+                  "type": "object",
+                  "additionalProperties": {
+                    "type": "string"
+                  },
+                  "x-labels": {
+                    "en": "Labels"
+                  }
+                },
+                "kind": {
+                  "title": "Kind",
+                  "enum": [
+                    "balance-at-end",
+                    "change-over-year"
+                  ],
+                  "x-labels": {
+                    "en": "Kind"
+                  }
+                },
+                "lines": {
+                  "title": "Lines",
+                  "type": "array",
+                  "items": {
+                    "type": "object",
+                    "properties": {
+                      "code": {
+                        "title": "Code",
+                        "type": "string",
+                        "x-labels": {
+                          "en": "Code"
+                        }
+                      },
+                      "labels": {
+                        "title": "Labels",
+                        "type": "object",
+                        "additionalProperties": {
+                          "type": "string"
+                        },
+                        "x-labels": {
+                          "en": "Labels"
+                        }
+                      },
+                      "element": {
+                        "title": "Element",
+                        "type": [
+                          "string",
+                          "null"
+                        ],
+                        "x-labels": {
+                          "en": "Element"
+                        }
+                      },
+                      "kind": {
+                        "title": "Kind",
+                        "enum": [
+                          "mapped",
+                          "total",
+                          "year-result",
+                          "heading"
+                        ],
+                        "x-labels": {
+                          "en": "Kind"
+                        }
+                      },
+                      "sign": {
+                        "title": "Sign",
+                        "enum": [
+                          "debit",
+                          "credit"
+                        ],
+                        "x-labels": {
+                          "en": "Sign"
+                        }
+                      },
+                      "required": {
+                        "title": "Required",
+                        "type": "boolean",
+                        "x-labels": {
+                          "en": "Required"
+                        }
+                      },
+                      "current": {
+                        "title": "Current",
+                        "type": [
+                          "object",
+                          "null"
+                        ],
+                        "properties": {
+                          "value": {
+                            "title": "Value",
+                            "type": "number",
+                            "x-labels": {
+                              "en": "Value"
+                            }
+                          },
+                          "legs": {
+                            "title": "Legs",
+                            "type": "array",
+                            "items": {
+                              "type": "object",
+                              "properties": {
+                                "cell": {
+                                  "title": "Cell",
+                                  "type": "object",
+                                  "properties": {
+                                    "row": {
+                                      "title": "Row",
+                                      "type": "string",
+                                      "x-labels": {
+                                        "en": "Row"
+                                      }
+                                    },
+                                    "column": {
+                                      "title": "Column",
+                                      "type": "string",
+                                      "x-labels": {
+                                        "en": "Column"
+                                      }
+                                    }
+                                  },
+                                  "required": [
+                                    "row",
+                                    "column"
+                                  ],
+                                  "additionalProperties": false,
+                                  "x-labels": {
+                                    "en": "Cell"
+                                  }
+                                },
+                                "measure": {
+                                  "title": "Measure",
+                                  "enum": [
+                                    "net",
+                                    "debit",
+                                    "credit",
+                                    "formula"
+                                  ],
+                                  "x-labels": {
+                                    "en": "Measure"
+                                  }
+                                },
+                                "accounts": {
+                                  "title": "Accounts",
+                                  "type": "array",
+                                  "items": {
+                                    "type": "string"
+                                  },
+                                  "x-labels": {
+                                    "en": "Accounts"
+                                  }
+                                },
+                                "from": {
+                                  "title": "From",
+                                  "type": [
+                                    "string",
+                                    "null"
+                                  ],
+                                  "format": "date",
+                                  "x-labels": {
+                                    "en": "From"
+                                  }
+                                },
+                                "to": {
+                                  "title": "To",
+                                  "type": "string",
+                                  "format": "date",
+                                  "x-labels": {
+                                    "en": "To"
+                                  }
+                                },
+                                "knownAt": {
+                                  "title": "Known at",
+                                  "type": [
+                                    "string",
+                                    "null"
+                                  ],
+                                  "format": "date-time",
+                                  "x-labels": {
+                                    "en": "Known at"
+                                  }
+                                },
+                                "dimensions": {
+                                  "title": "Dimensions",
+                                  "type": "array",
+                                  "items": {
+                                    "type": "object",
+                                    "properties": {
+                                      "dimension": {
+                                        "title": "Dimension",
+                                        "type": "string",
+                                        "x-labels": {
+                                          "en": "Dimension",
+                                          "et": "Dimensioon"
+                                        }
+                                      },
+                                      "value": {
+                                        "title": "Value",
+                                        "type": "string",
+                                        "x-labels": {
+                                          "en": "Value",
+                                          "et": "Väärtus"
+                                        }
+                                      }
+                                    },
+                                    "required": [
+                                      "dimension",
+                                      "value"
+                                    ],
+                                    "additionalProperties": false
+                                  },
+                                  "x-labels": {
+                                    "en": "Dimensions"
+                                  }
+                                },
+                                "flipSign": {
+                                  "title": "Flip sign",
+                                  "type": "boolean",
+                                  "x-labels": {
+                                    "en": "Flip sign"
+                                  }
+                                },
+                                "operands": {
+                                  "title": "Operands",
+                                  "type": "array",
+                                  "items": {
+                                    "type": "object",
+                                    "properties": {
+                                      "row": {
+                                        "title": "Row",
+                                        "type": "string",
+                                        "x-labels": {
+                                          "en": "Row"
+                                        }
+                                      },
+                                      "column": {
+                                        "title": "Column",
+                                        "type": "string",
+                                        "x-labels": {
+                                          "en": "Column"
+                                        }
+                                      }
+                                    },
+                                    "required": [
+                                      "row",
+                                      "column"
+                                    ],
+                                    "additionalProperties": false
+                                  },
+                                  "x-labels": {
+                                    "en": "Operands"
+                                  }
+                                },
+                                "closingEntries": {
+                                  "title": "Closing entries",
+                                  "enum": [
+                                    "include",
+                                    "exclude",
+                                    "only"
+                                  ],
+                                  "default": "include",
+                                  "x-labels": {
+                                    "en": "Closing entries"
+                                  }
+                                }
+                              },
+                              "required": [
+                                "cell",
+                                "measure",
+                                "accounts",
+                                "from",
+                                "to",
+                                "knownAt",
+                                "dimensions",
+                                "flipSign",
+                                "operands",
+                                "closingEntries"
+                              ],
+                              "additionalProperties": false
+                            },
+                            "x-labels": {
+                              "en": "Legs"
+                            }
+                          }
+                        },
+                        "required": [
+                          "value",
+                          "legs"
+                        ],
+                        "additionalProperties": false,
+                        "x-labels": {
+                          "en": "Current"
+                        }
+                      },
+                      "prior": {
+                        "title": "Prior",
+                        "type": [
+                          "object",
+                          "null"
+                        ],
+                        "properties": {
+                          "value": {
+                            "title": "Value",
+                            "type": "number",
+                            "x-labels": {
+                              "en": "Value"
+                            }
+                          },
+                          "legs": {
+                            "type": "array",
+                            "items": {
+                              "type": "object",
+                              "properties": {
+                                "cell": {
+                                  "title": "Cell",
+                                  "type": "object",
+                                  "properties": {
+                                    "row": {
+                                      "title": "Row",
+                                      "type": "string",
+                                      "x-labels": {
+                                        "en": "Row"
+                                      }
+                                    },
+                                    "column": {
+                                      "title": "Column",
+                                      "type": "string",
+                                      "x-labels": {
+                                        "en": "Column"
+                                      }
+                                    }
+                                  },
+                                  "required": [
+                                    "row",
+                                    "column"
+                                  ],
+                                  "additionalProperties": false,
+                                  "x-labels": {
+                                    "en": "Cell"
+                                  }
+                                },
+                                "measure": {
+                                  "title": "Measure",
+                                  "enum": [
+                                    "net",
+                                    "debit",
+                                    "credit",
+                                    "formula"
+                                  ],
+                                  "x-labels": {
+                                    "en": "Measure"
+                                  }
+                                },
+                                "accounts": {
+                                  "title": "Accounts",
+                                  "type": "array",
+                                  "items": {
+                                    "type": "string"
+                                  },
+                                  "x-labels": {
+                                    "en": "Accounts"
+                                  }
+                                },
+                                "from": {
+                                  "title": "From",
+                                  "type": [
+                                    "string",
+                                    "null"
+                                  ],
+                                  "format": "date",
+                                  "x-labels": {
+                                    "en": "From"
+                                  }
+                                },
+                                "to": {
+                                  "title": "To",
+                                  "type": "string",
+                                  "format": "date",
+                                  "x-labels": {
+                                    "en": "To"
+                                  }
+                                },
+                                "knownAt": {
+                                  "title": "Known at",
+                                  "type": [
+                                    "string",
+                                    "null"
+                                  ],
+                                  "format": "date-time",
+                                  "x-labels": {
+                                    "en": "Known at"
+                                  }
+                                },
+                                "dimensions": {
+                                  "title": "Dimensions",
+                                  "type": "array",
+                                  "items": {
+                                    "type": "object",
+                                    "properties": {
+                                      "dimension": {
+                                        "title": "Dimension",
+                                        "type": "string",
+                                        "x-labels": {
+                                          "en": "Dimension",
+                                          "et": "Dimensioon"
+                                        }
+                                      },
+                                      "value": {
+                                        "title": "Value",
+                                        "type": "string",
+                                        "x-labels": {
+                                          "en": "Value",
+                                          "et": "Väärtus"
+                                        }
+                                      }
+                                    },
+                                    "required": [
+                                      "dimension",
+                                      "value"
+                                    ],
+                                    "additionalProperties": false
+                                  },
+                                  "x-labels": {
+                                    "en": "Dimensions"
+                                  }
+                                },
+                                "flipSign": {
+                                  "title": "Flip sign",
+                                  "type": "boolean",
+                                  "x-labels": {
+                                    "en": "Flip sign"
+                                  }
+                                },
+                                "operands": {
+                                  "title": "Operands",
+                                  "type": "array",
+                                  "items": {
+                                    "type": "object",
+                                    "properties": {
+                                      "row": {
+                                        "title": "Row",
+                                        "type": "string",
+                                        "x-labels": {
+                                          "en": "Row"
+                                        }
+                                      },
+                                      "column": {
+                                        "title": "Column",
+                                        "type": "string",
+                                        "x-labels": {
+                                          "en": "Column"
+                                        }
+                                      }
+                                    },
+                                    "required": [
+                                      "row",
+                                      "column"
+                                    ],
+                                    "additionalProperties": false
+                                  },
+                                  "x-labels": {
+                                    "en": "Operands"
+                                  }
+                                },
+                                "closingEntries": {
+                                  "title": "Closing entries",
+                                  "enum": [
+                                    "include",
+                                    "exclude",
+                                    "only"
+                                  ],
+                                  "default": "include",
+                                  "x-labels": {
+                                    "en": "Closing entries"
+                                  }
+                                }
+                              },
+                              "required": [
+                                "cell",
+                                "measure",
+                                "accounts",
+                                "from",
+                                "to",
+                                "knownAt",
+                                "dimensions",
+                                "flipSign",
+                                "operands",
+                                "closingEntries"
+                              ],
+                              "additionalProperties": false
+                            },
+                            "title": "Legs",
+                            "x-labels": {
+                              "en": "Legs"
+                            }
+                          }
+                        },
+                        "required": [
+                          "value",
+                          "legs"
+                        ],
+                        "additionalProperties": false,
+                        "x-labels": {
+                          "en": "Prior"
+                        }
+                      },
+                      "operands": {
+                        "title": "Operands",
+                        "type": "array",
+                        "items": {
+                          "type": "string"
+                        },
+                        "x-labels": {
+                          "en": "Operands"
+                        }
+                      },
+                      "members": {
+                        "title": "Members",
+                        "type": "array",
+                        "items": {
+                          "type": "object",
+                          "properties": {
+                            "dimension": {
+                              "title": "Dimension",
+                              "type": "string",
+                              "x-labels": {
+                                "en": "Dimension"
+                              }
+                            },
+                            "member": {
+                              "title": "Member",
+                              "type": "string",
+                              "x-labels": {
+                                "en": "Member"
+                              }
+                            }
+                          },
+                          "required": [
+                            "dimension",
+                            "member"
+                          ],
+                          "additionalProperties": false
+                        },
+                        "x-labels": {
+                          "en": "Members"
+                        }
+                      }
+                    },
+                    "required": [
+                      "code",
+                      "labels",
+                      "element",
+                      "kind",
+                      "sign",
+                      "required",
+                      "current",
+                      "prior",
+                      "operands",
+                      "members"
+                    ],
+                    "additionalProperties": false
+                  },
+                  "x-labels": {
+                    "en": "Lines"
+                  }
+                }
+              },
+              "required": [
+                "code",
+                "labels",
+                "kind",
+                "lines"
+              ],
+              "additionalProperties": false
+            },
+            "x-labels": {
+              "en": "Statements"
+            }
+          },
+          "errors": {
+            "title": "Errors",
+            "type": "array",
+            "items": {
+              "type": "object",
+              "properties": {
+                "code": {
+                  "title": "Code",
+                  "type": "string",
+                  "x-labels": {
+                    "en": "Code"
+                  }
+                },
+                "message": {
+                  "title": "Message",
+                  "type": "string",
+                  "x-labels": {
+                    "en": "Message"
+                  }
+                },
+                "field": {
+                  "title": "Field",
+                  "type": [
+                    "string",
+                    "null"
+                  ],
+                  "default": null,
+                  "x-labels": {
+                    "en": "Field"
+                  }
+                },
+                "rule": {
+                  "title": "Rule",
+                  "type": [
+                    "string",
+                    "null"
+                  ],
+                  "default": null,
+                  "x-labels": {
+                    "en": "Rule"
+                  }
+                },
+                "suggestion": {
+                  "title": "Suggestion",
+                  "type": [
+                    "object",
+                    "null"
+                  ],
+                  "properties": {
+                    "command": {
+                      "title": "Command",
+                      "type": "string",
+                      "x-labels": {
+                        "en": "Command"
+                      }
+                    },
+                    "reason": {
+                      "title": "Reason",
+                      "type": "string",
+                      "x-labels": {
+                        "en": "Reason"
+                      }
+                    }
+                  },
+                  "required": [
+                    "command",
+                    "reason"
+                  ],
+                  "additionalProperties": false,
+                  "default": null,
+                  "x-labels": {
+                    "en": "Suggestion"
+                  }
+                },
+                "args": {
+                  "title": "Args",
+                  "type": [
+                    "object",
+                    "null"
+                  ],
+                  "additionalProperties": {
+                    "type": "string"
+                  },
+                  "default": null,
+                  "x-labels": {
+                    "en": "Args"
+                  }
+                }
+              },
+              "required": [
+                "code",
+                "message",
+                "field",
+                "rule",
+                "suggestion",
+                "args"
+              ],
+              "additionalProperties": false
+            },
+            "x-labels": {
+              "en": "Errors"
+            }
+          },
+          "warnings": {
+            "title": "Warnings",
+            "type": "array",
+            "items": {
+              "type": "object",
+              "properties": {
+                "code": {
+                  "title": "Code",
+                  "type": "string",
+                  "x-labels": {
+                    "en": "Code"
+                  }
+                },
+                "message": {
+                  "title": "Message",
+                  "type": "string",
+                  "x-labels": {
+                    "en": "Message"
+                  }
+                },
+                "field": {
+                  "title": "Field",
+                  "type": [
+                    "string",
+                    "null"
+                  ],
+                  "default": null,
+                  "x-labels": {
+                    "en": "Field"
+                  }
+                },
+                "rule": {
+                  "title": "Rule",
+                  "type": [
+                    "string",
+                    "null"
+                  ],
+                  "default": null,
+                  "x-labels": {
+                    "en": "Rule"
+                  }
+                },
+                "suggestion": {
+                  "title": "Suggestion",
+                  "type": [
+                    "object",
+                    "null"
+                  ],
+                  "properties": {
+                    "command": {
+                      "title": "Command",
+                      "type": "string",
+                      "x-labels": {
+                        "en": "Command"
+                      }
+                    },
+                    "reason": {
+                      "title": "Reason",
+                      "type": "string",
+                      "x-labels": {
+                        "en": "Reason"
+                      }
+                    }
+                  },
+                  "required": [
+                    "command",
+                    "reason"
+                  ],
+                  "additionalProperties": false,
+                  "default": null,
+                  "x-labels": {
+                    "en": "Suggestion"
+                  }
+                },
+                "args": {
+                  "title": "Args",
+                  "type": [
+                    "object",
+                    "null"
+                  ],
+                  "additionalProperties": {
+                    "type": "string"
+                  },
+                  "default": null,
+                  "x-labels": {
+                    "en": "Args"
+                  }
+                }
+              },
+              "required": [
+                "code",
+                "message",
+                "field",
+                "rule",
+                "suggestion",
+                "args"
+              ],
+              "additionalProperties": false
+            },
+            "x-labels": {
+              "en": "Warnings"
+            }
+          },
+          "file": {
+            "title": "File",
+            "type": [
+              "object",
+              "null"
+            ],
+            "properties": {
+              "fileName": {
+                "title": "File name",
+                "type": "string",
+                "x-labels": {
+                  "en": "File name"
+                }
+              },
+              "mediaType": {
+                "title": "Media type",
+                "type": "string",
+                "x-labels": {
+                  "en": "Media type"
+                }
+              },
+              "content": {
+                "title": "Content",
+                "type": "string",
+                "x-labels": {
+                  "en": "Content"
+                }
+              },
+              "sha256": {
+                "title": "Sha 256",
+                "type": "string",
+                "x-labels": {
+                  "en": "Sha 256"
+                }
+              }
+            },
+            "required": [
+              "fileName",
+              "mediaType",
+              "content",
+              "sha256"
+            ],
+            "additionalProperties": false,
+            "x-labels": {
+              "en": "File"
+            }
+          },
+          "journalPosition": {
+            "title": "Journal position",
+            "type": "integer",
+            "x-labels": {
+              "en": "Journal position"
+            }
+          },
+          "readAt": {
+            "title": "Read at",
+            "type": "string",
+            "format": "date-time",
+            "x-labels": {
+              "en": "Read at"
+            }
+          }
+        },
+        "required": [
+          "definition",
+          "version",
+          "taxonomy",
+          "on",
+          "fiscalYear",
+          "priorYear",
+          "statements",
+          "errors",
+          "warnings",
+          "file",
+          "journalPosition",
+          "readAt"
+        ],
+        "additionalProperties": false
+      },
       "KeyFigures": {
         "type": "object",
         "properties": {
@@ -99957,6 +102261,181 @@
         "additionalProperties": false,
         "x-labels": {
           "en": "Bank entry proposal result"
+        }
+      },
+      "reporting.annual-report-line-request": {
+        "title": "Annual report line request",
+        "x-contract": "reporting.annual-report-line-request",
+        "x-module": "reporting",
+        "type": "object",
+        "properties": {
+          "company": {
+            "title": "Company",
+            "type": "object",
+            "properties": {
+              "value": {
+                "title": "Value",
+                "type": "string",
+                "format": "uuid",
+                "x-labels": {
+                  "en": "Value"
+                }
+              }
+            },
+            "additionalProperties": false,
+            "x-labels": {
+              "en": "Company"
+            }
+          },
+          "definition": {
+            "title": "Definition",
+            "type": "string",
+            "x-labels": {
+              "en": "Definition"
+            }
+          },
+          "version": {
+            "title": "Version",
+            "type": "string",
+            "format": "date",
+            "x-labels": {
+              "en": "Version"
+            }
+          },
+          "account": {
+            "title": "Account",
+            "type": "string",
+            "x-labels": {
+              "en": "Account"
+            }
+          },
+          "accountName": {
+            "title": "Account name",
+            "type": "string",
+            "x-labels": {
+              "en": "Account name"
+            }
+          },
+          "category": {
+            "title": "Category",
+            "enum": [
+              "asset",
+              "liability",
+              "equity",
+              "income",
+              "expense"
+            ],
+            "x-labels": {
+              "en": "Category"
+            }
+          },
+          "companyLine": {
+            "title": "Company line",
+            "type": [
+              "string",
+              "null"
+            ],
+            "x-labels": {
+              "en": "Company line"
+            }
+          },
+          "defaultLine": {
+            "title": "Default line",
+            "type": [
+              "string",
+              "null"
+            ],
+            "x-labels": {
+              "en": "Default line"
+            }
+          },
+          "lines": {
+            "title": "Lines",
+            "type": "array",
+            "items": {
+              "type": "object",
+              "properties": {
+                "code": {
+                  "title": "Code",
+                  "type": "string",
+                  "x-labels": {
+                    "en": "Code"
+                  }
+                },
+                "statement": {
+                  "title": "Statement",
+                  "enum": [
+                    "balance-at-end",
+                    "change-over-year"
+                  ],
+                  "x-labels": {
+                    "en": "Statement"
+                  }
+                }
+              },
+              "required": [
+                "code",
+                "statement"
+              ],
+              "additionalProperties": false
+            },
+            "x-labels": {
+              "en": "Lines"
+            }
+          }
+        },
+        "required": [
+          "company",
+          "definition",
+          "version",
+          "account",
+          "accountName",
+          "category",
+          "companyLine",
+          "defaultLine",
+          "lines"
+        ],
+        "additionalProperties": false,
+        "x-labels": {
+          "en": "Annual report line request"
+        }
+      },
+      "reporting.annual-report-line-result": {
+        "title": "Annual report line result",
+        "x-contract": "reporting.annual-report-line-result",
+        "x-module": "reporting",
+        "type": "object",
+        "properties": {
+          "line": {
+            "title": "Line",
+            "type": [
+              "string",
+              "null"
+            ],
+            "x-labels": {
+              "en": "Line"
+            }
+          },
+          "source": {
+            "title": "Source",
+            "enum": [
+              "company",
+              "default",
+              "rule",
+              "none"
+            ],
+            "x-labels": {
+              "en": "Source"
+            }
+          }
+        },
+        "required": [
+          "line",
+          "source"
+        ],
+        "additionalProperties": false,
+        "x-labels": {
+          "en": "Annual report line result"
         }
       },
       "sales.price-request": {

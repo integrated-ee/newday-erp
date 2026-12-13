@@ -22,6 +22,8 @@ using BillingTiming = NewDay.Modules.Contracts.BillingTiming;
 using ContractLine = NewDay.Modules.Contracts.ContractLine;
 using CreateContract = NewDay.Modules.Contracts.CreateContract;
 
+using NewDay.Localization.EE.Tests;
+
 namespace NewDay.Contracts.Tests;
 
 /// <summary>What one list declares (docs/specs/list-usability-2.md section 1).</summary>
@@ -505,7 +507,8 @@ public sealed class ListUsability2ContractTests
 
     /// <summary>
     /// Section 1 "Orders": numbers in number order (a quote revision "SQ-2/2" as SQ-2 revision 2), codes ordinal, dates by
-    /// date, personal names by their three-character prefix, other text upper-cased ordinal.
+    /// date, personal names by their three-character prefix, other text in the company's collation (section 7: the
+    /// Estonian demo company sorts in the Estonian alphabet).
     /// </summary>
     private static int CompareColumn(string list, string column, JsonNode? a, JsonNode? b)
     {
@@ -526,8 +529,7 @@ public sealed class ListUsability2ContractTests
 
         if (PersonalPrefixColumns.Contains((list, column)))
         {
-            static string Prefix(string name) => (name.Length <= 3 ? name : name[..3]).ToUpperInvariant();
-            return string.CompareOrdinal(Prefix(x), Prefix(y));
+            return EstonianAlphabetModel.Compare(EstonianAlphabetModel.Prefix(x), EstonianAlphabetModel.Prefix(y));
         }
 
         if (column == "receivedAt")
@@ -535,9 +537,11 @@ public sealed class ListUsability2ContractTests
             return DateTimeOffset.Parse(x, CultureInfo.InvariantCulture).CompareTo(DateTimeOffset.Parse(y, CultureInfo.InvariantCulture));
         }
 
+        // Text in the company's collation (list-usability-2 section 7, #327): the seeded company is the Estonian demo
+        // company, so the Estonian alphabet (Õ before Ä), no longer upper-cased ordinal.
         return OrdinalColumns.Contains(column) || IsIsoDate(x)
             ? string.CompareOrdinal(x, y)
-            : string.CompareOrdinal(x.ToUpperInvariant(), y.ToUpperInvariant());
+            : EstonianAlphabetModel.Compare(x, y);
     }
 
     private static bool IsIsoDate(string text) => DateOnly.TryParseExact(text, "yyyy-MM-dd", CultureInfo.InvariantCulture, DateTimeStyles.None, out _);

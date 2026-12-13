@@ -251,6 +251,11 @@ the feedback commands `follow-up.complete`, `follow-up.snooze`, `follow-up.dismi
 (`sales-account.*`, `follow-up.record`, `follow-up.manage-all` and the four feedback commands), since `crm.*` does
 not cover them ([sales-assistant](../../specs/sales-assistant.md), decision 4).
 
+## Annual report scopes (#89)
+
+`reporting.admin` also covers `annual-report.set-mapping` and `annual-report.set-comparatives` (spec
+[annual-report.md](../../specs/annual-report.md), increment A); the annual report reads are on `reporting.read`.
+
 ## Manufacturing scopes (#151)
 
 The scope catalog has `production.order` (create, change, release and cancel orders; reserve and release material),
@@ -497,3 +502,8 @@ runs in every company (its system command is not gated).
 - The erasure log is local files; immutable blob storage in Azure is planned behind the same interface.
 - Scopes are a hard-coded table in the host; a module cannot declare its own scope.
 - One kernel database serves one tenant (#449); tenant-to-database routing is #266.
+
+## Tenant read scope collation (#327)
+
+`IdentitySchedulePrincipals` builds its tenant scope (no company) with `ReadScope.Collation` set to the invariant
+collation, explicitly ([list-usability-2 section 7](../../specs/list-usability-2.md)).

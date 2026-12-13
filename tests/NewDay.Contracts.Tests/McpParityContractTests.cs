@@ -400,6 +400,7 @@ public sealed class McpParityToolGenerationTests
         "upload_bank_statement", "download_payment_file",
         "get_attachment_content", "get_document_status", "preview_document", "upload_attachment_content",
         "list_reports", "run_report", "get_gl_detail", "get_aged_report", "preview_report", "explain_report_cell",
+        "list_annual_reports", "get_annual_report_mapping", "get_annual_report", "download_annual_report", // the annual report (#89, docs/specs/annual-report.md)
         "get_key_figures",
         "upload_inbox_file",
         "planning_plan", "get_system_modules",

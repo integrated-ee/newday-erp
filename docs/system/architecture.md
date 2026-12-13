@@ -200,9 +200,10 @@ registration order, which is the order `Distribution.Modules()` lists the module
 Provider slots are how the country-neutral core asks for a value it must not decide: a module declares
 `ProviderSlot.Exclusive<TReq, TRes>(name)` (exactly one provider; none gives `kernel.no-provider`) or
 `ProviderSlot.Chained(name, initial, check?)` (every provider refines the previous result in order), and code asks
-with `reads.Provide(slot, request)`. The module pages list who fills each. Declared slots today (59; all chained but
+with `reads.Provide(slot, request)`. The module pages list who fills each. Declared slots today (62; all chained but
 `person-data.retention`; the planning five, `projects.invoice-line-text`, `sales.price`, `purchase.price`,
-`bank.entry-proposal`, `manufacturing.reserve-material`, `finance.due-date` and `numbering.series` are decision rules):
+`bank.entry-proposal`, `manufacturing.reserve-material`, `finance.due-date`, `numbering.series` and
+`reporting.annual-report-line` are decision rules):
 
 | Module | Slots |
 |---|---|
@@ -217,6 +218,7 @@ with `reads.Provide(slot, request)`. The module pages list who fills each. Decla
 | banking | `bank.entry-proposal` (decision rule, [bank entry rules](../specs/bank-entry-rules.md), #549) |
 | planning | `planning.sourcing-choice`, `planning.demand-order`, `planning.supply-order`, `planning.lot-size`, `planning.cut-candidate-order` (these five are decision rules), `planning.registered` |
 | projects | `projects.invoice-line-text` (decision rule, [invoice line person names](../specs/invoice-line-person-names.md), #508) |
+| reporting | `reporting.annual-report-definitions`, `reporting.annual-report-format`, `reporting.annual-report-line` (decision rule, [annual report](../specs/annual-report.md), #89) |
 
 **Decision rules** (spec [rule bindings](../specs/rule-bindings.md), [ADR 0041](../adr/0041-replaceable-decision-rules.md),
 #549). A decision rule is a chained slot whose initial value is the built-in rule, declared with

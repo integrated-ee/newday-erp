@@ -725,8 +725,15 @@ internal static partial class ReadEndpoints
 
         var now = (services.GetService<TimeProvider>() ?? TimeProvider.System).GetUtcNow();
         var zone = company.Value == Guid.Empty ? null : await CompanyZoneAsync(services, caller, company, state, cancellationToken).ConfigureAwait(false);
+        if (await CompanyCollationAsync(services, caller, company, state, cancellationToken).ConfigureAwait(false) is not { } collation)
+        {
+            return null;
+        }
+
         return new ReadScope(caller.Context.Tenant, company, state, readModels, explain)
         {
+            // Lists sorted in memory order names as the company's list indexes do (docs/specs/list-usability-2.md section 7).
+            Collation = collation,
             Today = CompanyTime.Today(now, zone),
             Reader = caller.Context.Actor,
             SeesUntrustedText = caller.SeesUntrustedText,
@@ -756,6 +763,35 @@ internal static partial class ReadEndpoints
             if (services.GetService<ILoggerFactory>()?.CreateLogger("NewDay.Contracts.ReadEndpoints") is { } logger)
             {
                 LogZoneFailed(logger, e, company.Value, CompanyTime.FallbackTimeZone);
+            }
+
+            return null;
+        }
+    }
+
+    /// <summary>
+    /// The company's collation for the lists a read sorts in memory (docs/specs/list-usability-2.md section 7), asked once
+    /// per company and remembered (<see cref="ReadSideProviders.CompanyCollationAsync"/>). Providers are pure, so a failure
+    /// is a bug: it is logged as an error and the read is refused as unavailable (null), never answered in another order
+    /// than the company's indexes (whose cursors would then skip or repeat rows).
+    /// </summary>
+    [System.Diagnostics.CodeAnalysis.SuppressMessage("Design", "CA1031:Do not catch general exception types", Justification = "Any provider failure refuses the read with 503; cancellation is rethrown.")]
+    private static async Task<TextCollation?> CompanyCollationAsync(IServiceProvider services, Caller caller, CompanyId company, IStateStore state, CancellationToken cancellationToken)
+    {
+        if (company.Value == Guid.Empty || services.GetService<ModuleCatalog>() is not { } catalog)
+        {
+            return TextCollation.Invariant;
+        }
+
+        try
+        {
+            return await catalog.CompanyCollationAsync(company, caller.Context, state, cancellationToken).ConfigureAwait(false);
+        }
+        catch (Exception e) when (e is not OperationCanceledException)
+        {
+            if (services.GetService<ILoggerFactory>()?.CreateLogger("NewDay.Contracts.ReadEndpoints") is { } logger)
+            {
+                LogCollationFailed(logger, e, company.Value);
             }
 
             return null;
@@ -858,7 +894,10 @@ internal static partial class ReadEndpoints
     [LoggerMessage(Level = LogLevel.Warning, Message = "The time zone of company {Company} could not be read; today is the {Fallback} date for this read.")]
     private static partial void LogZoneFailed(ILogger logger, Exception exception, Guid company, string fallback);
 
+    [LoggerMessage(Level = LogLevel.Error, Message = "The collation of company {Company} could not be read; the read is refused as unavailable.")]
+    private static partial void LogCollationFailed(ILogger logger, Exception exception, Guid company);
+
     private static IResult Unavailable() =>
         ExplainEndpoints.Refused(StatusCodes.Status503ServiceUnavailable, new TypedError(
-            ContractErrorCodes.ReadUnavailable, "Reading is not available on this server: no kernel is configured.", rule: "kernel-installed"));
+            ContractErrorCodes.ReadUnavailable, "Reading is not available on this server: no kernel is configured, or the company's list order could not be read.", rule: "kernel-installed"));
 }

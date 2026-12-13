@@ -8,6 +8,7 @@ import { useSession } from '../shell/session';
 import { useDocumentTitle } from '../shell/useDocumentTitle';
 import { addressValue, DateField, emptyFields, FailureNotice, focusFirstEmptyDate, failureOf, GL_PAGE_SIZE, PartyLink, readOptions, ReadOptionsNote, ReportActions, useCompanyDates, useLineExplain, useReportRequest, type Failure } from './common';
 import { csvFileName, downloadCsv, glDetailCsv } from './csv';
+import { NO_AUTOFILL } from '../widgets/noAutofill';
 
 /*
  * The G/L detail at /reports/gl-detail (spec docs/specs/reports-and-navigation-ui.md RN30-RN33): per account the
@@ -233,7 +234,7 @@ function GlDetailForm({ from, to, accounts, onRun }: { from: string; to: string;
         <label className="field-label" htmlFor={`${id}-accounts`}>
           {t('reports.accounts')}
         </label>
-        <input
+        <input {...NO_AUTOFILL}
           id={`${id}-accounts`}
           className="input"
           type="text"

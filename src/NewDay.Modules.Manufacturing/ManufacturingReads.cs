@@ -9,11 +9,14 @@ namespace NewDay.Modules.Manufacturing;
 internal static class ManufacturingReads
 {
     private const string WorkCenterLookupIndex = "manufacturing.work-center-lookup";
+
+    /// <summary>Version 2 (list-usability-2 section 7, #327): word keys folded (marks off), so a search without accents is a prefix read.</summary>
+    private const int WorkCenterLookupVersion = 2;
     private const string WhereUsedIndex = "manufacturing.bom-where-used";
     private const string ComponentFilter = "componentItemNo";
 
     public static void Register(IModuleBuilder builder) => builder
-        .ListIndex<WorkCenterState>(WorkCenterLookupIndex, ManufacturingStreams.WorkCenterCategory, (s, w) => ListKeys.Lookup(ListKeys.Company(s), w.Code, WorkCenterOption(w)))
+        .ListIndex<WorkCenterState>(WorkCenterLookupIndex, WorkCenterLookupVersion, ManufacturingStreams.WorkCenterCategory, (s, w) => ListKeys.Lookup(ListKeys.Company(s), w.Code, WorkCenterOption(w)))
         .ListIndex<BomWhereUsedState>(WhereUsedIndex, ManufacturingStreams.WhereUsedCategory, WhereUsedEntries)
         .Lookup(new LookupDefinition(
             ManufacturingReadNames.WorkCenter,

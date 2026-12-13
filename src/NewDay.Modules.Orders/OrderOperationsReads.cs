@@ -251,6 +251,9 @@ internal static class OrderOperationsReads
     private const string PurchaseReturnIndex = "orders.purchase-return-list";
     private const string SalesReturnIndex = "orders.sales-return-list";
     private const string SalesReturnLookupIndex = "orders.sales-return-lookup";
+
+    /// <summary>Version 2 (list-usability-2 section 7, #327): word keys folded (marks off), so a search without accents is a prefix read.</summary>
+    private const int SalesReturnLookupVersion = 2;
     private const string PostingSetupIndex = "orders.posting-setup-list";
 
     private static Dictionary<string, string> Map(params (string Key, string Value)[] pairs) =>
@@ -261,7 +264,7 @@ internal static class OrderOperationsReads
         builder
             .ListIndex<PurchaseReturnState>(PurchaseReturnIndex, OrderStreams.PurchaseReturnCategory, (s, r) => DocumentEntries(s, r.PostingDate, r.No, "vendor", r.VendorId))
             .ListIndex<SalesReturnState>(SalesReturnIndex, OrderStreams.SalesReturnCategory, (s, r) => DocumentEntries(s, r.PostingDate, r.No, "customer", r.CustomerId))
-            .ListIndex<SalesReturnState>(SalesReturnLookupIndex, OrderStreams.SalesReturnCategory, (s, r) => ListKeys.Lookup(ListKeys.Company(s), ListKeys.Number(r.No), SalesReturnOption(r)))
+            .ListIndex<SalesReturnState>(SalesReturnLookupIndex, SalesReturnLookupVersion, OrderStreams.SalesReturnCategory, (s, r) => ListKeys.Lookup(ListKeys.Company(s), ListKeys.Number(r.No), SalesReturnOption(r)))
             .ListIndex<OrderPostingSetupState>(PostingSetupIndex, OrderStreams.PostingSetupCategory, (s, p) => [new(ListKeys.Company(s), p.ProductGroup)])
             .RecordRead(RecordReadDefinition.For<PurchaseReturnView>(OrderReadNames.PurchaseReturn, OrderStreams.PurchaseReturnCategory, ReadPurchaseReturnAsync) with
             {

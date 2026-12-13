@@ -332,3 +332,13 @@ the company. `company.create` then moves the context to its new company, also wh
 - MCP tool input schemas are reduced to keywords every LLM provider accepts (`McpToolSchema`); the full schema is in
   OpenAPI and the UI metadata.
 - The public `GET /openapi/v1.json` never shows a company's custom fields; the company's document needs authentication.
+
+## Company collation on reads (#327)
+
+`ReadEndpoints.ScopeOfAsync` sets `ReadScope.Collation` per read from the slot `company.collation` ([list-usability-2 section 7](../../specs/list-usability-2.md)), so lists
+sorted in memory order names as the company's list indexes do, on REST and MCP alike. A provider that fails never fails
+the read: a warning is logged and the read sorts in the invariant order (as the company time zone falls back).
+
+Review of #327: `ScopeOfAsync` asks `ReadSideProviders.CompanyCollationAsync` (remembered per company after the first
+read). A provider that fails is a bug (providers are pure): the error is logged and the read is refused with the typed
+503 `read.not-available` (`ScopeOfAsync` answers null), never answered in another order than the company's indexes.

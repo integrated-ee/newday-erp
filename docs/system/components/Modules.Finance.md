@@ -461,3 +461,10 @@ company up to date (CA41).
   supported (currencies spec, "Not in this slice").
 - A pack larger than 99 missing steps must be split; a pack applied in the same plan as an in-company
   `company.create` has 86 steps left and fails with the kernel's plan-length error (ADR 0005 item 9).
+
+## Language-aware account names (#327)
+
+Spec [list-usability-2 section 7](../../specs/list-usability-2.md) (LV96). `finance.account-list` (v3) keys its `{company}|sort:name` partition by the name in the company's
+collation (an Estonian company: Arveldusarve, Šokolaadimüük, Žiroarved, Tulud, Õigusabi, Ärikulud, …; another country
+keeps the invariant order). `finance.account-lookup`, `finance.posting-account-lookup` and `finance.currency-lookup`
+(v2) fold their word keys, so a search without accents finds accented names.

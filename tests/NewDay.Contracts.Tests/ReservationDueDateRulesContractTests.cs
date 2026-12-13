@@ -28,11 +28,11 @@ public sealed class ReservationDueDateRulesContractTests
 
     private static readonly Lazy<JsonObject> Metadata = new(() => Contracts.Value.ToUiMetadata());
 
-    /// <summary>Main's nine rules at 97c4ff59 (rule-bindings.md §6 as bank-entry-rules left it) and planning.draft-order-join (#610, PX109).</summary>
+    /// <summary>Main's nine rules at 97c4ff59 (rule-bindings.md §6 as bank-entry-rules left it) and planning.draft-order-join (#610, PX109) and reporting.annual-report-line (#89, docs/specs/annual-report.md).</summary>
     private static readonly string[] MainRules =
     [
         "bank.entry-proposal", "follow-up.signals", "planning.cut-candidate-order", "planning.demand-order", "planning.draft-order-join", "planning.lot-size", "planning.sourcing-choice",
-        "planning.supply-order", "projects.invoice-line-text", "purchase.price", "sales.price",
+        "planning.supply-order", "projects.invoice-line-text", "purchase.price", "reporting.annual-report-line", "sales.price",
     ];
 
     private static SystemCompanyInfo DemoCompany() =>
@@ -74,7 +74,7 @@ public sealed class ReservationDueDateRulesContractTests
         Assert.Equal(
             [.. MainRules.Concat([ReserveSlot, DueDateSlot, NumberingSlot]).Order(StringComparer.Ordinal)],
             DemoCompany().Rules.Select(r => r.Slot).Order(StringComparer.Ordinal).ToArray());
-        Assert.Equal(14, DemoCompany().Rules.Count); // RDN1's twelve; planning C1 (#610, PX109) adds planning.draft-order-join, so thirteen; sales-assistant (#582) adds follow-up.signals, so fourteen.
+        Assert.Equal(15, DemoCompany().Rules.Count); // RDN1's twelve; planning C1 (#610, PX109) adds planning.draft-order-join, so thirteen; the annual report (#89, docs/specs/annual-report.md) adds reporting.annual-report-line, so fourteen; sales-assistant (#582) adds follow-up.signals, so fifteen.
     }
 
     [Theory]

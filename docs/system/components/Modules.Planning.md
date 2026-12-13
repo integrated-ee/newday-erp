@@ -391,3 +391,8 @@ improve a cut plan, simulate and save, and never to accept.
 - The total-rows cap stays as the spec has it (MRP45b).
 - The MCP tool's route operation is the member read `home.read`, the same access every member has to
   `GET /queries/planning.plan`.
+
+## Company collation in scheduled proposals (#327)
+
+`PlanningProposalsInput` resolves the company's collation (`ReadScope.CollationAsync`) on the scope the host gives it,
+so lists sorted in memory during a scheduled read order names as the company's indexes do ([list-usability-2 section 7](../../specs/list-usability-2.md)).

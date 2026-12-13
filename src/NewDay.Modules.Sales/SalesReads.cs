@@ -10,14 +10,20 @@ namespace NewDay.Modules.Sales;
 /// </summary>
 internal static class SalesReads
 {
-    /// <summary>Customers by name ignoring case (then id); partition <c>{company}</c>.</summary>
+    /// <summary>Customers by name in the company's collation (then id); partition <c>{company}</c>.</summary>
     internal const string CustomerIndex = "sales.customer-list";
+
+    /// <summary>Version 2 (list-usability-2 section 7, #327): the name's prefix in the company's collation.</summary>
+    private const int CustomerIndexVersion = 2;
 
     /// <summary>The customer lookup: display order by name, word starts of name and registration number.</summary>
     internal const string CustomerLookupIndex = "sales.customer-lookup";
 
-    /// <summary>Version 2 (spec slice-4/parties decision 8): the option's detail and search keys have the customer's number.</summary>
-    private const int CustomerLookupVersion = 2;
+    /// <summary>
+    /// Version 3 (list-usability-2 section 7, #327): display order in the company's collation, word keys folded (marks off).
+    /// Version 2 (spec slice-4/parties decision 8): the option's detail and search keys have the customer's number.
+    /// </summary>
+    private const int CustomerLookupVersion = 3;
 
     /// <summary>
     /// Invoices by posting date, then number in number order (read descending: newest first); per company, per customer
@@ -25,8 +31,8 @@ internal static class SalesReads
     /// </summary>
     internal const string InvoiceIndex = "sales.invoice-list";
 
-    /// <summary>Version 2 (list-usability): status and sort partitions.</summary>
-    private const int InvoiceIndexVersion = 2;
+    /// <summary>Version 3 (list-usability-2 section 7, #327): the customer name sort in the company's collation. Version 2 (list-usability): status and sort partitions.</summary>
+    private const int InvoiceIndexVersion = 3;
 
     /// <summary>
     /// The invoice lookup: the invoices that can still be credited (its one user is the credit memo's invoice), in number
@@ -35,16 +41,17 @@ internal static class SalesReads
     internal const string InvoiceLookupIndex = "sales.invoice-lookup";
 
     /// <summary>
-    /// Version 3 (issued-numbers-and-annex-warnings IN13): the detail starts with the issued number, so the picker finds an
-    /// invoice by it. Version 2 (ui-polish U11): credited invoices left out, detail with date and total.
+    /// Version 4 (list-usability-2 section 7, #327): word keys folded (marks off). Version 3 (issued-numbers-and-annex-warnings
+    /// IN13): the detail starts with the issued number, so the picker finds an invoice by it. Version 2 (ui-polish U11):
+    /// credited invoices left out, detail with date and total.
     /// </summary>
-    private const int InvoiceLookupVersion = 3;
+    private const int InvoiceLookupVersion = 4;
 
     /// <summary>Credit memos as invoices; per company, per customer and per credited invoice, and per sortable column.</summary>
     internal const string CreditMemoIndex = "sales.credit-memo-list";
 
-    /// <summary>Version 2 (list-usability): sort partitions.</summary>
-    private const int CreditMemoIndexVersion = 2;
+    /// <summary>Version 3 (list-usability-2 section 7, #327): the customer name sort in the company's collation. Version 2 (list-usability): sort partitions.</summary>
+    private const int CreditMemoIndexVersion = 3;
 
     /// <summary>
     /// The credit memo lookup: the credit memos that can still be reversed (its one user is <c>sales.reverse-credit-memo</c>:
@@ -52,6 +59,9 @@ internal static class SalesReads
     /// and detail.
     /// </summary>
     internal const string CreditMemoLookupIndex = "sales.credit-memo-lookup";
+
+    /// <summary>Version 2 (list-usability-2 section 7, #327): word keys folded (marks off).</summary>
+    private const int CreditMemoLookupVersion = 2;
 
     /// <summary>The order of the document lists without <c>sort</c>: newest first (paged-read-models L21).</summary>
     private static readonly QuerySort NewestFirst = new("postingDate", Descending: true);
@@ -62,14 +72,14 @@ internal static class SalesReads
     internal static IModuleBuilder Register(IModuleBuilder builder)
     {
         builder
-            .ListIndex<CustomerState>(CustomerIndex, SalesStreams.CustomerCategory, (stream, c) => [new(ListKeys.Company(stream), ListKeys.PersonalText(c.Name))])
-            .ListIndex<CustomerState>(CustomerLookupIndex, CustomerLookupVersion, SalesStreams.CustomerCategory, (stream, c) => ListKeys.PersonalLookup(ListKeys.Company(stream), ListKeys.PersonalText(c.Name), CustomerOption(c)))
-            .ListIndex<SalesInvoiceState>(InvoiceIndex, InvoiceIndexVersion, SalesStreams.InvoiceCategory, (stream, s) => ListKeys.DocumentEntries(
+            .ListIndex<CustomerState>(CustomerIndex, CustomerIndexVersion, SalesStreams.CustomerCategory, (stream, c, collation) => [new(ListKeys.Company(stream), ListKeys.PersonalText(c.Name, collation))])
+            .ListIndex<CustomerState>(CustomerLookupIndex, CustomerLookupVersion, SalesStreams.CustomerCategory, (stream, c, collation) => ListKeys.PersonalLookup(ListKeys.Company(stream), ListKeys.PersonalText(c.Name, collation), CustomerOption(c)))
+            .ListIndex<SalesInvoiceState>(InvoiceIndex, InvoiceIndexVersion, SalesStreams.InvoiceCategory, (stream, s, collation) => ListKeys.DocumentEntries(
                 ListKeys.Company(stream),
                 s.Invoice.PostingDate,
                 s.Invoice.No,
                 [("customer", s.Invoice.CustomerId.ToString("D")), ("status", InvoiceStatusOf(s))],
-                [("number", null), ("customerName", ListKeys.PersonalText(s.Invoice.CustomerName)), ("dueDate", ListKeys.Date(s.Invoice.DueDate))]))
+                [("number", null), ("customerName", ListKeys.PersonalText(s.Invoice.CustomerName, collation)), ("dueDate", ListKeys.Date(s.Invoice.DueDate))]))
             .ListIndex<SalesInvoiceState>(
                 InvoiceLookupIndex,
                 InvoiceLookupVersion,
@@ -79,14 +89,15 @@ internal static class SalesReads
                 CreditMemoIndex,
                 CreditMemoIndexVersion,
                 SalesStreams.CreditMemoCategory,
-                (stream, s) => ListKeys.DocumentEntries(
+                (stream, s, collation) => ListKeys.DocumentEntries(
                     ListKeys.Company(stream),
                     s.CreditMemo.PostingDate,
                     s.CreditMemo.No,
                     [("customer", s.CreditMemo.CustomerId.ToString("D")), ("invoice", s.CreditMemo.InvoiceNo)],
-                    [("number", null), ("customerName", ListKeys.PersonalText(s.CreditMemo.CustomerName))]))
+                    [("number", null), ("customerName", ListKeys.PersonalText(s.CreditMemo.CustomerName, collation))]))
             .ListIndex<SalesCreditMemoState>(
                 CreditMemoLookupIndex,
+                CreditMemoLookupVersion,
                 SalesStreams.CreditMemoCategory,
                 (stream, s) => Reversible(s) ? ListKeys.PersonalLookup(ListKeys.Company(stream), ListKeys.Number(s.CreditMemo.No), CreditMemoOption(s)) : [])
             .RecordRead(RecordReadDefinition.For<CustomerView>(SalesReadNames.Customer, SalesStreams.CustomerCategory, ReadCustomerAsync) with
@@ -420,14 +431,18 @@ internal static class SalesReads
     private static bool InRange(QueryRange? range, DateOnly date) =>
         range is null || ((range.From is not { } from || date >= from) && (range.To is not { } to || date <= to));
 
-    internal static Task<IReadOnlyList<LookupOption>> CustomerLookupAsync(ReadScope scope, string text, int limit, CancellationToken cancellationToken) =>
-        scope.PersonalLookupAsync(
+    internal static async Task<IReadOnlyList<LookupOption>> CustomerLookupAsync(ReadScope scope, string text, int limit, CancellationToken cancellationToken)
+    {
+        // The found options in the index's display order: the name's prefix in the company's collation.
+        var collation = await scope.CollationAsync(cancellationToken).ConfigureAwait(false);
+        return await scope.PersonalLookupAsync(
             CustomerLookupIndex,
             text,
             limit,
             r => r.State is CustomerState c ? CustomerOption(c) : null,
-            r => ListKeys.PersonalText(((CustomerState)r.State).Name),
-            cancellationToken);
+            r => ListKeys.PersonalText(((CustomerState)r.State).Name, collation),
+            cancellationToken).ConfigureAwait(false);
+    }
 
     private static Task<IReadOnlyList<LookupOption>> CreditMemoLookupAsync(ReadScope scope, string text, int limit, CancellationToken cancellationToken) =>
         scope.PersonalLookupAsync(

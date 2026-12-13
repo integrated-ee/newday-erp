@@ -63,6 +63,8 @@ public sealed class EstonianLocalizationModule : IModule, ISystemTemplateSource,
             .Provide(InventorySlots.PackSetups, new InventorySetupProvider())
             .Provide(PartySlots.Numbers, new EstonianPartyNumbers.Provider())
             .Provide(PartySlots.RegistrationNumberForm, new EstonianPartyNumbers.FormProvider())
+            // Lists of an Estonian company in the Estonian alphabet (docs/specs/list-usability-2.md section 7).
+            .Provide(TextCollations.Company, new EstonianCollation.Provider())
             // Personal data: how long a record must be kept before the person's data in it can be erased (RPS §12).
             .Provide(PersonalDataSlots.Retention, new EstonianRetention());
 

@@ -337,7 +337,7 @@ public sealed partial class ScopeCatalog
             new(NewDayScopes.VatFile, "File and amend tax returns and set the first period filed", ["vat.file-return", "vat.amend-return", "vat.set-first-period"], Label("Tax returns", "Maksudeklaratsioonid")),
             new(NewDayScopes.EmailSend, "Send posted documents by email", ["email.send"], Label("Send email", "E-kirjade saatmine")),
             // Exact names, not reporting.*: a wildcard would overlap reporting.read and grant the admin scope to every set that may read reports.
-            new(NewDayScopes.ReportingAdmin, "Define the company's reports", ["reporting.define-report"], Label("Report definitions", "Aruannete määramine")),
+            new(NewDayScopes.ReportingAdmin, "Define the company's reports", ["reporting.define-report", "annual-report.set-mapping", "annual-report.set-comparatives"], Label("Report definitions", "Aruannete määramine")),
             new(NewDayScopes.ReportingRead, "Run reports, explain their numbers and read the G/L detail and aged reports", [NewDayScopes.ReportingRead], Label("Reports", "Aruanded")),
 
 

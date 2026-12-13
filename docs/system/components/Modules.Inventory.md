@@ -621,3 +621,9 @@ archived company out: its cycle plans are not asked for. Costing that follows a 
   steps; the plan limit is 250 since ADR 0032 (consequences).
 - M5 (#524): a trace with many nodes reachable by several paths (a wide lattice) can hit the 6 KB cursor limit and is
   refused `trace.cursor-too-large`; read it with a smaller `maxDepth`. Bin moves and transfers are not traced (E69).
+
+## Accent-insensitive lookups (#327)
+
+Spec [list-usability-2 section 7](../../specs/list-usability-2.md): lookup word keys are folded (`ListKeys.SearchFold`, marks off), so the item, location, lot, document and cost version lookups raised their definition version to 2
+and are rebuilt on the next start; a search without accents (`pohja`) finds accented options. Their sort keys are
+unchanged (names in this module's lists keep the invariant order; a collated order can follow with the same overload).

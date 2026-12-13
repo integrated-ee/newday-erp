@@ -297,3 +297,9 @@ PC50–PC56, PC60–PC63), `GeneralJournalUi*Tests`, `RecurringJournalUi*Tests`.
 - No record or list for revaluations.
 - Year-end: one closing entry per close, to one result account; no automatic carry-forward of retained earnings
   between equity accounts and no undo of a hard close (year-end-close "Known limits").
+
+## Accent-insensitive lookups (#327)
+
+Spec [list-usability-2 section 7](../../specs/list-usability-2.md): lookup word keys are folded (`ListKeys.SearchFold`, marks off), so the recurring journal list (`ledger.recurring-journal-list`, a lookup index) raised its definition version to 2
+and is rebuilt on the next start; a search without accents (`pohja`) finds accented options. Their sort keys are
+unchanged (names in this module's lists keep the invariant order; a collated order can follow with the same overload).

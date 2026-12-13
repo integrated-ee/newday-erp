@@ -84,6 +84,11 @@ public sealed partial class PostgresKernel : IKernel, IPlanLimits, IKernelHistor
     /// <summary>The installed modules.</summary>
     public ModuleCatalog Catalog { get; }
 
+    /// <summary>This kernel's memory of each company's collation (docs/specs/list-usability-2.md section 7).</summary>
+    private CompanyCollationCache CollationCache => _collationCache ??= new CompanyCollationCache(Catalog);
+
+    private CompanyCollationCache? _collationCache;
+
     /// <summary>
     /// The subjects' key store this kernel seals and opens personal data with (spec personal-data decision 4): give it to
     /// an <see cref="EventSubscriber"/> or <see cref="ReadModelProjector"/> of the same database.
@@ -492,7 +497,8 @@ public sealed partial class PostgresKernel : IKernel, IPlanLimits, IKernelHistor
             insert.BatchCommands.Add(Sql.Command("DELETE FROM list_index"));
             insert.BatchCommands.Add(Sql.Command("DELETE FROM sync_projection"));
             insert.BatchCommands.Add(UpsertStreams(streams, _personal.Keyring()));
-            insert.BatchCommands.Add(InsertListIndexEntries(streams));
+            // Every state is folded here, so the company collation is read from them (docs/specs/list-usability-2.md section 7).
+            insert.BatchCommands.Add(InsertListIndexEntries(streams, new RowsStateView(streams, null)));
             insert.BatchCommands.Add(RecordListIndexes(Catalog.ListIndexes.Keys));
             insert.BatchCommands.Add(RecordSyncProjections(Catalog.SyncProjections.Keys));
             await insert.ExecuteNonQueryAsync(cancellationToken).ConfigureAwait(false);
@@ -1230,7 +1236,8 @@ public sealed partial class PostgresKernel : IKernel, IPlanLimits, IKernelHistor
             }
 
             batch.BatchCommands.Add(Sql.Command("DELETE FROM list_index_entry WHERE index_name = ANY($1)", (object)build));
-            batch.BatchCommands.Add(InsertListIndexEntries(states, build.ToHashSet(StringComparer.Ordinal)));
+            var collationView = new RowsStateView(states, new PgStateView(connection, transaction, Catalog, default, _personal.Keyring()));
+            batch.BatchCommands.Add(InsertListIndexEntries(states, collationView, build.ToHashSet(StringComparer.Ordinal)));
             batch.BatchCommands.Add(RecordListIndexes(build));
         }
 
@@ -1379,13 +1386,14 @@ public sealed partial class PostgresKernel : IKernel, IPlanLimits, IKernelHistor
             while (await reader.ReadAsync(cancellationToken).ConfigureAwait(false))
             {
                 var name = reader.GetString(0);
-                if (!indexes.TryGetValue(name, out var category))
+                if (!indexes.ContainsKey(name))
                 {
                     removedIndexes.Add(name);
                 }
-                else if (category == reader.GetString(1) && versions[name] == reader.GetInt32(2))
+                else if (BuiltFrom(name) == reader.GetString(1) && versions[name] == reader.GetInt32(2))
                 {
-                    // An index moved to another category, or at another definition version, is built again.
+                    // An index moved to another category, at another definition version, or (keyed by the company
+                    // collation) built with other collation providers or versions (list-usability-2 section 7), is built again.
                     builtIndexes.Add(name);
                 }
             }
@@ -1427,7 +1435,25 @@ public sealed partial class PostgresKernel : IKernel, IPlanLimits, IKernelHistor
         public bool IsEmpty => SyncProjections.Count == 0 && RemovedSyncProjections.Count == 0 && ListIndexes.Count == 0 && RemovedListIndexes.Count == 0;
     }
 
-    /// <summary>The statement that records list indexes as built at their current category and version (inserts or updates their rows).</summary>
+    /// <summary>
+    /// What <c>list_index.category</c> records an index as built from: its category, and for an index keyed by the company
+    /// collation (docs/specs/list-usability-2.md section 7, #327) also <c>|collation:</c> and the
+    /// <see cref="ModuleCatalog.CollationFingerprint"/> when there is one. A change of either rebuilds the index on first
+    /// use (<see cref="PendingBuildAsync"/>), so a collation provider installed, removed or at a new version re-keys the
+    /// index without a definition version of the index's own module. An index built before has the bare category, which
+    /// is what it is built from while no module provides a collation.
+    /// </summary>
+    private string BuiltFrom(string index)
+    {
+        var category = Catalog.ListIndexes[index];
+        var fingerprint = Catalog.CollationFingerprint;
+        return fingerprint.Length > 0 && Catalog.CollatedListIndexes.Contains(index) ? category + "|collation:" + fingerprint : category;
+    }
+
+    /// <summary>
+    /// The statement that records list indexes as built at their current category (<see cref="BuiltFrom"/>) and version
+    /// (inserts or updates their rows).
+    /// </summary>
     private NpgsqlBatchCommand RecordListIndexes(IEnumerable<string> names)
     {
         var list = names.ToArray();
@@ -1438,7 +1464,7 @@ public sealed partial class PostgresKernel : IKernel, IPlanLimits, IKernelHistor
             ON CONFLICT (name) DO UPDATE SET category = excluded.category, version = excluded.version, built_at = excluded.built_at
             """,
             list,
-            list.Select(n => Catalog.ListIndexes[n]).ToArray(),
+            list.Select(BuiltFrom).ToArray(),
             list.Select(n => Catalog.ListIndexVersions[n]).ToArray());
     }
 
@@ -1451,12 +1477,19 @@ public sealed partial class PostgresKernel : IKernel, IPlanLimits, IKernelHistor
         """,
         (object)categories.ToArray());
 
-    /// <summary>The statement that inserts the list index entries of <paramref name="states"/> (of the given indexes only, or of all).</summary>
-    private NpgsqlBatchCommand InsertListIndexEntries(IEnumerable<(StreamId Stream, long Version, object? State)> states, HashSet<string>? only = null)
+    /// <summary>
+    /// The statement that inserts the list index entries of <paramref name="states"/> (of the given indexes only, or of all),
+    /// collated indexes in the collation of each state's company as <paramref name="collationView"/> answers it. At a commit,
+    /// <paramref name="committedView"/> is the committed state under the commit's own rows: the kernel remembers a company's
+    /// collation only from streams committed there (a rollback leaves nothing wrong behind).
+    /// </summary>
+    private NpgsqlBatchCommand InsertListIndexEntries(
+        IEnumerable<(StreamId Stream, long Version, object? State)> states, IStateView collationView, HashSet<string>? only = null, IStateView? committedView = null)
     {
+        var collations = CollationCache.For(collationView, committedView);
         var entries = states
             .Where(s => Catalog.HasListIndexes(s.Stream.Category))
-            .SelectMany(s => Catalog.ListIndexEntries(s.Stream, s.State).Where(p => only is null || only.Contains(p.Index)).Select(p => (s.Stream, Placement: p)))
+            .SelectMany(s => Catalog.ListIndexEntries(s.Stream, s.State, collations).Where(p => only is null || only.Contains(p.Index)).Select(p => (s.Stream, Placement: p)))
             .ToArray();
         return Sql.Command(
             """
@@ -1575,7 +1608,7 @@ public sealed partial class PostgresKernel : IKernel, IPlanLimits, IKernelHistor
             // as the commit would write them, and a decision whose entries are now invalid is taken again on the locked
             // view, where the plan runner refuses it kernel.invalid-index-key (docs/specs/paged-read-models.md L8). The rows
             // checked are the rows the commit writes.
-            if (decided is not null && !hot && !Changed(decided, view, context) && InvalidListIndexEntryAtCommit(projected = Project(decided, view)) is null)
+            if (decided is not null && !hot && !Changed(decided, view, context) && InvalidListIndexEntryAtCommit(projected = Project(decided, view), view) is null)
             {
                 break;
             }
@@ -1662,7 +1695,7 @@ public sealed partial class PostgresKernel : IKernel, IPlanLimits, IKernelHistor
         var sealedKeys = new Keys(context, committing, sealing);
         var head = await LogHeaderAsync(connection, transaction, context.Tenant, cancellationToken).ConfigureAwait(false);
         var personal = await ErasureWritesAsync(connection, transaction, context, decided, rows, head, now, cancellationToken).ConfigureAwait(false);
-        if (!await WriteAsync(connection, transaction, context, committing, sealedKeys, decided, rows, now, sealing, personal, cancellationToken).ConfigureAwait(false))
+        if (!await WriteAsync(connection, transaction, context, committing, sealedKeys, decided, rows, view, now, sealing, personal, cancellationToken).ConfigureAwait(false))
         {
             await transaction.RollbackAsync(cancellationToken).ConfigureAwait(false);
             if (decided.CommitsAs is not null)
@@ -1833,11 +1866,18 @@ public sealed partial class PostgresKernel : IKernel, IPlanLimits, IKernelHistor
     /// The refusal of the first state the commit would write (<see cref="Project"/> on the locked view) whose list index
     /// entries cannot be stored, as the plan runner checks them on its overlay; null when all can.
     /// </summary>
-    private TypedError? InvalidListIndexEntryAtCommit(IEnumerable<(StreamId Stream, long Version, object? State)> projected)
+    private TypedError? InvalidListIndexEntryAtCommit(IReadOnlyCollection<(StreamId Stream, long Version, object? State)> projected, PgStateView view)
     {
+        Func<StreamId, TextCollation>? collations = null;
         foreach (var (stream, _, state) in projected)
         {
-            if (Catalog.HasListIndexes(stream.Category) && Catalog.CheckListIndexEntries(stream, state) is { } error)
+            if (!Catalog.HasListIndexes(stream.Category))
+            {
+                continue;
+            }
+
+            collations ??= CollationCache.For(new RowsStateView(projected, view), view);
+            if (Catalog.CheckListIndexEntries(stream, state, collations) is { } error)
             {
                 return error;
             }
@@ -1879,7 +1919,7 @@ public sealed partial class PostgresKernel : IKernel, IPlanLimits, IKernelHistor
     /// </summary>
     private async Task<bool> WriteAsync(
         NpgsqlConnection connection, NpgsqlTransaction transaction, CommandContext context, CommandPlan plan, Keys keys,
-        PlanOutcome decided, IReadOnlyCollection<(StreamId Stream, long Version, object? State)> projected, DateTimeOffset now,
+        PlanOutcome decided, IReadOnlyCollection<(StreamId Stream, long Version, object? State)> projected, PgStateView view, DateTimeOffset now,
         PersonalDataKeyring sealing, PersonalWrites personal, CancellationToken cancellationToken)
     {
         await using var batch = new NpgsqlBatch(connection, transaction);
@@ -1997,7 +2037,8 @@ public sealed partial class PostgresKernel : IKernel, IPlanLimits, IKernelHistor
                     """,
                     indexed.Select(p => p.Stream.Category).ToArray(),
                     indexed.Select(p => p.Stream.Key).ToArray()));
-                batch.BatchCommands.Add(InsertListIndexEntries(indexed));
+                // Collated indexes in the company's collation, read from the commit's rows over the locked view (section 7).
+                batch.BatchCommands.Add(InsertListIndexEntries(indexed, new RowsStateView(projected, view), committedView: view));
             }
         }
 

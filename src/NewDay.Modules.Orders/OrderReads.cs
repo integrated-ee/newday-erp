@@ -360,6 +360,9 @@ internal static class OrderReads
 {
     private const string OrderIndex = "orders.purchase-order-list";
     private const string OrderLookupIndex = "orders.purchase-order-lookup";
+
+    /// <summary>Version 2 (list-usability-2 section 7, #327): word keys folded (marks off), so a search without accents is a prefix read.</summary>
+    private const int OrderLookupVersion = 2;
     private const string OpenLineIndex = "orders.open-order-lines";
 
     /// <summary>
@@ -370,11 +373,23 @@ internal static class OrderReads
     private const string OpenItemLineIndex = OrderStreams.OpenItemLineIndex;
     private const string ReceiptIndex = "orders.purchase-receipt-list";
     private const string ReceiptLookupIndex = "orders.purchase-receipt-lookup";
+
+    /// <summary>Version 2 (list-usability-2 section 7, #327): word keys folded (marks off), so a search without accents is a prefix read.</summary>
+    private const int ReceiptLookupVersion = 2;
     private const string NotInvoicedIndex = "orders.received-not-invoiced";
     private const string ToInvoiceLookupIndex = "orders.receipt-to-invoice";
+
+    /// <summary>Version 2 (list-usability-2 section 7, #327): word keys folded (marks off), so a search without accents is a prefix read.</summary>
+    private const int ToInvoiceLookupVersion = 2;
     private const string ReturnNotCreditedIndex = "orders.returned-not-credited";
     private const string ReturnLookupIndex = "orders.purchase-return-lookup";
+
+    /// <summary>Version 2 (list-usability-2 section 7, #327): word keys folded (marks off), so a search without accents is a prefix read.</summary>
+    private const int ReturnLookupVersion = 2;
     private const string ReturnToCreditLookupIndex = "orders.return-to-credit";
+
+    /// <summary>Version 2 (list-usability-2 section 7, #327): word keys folded (marks off), so a search without accents is a prefix read.</summary>
+    private const int ReturnToCreditLookupVersion = 2;
 
     /// <summary>The cursor prefix of the second part of <c>purchase.received-not-invoiced</c>: the return lines not credited.</summary>
     private const string ReturnCursor = "r~";
@@ -383,16 +398,16 @@ internal static class OrderReads
 
     internal static IModuleBuilder Register(IModuleBuilder builder) => builder
         .ListIndex<PurchaseOrderState>(OrderIndex, OrderStreams.PurchaseOrderCategory, OrderEntries)
-        .ListIndex<PurchaseOrderState>(OrderLookupIndex, OrderStreams.PurchaseOrderCategory, (s, o) => ListKeys.Lookup(ListKeys.Company(s), ListKeys.Number(o.No), OrderOption(o)))
+        .ListIndex<PurchaseOrderState>(OrderLookupIndex, OrderLookupVersion, OrderStreams.PurchaseOrderCategory, (s, o) => ListKeys.Lookup(ListKeys.Company(s), ListKeys.Number(o.No), OrderOption(o)))
         .ListIndex<PurchaseOrderState>(OpenLineIndex, OrderStreams.PurchaseOrderCategory, OpenLineEntries)
         .ListIndex<PurchaseOrderState>(OpenItemLineIndex, OrderStreams.PurchaseOrderCategory, OpenItemLineEntries)
         .ListIndex<PurchaseReceiptState>(ReceiptIndex, OrderStreams.PurchaseReceiptCategory, ReceiptEntries)
-        .ListIndex<PurchaseReceiptState>(ReceiptLookupIndex, OrderStreams.PurchaseReceiptCategory, (s, r) => ListKeys.Lookup(ListKeys.Company(s), ListKeys.Number(r.No), ReceiptOption(r)))
+        .ListIndex<PurchaseReceiptState>(ReceiptLookupIndex, ReceiptLookupVersion, OrderStreams.PurchaseReceiptCategory, (s, r) => ListKeys.Lookup(ListKeys.Company(s), ListKeys.Number(r.No), ReceiptOption(r)))
         .ListIndex<PurchaseReceiptState>(NotInvoicedIndex, OrderStreams.PurchaseReceiptCategory, NotInvoicedEntries)
-        .ListIndex<PurchaseReceiptState>(ToInvoiceLookupIndex, OrderStreams.PurchaseReceiptCategory, ToInvoiceEntries)
+        .ListIndex<PurchaseReceiptState>(ToInvoiceLookupIndex, ToInvoiceLookupVersion, OrderStreams.PurchaseReceiptCategory, ToInvoiceEntries)
         .ListIndex<PurchaseReturnState>(ReturnNotCreditedIndex, OrderStreams.PurchaseReturnCategory, ReturnNotCreditedEntries)
-        .ListIndex<PurchaseReturnState>(ReturnLookupIndex, OrderStreams.PurchaseReturnCategory, (s, r) => ListKeys.Lookup(ListKeys.Company(s), ListKeys.Number(r.No), ReturnOption(r)))
-        .ListIndex<PurchaseReturnState>(ReturnToCreditLookupIndex, OrderStreams.PurchaseReturnCategory, ReturnToCreditEntries)
+        .ListIndex<PurchaseReturnState>(ReturnLookupIndex, ReturnLookupVersion, OrderStreams.PurchaseReturnCategory, (s, r) => ListKeys.Lookup(ListKeys.Company(s), ListKeys.Number(r.No), ReturnOption(r)))
+        .ListIndex<PurchaseReturnState>(ReturnToCreditLookupIndex, ReturnToCreditLookupVersion, OrderStreams.PurchaseReturnCategory, ReturnToCreditEntries)
         .RecordRead(RecordReadDefinition.For<OrderPostingSetupView>(OrderReadNames.PostingSetup, OrderStreams.PostingSetupCategory, ReadSetupAsync) with { TitleField = "productGroup" })
         .RecordRead(RecordReadDefinition.For<PurchaseOrderView>(OrderReadNames.PurchaseOrder, OrderStreams.PurchaseOrderCategory, ReadOrderAsync) with
         {
