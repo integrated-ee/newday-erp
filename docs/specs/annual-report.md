@@ -92,7 +92,10 @@ this spec's PR. The ones Villem should look at first are in *Open questions*.
      else the default line, else none, with its source. The slot's check (rule-bindings decision 7) runs on **provider
      steps only, never on the initial value**: it refuses a line that is not one of the request's mappable lines, or a
      line of the wrong statement for the account's category (decision 6), and the read fails with
-     `kernel.rule-result-invalid` (AR27). A company row or default that does not fit is the built-in answer, which is
+     `kernel.rule-result-invalid` (AR27). Because the check runs on every provider step, it lets through a result
+     whose line equals the request's company row or default line: a provider that passes the built-in answer on
+     (`previous`) must not turn a stale company row or default into a refusal of the whole read, so the computation
+     reports it instead (AR33c). A company row or default that does not fit is the built-in answer, which is
      not checked by the slot, so the computation checks it after the slot and reports it as a read error
      (`annual-report.mapping-wrong-statement` or `annual-report.mapping-line-retired`, AR33). An outside app binds its
      own provider with `rule-binding.set` (for example, mapping by account tags). The slot is asked once per account
@@ -141,24 +144,37 @@ this spec's PR. The ones Villem should look at first are in *Open questions*.
    positive), plus the two legs of any accounts the company mapped to it.
 8. **One pure computation, used by the read and by the filing handler; explain by legs.**
    `AnnualReportComputation.Compute` is a pure function of the definition version, the rule's answers, the account
-   chart (number, name, category) and four `LedgerBalanceRows` per column (opening and movement legs, current and
-   prior), giving the statements, errors and warnings. The format and the writer then give the file. The legs are
-   read with the kernel's existing `LedgerBalances(from, to, ClosingEntries)`: the opening leg with `from` =
-   `DateOnly.MinValue`, the movement leg with the year's dates.
-   - **The filing handler** (`annual-report.record-filing`) reads them through `IReadContext.LedgerBalances`, which
-     records them in its read set, and asks the line rule through `reads.Provide`.
-   - **The read** gets the same rows from the same kernel query at one read instant (`ReadScope`'s ledger balance
-     read; if `ReadScope` has none, increment A adds `ReadScope.LedgerBalancesAsync(from, to, mode)` over the kernel
-     query that backs `IReadContext.LedgerBalances`, without changing it), and asks the rule through the read's rule
-     session (`ReadScope.Rules`).
+   chart (number, name, category) and four leg totals in all — two per column (opening and movement, current and
+   prior) — each a list of `(account, net)` in account order, giving the statements, errors and warnings. The format
+   and the writer then give the file. The legs are:
+   - current opening: `From` null, `To` first day − 1, closing entries included;
+   - current movement: first day to last day, closing entries excluded;
+   - the same two for the prior year (only when the prior column comes from the books).
 
-   Both run the same code on the same rows, so the hash a person saw in the preview is the hash the handler computes
-   when nothing was posted in between (AR65, AR68). The report engine (`ReportService`) does not compute the amounts.
-   **Explain:** every amount from the books carries its legs, a list of `CellQuery`: two for a balance sheet line (the
-   opening leg: `Measure` Net, the line's accounts, `From` null, `To` first day − 1, `ClosingEntries` Include; the
-   movement leg: `From` first day, `To` last day, `ClosingEntries` Exclude) and one for an income statement line.
-   Each leg is explained by the existing `POST /reports/explain` (`explain_report_cell`), unchanged. A `Total` line
-   explains to its operand lines. `CellQuery` is not changed.
+   Where the totals come from:
+   - **The read** gets them from the existing `ReadScope.Explain.ReadJournalBatchAsync`, one batch with four
+     `JournalLineQuery` totals (the legs above, `KnownAt` = the read instant: `knownAt` when given, else the run's
+     instant), `Position: true`, `PositionAt` = that instant. That is one snapshot, the journal position the preview
+     shows, and exactly the queries the legs' `CellQuery` explain with. Each leg's `JournalAccountTotals` gives the
+     per-account nets. So `knownAt` is honoured (AR7).
+   - **The filing handler** (`annual-report.record-filing`) reads `IReadContext.LedgerBalances(from, to, mode)` for the
+     same four legs (opening with `from` = `DateOnly.MinValue`), which records them in its read set, and sums the
+     `LedgerBalanceRows` over the global slots per account. It asks the line rule through `reads.Provide`.
+
+   Both are sums over the same committed lines, so with `knownAt` null and nothing posted in between the preview's
+   hash equals the handler's (AR65); a posting in between changes the handler's and it refuses (AR68). The read asks
+   the rule through the read's rule session (`ReadScope.Rules`). No Kernel or Kernel.Abstractions change; the report
+   engine (`ReportService`) does not compute the amounts.
+   **Explain:** every amount from the books carries its legs, a list of `CellQuery` built from the same queries:
+   - a balance sheet `Mapped` line: two (opening: `Measure` Net, the line's accounts, `From` null, `To` first day − 1,
+     `ClosingEntries` Include; movement: `From` first day, `To` last day, `ClosingEntries` Exclude);
+   - an income statement line: one (movement);
+   - the `YearResult` line: up to three — the movement over every income and expense account (flipped), and, when
+     the company mapped accounts to it, those accounts' opening and movement legs;
+   - a `Total` line or an entered amount: none (a total explains to its operand lines).
+
+   Each leg is explained by the existing `POST /reports/explain` (`explain_report_cell`), unchanged. `CellQuery` is
+   not changed.
 9. **Comparatives come from the books or from an entered record.** The prior year of fiscal year Y is found by
    explicit dates, never by "one year earlier" (`ReportPeriod.PriorYear` is not used): it is the fiscal year
    (Finance's `FiscalYears.Containing`) that contains Y's first day − 1, with its own first and last day, so an
@@ -270,9 +286,10 @@ this spec's PR. The ones Villem should look at first are in *Open questions*.
 | `annual-report.set-mapping` | `definition` (code), `rows`: `[{account, line}]`; `line` null removes the company's row (back to the default) | person or agent, `reporting.admin` | a new version of `annual-report.mapping/{company}:{definition}`; nothing when no row changes |
 | `annual-report.set-comparatives` | `definition`, `fiscalYearStart` (the year whose report shows them), `priorStart`, `amounts`: `[{line, amount}]` (empty list removes the record's amounts: a version with none, read as no record) | person or agent, `reporting.admin` | a new version of `annual-report.comparatives/{company}:{definition}:{fiscalYearStart}` holding `priorStart`, `priorEnd` (= `fiscalYearStart` − 1) and the amounts |
 
+| `annual-report.record-filing` (C) | `definition`, `fiscalYearStart`, `on`, `expectedHash` | **person only**, new scope `annual-report.file` | `annual-report.filed-by-hand` on `annual-report.year/{company}:{definition}:{fiscalYearStart}` |
+
 The scope `reporting.admin` (`ScopeCatalog`, which lists exact command names) gains `annual-report.set-mapping` and
 `annual-report.set-comparatives` next to `reporting.define-report`.
-| `annual-report.record-filing` (C) | `definition`, `fiscalYearStart`, `on`, `expectedHash` | **person only**, new scope `annual-report.file` | `annual-report.filed-by-hand` on `annual-report.year/{company}:{definition}:{fiscalYearStart}` |
 
 `annual-report.set-mapping`:
 - the definition is offered to the company (any version); else `annual-report.definition-unknown` (field `definition`);
@@ -301,7 +318,8 @@ The scope `reporting.admin` (`ScopeCatalog`, which lists exact command names) ga
 - the fiscal year exists and starts on `fiscalYearStart`; else `annual-report.fiscal-year-not-found`;
 - `on` is after its last day; else `annual-report.year-not-ended` (decision 12: `on` is the command's field; handlers
   have no clock);
-- the report computed now (with `on`, by `AnnualReportComputation` over `IReadContext.LedgerBalances`, decision 8)
+- the report computed now (with `on`, by `AnnualReportComputation` over `IReadContext.LedgerBalances` summed per
+  account, decision 8)
   has no errors; else those errors;
 - its file hash equals `expectedHash`; else `annual-report.file-changed` (args `expected`, `actual`; suggestion: read
   the report again).
@@ -317,7 +335,7 @@ OpenAPI and is an MCP read tool (spec mcp-parity).
 | Route | MCP tool | Answers |
 | --- | --- | --- |
 | `GET /annual-reports` | `list_annual_reports` | the definitions offered (code, labels, versions with `ValidFrom` and `Taxonomy`), and per fiscal year of the company: start, end, ended, ledger status, filings (number, date, hash), the latest filing's hash |
-| `GET /annual-reports/{definition}/{fiscalYearStart}?on=&knownAt=` | `get_annual_report` | `AnnualReportPreview`: definition code and version, taxonomy, `on`, fiscal year and prior year (dates, comparatives source `books`/`entered`/`none`), statements with lines (code, element, labels, kind, current, prior, each amount with its legs — a list of `CellQuery`, two for a balance sheet line, one for an income statement line, empty for a total or an entered amount — and, for a total, its operand lines), errors, warnings, `file` ({fileName, mediaType, content, sha256}) or null, journal position, read instant |
+| `GET /annual-reports/{definition}/{fiscalYearStart}?on=&knownAt=` | `get_annual_report` | `AnnualReportPreview`: definition code and version, taxonomy, `on`, fiscal year and prior year (dates, comparatives source `books`/`entered`/`none`), statements with lines (code, element, labels, kind, current, prior, each amount with its legs — a list of `CellQuery`: two for a balance sheet `Mapped` line, one for an income statement line, up to three for the `YearResult` line, none for a total or an entered amount (decision 8) — and, for a total, its operand lines), errors, warnings, `file` ({fileName, mediaType, content, sha256}) or null, journal position, read instant |
 | `GET /annual-reports/{definition}/{fiscalYearStart}/file?on=&knownAt=` | — (the file is `get_annual_report`'s `file.content`) | the file's bytes, `Content-Disposition: attachment` with the file name, the format's media type; 400 with the errors when the file cannot be written |
 | `GET /annual-reports/{definition}/mapping?fiscalYearStart=` | `get_annual_report_mapping` | every account of the chart in account order: number, name, category, effective line (or none), source (`company`, `default`, `rule`, `none`), the company row if any, and its amounts in the given year (both columns, from the books); unmapped accounts with an amount flagged |
 
@@ -340,12 +358,14 @@ AnnualReportLineRequest(CompanyId Company, string Definition, DateOnly Version,
 MappableLine(string Code, StatementKind Statement)                // BalanceAtEnd | ChangeOverYear
 AnnualReportLineResult(string? Line, AnnualReportLineSource Source)   // Company | Default | Rule | None
 // initial: CompanyLine → Company, else DefaultLine → Default, else None. Pure over the request.
-// check (provider steps only): Line null, or in Lines with a Statement that fits Category.
+// check (provider steps only): Line null; or Line equals CompanyLine or DefaultLine (the built-in's answer passed
+// through, reported by the computation as in AR33); or in Lines with a Statement that fits Category.
 
 IAnnualReportFormat { string Code; AnnualReportFormatResult Write(AnnualReportFormatInput input); }
 AnnualReportFormatInput(definition version, computed report (statements, lines, current and prior amounts,
                         fiscal year and prior year dates), filer (name, registration number or null, country), on)
-XbrlInstance(SchemaRef, Namespaces, EntityScheme, EntityIdentifier, Facts)
+XbrlInstance(SchemaRef, Namespaces, EntityScheme, EntityIdentifier, Period dates (CY, PY or null), Facts)
+// No contexts in the contract: the writer derives them from the facts' ContextBase and Members (decision 15).
 XbrlFact(Element, ContextBase /* CY_END | CY | PY_END | PY */, IReadOnlyList<XbrlMember> Members, decimal Value)
 XbrlMember(string Dimension, string Member)                          // QNames, written as xbrldi:explicitMember
 AnnualReportFormatResult(AnnualReportFile? File, IReadOnlyList<TypedError> Errors)
@@ -467,7 +487,8 @@ identifier, and file name `t-{registration}-{yyyy}.xbrl`, media type `applicatio
 | AR30 | Givens; account 1700 Equipment (asset) added; a journal 31 Dec 2026: 1700 +100.00 / 1000 −100.00 | AR1 | `file` null; errors exactly [`annual-report.account-unmapped` (field `mapping`, args account 1700, name Equipment, amount 100.00, column current; suggestion `annual-report.set-mapping` {definition T-AR, account 1700})]; the statements are still returned (`CASH` 2840.00, `ASSETS` 3460.00); the current column's checks are not evaluated (decision 13), so the unmapped amount is reported once |
 | AR31 | Givens; fiscal year 2025 with E0, **not** closed | AR1 | Errors exactly [`annual-report.earlier-result-not-closed` (amount −100.00, asOf 2026-01-01, column current, suggestion `year-end.close` 2025-01-01)]; the current column's checks are not evaluated; the prior column (2025, from the books) passes its checks. `file` null. After `year-end.close` 2025: AR6 |
 | AR32 | Givens; account 1700 added with no amounts | AR1 | No error: a zero account need not be mapped |
-| AR33 | (a) Givens; account 1700 Equipment (asset) mapped to `CASH`; then 1700's category changed to expense (`account.update`, allowed while it has no lines) and 1700 +100.00 / 1000 −100.00 posted on 31 Dec 2026. (b) Givens; the company's row 2950 → `RETAINED` saved while the test module offers only version 2020-01-01; then the test host is rebuilt with the test module also offering version 2027-01-01 of `T-AR`, which has no `RETAINED` (a newer module version) | (a) AR1; (b) AR1 (its `on` 2027-03-15 picks 2027-01-01) | (a) Error `annual-report.mapping-wrong-statement` (field `mapping`, account 1700, category expense, line `CASH`, statement BS). (b) Error `annual-report.mapping-line-retired` (field `mapping`, account 2950, line `RETAINED`, version 2027-01-01). Both suggest `annual-report.set-mapping`; `file` null; neither is `kernel.rule-result-invalid`, because the slot's check does not apply to the built-in answer (decision 3). A wrong row on an account without amounts is listed by `get_annual_report_mapping` but is not an error of the report |
+| AR33 | (a) Givens; account 1700 Equipment (asset) mapped to `CASH`; then 1700's category changed to expense (`account.update`, allowed while it has no lines) and 1700 +100.00 / 1000 −100.00 posted on 31 Dec 2026. (b) AR6's givens (2025 closed, so 2950 holds −100.00); the company's row 2950 → `RETAINED` saved while the test module offers only version 2020-01-01; then the test host is rebuilt with the test module also offering version 2027-01-01 of `T-AR`, which has no `RETAINED` line and whose `EQUITY` formula is `CAPITAL + RESULT` (a newer module version) | (a) AR1; (b) AR1 (its `on` 2027-03-15 picks 2027-01-01) | (a) Error `annual-report.mapping-wrong-statement` (field `mapping`, account 1700, category expense, line `CASH`, statement BS). (b) Error `annual-report.mapping-line-retired` (field `mapping`, account 2950, line `RETAINED`, version 2027-01-01). Both suggest `annual-report.set-mapping`; `file` null; neither is `kernel.rule-result-invalid`, because the slot's check does not apply to the built-in answer (decision 3). A wrong row on an account without amounts is listed by `get_annual_report_mapping` but is not an error of the report |
+| AR33c | AR26's binding (`t.by-name`, passing `previous` on for every account but 1000) and AR33(a) | AR1 | As AR33(a): error `annual-report.mapping-wrong-statement` for 1700, not `kernel.rule-result-invalid`: the provider passed on the built-in's company row, which the check lets through (decision 3) |
 | AR34 | Givens; the company has no registration number | AR1 | The test format's own error `t.registration-required` (field `registrationNumber`, suggestion `company.set-details`); the core adds none; statements returned; `file` null |
 | AR35 | Givens; the test format returns error `t.format-refused` | AR1 | That error in `errors`; `file` null |
 | AR36 | Givens | AR1 with `on` 2026-12-20 | Warnings exactly `annual-report.year-not-ended` (end 2026-12-31, on 2026-12-20), `annual-report.no-comparatives`, `annual-report.year-not-closed`; `file` not null |
@@ -501,7 +522,7 @@ identifier, and file name `t-{registration}-{yyyy}.xbrl`, media type `applicatio
 | AR56 | Givens; another company B with its own books | AR1 in company A | Nothing of B (isolation, as R87) |
 | AR57 | Givens | Simulate `set-mapping` (AR20) | Returns the record version it would save; nothing written; `get_annual_report_mapping` unchanged. Reads see committed state only; a committed mapping change is undone by setting the row again (AR22) |
 | AR58 | Givens; the company name contains `<&>"` | AR1's file | Well-formed XML (names escaped); the company name is not written to the file unless the format writes it (the test format does not) |
-| AR59 | Givens; a `Mapped` line's accounts net to −0.004 after a rounding journal | AR1 | Amounts are sums of posted cents; no rounding is applied anywhere in the core |
+| AR59 | Random books with amounts in cents (property) | AR1 | Every line amount is the exact sum of the posted cents of its accounts; the computation has no rounding step |
 
 ## 6. Estonia (increment B)
 
@@ -627,7 +648,7 @@ social tax 1320.00 (4210 / 2420), all paid but December's taxes 1100.00 (2420/24
 | AR101 | The same committed books, definition, mapping, comparatives and inputs give byte-identical files; reading twice, on two instances, or at a later `knownAt` with nothing committed in between changes nothing |
 | AR102 | For random balanced books (the journal sums to zero), every account mapped, no balance sheet account mapped to the `YearResult` line, and every earlier year closed: `balance-sheet-balances` and `result-matches` hold |
 | AR103 | For every line amount from the books, the sum of `explain_report_cell` over its legs equals the amount; every total equals its formula over its operand lines |
-| AR104 | Every account with an amount is either on exactly one line or reported as unmapped; never both, never twice |
+| AR104 | Every account with an amount is either on exactly one line, or reported by exactly one of `annual-report.account-unmapped`, `annual-report.mapping-wrong-statement` and `annual-report.mapping-line-retired`; never both, never twice |
 | AR105 | Remapping an account between two `Mapped` lines with the same sign that are both operands, with the same coefficient, of one `Total` line leaves that total, and every total computed from it, unchanged (`T-AR`: `CASH` ↔ `RECEIVABLES` under `ASSETS`) |
 
 ## Not in this spec
