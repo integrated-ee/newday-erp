@@ -17,6 +17,8 @@
     <!-- The home page's key figures (#403) read the bank accounts and the VAT period to file next. -->
     <ProjectReference Include="..\NewDay.Modules.Banking\NewDay.Modules.Banking.csproj" />
     <ProjectReference Include="..\NewDay.Modules.TaxReturns\NewDay.Modules.TaxReturns.csproj" />
+    <!-- The annual report warns while the fiscal year is open in the ledger (docs/specs/annual-report.md decision 12). -->
+    <ProjectReference Include="..\NewDay.Modules.Ledger\NewDay.Modules.Ledger.csproj" />
   </ItemGroup>
 
 </Project>

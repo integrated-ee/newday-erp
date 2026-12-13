@@ -35,7 +35,7 @@ public sealed class SystemModulesHostTests(Postgres postgres) : IClassFixture<Po
     /// <summary>The shipped decision rules (planning-extensions X1, #549): always provided, by the built-in rule. Declared before
     /// <see cref="ShippedPoints"/>, which spreads it (static initializers run in text order).</summary>
     private static readonly string[] DecisionRulePoints =
-        ["planning.demand-order", "planning.supply-order", "planning.sourcing-choice", "planning.lot-size", "planning.cut-candidate-order", "planning.draft-order-join", "projects.invoice-line-text", "sales.price", "purchase.price", "bank.entry-proposal", "manufacturing.reserve-material", "finance.due-date", "numbering.series"]; // #508; price-rules PR1 (#549); bank-entry-rules BER1 (#549); reservation-due-date-numbering-rules RDN1 (#549); planning C1 (#610, PX109)
+        ["planning.demand-order", "planning.supply-order", "planning.sourcing-choice", "planning.lot-size", "planning.cut-candidate-order", "planning.draft-order-join", "projects.invoice-line-text", "sales.price", "purchase.price", "bank.entry-proposal", "manufacturing.reserve-material", "finance.due-date", "numbering.series", "reporting.annual-report-line"]; // #508; price-rules PR1 (#549); bank-entry-rules BER1 (#549); reservation-due-date-numbering-rules RDN1 (#549); planning C1 (#610, PX109); the annual report (#89, docs/specs/annual-report.md)
 
     /// <summary>
     /// The extension points the shipped modules declare: the eight of spec §4 and the four planning decision rules of

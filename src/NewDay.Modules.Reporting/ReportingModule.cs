@@ -52,6 +52,21 @@ public sealed class ReportingModule : IHostedModule
             .Handle<DefineReport>(ReportingHandlers.Define)
             .View(ReportsView);
 
+        // The annual report (docs/specs/annual-report.md, increment A): the company's mapping overrides and entered
+        // comparatives as versioned records, their commands, and the account-line decision rule (#549). The definitions
+        // and the format are chained slots a localization provides; the core knows no country.
+        builder
+            .Record<AnnualReportMappingState>(AnnualReportStreams.MappingCategory)
+            .Record<AnnualReportComparativesState>(AnnualReportStreams.ComparativesCategory)
+            .Handle<SetAnnualReportMapping>(AnnualReportHandlers.SetMapping)
+            .Handle<SetAnnualReportComparatives>(AnnualReportHandlers.SetComparatives)
+            .DecisionRule(
+                AnnualReportSlots.Line,
+                ModuleTexts.Of("Annual report line of an account", "Konto rida majandusaasta aruandes"),
+                ModuleTexts.Of(
+                    "Which line of an annual report definition an account feeds: the company's mapping row, else the definition's default mapping.",
+                    "Millisele majandusaasta aruande vormi reale konto läheb: ettevõtte vastavus, muidu vormi vaikimisi vastavus."));
+
         // The routes, declared so the generated OpenAPI and MCP read tools describe them (spec generated-module-routes).
         foreach (var endpoint in ReportingEndpoints.All)
         {

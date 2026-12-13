@@ -242,6 +242,11 @@ need no scope; the agent tool `planning_plan` is a declared route whose operatio
 Planning P3: `planning.propose` covers `planning.save-proposals` and `planning.discard-proposals`; `planning.approve`
 covers `planning.accept-proposals` (the handler also requires a person). The set list and record need no scope.
 
+## Annual report scopes (#89)
+
+`reporting.admin` also covers `annual-report.set-mapping` and `annual-report.set-comparatives` (spec
+[annual-report.md](../../specs/annual-report.md), increment A); the annual report reads are on `reporting.read`.
+
 ## Manufacturing scopes (#151)
 
 The scope catalog has `production.order` (create, change, release and cancel orders; reserve and release material),

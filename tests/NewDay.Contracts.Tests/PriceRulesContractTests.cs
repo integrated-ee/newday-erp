@@ -59,7 +59,7 @@ public sealed class PriceRulesContractTests
         Assert.Subset(company.Rules.Select(r => r.Slot).ToHashSet(StringComparer.Ordinal), main.ToHashSet(StringComparer.Ordinal));
         Assert.Equal([PurchaseSlot, SalesSlot], company.Rules.Where(r => r.Module == "orders").Select(r => r.Slot).Order(StringComparer.Ordinal));
         Assert.DoesNotContain(company.Rules, r => r.Module != "orders" && r.Slot is SalesSlot or PurchaseSlot);
-        Assert.Equal(13, company.Rules.Count); // reservation-due-date-numbering-rules (#549), Changes to other specs: twelve rules; planning C1 (#610, PX109) adds planning.draft-order-join, so thirteen.
+        Assert.Equal(14, company.Rules.Count); // reservation-due-date-numbering-rules (#549), Changes to other specs: twelve rules; planning C1 (#610, PX109) adds planning.draft-order-join, so thirteen; the annual report (#89, docs/specs/annual-report.md) adds reporting.annual-report-line, so fourteen.
         foreach (var slot in new[] { SalesSlot, PurchaseSlot })
         {
             var rule = Assert.Single(company.Rules, r => r.Slot == slot);

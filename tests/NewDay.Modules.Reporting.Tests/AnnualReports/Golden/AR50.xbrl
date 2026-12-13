@@ -1,0 +1,36 @@
+<?xml version="1.0" encoding="utf-8"?>
+<xbrli:xbrl xmlns:xbrli="http://www.xbrl.org/2003/instance" xmlns:link="http://www.xbrl.org/2003/linkbase" xmlns:xlink="http://www.w3.org/1999/xlink" xmlns:iso4217="http://www.xbrl.org/2003/iso4217" xmlns:t="http://example.test/t">
+  <link:schemaRef xlink:type="simple" xlink:href="http://example.test/t-2020.xsd" />
+  <xbrli:context id="CY_END">
+    <xbrli:entity>
+      <xbrli:identifier scheme="http://example.test/id">TEST-0001</xbrli:identifier>
+    </xbrli:entity>
+    <xbrli:period>
+      <xbrli:instant>2026-12-31</xbrli:instant>
+    </xbrli:period>
+  </xbrli:context>
+  <xbrli:context id="CY">
+    <xbrli:entity>
+      <xbrli:identifier scheme="http://example.test/id">TEST-0001</xbrli:identifier>
+    </xbrli:entity>
+    <xbrli:period>
+      <xbrli:startDate>2026-01-01</xbrli:startDate>
+      <xbrli:endDate>2026-12-31</xbrli:endDate>
+    </xbrli:period>
+  </xbrli:context>
+  <xbrli:unit id="EUR">
+    <xbrli:measure>iso4217:EUR</xbrli:measure>
+  </xbrli:unit>
+  <t:Cash contextRef="CY_END" unitRef="EUR" decimals="2">2940.00</t:Cash>
+  <t:Receivables contextRef="CY_END" unitRef="EUR" decimals="2">620.00</t:Receivables>
+  <t:Assets contextRef="CY_END" unitRef="EUR" decimals="2">3560.00</t:Assets>
+  <t:Payables contextRef="CY_END" unitRef="EUR" decimals="2">660.00</t:Payables>
+  <t:Capital contextRef="CY_END" unitRef="EUR" decimals="2">2500.00</t:Capital>
+  <t:YearResult contextRef="CY_END" unitRef="EUR" decimals="2">400.00</t:YearResult>
+  <t:Equity contextRef="CY_END" unitRef="EUR" decimals="2">2900.00</t:Equity>
+  <t:LiabilitiesAndEquity contextRef="CY_END" unitRef="EUR" decimals="2">3560.00</t:LiabilitiesAndEquity>
+  <t:Revenue contextRef="CY" unitRef="EUR" decimals="2">1500.00</t:Revenue>
+  <t:Materials contextRef="CY" unitRef="EUR" decimals="2">-300.00</t:Materials>
+  <t:Staff contextRef="CY" unitRef="EUR" decimals="2">-800.00</t:Staff>
+  <t:Profit contextRef="CY" unitRef="EUR" decimals="2">400.00</t:Profit>
+</xbrli:xbrl>
