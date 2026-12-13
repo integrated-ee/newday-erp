@@ -401,6 +401,31 @@ public sealed class RevaluationOpenItemsTests
     }
 
     [Fact]
+    public void D25_separators_in_a_document_number_are_escaped_in_the_selection_and_read_back_exactly()
+    {
+        // Decision 25: '%', '|', ';' and '#' inside a number are percent-escaped, '%' first, so the selection reads back
+        // the raw number. The SI series' prefix holds all four (and "%7C", which must not decode to '|'). The invoice,
+        // 50.00 USD posted 10 Nov at 0.92 (46.00), is paid on 3 Dec: closed now, open on 30 Nov, so it is found only
+        // through December's activity row, whose selection must give back its exact number.
+        var kernel = Section6Kernel();
+        kernel.DefineNumberSeries(new NumberSeriesDefinition(SalesNumberSeries.Invoice, "X|;#%7C-", 0), 1, Company);
+        var no = NumberOf(Run(kernel, SaleOf(50.00m, Nov(10))), SalesNumberSeries.Invoice);
+        Assert.Equal("X|;#%7C-2", no);
+        _ = Run(kernel, Receive(50.00m, Dec(3), no));
+        var bucket = BucketOf(no);
+
+        var result = SimulateThenExecute(kernel, Revalue());
+
+        Assert.Equal(
+            Json(OrderedAsLines(Pi1At095(), Si1At095(), new RevaluedItem(no, C, Receivables, Usd, 50.00m, 46.00m, 0.95m, 47.50m, 1.50m))),
+            Json(Posted(result).Items));
+        var reads = result.Steps.SelectMany(s => s.Reads).OfType<ValueRead>().ToArray();
+        Assert.Equal("USD|2026-11-10|X%7C%3B%23%257C-2", Assert.Single(reads, r => r.Stream == ActivityRow(bucket, Dec1)).Value);
+        Assert.Contains("USD|2026-12", Assert.IsType<string>(Assert.Single(reads, r => r.Stream == OpenRow(bucket)).Value), StringComparison.Ordinal);
+        Assert.Contains(PaymentStreams.OpenItem(Company, no).ToString(), ReadStreams(result));
+    }
+
+    [Fact]
     public void D25_an_item_value_holds_no_collection_so_the_kernel_can_compare_it()
     {
         // RecordingReadContext refuses a value with a collection; the item's value is a record of scalars (decision 25).
