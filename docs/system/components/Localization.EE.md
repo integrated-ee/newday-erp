@@ -445,3 +445,6 @@ key is built from the alphabet (NFC, upper-cased invariant, cut at `ListKeys.Max
 characters below `A` stay, any other character becomes `~` plus itself), never from ICU collation, so it is the same on
 every OS and ICU version and replay gives the same keys. The pack answers the slot `company.collation` with it for a
 company whose `CompanyState.Country` is `EE` (no stored setting); a company of another country keeps what the chain had.
+
+`EstonianCollation.KeyVersion` (1) is the collation's `Version`; raise it with any change of `SortKey`, so the indexes
+keyed by it are rebuilt on the next start. Its provider implements `ITextCollationSource` (it may answer `et`).

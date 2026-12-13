@@ -326,9 +326,18 @@ for names and other text, read "in the company's collation" (codes, numbers, ids
 - **REST and MCP give the same order** (API/MCP parity): sorting and search happen on the server, so
   `GET /queries/{list}` and the MCP `query` tool (and `GET /lookup/{entity}` and `lookup`) answer the same rows in the
   same order for the same parameters.
-- **Changing what a company collates by** (a pack installed later, a new pack version with another order) changes keys
-  that are already written: the indexes whose keys hold collated text raise their definition version, so PostgreSQL
-  rebuilds them from the stored states (ADR 0015 item 4) and the in-memory kernel's replay gives the same pages.
+- **Changing what a company collates by** (a pack or refining module installed or removed, a new collation version
+  with another order) changes keys that are already written. The indexes keyed by the company collation belong to other
+  modules than the collation, so they are not rebuilt by their own definition version: each `TextCollation` has a
+  `Version` (raised with any change of a key), a provider names the collations it may answer (`ITextCollationSource`),
+  and the kernel fingerprints the slot's providers in order (module, type, collation names and versions). The
+  PostgreSQL kernel records the fingerprint with each collated index (`list_index`) and rebuilds the index from the
+  stored states on the next start when it changed (ADR 0015 item 4), so the written keys equal the in-memory kernel's
+  replay. A provider reads only data that never changes for a company (its country), so a company's collation never
+  changes while the modules stay the same; the kernel remembers it per company once the company exists. A provider and
+  its collation are pure in-process code (a WebAssembly plugin cannot provide one), and a key holding NUL or the
+  separator is refused as an invalid index key (`kernel.invalid-index-key`). The indexes whose keys changed with #327
+  also raised their definition version.
 
 **The examples** (section 7): company EE with the Estonian pack; customers *Aknad AS*, *Saar OÜ*, *Šokolaad OÜ*,
 *Zoja AS*, *Žanr OÜ*, *Tamm AS*, *Vaher OÜ*, *Õun AS*, *Ära OÜ*, *Ööbik AS*, *Ülle OÜ*, *Xenia AS*, *Yoga OÜ*

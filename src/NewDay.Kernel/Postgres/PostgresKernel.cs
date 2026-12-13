@@ -84,6 +84,11 @@ public sealed partial class PostgresKernel : IKernel, IPlanLimits, IKernelHistor
     /// <summary>The installed modules.</summary>
     public ModuleCatalog Catalog { get; }
 
+    /// <summary>This kernel's memory of each company's collation (docs/specs/list-usability-2.md section 7).</summary>
+    private CompanyCollationCache CollationCache => _collationCache ??= new CompanyCollationCache(Catalog);
+
+    private CompanyCollationCache? _collationCache;
+
     /// <summary>
     /// The subjects' key store this kernel seals and opens personal data with (spec personal-data decision 4): give it to
     /// an <see cref="EventSubscriber"/> or <see cref="ReadModelProjector"/> of the same database.
@@ -1381,13 +1386,14 @@ public sealed partial class PostgresKernel : IKernel, IPlanLimits, IKernelHistor
             while (await reader.ReadAsync(cancellationToken).ConfigureAwait(false))
             {
                 var name = reader.GetString(0);
-                if (!indexes.TryGetValue(name, out var category))
+                if (!indexes.ContainsKey(name))
                 {
                     removedIndexes.Add(name);
                 }
-                else if (category == reader.GetString(1) && versions[name] == reader.GetInt32(2))
+                else if (BuiltFrom(name) == reader.GetString(1) && versions[name] == reader.GetInt32(2))
                 {
-                    // An index moved to another category, or at another definition version, is built again.
+                    // An index moved to another category, at another definition version, or (keyed by the company
+                    // collation) built with other collation providers or versions (list-usability-2 section 7), is built again.
                     builtIndexes.Add(name);
                 }
             }
@@ -1429,7 +1435,25 @@ public sealed partial class PostgresKernel : IKernel, IPlanLimits, IKernelHistor
         public bool IsEmpty => SyncProjections.Count == 0 && RemovedSyncProjections.Count == 0 && ListIndexes.Count == 0 && RemovedListIndexes.Count == 0;
     }
 
-    /// <summary>The statement that records list indexes as built at their current category and version (inserts or updates their rows).</summary>
+    /// <summary>
+    /// What <c>list_index.category</c> records an index as built from: its category, and for an index keyed by the company
+    /// collation (docs/specs/list-usability-2.md section 7, #327) also <c>|collation:</c> and the
+    /// <see cref="ModuleCatalog.CollationFingerprint"/> when there is one. A change of either rebuilds the index on first
+    /// use (<see cref="PendingBuildAsync"/>), so a collation provider installed, removed or at a new version re-keys the
+    /// index without a definition version of the index's own module. An index built before has the bare category, which
+    /// is what it is built from while no module provides a collation.
+    /// </summary>
+    private string BuiltFrom(string index)
+    {
+        var category = Catalog.ListIndexes[index];
+        var fingerprint = Catalog.CollationFingerprint;
+        return fingerprint.Length > 0 && Catalog.CollatedListIndexes.Contains(index) ? category + "|collation:" + fingerprint : category;
+    }
+
+    /// <summary>
+    /// The statement that records list indexes as built at their current category (<see cref="BuiltFrom"/>) and version
+    /// (inserts or updates their rows).
+    /// </summary>
     private NpgsqlBatchCommand RecordListIndexes(IEnumerable<string> names)
     {
         var list = names.ToArray();
@@ -1440,7 +1464,7 @@ public sealed partial class PostgresKernel : IKernel, IPlanLimits, IKernelHistor
             ON CONFLICT (name) DO UPDATE SET category = excluded.category, version = excluded.version, built_at = excluded.built_at
             """,
             list,
-            list.Select(n => Catalog.ListIndexes[n]).ToArray(),
+            list.Select(BuiltFrom).ToArray(),
             list.Select(n => Catalog.ListIndexVersions[n]).ToArray());
     }
 
@@ -1460,7 +1484,7 @@ public sealed partial class PostgresKernel : IKernel, IPlanLimits, IKernelHistor
     private NpgsqlBatchCommand InsertListIndexEntries(
         IEnumerable<(StreamId Stream, long Version, object? State)> states, IStateView collationView, HashSet<string>? only = null)
     {
-        var collations = Catalog.Collations(collationView);
+        var collations = CollationCache.For(collationView);
         var entries = states
             .Where(s => Catalog.HasListIndexes(s.Stream.Category))
             .SelectMany(s => Catalog.ListIndexEntries(s.Stream, s.State, collations).Where(p => only is null || only.Contains(p.Index)).Select(p => (s.Stream, Placement: p)))
@@ -1850,7 +1874,7 @@ public sealed partial class PostgresKernel : IKernel, IPlanLimits, IKernelHistor
                 continue;
             }
 
-            collations ??= Catalog.Collations(new RowsStateView(projected, view));
+            collations ??= CollationCache.For(new RowsStateView(projected, view));
             if (Catalog.CheckListIndexEntries(stream, state, collations) is { } error)
             {
                 return error;

@@ -14,14 +14,20 @@ internal static class CrmReads
     /// <summary>Contacts by name ignoring case; per company, kind and company contact.</summary>
     internal const string ContactIndex = "crm.contact-list";
 
+    /// <summary>Version 2 (list-usability-2 section 7, #327): the name in the company's collation.</summary>
+    private const int ContactIndexVersion = 2;
+
     /// <summary>
     /// Opportunities by expected close date, latest first, then name A to Z, then id (read ascending; ADR 0015 item 8); per
     /// company, contact, stage, status and owner; and by name (<c>{company}|sort:name</c>), then id.
     /// </summary>
     internal const string OpportunityIndex = "crm.opportunity-list";
 
-    /// <summary>Version 3 (docs/specs/list-usability-2.md): the name sort partition (version 2 had another default key).</summary>
-    private const int OpportunityIndexVersion = 3;
+    /// <summary>
+    /// Version 4 (list-usability-2 section 7, #327): names in the company's collation. Version 3 (docs/specs/list-usability-2.md): the
+    /// name sort partition (version 2 had another default key).
+    /// </summary>
+    private const int OpportunityIndexVersion = 4;
 
     /// <summary>Interactions by when they happened or are due (read descending: newest first); per company, contact and opportunity.</summary>
     internal const string InteractionIndex = "crm.interaction-list";
@@ -33,25 +39,35 @@ internal static class CrmReads
     internal const string QuoteIndex = "crm.quote-list";
 
     /// <summary>
-    /// Version 3 (docs/specs/list-usability-2.md): the sort partitions, each then number and revision (version 2 had the shown
-    /// number on this branch).
+    /// Version 4 (list-usability-2 section 7, #327): the customer name sort in the company's collation. Version 3
+    /// (docs/specs/list-usability-2.md): the sort partitions, each then number and revision (version 2 had the shown number on
+    /// this branch).
     /// </summary>
-    private const int QuoteIndexVersion = 3;
+    private const int QuoteIndexVersion = 4;
 
     internal const string ContactLookupIndex = "crm.contact-lookup";
 
-    /// <summary>Version 2 (list-usability-2 section 7, #327): word keys folded (marks off), so a search without accents is a prefix read.</summary>
-    private const int ContactLookupVersion = 2;
+    /// <summary>
+    /// Version 3 (list-usability-2 section 7, #327): the display order in the company's collation. Version 2: word keys folded (marks
+    /// off), so a search without accents is a prefix read.
+    /// </summary>
+    private const int ContactLookupVersion = 3;
 
     internal const string OpportunityLookupIndex = "crm.opportunity-lookup";
 
-    /// <summary>Version 2 (list-usability-2 section 7, #327): word keys folded (marks off), so a search without accents is a prefix read.</summary>
-    private const int OpportunityLookupVersion = 2;
+    /// <summary>
+    /// Version 3 (list-usability-2 section 7, #327): the display order in the company's collation. Version 2: word keys folded (marks
+    /// off), so a search without accents is a prefix read.
+    /// </summary>
+    private const int OpportunityLookupVersion = 3;
 
     internal const string InteractionLookupIndex = "crm.interaction-lookup";
 
-    /// <summary>Version 2 (list-usability-2 section 7, #327): word keys folded (marks off), so a search without accents is a prefix read.</summary>
-    private const int InteractionLookupVersion = 2;
+    /// <summary>
+    /// Version 3 (list-usability-2 section 7, #327): the display order in the company's collation. Version 2: word keys folded (marks
+    /// off), so a search without accents is a prefix read.
+    /// </summary>
+    private const int InteractionLookupVersion = 3;
 
     internal const string QuoteLookupIndex = "crm.quote-lookup";
 
@@ -64,23 +80,23 @@ internal static class CrmReads
     internal static IModuleBuilder Register(IModuleBuilder builder)
     {
         builder
-            .ListIndex<ContactState>(ContactIndex, CrmStreams.ContactCategory, (stream, c) => Entries(
-                stream, ListKeys.PersonalText(c.Name), ("kind", Kind(c.Kind)), ("company-contact", c.CompanyContactId?.ToString("D"))))
-            .ListIndex<OpportunityState>(OpportunityIndex, OpportunityIndexVersion, CrmStreams.OpportunityCategory, (stream, o) => [
-                .. Entries(stream, OpportunityKey(o), ("contact", o.ContactId.ToString("D")), ("stage", o.Stage), ("status", Status(o.Status)), ("owner", o.OwnerId)),
-                new ListIndexEntry(ListKeys.Sort(ListKeys.Company(stream), "name"), ListKeys.Text(o.Name)),
+            .ListIndex<ContactState>(ContactIndex, ContactIndexVersion, CrmStreams.ContactCategory, (stream, c, collation) => Entries(
+                stream, ListKeys.PersonalText(c.Name, collation), ("kind", Kind(c.Kind)), ("company-contact", c.CompanyContactId?.ToString("D"))))
+            .ListIndex<OpportunityState>(OpportunityIndex, OpportunityIndexVersion, CrmStreams.OpportunityCategory, (stream, o, collation) => [
+                .. Entries(stream, OpportunityKey(o, collation), ("contact", o.ContactId.ToString("D")), ("stage", o.Stage), ("status", Status(o.Status)), ("owner", o.OwnerId)),
+                new ListIndexEntry(ListKeys.Sort(ListKeys.Company(stream), "name"), ListKeys.Text(o.Name, collation)),
             ])
             .ListIndex<InteractionState>(InteractionIndex, CrmStreams.InteractionCategory, (stream, i) => Entries(
                 stream, InteractionKey(i), ("contact", i.ContactId?.ToString("D")), ("opportunity", i.OpportunityId?.ToString("D"))))
-            .ListIndex<SalesQuoteState>(QuoteIndex, QuoteIndexVersion, CrmStreams.QuoteCategory, (stream, q) => [
+            .ListIndex<SalesQuoteState>(QuoteIndex, QuoteIndexVersion, CrmStreams.QuoteCategory, (stream, q, collation) => [
                 .. Entries(stream, QuoteKey(q), ("customer", q.CustomerId.ToString("D")), ("opportunity", q.OpportunityId?.ToString("D")), ("status", Status(q.Status))),
                 new ListIndexEntry(ListKeys.Sort(ListKeys.Company(stream), "number"), QuoteNumberKey(q)),
-                new ListIndexEntry(ListKeys.Sort(ListKeys.Company(stream), "customerName"), ListKeys.Join(ListKeys.PersonalText(q.CustomerName), QuoteNumberKey(q))),
+                new ListIndexEntry(ListKeys.Sort(ListKeys.Company(stream), "customerName"), ListKeys.Join(ListKeys.PersonalText(q.CustomerName, collation), QuoteNumberKey(q))),
                 new ListIndexEntry(ListKeys.Sort(ListKeys.Company(stream), "validUntil"), ListKeys.Join(ListKeys.Date(q.ValidUntil), QuoteNumberKey(q))),
             ])
-            .ListIndex<ContactState>(ContactLookupIndex, ContactLookupVersion, CrmStreams.ContactCategory, (stream, c) => ListKeys.PersonalLookup(ListKeys.Company(stream), ListKeys.PersonalText(c.Name), ContactOption(c)))
-            .ListIndex<OpportunityState>(OpportunityLookupIndex, OpportunityLookupVersion, CrmStreams.OpportunityCategory, (stream, o) => ListKeys.Lookup(ListKeys.Company(stream), OpportunityLookupKey(o), OpportunityOption(o)))
-            .ListIndex<InteractionState>(InteractionLookupIndex, InteractionLookupVersion, CrmStreams.InteractionCategory, (stream, i) => ListKeys.Lookup(ListKeys.Company(stream), InteractionLookupKey(i), InteractionOption(i)))
+            .ListIndex<ContactState>(ContactLookupIndex, ContactLookupVersion, CrmStreams.ContactCategory, (stream, c, collation) => ListKeys.PersonalLookup(ListKeys.Company(stream), ListKeys.PersonalText(c.Name, collation), ContactOption(c)))
+            .ListIndex<OpportunityState>(OpportunityLookupIndex, OpportunityLookupVersion, CrmStreams.OpportunityCategory, (stream, o, collation) => ListKeys.Lookup(ListKeys.Company(stream), OpportunityLookupKey(o, collation), OpportunityOption(o)))
+            .ListIndex<InteractionState>(InteractionLookupIndex, InteractionLookupVersion, CrmStreams.InteractionCategory, (stream, i, collation) => ListKeys.Lookup(ListKeys.Company(stream), InteractionLookupKey(i, collation), InteractionOption(i)))
             .ListIndex<SalesQuoteState>(QuoteLookupIndex, QuoteLookupVersion, CrmStreams.QuoteCategory, (stream, q) => ListKeys.PersonalLookup(ListKeys.Company(stream), QuoteLookupKey(q), QuoteOption(q)))
             .RecordRead(RecordReadDefinition.For<ContactView>(CrmReadNames.Contact, CrmStreams.ContactCategory, ReadContactAsync) with
             {
@@ -574,7 +590,7 @@ internal static class CrmReads
         return [new(company, key), .. filters.Where(f => !string.IsNullOrEmpty(f.Value)).Select(f => new ListIndexEntry(ListKeys.Filter(company, f.Filter, f.Value!), key))];
     }
 
-    private static string OpportunityKey(OpportunityState o) => ListKeys.Join(ListKeys.DateDescending(o.ExpectedCloseDate), ListKeys.Text(o.Name));
+    private static string OpportunityKey(OpportunityState o, TextCollation collation) => ListKeys.Join(ListKeys.DateDescending(o.ExpectedCloseDate), ListKeys.Text(o.Name, collation));
 
     /// <summary>When an interaction happened, or (a task) is due at the start of its day; neither sorts oldest.</summary>
     private static string InteractionKey(InteractionState i) =>
@@ -612,34 +628,41 @@ internal static class CrmReads
     /// <summary>Contacts by name; a person shows its company contact, which the search does not match (it is another record).</summary>
     private static async Task<IReadOnlyList<LookupOption>> ContactLookupAsync(ReadScope scope, string text, int limit, CancellationToken cancellationToken)
     {
+        var collation = await scope.CollationAsync(cancellationToken).ConfigureAwait(false);
         var found = await scope.PersonalLookupRowsAsync(
             ContactLookupIndex,
             text,
             limit,
             r => r.State is ContactState c ? ContactOption(c) : null,
-            r => ListKeys.PersonalText(((ContactState)r.State).Name),
+            r => ListKeys.PersonalText(((ContactState)r.State).Name, collation),
             cancellationToken).ConfigureAwait(false);
         var names = await NamesAsync(scope, found.Select(f => ((ContactState)f.Row.State).CompanyContactId), cancellationToken).ConfigureAwait(false);
         return [.. found.Select(f => ((ContactState)f.Row.State).CompanyContactId is { } k && names.TryGetValue(k, out var company) ? f.Option with { Detail = company } : f.Option)];
     }
 
-    private static Task<IReadOnlyList<LookupOption>> OpportunityLookupAsync(ReadScope scope, string text, int limit, CancellationToken cancellationToken) =>
-        scope.LookupAsync(
+    private static async Task<IReadOnlyList<LookupOption>> OpportunityLookupAsync(ReadScope scope, string text, int limit, CancellationToken cancellationToken)
+    {
+        var collation = await scope.CollationAsync(cancellationToken).ConfigureAwait(false);
+        return await scope.LookupAsync(
             OpportunityLookupIndex,
             text,
             limit,
             r => r.State is OpportunityState o ? OpportunityOption(o) : null,
-            r => OpportunityLookupKey((OpportunityState)r.State),
-            cancellationToken);
+            r => OpportunityLookupKey((OpportunityState)r.State, collation),
+            cancellationToken).ConfigureAwait(false);
+    }
 
-    private static Task<IReadOnlyList<LookupOption>> InteractionLookupAsync(ReadScope scope, string text, int limit, CancellationToken cancellationToken) =>
-        scope.LookupAsync(
+    private static async Task<IReadOnlyList<LookupOption>> InteractionLookupAsync(ReadScope scope, string text, int limit, CancellationToken cancellationToken)
+    {
+        var collation = await scope.CollationAsync(cancellationToken).ConfigureAwait(false);
+        return await scope.LookupAsync(
             InteractionLookupIndex,
             text,
             limit,
             r => r.State is InteractionState i ? InteractionOption(i) : null,
-            r => InteractionLookupKey((InteractionState)r.State),
-            cancellationToken);
+            r => InteractionLookupKey((InteractionState)r.State, collation),
+            cancellationToken).ConfigureAwait(false);
+    }
 
     private static Task<IReadOnlyList<LookupOption>> QuoteLookupAsync(ReadScope scope, string text, int limit, CancellationToken cancellationToken) =>
         scope.PersonalLookupAsync(
@@ -659,10 +682,10 @@ internal static class CrmReads
     private static LookupOption QuoteOption(SalesQuoteState q) => new(q.QuoteId.ToString("D"), Number(q) ?? q.CustomerName, Number(q) is null ? Status(q.Status) : q.CustomerName);
 
     /// <summary>Open opportunities first (by status), then by name.</summary>
-    private static string OpportunityLookupKey(OpportunityState o) => ListKeys.Join(((int)o.Status).ToString("D3", CultureInfo.InvariantCulture), ListKeys.Text(o.Name));
+    private static string OpportunityLookupKey(OpportunityState o, TextCollation collation) => ListKeys.Join(((int)o.Status).ToString("D3", CultureInfo.InvariantCulture), ListKeys.Text(o.Name, collation));
 
     /// <summary>Open tasks first, then by subject.</summary>
-    private static string InteractionLookupKey(InteractionState i) => ListKeys.Join(InteractionStatus(i) == Open ? "0" : "1", ListKeys.Text(i.Subject));
+    private static string InteractionLookupKey(InteractionState i, TextCollation collation) => ListKeys.Join(InteractionStatus(i) == Open ? "0" : "1", ListKeys.Text(i.Subject, collation));
 
     /// <summary>By number (drafts, without one, first), then revision.</summary>
     private static string QuoteLookupKey(SalesQuoteState q) => ListKeys.Join(ListKeys.Number(q.No), q.Revision.ToString("D5", CultureInfo.InvariantCulture));

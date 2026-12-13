@@ -168,7 +168,14 @@ Spec [invoice-line-person-names](../../specs/invoice-line-person-names.md). `sal
 - `ContactPersonalData` reports no linked subjects, although a contact can be linked to customers.
 - Quotes have no printable document yet: the Documents module renders only posted sales documents.
 
-## Accent-insensitive lookups (#327)
+## Language-aware lists and accent-insensitive lookups (#327)
+
+Names in the company's collation ([list-usability-2 section 7](../../specs/list-usability-2.md)): `crm.contact-list` (v2, the name prefix), `crm.opportunity-list` (v4, the
+default key's name part and the `name` sort), `crm.quote-list` (v4, the `customerName` sort), and the display order of
+`crm.contact-lookup`, `crm.opportunity-lookup` and `crm.interaction-lookup` (v3; the lookups read the collation with
+`ReadScope.CollationAsync` to merge in the same order). In an Estonian company Š, Z, Ž sort between S and T and Õ, Ä,
+Ö, Ü after W.
+
 
 Spec [list-usability-2 section 7](../../specs/list-usability-2.md): lookup word keys are folded (`ListKeys.SearchFold`, marks off), so the contact, opportunity, interaction and quote lookups raised their definition version to 2
 and are rebuilt on the next start; a search without accents (`pohja`) finds accented options. Their sort keys are

@@ -195,3 +195,7 @@ each entry ([year-end close](../../specs/year-end-close.md), ADR 0040).
 `InMemoryKernel` writes collated list index entries ([list-usability-2 section 7](../../specs/list-usability-2.md)) with the collation of the stream's company as its own
 committed state answers the slot `company.collation` (`ModuleCatalog.Collations(this)`), as the PostgreSQL kernel
 does; a replay seeds the log in order, so the company exists before its customers and the pages are the same.
+
+`InMemoryKernel` uses a `CompanyCollationCache`, as the PostgreSQL kernel does. `PagedReadProbe.Scope` sets
+`ReadScope.Collation` to the default test company's collation, so in-memory lists read through the probe sort as the
+host's reads do.

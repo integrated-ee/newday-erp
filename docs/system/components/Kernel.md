@@ -633,5 +633,20 @@ stream of no company); the two-argument forms use the invariant collation. `Coll
 installed it answers invariant without reading). The plan runner checks entries with the overlay's collations; the
 PostgreSQL kernel writes them at commit with the commit's projected rows over the locked view (`RowsStateView`), on a
 full rebuild over every folded state, on a first-use rebuild and after an erasure over the rows plus a `PgStateView`.
-A change of what a company collates by (a pack installed later) reaches written keys only when an index's definition
-version rises ([ADR 0015](../../adr/0015-list-indexes.md) item 4); the indexes changed by #327 raised theirs, so a database rebuilds them on the next start.
+`CompanyCollationCache` (one per kernel) remembers each company's answer once every stream the providers read exists
+(`CompanyCollation(company, view, out settled)`), so commits do not ask the slot again; the plan runner still asks per
+run over its overlay. A collated key holding NUL or `ListKeys.Separator` (a broken collation) is refused by
+`CheckListIndexEntries` as `kernel.invalid-index-key`. The two-argument `CheckListIndexEntries` is internal; the
+two-argument `ListIndexEntries` (tests and tools) gives collated indexes the invariant collation.
+
+**Rebuild when the collation changes (review M1).** `ModuleCatalog.CollationFingerprint` lists the slot's providers in
+order (module, type, and for an `ITextCollationSource` the names and versions of its collations); `CollatedListIndexes`
+names the collated indexes. The PostgreSQL kernel records a collated index in `list_index.category` as
+`{category}|collation:{fingerprint}` (the bare category while no provider is installed, as every index built before
+#327), and `PendingBuildAsync` rebuilds an index whose recorded value differs: a pack or refining module installed or
+removed, or a collation at a new version, re-keys the indexes on the next start without a definition version of their
+own module ([ADR 0015](../../adr/0015-list-indexes.md) item 4), so written keys equal an in-memory replay. No schema
+change. The indexes changed by #327 also raised their definition versions.
+
+`ReadSideProviders.CompanyCollationAsync` answers the slot on the read side over an `IStateStore`, remembered per state
+store, tenant and company once settled (the read endpoints use it).

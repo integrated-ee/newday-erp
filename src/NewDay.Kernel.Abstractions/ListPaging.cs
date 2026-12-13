@@ -217,7 +217,12 @@ public static class ListPaging
     {
         ArgumentNullException.ThrowIfNull(scope);
         ArgumentNullException.ThrowIfNull(request);
-        return ListCursors.Hash([scope.Tenant.ToString(), scope.Company.Value.ToString("D"), list, sort?.ToParameter() ?? ""], request);
+        // A cursor is valid only in the order it was made in: a company collation other than the invariant one is part of
+        // the hash (list-usability-2 section 7), so a cursor of another order is refused, never skipping or repeating rows.
+        var collation = scope.Collation ?? TextCollation.Invariant;
+        return collation.Name == TextCollation.Invariant.Name
+            ? ListCursors.Hash([scope.Tenant.ToString(), scope.Company.Value.ToString("D"), list, sort?.ToParameter() ?? ""], request)
+            : ListCursors.Hash([scope.Tenant.ToString(), scope.Company.Value.ToString("D"), list, sort?.ToParameter() ?? "", FormattableString.Invariant($"{collation.Name}@{collation.Version}")], request);
     }
 
     private static string Encode(string key, ulong hash) =>

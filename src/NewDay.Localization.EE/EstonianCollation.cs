@@ -32,8 +32,11 @@ public sealed class EstonianCollation : TextCollation
     /// <summary>Marks a character outside the alphabet: above every letter's key character.</summary>
     private const char Other = '~';
 
+    /// <summary>The version of the keys: raise it with any change to <see cref="SortKey"/>, so collated indexes rebuild.</summary>
+    public const int KeyVersion = 1;
+
     private EstonianCollation()
-        : base("et")
+        : base("et", KeyVersion)
     {
     }
 
@@ -116,8 +119,10 @@ public sealed class EstonianCollation : TextCollation
     /// Answers <see cref="TextCollations.Company"/> with the Estonian order for a company whose country is the pack's
     /// (<see cref="EstonianLocalizationModule.PackCode"/>); any other company keeps what the chain had.
     /// </summary>
-    internal sealed class Provider : IChainedProvider<CompanyCollationRequest, TextCollation>
+    internal sealed class Provider : IChainedProvider<CompanyCollationRequest, TextCollation>, ITextCollationSource
     {
+        public IReadOnlyList<TextCollation> Collations { get; } = [Instance];
+
         public TextCollation Provide(CompanyCollationRequest request, TextCollation previous, IReadContext reads)
         {
             ArgumentNullException.ThrowIfNull(request);

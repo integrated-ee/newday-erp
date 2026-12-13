@@ -22,9 +22,10 @@ internal static class PaymentReads
     /// <summary>
     /// Version 2 (docs/specs/list-usability-2.md): per status also a partition per kind and one sort partition per other
     /// sortable column (number, party name, posting date). Version 3 (docs/specs/filter-pickers.md section 3): per status
-    /// also a partition per party kind (receivables, payables).
+    /// also a partition per party kind (receivables, payables). Version 4 (docs/specs/list-usability-2.md section 7, #327):
+    /// the party name sort in the company's collation.
     /// </summary>
-    private const int OpenItemIndexVersion = 3;
+    private const int OpenItemIndexVersion = 4;
 
     /// <summary>The order of the open item list without <c>sort</c>: by due date, then number (L31).</summary>
     private static readonly QuerySort ByDueDate = new("dueDate", Descending: false);
@@ -212,7 +213,7 @@ internal static class PaymentReads
     /// by number, by party name (its first characters only: the name may be a person's, spec personal-data decision 3) and
     /// by posting date, each then number.
     /// </summary>
-    private static IReadOnlyList<ListIndexEntry> OpenItemEntries(StreamId stream, OpenItemState item)
+    private static IReadOnlyList<ListIndexEntry> OpenItemEntries(StreamId stream, OpenItemState item, TextCollation collation)
     {
         var status = ListKeys.Filter(ListKeys.Company(stream), "status", Status(item));
         var no = ListKeys.Number(item.Item.DocumentNo);
@@ -224,7 +225,7 @@ internal static class PaymentReads
             new(ListKeys.Filter(status, "kind", item.Item.Kind), key),
             new(ListKeys.Filter(status, "partyKind", item.Item.Party.Kind), key),
             new(ListKeys.Sort(status, "number"), no),
-            new(ListKeys.Sort(status, "partyName"), ListKeys.Join(ListKeys.PersonalText(item.Item.PartyName), no)),
+            new(ListKeys.Sort(status, "partyName"), ListKeys.Join(ListKeys.PersonalText(item.Item.PartyName, collation), no)),
             new(ListKeys.Sort(status, "postingDate"), ListKeys.Join(ListKeys.Date(item.Item.PostingDate), no)),
         ];
     }

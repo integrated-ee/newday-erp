@@ -210,7 +210,8 @@ public static class ListKeys
     public static bool SearchMatches(string? text, params string?[] fields)
     {
         ArgumentNullException.ThrowIfNull(fields);
-        return SearchText(text).Length == 0 || fields.Any(f => f is not null && Matches(new LookupOption(f, f), text));
+        var q = SearchText(text);
+        return q.Length == 0 || fields.Any(f => f is not null && FoldedMatches(SearchFold(f), q, prefix: true, words: true));
     }
 
     /// <summary>
@@ -259,11 +260,17 @@ public static class ListKeys
     /// <summary>
     /// A person's name in the list order of <paramref name="collation"/>: the collation's key of its first
     /// <see cref="PersonalDataSortKey.PrefixLength"/> characters (personal-data decision 3, docs/specs/list-usability-2.md
-    /// section 7). With <see cref="TextCollation.Invariant"/> exactly <see cref="PersonalText(string?)"/>.
+    /// section 7). The text is composed (NFC) before it is cut, so a name typed with combining marks (<c>O</c> + U+0303)
+    /// keeps the same three letters, and the same key, as the composed name (<c>Õ</c>). For a composed text with
+    /// <see cref="TextCollation.Invariant"/> exactly <see cref="PersonalText(string?)"/>.
     /// </summary>
     /// <param name="text">The text; null or empty sorts first.</param>
     /// <param name="collation">The company's collation.</param>
-    public static string PersonalText(string? text, TextCollation collation) => Text(PersonalDataSortKey.Prefix(text), collation);
+    public static string PersonalText(string? text, TextCollation collation) => Text(PersonalDataSortKey.Prefix(Composed(text)), collation);
+
+    /// <summary>The text composed (NFC); a text holding half a character (which cannot be normalized) as it is.</summary>
+    private static string? Composed(string? text) =>
+        string.IsNullOrEmpty(text) || HasLoneSurrogate(text) || text.IsNormalized(NormalizationForm.FormC) ? text : text.Normalize(NormalizationForm.FormC);
 
     /// <summary>The partition of a lookup index that holds the word starts.</summary>
     /// <param name="company">The company partition.</param>
@@ -326,17 +333,28 @@ public static class ListKeys
             return true;
         }
 
-        if (SearchFold(option.Id).StartsWith(q, StringComparison.Ordinal))
+        // The query is folded once (above) and each field once.
+        return FoldedMatches(SearchFold(option.Id), q, prefix: true, words: false)
+            || FoldedMatches(SearchFold(option.Label), q, prefix: false, words: true)
+            || FoldedMatches(SearchFold(option.Detail), q, prefix: false, words: true);
+    }
+
+    /// <summary>
+    /// True when the folded field starts with the folded query (<paramref name="prefix"/>), or the text from one of its
+    /// word starts does (<paramref name="words"/>).
+    /// </summary>
+    private static bool FoldedMatches(string folded, string q, bool prefix, bool words)
+    {
+        if (prefix && folded.StartsWith(q, StringComparison.Ordinal))
         {
             return true;
         }
 
-        foreach (var value in new[] { option.Label, option.Detail })
+        if (words)
         {
-            var clean = SearchFold(value);
-            for (var i = 0; i + q.Length <= clean.Length; i++)
+            for (var i = 0; i + q.Length <= folded.Length; i++)
             {
-                if (IsWordStart(clean, i) && clean.AsSpan(i).StartsWith(q, StringComparison.Ordinal))
+                if (IsWordStart(folded, i) && folded.AsSpan(i).StartsWith(q, StringComparison.Ordinal))
                 {
                     return true;
                 }

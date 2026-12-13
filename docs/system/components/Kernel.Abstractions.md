@@ -385,3 +385,13 @@ Spec [list-usability-2 section 7](../../specs/list-usability-2.md); index rebuil
 - **Lists sorted in memory**: `ReadScope.Collation` (set by the read endpoints per read) and
   `ReadScope.CollationAsync` (that, else the slot over `Committed`, else invariant). `ListPaging.Page` sorts text
   columns with `ReadScope.Collation` (invariant when unset).
+
+Review of #327 ([list-usability-2 section 7](../../specs/list-usability-2.md)): `TextCollation.Version` (1 unless given; raise it with any change of a key) and
+`ITextCollationSource` (a provider names the collations it may answer), which the kernel fingerprints so collated indexes
+are rebuilt when a collation changes. The slot's documentation says a provider and its collation are pure in-process
+code (no WebAssembly provider), read only data that never changes for a company (its country: the reads are not part
+of a command's read set or locks), and never put NUL or `ListKeys.Separator` in a key. `ListKeys.PersonalText(text,
+collation)` composes the text (NFC) before it cuts the three-character prefix, so a decomposed name has the composed
+name's key. In-memory cursors (`ListPaging`) are bound to the scope's collation when it is not the invariant one, so a
+cursor of another order is refused instead of skipping or repeating rows. `ListKeys.Matches` and `SearchMatches` fold
+the query once and each field once.
