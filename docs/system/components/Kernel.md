@@ -622,3 +622,33 @@ surface nulls them for a redacted reader, so the read model no longer checks the
 - `IAsyncReactor` is declared and dispatchable (`AsyncReactorDispatch`) but no host runs it.
 - Only the primary ledger (`Ledger = null`) is used; parallel ledgers are reserved.
 - No WebAssembly plugin host.
+
+## Company collation in list index keys (#327)
+
+Spec [list-usability-2 section 7](../../specs/list-usability-2.md). `ModuleCatalog` keeps a collated flag per list index (registered with the `(stream, state, collation)`
+overload). `ListIndexEntries(stream, state, collations)` and `CheckListIndexEntries(stream, state, collations)` give a
+collated index the collation of the stream's company (the stream key's first part, `{company}:…`; invariant for a
+stream of no company); the two-argument forms use the invariant collation. `Collations(IStateView)` asks the slot
+`company.collation` once per company through a `RecordingReadContext` over the view (nothing recorded; with no provider
+installed it answers invariant without reading). The plan runner checks entries with the overlay's collations; the
+PostgreSQL kernel writes them at commit with the commit's projected rows over the locked view (`RowsStateView`), on a
+full rebuild over every folded state, on a first-use rebuild and after an erasure over the rows plus a `PgStateView`.
+`CompanyCollationCache` (one per kernel) remembers each company's answer once every stream the providers read exists
+in committed state (`CompanyCollation(company, view, committed, out settled)`; at a commit the PostgreSQL kernel passes
+the locked committed view, so a company that exists only in the commit's own rows, which may roll back, is not
+remembered), so commits do not ask the slot again; the plan runner still asks per
+run over its overlay. A collated key holding NUL or `ListKeys.Separator` (a broken collation) is refused by
+`CheckListIndexEntries` as `kernel.invalid-index-key`. The two-argument `CheckListIndexEntries` is internal; the
+two-argument `ListIndexEntries` (tests and tools) gives collated indexes the invariant collation.
+
+**Rebuild when the collation changes (review M1).** `ModuleCatalog.CollationFingerprint` lists the slot's providers in
+order (module, type, and for an `ITextCollationSource` the names and versions of its collations); `CollatedListIndexes`
+names the collated indexes. The PostgreSQL kernel records a collated index in `list_index.category` as
+`{category}|collation:{fingerprint}` (the bare category while no provider is installed, as every index built before
+#327), and `PendingBuildAsync` rebuilds an index whose recorded value differs: a pack or refining module installed or
+removed, or a collation at a new version, re-keys the indexes on the next start without a definition version of their
+own module ([ADR 0015](../../adr/0015-list-indexes.md) item 4), so written keys equal an in-memory replay. No schema
+change. The indexes changed by #327 also raised their definition versions.
+
+`ReadSideProviders.CompanyCollationAsync` answers the slot on the read side over an `IStateStore`, remembered per state
+store, tenant and company once settled (the read endpoints use it).

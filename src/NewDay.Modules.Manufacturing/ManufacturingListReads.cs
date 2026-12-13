@@ -147,6 +147,9 @@ internal static class ManufacturingListReads
     private const string OverheadRuleIndex = "manufacturing.overhead-rule-list";
     private const string OverheadRuleLookupIndex = "manufacturing.overhead-rule-lookup";
 
+    /// <summary>Version 2 (list-usability-2 section 7, #327): word keys folded (marks off), so a search without accents is a prefix read.</summary>
+    private const int OverheadRuleLookupVersion = 2;
+
     /// <summary>Language-neutral rate detail for an overhead rule option (#535).</summary>
     private static string RateDetail(OverheadRuleVersion v)
     {
@@ -184,7 +187,7 @@ internal static class ManufacturingListReads
             .ListIndex<RoutingState>(RoutingIndex, ManufacturingStreams.RoutingCategory, (s, r) => [new(ListKeys.Company(s), r.ItemNo)])
             .ListIndex<WorkCenterState>(WorkCenterIndex, ManufacturingStreams.WorkCenterCategory, (s, w) => [new(ListKeys.Company(s), w.Code)])
             .ListIndex<OverheadRuleState>(OverheadRuleIndex, ManufacturingStreams.OverheadRuleCategory, (s, o) => [new(ListKeys.Company(s), o.Code)])
-            .ListIndex<OverheadRuleState>(OverheadRuleLookupIndex, ManufacturingStreams.OverheadRuleCategory, (s, o) => o.Versions.Count == 0 ? [] : ListKeys.Lookup(ListKeys.Company(s), o.Code, RuleOption(o, DateOnly.MaxValue)))
+            .ListIndex<OverheadRuleState>(OverheadRuleLookupIndex, OverheadRuleLookupVersion, ManufacturingStreams.OverheadRuleCategory, (s, o) => o.Versions.Count == 0 ? [] : ListKeys.Lookup(ListKeys.Company(s), o.Code, RuleOption(o, DateOnly.MaxValue)))
             .Lookup(new LookupDefinition(
                 ManufacturingListNames.OverheadRule,
                 (scope, text, limit, ct) => scope.LookupAsync(OverheadRuleLookupIndex, text, limit, r => RuleOption((OverheadRuleState)r.State, scope.Today), r => ((OverheadRuleState)r.State).Code, ct)))

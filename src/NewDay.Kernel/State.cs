@@ -370,3 +370,35 @@ public static class LedgerBalanceSums
         _ => string.CompareOrdinal(a, b),
     };
 }
+
+/// <summary>
+/// A view over given rows (e.g. the states a commit writes, or every state a rebuild folded) and, for any other stream,
+/// an inner view; what the kernel reads the company collation through when it writes list index entries
+/// (docs/specs/list-usability-2.md section 7). Earlier record versions come from the inner view.
+/// </summary>
+internal sealed class RowsStateView : IStateView
+{
+    private readonly Dictionary<StreamId, StreamSnapshot> _rows = [];
+    private readonly IStateView? _inner;
+
+    /// <summary>Creates the view.</summary>
+    /// <param name="rows">The rows it answers for; a later row of a stream wins.</param>
+    /// <param name="inner">Where other streams come from; null when the rows are every stream there is.</param>
+    public RowsStateView(IEnumerable<(StreamId Stream, long Version, object? State)> rows, IStateView? inner)
+    {
+        ArgumentNullException.ThrowIfNull(rows);
+        foreach (var (stream, version, state) in rows)
+        {
+            _rows[stream] = new StreamSnapshot(state, version);
+        }
+
+        _inner = inner;
+    }
+
+    /// <inheritdoc />
+    public StreamSnapshot Load(StreamId stream) =>
+        _rows.TryGetValue(stream, out var row) ? row : _inner?.Load(stream) ?? StreamSnapshot.Empty;
+
+    /// <inheritdoc />
+    public StreamSnapshot LoadVersion(StreamId record, long version) => _inner?.LoadVersion(record, version) ?? StreamSnapshot.Empty;
+}

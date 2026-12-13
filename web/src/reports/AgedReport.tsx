@@ -9,6 +9,7 @@ import { useDocumentTitle } from '../shell/useDocumentTitle';
 import { bucketCaption } from './captions';
 import { addressValue, DateField, FailureNotice, focusFirstEmptyDate, failureOf, ReportActions, useCompanyDates, useReportRequest, type Failure } from './common';
 import { agedCsv, csvFileName, downloadCsv } from './csv';
+import { NO_AUTOFILL } from '../widgets/noAutofill';
 
 /*
  * Aged receivables and payables at /reports/aged/{receivables|payables} (spec docs/specs/reports-and-navigation-ui.md
@@ -128,7 +129,7 @@ function AgedForm({ asOf, buckets, invalidAddress, onRun }: { asOf: string; buck
         <label className="field-label" htmlFor={`${id}-buckets`}>
           {t('reports.buckets')}
         </label>
-        <input
+        <input {...NO_AUTOFILL}
           id={`${id}-buckets`}
           className="input"
           type="text"

@@ -31,6 +31,103 @@ internal static class ReportingServer
         routes.MapContract(ReportingEndpoints.Aged, (Delegate)AgedAsync);
         routes.MapContract(ReportingEndpoints.Preview, (Delegate)PreviewAsync);
         routes.MapContract(ReportingEndpoints.Explain, (Delegate)ExplainAsync);
+        routes.MapContract(ReportingEndpoints.AnnualReports, (Delegate)AnnualReportsAsync);
+        routes.MapContract(ReportingEndpoints.AnnualReportMapping, (Delegate)AnnualReportMappingAsync);
+        routes.MapContract(ReportingEndpoints.AnnualReport, (Delegate)AnnualReportAsync);
+        routes.MapContract(ReportingEndpoints.AnnualReportDownload, (Delegate)AnnualReportFileAsync);
+    }
+
+    // ---- The annual report (docs/specs/annual-report.md) ----------------------------------------------------------
+
+    /// <summary>The media type of an XML annual report file (e.g. XBRL).</summary>
+    internal const string XmlMediaType = "application/xml";
+
+    /// <summary>The media type the file route sends for any other format.</summary>
+    internal const string OctetStream = "application/octet-stream";
+
+    private static Task<IResult> AnnualReportsAsync(HttpContext http) =>
+        AnnualReadAsync(http, async reader => Json(await reader.ListAsync(http.RequestAborted).ConfigureAwait(false)));
+
+    private static Task<IResult> AnnualReportMappingAsync(HttpContext http, string definition) =>
+        AnnualReadAsync(http, async reader =>
+        {
+            var year = Date(http.Request.Query, "fiscalYearStart", required: false);
+            return year.Error ?? Json(await reader.GetMappingAsync(definition, year.Value, http.RequestAborted).ConfigureAwait(false));
+        });
+
+    private static Task<IResult> AnnualReportAsync(HttpContext http, string definition, string fiscalYearStart) =>
+        AnnualReadAsync(http, async reader =>
+        {
+            var (start, on, knownAt, error) = AnnualReportParameters(http.Request.Query, fiscalYearStart);
+            return error ?? Json(await reader.GetAsync(definition, start, on, knownAt, http.RequestAborted).ConfigureAwait(false));
+        });
+
+    private static Task<IResult> AnnualReportFileAsync(HttpContext http, string definition, string fiscalYearStart) =>
+        AnnualReadAsync(http, async reader =>
+        {
+            var (start, on, knownAt, error) = AnnualReportParameters(http.Request.Query, fiscalYearStart);
+            if (error is not null)
+            {
+                return error;
+            }
+
+            var preview = await reader.GetAsync(definition, start, on, knownAt, http.RequestAborted).ConfigureAwait(false);
+            if (preview.File is not { } file)
+            {
+                return Results.Json(new ErrorResponse(preview.Errors), ContractJson.Options, contentType: null, statusCode: StatusCodes.Status400BadRequest);
+            }
+
+            http.Response.Headers.XContentTypeOptions = "nosniff";
+            var mediaType = string.Equals(file.MediaType, XmlMediaType, StringComparison.OrdinalIgnoreCase) ? XmlMediaType : OctetStream;
+            return Results.File(new System.Text.UTF8Encoding(false).GetBytes(file.Content), mediaType, file.FileName);
+        });
+
+    /// <summary>The fiscal year from the path and <c>on</c> and <c>knownAt</c> from the query.</summary>
+    private static (DateOnly Start, DateOnly? On, DateTimeOffset? KnownAt, IResult? Error) AnnualReportParameters(IQueryCollection query, string fiscalYearStart)
+    {
+        if (!DateOnly.TryParseExact(fiscalYearStart, "yyyy-MM-dd", CultureInfo.InvariantCulture, DateTimeStyles.None, out var start))
+        {
+            return (default, null, null, Invalid("fiscalYearStart", "fiscalYearStart is a date as yyyy-MM-dd."));
+        }
+
+        var on = Date(query, "on", required: false);
+        var knownAt = Instant(query, "knownAt");
+        return (start, on.Value, knownAt.Value, on.Error ?? knownAt.Error);
+    }
+
+    /// <summary>
+    /// As <see cref="ReadAsync"/>, for the annual report reads: an <see cref="AnnualReportReadException"/> becomes 404 for
+    /// an unknown definition or fiscal year and 400 otherwise, with its errors.
+    /// </summary>
+    private static async Task<IResult> AnnualReadAsync(HttpContext http, Func<AnnualReportReader, Task<IResult>> read)
+    {
+        var (caller, refusal) = await ContractEndpoints.ReadCallerAsync(http).ConfigureAwait(false);
+        if (caller is null)
+        {
+            return refusal!;
+        }
+
+        if (await ContractEndpoints.ReadScopeOfAsync(http, caller).ConfigureAwait(false) is not { } scope)
+        {
+            return ContractEndpoints.Refusal(StatusCodes.Status503ServiceUnavailable, new TypedError(
+                ContractErrorCodes.ReadUnavailable, "Reading is not available on this server: no kernel is configured.", rule: "kernel-installed"));
+        }
+
+        try
+        {
+            return await read(new AnnualReportReader(scope, http.RequestServices.GetService<TimeProvider>())).ConfigureAwait(false);
+        }
+        catch (AnnualReportReadException e)
+        {
+            var status = e.Errors.Any(x => x.Code is AnnualReportErrors.DefinitionUnknown or AnnualReportErrors.FiscalYearNotFound)
+                ? StatusCodes.Status404NotFound
+                : StatusCodes.Status400BadRequest;
+            return Results.Json(new ErrorResponse(e.Errors), ContractJson.Options, contentType: null, statusCode: status);
+        }
+        catch (ReadLimitExceededException e)
+        {
+            return ContractEndpoints.Refusal(StatusCodes.Status500InternalServerError, new TypedError(ContractErrorCodes.ReadTooManyRows, e.Message, rule: "read-row-cap"));
+        }
     }
 
     private static Task<IResult> CatalogAsync(HttpContext http) =>

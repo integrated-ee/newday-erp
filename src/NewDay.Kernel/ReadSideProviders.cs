@@ -48,6 +48,63 @@ public static class ReadSideProviders
         }
     }
 
+    /// <summary>
+    /// The company's collation (<see cref="TextCollations.Company"/>, docs/specs/list-usability-2.md section 7) over the
+    /// committed state of <paramref name="context"/>'s tenant, remembered per state store, tenant and company once every
+    /// stream the providers read exists: they read only data that never changes for a company and the modules are fixed
+    /// per process, so the answer stays the same and later reads cost nothing.
+    /// </summary>
+    /// <param name="catalog">The installed modules.</param>
+    /// <param name="company">The company.</param>
+    /// <param name="context">Tenant and actor the providers see.</param>
+    /// <param name="state">Committed state.</param>
+    /// <param name="cancellationToken">Cancels the reads.</param>
+    public static async Task<TextCollation> CompanyCollationAsync(
+        this ModuleCatalog catalog,
+        CompanyId company,
+        CommandContext context,
+        IStateStore state,
+        CancellationToken cancellationToken = default)
+    {
+        ArgumentNullException.ThrowIfNull(catalog);
+        ArgumentNullException.ThrowIfNull(context);
+        ArgumentNullException.ThrowIfNull(state);
+        if (company.Value == Guid.Empty)
+        {
+            return TextCollation.Invariant;
+        }
+
+        var known = KnownCollations.GetValue(state, _ => new());
+        if (known.TryGetValue((context.Tenant.Value, company.Value), out var remembered))
+        {
+            return remembered;
+        }
+
+        var view = new LoadedView();
+        var asked = context with { Company = company };
+        while (true)
+        {
+            try
+            {
+                var collation = catalog.CompanyCollation(company, view, out var settled);
+                if (settled)
+                {
+                    known.TryAdd((context.Tenant.Value, company.Value), collation);
+                }
+
+                return collation;
+            }
+            catch (StreamNotLoadedException missing) when (view.Count < MaxStreams)
+            {
+                var row = await state.GetStateAsync(asked.Tenant, missing.Stream, cancellationToken).ConfigureAwait(false);
+                view.Add(missing.Stream, row is null ? StreamSnapshot.Empty : new StreamSnapshot(row.State, row.Version));
+            }
+        }
+    }
+
+    /// <summary>The remembered company collations per state store (one per host), tenant and company.</summary>
+    private static readonly System.Runtime.CompilerServices.ConditionalWeakTable<IStateStore, System.Collections.Concurrent.ConcurrentDictionary<(Guid Tenant, Guid Company), TextCollation>> KnownCollations = new();
+
     /// <summary>The streams loaded so far; any other stream stops the run with <see cref="StreamNotLoadedException"/>.</summary>
     private sealed class LoadedView : IStateView
     {

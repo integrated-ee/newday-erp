@@ -35,10 +35,13 @@ internal static class CurrencyReads
     /// <summary>The currency lookup: by code, word starts of code and name.</summary>
     internal const string CurrencyLookupIndex = "finance.currency-lookup";
 
+    /// <summary>Version 2 (list-usability-2 section 7, #327): word keys folded (marks off), so a search without accents is a prefix read.</summary>
+    private const int CurrencyLookupVersion = 2;
+
     internal static IModuleBuilder Register(IModuleBuilder builder) =>
         builder
             .ListIndex<CurrencyState>(CurrencyIndex, FinanceStreams.CurrencyCategory, (stream, c) => [new(ListKeys.Company(stream), c.Code)])
-            .ListIndex<CurrencyState>(CurrencyLookupIndex, FinanceStreams.CurrencyCategory, (stream, c) => ListKeys.Lookup(ListKeys.Company(stream), c.Code, Option(c)))
+            .ListIndex<CurrencyState>(CurrencyLookupIndex, CurrencyLookupVersion, FinanceStreams.CurrencyCategory, (stream, c) => ListKeys.Lookup(ListKeys.Company(stream), c.Code, Option(c)))
             .RecordRead(RecordReadDefinition.For<CurrencyView>(FinanceReadNames.Currency, FinanceStreams.CurrencyCategory, ReadCurrencyAsync) with
             {
                 TitleField = "code",

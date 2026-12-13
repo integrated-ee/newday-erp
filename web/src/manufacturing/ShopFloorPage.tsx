@@ -19,6 +19,7 @@ import {
   type ProductionOrderDetail,
   type ProductionOrderSummary,
 } from './model';
+import { NO_AUTOFILL } from '../widgets/noAutofill';
 
 type CaptureTab = 'time' | 'consumption' | 'output';
 
@@ -320,11 +321,10 @@ export function ShopFloorPage(): React.JSX.Element {
             <label className="field-label" htmlFor={`${titleId}-search`}>
               {t('shopFloor.search')}
             </label>
-            <input
+            <input {...NO_AUTOFILL}
               id={`${titleId}-search`}
               className="input"
               type="search"
-              autoComplete="off"
               placeholder={t('shopFloor.searchPlaceholder')}
               value={search}
               onChange={(e) => setSearch(e.target.value)}
@@ -476,7 +476,7 @@ export function ShopFloorPage(): React.JSX.Element {
                           <label className="field-label" htmlFor={`${titleId}-hours`}>
                             {t('shopFloor.hours')}
                           </label>
-                          <input
+                          <input {...NO_AUTOFILL}
                             id={`${titleId}-hours`}
                             className="input numeric"
                             type="text"
@@ -545,7 +545,7 @@ export function ShopFloorPage(): React.JSX.Element {
                           <label className="field-label" htmlFor={`${titleId}-cons-qty`}>
                             {t('shopFloor.quantity')}
                           </label>
-                          <input
+                          <input {...NO_AUTOFILL}
                             id={`${titleId}-cons-qty`}
                             className="input numeric"
                             type="text"
@@ -558,7 +558,7 @@ export function ShopFloorPage(): React.JSX.Element {
                           <label className="field-label" htmlFor={`${titleId}-cons-lot`}>
                             {t('shopFloor.lot')}
                           </label>
-                          <input
+                          <input {...NO_AUTOFILL}
                             id={`${titleId}-cons-lot`}
                             className="input"
                             type="text"
@@ -570,7 +570,7 @@ export function ShopFloorPage(): React.JSX.Element {
                           <label className="field-label" htmlFor={`${titleId}-cons-serials`}>
                             {t('shopFloor.serials')}
                           </label>
-                          <input
+                          <input {...NO_AUTOFILL}
                             id={`${titleId}-cons-serials`}
                             className="input"
                             type="text"
@@ -626,7 +626,7 @@ export function ShopFloorPage(): React.JSX.Element {
                           <label className="field-label" htmlFor={`${titleId}-out-qty`}>
                             {t('shopFloor.quantity')}
                           </label>
-                          <input
+                          <input {...NO_AUTOFILL}
                             id={`${titleId}-out-qty`}
                             className="input numeric"
                             type="text"
@@ -639,7 +639,7 @@ export function ShopFloorPage(): React.JSX.Element {
                           <label className="field-label" htmlFor={`${titleId}-out-lot`}>
                             {t('shopFloor.lot')}
                           </label>
-                          <input
+                          <input {...NO_AUTOFILL}
                             id={`${titleId}-out-lot`}
                             className="input"
                             type="text"
@@ -651,7 +651,7 @@ export function ShopFloorPage(): React.JSX.Element {
                           <label className="field-label" htmlFor={`${titleId}-out-serials`}>
                             {t('shopFloor.serials')}
                           </label>
-                          <input
+                          <input {...NO_AUTOFILL}
                             id={`${titleId}-out-serials`}
                             className="input"
                             type="text"

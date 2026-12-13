@@ -39,8 +39,11 @@ internal static class AccountReads
     /// <summary>The chart of accounts by number (ordinal); partition <c>{company}</c>, and by name (<c>{company}|sort:name</c>).</summary>
     internal const string AccountIndex = "finance.account-list";
 
-    /// <summary>Version 2 (docs/specs/list-usability-2.md): the name sort partition.</summary>
-    private const int AccountIndexVersion = 2;
+    /// <summary>
+    /// Version 3 (docs/specs/list-usability-2.md section 7, #327): the name sort in the company's collation. Version 2
+    /// (docs/specs/list-usability-2.md): the name sort partition.
+    /// </summary>
+    private const int AccountIndexVersion = 3;
 
     /// <summary>The order of the chart of accounts without <c>sort</c>: by number (L21).</summary>
     private static readonly QuerySort ByNumber = new("no", Descending: false);
@@ -48,8 +51,14 @@ internal static class AccountReads
     /// <summary>The account lookup: by number, word starts of number and name.</summary>
     internal const string AccountLookupIndex = "finance.account-lookup";
 
+    /// <summary>Version 2 (list-usability-2 section 7, #327): word keys folded (marks off), so a search without accents is a prefix read.</summary>
+    private const int AccountLookupVersion = 2;
+
     /// <summary>The posting account lookup: unblocked accounts that allow direct posting.</summary>
     internal const string PostingAccountLookupIndex = "finance.posting-account-lookup";
+
+    /// <summary>Version 2 (list-usability-2 section 7, #327): word keys folded (marks off), so a search without accents is a prefix read.</summary>
+    private const int PostingAccountLookupVersion = 2;
 
     internal static IModuleBuilder Register(IModuleBuilder builder) =>
         builder
@@ -57,10 +66,11 @@ internal static class AccountReads
                 AccountIndex,
                 AccountIndexVersion,
                 FinanceStreams.AccountCategory,
-                (stream, a) => [new(ListKeys.Company(stream), a.No), new(ListKeys.Sort(ListKeys.Company(stream), "name"), ListKeys.Join(ListKeys.Text(a.Name), a.No))])
-            .ListIndex<AccountState>(AccountLookupIndex, FinanceStreams.AccountCategory, (stream, a) => ListKeys.Lookup(ListKeys.Company(stream), a.No, Option(a)))
+                (stream, a, collation) => [new(ListKeys.Company(stream), a.No), new(ListKeys.Sort(ListKeys.Company(stream), "name"), ListKeys.Join(ListKeys.Text(a.Name, collation), a.No))])
+            .ListIndex<AccountState>(AccountLookupIndex, AccountLookupVersion, FinanceStreams.AccountCategory, (stream, a) => ListKeys.Lookup(ListKeys.Company(stream), a.No, Option(a)))
             .ListIndex<AccountState>(
                 PostingAccountLookupIndex,
+                PostingAccountLookupVersion,
                 FinanceStreams.AccountCategory,
                 (stream, a) => IsPostingAccount(a) ? ListKeys.Lookup(ListKeys.Company(stream), a.No, Option(a)) : [])
             .AccountNames<AccountState>(

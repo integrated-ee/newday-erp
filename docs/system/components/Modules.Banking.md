@@ -263,6 +263,7 @@ Queries (navigation section `banking`, "Banking and inbox", `BankViews`):
 | `payment-file.list` | files by execution date | `bank.payment-file-list` |
 | page `bank-statement-upload` | the upload page | `POST /bank/statements` |
 | form `bank-entry.post-to-account` | the posting form | — |
+| form `bank-entry.propose` | *Propose match*: entry, kind, party, payment no., source, external ref, and *Applies to*; no preview (it posts nothing). The *Applies to* picker is `lookupFilter { partyId: "$partyId" }`, so it offers only the proposed party's open items ([ui-polish U39e](../../specs/ui-polish.md), #267) | — |
 
 Records: `company-bank-account` (related statements and entries), `bank-statement` (void action while imported),
 `bank-entry` (journal shown; actions by status: accept proposal → record received / record made / match payment,

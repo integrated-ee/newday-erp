@@ -212,7 +212,8 @@ public static partial class ContractEndpoints
     /// <summary>
     /// What a read route the host maps beside the generated surface reads (e.g. a module's reports): the caller's tenant
     /// and company over the server's kernel, as <c>GET /records/...</c> reads it, with today in the company's time zone
-    /// (spec company-time-zone Z18); null when no kernel is configured.
+    /// (spec company-time-zone Z18) and collation (list-usability-2 section 7); null when no kernel is configured or the
+    /// company's collation could not be read.
     /// </summary>
     /// <param name="http">The request.</param>
     /// <param name="caller">The caller from <see cref="ReadCallerAsync"/>.</param>

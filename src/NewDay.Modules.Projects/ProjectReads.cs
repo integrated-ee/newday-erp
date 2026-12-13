@@ -372,7 +372,10 @@ internal static class ProjectReads
     {
         var rows = (await AllAsync<ResourceState>(scope, ProjectStreams.ResourceCategory, cancellationToken).ConfigureAwait(false))
             .Select(r => new ResourceListRow(r.ResourceId.ToString("D"), r.Name, r.CalendarCode, ProjectRules.PriceOn(r, scope.Today).UnitPrice, r.Blocked));
-        return ListPaging.Page(scope, rows, request);
+
+        // Names in the company's collation, as an index would order them (docs/specs/list-usability-2.md section 7, LV97).
+        var collated = scope with { Collation = await scope.CollationAsync(cancellationToken).ConfigureAwait(false) };
+        return ListPaging.Page(collated, rows, request);
     }
 
     private static async Task<QueryPage> EntryListAsync(ReadScope scope, QueryRequest request, CancellationToken cancellationToken)

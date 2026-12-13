@@ -59,6 +59,18 @@ public sealed record AgedReportQuery(
     [Hint("en", "The day the open items are aged at, as yyyy-MM-dd.")] DateOnly AsOf,
     [Hint("en", "The bucket bounds in days, comma-separated whole numbers (e.g. 30,60,90, the default when left out).")] string? Buckets);
 
+/// <summary>The query parameters of <c>GET /annual-reports/{definition}/{fiscalYearStart}</c> and its <c>/file</c>.</summary>
+/// <param name="On">The filing date that chooses the definition's version, as yyyy-MM-dd; left out for the company's today.</param>
+/// <param name="KnownAt">Read the books as they were known at this instant (ISO 8601); left out for now.</param>
+public sealed record AnnualReportQuery(
+    [Hint("en", "The filing date, as yyyy-MM-dd: it chooses the definition's version in force; left out for the company's today.")] DateOnly? On,
+    [Hint("en", ReportQueryHints.KnownAt)] DateTimeOffset? KnownAt);
+
+/// <summary>The query parameters of <c>GET /annual-reports/{definition}/mapping</c>.</summary>
+/// <param name="FiscalYearStart">The first day of the fiscal year whose amounts to show, as yyyy-MM-dd; left out for none.</param>
+public sealed record AnnualReportMappingQuery(
+    [Hint("en", "The first day of the fiscal year whose amounts to show beside each account, as yyyy-MM-dd; left out for no amounts.")] DateOnly? FiscalYearStart);
+
 /// <summary>
 /// The reporting module's routes as declared endpoint contracts (spec docs/specs/generated-module-routes.md): the
 /// module declares them in <see cref="ReportingModule.Register"/> and maps each from its declaration, so the generated
@@ -191,6 +203,98 @@ internal static class ReportingEndpoints
         AgentReadable = true,
     };
 
-    /// <summary>The six routes, in the order the module declares them.</summary>
-    public static IReadOnlyList<EndpointContract> All { get; } = [List, Run, GlDetail, Aged, Preview, Explain];
+    private static readonly EndpointRefusal AnnualReportNotFound = new(
+        404, $"The company has no such annual report definition ({AnnualReportErrors.DefinitionUnknown}) or no fiscal year starts on the date ({AnnualReportErrors.FiscalYearNotFound}).");
+
+    private static readonly EndpointRefusal[] AnnualReportRefusals =
+    [
+        new(400, $"The request is not valid ({ContractErrorCodes.InvalidPayload}, {AccessErrorCodes.CompanyRequired}), no version is in force ({AnnualReportErrors.NoVersion}), \"known at\" is too recent ({ReportingErrors.KnownAtTooRecent}) or a rule refused (kernel.rule-*)."),
+        Unauthenticated,
+        Forbidden,
+        AnnualReportNotFound,
+        TooManyRows,
+        Unavailable,
+    ];
+
+    /// <summary><c>GET /annual-reports</c>: the annual report definitions offered and the company's fiscal years (docs/specs/annual-report.md).</summary>
+    public static readonly EndpointContract AnnualReports = new(
+        "GET",
+        "/annual-reports",
+        "list_annual_reports",
+        "List annual reports",
+        "Lists the annual report definitions the company may use (code, labels, versions with their first filing date and taxonomy) and the company's fiscal years (dates, whether ended, ledger status, filings).",
+        null,
+        typeof(AnnualReportList),
+        "The definitions and fiscal years.",
+        [],
+        AnnualReportRefusals)
+    {
+        Operation = NewDayScopes.ReportingRead,
+        AgentReadable = true,
+    };
+
+    /// <summary><c>GET /annual-reports/{definition}/{fiscalYearStart}</c>: the annual report preview.</summary>
+    public static readonly EndpointContract AnnualReport = new(
+        "GET",
+        "/annual-reports/{definition}/{fiscalYearStart}",
+        "get_annual_report",
+        "Get an annual report",
+        "Computes the annual report of a fiscal year from the books: the balance sheet and the income statement with the prior year's comparatives, each amount with the queries that explain_report_cell explains, the checks, errors and warnings, and the file to upload (null while there are errors). Nothing is saved.",
+        null,
+        typeof(AnnualReportPreview),
+        "The annual report preview.",
+        [
+            new EndpointParameter("definition", typeof(string), "The annual report definition's code, as list_annual_reports names it."),
+            new EndpointParameter("fiscalYearStart", typeof(DateOnly), "The first day of the fiscal year, as yyyy-MM-dd."),
+        ],
+        AnnualReportRefusals)
+    {
+        Query = typeof(AnnualReportQuery),
+        Operation = NewDayScopes.ReportingRead,
+        AgentReadable = true,
+    };
+
+    /// <summary><c>GET /annual-reports/{definition}/{fiscalYearStart}/file</c>: the annual report file to upload.</summary>
+    public static readonly EndpointContract AnnualReportDownload = new(
+        "GET",
+        "/annual-reports/{definition}/{fiscalYearStart}/file",
+        "download_annual_report",
+        "Download an annual report file",
+        "The annual report's file (e.g. an XBRL instance) as an attachment, exactly get_annual_report's file.content; 400 with the report's errors when the file cannot be written. Sent as application/xml when the format says so, otherwise as application/octet-stream.",
+        null,
+        null,
+        "The file.",
+        [
+            new EndpointParameter("definition", typeof(string), "The annual report definition's code, as list_annual_reports names it."),
+            new EndpointParameter("fiscalYearStart", typeof(DateOnly), "The first day of the fiscal year, as yyyy-MM-dd."),
+        ],
+        AnnualReportRefusals)
+    {
+        Query = typeof(AnnualReportQuery),
+        Operation = NewDayScopes.ReportingRead,
+        AgentReadable = true,
+        // The format chooses its media type; the route sends only these two, so the contract lists exactly what it answers.
+        Binary = new EndpointBinary([ReportingServer.XmlMediaType, ReportingServer.OctetStream]),
+    };
+
+    /// <summary><c>GET /annual-reports/{definition}/mapping</c>: every account with the line it feeds.</summary>
+    public static readonly EndpointContract AnnualReportMapping = new(
+        "GET",
+        "/annual-reports/{definition}/mapping",
+        "get_annual_report_mapping",
+        "Get an annual report mapping",
+        "Lists every account of the chart with the line of the annual report definition it feeds, where that comes from (company, default, rule or none), the company's own row and, for a fiscal year, its amounts; unmapped accounts with an amount are flagged.",
+        null,
+        typeof(AnnualReportMappingView),
+        "The accounts and their lines.",
+        [new EndpointParameter("definition", typeof(string), "The annual report definition's code, as list_annual_reports names it.")],
+        AnnualReportRefusals)
+    {
+        Query = typeof(AnnualReportMappingQuery),
+        Operation = NewDayScopes.ReportingRead,
+        AgentReadable = true,
+    };
+
+    /// <summary>The routes, in the order the module declares them.</summary>
+    public static IReadOnlyList<EndpointContract> All { get; } = [List, Run, GlDetail, Aged, Preview, Explain, AnnualReports, AnnualReportMapping, AnnualReport, AnnualReportDownload];
 }

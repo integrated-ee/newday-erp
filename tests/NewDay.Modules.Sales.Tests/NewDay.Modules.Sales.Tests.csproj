@@ -9,4 +9,9 @@
     <ProjectReference Include="..\..\src\NewDay.Localization.EE\NewDay.Localization.EE.csproj" />
   </ItemGroup>
 
+  <ItemGroup>
+    <!-- The test's own model of the Estonian order (list-usability-2 section 7, #327), shared with the Estonian pack's tests. -->
+    <Compile Include="..\NewDay.Localization.EE.Tests\EstonianAlphabetModel.cs" Link="Collation\EstonianAlphabetModel.cs" />
+  </ItemGroup>
+
 </Project>

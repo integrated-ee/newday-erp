@@ -14,6 +14,8 @@
   <ItemGroup>
     <!-- G-TOY of docs/specs/rule-bindings.md (#549), shared as source with NewDay.Kernel.Tests. -->
     <Compile Include="..\NewDay.Kernel.Tests\Toy\RuleToyModules.cs" Link="RuleToy\RuleToyModules.cs" />
+    <!-- The Estonian order model of list-usability-2 section 7 (#327): the seeded demo company is Estonian. -->
+    <Compile Include="..\NewDay.Localization.EE.Tests\EstonianAlphabetModel.cs" Link="Collation\EstonianAlphabetModel.cs" />
   </ItemGroup>
 
 </Project>

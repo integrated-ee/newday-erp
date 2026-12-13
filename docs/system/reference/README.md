@@ -30,7 +30,7 @@ Every command and event the REST API, MCP tools and the web client see, from `co
 | [projects](projects.md) | 19 | 12 |
 | [purchasing](purchasing.md) | 17 | 7 |
 | [release-ring](release-ring.md) | 1 | 0 |
-| [reporting](reporting.md) | 1 | 0 |
+| [reporting](reporting.md) | 3 | 0 |
 | [rule-binding](rule-binding.md) | 1 | 0 |
 | [sales](sales.md) | 12 | 7 |
 | [schedule](schedule.md) | 4 | 0 |

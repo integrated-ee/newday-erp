@@ -17,4 +17,5 @@ Decision rules are provider slots a company binds to one named provider with `ru
 | `planning.supply-order` | Stock and receipt order / Varude ja laekumiste järjekord | planning | `planning.supply-order-request` | `planning.supply-order-result` | none |
 | `projects.invoice-line-text` | Invoice line text / Arve rea tekst | projects | `projects.invoice-line-text-request` | `projects.invoice-line-text-result` | none |
 | `purchase.price` | Purchase price / Ostuhind | orders | `purchase.price-request` | `purchase.price-result` | `planning.sourcing-price` (Sourcing price / Hankeallika hind) |
+| `reporting.annual-report-line` | Annual report line of an account / Konto rida majandusaasta aruandes | reporting | `reporting.annual-report-line-request` | `reporting.annual-report-line-result` | none |
 | `sales.price` | Sales price / Müügihind | orders | `sales.price-request` | `sales.price-result` | none |

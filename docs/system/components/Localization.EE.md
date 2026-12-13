@@ -435,3 +435,16 @@ with `countrypack.already-applied`.
 - KMD boxes 3.2.1, 4¹, 5.1–5.4, 7.1, 9, 10 and 11 have no rule; the KMD6 elements `selfSupply20`, `selfSupply9`,
   `numberOfCars`, `numberOfCarsPartial` are not written.
 - Registry codes and VAT numbers are checked for format only, not check digits (parties open question 2).
+
+## Estonian list order (#327)
+
+Spec [list-usability-2 section 7](../../specs/list-usability-2.md) (LV90–LV101). `EstonianCollation` (name `et`) orders by the Estonian alphabet, CLDR `et` at primary
+strength: A … S Š Z Ž T U V W Õ Ä Ö Ü X Y, case ignored; a marked letter outside the alphabet (é, ç, å) as its base
+letter; space, digits and ASCII below `A` before the letters, any other character after them, both by code point. The
+key is built from the alphabet (NFC, upper-cased invariant, cut at `ListKeys.MaxText`; each letter becomes `'A' + place`,
+characters below `A` stay, any other character becomes `~` plus itself), never from ICU collation, so it is the same on
+every OS and ICU version and replay gives the same keys. The pack answers the slot `company.collation` with it for a
+company whose `CompanyState.Country` is `EE` (no stored setting); a company of another country keeps what the chain had.
+
+`EstonianCollation.KeyVersion` (1) is the collation's `Version`; raise it with any change of `SortKey`, so the indexes
+keyed by it are rebuilt on the next start. Its provider implements `ITextCollationSource` (it may answer `et`).

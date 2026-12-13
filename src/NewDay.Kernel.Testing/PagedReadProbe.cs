@@ -17,7 +17,12 @@ public static class PagedReadProbe
     public static ReadScope Scope(InMemoryKernel kernel, IStateStore store)
     {
         ArgumentNullException.ThrowIfNull(kernel);
-        return new ReadScope(TestContexts.Default.Tenant, TestContexts.Default.Company, store, kernel, kernel.Explainer()) { Committed = kernel };
+        return new ReadScope(TestContexts.Default.Tenant, TestContexts.Default.Company, store, kernel, kernel.Explainer())
+        {
+            Committed = kernel,
+            // Lists sorted in memory in the company's collation, as the host's reads (list-usability-2 section 7).
+            Collation = kernel.Catalog.CompanyCollation(TestContexts.Default.Company, kernel),
+        };
     }
 
     /// <summary>Every row of a query through its cursors.</summary>
