@@ -11,7 +11,7 @@
 > the Estonian localization fills its one provider slot. Since #71 (increment B) it also closes, reopens and hard-closes
 > fiscal years: the closing entry moves the year's profit and loss to the company's year-end result account.
 
-**Specs:** [month-end (G1–G55)](../../specs/slice-4/month-end.md),
+**Specs:** [month-end (G1–G66)](../../specs/slice-4/month-end.md),
 [period close (PC20–PC63)](../../specs/slice-4/period-close.md),
 [general journal UI (GJU)](../../specs/general-journal-ui.md),
 [recurring journal UI (RJ)](../../specs/recurring-journal-ui.md),
@@ -19,6 +19,7 @@
 [year-end close (YE1–YE105, errata YEE1–YEE26)](../../specs/year-end-close.md).
 **ADRs:** [0013 chart of accounts and account names](../../adr/0013-chart-of-accounts-and-account-names.md),
 [0015 list indexes](../../adr/0015-list-indexes.md),
+[0017 multi-event projections](../../adr/0017-multi-event-projections-and-follow-up-retries.md),
 [0018 multi-key sync projections](../../adr/0018-multi-key-sync-projections.md),
 [0025 general journal UI](../../adr/0025-general-journal-ui.md),
 [0029 balance projection](../../adr/0029-balance-projection.md),
@@ -69,9 +70,18 @@ Synchronous projections (`LedgerIndexes`), which exist because a handler reads b
 | `ledger.recurring-posted` | `{company}:{code}:{yyyy-MM-dd}` | `LedgerNumbers` | `JournalPosted` with a recurring code | once-per-template-and-date rule |
 | `ledger.recurring-month` | `{company}:{yyyy-MM}` | `LedgerNumbers` | `JournalPosted` with a recurring code | recurring close warning |
 | `ledger.revaluation-date` | `{company}:{yyyy-MM-dd}` | `LedgerNumbers` | `RevaluationPosted` | once-per-date rule, close blocker |
-| `ledger.currency-items` | `{company}:{currency}:{yyyy-MM}` | `LedgerNumbers` (document numbers) | `OpenItemOpened` (payments module), role not `Payment` | revaluation |
-| `ledger.currencies` | `{company}` | `LedgerCurrencies` | `CurrencyCreated` (finance) | revaluation |
+| `ledger.open-items` | `{company}:{bucket}` (`00`–`15`) | `LedgerOpenItems(Entries, Months)`: the bucket's invoices and credit memos open now (not reversed, remaining in their own currency not 0) as `LedgerItemEntry(DocumentNo, Currency, PostingDate)` by document number; and `LedgerItemMonth(Currency, Month, EarliestPosting)` per currency and month with an item event, the earliest posting date among those items | `payments.item-opened`, `-settled`, `-unsettled`, `-reversed` (multi-event, sees the item before and after) | revaluation, close blocker |
+| `ledger.item-activity` | `{company}:{bucket}:{yyyy-MM}` | `LedgerItemActivity(Entries)`: the bucket's invoices and credit memos with an event dated in that month, each once | the same four events | revaluation, close blocker |
 | `ledger.account-uses.{customer,vendor}-group-{created,updated}`, `ledger.account-uses.tax-category-{created,updated}` | `{company}` | `AccountUses` (code → accounts, append-only) | finance's posting group and tax category events | control-account rule |
+
+The two item rows (`LedgerItemRows`, spec month-end §6, #301) list every currency, the base currency too (a fold cannot
+tell the base currency), and never a payment. The bucket of a document number is FNV-1a 32 bit over its raw UTF-8 bytes,
+then `(h XOR (h >> 16)) AND 15` (`LedgerItemRows.Bucket`): every event of an item is on its stream
+`payments.open-item/{company}:{no}`, so the number routes all of them to one bucket, and writers of different items
+rarely share a row. The key sees only the stream and the event, so a payment item's event also raises the version of
+its bucket's existing rows with the state unchanged. They replace `ledger.currency-items` and `ledger.currencies`,
+retired in #301: the kernel folds the new categories from the event log on first use and drops the rows of the retired
+ones (raising the bucket count would rename the categories the same way).
 
 Because the ledger projects finance and payments events, a company that posted before the ledger module was installed
 gets these rows on upgrade (spec G48, `LedgerPostgresTests.G48_…`).
@@ -141,10 +151,23 @@ Posts exactly as `journal.post` with `recurringCode` set.
 | At least one item has a difference | `revaluation.nothing-to-revalue` |
 | The gains / losses account needed is set and allows direct posting | `setup.missing-account` (suggests `ledger-setup.set`), finance's account codes |
 
-What is revalued (`Revaluations.Compute`): for each currency in `ledger.currencies` other than the base, every item in
-`ledger.currency-items` from the month of the first accounting period up to the date that is an invoice or credit memo
-(not a payment), posted on or before the date and not reversed on or before it. Its open amount on the date is the item
-amount minus the settlements dated on or before the date and not unapplied on or before it (in both currencies). For a
+What is revalued (`Revaluations.Compute`, spec month-end §4 and §6): every invoice or credit memo (not a payment) in a
+currency other than the base, posted on or before the date and not reversed on or before it, whatever its date, so
+items posted before the first accounting period too (decision 27). Its open amount on the date is the item amount minus
+the settlements dated on or before the date and not unapplied on or before it (in both currencies).
+
+How it finds them (decisions 24–25): an item open on the date but not open now has an event dated after it, so the
+candidates are the entries of the 16 `ledger.open-items` rows in another currency posted on or before the date, plus,
+for each (currency, month) of a row's months in another currency from the date's month on with an earliest posting on or
+before the date, the entries of that month's `ledger.item-activity` row of the bucket in that currency posted on or
+before the date. Each row and each candidate item is read with `IReadContext.Use`, keeping only what the run uses: a
+row as a canonical string (entries `Currency|yyyy-MM-dd|DocumentNo` joined by `;` by document number, then for an open
+row `#` and its months `Currency|yyyy-MM`; `%`, `|`, `;` and `#` inside a code or number are percent-escaped), an
+item as `ItemOnDate` (role, party, account, currency, posting date, reversed by the date, amounts open on the date). So
+what the run does not use (base-currency items, payments, items posted after the date, a later settlement of an item
+that stays open and already had an event in that month) never reruns it, and the read set is bounded by the open
+items, not by history. Rates are looked up only for a currency with an item open on the date; currencies without a
+usable rate are refused in ordinal order. For a
 non-zero open amount: `revalued = round(open × rate, base precision, half away from zero)`,
 `difference = revalued − open base amount`. Items with a zero difference are left out; items are ordered by currency,
 then document number.
@@ -252,7 +275,8 @@ Views: `journal.general` (entry form with a `journal-lines` preview), `journal.l
     currency; suggests `currency.set-exchange-rate`);
   - hard `revaluation.not-posted` (subject the end date) when what `revaluation.post` on the end would revalue now
     differs from the holding revaluation's items, or there is none and there is something to revalue (suggests
-    `revaluation.post`, or `revaluation.reverse` then post again);
+    `revaluation.post`, or `revaluation.reverse` then post again); it calls `Revaluations.Compute`, so it reads the same
+    open-item rows as the revaluation (month-end decision 28);
   - warning `journal.recurring-not-posted` per template posted (and holding) in the previous calendar period but not in
     this one (subject the code, arg `date`; PC50–PC56).
 - The number series `GJ` and `RV` are defined by the country pack, not by this module.
@@ -275,6 +299,8 @@ Views: `journal.general` (entry form with a `journal-lines` preview), `journal.l
 | Retrying a committed command with its id changes nothing | `LedgerPropertyTests.Retrying_every_committed_journal_command_with_its_id_changes_nothing` |
 | Each revalued line = `round(open × rate) − open base amount`; after the automatic reversal every account is back | `LedgerPropertyTests.Revaluation_lines_are_round_of_open_times_rate_minus_booked_and_reverse_to_the_original_balances` |
 | A close commits exactly when revaluing again would give the same items | `PeriodClosePropertyTests.A_close_commits_exactly_when_posting_the_revaluation_again_would_give_the_same_items` |
+| The revaluation over the open-item rows equals the release-before algorithm over every invoice and credit memo, to the cent, for `revaluation.post`, its simulation and the close blocker; the item rows are the open items and each month's activity after every command, and replay rebuilds them; what month-end decision 25 calls unused never reruns the revaluation | `RevaluationOpenItemsPropertyTests` |
+| On PostgreSQL the same histories give the same rows and revaluations; a rebuild and the first-use fold of a database without the rows give the live rows | `RevaluationOpenItemsPostgresTests` |
 | PostgreSQL equals in-memory; 20 concurrent journals get GJ-1..GJ-20; two racers per template-date or revaluation-date commit once | `LedgerPostgresTests` |
 | Year-end: the closing entry sums to zero and brings every P&L account to zero over the year; reopen restores every balance on every date; simulate equals execute; replay rebuilds `YearEndState` and the closing mark; no pending reversal survives a plan; PostgreSQL equals in-memory | `YearEndCloseTests`, `YearEndReopenTests`, `YearEndPostgresTests` and the year-end property tests in `tests/NewDay.Modules.Ledger.Tests/YearEnd/` |
 | Lists return exactly the matching rows once, in order, and replay reads the same | `GeneralJournalUiPropertyTests.GJU12_…`, `RecurringJournalUiPropertyTests.RJ9_…`, `RJ51_…` |
@@ -282,7 +308,9 @@ Views: `journal.general` (entry form with a `journal-lines` preview), `journal.l
 Scenario tests: `JournalTests` (G1–G10), `ReversingJournalTests` (G11–G16), `RecurringJournalTests` (G20–G28, incl.
 the scheduled input), `RevaluationTests` (G30–G42), `MonthEndReviewTests` (G17–G19, G29, G45–G47, G52, G55),
 `LedgerSurfaceTests` (G43, G44, G50, G51), `FxPaymentRevaluationTests` (FX12), `PeriodCloseTests` (PC20–PC29,
-PC50–PC56, PC60–PC63), `GeneralJournalUi*Tests`, `RecurringJournalUi*Tests`.
+PC50–PC56, PC60–PC63), `RevaluationOpenItemsTests` (G56–G62, decisions 22–25), `RevaluationOpenItemsPostgresTests`
+(G63, G64, G66), `RevaluationLockTableTests` (G65: 20,000 items on a default lock table), `GeneralJournalUi*Tests`,
+`RecurringJournalUi*Tests`.
 
 ## Known limits and follow-ups
 
@@ -291,8 +319,13 @@ PC50–PC56, PC60–PC63), `GeneralJournalUi*Tests`, `RecurringJournalUi*Tests`.
 - Templates are fixed amounts (no variable/balance methods); no delete/block command, no schedule action on the record
   (recurring-journal-ui "Not in this change").
 - Revaluation covers open receivables and payables only; foreign-currency bank accounts are not revalued (#69 stays
-  open). Items dated before the first accounting period are not revalued, and revaluation reads grow with history (one
-  row per currency and month since the first period) — month-end "Known limits".
+  open).
+- A revaluation dated long ago (after reopening old periods) reads the activity rows of every month since its date and
+  every item with an event since: bounded by what happened since then. A settlement after the date that closes an item
+  the run uses reruns it once (month-end §6, open question 2). Activity rows are never pruned.
+- A holding revaluation posted before #301 on the end of a period still open left out items posted before the first
+  period; closing that period is blocked `revaluation.not-posted` until it is reversed and posted again (decision 27,
+  G58).
 - Reversing a revaluation posts on the revaluation date; once that period is closed the kernel refuses the reversal.
 - No record or list for revaluations.
 - Year-end: one closing entry per close, to one result account; no automatic carry-forward of retained earnings
