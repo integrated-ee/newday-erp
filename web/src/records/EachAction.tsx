@@ -10,6 +10,7 @@ import { newId } from '../views/formValues';
 import { useReturnFocus } from '../widgets/useReturnFocus';
 import { WarningList } from '../widgets/WarningList';
 import { buildEachPlan, eachMessage, eachRowKey } from './eachPlan';
+import { NO_AUTOFILL } from '../widgets/noAutofill';
 
 // A record action with `each` (spec operations-web "Each (one plan from a list)", OW55-OW58): reads every row of the
 // list, asks the `asked` fields once, builds one plan, simulates it and shows each step; Execute posts the same body.
@@ -188,7 +189,7 @@ export function EachAction({ action, command, label, record, client, plans, comp
                     <label htmlFor={`${baseId}-${name}`} className="field-label">
                       {field ? text(field.label) : name}
                     </label>
-                    <input
+                    <input {...NO_AUTOFILL}
                       id={`${baseId}-${name}`}
                       type={field?.type === 'date' ? 'date' : 'text'}
                       className="input"

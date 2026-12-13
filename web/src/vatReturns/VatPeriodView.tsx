@@ -24,6 +24,7 @@ import { newId } from '../views/formValues';
 import { useReturnFocus } from '../widgets/useReturnFocus';
 import { boxCode, labelIn, money, periodText, signedMoney } from './format';
 import { PeriodStatus } from './status';
+import { NO_AUTOFILL } from '../widgets/noAutofill';
 
 /*
  * One tax period (spec vat-returns-web VR52-VR62): the return as it would be filed now, every amount the server's;
@@ -207,7 +208,7 @@ export function VatPeriodView({ detail, onReread }: { detail: TaxPeriodDetail; o
             })}
           {command !== null && (
             <label className="vat-confirm" htmlFor={confirmId}>
-              <input id={confirmId} type="checkbox" checked={confirmed} onChange={(e) => setConfirmedFor(e.target.checked ? confirmation : null)} /> {t('vat.confirmLeftOut')}
+              <input {...NO_AUTOFILL} id={confirmId} type="checkbox" checked={confirmed} onChange={(e) => setConfirmedFor(e.target.checked ? confirmation : null)} /> {t('vat.confirmLeftOut')}
             </label>
           )}
         </div>
@@ -232,7 +233,7 @@ export function VatPeriodView({ detail, onReread }: { detail: TaxPeriodDetail; o
               <label className="field-label" htmlFor={channelId}>
                 {t('vat.channel')}
               </label>
-              <select id={channelId} className="input" value={channel} onChange={(e) => setChannel(e.target.value)}>
+              <select {...NO_AUTOFILL} id={channelId} className="input" value={channel} onChange={(e) => setChannel(e.target.value)}>
                 {channels.map((c) => (
                   <option key={c.code} value={c.code}>
                     {channelName(c.code)}
