@@ -1,0 +1,31 @@
+<Project Sdk="Microsoft.NET.Sdk">
+
+  <!--
+    Sales assistant, increment A (#582, docs/specs/sales-assistant.md sections 1-10), tests first. The module's public
+    surface is stubbed in src/NewDay.Modules.SalesAssistant (every member throws NotImplementedException) so these tests
+    compile and fail until the implementation lands. Reporting is referenced for the home count (SA77) and brings
+    NewDay.Host for the scope catalog (SA4, SA9, decision 4).
+  -->
+
+  <ItemGroup>
+    <PackageReference Include="CsCheck" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <ProjectReference Include="..\..\src\NewDay.Kernel\NewDay.Kernel.csproj" />
+    <ProjectReference Include="..\..\src\NewDay.Kernel.Testing\NewDay.Kernel.Testing.csproj" />
+    <ProjectReference Include="..\..\src\NewDay.Modules.Finance\NewDay.Modules.Finance.csproj" />
+    <ProjectReference Include="..\..\src\NewDay.Modules.Ledger\NewDay.Modules.Ledger.csproj" />
+    <ProjectReference Include="..\..\src\NewDay.Modules.Payments\NewDay.Modules.Payments.csproj" />
+    <ProjectReference Include="..\..\src\NewDay.Modules.Purchasing\NewDay.Modules.Purchasing.csproj" />
+    <ProjectReference Include="..\..\src\NewDay.Modules.Sales\NewDay.Modules.Sales.csproj" />
+    <ProjectReference Include="..\..\src\NewDay.Modules.Inventory\NewDay.Modules.Inventory.csproj" />
+    <ProjectReference Include="..\..\src\NewDay.Modules.Orders\NewDay.Modules.Orders.csproj" />
+    <ProjectReference Include="..\..\src\NewDay.Modules.Crm\NewDay.Modules.Crm.csproj" />
+    <ProjectReference Include="..\..\src\NewDay.Modules.Reporting\NewDay.Modules.Reporting.csproj" />
+    <ProjectReference Include="..\..\src\NewDay.Modules.SalesAssistant\NewDay.Modules.SalesAssistant.csproj" />
+    <ProjectReference Include="..\..\src\NewDay.Localization.EU\NewDay.Localization.EU.csproj" />
+    <ProjectReference Include="..\..\src\NewDay.Localization.EE\NewDay.Localization.EE.csproj" />
+  </ItemGroup>
+
+</Project>
