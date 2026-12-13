@@ -13,6 +13,7 @@ import { MultiReferenceFilter, ReferenceFilter } from './ReferenceFilter';
 import { ShowMore } from './ShowMore';
 import { usePagedQuery } from './usePagedQuery';
 import { validateView } from './viewDefinition';
+import { NO_AUTOFILL } from '../widgets/noAutofill';
 
 /** The pause after the last key before a search is sent (spec list-usability open question 8). */
 const SEARCH_DELAY_MS = 250;
@@ -195,11 +196,10 @@ export function GridViewRenderer({ query, view, client, companyId, currency: bas
               <label className="field-label" htmlFor={`${controlId}-q`}>
                 {t('list.search')}
               </label>
-              <input
+              <input {...NO_AUTOFILL}
                 id={`${controlId}-q`}
                 className="input"
                 type="search"
-                autoComplete="off"
                 value={typed}
                 onChange={(e) => {
                   const value = e.target.value;
@@ -381,7 +381,7 @@ function FilterControl({
         <label className="field-label" htmlFor={id}>
           {label}
         </label>
-        <select id={id} className="input" value={params[filter.field] ?? ''} onChange={(e) => onChange({ [filter.field]: e.target.value || undefined })}>
+        <select {...NO_AUTOFILL} id={id} className="input" value={params[filter.field] ?? ''} onChange={(e) => onChange({ [filter.field]: e.target.value || undefined })}>
           <option value="">{t('list.all')}</option>
           {options.map((o) => (
             <option key={o.value} value={o.value}>
