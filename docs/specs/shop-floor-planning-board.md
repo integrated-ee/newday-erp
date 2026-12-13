@@ -14,6 +14,10 @@
 | `production.shop-floor` | `page` | `shop-floor` | `/manufacturing/shop-floor` | `manufacturing` | 15 | *(none)* | Shop floor terminal / Tootmistsehhi terminal |
 | `production.planning-board` | `page` | `planning-board` | `/manufacturing/planning-board` | `manufacturing` | 25 | *(none)* | Planning board / Planeerimistahvel |
 
+These two entries amend operations-web.md OW1/OW3 and production-web.md PW2: the Manufacturing section now reads
+*Production orders* (10), *Shop floor terminal* (15), *Production postings* (20), *Planning board* (25), *Work in progress*
+(30), ... (#734).
+
 Both views are visible to every signed-in company member (no navigation scope). Individual actions inside each screen
 are offered only when the session's `permitted(command)` allows them; the server remains the sole judge.
 
