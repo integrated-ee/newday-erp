@@ -212,6 +212,12 @@ Every command except `company.create` refuses `company.not-found` when the conte
   once, hours > 0 ≤ 24 with 2 decimals, holiday set known to slot `finance.public-holidays` (probed for year 2000;
   `calendar.holiday-set-unknown`); `calendar.version-conflict`. On update an explicit null `holidaySet` clears it, an
   empty `nonWorkingDays` clears them. Weekdays are stored Monday first, days sorted and distinct.
+- **Holidays of a calendar.** A provider of `finance.public-holidays` may answer null for a year it has no data for,
+  not only for a set it does not know (spec services open question 24). `WorkingCalendars.Holidays` (handlers) reads
+  an unanswered year as no holidays. `WorkingCalendars.TryHolidays` (#297, spec services §12) answers the set's
+  holiday dates from `from` to `to` only, empty for a calendar without a set, and **null when any year the range
+  touches is unanswered**, so a figure that needs the holidays (the resource record's capacity, Projects) is not shown
+  without them. Years before 1583 are not asked and contribute none, in both.
 
 ### Setup packs
 
@@ -373,7 +379,7 @@ Pure helpers other modules call inside their handlers:
 - `PostingSetup.*`, `DimensionSets.Resolve`, `CompanySellers.Read` (seller as documents print it, only unblocked
   bank accounts), `PartyDetails` (trim, e-mail/phone/country/language shape, number shape and length ≤ 50, format
   slot, duplicate warnings), `RegistrationNumbers.Compact`, `BankIdentifiers.IsIban` / `IsBic`, `WorkingCalendars`
-  (working days and hours).
+  (working days and hours; `Holidays` and `TryHolidays`, above).
 
 ## Workers and integrations
 

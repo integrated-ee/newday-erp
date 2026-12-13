@@ -95,7 +95,9 @@ public static class WorkingCalendars
 {
     /// <summary>
     /// The slot <c>finance.public-holidays</c>: for a holiday set and a year, the public holidays in date order, or null
-    /// when no installed module knows the set. Each provider answers its own set and passes others on.
+    /// when no installed module knows the set or the provider has no data for that year (spec services open question 24).
+    /// Each provider answers its own set and passes others on. Handlers read null as no holidays
+    /// (<see cref="Holidays"/>); a read that must not show a figure without them uses <see cref="TryHolidays"/>.
     /// </summary>
     public static readonly ProviderSlot<PublicHolidayRequest, IReadOnlyList<PublicHoliday>?> PublicHolidays =
         ProviderSlot.Chained<PublicHolidayRequest, IReadOnlyList<PublicHoliday>?>("finance.public-holidays", _ => null);
@@ -155,8 +157,40 @@ public static class WorkingCalendars
     /// <param name="from">The first day.</param>
     /// <param name="to">The last day.</param>
     /// <param name="reads">The read context.</param>
-    public static IReadOnlyCollection<DateOnly>? TryHolidays(CalendarState calendar, DateOnly from, DateOnly to, IReadContext reads) =>
-        throw new NotImplementedException("#297: WorkingCalendars.TryHolidays");
+    /// <remarks>
+    /// Only dates from <paramref name="from"/> to <paramref name="to"/> are returned. Years before the Gregorian calendar
+    /// (1583) are not asked and contribute no holidays, as in <see cref="Holidays"/>. Unlike <see cref="Holidays"/>, an
+    /// unanswered year is not read as "no holidays": a figure that needs the holidays must not be shown without them
+    /// (spec services open question 24).
+    /// </remarks>
+    public static IReadOnlyCollection<DateOnly>? TryHolidays(CalendarState calendar, DateOnly from, DateOnly to, IReadContext reads)
+    {
+        ArgumentNullException.ThrowIfNull(calendar);
+        ArgumentNullException.ThrowIfNull(reads);
+        if (calendar.HolidaySet is not { } set || to < from)
+        {
+            return [];
+        }
+
+        var dates = new HashSet<DateOnly>();
+        for (var year = Math.Max(from.Year, 1583); year <= to.Year; year++)
+        {
+            if (reads.Provide(PublicHolidays, new PublicHolidayRequest(set, year)) is not { } holidays)
+            {
+                return null;
+            }
+
+            foreach (var holiday in holidays)
+            {
+                if (holiday.Date >= from && holiday.Date <= to)
+                {
+                    dates.Add(holiday.Date);
+                }
+            }
+        }
+
+        return dates;
+    }
 
     /// <summary>
     /// The public holiday dates of <paramref name="calendar"/>'s holiday set from <paramref name="from"/> to
