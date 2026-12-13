@@ -201,6 +201,38 @@ internal static class BankViews
         }
         """;
 
-    /// <summary>Every view, in navigation order, then the form.</summary>
-    internal static IReadOnlyList<string> All { get; } = [Accounts, Entries, Proposals, Statements, Upload, PaymentFiles, PostToAccount];
+    /// <summary>
+    /// Propose the match of an open bank entry (docs/specs/ui-polish.md U39e, #267). It posts nothing, so no preview; the
+    /// *Applies to* picker offers only the proposed party's open items.
+    /// </summary>
+    internal const string Propose = """
+        {
+          "id": "bank-entry.propose",
+          "version": 1,
+          "kind": "form",
+          "title": { "et": "Tee sobitamise ettepanek", "en": "Propose match" },
+          "command": "bank-entry.propose",
+          "fieldHints": {
+            "applications[].documentNo": { "lookupFilter": { "partyId": "$partyId" } }
+          },
+          "sections": [
+            {
+              "id": "header",
+              "columns": 2,
+              "fields": [
+                { "field": "entryId" },
+                { "field": "kind" },
+                { "field": "partyId" },
+                { "field": "paymentNo" },
+                { "field": "source" },
+                { "field": "externalRef" }
+              ]
+            },
+            { "id": "applications", "title": { "et": "Seotud dokumendid", "en": "Applies to" }, "columns": 1, "fields": [{ "field": "applications" }] }
+          ]
+        }
+        """;
+
+    /// <summary>Every view, in navigation order, then the forms.</summary>
+    internal static IReadOnlyList<string> All { get; } = [Accounts, Entries, Proposals, Statements, Upload, PaymentFiles, PostToAccount, Propose];
 }

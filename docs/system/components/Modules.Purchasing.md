@@ -223,3 +223,10 @@ None.
 - Purchase lines cannot be negative, so a received e-invoice with document-level allowances cannot be linked.
 - A credit memo of a New Day invoice credits it in full only; a received credit note is not converted.
 - The refund side of a standalone credit memo is #401.
+
+## Language-aware lists (#327)
+
+Spec [list-usability-2 section 7](../../specs/list-usability-2.md). `purchasing.vendor-list` (v2) keys the name's prefix in the company's collation; `purchasing.vendor-lookup`
+(v3) displays in that order and folds its word keys; the `vendorName` sorts of `purchasing.invoice-list` (v3) and
+`purchasing.credit-memo-list` (v3) are collated; `purchasing.invoice-lookup` and `purchasing.credit-memo-lookup` (v2)
+fold their word keys.

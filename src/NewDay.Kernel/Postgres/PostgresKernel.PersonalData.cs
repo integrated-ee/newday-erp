@@ -369,7 +369,7 @@ public sealed partial class PostgresKernel
                 "DELETE FROM list_index_entry e USING unnest($1::text[], $2::text[]) AS s(c, k) WHERE e.category = s.c AND e.key = s.k",
                 states.Select(s => s.Stream.Category).ToArray(),
                 states.Select(s => s.Stream.Key).ToArray()),
-            InsertListIndexEntries(states),
+            InsertListIndexEntries(states, new RowsStateView(states, new PgStateView(connection, transaction, Catalog, default, keyring))),
         ];
     }
 

@@ -542,3 +542,9 @@ Spec [invoice-line-person-names](../../specs/invoice-line-person-names.md). Sale
   given away free can only leave SNI with a priced line on the same invoice.
 - A GRNI line on a foreign-currency invoice carries no source amount.
 - The `PO`, `GR`, `SO`, `SH`, `PRT` and `SRT` series are not gapless. Receipts use `GR`, not `PR`, which is the received-payments series.
+
+## Accent-insensitive lookups (#327)
+
+Spec [list-usability-2 section 7](../../specs/list-usability-2.md): lookup word keys are folded (`ListKeys.SearchFold`, marks off), so the purchase order, receipt, return, to-invoice, return-to-credit, sales order, shipment, sales to-invoice and sales return lookups raised their definition version to 2
+and are rebuilt on the next start; a search without accents (`pohja`) finds accented options. Their sort keys are
+unchanged (names in this module's lists keep the invariant order; a collated order can follow with the same overload).

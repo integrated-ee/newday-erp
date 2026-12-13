@@ -60,8 +60,13 @@ internal static class ListReads
     public static List<TRow> All<TRow>(InMemoryKernel kernel, string query, QueryRequest request) =>
         AllAsync<TRow>(kernel, query, request).GetAwaiter().GetResult();
 
-    /// <summary>Names compare as the list indexes compare them: upper-cased invariant, ordinal (open question 4).</summary>
-    public static int CompareNames(string a, string b) => string.CompareOrdinal(a.ToUpperInvariant(), b.ToUpperInvariant());
+    /// <summary>
+    /// Names compare as the list indexes compare them: in the company's collation. The test company applies the Estonian
+    /// pack, so since list-usability-2 section 7 (#327) that is the Estonian alphabet (Š before Õ), no longer open
+    /// question 4's upper-cased ordinal order. The names of these tests differ in their first three characters, so the
+    /// whole name orders as its three-character prefix does.
+    /// </summary>
+    public static int CompareNames(string a, string b) => global::NewDay.Localization.EE.Tests.EstonianAlphabetModel.Compare(a, b);
 
     /// <summary>
     /// The spec's order for <c>sort</c>: by the column, then the number in number order, both ascending; a descending

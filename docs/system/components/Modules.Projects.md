@@ -219,3 +219,10 @@ None. WIP is posted by command (manually or from a schedule); billing runs as fo
 - A credit memo naming a project invoice always marks the whole invoice credited (`project.invoice-credited` carries
   the invoice's full net). A partial credit memo (with `lines`, orders S4) of a project invoice is refused
   `project.partial-credit-not-allowed` by `CreditContributor`.
+
+## Language-aware resource list (#327)
+
+Spec [list-usability-2 section 7](../../specs/list-usability-2.md) (LV97, LV98). `resource.list` sorts names in memory with the company's collation (`ReadScope.CollationAsync`),
+so an Estonian company lists Saara Saar, Zoja Zeman, Tiit Tamm, Õie Org, Ülo Uus; search is accent-insensitive. The
+other in-memory lists sort with `ReadScope.Collation`, which the read endpoints set, so on the host they follow the
+company's collation too.

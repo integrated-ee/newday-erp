@@ -7,7 +7,9 @@ Setup, Accounting Periods, No. Series), pickers that offer only the party's own 
 on the posted document, with tabs and a way back that make sense, also on a phone.
 
 **Status.** Draft by the test author, 30 Nov 2026; the open questions below carry the test author's choices (the
-orchestrator decides and logs them on #194). Builds on `docs/specs/paged-read-models.md` (#271): list indexes, the
+orchestrator decides and logs them on #194). U39a–U39d (the *Apply credit memo* form, #267) added by the test author on 13 Dec
+2026; U39e (the *Propose match* form) after review the same day. Customers A and B are `CustomerC` and `CustomerD` in
+the test data. Builds on `docs/specs/paged-read-models.md` (#271): list indexes, the
 open items read model, prefix matching. Amends paged-read-models open question 8 (the open-item picker becomes
 party-scoped) and the result page of slice-1 U4/U6 (a commit that makes or changes one record lands on it).
 
@@ -55,6 +57,11 @@ its id) or a literal.
 | U37 | *Record payment* for customer A | Type `SI` in *Document no., line 1* | The lookup is asked with `partyId` = A's id; A's invoices are offered, B's never. Change the customer to B: the next search asks with B's id |
 | U38 | *Record payment* with no customer yet | Open the *Document no.* picker | No lookup call; the list says *Fill in Customer first.* / *Täida kõigepealt väli Klient.* |
 | U39 | A view whose `lookupFilter` names a field the command lacks, or sits on a field without a lookup | `validateView` | `view.unknown-field` at `fieldHints.<path>.lookupFilter.<filter>`; `view.invalid-shape` at `fieldHints.<path>.lookupFilter` |
+| U39a | The payments module | Read the view `settlement.apply-credit-memo` (`GET /views` and the catalog) | A form view for the command `settlement.apply-credit-memo`, titled *Apply credit memo* / *Seo kreeditarve*, preview `journal-lines`: a header section with `creditMemoNo` and `postingDate`, and a section *Applies to* / *Seotud dokumendid* with `applications`. `fieldHints["applications[].documentNo"].lookupFilter` is `{ "partyOf": "$creditMemoNo" }`, its only filter. Before, the command had no designed view and its *Applies to* picker was company-wide |
+| U39b | As U31, plus customer A's standalone credit memo SC-2 (124.00) open (SC-1 is SI-4's credit memo, closed) | `lookup/open-item?partyOf=SC-2` (the *Apply credit memo* form's *Applies to* when the credit memo is SC-2) with `q` empty and with `q=si`; over REST and over the MCP tool `lookup` with `params` `{ partyOf: [SC-2] }` | PR-1, SI-1, SI-2 (A's open items except SC-2, in number order; SC-1 is closed); with `q=si`: SI-1, SI-2. Never SC-1, SC-2, SI-3 or PI-1. The MCP answer deep equals the REST answer (mcp-parity MP14) |
+| U39c | As U39b | Simulate `settlement.apply-credit-memo` SC-2 → SI-1; → SI-2; → SI-3; → PI-1 | SI-1 and SI-2 settle; SI-3 and PI-1 are refused `settlement.party-mismatch` (`applications[0].documentNo`): what the picker leaves out for the party is what the command refuses for the party (Y37, SCM33) |
+| U39d | *Apply credit memo* with SC-2 picked as *Credit memo no.* | Type `SI` in *Document no., line 1*; then with no credit memo | The lookup is asked with `partyOf` = `SC-2` (the picked option's id). With no credit memo: no lookup call; the list says *Fill in Credit memo no. first.* / *Täida kõigepealt väli Kreeditarve nr.* (U38) |
+| U39e | The banking module | Read the view `bank-entry.propose` (`GET /views` and the catalog); and every shipped command whose `applications[].documentNo` refers to `open-item` | A form view for the command `bank-entry.propose`, titled *Propose match* / *Tee sobitamise ettepanek*, no preview (it posts nothing): a header section with `entryId`, `kind`, `partyId`, `paymentNo`, `source`, `externalRef`, and a section *Applies to* / *Seotud dokumendid* with `applications`. `fieldHints["applications[].documentNo"].lookupFilter` is `{ "partyId": "$partyId" }`, its only filter. Every such command (read from the contract, so a new one is covered too) has a designed form with a `lookupFilter` on that picker. Before, *Propose match* had no designed view and its *Applies to* picker was company-wide |
 
 ## 3. Setup can be seen (#249)
 
@@ -142,3 +149,7 @@ in this change"); rows are company-scoped.
 13. **Landing and the leave guard (implementer).** Chosen: the page navigates once the posted form has rendered clean,
     so *Leave without posting?* never asks about a posted form. Links that replace the page (the breadcrumb, *Back to
     …*) navigate synchronously, so the address and the content change together.
+14. **Apply credit memo: party only, or also the opposite sign?** Chosen: the *Apply credit memo* picker uses
+    `partyOf` as the payment form does (U32, U39b), so it offers the party's other credits too (PR-1), which the command
+    refuses with `settlement.not-opposite`. Alternative: a further filter (e.g. `oppositeOf`) offering only items of the
+    opposite sign, for both settlement forms.

@@ -215,3 +215,11 @@ Spec [invoice-line-person-names](../../specs/invoice-line-person-names.md).
 - A standalone credit memo is never issued from New Day (no PDF, e-mail or e-invoice; open question 8).
 - An issued number cannot be changed after posting; payment matching by issued number comes later.
 - Custom field values are not reached by personal-data erasure and export yet.
+
+## Language-aware lists (#327)
+
+Spec [list-usability-2 section 7](../../specs/list-usability-2.md) (LV94, LV95, LV98–LV101). `sales.customer-list` (v2) keys the name's three-character prefix in the
+company's collation; `sales.customer-lookup` (v3) displays in that order and folds its word keys; the `customerName`
+sort partitions of `sales.invoice-list` (v3) and `sales.credit-memo-list` (v3) are collated; `sales.invoice-lookup` (v4)
+and `sales.credit-memo-lookup` (v2) fold their word keys. Search on the lists and lookups is accent-insensitive
+(`pohja` finds *Põhja Puit OÜ*). In an Estonian company customers sort Š, Z, Ž before T and Õ, Ä, Ö, Ü after W.

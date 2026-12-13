@@ -123,7 +123,8 @@ public sealed class IdentitySchedulePrincipals : ISchedulePrincipals
             return false;
         }
 
-        var scope = new ReadScope(tenant, new CompanyId(Guid.Empty), state, readModels, new ExplainService(catalog, history));
+        // The tenant scope (no company) sorts names in the invariant order (list-usability-2 section 7).
+        var scope = new ReadScope(tenant, new CompanyId(Guid.Empty), state, readModels, new ExplainService(catalog, history)) { Collation = TextCollation.Invariant };
         string? after = null;
         do
         {

@@ -134,8 +134,10 @@ public sealed class OperationsWebContractTests
             .ToDictionary(v => v.GetProperty("navOrder").GetInt32(), v => v.GetProperty("id").GetString());
 
         // planning.md MRP80 (#492): Material requirements 36, Planned orders 37, Planning proposals 38 (P3), Planning setup
-        // 90, Sourcing 91 (PE17) and Cutting patterns 92 (P2, PE24).
-        Assert.Equal([10, 20, 30, 32, 35, 36, 37, 38, 40, 50, 60, 70, 80, 90, 91, 92], manufacturing.Keys.Order());
+        // 90, Sourcing 91 (PE17) and Cutting patterns 92 (P2, PE24). shop-floor-planning-board.md §1 (#154, SF1, PB1): Shop floor
+        // terminal 15 and Planning board 25 (pages, no scope).
+        Assert.Equal([10, 15, 20, 25, 30, 32, 35, 36, 37, 38, 40, 50, 60, 70, 80, 90, 91, 92], manufacturing.Keys.Order());
+        Assert.Equal(["production.shop-floor", "production.planning-board"], new[] { 15, 25 }.Select(n => manufacturing[n]));
         Assert.Equal(
             ["production.order-list", "production.posting-list", "production.wip", "production.wip-reconciliation", "production.absorption"],
             new[] { 10, 20, 30, 32, 35 }.Select(n => manufacturing[n]));
@@ -146,7 +148,7 @@ public sealed class OperationsWebContractTests
     {
         // [SCENARIO] OW3: the order of the links inside each of the four sections (titles en); planning.md MRP80 (#492) adds
         // Material requirements (36), Planned orders (37), Planning proposals (38, P3), Planning setup (90), Sourcing (91, PE17) and Cutting patterns (92,
-        // P2, PE24) to Manufacturing.
+        // P2, PE24) to Manufacturing; shop-floor-planning-board.md §1 (#154) adds Shop floor terminal (15) and Planning board (25).
         static string[] Titles(string section) => [.. Views().Values
             .Where(v => v.GetProperty("kind").GetString() is "grid" or "page")
             .Where(v => v.TryGetProperty("section", out var s) && s.GetProperty("id").GetString() == section)
@@ -159,7 +161,7 @@ public sealed class OperationsWebContractTests
             ["Items", "Locations", "Stock documents", "Stock on hand", "Stock value", "Stock ledger", "Cost versions", "Standard costs", "Inventory posting setup", "Order posting setup"],
             Titles("inventory"));
         Assert.Equal(
-            ["Production orders", "Production postings", "Work in progress", "WIP reconciliation", "Absorption", "Material requirements", "Planned orders", "Planning proposals", "BOMs", "Routings", "Where used", "Work centers", "Overhead rules", "Planning setup", "Sourcing", "Cutting patterns"],
+            ["Production orders", "Shop floor terminal", "Production postings", "Planning board", "Work in progress", "WIP reconciliation", "Absorption", "Material requirements", "Planned orders", "Planning proposals", "BOMs", "Routings", "Where used", "Work centers", "Overhead rules", "Planning setup", "Sourcing", "Cutting patterns"],
             Titles("manufacturing"));
     }
 

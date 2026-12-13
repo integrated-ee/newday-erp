@@ -9,6 +9,7 @@ import { useI18n } from '../i18n';
 import { localizeError } from '../i18n/serverText';
 import { LazyExplainPanel } from '../records/lazy';
 import { useSession, type Session } from '../shell/session';
+import { NO_AUTOFILL } from '../widgets/noAutofill';
 
 /*
  * What the report pages share (spec docs/specs/reports-and-navigation-ui.md sections 2-5, #365): the access check
@@ -242,7 +243,7 @@ export function DateField({ id, label, value, missing, onChange }: { id: string;
       <label className="field-label" htmlFor={id}>
         {label}
       </label>
-      <input
+      <input {...NO_AUTOFILL}
         id={id}
         className="input"
         type="date"

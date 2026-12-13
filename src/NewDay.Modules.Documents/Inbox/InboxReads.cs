@@ -15,8 +15,11 @@ internal static class InboxReads
     /// </summary>
     internal const string ItemIndex = "inbox.item-list";
 
-    /// <summary>Version 2 (docs/specs/list-usability-2.md): the file name sort partition.</summary>
-    private const int ItemIndexVersion = 2;
+    /// <summary>
+    /// Version 3 (docs/specs/list-usability-2.md section 7, #327): the file name sort in the company's collation. Version 2
+    /// (docs/specs/list-usability-2.md): the file name sort partition.
+    /// </summary>
+    private const int ItemIndexVersion = 3;
 
     private const string New = "new";
 
@@ -75,7 +78,7 @@ internal static class InboxReads
 
     private static string? Result(MailAuthResult? result) => result?.ToString().ToLowerInvariant();
 
-    private static IReadOnlyList<ListIndexEntry> Entries(StreamId stream, InboxItemState item)
+    private static IReadOnlyList<ListIndexEntry> Entries(StreamId stream, InboxItemState item, TextCollation collation)
     {
         var company = ListKeys.Company(stream);
         var key = Key(item);
@@ -84,7 +87,7 @@ internal static class InboxReads
             new(company, key),
             new(ListKeys.Filter(company, "status", Status(item.Status)), key),
             new(ListKeys.Filter(company, "kind", item.Kind), key),
-            new(ListKeys.Sort(company, "fileName"), ListKeys.Join(ListKeys.Text(item.FileName), item.ItemId.ToString("D"))),
+            new(ListKeys.Sort(company, "fileName"), ListKeys.Join(ListKeys.Text(item.FileName, collation), item.ItemId.ToString("D"))),
         ];
     }
 
