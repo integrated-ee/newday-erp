@@ -376,7 +376,8 @@ moment holds a given four-digit code in about one entry in 600, at random.
     - no entry holds four consecutive characters of a sentinel with a letter, case ignored;
     - no journal entry or line text holds a letterless sentinel (the guard decision 15 relies on).
     A module that starts listing a new state holding personal data joins the sweep through the seed. An architecture
-    test also finds the mark (the literal `\u0003` or `FixedMark`) in no source outside `ListKeys`.
+    test also finds the mark (the literal `\u0003` or `FixedMark`) in no source but `ListKeys`, the check that masks it
+    and the catalog that refuses it in a collation key.
 15. **Ledger texts compare only texts with a letter.** `CheckStep` skips sealed texts without a letter in the ledger
     text check, as the warning check already does (command-warnings decision 1). A journal text is made of document
     numbers, dates and amounts; a postal code or registration code equal to one of them is a coincidence, and refusing
@@ -420,7 +421,7 @@ moment holds a given four-digit code in about one entry in 600, at random.
 | PD94 | Toy module: P with address `1500` | `pd-test.post-sale` S-1500 (entry text `S-1500`) commits; `pd-test.post-sale-named` (the text names P) is still refused `personal-data.in-ledger-text` (PD10), both kernels |
 | PD95 | `ListKeys.Text`, `Id`, `PersonalText`, `Filter` and `SearchKeys` of a text holding U+0002, U+0003 and U+001F | The result holds no C0 control character (the separator `Filter` and `Join` add aside) |
 | PD96 | Decision 14's seeded world, every shipped module | No list index entry holds a letterless sentinel or four characters of a lettered one; no journal text holds a letterless sentinel; the seed reaches at least the invoice, credit memo, customer, vendor and contact lists |
-| PD97 | Every product source file | The mark (`\u0003`, `FixedMark`) appears only in `ListKeys` |
+| PD97 | Every product source file | The mark (`\u0003`, `FixedMark`) appears only in `ListKeys` (which writes it), `PersonalDataKernel` (which masks it) and `ModuleCatalog` (which refuses it in a collation key) |
 
 ## Approved tests changed
 
