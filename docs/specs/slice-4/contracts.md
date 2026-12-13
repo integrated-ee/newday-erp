@@ -558,6 +558,10 @@ Each needs `villem-approved` with this section:
     queue source, and "Declares: none", which stays true), and `docs/system/components/Server.md` line 72. That
     line says the `ContractBillingInput` row is "always; the billing date is the occurrence's date (C32)". It becomes:
     registered with a kernel factory; it pre-checks a run over all contracts and fills `refused`.
+  - `docs/specs/command-warnings.md` §8: the `ShippedWarnings` row of `contract.period-not-billed` (added with the
+    implementation, PR #747).
+- **Delivered later.** The record-text parts of C54 and C68 (the web app showing the catalogue's text and next step
+  for each error of `BillingProblem`) are delivered by #748; #304 returns the refusal's data on the record.
 
 **Labels and texts (en / et).**
 
