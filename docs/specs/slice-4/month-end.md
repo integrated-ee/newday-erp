@@ -7,7 +7,8 @@ payables at the period-end rate, with the unrealised result reversed on the firs
 Every posting has a compensating command.
 
 **Status.** Draft by the month-end test author, 1 Dec 2026 (night-3 brief, decisions logged on #194 item 84).
-Agents build from it; Villem reviews afterwards.
+Agents build from it; Villem reviews afterwards. §6 (what a revaluation reads, #301) added 14 Dec 2026 by the
+orchestrator; it amends decision 14 and resolves both known limits.
 
 **Issues:** #63 (general journals, recurring entries with schedules, reversing entries), #69 (exchange-rate
 revaluation; open receivables and payables only, see "Not in this stream"). #70 (period close workbench) is not
@@ -162,6 +163,174 @@ Givens: SI-1 to C, 124.00 USD posted 5 Nov at 0.92 (114.08 EUR); PI-1 from V, 10
 | G54 | The same schedule saved by an agent | It runs | The run is refused `journal.person-only` and recorded as refused |
 | G55 | §4 givens | `revaluation.post` 30 Nov as an agent | Posts RV-1: revaluation is computed from the stored rates, not chosen by the agent |
 
+## 6. Reading only the items still open (#301)
+
+**Issue:** #301 (review of #63/#69), and the foreign-currency part of #318 (period close). Amends decision 14 and
+resolves both known limits. **No contract change:** no command, event, field or error code is added or changed;
+G30–G48 hold as written, and so do the period-close scenarios PC20–PC29 and PC60–PC63.
+
+Today `revaluation.post`, and the close blocker that computes the same thing (period-close decision 13), read one row
+per foreign currency and month from the first accounting period on, and every invoice and credit memo listed there,
+settled or not. The read set grows with history: 20,000 items are 20,000 reads, each a shared advisory lock in phase 2
+on PostgreSQL, enough to exhaust the lock table (SQLSTATE 53200, a crash, not a typed refusal); a change to any of
+them reruns the command; each month row is rewritten whole on every posting. Items posted before the first period
+are never read.
+
+### Decisions
+
+21. **The open items are two synchronous projections of the ledger module**, written by the kernel in the commit of
+    the command whose events change them (simulate folds them in the plan's overlay and writes nothing). Nothing else
+    writes them.
+    - `ledger.open-items/{company}:{bucket}` (`LedgerOpenItems`): `Entries`, one `(DocumentNo, Currency,
+      PostingDate)` per invoice or credit memo (role `Invoice` or `CreditMemo`, sales or purchases) of the bucket
+      that is **open now** (not reversed, remaining in its own currency not 0), in ordinal document-number order; and
+      `Activity`, the distinct `(Currency, Month)` pairs in which an invoice or credit memo of the bucket had an
+      event, in currency then month order (Month = the first day of the month of the event's date).
+    - `ledger.item-activity/{company}:{bucket}:{yyyy-MM}` (`LedgerItemActivity`): `Entries`, one `(DocumentNo,
+      Currency, PostingDate)` per invoice or credit memo of the bucket with an event dated in that month, in ordinal
+      document-number order.
+    - Both fold `payments.item-opened`, `payments.item-settled` (a write-off is a settlement), `payments.item-unsettled`
+      and `payments.item-reversed`, seeing the item's state before and after the event (ADR 0017): the open row takes
+      the item out as it was before the event and puts it in as it is after; the activity row of the event's month
+      adds it. Payment items are never listed. The rows hold no party and no name, so nothing personal.
+    - **Not a record saved by commands.** Every handler that opens, settles, unapplies or reverses an item (sales,
+      purchases, payments, write-offs, refunds and the modules that open items through `OpenItems.Open`) would have
+      to read and save it, so two settlements of different items would conflict with each other and rerun; and
+      payments would have to know a ledger concern. A synchronous row is folded under the commit's locks without being
+      in the writer's read set, so writers never rerun each other, and replay rebuilds it.
+
+22. **Split by document number, 16 buckets, not one row per currency.** `bucket` = FNV-1a (32 bit) of the UTF-8
+    bytes of the document number, modulo 16, written `00` to `15` (stable across processes, like the kernel's lock
+    keys; never `string.GetHashCode`). A synchronous projection's key sees only the stream and the event (ADR 0017
+    item 1), and `payments.item-settled`, `-unsettled` and `-reversed` do not carry the currency; but every event of
+    an item is on its stream `payments.open-item/{company}:{no}`, so the number routes all of them to one bucket.
+    Each entry carries its currency, and a reader selects by currency. This is also the hot-spot split: an item event
+    writes two ledger rows of its bucket, so writers of different items rarely share a row lock, and a row holds about
+    a sixteenth of the company's open items. If rows still grow too large, raise the bucket count (a code change;
+    the categories are marked for a refold and rebuilt from the log on first use, as kernel schemas 16 and 17 did), or
+    key activity rows by day; no command or result changes. Rejected: a per-currency key (needs a kernel overload whose
+    key sees the stream's state, open question 1); the currency added to the settlement events (events already in
+    the log lack it); one row per company (rewritten whole by every item event of the company).
+
+23. **Every currency is listed, the base currency too.** A fold cannot tell the company's base currency (no item
+    event carries it, and a fold reads nothing but its row and the event), and a rate of 1 does not mean the base
+    currency. The revaluation uses only entries in another currency (decision 25), so base-currency entries never
+    rerun it; they only make the rows bigger, and the rows are bounded by what is open, not by history.
+
+24. **What a revaluation on D reads.** Its candidates are the entries of the 16 open rows in a currency other than
+    the base currency posted on or before D, plus, for each `(Currency, Month)` of those rows' `Activity` with such a
+    currency and a month from D's month on, the entries of that activity row in that currency posted on or before D;
+    each candidate once. For each candidate it reads the item and computes the amount open on D by §4's rule,
+    unchanged. It no longer reads the first period, the per-month rows or the list of currencies.
+    - **Why nothing is missed.** An item open on D but not open now has an event dated after D: if every event of
+      the item were dated on or before D, the settlements counted on D would be exactly the ones that hold now, so
+      the amount open on D would be the amount open now, 0; and a reversal dated on or before D excludes it on D
+      too. That event's month is D's month or later, so the item is in that month's activity row (G33, G34, G57).
+    - **Bounded.** An item leaves the open row in the commit that closes it (a settlement or write-off to 0, a
+      reversal) and comes back with an unapplication. Activity rows are never pruned, but only months from D's on are
+      read: normally D's month and the next.
+
+25. **Value reads.** The revaluation reads every open row, activity row and item with `IReadContext.Use`, keeping only
+    what it uses: of an open row, its entries and `Activity` pairs as decision 24 selects them; of an activity row,
+    its selected entries; of an item, its role, party, account, currency, posting date, whether it was reversed on or
+    before D, and the amount and base amount open on D. Each value has equality (records without collections, or a
+    list type that compares its elements). So a change the run does not use does not rerun it: anything in the base
+    currency, payment items, items posted after D, and a settlement dated after D of an item that stays open and
+    already had an event in that month (G63). A change it uses does, and the kernel decides it again on the new
+    state, never committing a result from the items as they were (G64): a posting, settlement, credit memo or
+    unapplication dated on or before D of an item it uses; a settlement dated after D that closes an item it uses
+    (the item moves from the open row to an activity row); an unapplication that reopens an item posted on or before
+    D; the first event, in a month from D's on, of a foreign-currency item posted on or before D.
+
+26. **Existing companies: derived on first use, not rebuilt by a command.** The kernel folds a synchronous category it
+    has not built yet from the whole event log on first use (#271, ADR 0018), as it did for decision 14's rows (G48),
+    and drops the retired `ledger.currency-items` rows then. In memory, `Replay()` builds them. Why not a command: the
+    rows are derived from events, not business data (design rule 1), so the kernel derives them; a rebuild command
+    would itself read every item of a company in one command (the read this change removes), would have to run for
+    every company before its next revaluation, and would race settlements. A rolling deploy is as with any new
+    synchronous projection (period-close decision 16): deploy the version that registers the rows, then
+    `RebuildProjectionsAsync` if an older server committed item events meanwhile.
+
+27. **Items posted before the first period are revalued.** "Before the first period" is a posting date earlier than
+    the first day of the company's earliest accounting period: documents posted while the company had no calendar,
+    such as opening balances migrated with their own dates. They are revalued like every other item: open on D by
+    §4's rule, at D's rate, against their booked base amount, in the RV entry dated D (an open period) and its
+    reversal on D + 1, so nothing posts before the first period. A revaluation that holds from before this change
+    and left them out is no longer what revaluing gives, so closing its period is blocked `revaluation.not-posted`
+    until it is reversed and posted again (G58).
+
+28. **The period close reuses it in this change.** The ledger's close blocker computes "what `revaluation.post` on
+    the period end would revalue now" through the same computation, so its foreign-currency check reads the same rows
+    from this change on, with no code of its own (G65). The rest of #318 (the project directory and per-project
+    streams, inbound e-invoices of the period, lock batching, a 3,000-project scale test) is not in this change; #318
+    stays open for it.
+
+### Scenarios
+
+Givens: §4's (SI-1 124.00 USD and PI-1 1000.00 USD posted 5 Nov at 0.92; USD 0.95 from 30 Nov) unless stated.
+"SI-0": the company first posts without a calendar: USD 0.90 from 1 Dec 2025; SI-0 to C, 200.00 USD posted 15 Dec
+2025 at 0.90 (180.00); 80.00 USD received from C on 20 Dec 2025 and applied to SI-0 (SI-0 open 120.00 USD / 108.00);
+then fiscal year 2026 is opened (first period January 2026). "While the revaluation waits": the PostgreSQL kernel's
+test hook `BetweenPhases` (after phase 1 decided `revaluation.post` 30 Nov, attempt 0) commits the given command from
+another connection before phase 2 runs.
+
+| # | Given | When | Then |
+| --- | --- | --- | --- |
+| G56 | SI-0, SI-1, PI-1 | `revaluation.post` 30 Nov | RV-1. Items PI-1 (−1000.00, −920.00, 0.95, −950.00, −30.00), SI-0 (120.00, 108.00, 0.95, 114.00, 6.00), SI-1 (124.00, 114.08, 0.95, 117.80, 3.72); gains 9.72, losses 30.00. Entry 30 Nov: 2100 (V) −30.00 "PI-1", 1200 (C) +6.00 "SI-0", 1200 (C) +3.72 "SI-1", 3520 −9.72, 4520 +30.00; the same negated on 1 Dec. An item posted before the first period is revalued like any other (decision 27) |
+| G57 | SI-0 paid in full on 20 Dec 2025 (200.00 USD); or SI-0 as given and its 120.00 USD received and applied on 3 Dec 2026 | `revaluation.post` 30 Nov | First: SI-0 is not revalued and its stream is not read (closed before November, no event since); RV-1 as G30. Second: SI-0 revalued on 120.00 as in G56 (open on 30 Nov, found through December's activity row, as G33) |
+| G58 | SI-0, SI-1, PI-1; `RevaluationPosted` RV-1 on 30 Nov as the release before computed it (items PI-1 and SI-1 only, with its entries); November otherwise ready to close | `period.close` November; then `revaluation.reverse` RV-1, `revaluation.post` 30 Nov, `period.close` November | Refused `period.close-blocked` with `revaluation.not-posted` (args `date` 2026-11-30, `no` RV-1; suggestion `revaluation.reverse`): RV-1 left SI-0 out. Then RV-2 lists PI-1, SI-0 and SI-1 as G56, and November closes |
+| G59 | §4 givens; SI-2 to C, 50.00 EUR posted 6 Nov; PR-1, 50.00 USD received from C 10 Nov, not applied; SC-1, a standalone credit memo (`sales.post-standalone-credit-memo`) to C of 10.00 USD posted 20 Nov, not applied | In turn: (1) nothing; (2) 124.00 USD received from C on 3 Dec and applied to SI-1; (3) that settlement unapplied on 4 Dec; (4) `sales.reverse-credit-memo` SC-1 on 4 Dec; (5) step 2's command simulated again | Over the 16 open rows: (1) PI-1 (USD, 5 Nov), SC-1 (USD, 20 Nov), SI-1 (USD, 5 Nov), SI-2 (EUR, 6 Nov), never PR-1 or another payment; activity rows of November list exactly those four, in the buckets of their numbers; `Activity` (EUR, 2026-11) in SI-2's bucket, (USD, 2026-11) in the others'. (2) SI-1 leaves its open row; December's activity row of its bucket lists SI-1; its bucket gains (USD, 2026-12). (3) SI-1 is back as in (1); December's row lists it once. (4) SC-1 leaves; December's row of its bucket lists SC-1. (5) No row changes |
+| G60 | §4 givens and the write-off setup (fx-payments-write-off); 123.99 USD received from C on 20 Nov, `bankAmount` 117.00, applied to SI-1 (SI-1 open 0.01 USD / 0.01, as WO5) | `settlement.write-off` SI-1 on 21 Nov; `revaluation.post` 30 Nov; then `revaluation.reverse` RV-1, `settlement.unapply` of the write-off on 1 Dec, `revaluation.post` 30 Nov | SI-1 leaves its open row with the write-off; RV-1 lists PI-1 only. After the unapplication SI-1 is in its open row again, but RV-2 still lists PI-1 only: the write-off holds on 30 Nov |
+| G61 | §4 givens | One plan: `sales.post-invoice` SI-9 to C, 10.00 USD in total, posted 29 Nov (at 0.92: 9.20), then `revaluation.post` 30 Nov; simulated, then executed | Both give RV-1 with PI-1, SI-1 and SI-9 (10.00, 9.20, 0.95, 9.50, 0.30), gains 4.02, losses 30.00: the revaluation sees the invoice of the plan's earlier step (the rows fold in the overlay). The simulation writes nothing |
+| G62 | In memory, through `CountingStateStore`: two companies alike but for history, calendar from January 2025, USD rates throughout; both have the same 200 USD invoices and credit memos open on 30 Nov 2026 (posted in October and November 2026) and the same November events; the small one has 1,800 more USD items posted and paid in full from January 2025 to September 2026, the large one 19,800 | `revaluation.post` 30 Nov, simulated and executed | Identical results. The large company's run reads exactly as many states as the small one's: the 16 open rows, at most 16 activity rows (November), the 200 items and the fixed reads (company, calendar, ledger setup, the date's revaluations, currencies, rates, number series); no item closed before November is read |
+| G63 | §4 givens; 10.00 USD of SI-1 received and applied on 1 Dec; SI-3 to C, 50.00 USD posted 5 Oct and paid in full on 10 Oct; SI-5 to C, 40.00 EUR posted 6 Nov; SI-8 to C, 20.00 USD posted 2 Dec. PostgreSQL | While the revaluation waits, in one other plan: 40.00 EUR received and applied to SI-5 on 3 Dec; 20.00 USD received and applied to SI-8 on 3 Dec; 20.00 USD received and applied to SI-1 on 4 Dec | The revaluation commits on its first decision: `BetweenPhases` runs once (attempt 0) and the kernel's rerun count does not move. RV-1 as G30 (SI-1 on 124.00: its payments are dated after 30 Nov). The streams of SI-3, SI-5 and SI-8 are not among its reads. Under the reads before this change, the read of SI-1 alone reran it |
+| G64 | §4 givens and G63's SI-3. PostgreSQL | While the revaluation waits, each separately (from the same givens): (a) 124.00 USD received from C on 5 Dec and applied to SI-1; (b) 62.00 USD received on 20 Nov and applied to SI-1; (c) `settlement.unapply` of SI-3's settlement on 3 Dec; (d) SI-2 to C, 50.00 USD in total, posted 29 Nov at 0.92 | Each time the kernel decides the revaluation again (its rerun count rises) and commits it once: (a) RV-1 as G30 (SI-1 open in full on 30 Nov); (b) SI-1 revalued on 62.00 USD (57.04 booked, 58.90, +1.86, as G32); (c) RV-1 as G30, SI-3 not revalued (its settlement holds on 30 Nov); (d) RV-1 also lists SI-2 (50.00, 46.00, 0.95, 47.50, 1.50). Never a result from the items as they were before the other commit |
+| G65 | G62's large company on PostgreSQL, with the server's default lock settings (`max_locks_per_transaction` 64); nothing but the revaluation blocks closing November (as PC20, PC21) | `period.close` November (preview, then execute); `revaluation.post` 30 Nov (simulated, then executed); `period.close` November again | The first close is refused `revaluation.not-posted` (args `date` 2026-11-30), not SQLSTATE 53200. RV-1 commits on its first decision and equals G62's in-memory result (JSON equal); its read set (what phase 2 locks) is at most 16 + 16 + 200 + 20 streams. The second close commits: the close's foreign-currency check reads the same rows (decision 28) |
+| G66 | PostgreSQL: events committed by a kernel whose ledger module did not register `ledger.open-items` and `ledger.item-activity` (the release before, with `ledger.currency-items`), holding G56's SI-0, G59's steps 1–4 and G60's write-off and unapplication | Two kernels of this release start at once; `revaluation.post` 30 Nov | The rows are folded from the log once, on first use, and equal (states and versions) the rows of a kernel that always had them; no `ledger.currency-items` row is left; RV-1 equals the in-memory result |
+
+### Invariants (property-tested)
+
+- **The new reads give the old results, to the cent.** Random histories in memory: sales and purchase invoices and
+  credit memos in USD, GBP and EUR (the base currency), some posted before the first period; payments applied in
+  part and in full, credit memos applied to invoices, write-offs, unapplications, credit memo reversals; dates
+  before, on and after each revaluation date, committed out of date order; random period-end rates, some currencies
+  without one. For every period end D, the revaluation's computation (its items: document, party, account,
+  currency, remaining, remaining in base, rate, revalued, difference, in order; and the currencies without a usable
+  rate) equals an oracle that is the release-before algorithm reading every invoice and credit memo from the month
+  of the earliest posting on. When no item is before the first period, the oracle is exactly the release-before
+  algorithm, from the first period on. `revaluation.post`, its simulation and the close blocker agree with the
+  oracle.
+- **The rows are the open items.** After every command of those histories, for every company: the entries of its
+  open rows are exactly its invoices and credit memos (any currency) not reversed with a remaining amount in their
+  own currency other than 0, each once, in the bucket of its number, with its currency and posting date; the
+  activity row (bucket, month) lists exactly the bucket's invoices and credit memos with an event dated in that
+  month; a bucket's `Activity` is exactly the (currency, month) pairs of those rows. No payment is listed.
+  Simulations and refused plans change no row; a retried command is a duplicate.
+- **Replay rebuilds the rows.** In memory `Replay()`, and on PostgreSQL `RebuildProjectionsAsync` and the first-use
+  fold of a database without them, give the same rows (states and versions) as the live ones.
+- **On PostgreSQL** the same histories give the same rows and revaluations as in memory.
+- The folds and the bucket number are pure functions of the event, the item's states and the row; the handler reads
+  only through its read context; simulate equals execute (design rules 2 and 3).
+
+### Not in this change
+
+- The rest of #318 (decision 28).
+- A revaluation dated long ago (after reopening old periods) reads the activity rows of every month since D, and
+  every item with an event since: bounded by what happened since D, not by history before it.
+- Revaluing foreign-currency bank accounts (unchanged, "Not in this stream").
+
+### Open questions (with the orchestrator's choices)
+
+1. **Per-currency rows.** One row per company and currency would need a kernel overload whose key also sees the
+   stream's state (the item's currency), which ADR 0017 item 1 chose against: the plan runner's lock set and the
+   rebuild filter compute keys from the stream and the event alone. *Choice: document-number buckets now (decision
+   22); the overload only if another projection needs it too.*
+2. **A settlement after D that closes an item reruns the revaluation once** (decision 25). Avoiding it would keep
+   closed items in the open rows until some horizon, which a fold cannot know without a clock. *Choice: accept; the
+   kernel bounds reruns (it decides under locks after five attempts), and the read set is small now.*
+3. **16 buckets.** Fewer means bigger rows rewritten per item event; more means more rows read per revaluation (16
+   open rows plus 16 per month read). *Choice: 16; raising it is a refold, decision 22.*
+
 ## Invariants (property-tested)
 
 - Random sequences of journals (some reversing), reversals and recurring postings: every entry balances,
@@ -184,10 +353,11 @@ Givens: SI-1 to C, 124.00 USD posted 5 Nov at 0.92 (114.08 EUR); PI-1 from V, 10
 ## Known limits (follow-up issue)
 
 - **Items posted before the first accounting period** (opening balances migrated with an earlier date) are not
-  revalued: the revaluation reads the per-month item rows from the company's first period on.
+  revalued: the revaluation reads the per-month item rows from the company's first period on. *Resolved by §6
+  (#301, decision 27).*
 - **Revaluation reads grow with history**: each run reads one row per currency and month since the first period, and
   every item ever opened in those months. Fine for years of a small company; a later index of open items only is the
-  follow-up.
+  follow-up. *Resolved by §6 (#301, decisions 21–25).*
 
 ## Not in this stream
 
@@ -238,6 +408,8 @@ Givens: SI-1 to C, 124.00 USD posted 5 Nov at 0.92 (114.08 EUR); PI-1 from V, 10
     invoices and credit memos per company, currency and posting month (a revaluation reads the months from the first
     accounting period on for each currency the company created, never the base currency's rows); and the currencies a
     company created. Rows are folded from the event log when the module is added to an existing database.
+    *Amended by §6 (#301):* the revaluation no longer reads the per-month invoice rows or the currency list; it reads
+    the open-item and item-activity rows of decisions 21–24, and `ledger.currency-items` is retired.
 15. **A revaluation keeps the accounts it posted to** in a record (`ledger.revaluation-accounts`), so
     `revaluation.reverse` negates exactly what was posted even after the ledger setup changed; `RevaluationPosted`
     carries only the amounts.
