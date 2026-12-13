@@ -5,4 +5,6 @@
 
 | Command | Label (en / et) | Members |
 |---|---|---|
+| `annual-report.set-comparatives` | Set annual report comparatives / Määra majandusaasta aruande võrdlusandmed | `definition`, `fiscalYearStart`, `priorStart`, `amounts`, `commandId` |
+| `annual-report.set-mapping` | Set annual report mapping / Määra majandusaasta aruande vastavused | `definition`, `rows`, `commandId` |
 | `reporting.define-report` | Define report / Määra aruanne | `code`, `name`, `rows`, `columns`, `coverage`?, `balanceCheck`?, `translations`?, `commandId` |

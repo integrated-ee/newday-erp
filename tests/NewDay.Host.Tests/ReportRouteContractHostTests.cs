@@ -43,7 +43,12 @@ public sealed class ShippedModuleRouteDriftTests(Postgres postgres) : IClassFixt
         ("GET", "/vat/periods/{returnCode}/{periodStart}"),
     ];
 
-    private static readonly string[] ReportOperations = ["list_reports", "run_report", "get_gl_detail", "get_aged_report", "preview_report", "explain_report_cell"];
+    // The annual report (#89, docs/specs/annual-report.md) adds its four reads after explain_report_cell.
+    private static readonly string[] ReportOperations =
+    [
+        "list_reports", "run_report", "get_gl_detail", "get_aged_report", "preview_report", "explain_report_cell",
+        "list_annual_reports", "get_annual_report_mapping", "get_annual_report", "download_annual_report",
+    ];
 
     [Fact]
     public async Task GR23_the_shipped_host_serves_every_report_route_from_its_declaration_and_nothing_new_is_undeclared()
