@@ -80,6 +80,19 @@ place in `web/src/widgets/`; no screen sets it.
 | U78 | The token service's password sign-in page | Open it | `user` has `autocomplete="username"`, `password` has `autocomplete="current-password"`; the page has none of the ignore attributes (password managers keep working there and on the invitation page) |
 | U79 | The mock API (Playwright) | Open *Create customer* and *New sales invoice* (with an added line) | Every `input`, `select` and `textarea` in the page's main area carries the ignore set |
 | U85 | The web app's global stylesheet `web/src/styles/app.css` (imported by `web/src/main.tsx`) | LastPass, which ignores `data-lpignore`, injects next to the focused field a `div[data-lastpass-icon-root]` (icon) and a `div[data-lastpass-root]` (autofill popup), each with an inline `display: initial !important` | One rule whose selector list has both `[data-lastpass-icon-root]` and `[data-lastpass-root]` sets `visibility: hidden !important` (not `display`: LastPass sets display inline with `!important`, which a stylesheet cannot override), so both have computed `visibility` `hidden`. The rule is written once, in `app.css`; no other web source mentions `data-lastpass`. The token service's password sign-in page is served by the API host with its own inline style and links no external stylesheet, so nothing on it hides LastPass's elements and LastPass keeps working there (U78 unchanged). The invitation page is covered by construction (the same `IdentityPages` inline style, no web-app stylesheet), not by a test |
+| U93 | A list view (`GridViewRenderer`) with a search box, an enum filter, a reference filter (customer picker), a date range and an amount range | Render; type in the customer picker so its list opens | The search box, the filter selects, both boxes of each range and the picker carry the ignore set |
+| U94 | The report pages: a statement report (`/reports/run/TB`), the G/L detail (`/reports/gl-detail`), aged receivables (`/reports/aged/receivables`) | Render each | Every parameter field (From, To, As of, Accounts, Buckets) carries the ignore set |
+| U95 | The shop floor terminal (`/manufacturing/shop-floor`), a released order loaded | Render; open the *Time*, *Consumption* and *Output* tabs in turn | The order search, Hours, and every Quantity, Lot and Serials field carry the ignore set |
+| U96 | The planning board (`/manufacturing/planning-board`) | Render | Its *Orders* and *Group by* selects carry the ignore set |
+| U97 | A record action that runs a command for each row and asks for a posting date (*Activate all*, `EachAction`) | Open its dialog | The asked fields (Posting date) carry the ignore set |
+| U98 | Setup → System and modules, a decision rule a person may change | Click *Change* on the rule | Every field of the change dialog (the slot, the provider select) carries the ignore set |
+| U99 | A VAT period page whose preview has a warning to confirm (`/vat-returns/KMD/<period>`) | Render | Its fields, the confirmation checkbox included, carry the ignore set |
+
+U93 to U99 (added 13 Dec 2026, #217 reopened): the rule is "every field the web app renders", not only the command
+forms. Screens that render their own fields (list filter bars, report parameters, the shop floor terminal, the planning
+board, record-action dialogs, setup dialogs, the VAT period page) take the ignore set from the same shared place in
+`web/src/widgets/` (U77 unchanged: `data-lpignore` is still written in exactly one non-test file). A file input
+(attachment and bank-statement upload) is not checked: password managers do not decorate it (open question 16).
 
 ## 4. The token asks for every scope the token service offers (#346)
 
@@ -196,3 +209,6 @@ list pinned by `tests/NewDay.Host.Tests/Identity/Slice2/DevSeedCommandTests.cs` 
 15. **Where `e-invoice.accept-duplicate` goes in Bookkeeping** (test author, 2 Dec 2026). Chosen: right after the
     other e-invoicing commands (`e-invoice.reopen-inbound`), before the approval commands; an exact name like its
     neighbours (IC10's reason). Existing dev databases gain it by the I49 merge.
+16. **File inputs** (test author, 13 Dec 2026, #217). Chosen: `input type="file"` (attachment upload, bank statement
+    upload) is left out of U93 to U99, like hidden inputs in U73: no password manager offers to fill it, and it has no
+    typed value. Decision 6 ("no exceptions") is read as covering every field a person types into or picks from.
