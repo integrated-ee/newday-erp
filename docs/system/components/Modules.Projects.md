@@ -7,7 +7,8 @@
 > proposal) but never approve. Depends on Finance (company, accounts, posting groups, tax categories, dimensions,
 > calendars, period close slots) and Sales (customers, `PostSalesInvoice`, `PostSalesCreditMemo`). Country-neutral.
 
-**Specs:** [slice-3/services.md](../../specs/slice-3/services.md) (scenarios J1–J74),
+**Specs:** [slice-3/services.md](../../specs/slice-3/services.md) (scenarios J1–J74; §12 capacity on the resource
+record, J81–J93, #297),
 [slice-4/period-close.md](../../specs/slice-4/period-close.md) (PC30–PC35, WIP close blocker),
 [slice-4/personal-data.md](../../specs/slice-4/personal-data.md),
 [invoice-line-person-names.md](../../specs/invoice-line-person-names.md) (IL1–IL42, #508),
@@ -39,6 +40,10 @@
   the person. The company setting `projects.billing-settings/{company}` holds it (no record = `role`); a project may
   override it (`ProjectState.PersonOnInvoiceLines`, null = the company's). Only a person sets either, with a reason.
 - **WIP** — sales value of earned, unbilled work as of a date; posted as the change against the WIP posted so far.
+- **Capacity** — the hours a resource's calendar makes available in a month: hours per day × the month's working days
+  (working weekdays that are neither a public holiday of the calendar's set nor a company day off). Computed on every
+  read of the resource record for this month and next (spec services §12); never stored, never decided on. Absences
+  and working days shortened before holidays are not subtracted.
 
 ## Streams and state
 
@@ -155,7 +160,7 @@ No other module consumes them.
 | Name | Kind | What it shows |
 |---|---|---|
 | `project` | record | project with position figures beside the budget; actions change, record time, record expense, invoice time and expenses, invoice billing plan, complete milestone, post WIP |
-| `resource` | record | resource with price list; action set price |
+| `resource` | record | resource with price list and capacity this month and next; action set price |
 | `project-entry` | record (history, attachments) | entry; actions approve (submitted), reject (submitted), reverse (approved and not invoiced) |
 | `project.list` | query | all projects (cap 5000), filter billing method, default by code |
 | `resource.list` | query | resources, filter blocked |
@@ -168,6 +173,28 @@ No other module consumes them.
 
 The `project` record also shows the effective person on invoice lines with "from the project" or "from the company"
 and the action *Person on invoice lines*; `resource` shows its role and posting group (prefilled on Edit).
+
+**Capacity on the resource record (#297, spec services §12, J81–J93).** `ResourceView` ends with `capacity` (two
+`ResourceCapacityView` rows, this month first: `from`, `to`, `workingDays`, `publicHolidays`, `companyDaysOff`,
+`hours`), `holidaySet` (the calendar's set, or null) and `capacityProblem` (`calendar-not-found` or
+`holidays-unavailable`, else null; when set, `capacity` is an empty list). `ResourceCapacity.ReadAsync` computes it on
+each read:
+
+1. The months come from `ReadScope.Today` (the company's zone, Z18–Z20); December's next month is January.
+2. With committed reads (`ReadScope.Committed`, else the state store or the host's services when they are the kernel),
+   the calendar record and `WorkingCalendars.TryHolidays` over both months run in one `ReadCommittedAsync`, so they
+   come from one snapshot. A missing calendar is `calendar-not-found`; a year the slot `finance.public-holidays` does
+   not answer is `holidays-unavailable` (no capacity rather than one without the holidays).
+3. Without committed reads the calendar comes from `scope.State`: missing is `calendar-not-found`, a calendar with a
+   set is `holidays-unavailable` (the slot cannot be asked), a calendar without a set is answered.
+4. A provider or committed read that throws (anything but `OperationCanceledException`) logs one warning naming the
+   resource, the calendar and its set, and answers `holidays-unavailable`; `holidaySet` is null when the calendar was
+   not read. The record itself always opens.
+
+Working days and hours are Finance's rule (`WorkingCalendars.WorkingDays` and `WorkingHours`); the read only counts
+which working weekdays a public holiday or a company day off took away (a day that is both counts as a public
+holiday). The read writes nothing; no command or state carries capacity, and the record actions' prefills are
+unchanged. The web shows the rows from the generated metadata (no hand-written UI).
 
 Views: grids `project.list`, `resource.list`, `project-entry.list` (section "Projects and services"); forms
 `project.create`, `project.update`, `resource.create`, `resource-role.create`, `project-entry.record-time`,
@@ -207,6 +234,7 @@ None. WIP is posted by command (manually or from a schedule); billing runs as fo
 | WIP account balance per project = WIP of its last posting, also after the setup moves | `WipAccountChangeTests` |
 | Period close is blocked while WIP is not posted | `PeriodCloseWipTests`, `PeriodCloseWipPostgresTests` |
 | No resource name in plaintext in `project.billing-requested`; the name only in the sealed `personText`; settings, override, role, name and binding changes conflict with a decided billing plan | `InvoiceLinePerson*Tests`, `InvoiceLineTextRuleTests`, `InvoiceLinePersonPostgresTests` (IL30) |
+| The resource record's capacity is the calendar's working hours (hours per day × working days; working days + public holidays + company days off = working weekdays); the two rows are this month and the next | `ResourceCapacityPropertyTests`, `ResourceCapacityTests` (J81–J89, J92, J93), `ResourceCapacityWireTests` (J81, J90, J91, J93 on the host) |
 | Concurrency and PostgreSQL parity | `ProjectsPostgresTests`, `ProjectEntryIndexPostgresTests`, `ProjectUpgradePostgresTests` |
 
 ## Known limits and follow-ups
@@ -215,6 +243,9 @@ None. WIP is posted by command (manually or from a schedule); billing runs as fo
 - `project-entry.approve` from a record does not pre-fill the entry: the person picks entries (comment in
   `ProjectReads`, follow-up).
 - The project, resource and entry lists read all records of the company, capped at 5000 rows.
+- Capacity is shown only on the resource record and only for this month and next (spec services open question 26):
+  no capacity on the resource list, per project or over a range. Absences and shortened working days before holidays
+  are not subtracted (open questions 23, 24). A calendar change applies to whole months (open question 25).
 - A name inside an entry's own description is not detected (spec "Known limits").
 - A credit memo naming a project invoice always marks the whole invoice credited (`project.invoice-credited` carries
   the invoice's full net). A partial credit memo (with `lines`, orders S4) of a project invoice is refused

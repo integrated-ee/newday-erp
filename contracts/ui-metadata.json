@@ -1,5 +1,5 @@
 {
-  "version": "sha256:6fd38e22a2751339",
+  "version": "sha256:6b5864529131f225",
   "languages": [
     "en",
     "et"
@@ -119382,6 +119382,106 @@
           "reference": {
             "entity": "resource-posting-group"
           }
+        },
+        {
+          "name": "capacity",
+          "type": "lines",
+          "required": false,
+          "label": {
+            "en": "Capacity",
+            "et": "Tööaja maht"
+          },
+          "fields": [
+            {
+              "name": "from",
+              "type": "date",
+              "required": true,
+              "label": {
+                "en": "From",
+                "et": "Alates"
+              }
+            },
+            {
+              "name": "to",
+              "type": "date",
+              "required": true,
+              "label": {
+                "en": "To",
+                "et": "Kuni"
+              }
+            },
+            {
+              "name": "workingDays",
+              "type": "integer",
+              "required": true,
+              "label": {
+                "en": "Working days",
+                "et": "Tööpäevad"
+              }
+            },
+            {
+              "name": "publicHolidays",
+              "type": "integer",
+              "required": true,
+              "label": {
+                "en": "Public holidays",
+                "et": "Riigipühad"
+              }
+            },
+            {
+              "name": "companyDaysOff",
+              "type": "integer",
+              "required": true,
+              "label": {
+                "en": "Company days off",
+                "et": "Ettevõtte vabad päevad"
+              }
+            },
+            {
+              "name": "hours",
+              "type": "decimal",
+              "required": true,
+              "label": {
+                "en": "Hours",
+                "et": "Tunnid"
+              },
+              "scale": 2
+            }
+          ]
+        },
+        {
+          "name": "holidaySet",
+          "type": "text",
+          "required": false,
+          "label": {
+            "en": "Holiday set",
+            "et": "Pühade komplekt"
+          }
+        },
+        {
+          "name": "capacityProblem",
+          "type": "enum",
+          "required": false,
+          "label": {
+            "en": "Capacity not shown",
+            "et": "Tööaja maht puudub"
+          },
+          "options": [
+            {
+              "value": "calendar-not-found",
+              "label": {
+                "en": "Calendar not found",
+                "et": "Kalendrit ei leitud"
+              }
+            },
+            {
+              "value": "holidays-unavailable",
+              "label": {
+                "en": "Public holidays not available",
+                "et": "Riigipühad pole saadaval"
+              }
+            }
+          ]
         }
       ],
       "related": [],
