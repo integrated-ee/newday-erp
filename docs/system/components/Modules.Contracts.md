@@ -116,14 +116,17 @@ input now pre-checks it:
    post on it, it simulates nothing (the run refuses, C67). Otherwise it walks the contracts with a due period never
    invoiced, by the due date of the oldest such period, then code, and simulates `contract.run-billing` for each one
    alone, as the schedule's principal, with the derived id `DerivedIds.For(tenant, "contract-precheck", company,
-   schedule, occurrence, step, code)`. It never writes. The walk stops after 50 passed or 50 refused.
+   schedule, occurrence, step, code)`. It never writes. The walk stops after 50 passed or 50 refused, and at the
+   first refusal with a plan-level code (`policy.*`, `auth.*`, `feature.not-enabled`, `company.archived`): such a
+   refusal would refuse every other contract alike, so the input returns the list collected so far (null if empty)
+   and the occurrence meets the gate itself.
 2. **The list.** A refused contract goes into `refused` as a `ContractRefusal` {code, errors}, each error a
    `BillingError` {code, field, rule, args, suggested command}: the message and the suggestion's reason are dropped,
-   because they may name the customer. A refusal with a `policy.*` code is not listed: the occurrence meets the policy
-   as before. With no refusal, `refused` stays null and the command reads (and fingerprints) as before.
+   because they may name the customer. A plan-level refusal is not listed: the occurrence meets it as before. With no refusal, `refused` stays null and the command reads (and fingerprints) as before.
 3. **Systemic refusal.** If at least 10 contracts were checked and every one was refused with the same first error
-   code, the input returns that error (field `steps[i].arguments`, extra arg `contracts`) and the occurrence is Refused
-   (C58), instead of one queue item per contract.
+   code (never a plan-level one), the input returns that error (field `steps[i].arguments`, extra arg `contracts`,
+   the suggestion's command with a neutral reason) and the occurrence is Refused (C58), instead of one queue item per
+   contract.
 4. **The run** leaves the listed contracts out and records `contract.billing-refused` {code, oldest due period, billing
    date, errors} on each one's billing ledger, plus the warning `contract.period-not-billed` (`contract`,
    `periodStart`, `error`). An entry with nothing due, or an unknown code, is ignored. With 50 entries the walk stopped
@@ -169,8 +172,8 @@ billing ledger. The credited period is then billed again only with `contract.bil
 - **Record `contract`** (`/records/contract/{code}`, `ContractView`): the contract with customer name, interval and
   timing in kebab case, lines, indexations and the billing ledger (`Periods`, linking invoice and credit memo). History
   on. `BillingProblem` (`ContractBillingProblemView`, "Billing problem"): the open refusal's period, first and latest
-  billing date and errors (code, field, rule, args, suggested command), null without one; screens show the
-  catalogue's text and next step for each code. Record actions: `contract.update` (pre-filled code, description,
+  billing date and errors (code, field, rule, args, suggested command), null without one. The record returns the
+  refusal's data; the web app does not render it yet (#748, with the catalogue's text and next step per code). Record actions: `contract.update` (pre-filled code, description,
   expected version), `contract.index-prices`, `contract.bill-period` (billing date = today).
 - **Home queue** (`GET /queue`, MCP `get_queue`): `ContractBillingQueueSource`, an `IQueueSource` registered by the
   module's `IHostedModule.AddServices`, gives one item per contract with an open refusal from the read model

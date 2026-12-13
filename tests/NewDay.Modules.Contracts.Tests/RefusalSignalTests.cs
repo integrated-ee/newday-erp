@@ -70,6 +70,25 @@ public sealed class RefusalSignalTests
     }
 
     [Fact]
+    public async Task C64_an_end_date_that_ends_the_contract_before_the_refused_period_clears_it()
+    {
+        // Decision 7, review minor 6 of PR #747: CT-8 billed for November, refused for December while E is blocked; an end
+        // date of 30 Nov leaves no period to bill, so December is no longer the first period to bill and the refusal closes.
+        var kit = RefusalKit.Start(Ct8Contract());
+        Assert.Equal(ScheduleRunOutcome.Succeeded, (await kit.TickAsync(Nov(1))).Outcome);
+        kit.Do(Block(CustomerE));
+        Assert.Equal(ScheduleRunOutcome.Succeeded, (await kit.TickAsync(Dec(1))).Outcome);
+        Assert.Equal(Dec(1), Billing(kit.Kernel, Ct8)!.Refusal!.PeriodStart);
+
+        var ended = Try(kit.Kernel, new UpdateContract(Id(), Ct8, EndDate: Optional.Of((DateOnly?)Nov(30))));
+
+        Assert.True(ended.Committed, Json(ended.Errors));
+        JsonEqual(new ContractBillingRefusalCleared(Ct8, Dec(1)), Assert.Single(EventsOf<ContractBillingRefusalCleared>(ended)));
+        Assert.Null(Billing(kit.Kernel, Ct8)!.Refusal);
+        Assert.Null((await RecordAsync(kit.Kernel, Ct8)).BillingProblem);
+    }
+
+    [Fact]
     public async Task C68_the_record_shows_the_billing_problem_with_its_period_dates_and_error()
     {
         // [SCENARIO] C68, the record (the queue item is host-level).

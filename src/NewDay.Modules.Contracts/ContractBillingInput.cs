@@ -102,15 +102,16 @@ public sealed class ContractBillingInput : IScheduledInput
                 continue;
             }
 
-            firstError ??= errors[0];
-            allRefusedAlike &= errors[0].Code == firstError.Code;
-
-            // A policy refusal is about the plan, not the contract: the occurrence meets it as before (decision 1.4).
-            if (errors.Any(e => e.Code.StartsWith("policy.", StringComparison.Ordinal)))
+            // A plan-level refusal (policy, access, a feature gate, an archived company) is about the plan, not the
+            // contract, and would refuse every other simulation alike: the walk stops, nothing more is listed, and the
+            // occurrence meets it as before (decision 1.4). It is never a systemic refusal of the contracts.
+            if (errors.Any(IsPlanLevel))
             {
-                continue;
+                return new ScheduledInputResult(command with { Refused = refused.Count == 0 ? null : refused }, []);
             }
 
+            firstError ??= errors[0];
+            allRefusedAlike &= errors[0].Code == firstError.Code;
             refused.Add(new ContractRefusal(code, [.. errors.Select(Stored)]));
             if (refused.Count == BillingHandlers.MaxRefused)
             {
@@ -125,6 +126,15 @@ public sealed class ContractBillingInput : IScheduledInput
 
         return new ScheduledInputResult(command with { Refused = refused.Count == 0 ? null : refused }, []);
     }
+
+    /// <summary>
+    /// True for an error about the plan rather than the contract: a policy (<c>policy.*</c>), access (<c>auth.*</c>), a
+    /// feature that is not enabled or an archived company.
+    /// </summary>
+    private static bool IsPlanLevel(TypedError error) =>
+        error.Code.StartsWith("policy.", StringComparison.Ordinal)
+        || error.Code.StartsWith("auth.", StringComparison.Ordinal)
+        || error.Code is FeatureErrorCodes.NotEnabled or CompanyArchiveErrorCodes.Archived;
 
     /// <summary>
     /// The contracts with a due period never invoiced on <paramref name="date"/>, in walk order: the due date of the
@@ -159,6 +169,7 @@ public sealed class ContractBillingInput : IScheduledInput
     /// <summary>
     /// The input error of a systemic refusal (decision 1.6, C58): the first refused contract's error with its code, rule,
     /// args and suggested command, on the step's arguments, with the extra arg <c>contracts</c> (how many were checked).
+    /// Its message and the suggestion's reason are neutral, because the contract's own may name the customer.
     /// </summary>
     private static TypedError Systemic(TypedError first, string arguments, int contracts)
     {
@@ -171,7 +182,7 @@ public sealed class ContractBillingInput : IScheduledInput
             FormattableString.Invariant($"Every one of the {contracts} contracts checked was refused with {first.Code}, so the billing run did not run."),
             arguments,
             first.Rule,
-            first.Suggestion,
+            first.Suggestion is { } suggestion ? new SuggestedCommand(suggestion.Command, "Fix what the error names for these contracts; the next occurrence bills them.") : null,
             args);
     }
 }
