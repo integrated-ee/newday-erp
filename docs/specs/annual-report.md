@@ -284,7 +284,7 @@ this spec's PR. The ones Villem should look at first are in *Open questions*.
 | Command | Fields | Actor, scope | Writes |
 | --- | --- | --- | --- |
 | `annual-report.set-mapping` | `definition` (code), `rows`: `[{account, line}]`; `line` null removes the company's row (back to the default) | person or agent, `reporting.admin` | a new version of `annual-report.mapping/{company}:{definition}`; nothing when no row changes |
-| `annual-report.set-comparatives` | `definition`, `fiscalYearStart` (the year whose report shows them), `priorStart`, `amounts`: `[{line, amount}]` (empty list removes the record's amounts: a version with none, read as no record) | person or agent, `reporting.admin` | a new version of `annual-report.comparatives/{company}:{definition}:{fiscalYearStart}` holding `priorStart`, `priorEnd` (= `fiscalYearStart` − 1) and the amounts |
+| `annual-report.set-comparatives` | `definition`, `fiscalYearStart` (the year whose report shows them), `priorStart`, `amounts`: `[{line, amount}]` (empty list removes the record's amounts: a version with none, read as no record) | person or agent, `reporting.admin` | a new version of `annual-report.comparatives/{company}:{definition}:{fiscalYearStart}` holding `priorStart`, `priorEnd` (= `fiscalYearStart` − 1) and the amounts in the order given; the same period and amounts again give no new version |
 
 | `annual-report.record-filing` (C) | `definition`, `fiscalYearStart`, `on`, `expectedHash` | **person only**, new scope `annual-report.file` | `annual-report.filed-by-hand` on `annual-report.year/{company}:{definition}:{fiscalYearStart}` |
 
@@ -336,11 +336,12 @@ OpenAPI and is an MCP read tool (spec mcp-parity).
 | --- | --- | --- |
 | `GET /annual-reports` | `list_annual_reports` | the definitions offered (code, labels, versions with `ValidFrom` and `Taxonomy`), and per fiscal year of the company: start, end, ended, ledger status, filings (number, date, hash), the latest filing's hash |
 | `GET /annual-reports/{definition}/{fiscalYearStart}?on=&knownAt=` | `get_annual_report` | `AnnualReportPreview`: definition code and version, taxonomy, `on`, fiscal year and prior year (dates, comparatives source `books`/`entered`/`none`), statements with lines (code, element, labels, kind, current, prior, each amount with its legs — a list of `CellQuery`: two for a balance sheet `Mapped` line, one for an income statement line, up to three for the `YearResult` line, none for a total or an entered amount (decision 8) — and, for a total, its operand lines), errors, warnings, `file` ({fileName, mediaType, content, sha256}) or null, journal position, read instant |
-| `GET /annual-reports/{definition}/{fiscalYearStart}/file?on=&knownAt=` | — (the file is `get_annual_report`'s `file.content`) | the file's bytes, `Content-Disposition: attachment` with the file name, the format's media type; 400 with the errors when the file cannot be written |
+| `GET /annual-reports/{definition}/{fiscalYearStart}/file?on=&knownAt=` | `download_annual_report` (a binary tool, like `download_payment_file`; the same bytes as `get_annual_report`'s `file.content`) | the file's bytes, `Content-Disposition: attachment` with the file name, `X-Content-Type-Options: nosniff`, media type `application/xml` when the format's is, otherwise `application/octet-stream` (the two the contract lists); 400 with the errors when the file cannot be written |
 | `GET /annual-reports/{definition}/mapping?fiscalYearStart=` | `get_annual_report_mapping` | every account of the chart in account order: number, name, category, effective line (or none), source (`company`, `default`, `rule`, `none`), the company row if any, and its amounts in the given year (both columns, from the books); unmapped accounts with an amount flagged |
 
-`{fiscalYearStart}` has a route constraint of a `yyyy-MM-dd` date, so `…/{definition}/mapping` never matches the
-report route.
+`{fiscalYearStart}` has no route constraint: the literal segment of `…/{definition}/mapping` takes precedence over the
+parameter, so it never matches the report route, and the handler parses `yyyy-MM-dd`, answering 400
+`contract.invalid-payload` otherwise (erratum, increment A review).
 
 Errors of the reads: `annual-report.definition-unknown`, `annual-report.fiscal-year-not-found`,
 `annual-report.no-version`, `report.known-at-too-recent`; HTTP 404 for an unknown definition or year, 400 otherwise.
@@ -395,8 +396,19 @@ Every error has English and Estonian texts and a next step (`[Text]`, `[NextStep
 | `annual-report.year-not-ended` | warning on read; error on `record-filing` | `on` | `year-ended` | `end`, `on` | none |
 | `annual-report.file-changed` | `record-filing` | `expectedHash` | `file-unchanged` | `expected`, `actual` | none |
 | `annual-report.year-not-closed` (warning) | read | `fiscalYearStart` | `year-closed` | `start` | `year-end.close` (`start`) |
-| `annual-report.no-comparatives`, `annual-report.comparatives-entered` (warnings) | read | `fiscalYearStart` | `comparatives` | `priorStart` | `annual-report.set-comparatives` |
+| `annual-report.no-comparatives`, `annual-report.comparatives-entered` (warnings) | read | `fiscalYearStart` | `comparatives` | `priorStart` (only `comparatives-entered`: with no comparatives there is no prior start, and an argument without a value is left out) | `annual-report.set-comparatives` |
 | `annual-report.year-partly-booked` (warning) | read | `fiscalYearStart` | `year-booked` | `firstEntry` | none |
+| `annual-report.format-unavailable` (erratum) | read | `definition` | `format-installed` | `format` | none |
+| `annual-report.format-invalid` (erratum) | read | `definition` | `format-valid` | `reason`, and `prefix` or `element` where known | none |
+
+`annual-report.format-unavailable`: no installed module writes the definition's format (the format slot answered
+null); the read has no file. `annual-report.format-invalid`: the format built an XBRL instance the core writer refuses
+(`XbrlInstanceWriter.Check`: a namespace prefix that is empty, the core's own — `xbrli`, `link`, `xlink`, `iso4217`,
+`xbrldi`, `xml`, `xmlns` — or declared twice; an element or dimension with no declared prefix; an unknown context
+base; a prior context without a prior year; an amount with more than two decimals, which is never rounded). The read
+reports it with no file instead of failing. A suggestion names its command and a reason; the arguments in brackets in
+the Suggestion column are guidance for the reason's text, which for `earlier-result-not-closed` names no date (the
+year before the column's year is not always known to the read).
 
 `annual-report.year-partly-booked` warns when the fiscal year's **first month** (its first day to the day before the
 same day of the next month) has no journal line at all and a later date of the year has one; `firstEntry` is the
@@ -518,7 +530,7 @@ identifier, and file name `t-{registration}-{yyyy}.xbrl`, media type `applicatio
 | AR52 | AR6 | AR1's file | Adds contexts `PY_END` (2025-12-31) and `PY` (2025); each line's current fact comes before its prior fact |
 | AR53 | Givens | `GET /annual-reports/T-AR/2026-01-01/file?on=2027-03-15` | 200, body equal to `file.content`'s UTF-8 bytes, `Content-Type: application/xml`, `Content-Disposition: attachment; filename="t-TEST-0001-2026.xbrl"`, `X-Content-Type-Options: nosniff` |
 | AR54 | AR30 | The download | 400 with AR30's errors |
-| AR55 | Givens | `get_annual_report` over MCP and over REST | Equal answers (same contract); the MCP tool list has `list_annual_reports`, `get_annual_report`, `get_annual_report_mapping`, and the command tools `annual-report.set-mapping` and `annual-report.set-comparatives` |
+| AR55 | Givens | `get_annual_report` over MCP and over REST | Equal answers (same contract); the MCP tool list has `list_annual_reports`, `get_annual_report`, `get_annual_report_mapping`, `download_annual_report`, and the command tools `annual_report_set_mapping` and `annual_report_set_comparatives` (MCP command tool names replace `.` and `-` with `_`) |
 | AR56 | Givens; another company B with its own books | AR1 in company A | Nothing of B (isolation, as R87) |
 | AR57 | Givens | Simulate `set-mapping` (AR20) | Returns the record version it would save; nothing written; `get_annual_report_mapping` unchanged. Reads see committed state only; a committed mapping change is undone by setting the row again (AR22) |
 | AR58 | Givens; the company name contains `<&>"` | AR1's file | Well-formed XML (names escaped); the company name is not written to the file unless the format writes it (the test format does not) |
@@ -648,7 +660,7 @@ social tax 1320.00 (4210 / 2420), all paid but December's taxes 1100.00 (2420/24
 | AR101 | The same committed books, definition, mapping, comparatives and inputs give byte-identical files; reading twice, on two instances, or at a later `knownAt` with nothing committed in between changes nothing |
 | AR102 | For random balanced books (the journal sums to zero), every account mapped, no balance sheet account mapped to the `YearResult` line, and every earlier year closed: `balance-sheet-balances` and `result-matches` hold |
 | AR103 | For every line amount from the books, the sum of `explain_report_cell` over its legs equals the amount; every total equals its formula over its operand lines |
-| AR104 | Every account with an amount is either on exactly one line, or reported by exactly one of `annual-report.account-unmapped`, `annual-report.mapping-wrong-statement` and `annual-report.mapping-line-retired`; never both, never twice |
+| AR104 | Every account with an amount is either on exactly one line, or reported by exactly one of `annual-report.account-unmapped`, `annual-report.mapping-wrong-statement` and `annual-report.mapping-line-retired`; never both, never twice. `account-unmapped` is per column (its `column` argument): an unmapped account with an amount in both columns gets one error for each, which is intended, since each column's amount is missing from it; the other two describe the mapping, not a column, and come once |
 | AR105 | Remapping an account between two `Mapped` lines with the same sign that are both operands, with the same coefficient, of one `Total` line leaves that total, and every total computed from it, unchanged (`T-AR`: `CASH` ↔ `RECEIVABLES` under `ASSETS`) |
 
 ## Not in this spec
