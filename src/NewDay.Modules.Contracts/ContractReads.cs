@@ -177,7 +177,15 @@ internal static class ContractReads
             contract.Reference,
             [.. contract.Lines.Select(l => new ContractLineView(l.Description, l.Quantity, l.UnitPrice, l.ProductGroup, l.TaxCategory))],
             [.. contract.Indexations.Select(i => new ContractIndexationView(i.EffectiveFrom, i.Percent))],
-            [.. (billing?.Periods ?? []).Select(p => new ContractBilledPeriodView(p.PeriodStart, p.PeriodEnd, new RecordRef(p.InvoiceNo, p.InvoiceNo), p.Net, p.CreditMemoNo))]));
+            [.. (billing?.Periods ?? []).Select(p => new ContractBilledPeriodView(p.PeriodStart, p.PeriodEnd, new RecordRef(p.InvoiceNo, p.InvoiceNo), p.Net, p.CreditMemoNo))],
+            billing?.Refusal is { } open
+                ? new ContractBillingProblemView(
+                    open.PeriodStart,
+                    open.PeriodEnd,
+                    open.FirstBillingDate,
+                    open.LatestBillingDate,
+                    [.. open.Errors.Select(e => new ContractBillingErrorView(e.Code, e.Field, e.Rule, e.Args, e.SuggestedCommand))])
+                : null));
     }
 
     private static async Task<IReadOnlyList<ContractState>> AllAsync(ReadScope scope, CancellationToken cancellationToken) =>

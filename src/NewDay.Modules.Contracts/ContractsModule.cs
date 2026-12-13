@@ -1,3 +1,7 @@
+using Microsoft.AspNetCore.Routing;
+using Microsoft.Extensions.DependencyInjection;
+using NewDay.Contracts;
+using NewDay.Host;
 using NewDay.Kernel;
 
 namespace NewDay.Modules.Contracts;
@@ -6,9 +10,12 @@ namespace NewDay.Modules.Contracts;
 /// The recurring contracts module (spec docs/specs/slice-4/contracts.md): contracts (versioned records), their billing
 /// ledgers and billing runs (event-sourced). Country-neutral. Billing runs <c>sales.post-invoice</c> as follow-up steps of
 /// the same plan; the module contributes to <c>sales.post-invoice</c> and <c>sales.post-credit-memo</c> to mark periods
-/// invoiced and credited.
+/// invoiced and credited. A scheduled run over all contracts is pre-checked by <see cref="ContractBillingInput"/>, so a
+/// refused contract is left out and recorded instead of stopping the run (spec §9, #304); through
+/// <see cref="IHostedModule"/> the module adds the home queue's items for contracts with an open billing refusal
+/// (<see cref="ContractBillingQueueSource"/>).
 /// </summary>
-public sealed class ContractsModule : IModule
+public sealed class ContractsModule : IHostedModule
 {
     /// <summary>The module name.</summary>
     public const string ModuleName = "contracts";
@@ -30,6 +37,8 @@ public sealed class ContractsModule : IModule
             .Event<ContractPeriodInvoiced>()
             .Event<ContractPeriodCredited>()
             .Event<ContractBillingRunCompleted>()
+            .Event<ContractBillingRefused>()
+            .Event<ContractBillingRefusalCleared>()
             .Record<ContractState>(ContractStreams.ContractCategory)
             .Projection<ContractDirectoryState>(ContractStreamsInternal.DirectoryCategory, ContractHandlers.ApplyDirectory)
             .Projection<ContractBillingRequestState>(ContractStreamsInternal.RequestCategory, BillingHandlers.ApplyRequest)
@@ -44,7 +53,8 @@ public sealed class ContractsModule : IModule
             .Handle<IndexContractPrices>(ContractHandlers.IndexPrices)
             .Handle<RunContractBilling>(BillingHandlers.RunBilling)
             .Handle<BillContractPeriod>(BillingHandlers.BillPeriod)
-            .ScheduledInput<RunContractBilling>(nameof(RunContractBilling.BillingDate))
+            .ScheduledInput<RunContractBilling>(nameof(RunContractBilling.BillingDate), nameof(RunContractBilling.Refused))
+            .ReadModel<ContractBillingRefusalRow>(ContractBillingRefusals.Model, 1, ContractBillingRefusals.Apply)
             .React(new BillingHandlers.Reactor())
             .Contribute(new BillingHandlers.InvoiceContributor())
             .Contribute(new BillingHandlers.CreditContributor())
@@ -52,6 +62,21 @@ public sealed class ContractsModule : IModule
             .Validate<UpdateSchedule>(new OneBillingRunPerSchedule());
         ContractReads.Register(builder);
     }
+
+    /// <inheritdoc />
+    public void AddServices(IServiceCollection services, HostedModuleContext context)
+    {
+        ArgumentNullException.ThrowIfNull(services);
+        ArgumentNullException.ThrowIfNull(context);
+
+        // One home queue item per contract with an open billing refusal (spec §9 decision 7), titled from the catalogue's
+        // English texts of the installed modules' error codes.
+        var assemblies = context.Modules.Select(m => m.GetType().Assembly).Append(typeof(TypedError).Assembly).Append(typeof(ModuleCatalog).Assembly);
+        services.AddSingleton<IQueueSource>(new ContractBillingQueueSource(new ErrorTexts(assemblies)));
+    }
+
+    /// <inheritdoc />
+    public void MapRoutes(IEndpointRouteBuilder routes) => ArgumentNullException.ThrowIfNull(routes);
 }
 
 /// <summary>
@@ -88,50 +113,5 @@ internal sealed class OneBillingRunPerSchedule : ICommandValidator<CreateSchedul
 
             seen = true;
         }
-    }
-}
-
-/// <summary>
-/// The scheduler's <see cref="IScheduledInput"/> of <c>contract.run-billing</c> (spec C32): sets the billing date to the
-/// occurrence's date in the schedule's time zone and keeps the step's contract code. No I/O.
-/// </summary>
-public sealed class ContractBillingInput : IScheduledInput
-{
-    /// <summary>An input that never pre-checks (spec §9 decision 1): <c>refused</c> stays null and the run is atomic.</summary>
-    public ContractBillingInput()
-    {
-    }
-
-    /// <summary>
-    /// An input that pre-checks a run over all contracts by simulation through the kernel (spec §9 decision 1, #304). The
-    /// factory is called at the first pre-check. STUB: not implemented yet.
-    /// </summary>
-    /// <param name="kernel">Gives the kernel to simulate with.</param>
-    public ContractBillingInput(Func<IKernel> kernel)
-    {
-        ArgumentNullException.ThrowIfNull(kernel);
-        throw new NotImplementedException("#304: the pre-checking contract billing input is not implemented yet.");
-    }
-
-    /// <inheritdoc />
-    public string Command => "contract.run-billing";
-
-    /// <inheritdoc />
-    public Task<ScheduledInputResult> PrepareAsync(ScheduledInputRequest request, CancellationToken cancellationToken = default)
-    {
-        ArgumentNullException.ThrowIfNull(request);
-        if (request.Command is not RunContractBilling run)
-        {
-            return Task.FromResult(new ScheduledInputResult(
-                null,
-                [new TypedError(
-                    ScheduleErrorCodes.InvalidArguments,
-                    $"The step is not {Command}.",
-                    string.Create(System.Globalization.CultureInfo.InvariantCulture, $"steps[{request.Step}].arguments"),
-                    "step-command")]));
-        }
-
-        // Always the occurrence's own date (open question 12): a stale date in the arguments never bills an old day again.
-        return Task.FromResult(new ScheduledInputResult(run with { BillingDate = request.OccurrenceDate }, []));
     }
 }

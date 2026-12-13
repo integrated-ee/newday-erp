@@ -2,9 +2,9 @@ using NewDay.Kernel;
 
 namespace NewDay.Modules.Contracts;
 
-// Public signatures of spec docs/specs/slice-4/contracts.md §9.2 (#304): a refused contract does not stop the billing
-// run. STUBS written with the tests; the behaviour (pre-check, run handler, refusal record, queue source) is not
-// implemented yet.
+// Public types of spec docs/specs/slice-4/contracts.md §9.2 (#304): a refused contract does not stop the billing run.
+// The pre-check is ContractBillingInput, the run and the ledger fold are in BillingHandlers, the queue source and its
+// read model in ContractBillingRefusals.
 
 /// <summary>A stored typed error without message or reason (spec §9 decision 3): what a refused contract was refused with.</summary>
 /// <param name="Code">The error code, e.g. <c>customer.blocked</c>.</param>
