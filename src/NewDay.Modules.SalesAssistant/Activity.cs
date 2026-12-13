@@ -1,5 +1,6 @@
 using NewDay.Kernel;
 using NewDay.Modules.Crm;
+using NewDay.Modules.Finance;
 using NewDay.Modules.Orders;
 using NewDay.Modules.Sales;
 
@@ -30,13 +31,14 @@ public sealed record ActivityGroup(string ProductGroup, IReadOnlyList<ActivityQu
 /// <param name="CustomerId">Order: its customer.</param>
 /// <param name="OrderDate">Order: its date.</param>
 /// <param name="Cancelled">Order: true once cancelled.</param>
-/// <param name="OrderDates">Customer: the dates of its live sales orders.</param>
+/// <param name="OrderDates">Customer: the latest distinct dates of its live sales orders, ascending (at most <see cref="Activity.MaxDates"/>).</param>
 /// <param name="InvoiceDates">Customer: its latest distinct invoice posting dates, ascending.</param>
 /// <param name="Quarters">Customer: its net per calendar quarter.</param>
 /// <param name="Groups">Customer: its nets per product posting group and quarter.</param>
 /// <param name="Contacts">Contact or opportunity: the latest call, meeting or email instants (UTC), ascending.</param>
 /// <param name="Meetings">Contact or opportunity: the latest meeting instants (UTC), ascending.</param>
 /// <param name="CreatedAt">Opportunity: the commit instant of its creation.</param>
+/// <param name="BaseDecimals">The company's row (<c>{company}:base</c>): the base currency's precision, which turnover rounds to (decision 8).</param>
 public sealed record ActivityRow(
     Guid? CustomerId = null,
     DateOnly? OrderDate = null,
@@ -47,7 +49,8 @@ public sealed record ActivityRow(
     IReadOnlyList<ActivityGroup>? Groups = null,
     IReadOnlyList<DateTimeOffset>? Contacts = null,
     IReadOnlyList<DateTimeOffset>? Meetings = null,
-    DateTimeOffset? CreatedAt = null);
+    DateTimeOffset? CreatedAt = null,
+    int? BaseDecimals = null);
 
 /// <summary>The fold of the activity read model and its keys. Pure: an event in, rows changed.</summary>
 public static class Activity
@@ -57,6 +60,12 @@ public static class Activity
 
     /// <summary>The most dates a row keeps of one list; older ones drop out (a rhythm reads 13, a key customer one).</summary>
     public const int MaxDates = 40;
+
+    /// <summary>The base currency's precision when the company's row does not give it.</summary>
+    public const int DefaultBaseDecimals = 2;
+
+    /// <summary>The key of the company's row: the base currency's precision.</summary>
+    public static string BaseKey(string company) => company + ":base";
 
     /// <summary>The key of a sales order's row.</summary>
     public static string OrderKey(string company, string no) => company + ":order:" + Uri.EscapeDataString(no);
@@ -73,15 +82,25 @@ public static class Activity
     /// <summary>The first day of the calendar quarter of <paramref name="date"/>.</summary>
     public static DateOnly QuarterOf(DateOnly date) => new(date.Year, ((date.Month - 1) / 3 * 3) + 1, 1);
 
-    /// <summary>A line's net in the base currency: <c>Amount × ExchangeRate</c>, rounded half away from zero to cents.</summary>
-    public static decimal Base(decimal amount, decimal rate) =>
-        rate == 1m ? amount : Math.Round(amount * rate, 2, MidpointRounding.AwayFromZero);
+    /// <summary>
+    /// A line's net in the base currency: <c>Amount × ExchangeRate</c>, rounded half away from zero to the base currency's
+    /// precision, as the posting rounds revenue lines (decision 8).
+    /// </summary>
+    public static decimal Base(decimal amount, decimal rate, int decimals) =>
+        rate == 1m ? amount : Math.Round(amount * rate, decimals, MidpointRounding.AwayFromZero);
 
     /// <summary>Folds one committed event into the rows.</summary>
     public static void Apply(RecordedEvent recorded, IReadModelRows<ActivityRow> rows)
     {
         ArgumentNullException.ThrowIfNull(recorded);
         ArgumentNullException.ThrowIfNull(rows);
+        if (recorded.Event is CompanyCreated created && recorded.Stream.Category == FinanceStreams.CompanyCategory)
+        {
+            // The base currency is set when the company is created and never changes.
+            rows.Put(BaseKey(created.CompanyId.ToString("D")), new ActivityRow(BaseDecimals: created.BaseCurrencyDecimals));
+            return;
+        }
+
         var colon = recorded.Stream.Key.IndexOf(':', StringComparison.Ordinal);
         if (colon <= 0)
         {
@@ -161,7 +180,8 @@ public static class Activity
         var row = rows.Get(key) ?? new ActivityRow();
         var dates = (row.OrderDates ?? []).ToDictionary(d => d.Date, d => d.Count);
         dates[date] = dates.GetValueOrDefault(date) + delta;
-        var list = dates.Where(d => d.Value > 0).OrderBy(d => d.Key).Select(d => new ActivityOrderDate(d.Key, d.Value)).ToArray();
+        // The latest MaxDates distinct dates: a rhythm reads 13; older dates drop out for good.
+        var list = dates.Where(d => d.Value > 0).OrderBy(d => d.Key).TakeLast(MaxDates).Select(d => new ActivityOrderDate(d.Key, d.Value)).ToArray();
         rows.Put(key, row with { OrderDates = list });
     }
 
@@ -170,7 +190,8 @@ public static class Activity
         var key = CustomerKey(company, customerId);
         var row = rows.Get(key) ?? new ActivityRow();
         var quarter = QuarterOf(postingDate);
-        var lineNets = (lines ?? []).Select(l => (Group: l.ProductGroup ?? "", Net: sign * Base(l.Amount, rate))).ToArray();
+        var decimals = rows.Get(BaseKey(company))?.BaseDecimals ?? DefaultBaseDecimals;
+        var lineNets = (lines ?? []).Select(l => (Group: l.ProductGroup ?? "", Net: sign * Base(l.Amount, rate, decimals))).ToArray();
         var quarters = Add(row.Quarters, quarter, lineNets.Sum(l => l.Net));
 
         var groups = (row.Groups ?? []).ToDictionary(g => g.ProductGroup, StringComparer.Ordinal);

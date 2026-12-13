@@ -2,7 +2,7 @@
   "openapi": "3.1.0",
   "info": {
     "title": "New Day ERP",
-    "version": "sha256:867104578a21ddae",
+    "version": "sha256:b73461b8d9ee7456",
     "description": "Every state change is a typed command. Each command can be simulated before it is executed; both return the same result shape."
   },
   "paths": {
@@ -52506,7 +52506,8 @@
         "tags": [
           "sales-assistant"
         ],
-        "x-operation": "home.read",
+        "x-operation": "follow-up.preview",
+        "x-scope": "crm.write",
         "requestBody": {
           "required": true,
           "content": {

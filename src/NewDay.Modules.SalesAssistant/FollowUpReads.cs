@@ -6,7 +6,7 @@ using NewDay.Modules.Sales;
 
 namespace NewDay.Modules.SalesAssistant;
 
-// Reads of docs/specs/sales-assistant.md (#582), "Reads". Stubs of increment A, tests first. The spec names the reads and
+// Reads of docs/specs/sales-assistant.md (#582), "Reads". The spec names the reads and
 // the list row; how a read learns the reader's person, permits and language is not in the spec, so the in-process reads
 // below take them explicitly (FollowUpReader) and the registered query and endpoint fill them from the caller.
 
@@ -57,6 +57,7 @@ public sealed record FollowUpReader(string? PersonId, Func<string, bool>? Permit
 /// <param name="RowScore">The highest score of the target's rows on the same owner's list plus 10 for each other one.</param>
 /// <param name="AsOf">The day of its last record.</param>
 /// <param name="TargetFollowUpIds">The ids of the target's rows on the same owner's list (open, not snoozed).</param>
+/// <param name="OpportunityId">The opportunity of an opportunity row, which "Done" logs the interaction on (SA62); null otherwise.</param>
 [AgentVisible(TrustReasons.CompanyText)]
 public sealed record FollowUpListRow(
     [Hidden] Guid Id,
@@ -70,7 +71,8 @@ public sealed record FollowUpListRow(
     [Label("en", "Score"), Label("et", "Skoor")] int Score,
     [Label("en", "Row score"), Label("et", "Rea skoor"), Hidden] int RowScore,
     [Label("en", "As of"), Label("et", "Seisuga")] DateOnly AsOf,
-    [Hidden] IReadOnlyList<Guid> TargetFollowUpIds);
+    [Hidden] IReadOnlyList<Guid> TargetFollowUpIds,
+    [Hidden] Guid? OpportunityId = null);
 
 /// <summary>A row of <c>follow-up.history</c>.</summary>
 /// <param name="Id">The follow-up.</param>
@@ -182,7 +184,8 @@ public static class FollowUpReads
                 s.Score,
                 rowScore,
                 s.AsOf,
-                [.. group.Select(g => g.FollowUpId).OrderBy(Gathering.D, StringComparer.Ordinal)]);
+                [.. group.Select(g => g.FollowUpId).OrderBy(Gathering.D, StringComparer.Ordinal)],
+                SignalRules.IsOpportunityKind(s.Kind) ? s.SubjectId : null);
         });
         return
         [
@@ -277,10 +280,13 @@ public static class FollowUpReads
             var keyId = SalesAssistantStreams.KeyId(scope.Tenant, scope.Company, signal.Target, signal.Kind, signal.SubjectId, signal.SubjectKey);
             var key = await StateAsync<FollowUpKeyState>(scope, SalesAssistantStreams.Key(scope.Company, keyId), cancellationToken).ConfigureAwait(false);
             var feedback = await StateAsync<FollowUpFeedbackState>(scope, SalesAssistantStreams.Feedback(scope.Company, signal.Target.Id, signal.Kind), cancellationToken).ConfigureAwait(false);
-            if (!recorded.Add(keyId) || RecordHandler.IsMuted(key, feedback, asOf, settings))
+            // As the record does: a muted signal is not recorded, so its open follow-up is resolved (#743 m2).
+            if (recorded.Contains(keyId) || RecordHandler.IsMuted(key, feedback, asOf, settings))
             {
                 continue;
             }
+
+            recorded.Add(keyId);
 
             FollowUpPreviewSignal marked;
             if (key?.OpenId is { } openId && await StateAsync<FollowUpState>(scope, SalesAssistantStreams.FollowUp(scope.Company, openId), cancellationToken).ConfigureAwait(false) is { } state)
@@ -407,17 +413,51 @@ public static class FollowUpReads
             throw new QueryRefusedException(TooLarge(MaxOpen));
         }
 
+        var wanted = entries.Select(e => e.FollowUpId).ToHashSet();
         var states = new List<FollowUpState>();
-        foreach (var entry in entries)
+        if (wanted.Count <= PointReads)
         {
-            if (await StateAsync<FollowUpState>(scope, SalesAssistantStreams.FollowUp(scope.Company, entry.FollowUpId), ct).ConfigureAwait(false) is { } state)
+            foreach (var id in wanted)
             {
-                states.Add(state);
+                if (await StateAsync<FollowUpState>(scope, SalesAssistantStreams.FollowUp(scope.Company, id), ct).ConfigureAwait(false) is { } state)
+                {
+                    states.Add(state);
+                }
             }
+
+            return states;
+        }
+
+        // Many open follow-ups: the follow-up streams in pages (#743 M3), not one round trip per follow-up; the reading
+        // stops once every open one is found. Closed episodes in between are read and skipped (history: #751).
+        string? after = null;
+        var read = 0;
+        while (states.Count < wanted.Count)
+        {
+            var page = await scope.State.ListStatesAsync(scope.Tenant, SalesAssistantStreams.FollowUpCategory, scope.CompanyPrefix, after, OpenPageSize, ct).ConfigureAwait(false);
+            read += page.Count;
+            states.AddRange(page.Select(r => r.State).OfType<FollowUpState>().Where(s => wanted.Contains(s.FollowUpId)));
+            if (page.Count < OpenPageSize)
+            {
+                break;
+            }
+
+            if (read > Gathering.Cap)
+            {
+                throw new QueryRefusedException(TooLarge(Gathering.Cap));
+            }
+
+            after = page[^1].Stream.Key;
         }
 
         return states;
     }
+
+    /// <summary>Up to this many open follow-ups are read one by one; more are read in pages of the follow-up streams.</summary>
+    private const int PointReads = 32;
+
+    /// <summary>The page size of the paged read of the follow-up streams.</summary>
+    private const int OpenPageSize = 500;
 
     /// <summary>The reader's person and whether they see every salesperson's follow-ups.</summary>
     private static (string? Person, bool ManageAll) Who(FollowUpReader reader) =>
@@ -568,7 +608,7 @@ public sealed class FollowUpRecordInput(Func<ScheduledInputRequest, ReadScope> r
         {
             gathered = await Gathering.GatherAsync(scope, request.OccurrenceDate, settings, cancellationToken).ConfigureAwait(false);
         }
-        catch (GatherRefusedException e) when (e.Error.Code == FollowUpErrors.ActivityNotReady)
+        catch (GatherRefusedException e) when (e.Error.Code is FollowUpErrors.ActivityNotReady or FollowUpErrors.TooMuchHistory)
         {
             return ScheduledInputResult.Nothing(e.Error);
         }

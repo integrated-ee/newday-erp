@@ -1,5 +1,5 @@
 {
-  "version": "sha256:867104578a21ddae",
+  "version": "sha256:b73461b8d9ee7456",
   "languages": [
     "en",
     "et"
@@ -102385,6 +102385,17 @@
           "hints": {
             "hidden": true
           }
+        },
+        {
+          "name": "opportunityId",
+          "type": "text",
+          "required": false,
+          "label": {
+            "en": "Opportunity id"
+          },
+          "hints": {
+            "hidden": true
+          }
         }
       ],
       "filters": [
@@ -138540,6 +138551,16 @@
         "message": {
           "en": "A record carries at most {max:number} signals.",
           "et": "Salvestuses võib olla kuni {max:number} signaali."
+        }
+      },
+      "follow-up.too-much-history": {
+        "message": {
+          "en": "The books hold more {category} than one follow-up run reads (at most {max:number}); nothing is recorded.",
+          "et": "Raamatutes on rohkem kirjeid ({category}) kui üks järelkontaktide arvutus loeb (kuni {max:number}); midagi ei salvestatud."
+        },
+        "nextStep": {
+          "en": "Record the follow-ups from another source, or ask for the read limit to be raised.",
+          "et": "Salvesta järelkontaktid teisest allikast või palu lugemispiiri tõsta."
         }
       },
       "identity.already-member": {

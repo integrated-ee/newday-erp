@@ -235,6 +235,36 @@ public sealed class RecordTests
         Assert.True(w.Try(JuhanCtx, new RecordFollowUps(Id(), Dec(13), [TSignal], BuiltIn, new string('a', 200))).Committed);
     }
 
+    [Fact]
+    public void SA49_a_quote_signal_about_a_draft_quote_is_refused_whatever_its_quote_number()
+    {
+        // Review of #743 (M1): a draft has no number, so its quoteNo could carry any text; both quote kinds are about a sent quote.
+        var w = SaWorld.Create().Sa43Givens();
+        w.Run(new CreateSalesQuote(Id(), Sq13, K, Dec(10), Dec(31), [SaWorld.Line(1000m)], ContactId: KaskContact));
+        var versions = w.Kernel.RecordVersions.Count;
+        var draft = Signal(K, FollowUpKind.QuoteFollowUp, Sq13, null, Anna, 55, new FollowUpFacts(QuoteId: Sq13, QuoteNo: "Call me on 5555", QuoteDate: Dec(10), ValidUntil: Dec(31)));
+
+        Refused(w.Try(JuhanCtx, new RecordFollowUps(Id(), Dec(13), [draft], BuiltIn)), "follow-up.subject-invalid", "signals[0].subjectId");
+        Refused(w.Try(JuhanCtx, new RecordFollowUps(Id(), Dec(13), [draft with { Facts = draft.Facts with { QuoteNo = null } }], BuiltIn)), "follow-up.subject-invalid", "signals[0].subjectId");
+
+        Assert.Equal(versions, w.Kernel.RecordVersions.Count);
+        Assert.Empty(Log<FollowUpOpened>(w.Kernel));
+    }
+
+    [Fact]
+    public void SA49_an_opportunity_signal_whose_opportunity_is_another_targets_is_refused()
+    {
+        // Review of #743 (m3): O1's contact is Kask's, so it is K's opportunity, not T's.
+        var w = SaWorld.Create().Sa43Givens();
+        w.O1();
+        var versions = w.Kernel.RecordVersions.Count;
+        var other = Signal(T, FollowUpKind.OpportunityOverdue, O1, null, Mart, 42, new FollowUpFacts(OpportunityId: O1, ExpectedCloseDate: Dec(1)));
+
+        Refused(w.Try(JuhanCtx, new RecordFollowUps(Id(), Dec(13), [other], BuiltIn)), "follow-up.subject-invalid", "signals[0].subjectId");
+        Assert.True(w.Try(JuhanCtx, new RecordFollowUps(Id(), Dec(13), [other with { Target = new FollowUpTarget(TargetKind.Customer, K) }], BuiltIn)).Committed);
+        Assert.NotEqual(versions, w.Kernel.RecordVersions.Count);
+    }
+
     // ---- sources -----------------------------------------------------------------------------------------------------
 
     [Fact]

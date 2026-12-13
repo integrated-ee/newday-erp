@@ -2,7 +2,7 @@ using NewDay.Kernel;
 
 namespace NewDay.Modules.SalesAssistant;
 
-// Commands of docs/specs/sales-assistant.md (#582), "Commands". Stubs of increment A, tests first.
+// Commands of docs/specs/sales-assistant.md (#582), "Commands".
 
 /// <summary>
 /// Sets a customer's sales account (decision 2): owner and key flag. Null keeps a value; <paramref name="ClearOwner"/>

@@ -291,7 +291,7 @@ public sealed partial class ScopeCatalog
                 Label("Sales orders", "Müügitellimused")),
             new(NewDayScopes.SalesShip, "Post and reverse sales shipments and customer returns", ["sales.post-shipment", "sales.reverse-shipment", "sales.post-return-receipt", "sales.reverse-return-receipt"], Label("Shipments", "Lähetused")),
             new(NewDayScopes.CrmWrite, "Manage contacts, interactions and opportunities, and act on one's own follow-ups",
-                ["contact.*", "crm.*", "follow-up.complete", "follow-up.snooze", "follow-up.dismiss", "follow-up.reopen"],
+                ["contact.*", "crm.*", "follow-up.complete", "follow-up.snooze", "follow-up.dismiss", "follow-up.reopen", "follow-up.preview"],
                 Label("Contacts and opportunities", "Kontaktid ja müügivõimalused")),
             new(NewDayScopes.CrmManage, "Sales manager: every salesperson's follow-ups and customers",
                 ["sales-account.*", "follow-up.record", "follow-up.manage-all"],

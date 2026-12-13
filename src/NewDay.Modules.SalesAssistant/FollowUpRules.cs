@@ -3,7 +3,7 @@ using NewDay.Kernel;
 namespace NewDay.Modules.SalesAssistant;
 
 // The decision rule follow-up.signals of docs/specs/sales-assistant.md (#582), decision 11 and "The rule's request and
-// result". Stubs of increment A, tests first.
+// result".
 
 /// <summary>
 /// The request of <c>follow-up.signals</c>: one target's facts as of <paramref name="AsOf"/>. Owner candidates for the

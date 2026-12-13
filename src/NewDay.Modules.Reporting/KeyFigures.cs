@@ -655,8 +655,19 @@ public sealed class KeyFiguresService
             }
 
             var filters = item.Filters.ToDictionary(f => f.Name, f => f.Value, StringComparer.Ordinal);
-            var page = await query.Read(_scope, new QueryRequest(filters, null, WorkCap + 1), cancellationToken).ConfigureAwait(false);
-            var count = page.Rows.Count + (page.Next is null ? 0 : 1);
+            int count;
+            try
+            {
+                var page = await query.Read(_scope, new QueryRequest(filters, null, WorkCap + 1), cancellationToken).ConfigureAwait(false);
+                count = page.Rows.Count + (page.Next is null ? 0 : 1);
+            }
+            catch (Exception e) when (e is QueryRefusedException or ReadLimitExceededException)
+            {
+                // A work item's filters are fixed, so a refusal means the list is larger than its read covers (e.g.
+                // follow-up.list-too-large): the item shows "more than the cap" instead of failing the home figures.
+                count = WorkCap + 1;
+            }
+
             work.Add(Work(item.Code, count, item.En, item.Et, Link(KeyFigureLinkKind.List, item.Query, item.Filters)));
         }
 

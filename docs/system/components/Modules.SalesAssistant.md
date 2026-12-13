@@ -38,11 +38,13 @@
 | `sales-assistant.feedback-{company}:{targetId}:{kind}` | record `FollowUpFeedbackState` | dismissals of the last 365 days |
 | `sales-assistant.open-{company}:{bucket}` | record `OpenFollowUpsState` (16 buckets by the key id's first hex digit) | the open follow-ups, so a record and the list read 16 records, not every follow-up |
 
-Read model `sales-assistant.activity` (version 1, `ActivityRow`, keyed `{company}:order:{no}`,
-`{company}:customer:{id}`, `{company}:contact:{id}`, `{company}:opportunity:{id}`): per customer the last 40 order
-and invoice dates, net turnover per quarter (invoices minus credit memos, reversals added back; base currency) and per
-product posting group; per contact and opportunity the last call, meeting or email and when the opportunity was
-created. It folds `sales.order-created/changed/cancelled`, `sales.invoice-posted`, `sales.credit-memo-posted`,
+Read model `sales-assistant.activity` (version 1, `ActivityRow`, keyed `{company}:base`, `{company}:order:{no}`,
+`{company}:customer:{id}`, `{company}:contact:{id}`, `{company}:opportunity:{id}`): the base currency's precision
+(from `finance.company-created`); per customer the latest 40 distinct order dates (with live counts) and invoice
+dates, net turnover per quarter (invoices minus credit memos, reversals added back; each foreign line converted and
+rounded half away from zero to the base currency's precision, decision 8) and per product posting group; per contact
+and opportunity the last 40 calls, meetings or emails and when the opportunity was created. It folds
+`finance.company-created`, `sales.order-created/changed/cancelled`, `sales.invoice-posted`, `sales.credit-memo-posted`,
 `sales.credit-memo-reversed`, `crm.interaction-logged` and `crm.opportunity-created`. Gathering refuses with
 `follow-up.activity-not-ready` while it has an error or another version.
 
@@ -58,21 +60,27 @@ created. It folds `sales.order-created/changed/cancelled`, `sales.invoice-posted
 | `follow-up.dismiss` | owner | closes one follow-up with a reason code; counts toward the three-dismissals mute | `follow-up.not-open`, `-not-yours` |
 | `follow-up.reopen` | owner | reopens a completed, dismissed or snoozed follow-up and clears its key's mute | `follow-up.resolved-not-reopenable`, `-not-closed`, `-superseded` |
 
-The feedback commands and `sales-account.set` / `follow-up.set-settings` are person-only (`follow-up.person-only`
-otherwise). `restore-record-version` is refused on the bookkeeping records (key, feedback, open sets, run:
-`follow-up.restore-not-allowed`) and on an account version whose owner is no longer a member. Nothing posts to the
+Only `follow-up.set-settings` is person-only (`follow-up.person-only` otherwise; an agent may simulate it); the
+feedback commands and `sales-account.set` are checked by scope and, for feedback, by owner. Settings take at most
+3650 days in every day count and a rhythm factor of at most 100 (`follow-up.settings-invalid`), so the date and score
+arithmetic stays in range. `restore-record-version` is refused on the settings and the bookkeeping records (settings,
+run, key, feedback, open sets: `follow-up.restore-not-allowed`; the settings are saved again instead) and on an
+account version whose owner is no longer a member. Nothing posts to the
 ledger. Every follow-up event is reversible by the next feedback command or record; there is no compensating posting.
 
 ## Read side
 
 - **`follow-up.list`** (query, entity `follow-up`): the open, unsnoozed follow-ups, one row each with the target name,
   owner name, the reason in the reader's language, score, `rowScore` (the target's best score on that owner's list
-  plus 10 per other row) and the ids of the target's rows; ordered by row score, target, score, id. Filters `ownerId`
+  plus 10 per other row), the ids of the target's rows and, on an opportunity row, `opportunityId` (the page's Done
+  logs the interaction on it too, SA62); ordered by row score, target, score, id. Filters `ownerId`
   (`$me`, `$unassigned` or a person), `targetId`, `kind`. A reader without `follow-up.manage-all` sees only their own
-  rows whatever the filter. Empty while the feature is off. Refuses `follow-up.list-too-large` past 5000 open.
+  rows whatever the filter. Empty while the feature is off. Refuses `follow-up.list-too-large` past 5000 open. Up to
+  32 open follow-ups are read one by one, more in pages of the follow-up streams.
 - **`follow-up.history`** (query, related list "Follow-ups" on the customer record): a target's follow-ups of any
-  status, newest episode first, with how each closed.
-- **`follow-up.preview`** (`POST /follow-ups/preview`, MCP read tool `preview_follow_ups`, any member): what
+  status, newest episode first, with how each closed. A row opens nothing (there is no follow-up record page).
+- **`follow-up.preview`** (`POST /follow-ups/preview`, MCP read tool `preview_follow_ups`, operation
+  `follow-up.preview` in scope `crm.write`): what
   `follow-up.record` would do for a day with the stored or unsaved settings: each signal marked open, refresh or
   unchanged, and the follow-ups that would resolve; filtered like the list; works while the feature is off.
 - **`sales-account.list`** (query, related list "Salesperson" on the customer record) and the record action "Set
@@ -81,10 +89,12 @@ ledger. Every follow-up event is reversible by the next feedback command or reco
   of that target (the target's company contact and its people; for a customer, contacts linked to it as a party).
   The Follow-ups page fills the Done dialog's contact from it.
 - How a read learns its reader (`FollowUpReader`): in the host, the HTTP caller (an agent's on-behalf-of person,
-  the session's permits, `Accept-Language`); in process, the read scope's reader with every permit.
+  the session's permits, `Accept-Language`). Anywhere else it fails closed: the read scope's reader with no permits,
+  so only that person's own rows, and no rows without a reader (`FollowUpReadAccessHostTests` on the real host).
 - Views: the page view `follow-up.list` (CRM section, nav order 5, app page `follow-ups`) and the form view
   `follow-up.settings` (the generated form of `follow-up.set-settings`, found through the palette).
-- Home: the work item `follow-ups` (in Reporting's key figures) counts `follow-up.list` with `ownerId=$me`.
+- Home: the work item `follow-ups` (in Reporting's key figures) counts `follow-up.list` with `ownerId=$me`; when the
+  list is refused as too large the item shows "100+" instead of failing the home figures.
 
 ## Extension points
 
@@ -96,7 +106,10 @@ ledger. Every follow-up event is reversible by the next feedback command or reco
 - **Scheduled input** `FollowUpRecordInput` (`IScheduledInput`, registered by the server): for an occurrence's date,
   gathers and asks the rule, and returns `follow-up.record` with source `built-in` and the provider as a source
   reference. It skips (with the reason) while disabled, while the record source is not `built-in`, while the
-  activity read model is not ready, and above 5000 signals.
+  activity read model is not ready, when one category it reads (customers, contacts, opportunities, quotes, open
+  items, accounts, feedback, keys) holds more than 200 000 states (`follow-up.too-much-history`), and above 5000
+  signals. Gathering reads the activity rows up to the order rows (which only the fold uses) and groups quotes, done
+  follow-ups and dismissals by target once.
 
 ## Workers and integrations
 
@@ -118,3 +131,10 @@ None of its own: the daily run is a schedule of the kernel's scheduler whose ste
 - Increments B (manager's view and morning digest), C (agent drafts) and D (mail and calendar) of #582.
 - The settings form is the generated command form, reached from the palette; it is not a Setup navigation entry, and
   it has no "Preview with unsaved settings" button (the preview is the MCP tool and the route).
+- Acting on others' follow-ups (#750, a security choice for Villem): the feedback commands let a caller act on
+  another person's follow-up when the token carries `crm.manage` (decision 4). Token scopes are a ceiling for the whole
+  tenant, so a sales manager in company A who is a plain salesperson in company B can do so in B too, while the reads
+  check `follow-up.manage-all` per company. Unchanged until #750 is decided.
+- History scaling (#751): `follow-up.history` reads every follow-up of the company (cap 200 000) and a key record per
+  key on each customer view, and episodes only accumulate; a per-target index is the fix. The gathering's read of the
+  keys' done dates and the many-open list read whole categories of the module too.

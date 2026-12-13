@@ -38,7 +38,17 @@ internal static class Gathering
     {
         var activity = await ActivityAsync(scope, ct).ConfigureAwait(false);
         var zone = scope.TimeZone ?? await ZoneAsync(scope, ct).ConfigureAwait(false);
-        var books = await Books.ReadAsync(scope, activity, zone, ct).ConfigureAwait(false);
+        Books books;
+        try
+        {
+            books = await Books.ReadAsync(scope, activity, zone, ct).ConfigureAwait(false);
+        }
+        catch (ReadLimitExceededException e)
+        {
+            // More quotes, open items, contacts, ... than one gathering holds: a typed refusal, never a crash (#743 M3).
+            throw new GatherRefusedException(TooMuchHistory(e.Category, e.Max));
+        }
+
         var requests = books.Requests(asOf, settings);
         try
         {
@@ -49,6 +59,13 @@ internal static class Gathering
             throw new GatherRefusedException(e.Error);
         }
     }
+
+    /// <summary>The refusal of a gathering whose read of <paramref name="category"/> holds more than <paramref name="max"/> states.</summary>
+    internal static TypedError TooMuchHistory(string category, int max) => new(
+        FollowUpErrors.TooMuchHistory,
+        FormattableString.Invariant($"The books hold more {category} than one follow-up run reads (at most {max}); nothing is recorded."),
+        rule: "gathering-cap",
+        args: ErrorArgs.Of(("category", category), ("max", max.ToString(CultureInfo.InvariantCulture))));
 
     /// <summary>The company's time zone through the slot <c>company.time-zone</c> when the read scope does not carry it.</summary>
     private static async Task<string?> ZoneAsync(ReadScope scope, CancellationToken ct) =>
@@ -63,12 +80,15 @@ internal static class Gathering
     private static async Task<Dictionary<string, ActivityRow>> ActivityAsync(ReadScope scope, CancellationToken ct)
     {
         var prefix = scope.CompanyPrefix;
+
+        // The order rows ({company}:order:{no}) sort last and only feed the fold's own counts: the reading stops there.
+        var orders = prefix + "order:";
         var rows = new Dictionary<string, ActivityRow>(StringComparer.Ordinal);
         var after = prefix;
         while (true)
         {
             var page = await scope.ReadModels.ListAsync<ActivityRow>(SalesAssistantReadNames.Activity, after, PageSize, ct).ConfigureAwait(false);
-            var mine = page.TakeWhile(r => r.Key.StartsWith(prefix, StringComparison.Ordinal)).ToArray();
+            var mine = page.TakeWhile(r => r.Key.StartsWith(prefix, StringComparison.Ordinal) && !r.Key.StartsWith(orders, StringComparison.Ordinal)).ToArray();
             foreach (var row in mine)
             {
                 rows[row.Key] = row.Row;
@@ -148,11 +168,11 @@ internal static class Gathering
         private readonly string? _zone;
         private readonly CompanyId _companyId;
         private List<CustomerState> _customers = [];
-        private List<SalesQuoteState> _quotes = [];
+        private ILookup<Guid, SalesQuoteState> _sentQuotes = Array.Empty<SalesQuoteState>().ToLookup(q => q.CustomerId);
         private List<OpenItemState> _openItems = [];
         private Dictionary<Guid, SalesAccountState> _accounts = [];
-        private List<(Guid Target, FollowUpKind Kind, DismissalEntry Entry)> _dismissals = [];
-        private List<(FollowUpState State, DateOnly On)> _done = [];
+        private ILookup<Guid, (FollowUpKind Kind, DismissalEntry Entry)> _dismissals = Array.Empty<(Guid, FollowUpKind, DismissalEntry)>().ToLookup(d => d.Item1, d => (d.Item2, d.Item3));
+        private ILookup<FollowUpTarget, (FollowUpState State, DateOnly On)> _done = Array.Empty<(FollowUpState, DateOnly)>().ToLookup(d => d.Item1.Target);
 
         private Books(ReadScope scope, Dictionary<string, ActivityRow> activity, string? zone)
         {
@@ -181,7 +201,10 @@ internal static class Gathering
                 books._opportunities[opportunity.OpportunityId] = opportunity;
             }
 
-            books._quotes = await All<SalesQuoteState>(CrmStreams.QuoteCategory).ConfigureAwait(false);
+            // Grouped by customer once: each target's request looks its own up (#743 M3).
+            books._sentQuotes = (await All<SalesQuoteState>(CrmStreams.QuoteCategory).ConfigureAwait(false))
+                .Where(q => q.Status == QuoteStatus.Sent && q.No is not null)
+                .ToLookup(q => q.CustomerId);
             books._openItems = await All<OpenItemState>(PaymentStreams.OpenItemCategory).ConfigureAwait(false);
 
             foreach (var row in await scope.AllStatesWithinCapAsync(SalesAssistantStreams.AccountCategory, prefix, Cap, ct).ConfigureAwait(false))
@@ -192,23 +215,29 @@ internal static class Gathering
                 }
             }
 
+            var dismissals = new List<(Guid Target, FollowUpKind Kind, DismissalEntry Entry)>();
             foreach (var row in await scope.AllStatesWithinCapAsync(SalesAssistantStreams.FeedbackCategory, prefix, Cap, ct).ConfigureAwait(false))
             {
                 var parts = row.Stream.Key[prefix.Length..].Split(':');
                 if (row.State is FollowUpFeedbackState feedback && parts.Length == 2 && Guid.TryParse(parts[0], out var target) && KindOf(parts[1]) is { } kind)
                 {
-                    books._dismissals.AddRange(feedback.Dismissals.Select(d => (target, kind, d)));
+                    dismissals.AddRange(feedback.Dismissals.Select(d => (target, kind, d)));
                 }
             }
 
+            books._dismissals = dismissals.ToLookup(d => d.Target, d => (d.Kind, d.Entry));
+
+            var done = new List<(FollowUpState State, DateOnly On)>();
             foreach (var row in await scope.AllStatesWithinCapAsync(SalesAssistantStreams.KeyCategory, prefix, Cap, ct).ConfigureAwait(false))
             {
-                if (row.State is FollowUpKeyState { LastDoneOn: { } done } key
+                if (row.State is FollowUpKeyState { LastDoneOn: { } doneOn } key
                     && (await scope.State.GetStateAsync(scope.Tenant, SalesAssistantStreams.FollowUp(scope.Company, key.LatestId), ct).ConfigureAwait(false))?.State is FollowUpState state)
                 {
-                    books._done.Add((state, done));
+                    done.Add((state, doneOn));
                 }
             }
+
+            books._done = done.ToLookup(d => d.State.Target);
 
             return books;
         }
@@ -253,8 +282,7 @@ internal static class Gathering
             {
                 var target = new FollowUpTarget(TargetKind.Customer, customer.CustomerId);
                 var (lastContact, lastMeeting) = Contacts(target, contactsOf, opportunitiesOf, asOf);
-                var quotes = _quotes
-                    .Where(q => q.Status == QuoteStatus.Sent && q.CustomerId == customer.CustomerId && q.No is not null)
+                var quotes = _sentQuotes[customer.CustomerId]
                     .OrderBy(q => q.QuoteId.ToString("D"), StringComparer.Ordinal)
                     .Select(q => new QuoteFact(
                         q.QuoteId,
@@ -380,11 +408,11 @@ internal static class Gathering
             bool InWindow(DateOnly d) => d > asOf.AddDays(-RecordHandler.WindowDays) && d <= asOf;
             return
             [
-                .. _done
-                    .Where(d => d.State.Target == target && InWindow(d.On))
+                .. _done[target]
+                    .Where(d => InWindow(d.On))
                     .Select(d => new FeedbackFact(d.State.Kind, d.State.SubjectId, d.State.SubjectKey, FollowUpCloseReason.Done, d.On)),
-                .. _dismissals
-                    .Where(d => d.Target == target.Id && InWindow(d.Entry.DismissedOn))
+                .. _dismissals[target.Id]
+                    .Where(d => InWindow(d.Entry.DismissedOn))
                     .Select(d => new FeedbackFact(d.Kind, d.Entry.SubjectId, d.Entry.SubjectKey, FollowUpCloseReason.NotRelevant, d.Entry.DismissedOn)),
             ];
         }

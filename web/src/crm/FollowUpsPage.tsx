@@ -25,6 +25,8 @@ interface FollowUpRow {
   reason: string;
   asOf: string;
   targetFollowUpIds: string[];
+  /** The opportunity of an opportunity row: a Done logs the interaction on it too (SA62). */
+  opportunityId: string | null;
 }
 
 /** One target (on one salesperson's list) and its rows, in the list's order. */
@@ -66,6 +68,11 @@ type Action = { kind: ActionKind; row: FollowUpRow };
 const ACTION_LABEL: Record<ActionKind, MessageKey> = { done: 'followUps.done', snooze: 'followUps.snooze', dismiss: 'followUps.dismiss' };
 const ACTION_DONE: Record<ActionKind, MessageKey> = { done: 'followUps.completed', snooze: 'followUps.snoozed', dismiss: 'followUps.dismissed' };
 
+/** A key as an element id: letters, digits, '-' and '_' only. */
+function domId(key: string): string {
+  return key.replace(/[^A-Za-z0-9_-]/g, '_');
+}
+
 function text(value: unknown): string {
   return typeof value === 'string' ? value : '';
 }
@@ -84,6 +91,7 @@ function parseRow(raw: Record<string, unknown>): FollowUpRow {
     reason: text(raw.reason),
     asOf: text(raw.asOf),
     targetFollowUpIds: ids.length > 0 ? ids : [id],
+    opportunityId: typeof raw.opportunityId === 'string' && raw.opportunityId !== '' ? raw.opportunityId : null,
   };
 }
 
@@ -265,23 +273,42 @@ export function FollowUpsPage(): React.JSX.Element {
           {groups.map((group) => (
             <tbody key={group.key}>
               <tr className="group-row">
-                <th scope="rowgroup" colSpan={columns}>
+                <th scope="rowgroup" colSpan={columns} id={`follow-up-target-${domId(group.key)}`}>
                   {group.targetName}
                 </th>
               </tr>
               {group.rows.map((row) => (
                 <tr key={row.id}>
-                  <td>{row.reason}</td>
+                  <td id={`follow-up-${domId(row.id)}`}>{row.reason}</td>
                   {manageAll && <td>{row.ownerName ?? ''}</td>}
                   <td>{row.asOf ? formatDate(row.asOf, locale) : ''}</td>
                   <td className="row-actions">
-                    <button type="button" className="button button-primary" disabled={!plans} onClick={() => open('done', row)}>
+                    {/* Each button is described by its target and reason, so a screen reader tells the rows apart. */}
+                    <button
+                      type="button"
+                      className="button button-primary"
+                      disabled={!plans}
+                      aria-describedby={`follow-up-target-${domId(group.key)} follow-up-${domId(row.id)}`}
+                      onClick={() => open('done', row)}
+                    >
                       {t('followUps.done')}
                     </button>
-                    <button type="button" className="button" disabled={!plans} onClick={() => open('snooze', row)}>
+                    <button
+                      type="button"
+                      className="button"
+                      disabled={!plans}
+                      aria-describedby={`follow-up-target-${domId(group.key)} follow-up-${domId(row.id)}`}
+                      onClick={() => open('snooze', row)}
+                    >
                       {t('followUps.snooze')}
                     </button>
-                    <button type="button" className="button" disabled={!plans} onClick={() => open('dismiss', row)}>
+                    <button
+                      type="button"
+                      className="button"
+                      disabled={!plans}
+                      aria-describedby={`follow-up-target-${domId(group.key)} follow-up-${domId(row.id)}`}
+                      onClick={() => open('dismiss', row)}
+                    >
                       {t('followUps.dismiss')}
                     </button>
                     <Link to={`/records/${row.targetKind === 'contact' ? 'contact' : 'customer'}/${encodeURIComponent(row.targetId)}`}>
@@ -329,7 +356,8 @@ function ActionDialog({ action, plans, client, companyId, today, onClose, onFini
 
   const [doneKind, setDoneKind] = useState<string>('call');
   const [contactId, setContactId] = useState('');
-  const [contacts, setContacts] = useState<{ id: string; label: string }[]>([]);
+  // Null until the lookup answers.
+  const [contacts, setContacts] = useState<{ id: string; label: string }[] | null>(null);
   const [subject, setSubject] = useState('');
   const [occurredAt, setOccurredAt] = useState(localNow);
   const [until, setUntil] = useState(() => addDays(today, 7));
@@ -348,7 +376,8 @@ function ActionDialog({ action, plans, client, companyId, today, onClose, onFini
         setContactId((current) => current || options[0]?.id || '');
       })
       .catch(() => {
-        if (live) setContacts([]);
+        // A failed lookup is not "no contacts": the dialog stays usable and the command says what is missing.
+        if (live) setContacts(null);
       });
     return () => {
       live = false;
@@ -356,6 +385,9 @@ function ActionDialog({ action, plans, client, companyId, today, onClose, onFini
   }, [action.kind, client, companyId, row.targetId]);
 
   const title = t(ACTION_LABEL[action.kind]);
+  // An interaction is with the target through one of its contacts or the row's opportunity (SA61, SA62): without
+  // either, crm.log-interaction would only be refused, so the dialog says so instead.
+  const noContacts = action.kind === 'done' && contacts !== null && contacts.length === 0 && row.opportunityId === null;
 
   function plan(): PlanBody {
     if (action.kind === 'done') {
@@ -368,6 +400,7 @@ function ActionDialog({ action, plans, client, companyId, today, onClose, onFini
         occurredAt: new Date(occurredAt).toISOString(),
       };
       if (contactId) log.contactId = contactId;
+      if (row.opportunityId) log.opportunityId = row.opportunityId;
       return {
         planId: newId(),
         steps: [
@@ -424,14 +457,19 @@ function ActionDialog({ action, plans, client, companyId, today, onClose, onFini
         </Field>
         <Field label={t('followUps.contact')} id={`${formId}-contact`}>
           <select id={`${formId}-contact`} value={contactId} onChange={(e) => setContactId(e.target.value)}>
-            <option value="">{t('followUps.noContact')}</option>
-            {contacts.map((c) => (
+            {row.opportunityId !== null && <option value="">{t('followUps.noContact')}</option>}
+            {(contacts ?? []).map((c) => (
               <option key={c.id} value={c.id}>
                 {c.label}
               </option>
             ))}
           </select>
         </Field>
+        {noContacts && (
+          <p className="notice notice-warning" role="note">
+            {t('followUps.noContacts')}
+          </p>
+        )}
         <Field label={t('followUps.subject')} id={`${formId}-subject`}>
           <input id={`${formId}-subject`} type="text" required value={subject} onChange={(e) => setSubject(e.target.value)} />
         </Field>
@@ -486,7 +524,7 @@ function ActionDialog({ action, plans, client, companyId, today, onClose, onFini
             {fields}
             <ErrorDisplay errors={errors} />
             <div className="dialog-actions">
-              <button type="submit" className="button button-primary" disabled={busy}>
+              <button type="submit" className="button button-primary" disabled={busy || noContacts}>
                 {title}
               </button>
               <button type="button" className="button" onClick={onClose}>

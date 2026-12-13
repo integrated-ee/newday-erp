@@ -33,7 +33,7 @@
 | `email.list` | Email message row | email | `id`, `documentType`, `documentNo`, `to`, `subject`, `status`, `detail`, `requestedBy`, `requestedAt`, `updatedAt` |
 | `fiscal-year.list` | Fiscal years / Majandusaastad | fiscal-year | `id`, `start`, `end`, `status`, `documentNo`, `result`, `closedAt`, `closedBy` |
 | `follow-up.history` | Follow up history row | follow-up | `id`, `targetKind`, `targetId`, `ownerId`, `kind`, `status`, `openedOn`, `closedOn`, `closeReason`, `reason` |
-| `follow-up.list` | Follow up list row | follow-up | `id`, `targetKind`, `targetId`, `targetName`, `ownerId`, `ownerName`, `kind`, `reason`, `score`, `rowScore`, `asOf`, `targetFollowUpIds` |
+| `follow-up.list` | Follow up list row | follow-up | `id`, `targetKind`, `targetId`, `targetName`, `ownerId`, `ownerName`, `kind`, `reason`, `score`, `rowScore`, `asOf`, `targetFollowUpIds`, `opportunityId` |
 | `general-posting-setup.list` | General posting setup / Üldine konteerimisseadistus | general-posting-setup | `id`, `businessGroup`, `productGroup`, `salesAccount`, `salesAccountName`, `purchaseAccount`, `purchaseAccountName` |
 | `identity.people` | People / Inimesed | person | `id`, `name`, `email`, `status`, `roles` |
 | `inbox.items` | Inbox item row | inbox-item | `id`, `fileName`, `status`, `kind`, `format`, `channel`, `sender`, `receivedBy`, `receivedAt`, `mediaType`, `length`, `contentSha256`, `dmarc` |

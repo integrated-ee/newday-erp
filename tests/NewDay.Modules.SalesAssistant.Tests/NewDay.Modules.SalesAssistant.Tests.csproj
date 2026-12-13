@@ -1,9 +1,8 @@
 <Project Sdk="Microsoft.NET.Sdk">
 
   <!--
-    Sales assistant, increment A (#582, docs/specs/sales-assistant.md sections 1-10), tests first. The module's public
-    surface is stubbed in src/NewDay.Modules.SalesAssistant (every member throws NotImplementedException) so these tests
-    compile and fail until the implementation lands. Reporting is referenced for the home count (SA77) and brings
+    Sales assistant, increment A (#582, docs/specs/sales-assistant.md sections 1-10): the scenario, property and
+    PostgreSQL tests of src/NewDay.Modules.SalesAssistant. Reporting is referenced for the home count (SA77) and brings
     NewDay.Host for the scope catalog (SA4, SA9, decision 4).
   -->
 

@@ -3,7 +3,7 @@ using NewDay.Kernel;
 namespace NewDay.Modules.SalesAssistant;
 
 // The model of docs/specs/sales-assistant.md (#582), section "Model": targets, kinds, facts, signals and the states of
-// the module's records and streams. Stubs of increment A, tests first.
+// the module's records and streams.
 
 /// <summary>What a follow-up is about: a customer, or (for an opportunity of a prospect) a contact.</summary>
 public enum TargetKind

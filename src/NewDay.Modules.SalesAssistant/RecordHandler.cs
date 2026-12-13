@@ -260,7 +260,9 @@ internal static partial class RecordHandler
             }
         }
 
+        var beforeSubject = errors.Count;
         CheckSubject(signal, at, settings, reads, errors, out var quoteNo);
+        var subjectRefused = errors.Count > beforeSubject;
 
         if (signal.Score is < 0 or > 1000)
         {
@@ -272,7 +274,7 @@ internal static partial class RecordHandler
             errors.Add(AccountHandlers.OwnerNotMember(FollowUpErrors.OwnerNotMember, at + ".ownerId"));
         }
 
-        if (!FactsFit(signal, quoteNo))
+        if (!FactsFit(signal, quoteNo, subjectRefused))
         {
             errors.Add(new TypedError(FollowUpErrors.FactsInvalid, "The signal's facts do not fit its kind or the books.", at + ".facts", "facts-of-kind"));
         }
@@ -307,6 +309,11 @@ internal static partial class RecordHandler
                 {
                     errors.Add(Invalid("subjectId", "The quote does not exist or is not the customer's."));
                 }
+                else if (quote.Status != QuoteStatus.Sent || quote.No is null)
+                {
+                    // Both quote kinds are about a sent quote (spec "Kinds"); a draft has no number to check the facts against.
+                    errors.Add(Invalid("subjectId", "The quote is not sent."));
+                }
                 else
                 {
                     quoteNo = quote.No;
@@ -314,9 +321,15 @@ internal static partial class RecordHandler
 
                 break;
             case SubjectForm.Id:
-                if (reads.Get<OpportunityState>(CrmStreams.Opportunity(company, signal.SubjectId!.Value)) is null)
+                var opportunity = reads.Get<OpportunityState>(CrmStreams.Opportunity(company, signal.SubjectId!.Value));
+                if (opportunity is null)
                 {
                     errors.Add(Invalid("subjectId", "The opportunity does not exist."));
+                }
+                else if (Targets.OfContact(opportunity.ContactId, id => reads.Get<ContactState>(CrmStreams.Contact(company, id))) != signal.Target)
+                {
+                    // The opportunity's contact maps to the signal's target, as the provider derives it (decision 10).
+                    errors.Add(Invalid("subjectId", "The opportunity is not the target's."));
                 }
 
                 break;
@@ -357,7 +370,7 @@ internal static partial class RecordHandler
     /// True when only the kind's facts members are filled (spec "Kinds"), its ids are the subject's, and its text facts are
     /// the books' values (decision 16): the quote's number, the group's code, the reminder's code and year.
     /// </summary>
-    private static bool FactsFit(FollowUpSignal signal, string? quoteNo)
+    private static bool FactsFit(FollowUpSignal signal, string? quoteNo, bool subjectRefused)
     {
         var f = signal.Facts;
         var allowed = Allowed(signal.Kind);
@@ -379,7 +392,8 @@ internal static partial class RecordHandler
         switch (signal.Kind)
         {
             case FollowUpKind.QuoteFollowUp or FollowUpKind.QuoteExpiring:
-                return f.QuoteId == signal.SubjectId && (quoteNo is null || string.Equals(f.QuoteNo, quoteNo, StringComparison.Ordinal));
+                // A refused subject is reported once, as subject-invalid; otherwise the number is the sent quote's.
+                return f.QuoteId == signal.SubjectId && (subjectRefused || (quoteNo is not null && string.Equals(f.QuoteNo, quoteNo, StringComparison.Ordinal)));
             case FollowUpKind.OpportunityOverdue or FollowUpKind.OpportunityIdle:
                 return f.OpportunityId == signal.SubjectId;
             case FollowUpKind.OrderRhythm:

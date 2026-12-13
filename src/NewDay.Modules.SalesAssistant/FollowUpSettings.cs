@@ -3,7 +3,7 @@ using NewDay.Kernel;
 
 namespace NewDay.Modules.SalesAssistant;
 
-// Settings of docs/specs/sales-assistant.md (#582), "Settings". Stubs of increment A, tests first.
+// Settings of docs/specs/sales-assistant.md (#582), "Settings".
 
 /// <summary>
 /// The company's sales assistant settings (record <c>sales-assistant.settings/{company:D}</c>). Saved whole by
@@ -117,6 +117,8 @@ internal static partial class SettingsRules
     /// <param name="settings">The settings.</param>
     public static IReadOnlyList<TypedError> Check(FollowUpSettings settings)
     {
+        const int MaxDays = 3650;
+        const decimal MaxRhythmFactor = 100m;
         var errors = new List<TypedError>();
         if (settings is null)
         {
@@ -141,6 +143,15 @@ internal static partial class SettingsRules
         {
             Add("rhythmFactor", "The rhythm factor is at least 1.0.", "min-1");
         }
+        else if (settings.RhythmFactor > MaxRhythmFactor)
+        {
+            Add("rhythmFactor", "The rhythm factor is at most 100.", "max-100");
+        }
+
+        if (!Enum.IsDefined(settings.RhythmBasis))
+        {
+            Add("rhythmBasis", "The rhythm basis is auto, orders or invoices.", "rhythm-basis-known");
+        }
 
         foreach (var (field, value) in new[]
         {
@@ -152,6 +163,11 @@ internal static partial class SettingsRules
             if (value < 0)
             {
                 Add(field, "A number of days is 0 or more.", "days-not-negative");
+            }
+            else if (value > MaxDays)
+            {
+                // An upper bound keeps the date arithmetic in range (#743 m4); ten years is beyond any follow-up rule.
+                Add(field, "A number of days is at most 3650.", "days-at-most-3650");
             }
         }
 

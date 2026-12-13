@@ -2,7 +2,7 @@ using NewDay.Kernel;
 
 namespace NewDay.Modules.SalesAssistant;
 
-// Events of docs/specs/sales-assistant.md (#582), "Events". Stubs of increment A, tests first.
+// Events of docs/specs/sales-assistant.md (#582), "Events".
 
 /// <summary>A follow-up was opened.</summary>
 /// <param name="FollowUpId">The follow-up.</param>

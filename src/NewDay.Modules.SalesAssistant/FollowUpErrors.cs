@@ -187,4 +187,14 @@ public static class FollowUpErrors
     [Text("en", "The company has more than {max:number} open follow-ups; this read cannot list them all.")]
     [Text("et", "Ettevõttel on üle {max:number} avatud järelkontakti; seda nimekirja ei saa kõiki näidata.")]
     public const string ListTooLarge = "follow-up.list-too-large";
+
+    /// <summary>
+    /// A gathering's read of one category (quotes, open items, contacts, ...) holds more than the read covers: the built-in
+    /// run records nothing that day and the preview is refused (review of #743, M3).
+    /// </summary>
+    [Text("en", "The books hold more {category} than one follow-up run reads (at most {max:number}); nothing is recorded.")]
+    [Text("et", "Raamatutes on rohkem kirjeid ({category}) kui üks järelkontaktide arvutus loeb (kuni {max:number}); midagi ei salvestatud.")]
+    [NextStep("en", "Record the follow-ups from another source, or ask for the read limit to be raised.")]
+    [NextStep("et", "Salvesta järelkontaktid teisest allikast või palu lugemispiiri tõsta.")]
+    public const string TooMuchHistory = "follow-up.too-much-history";
 }

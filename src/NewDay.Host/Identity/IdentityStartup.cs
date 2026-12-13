@@ -319,7 +319,7 @@ internal sealed partial class IdentityStartup(
             // Spec sales-assistant "Changes to other specs": the scope crm.manage (sales accounts, the follow-up list
             // for every salesperson), and the follow-up feedback commands crm.write gained (crm.* does not cover them).
             "sales-account.*", "follow-up.record", "follow-up.manage-all",
-            "follow-up.complete", "follow-up.snooze", "follow-up.dismiss", "follow-up.reopen",
+            "follow-up.complete", "follow-up.snooze", "follow-up.dismiss", "follow-up.reopen", "follow-up.preview",
 
             // Spec mcp-parity decision 6, M1 (Villem, 9 Dec 2026, option a): the accountant previews documents as before the
             // preview route was declared with this operation; the exact pattern only, so documents.* is not granted with it.

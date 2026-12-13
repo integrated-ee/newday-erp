@@ -31,7 +31,7 @@ public sealed class McpReadToolHostTests(Postgres postgres) : IClassFixture<Post
     private static readonly Guid CompanyBCustomer = new("00000000-0000-4000-8000-0000000005b9");
 
     /// <summary>The declared tools of member operations, which any member's agent may call (decision 6, ADR 0031).</summary>
-    private static readonly string[] MemberOperationTools = ["preview_follow_ups" /* sales-assistant, #582 */, "get_attachment_content", "get_document_status", "get_key_figures", "planning_plan", "get_system_modules"];
+    private static readonly string[] MemberOperationTools = ["get_attachment_content", "get_document_status", "get_key_figures", "planning_plan", "get_system_modules"];
 
     private async Task<IdentityTestHost> StartAsync()
     {

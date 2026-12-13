@@ -122,7 +122,9 @@ internal static class SignalRules
             var drop = turnover.DropPercent!.Value;
             if (turnover.NetYearBefore!.Value > settings.TurnoverMinPrevious && drop >= settings.TurnoverDropPercent)
             {
-                candidates.Add((FollowUpKind.TurnoverDrop, null, null, request.AccountOwnerId, (int)Math.Floor(drop) - settings.TurnoverDropPercent, turnover));
+                // A credit-heavy quarter can drop far past 100 percent: clamped before the cast, so it never overflows (#743 m4).
+                var points = (int)Math.Floor(Math.Min(drop, 1000m));
+                candidates.Add((FollowUpKind.TurnoverDrop, null, null, request.AccountOwnerId, points - settings.TurnoverDropPercent, turnover));
             }
         }
 

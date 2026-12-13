@@ -151,7 +151,8 @@ internal static class SalesAssistantEndpoints
             new EndpointRefusal(503, $"No kernel is configured on this server ({ContractErrorCodes.ReadUnavailable})."),
         ])
     {
-        Operation = MemberOperations.HomeRead,
+        // The CRM read of crm.write (#743 m1): a salesperson previews their own signals; follow-up.manage-all sees all.
+        Operation = SalesAssistantReadNames.FollowUpPreview,
         AgentReadable = true,
     };
 
@@ -200,8 +201,8 @@ internal static class SalesAssistantEndpoints
 
     /// <summary>
     /// The reader of a catalog query: in the host, the HTTP caller (an agent's on-behalf-of person, the session's
-    /// permits and language); in process, the read scope's reader with every permit. Null when the host's caller is
-    /// refused (the query then answers no rows).
+    /// permits and language). Anywhere else it fails closed (#743 M4): the read scope's reader with no permits, so only
+    /// that person's own rows, and no rows without a reader. Null when the host's caller is refused (no rows).
     /// </summary>
     public static async Task<FollowUpReader?> ReaderOfAsync(ReadScope scope)
     {
@@ -212,7 +213,7 @@ internal static class SalesAssistantEndpoints
             return caller is null ? null : new FollowUpReader(PersonOf(caller), op => policy.PermitsOperation(caller, op), LanguageOf(http));
         }
 
-        return new FollowUpReader(scope.Reader?.Id, null);
+        return new FollowUpReader(scope.Reader?.Id, static _ => false);
     }
 
     private static string PersonOf(Caller caller) => caller.OnBehalfOf ?? caller.Context.OnBehalfOf?.Id ?? caller.Context.Actor.Id;
