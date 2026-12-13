@@ -22,6 +22,7 @@ import {
   type TimelineBar,
   type WorkCenterInfo,
 } from './model';
+import { NO_AUTOFILL } from '../widgets/noAutofill';
 
 type StatusFilter = 'all' | 'released' | 'draft';
 type GroupMode = 'work-center' | 'order';
@@ -270,7 +271,7 @@ export function PlanningBoardPage(): React.JSX.Element {
           <label className="field-label" htmlFor={`${titleId}-status`}>
             {t('planningBoard.statusFilter')}
           </label>
-          <select
+          <select {...NO_AUTOFILL}
             id={`${titleId}-status`}
             className="input"
             value={statusFilter}
@@ -286,7 +287,7 @@ export function PlanningBoardPage(): React.JSX.Element {
           <label className="field-label" htmlFor={`${titleId}-group`}>
             {t('planningBoard.groupBy')}
           </label>
-          <select
+          <select {...NO_AUTOFILL}
             id={`${titleId}-group`}
             className="input"
             value={groupMode}

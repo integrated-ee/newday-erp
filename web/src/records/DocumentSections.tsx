@@ -11,6 +11,7 @@ import { newId } from '../views/formValues';
 import { Grid } from '../widgets';
 import { useReturnFocus } from '../widgets/useReturnFocus';
 import { ATTACHMENT_ADD, ATTACHMENT_REMOVE, canUpload, FileDropZone, UploadList, useFileUploads, type LinkOutcome, type StoredUpload } from './AttachmentUpload';
+import { NO_AUTOFILL } from '../widgets/noAutofill';
 
 /** The command that asks the render worker for a (new) version of a posted document's PDF. */
 export const REQUEST_RENDER = 'documents.request-render';
@@ -514,7 +515,7 @@ function RemoveAttachmentDialog({ row, onCancel, onRemove }: { row: AttachmentRo
           >
             <div className="field">
               <label htmlFor={reasonId} className="field-label">{t('upload.reason')}</label>
-              <input id={reasonId} type="text" className="input" value={reason} onChange={(event) => setReason(event.target.value)} />
+              <input {...NO_AUTOFILL} id={reasonId} type="text" className="input" value={reason} onChange={(event) => setReason(event.target.value)} />
             </div>
             <div className="dialog-actions">
               <button type="submit" className="button button-primary">

@@ -439,6 +439,71 @@ public sealed class McpReadToolServingTests
         AssertSameAsRest(p, result, "lookup open-item partyId C");
     }
 
+    // ==== ui-polish U39a, U39b (#267): the Apply credit memo picker over REST and MCP ================================
+
+    private static string[] Ids(Rest rest) => [.. Arr(rest.Body).Select(o => Str(Obj(o)["id"]))];
+
+    [Fact]
+    public async Task U39b_partyOf_a_credit_memo_offers_its_partys_other_open_items_and_MCP_equals_REST()
+    {
+        // [SCENARIO] U39b over REST and MCP: customer A's (BankWorld.CustomerC) standalone credit memo; the Apply credit memo form's Applies to asks
+        // lookup/open-item?partyOf={its number}. A's other open items, never the demo customers' or V's.
+        await using var world = await StartAsync();
+        await using var mcp = await McpAsync(world.App);
+        var party = "/lookup/open-item?partyId=" + BankWorld.CustomerC.ToString("D");
+        var before = Ids(await OkAsync(world.Client, party, "P"));
+        var system = new CommandContext(BankWorld.Tenant, BankWorld.Company, new Actor("seed", ActorKind.System));
+        var memo = world.Bank.Kernel.Execute(system, CommandPlan.Of(new NewDay.Modules.Sales.PostStandaloneSalesCreditMemo(
+            Guid.NewGuid(), BankWorld.CustomerC, new DateOnly(2026, 11, 20), "2025-0142",
+            [new NewDay.Modules.Sales.SalesLine("Discount", 1m, 124.00m, EstonianPostingGroups.Services, EstonianTaxCategories.Exempt)])));
+        Assert.True(memo.Committed && memo.Succeeded, "C's standalone credit memo must post: " + KernelJson.Canonical(memo.Errors));
+        var cItems = Ids(await OkAsync(world.Client, party, "P"));
+        var creditMemo = Assert.Single(cItems.Except(before));
+        var all = Ids(await OkAsync(world.Client, "/lookup/open-item?limit=100", "P"));
+
+        var path = "/lookup/open-item?limit=100&partyOf=" + Uri.EscapeDataString(creditMemo);
+        var p = await OkAsync(world.Client, path, "P");
+        var result = await CallAsync(mcp, "lookup", new JsonObject { ["entity"] = "open-item", ["limit"] = 100, ["params"] = Params(("partyOf", [creditMemo])) });
+
+        Assert.NotEmpty(Ids(p));
+        Assert.Equal(cItems.Where(i => i != creditMemo), Ids(p));
+        Assert.True(all.Except(cItems).Any(), "The filter must matter: other parties have open items too.");
+        Assert.Empty(Ids(p).Except(cItems));
+        AssertSameAsRest(p, result, "lookup open-item partyOf " + creditMemo);
+    }
+
+    [Fact]
+    public async Task U39a_GET_views_ships_the_apply_credit_memo_form_scoped_by_partyOf_creditMemoNo()
+    {
+        // [SCENARIO] U39a over REST: the web reads its designed forms from GET /views; without this form the command's
+        // generated form has a company-wide Applies to picker.
+        await using var world = await StartAsync();
+
+        var views = Arr((await OkAsync(world.Client, "/views", "P")).Body).Select(Obj).ToArray();
+
+        var view = Assert.Single(views, v => v["id"]?.GetValue<string>() == "settlement.apply-credit-memo");
+        Assert.Equal("settlement.apply-credit-memo", Str(view["command"]));
+        var filter = Obj(view["fieldHints"]?["applications[].documentNo"]?["lookupFilter"]);
+        Assert.Equal(["partyOf"], Keys(filter));
+        Assert.Equal("$creditMemoNo", Str(filter["partyOf"]));
+    }
+
+    [Fact]
+    public async Task U39e_GET_views_ships_the_propose_match_form_scoped_by_partyId()
+    {
+        // [SCENARIO] U39e over REST: without this form bank-entry.propose has a generated form with a company-wide
+        // Applies to picker.
+        await using var world = await StartAsync();
+
+        var views = Arr((await OkAsync(world.Client, "/views", "P")).Body).Select(Obj).ToArray();
+
+        var view = Assert.Single(views, v => v["id"]?.GetValue<string>() == "bank-entry.propose");
+        Assert.Equal("bank-entry.propose", Str(view["command"]));
+        var filter = Obj(view["fieldHints"]?["applications[].documentNo"]?["lookupFilter"]);
+        Assert.Equal(["partyId"], Keys(filter));
+        Assert.Equal("$partyId", Str(filter["partyId"]));
+    }
+
     [Fact]
     public async Task MP14_a_params_key_named_like_the_tools_own_limit_is_refused_reserved_parameter()
     {
