@@ -142,4 +142,13 @@ public static class ContractErrors
     [NextStep("en", "Leave the lines out to credit the whole invoice.")]
     [NextStep("et", "Jäta read välja, et krediteerida kogu arve.")]
     public const string PartialCreditNotAllowed = "contract.partial-credit-not-allowed";
+
+    /// <summary>
+    /// A <c>contract.run-billing</c> lists refused contracts but is not the scheduler's, or the list is invalid (spec §9
+    /// decision 4, #304). Rules <c>refused-list-from-scheduler</c> and <c>refused-list-invalid</c>. STUB: texts not added yet.
+    /// </summary>
+    public const string RefusedListSchedulerOnly = "contract.refused-list-scheduler-only";
+
+    /// <summary>Warning: a billing run left a refused contract out (spec §9 decision 3, #304). STUB: texts not added yet.</summary>
+    public const string PeriodNotBilled = "contract.period-not-billed";
 }

@@ -97,6 +97,22 @@ internal sealed class OneBillingRunPerSchedule : ICommandValidator<CreateSchedul
 /// </summary>
 public sealed class ContractBillingInput : IScheduledInput
 {
+    /// <summary>An input that never pre-checks (spec §9 decision 1): <c>refused</c> stays null and the run is atomic.</summary>
+    public ContractBillingInput()
+    {
+    }
+
+    /// <summary>
+    /// An input that pre-checks a run over all contracts by simulation through the kernel (spec §9 decision 1, #304). The
+    /// factory is called at the first pre-check. STUB: not implemented yet.
+    /// </summary>
+    /// <param name="kernel">Gives the kernel to simulate with.</param>
+    public ContractBillingInput(Func<IKernel> kernel)
+    {
+        ArgumentNullException.ThrowIfNull(kernel);
+        throw new NotImplementedException("#304: the pre-checking contract billing input is not implemented yet.");
+    }
+
     /// <inheritdoc />
     public string Command => "contract.run-billing";
 
