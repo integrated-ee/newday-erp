@@ -6,6 +6,7 @@ import { useI18n } from '../i18n';
 import { localizeError } from '../i18n/serverText';
 import { useSession } from '../shell/session';
 import { newId } from '../views/formValues';
+import { NO_AUTOFILL } from '../widgets/noAutofill';
 
 /*
  * The company's decision rules on Setup → System and modules (spec docs/specs/rule-bindings.md §6 and RB83, #549): each
@@ -169,11 +170,11 @@ function RuleBindingDialog({ rule, onClose, onApplied }: { rule: SystemCompanyRu
           >
             <label className="field">
               <span className="field-label">{label('slot', t('system.rule'))}</span>
-              <input type="text" value={rule.slot} readOnly />
+              <input {...NO_AUTOFILL} type="text" value={rule.slot} readOnly />
             </label>
             <label className="field">
               <span className="field-label">{label('provider', t('system.provider'))}</span>
-              <select value={provider} onChange={(e) => edited(() => setProvider(e.target.value))}>
+              <select {...NO_AUTOFILL} value={provider} onChange={(e) => edited(() => setProvider(e.target.value))}>
                 <option value={BUILT_IN}>{t('system.builtInRule')}</option>
                 {rule.providers.map((p) => (
                   <option key={p.name} value={p.name}>
@@ -184,7 +185,7 @@ function RuleBindingDialog({ rule, onClose, onApplied }: { rule: SystemCompanyRu
             </label>
             <label className="field">
               <span className="field-label">{label('reason', t('system.reason'))}</span>
-              <input type="text" value={reason} maxLength={maxReason} onChange={(e) => edited(() => setReason(e.target.value))} />
+              <input {...NO_AUTOFILL} type="text" value={reason} maxLength={maxReason} onChange={(e) => edited(() => setReason(e.target.value))} />
             </label>
 
             {step.errors.length > 0 && (

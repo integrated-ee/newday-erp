@@ -29,15 +29,17 @@ public sealed class SalesReadRegistrationTests
         // Services J64 (#61) adds finance's calendar record, calendar.list and the calendar lookup.
         // ui-polish U40-U47 (#249) add finance's setup records and lists and the business-posting-group lookup.
         // Standalone credit memos SCM62 (#405) add the sales-credit-memo lookup (the reversal's creditMemoNo picker).
+        // posting-groups-setup.md PG9 (#58, #717) adds finance's resource-posting-group record, lookup and list;
+        // PG20-PG22 add the tax-treatment-mapping record and list (no lookup).
         string[] setupRecords =
         [
             FinanceReadNames.CustomerPostingGroup, FinanceReadNames.VendorPostingGroup, FinanceReadNames.ProductGroup, FinanceReadNames.GeneralPostingSetup,
-            FinanceReadNames.TaxCategory, FinanceReadNames.AccountingPeriod, FinanceReadNames.NumberSeries,
+            FinanceReadNames.TaxCategory, FinanceReadNames.AccountingPeriod, FinanceReadNames.NumberSeries, FinanceReadNames.ResourcePostingGroup, FinanceReadNames.TaxTreatmentMapping,
         ];
         string[] setupLists =
         [
             FinanceReadNames.CustomerPostingGroupList, FinanceReadNames.VendorPostingGroupList, FinanceReadNames.ProductPostingGroupList, FinanceReadNames.GeneralPostingSetupList,
-            FinanceReadNames.TaxCategoryList, FinanceReadNames.AccountingPeriodList, FinanceReadNames.NumberSeriesList,
+            FinanceReadNames.TaxCategoryList, FinanceReadNames.AccountingPeriodList, FinanceReadNames.NumberSeriesList, FinanceReadNames.ResourcePostingGroupList, FinanceReadNames.TaxTreatmentMappingList,
         ];
         Assert.Equal(
             new[] { FinanceReadNames.Account, FinanceReadNames.Calendar, FinanceReadNames.Currency, SalesReadNames.Customer, SalesReadNames.CreditMemo, SalesReadNames.Invoice }.Concat(setupRecords).Order(StringComparer.Ordinal).ToArray(),
@@ -46,7 +48,7 @@ public sealed class SalesReadRegistrationTests
             new[] { FinanceReadNames.AccountList, FinanceReadNames.AccountJournalLines, FinanceReadNames.CalendarList, FinanceReadNames.CompanyList, FinanceReadNames.CurrencyList, SalesReadNames.CustomerList, SalesReadNames.CreditMemoList, SalesReadNames.InvoiceList }.Concat(setupLists).Order(StringComparer.Ordinal).ToArray(),
             Catalog.Queries.Select(q => q.Name).Order(StringComparer.Ordinal).ToArray());
         Assert.Equal(
-            new[] { FinanceReadNames.Account, FinanceReadNames.PostingAccount, FinanceReadNames.Calendar, FinanceReadNames.Currency, SalesReadNames.Customer, SalesReadNames.CreditMemo, FinanceReadNames.CustomerPostingGroup, FinanceReadNames.ProductGroup, SalesReadNames.Invoice, FinanceReadNames.TaxCategory, FinanceReadNames.BusinessPostingGroup }.Order(StringComparer.Ordinal).ToArray(),
+            new[] { FinanceReadNames.Account, FinanceReadNames.PostingAccount, FinanceReadNames.Calendar, FinanceReadNames.Currency, SalesReadNames.Customer, SalesReadNames.CreditMemo, FinanceReadNames.CustomerPostingGroup, FinanceReadNames.ProductGroup, SalesReadNames.Invoice, FinanceReadNames.TaxCategory, FinanceReadNames.BusinessPostingGroup, FinanceReadNames.ResourcePostingGroup }.Order(StringComparer.Ordinal).ToArray(),
             Catalog.Lookups.Select(l => l.Entity).Order(StringComparer.Ordinal).ToArray());
     }
 

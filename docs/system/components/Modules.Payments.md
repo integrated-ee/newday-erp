@@ -241,7 +241,7 @@ The reference lists their members. Consumers outside this module:
 | Lookup | `party` | Customers and vendors together (sales' and purchasing's lookups merged). |
 | Record extension | sales `customer` | Related list *Open items* and action *Record payment* (`payment.record-received`, prefilled `$self`, `$today`). |
 | Record extension | purchasing `vendor` (by `payments.purchasing`) | Related list *Open items* and action *Record payment* (`payment.record-made`). |
-| Views | `payment.receive`, `payment.pay`, `payment.vendor-refund`, `payment.customer-refund`, `settlement.apply-payment`, `open-item.list` | Form and grid definitions (`PaymentViews`); forms preview journal lines; the *Applies to* picker is filtered by the party (`partyOf` for apply-payment). |
+| Views | `payment.receive`, `payment.pay`, `payment.vendor-refund`, `payment.customer-refund`, `settlement.apply-payment`, `settlement.apply-credit-memo`, `open-item.list` | Form and grid definitions (`PaymentViews`); forms preview journal lines; every form with an *Applies to* picker filters it by the party: `partyId` from the party field on the payment and refund forms, `partyOf` the applied document on `settlement.apply-payment` (`$paymentNo`) and `settlement.apply-credit-memo` (`$creditMemoNo`; [ui-polish U39a](../../specs/ui-polish.md), #267). The picker filters by party only, not by sign (open question 14): the party's other credits it offers are refused by the command with `settlement.not-opposite`. |
 | Helper | `OpenAmounts.PostedAfterAsync` | Open items posted after a day, read from the `postingDate` partition, so the home page can read an earlier day. |
 
 Explain: `PaymentLineExplainer` (payment entry: `payment.no`, `payment.direction`, `payment.amount`, party name,
