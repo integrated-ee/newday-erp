@@ -1,5 +1,5 @@
 {
-  "version": "sha256:6fd38e22a2751339",
+  "version": "sha256:12e6aefb9b3e1a2e",
   "languages": [
     "en",
     "et"
@@ -15544,6 +15544,1902 @@
         "setup.admin"
       ],
       "requiresReason": true
+    },
+    {
+      "name": "follow-up.complete",
+      "module": "sales-assistant",
+      "tool": "follow_up_complete",
+      "labels": {
+        "en": "Done",
+        "et": "Tehtud"
+      },
+      "hints": {},
+      "schema": {
+        "title": "Done",
+        "x-contract": "follow-up.complete",
+        "x-module": "sales-assistant",
+        "type": "object",
+        "properties": {
+          "followUpIds": {
+            "title": "Follow-ups",
+            "type": "array",
+            "items": {
+              "type": "string",
+              "format": "uuid"
+            },
+            "x-labels": {
+              "en": "Follow-ups",
+              "et": "Järelkontaktid"
+            }
+          },
+          "interactionId": {
+            "title": "Interaction",
+            "type": "string",
+            "format": "uuid",
+            "x-labels": {
+              "en": "Interaction",
+              "et": "Suhtlus"
+            }
+          },
+          "commandId": {
+            "title": "Command id",
+            "description": "Idempotency key: a new UUID for each intent, reused unchanged when the same command is retried.",
+            "type": "string",
+            "format": "uuid",
+            "x-labels": {
+              "en": "Command id"
+            },
+            "x-hints": {
+              "en": "Idempotency key: a new UUID for each intent, reused unchanged when the same command is retried."
+            }
+          }
+        },
+        "required": [
+          "followUpIds",
+          "interactionId",
+          "commandId"
+        ],
+        "additionalProperties": false,
+        "x-labels": {
+          "en": "Done",
+          "et": "Tehtud"
+        }
+      },
+      "fields": [
+        {
+          "path": "followUpIds",
+          "kind": "array",
+          "required": true,
+          "nullable": false,
+          "labels": {
+            "en": "Follow-ups",
+            "et": "Järelkontaktid"
+          },
+          "hints": {},
+          "scale": null,
+          "options": null,
+          "items": {
+            "kind": "uuid",
+            "options": null
+          }
+        },
+        {
+          "path": "interactionId",
+          "kind": "uuid",
+          "required": true,
+          "nullable": false,
+          "labels": {
+            "en": "Interaction",
+            "et": "Suhtlus"
+          },
+          "hints": {},
+          "scale": null,
+          "options": null
+        }
+      ],
+      "scopes": [
+        "crm.write"
+      ]
+    },
+    {
+      "name": "follow-up.dismiss",
+      "module": "sales-assistant",
+      "tool": "follow_up_dismiss",
+      "labels": {
+        "en": "Not relevant",
+        "et": "Pole asjakohane"
+      },
+      "hints": {},
+      "schema": {
+        "title": "Not relevant",
+        "x-contract": "follow-up.dismiss",
+        "x-module": "sales-assistant",
+        "type": "object",
+        "properties": {
+          "followUpId": {
+            "title": "Follow-up",
+            "type": "string",
+            "format": "uuid",
+            "x-labels": {
+              "en": "Follow-up",
+              "et": "Järelkontakt"
+            }
+          },
+          "reason": {
+            "title": "Reason",
+            "enum": [
+              "not-interested",
+              "seasonal",
+              "wrong-contact",
+              "no-longer-customer",
+              "already-handled",
+              "other"
+            ],
+            "x-labels": {
+              "en": "Reason",
+              "et": "Põhjus"
+            }
+          },
+          "commandId": {
+            "title": "Command id",
+            "description": "Idempotency key: a new UUID for each intent, reused unchanged when the same command is retried.",
+            "type": "string",
+            "format": "uuid",
+            "x-labels": {
+              "en": "Command id"
+            },
+            "x-hints": {
+              "en": "Idempotency key: a new UUID for each intent, reused unchanged when the same command is retried."
+            }
+          }
+        },
+        "required": [
+          "followUpId",
+          "reason",
+          "commandId"
+        ],
+        "additionalProperties": false,
+        "x-labels": {
+          "en": "Not relevant",
+          "et": "Pole asjakohane"
+        }
+      },
+      "fields": [
+        {
+          "path": "followUpId",
+          "kind": "uuid",
+          "required": true,
+          "nullable": false,
+          "labels": {
+            "en": "Follow-up",
+            "et": "Järelkontakt"
+          },
+          "hints": {},
+          "scale": null,
+          "options": null
+        },
+        {
+          "path": "reason",
+          "kind": "enum",
+          "required": true,
+          "nullable": false,
+          "labels": {
+            "en": "Reason",
+            "et": "Põhjus"
+          },
+          "hints": {},
+          "scale": null,
+          "options": [
+            "not-interested",
+            "seasonal",
+            "wrong-contact",
+            "no-longer-customer",
+            "already-handled",
+            "other"
+          ]
+        }
+      ],
+      "scopes": [
+        "crm.write"
+      ]
+    },
+    {
+      "name": "follow-up.record",
+      "module": "sales-assistant",
+      "tool": "follow_up_record",
+      "labels": {
+        "en": "Record follow-ups",
+        "et": "Salvesta järelkontaktid"
+      },
+      "hints": {},
+      "schema": {
+        "title": "Record follow-ups",
+        "x-contract": "follow-up.record",
+        "x-module": "sales-assistant",
+        "type": "object",
+        "properties": {
+          "asOf": {
+            "title": "As of",
+            "type": "string",
+            "format": "date",
+            "x-labels": {
+              "en": "As of",
+              "et": "Seisuga"
+            }
+          },
+          "signals": {
+            "title": "Signals",
+            "type": "array",
+            "items": {
+              "type": "object",
+              "properties": {
+                "target": {
+                  "title": "Target",
+                  "type": "object",
+                  "properties": {
+                    "kind": {
+                      "title": "Kind",
+                      "enum": [
+                        "customer",
+                        "contact"
+                      ],
+                      "x-labels": {
+                        "en": "Kind"
+                      }
+                    },
+                    "id": {
+                      "title": "Id",
+                      "type": "string",
+                      "format": "uuid",
+                      "x-labels": {
+                        "en": "Id"
+                      }
+                    }
+                  },
+                  "required": [
+                    "kind",
+                    "id"
+                  ],
+                  "additionalProperties": false,
+                  "x-labels": {
+                    "en": "Target"
+                  }
+                },
+                "kind": {
+                  "title": "Kind",
+                  "enum": [
+                    "quote-follow-up",
+                    "quote-expiring",
+                    "opportunity-overdue",
+                    "opportunity-idle",
+                    "order-rhythm",
+                    "turnover-drop",
+                    "product-group-lost",
+                    "key-customer-no-meeting",
+                    "seasonal"
+                  ],
+                  "x-labels": {
+                    "en": "Kind"
+                  }
+                },
+                "subjectId": {
+                  "title": "Subject id",
+                  "type": [
+                    "string",
+                    "null"
+                  ],
+                  "format": "uuid",
+                  "x-labels": {
+                    "en": "Subject id"
+                  }
+                },
+                "subjectKey": {
+                  "title": "Subject key",
+                  "type": [
+                    "string",
+                    "null"
+                  ],
+                  "x-labels": {
+                    "en": "Subject key"
+                  }
+                },
+                "ownerId": {
+                  "title": "Owner id",
+                  "type": [
+                    "string",
+                    "null"
+                  ],
+                  "x-labels": {
+                    "en": "Owner id"
+                  }
+                },
+                "score": {
+                  "title": "Score",
+                  "type": "integer",
+                  "x-labels": {
+                    "en": "Score"
+                  }
+                },
+                "facts": {
+                  "title": "Facts",
+                  "type": "object",
+                  "properties": {
+                    "quoteId": {
+                      "title": "Quote id",
+                      "type": [
+                        "string",
+                        "null"
+                      ],
+                      "format": "uuid",
+                      "default": null,
+                      "x-labels": {
+                        "en": "Quote id"
+                      }
+                    },
+                    "quoteNo": {
+                      "title": "Quote no",
+                      "type": [
+                        "string",
+                        "null"
+                      ],
+                      "default": null,
+                      "x-labels": {
+                        "en": "Quote no"
+                      }
+                    },
+                    "quoteDate": {
+                      "title": "Quote date",
+                      "type": [
+                        "string",
+                        "null"
+                      ],
+                      "format": "date",
+                      "default": null,
+                      "x-labels": {
+                        "en": "Quote date"
+                      }
+                    },
+                    "validUntil": {
+                      "title": "Valid until",
+                      "type": [
+                        "string",
+                        "null"
+                      ],
+                      "format": "date",
+                      "default": null,
+                      "x-labels": {
+                        "en": "Valid until"
+                      }
+                    },
+                    "lastContactOn": {
+                      "title": "Last contact on",
+                      "type": [
+                        "string",
+                        "null"
+                      ],
+                      "format": "date",
+                      "default": null,
+                      "x-labels": {
+                        "en": "Last contact on"
+                      }
+                    },
+                    "opportunityId": {
+                      "title": "Opportunity id",
+                      "type": [
+                        "string",
+                        "null"
+                      ],
+                      "format": "uuid",
+                      "default": null,
+                      "x-labels": {
+                        "en": "Opportunity id"
+                      }
+                    },
+                    "expectedCloseDate": {
+                      "title": "Expected close date",
+                      "type": [
+                        "string",
+                        "null"
+                      ],
+                      "format": "date",
+                      "default": null,
+                      "x-labels": {
+                        "en": "Expected close date"
+                      }
+                    },
+                    "createdOn": {
+                      "title": "Created on",
+                      "type": [
+                        "string",
+                        "null"
+                      ],
+                      "format": "date",
+                      "default": null,
+                      "x-labels": {
+                        "en": "Created on"
+                      }
+                    },
+                    "lastOrderOn": {
+                      "title": "Last order on",
+                      "type": [
+                        "string",
+                        "null"
+                      ],
+                      "format": "date",
+                      "default": null,
+                      "x-labels": {
+                        "en": "Last order on"
+                      }
+                    },
+                    "usualIntervalDays": {
+                      "title": "Usual interval days",
+                      "type": [
+                        "integer",
+                        "null"
+                      ],
+                      "default": null,
+                      "x-labels": {
+                        "en": "Usual interval days"
+                      }
+                    },
+                    "basis": {
+                      "title": "Basis",
+                      "enum": [
+                        "auto",
+                        "orders",
+                        "invoices",
+                        null
+                      ],
+                      "default": null,
+                      "type": [
+                        "string",
+                        "null"
+                      ],
+                      "x-labels": {
+                        "en": "Basis"
+                      }
+                    },
+                    "quarterStart": {
+                      "title": "Quarter start",
+                      "type": [
+                        "string",
+                        "null"
+                      ],
+                      "format": "date",
+                      "default": null,
+                      "x-labels": {
+                        "en": "Quarter start"
+                      }
+                    },
+                    "netNow": {
+                      "title": "Net now",
+                      "type": [
+                        "number",
+                        "null"
+                      ],
+                      "default": null,
+                      "x-labels": {
+                        "en": "Net now"
+                      }
+                    },
+                    "netYearBefore": {
+                      "title": "Net year before",
+                      "type": [
+                        "number",
+                        "null"
+                      ],
+                      "default": null,
+                      "x-labels": {
+                        "en": "Net year before"
+                      }
+                    },
+                    "dropPercent": {
+                      "title": "Drop percent",
+                      "type": [
+                        "number",
+                        "null"
+                      ],
+                      "default": null,
+                      "x-labels": {
+                        "en": "Drop percent"
+                      }
+                    },
+                    "productGroup": {
+                      "title": "Product group",
+                      "type": [
+                        "string",
+                        "null"
+                      ],
+                      "default": null,
+                      "x-labels": {
+                        "en": "Product group"
+                      }
+                    },
+                    "lastInvoicedOn": {
+                      "title": "Last invoiced on",
+                      "type": [
+                        "string",
+                        "null"
+                      ],
+                      "format": "date",
+                      "default": null,
+                      "x-labels": {
+                        "en": "Last invoiced on"
+                      }
+                    },
+                    "reminderCode": {
+                      "title": "Reminder code",
+                      "type": [
+                        "string",
+                        "null"
+                      ],
+                      "default": null,
+                      "x-labels": {
+                        "en": "Reminder code"
+                      }
+                    },
+                    "dueOn": {
+                      "title": "Due on",
+                      "type": [
+                        "string",
+                        "null"
+                      ],
+                      "format": "date",
+                      "default": null,
+                      "x-labels": {
+                        "en": "Due on"
+                      }
+                    }
+                  },
+                  "additionalProperties": false,
+                  "x-labels": {
+                    "en": "Facts"
+                  }
+                }
+              },
+              "required": [
+                "target",
+                "kind",
+                "subjectId",
+                "subjectKey",
+                "ownerId",
+                "score",
+                "facts"
+              ],
+              "additionalProperties": false
+            },
+            "x-labels": {
+              "en": "Signals",
+              "et": "Signaalid"
+            }
+          },
+          "source": {
+            "title": "Source",
+            "type": "string",
+            "x-labels": {
+              "en": "Source",
+              "et": "Allikas"
+            }
+          },
+          "externalRef": {
+            "title": "External reference",
+            "type": [
+              "string",
+              "null"
+            ],
+            "default": null,
+            "x-labels": {
+              "en": "External reference",
+              "et": "Väline viide"
+            }
+          },
+          "commandId": {
+            "title": "Command id",
+            "description": "Idempotency key: a new UUID for each intent, reused unchanged when the same command is retried.",
+            "type": "string",
+            "format": "uuid",
+            "x-labels": {
+              "en": "Command id"
+            },
+            "x-hints": {
+              "en": "Idempotency key: a new UUID for each intent, reused unchanged when the same command is retried."
+            }
+          }
+        },
+        "required": [
+          "asOf",
+          "signals",
+          "commandId",
+          "source"
+        ],
+        "additionalProperties": false,
+        "x-labels": {
+          "en": "Record follow-ups",
+          "et": "Salvesta järelkontaktid"
+        }
+      },
+      "fields": [
+        {
+          "path": "asOf",
+          "kind": "date",
+          "required": true,
+          "nullable": false,
+          "labels": {
+            "en": "As of",
+            "et": "Seisuga"
+          },
+          "hints": {},
+          "scale": null,
+          "options": null
+        },
+        {
+          "path": "signals",
+          "kind": "array",
+          "required": true,
+          "nullable": false,
+          "labels": {
+            "en": "Signals",
+            "et": "Signaalid"
+          },
+          "hints": {},
+          "scale": null,
+          "options": null
+        },
+        {
+          "path": "signals[].target",
+          "kind": "object",
+          "required": true,
+          "nullable": false,
+          "labels": {
+            "en": "Target"
+          },
+          "hints": {},
+          "scale": null,
+          "options": null
+        },
+        {
+          "path": "signals[].target.kind",
+          "kind": "enum",
+          "required": true,
+          "nullable": false,
+          "labels": {
+            "en": "Kind"
+          },
+          "hints": {},
+          "scale": null,
+          "options": [
+            "customer",
+            "contact"
+          ]
+        },
+        {
+          "path": "signals[].target.id",
+          "kind": "uuid",
+          "required": true,
+          "nullable": false,
+          "labels": {
+            "en": "Id"
+          },
+          "hints": {},
+          "scale": null,
+          "options": null
+        },
+        {
+          "path": "signals[].kind",
+          "kind": "enum",
+          "required": true,
+          "nullable": false,
+          "labels": {
+            "en": "Kind"
+          },
+          "hints": {},
+          "scale": null,
+          "options": [
+            "quote-follow-up",
+            "quote-expiring",
+            "opportunity-overdue",
+            "opportunity-idle",
+            "order-rhythm",
+            "turnover-drop",
+            "product-group-lost",
+            "key-customer-no-meeting",
+            "seasonal"
+          ]
+        },
+        {
+          "path": "signals[].subjectId",
+          "kind": "uuid",
+          "required": true,
+          "nullable": true,
+          "labels": {
+            "en": "Subject id"
+          },
+          "hints": {},
+          "scale": null,
+          "options": null
+        },
+        {
+          "path": "signals[].subjectKey",
+          "kind": "text",
+          "required": true,
+          "nullable": true,
+          "labels": {
+            "en": "Subject key"
+          },
+          "hints": {},
+          "scale": null,
+          "options": null
+        },
+        {
+          "path": "signals[].ownerId",
+          "kind": "text",
+          "required": true,
+          "nullable": true,
+          "labels": {
+            "en": "Owner id"
+          },
+          "hints": {},
+          "scale": null,
+          "options": null
+        },
+        {
+          "path": "signals[].score",
+          "kind": "integer",
+          "required": true,
+          "nullable": false,
+          "labels": {
+            "en": "Score"
+          },
+          "hints": {},
+          "scale": null,
+          "options": null
+        },
+        {
+          "path": "signals[].facts",
+          "kind": "object",
+          "required": true,
+          "nullable": false,
+          "labels": {
+            "en": "Facts"
+          },
+          "hints": {},
+          "scale": null,
+          "options": null
+        },
+        {
+          "path": "signals[].facts.quoteId",
+          "kind": "uuid",
+          "required": false,
+          "nullable": true,
+          "labels": {
+            "en": "Quote id"
+          },
+          "hints": {},
+          "scale": null,
+          "options": null
+        },
+        {
+          "path": "signals[].facts.quoteNo",
+          "kind": "text",
+          "required": false,
+          "nullable": true,
+          "labels": {
+            "en": "Quote no"
+          },
+          "hints": {},
+          "scale": null,
+          "options": null
+        },
+        {
+          "path": "signals[].facts.quoteDate",
+          "kind": "date",
+          "required": false,
+          "nullable": true,
+          "labels": {
+            "en": "Quote date"
+          },
+          "hints": {},
+          "scale": null,
+          "options": null
+        },
+        {
+          "path": "signals[].facts.validUntil",
+          "kind": "date",
+          "required": false,
+          "nullable": true,
+          "labels": {
+            "en": "Valid until"
+          },
+          "hints": {},
+          "scale": null,
+          "options": null
+        },
+        {
+          "path": "signals[].facts.lastContactOn",
+          "kind": "date",
+          "required": false,
+          "nullable": true,
+          "labels": {
+            "en": "Last contact on"
+          },
+          "hints": {},
+          "scale": null,
+          "options": null
+        },
+        {
+          "path": "signals[].facts.opportunityId",
+          "kind": "uuid",
+          "required": false,
+          "nullable": true,
+          "labels": {
+            "en": "Opportunity id"
+          },
+          "hints": {},
+          "scale": null,
+          "options": null
+        },
+        {
+          "path": "signals[].facts.expectedCloseDate",
+          "kind": "date",
+          "required": false,
+          "nullable": true,
+          "labels": {
+            "en": "Expected close date"
+          },
+          "hints": {},
+          "scale": null,
+          "options": null
+        },
+        {
+          "path": "signals[].facts.createdOn",
+          "kind": "date",
+          "required": false,
+          "nullable": true,
+          "labels": {
+            "en": "Created on"
+          },
+          "hints": {},
+          "scale": null,
+          "options": null
+        },
+        {
+          "path": "signals[].facts.lastOrderOn",
+          "kind": "date",
+          "required": false,
+          "nullable": true,
+          "labels": {
+            "en": "Last order on"
+          },
+          "hints": {},
+          "scale": null,
+          "options": null
+        },
+        {
+          "path": "signals[].facts.usualIntervalDays",
+          "kind": "integer",
+          "required": false,
+          "nullable": true,
+          "labels": {
+            "en": "Usual interval days"
+          },
+          "hints": {},
+          "scale": null,
+          "options": null
+        },
+        {
+          "path": "signals[].facts.basis",
+          "kind": "enum",
+          "required": false,
+          "nullable": true,
+          "labels": {
+            "en": "Basis"
+          },
+          "hints": {},
+          "scale": null,
+          "options": [
+            "auto",
+            "orders",
+            "invoices"
+          ]
+        },
+        {
+          "path": "signals[].facts.quarterStart",
+          "kind": "date",
+          "required": false,
+          "nullable": true,
+          "labels": {
+            "en": "Quarter start"
+          },
+          "hints": {},
+          "scale": null,
+          "options": null
+        },
+        {
+          "path": "signals[].facts.netNow",
+          "kind": "number",
+          "required": false,
+          "nullable": true,
+          "labels": {
+            "en": "Net now"
+          },
+          "hints": {},
+          "scale": null,
+          "options": null
+        },
+        {
+          "path": "signals[].facts.netYearBefore",
+          "kind": "number",
+          "required": false,
+          "nullable": true,
+          "labels": {
+            "en": "Net year before"
+          },
+          "hints": {},
+          "scale": null,
+          "options": null
+        },
+        {
+          "path": "signals[].facts.dropPercent",
+          "kind": "number",
+          "required": false,
+          "nullable": true,
+          "labels": {
+            "en": "Drop percent"
+          },
+          "hints": {},
+          "scale": null,
+          "options": null
+        },
+        {
+          "path": "signals[].facts.productGroup",
+          "kind": "text",
+          "required": false,
+          "nullable": true,
+          "labels": {
+            "en": "Product group"
+          },
+          "hints": {},
+          "scale": null,
+          "options": null
+        },
+        {
+          "path": "signals[].facts.lastInvoicedOn",
+          "kind": "date",
+          "required": false,
+          "nullable": true,
+          "labels": {
+            "en": "Last invoiced on"
+          },
+          "hints": {},
+          "scale": null,
+          "options": null
+        },
+        {
+          "path": "signals[].facts.reminderCode",
+          "kind": "text",
+          "required": false,
+          "nullable": true,
+          "labels": {
+            "en": "Reminder code"
+          },
+          "hints": {},
+          "scale": null,
+          "options": null
+        },
+        {
+          "path": "signals[].facts.dueOn",
+          "kind": "date",
+          "required": false,
+          "nullable": true,
+          "labels": {
+            "en": "Due on"
+          },
+          "hints": {},
+          "scale": null,
+          "options": null
+        },
+        {
+          "path": "source",
+          "kind": "text",
+          "required": true,
+          "nullable": false,
+          "labels": {
+            "en": "Source",
+            "et": "Allikas"
+          },
+          "hints": {},
+          "scale": null,
+          "options": null
+        },
+        {
+          "path": "externalRef",
+          "kind": "text",
+          "required": false,
+          "nullable": true,
+          "labels": {
+            "en": "External reference",
+            "et": "Väline viide"
+          },
+          "hints": {},
+          "scale": null,
+          "options": null
+        }
+      ],
+      "scopes": [
+        "crm.manage"
+      ]
+    },
+    {
+      "name": "follow-up.reopen",
+      "module": "sales-assistant",
+      "tool": "follow_up_reopen",
+      "labels": {
+        "en": "Reopen",
+        "et": "Ava uuesti"
+      },
+      "hints": {},
+      "schema": {
+        "title": "Reopen",
+        "x-contract": "follow-up.reopen",
+        "x-module": "sales-assistant",
+        "type": "object",
+        "properties": {
+          "followUpId": {
+            "title": "Follow-up",
+            "type": "string",
+            "format": "uuid",
+            "x-labels": {
+              "en": "Follow-up",
+              "et": "Järelkontakt"
+            }
+          },
+          "commandId": {
+            "title": "Command id",
+            "description": "Idempotency key: a new UUID for each intent, reused unchanged when the same command is retried.",
+            "type": "string",
+            "format": "uuid",
+            "x-labels": {
+              "en": "Command id"
+            },
+            "x-hints": {
+              "en": "Idempotency key: a new UUID for each intent, reused unchanged when the same command is retried."
+            }
+          }
+        },
+        "required": [
+          "followUpId",
+          "commandId"
+        ],
+        "additionalProperties": false,
+        "x-labels": {
+          "en": "Reopen",
+          "et": "Ava uuesti"
+        }
+      },
+      "fields": [
+        {
+          "path": "followUpId",
+          "kind": "uuid",
+          "required": true,
+          "nullable": false,
+          "labels": {
+            "en": "Follow-up",
+            "et": "Järelkontakt"
+          },
+          "hints": {},
+          "scale": null,
+          "options": null
+        }
+      ],
+      "scopes": [
+        "crm.write"
+      ]
+    },
+    {
+      "name": "follow-up.set-settings",
+      "module": "sales-assistant",
+      "tool": "follow_up_set_settings",
+      "labels": {
+        "en": "Sales assistant settings",
+        "et": "Müügiabi seaded"
+      },
+      "hints": {},
+      "schema": {
+        "title": "Sales assistant settings",
+        "x-contract": "follow-up.set-settings",
+        "x-module": "sales-assistant",
+        "type": "object",
+        "properties": {
+          "settings": {
+            "title": "Settings",
+            "type": "object",
+            "properties": {
+              "enabled": {
+                "title": "Enabled",
+                "type": "boolean",
+                "x-labels": {
+                  "en": "Enabled"
+                }
+              },
+              "recordSource": {
+                "title": "Record source",
+                "type": "string",
+                "x-labels": {
+                  "en": "Record source"
+                }
+              },
+              "rhythmBasis": {
+                "title": "Rhythm basis",
+                "enum": [
+                  "auto",
+                  "orders",
+                  "invoices"
+                ],
+                "x-labels": {
+                  "en": "Rhythm basis"
+                }
+              },
+              "rhythmMinDates": {
+                "title": "Rhythm min dates",
+                "type": "integer",
+                "x-labels": {
+                  "en": "Rhythm min dates"
+                }
+              },
+              "rhythmFactor": {
+                "title": "Rhythm factor",
+                "type": "number",
+                "x-labels": {
+                  "en": "Rhythm factor"
+                }
+              },
+              "rhythmMinDays": {
+                "title": "Rhythm min days",
+                "type": "integer",
+                "x-labels": {
+                  "en": "Rhythm min days"
+                }
+              },
+              "orderRhythm": {
+                "title": "Order rhythm",
+                "type": "boolean",
+                "x-labels": {
+                  "en": "Order rhythm"
+                }
+              },
+              "quoteFollowUp": {
+                "title": "Quote follow up",
+                "type": "boolean",
+                "x-labels": {
+                  "en": "Quote follow up"
+                }
+              },
+              "quoteFollowUpDays": {
+                "title": "Quote follow up days",
+                "type": "integer",
+                "x-labels": {
+                  "en": "Quote follow up days"
+                }
+              },
+              "quoteExpiring": {
+                "title": "Quote expiring",
+                "type": "boolean",
+                "x-labels": {
+                  "en": "Quote expiring"
+                }
+              },
+              "quoteExpiringDays": {
+                "title": "Quote expiring days",
+                "type": "integer",
+                "x-labels": {
+                  "en": "Quote expiring days"
+                }
+              },
+              "opportunityOverdue": {
+                "title": "Opportunity overdue",
+                "type": "boolean",
+                "x-labels": {
+                  "en": "Opportunity overdue"
+                }
+              },
+              "opportunityIdle": {
+                "title": "Opportunity idle",
+                "type": "boolean",
+                "x-labels": {
+                  "en": "Opportunity idle"
+                }
+              },
+              "opportunityIdleDays": {
+                "title": "Opportunity idle days",
+                "type": "integer",
+                "x-labels": {
+                  "en": "Opportunity idle days"
+                }
+              },
+              "turnoverDrop": {
+                "title": "Turnover drop",
+                "type": "boolean",
+                "x-labels": {
+                  "en": "Turnover drop"
+                }
+              },
+              "turnoverDropPercent": {
+                "title": "Turnover drop percent",
+                "type": "integer",
+                "x-labels": {
+                  "en": "Turnover drop percent"
+                }
+              },
+              "turnoverMinPrevious": {
+                "title": "Turnover min previous",
+                "type": "number",
+                "x-labels": {
+                  "en": "Turnover min previous"
+                }
+              },
+              "productGroupLost": {
+                "title": "Product group lost",
+                "type": "boolean",
+                "x-labels": {
+                  "en": "Product group lost"
+                }
+              },
+              "keyCustomerNoMeeting": {
+                "title": "Key customer no meeting",
+                "type": "boolean",
+                "x-labels": {
+                  "en": "Key customer no meeting"
+                }
+              },
+              "keyCustomerMeetingDays": {
+                "title": "Key customer meeting days",
+                "type": "integer",
+                "x-labels": {
+                  "en": "Key customer meeting days"
+                }
+              },
+              "keyCustomerTopN": {
+                "title": "Key customer top n",
+                "type": [
+                  "integer",
+                  "null"
+                ],
+                "x-labels": {
+                  "en": "Key customer top n"
+                }
+              },
+              "overdueSuppressDays": {
+                "title": "Overdue suppress days",
+                "type": "integer",
+                "x-labels": {
+                  "en": "Overdue suppress days"
+                }
+              },
+              "doneCooldownDays": {
+                "title": "Done cooldown days",
+                "type": "integer",
+                "x-labels": {
+                  "en": "Done cooldown days"
+                }
+              },
+              "dismissDays": {
+                "title": "Dismiss days",
+                "type": "integer",
+                "x-labels": {
+                  "en": "Dismiss days"
+                }
+              },
+              "seasonal": {
+                "title": "Seasonal",
+                "type": "array",
+                "items": {
+                  "type": "object",
+                  "properties": {
+                    "code": {
+                      "title": "Code",
+                      "type": "string",
+                      "x-labels": {
+                        "en": "Code"
+                      }
+                    },
+                    "name": {
+                      "title": "Name",
+                      "type": "string",
+                      "x-labels": {
+                        "en": "Name"
+                      }
+                    },
+                    "month": {
+                      "title": "Month",
+                      "type": "integer",
+                      "x-labels": {
+                        "en": "Month"
+                      }
+                    },
+                    "day": {
+                      "title": "Day",
+                      "type": "integer",
+                      "x-labels": {
+                        "en": "Day"
+                      }
+                    },
+                    "leadDays": {
+                      "title": "Lead days",
+                      "type": "integer",
+                      "x-labels": {
+                        "en": "Lead days"
+                      }
+                    },
+                    "keyCustomersOnly": {
+                      "title": "Key customers only",
+                      "type": "boolean",
+                      "x-labels": {
+                        "en": "Key customers only"
+                      }
+                    }
+                  },
+                  "required": [
+                    "code",
+                    "name",
+                    "month",
+                    "day",
+                    "leadDays",
+                    "keyCustomersOnly"
+                  ],
+                  "additionalProperties": false
+                },
+                "x-labels": {
+                  "en": "Seasonal"
+                }
+              }
+            },
+            "required": [
+              "enabled",
+              "recordSource",
+              "rhythmBasis",
+              "rhythmMinDates",
+              "rhythmFactor",
+              "rhythmMinDays",
+              "orderRhythm",
+              "quoteFollowUp",
+              "quoteFollowUpDays",
+              "quoteExpiring",
+              "quoteExpiringDays",
+              "opportunityOverdue",
+              "opportunityIdle",
+              "opportunityIdleDays",
+              "turnoverDrop",
+              "turnoverDropPercent",
+              "turnoverMinPrevious",
+              "productGroupLost",
+              "keyCustomerNoMeeting",
+              "keyCustomerMeetingDays",
+              "keyCustomerTopN",
+              "overdueSuppressDays",
+              "doneCooldownDays",
+              "dismissDays",
+              "seasonal"
+            ],
+            "additionalProperties": false,
+            "x-labels": {
+              "en": "Settings",
+              "et": "Seaded"
+            }
+          },
+          "commandId": {
+            "title": "Command id",
+            "description": "Idempotency key: a new UUID for each intent, reused unchanged when the same command is retried.",
+            "type": "string",
+            "format": "uuid",
+            "x-labels": {
+              "en": "Command id"
+            },
+            "x-hints": {
+              "en": "Idempotency key: a new UUID for each intent, reused unchanged when the same command is retried."
+            }
+          }
+        },
+        "required": [
+          "settings",
+          "commandId"
+        ],
+        "additionalProperties": false,
+        "x-labels": {
+          "en": "Sales assistant settings",
+          "et": "Müügiabi seaded"
+        }
+      },
+      "fields": [
+        {
+          "path": "settings",
+          "kind": "object",
+          "required": true,
+          "nullable": false,
+          "labels": {
+            "en": "Settings",
+            "et": "Seaded"
+          },
+          "hints": {},
+          "scale": null,
+          "options": null
+        },
+        {
+          "path": "settings.enabled",
+          "kind": "boolean",
+          "required": true,
+          "nullable": false,
+          "labels": {
+            "en": "Enabled"
+          },
+          "hints": {},
+          "scale": null,
+          "options": null
+        },
+        {
+          "path": "settings.recordSource",
+          "kind": "text",
+          "required": true,
+          "nullable": false,
+          "labels": {
+            "en": "Record source"
+          },
+          "hints": {},
+          "scale": null,
+          "options": null
+        },
+        {
+          "path": "settings.rhythmBasis",
+          "kind": "enum",
+          "required": true,
+          "nullable": false,
+          "labels": {
+            "en": "Rhythm basis"
+          },
+          "hints": {},
+          "scale": null,
+          "options": [
+            "auto",
+            "orders",
+            "invoices"
+          ]
+        },
+        {
+          "path": "settings.rhythmMinDates",
+          "kind": "integer",
+          "required": true,
+          "nullable": false,
+          "labels": {
+            "en": "Rhythm min dates"
+          },
+          "hints": {},
+          "scale": null,
+          "options": null
+        },
+        {
+          "path": "settings.rhythmFactor",
+          "kind": "number",
+          "required": true,
+          "nullable": false,
+          "labels": {
+            "en": "Rhythm factor"
+          },
+          "hints": {},
+          "scale": null,
+          "options": null
+        },
+        {
+          "path": "settings.rhythmMinDays",
+          "kind": "integer",
+          "required": true,
+          "nullable": false,
+          "labels": {
+            "en": "Rhythm min days"
+          },
+          "hints": {},
+          "scale": null,
+          "options": null
+        },
+        {
+          "path": "settings.orderRhythm",
+          "kind": "boolean",
+          "required": true,
+          "nullable": false,
+          "labels": {
+            "en": "Order rhythm"
+          },
+          "hints": {},
+          "scale": null,
+          "options": null
+        },
+        {
+          "path": "settings.quoteFollowUp",
+          "kind": "boolean",
+          "required": true,
+          "nullable": false,
+          "labels": {
+            "en": "Quote follow up"
+          },
+          "hints": {},
+          "scale": null,
+          "options": null
+        },
+        {
+          "path": "settings.quoteFollowUpDays",
+          "kind": "integer",
+          "required": true,
+          "nullable": false,
+          "labels": {
+            "en": "Quote follow up days"
+          },
+          "hints": {},
+          "scale": null,
+          "options": null
+        },
+        {
+          "path": "settings.quoteExpiring",
+          "kind": "boolean",
+          "required": true,
+          "nullable": false,
+          "labels": {
+            "en": "Quote expiring"
+          },
+          "hints": {},
+          "scale": null,
+          "options": null
+        },
+        {
+          "path": "settings.quoteExpiringDays",
+          "kind": "integer",
+          "required": true,
+          "nullable": false,
+          "labels": {
+            "en": "Quote expiring days"
+          },
+          "hints": {},
+          "scale": null,
+          "options": null
+        },
+        {
+          "path": "settings.opportunityOverdue",
+          "kind": "boolean",
+          "required": true,
+          "nullable": false,
+          "labels": {
+            "en": "Opportunity overdue"
+          },
+          "hints": {},
+          "scale": null,
+          "options": null
+        },
+        {
+          "path": "settings.opportunityIdle",
+          "kind": "boolean",
+          "required": true,
+          "nullable": false,
+          "labels": {
+            "en": "Opportunity idle"
+          },
+          "hints": {},
+          "scale": null,
+          "options": null
+        },
+        {
+          "path": "settings.opportunityIdleDays",
+          "kind": "integer",
+          "required": true,
+          "nullable": false,
+          "labels": {
+            "en": "Opportunity idle days"
+          },
+          "hints": {},
+          "scale": null,
+          "options": null
+        },
+        {
+          "path": "settings.turnoverDrop",
+          "kind": "boolean",
+          "required": true,
+          "nullable": false,
+          "labels": {
+            "en": "Turnover drop"
+          },
+          "hints": {},
+          "scale": null,
+          "options": null
+        },
+        {
+          "path": "settings.turnoverDropPercent",
+          "kind": "integer",
+          "required": true,
+          "nullable": false,
+          "labels": {
+            "en": "Turnover drop percent"
+          },
+          "hints": {},
+          "scale": null,
+          "options": null
+        },
+        {
+          "path": "settings.turnoverMinPrevious",
+          "kind": "number",
+          "required": true,
+          "nullable": false,
+          "labels": {
+            "en": "Turnover min previous"
+          },
+          "hints": {},
+          "scale": null,
+          "options": null
+        },
+        {
+          "path": "settings.productGroupLost",
+          "kind": "boolean",
+          "required": true,
+          "nullable": false,
+          "labels": {
+            "en": "Product group lost"
+          },
+          "hints": {},
+          "scale": null,
+          "options": null
+        },
+        {
+          "path": "settings.keyCustomerNoMeeting",
+          "kind": "boolean",
+          "required": true,
+          "nullable": false,
+          "labels": {
+            "en": "Key customer no meeting"
+          },
+          "hints": {},
+          "scale": null,
+          "options": null
+        },
+        {
+          "path": "settings.keyCustomerMeetingDays",
+          "kind": "integer",
+          "required": true,
+          "nullable": false,
+          "labels": {
+            "en": "Key customer meeting days"
+          },
+          "hints": {},
+          "scale": null,
+          "options": null
+        },
+        {
+          "path": "settings.keyCustomerTopN",
+          "kind": "integer",
+          "required": true,
+          "nullable": true,
+          "labels": {
+            "en": "Key customer top n"
+          },
+          "hints": {},
+          "scale": null,
+          "options": null
+        },
+        {
+          "path": "settings.overdueSuppressDays",
+          "kind": "integer",
+          "required": true,
+          "nullable": false,
+          "labels": {
+            "en": "Overdue suppress days"
+          },
+          "hints": {},
+          "scale": null,
+          "options": null
+        },
+        {
+          "path": "settings.doneCooldownDays",
+          "kind": "integer",
+          "required": true,
+          "nullable": false,
+          "labels": {
+            "en": "Done cooldown days"
+          },
+          "hints": {},
+          "scale": null,
+          "options": null
+        },
+        {
+          "path": "settings.dismissDays",
+          "kind": "integer",
+          "required": true,
+          "nullable": false,
+          "labels": {
+            "en": "Dismiss days"
+          },
+          "hints": {},
+          "scale": null,
+          "options": null
+        },
+        {
+          "path": "settings.seasonal",
+          "kind": "array",
+          "required": true,
+          "nullable": false,
+          "labels": {
+            "en": "Seasonal"
+          },
+          "hints": {},
+          "scale": null,
+          "options": null
+        },
+        {
+          "path": "settings.seasonal[].code",
+          "kind": "text",
+          "required": true,
+          "nullable": false,
+          "labels": {
+            "en": "Code"
+          },
+          "hints": {},
+          "scale": null,
+          "options": null
+        },
+        {
+          "path": "settings.seasonal[].name",
+          "kind": "text",
+          "required": true,
+          "nullable": false,
+          "labels": {
+            "en": "Name"
+          },
+          "hints": {},
+          "scale": null,
+          "options": null
+        },
+        {
+          "path": "settings.seasonal[].month",
+          "kind": "integer",
+          "required": true,
+          "nullable": false,
+          "labels": {
+            "en": "Month"
+          },
+          "hints": {},
+          "scale": null,
+          "options": null
+        },
+        {
+          "path": "settings.seasonal[].day",
+          "kind": "integer",
+          "required": true,
+          "nullable": false,
+          "labels": {
+            "en": "Day"
+          },
+          "hints": {},
+          "scale": null,
+          "options": null
+        },
+        {
+          "path": "settings.seasonal[].leadDays",
+          "kind": "integer",
+          "required": true,
+          "nullable": false,
+          "labels": {
+            "en": "Lead days"
+          },
+          "hints": {},
+          "scale": null,
+          "options": null
+        },
+        {
+          "path": "settings.seasonal[].keyCustomersOnly",
+          "kind": "boolean",
+          "required": true,
+          "nullable": false,
+          "labels": {
+            "en": "Key customers only"
+          },
+          "hints": {},
+          "scale": null,
+          "options": null
+        }
+      ],
+      "scopes": [
+        "setup.admin"
+      ],
+      "requiresReason": true
+    },
+    {
+      "name": "follow-up.snooze",
+      "module": "sales-assistant",
+      "tool": "follow_up_snooze",
+      "labels": {
+        "en": "Snooze",
+        "et": "Lükka edasi"
+      },
+      "hints": {},
+      "schema": {
+        "title": "Snooze",
+        "x-contract": "follow-up.snooze",
+        "x-module": "sales-assistant",
+        "type": "object",
+        "properties": {
+          "followUpIds": {
+            "title": "Follow-ups",
+            "type": "array",
+            "items": {
+              "type": "string",
+              "format": "uuid"
+            },
+            "x-labels": {
+              "en": "Follow-ups",
+              "et": "Järelkontaktid"
+            }
+          },
+          "until": {
+            "title": "Until",
+            "type": "string",
+            "format": "date",
+            "x-labels": {
+              "en": "Until",
+              "et": "Kuni"
+            }
+          },
+          "commandId": {
+            "title": "Command id",
+            "description": "Idempotency key: a new UUID for each intent, reused unchanged when the same command is retried.",
+            "type": "string",
+            "format": "uuid",
+            "x-labels": {
+              "en": "Command id"
+            },
+            "x-hints": {
+              "en": "Idempotency key: a new UUID for each intent, reused unchanged when the same command is retried."
+            }
+          }
+        },
+        "required": [
+          "followUpIds",
+          "until",
+          "commandId"
+        ],
+        "additionalProperties": false,
+        "x-labels": {
+          "en": "Snooze",
+          "et": "Lükka edasi"
+        }
+      },
+      "fields": [
+        {
+          "path": "followUpIds",
+          "kind": "array",
+          "required": true,
+          "nullable": false,
+          "labels": {
+            "en": "Follow-ups",
+            "et": "Järelkontaktid"
+          },
+          "hints": {},
+          "scale": null,
+          "options": null,
+          "items": {
+            "kind": "uuid",
+            "options": null
+          }
+        },
+        {
+          "path": "until",
+          "kind": "date",
+          "required": true,
+          "nullable": false,
+          "labels": {
+            "en": "Until",
+            "et": "Kuni"
+          },
+          "hints": {},
+          "scale": null,
+          "options": null
+        }
+      ],
+      "scopes": [
+        "crm.write"
+      ]
     },
     {
       "name": "identity.assign-role",
@@ -40569,6 +42465,144 @@
       ],
       "scopes": [
         "setup.admin"
+      ]
+    },
+    {
+      "name": "sales-account.set",
+      "module": "sales-assistant",
+      "tool": "sales_account_set",
+      "labels": {
+        "en": "Set salesperson",
+        "et": "Määra müügiesindaja"
+      },
+      "hints": {},
+      "schema": {
+        "title": "Set salesperson",
+        "x-contract": "sales-account.set",
+        "x-module": "sales-assistant",
+        "type": "object",
+        "properties": {
+          "customerId": {
+            "title": "Customer",
+            "type": "string",
+            "format": "uuid",
+            "x-labels": {
+              "en": "Customer",
+              "et": "Klient"
+            }
+          },
+          "ownerId": {
+            "title": "Salesperson",
+            "type": [
+              "string",
+              "null"
+            ],
+            "default": null,
+            "x-labels": {
+              "en": "Salesperson",
+              "et": "Müügiesindaja"
+            }
+          },
+          "key": {
+            "title": "Key customer",
+            "type": [
+              "boolean",
+              "null"
+            ],
+            "default": null,
+            "x-labels": {
+              "en": "Key customer",
+              "et": "Võtmeklient"
+            }
+          },
+          "clearOwner": {
+            "title": "Clear salesperson",
+            "type": "boolean",
+            "default": false,
+            "x-labels": {
+              "en": "Clear salesperson",
+              "et": "Eemalda müügiesindaja"
+            }
+          },
+          "commandId": {
+            "title": "Command id",
+            "description": "Idempotency key: a new UUID for each intent, reused unchanged when the same command is retried.",
+            "type": "string",
+            "format": "uuid",
+            "x-labels": {
+              "en": "Command id"
+            },
+            "x-hints": {
+              "en": "Idempotency key: a new UUID for each intent, reused unchanged when the same command is retried."
+            }
+          }
+        },
+        "required": [
+          "customerId",
+          "commandId"
+        ],
+        "additionalProperties": false,
+        "x-labels": {
+          "en": "Set salesperson",
+          "et": "Määra müügiesindaja"
+        }
+      },
+      "fields": [
+        {
+          "path": "customerId",
+          "kind": "uuid",
+          "required": true,
+          "nullable": false,
+          "labels": {
+            "en": "Customer",
+            "et": "Klient"
+          },
+          "hints": {},
+          "scale": null,
+          "options": null
+        },
+        {
+          "path": "ownerId",
+          "kind": "text",
+          "required": false,
+          "nullable": true,
+          "labels": {
+            "en": "Salesperson",
+            "et": "Müügiesindaja"
+          },
+          "hints": {},
+          "scale": null,
+          "options": null
+        },
+        {
+          "path": "key",
+          "kind": "boolean",
+          "required": false,
+          "nullable": true,
+          "labels": {
+            "en": "Key customer",
+            "et": "Võtmeklient"
+          },
+          "hints": {},
+          "scale": null,
+          "options": null
+        },
+        {
+          "path": "clearOwner",
+          "kind": "boolean",
+          "required": false,
+          "nullable": false,
+          "labels": {
+            "en": "Clear salesperson",
+            "et": "Eemalda müügiesindaja"
+          },
+          "hints": {},
+          "scale": null,
+          "options": null
+        }
+      ],
+      "scopes": [
+        "crm.manage"
       ]
     },
     {
@@ -67002,6 +69036,918 @@
         "x-labels": {
           "en": "Email sent",
           "et": "E-kiri saadetud"
+        }
+      }
+    },
+    {
+      "name": "follow-up.completed",
+      "module": "sales-assistant",
+      "labels": {
+        "en": "Follow-up done",
+        "et": "Järelkontakt tehtud"
+      },
+      "hints": {},
+      "schema": {
+        "title": "Follow-up done",
+        "x-contract": "follow-up.completed",
+        "x-module": "sales-assistant",
+        "type": "object",
+        "properties": {
+          "followUpId": {
+            "title": "Follow up id",
+            "type": "string",
+            "format": "uuid",
+            "x-labels": {
+              "en": "Follow up id"
+            }
+          },
+          "completedOn": {
+            "title": "Completed on",
+            "type": "string",
+            "format": "date",
+            "x-labels": {
+              "en": "Completed on"
+            }
+          },
+          "interactionId": {
+            "title": "Interaction id",
+            "type": "string",
+            "format": "uuid",
+            "x-labels": {
+              "en": "Interaction id"
+            }
+          }
+        },
+        "required": [
+          "followUpId",
+          "completedOn",
+          "interactionId"
+        ],
+        "additionalProperties": false,
+        "x-labels": {
+          "en": "Follow-up done",
+          "et": "Järelkontakt tehtud"
+        }
+      }
+    },
+    {
+      "name": "follow-up.dismissed",
+      "module": "sales-assistant",
+      "labels": {
+        "en": "Follow-up not relevant",
+        "et": "Järelkontakt pole asjakohane"
+      },
+      "hints": {},
+      "schema": {
+        "title": "Follow-up not relevant",
+        "x-contract": "follow-up.dismissed",
+        "x-module": "sales-assistant",
+        "type": "object",
+        "properties": {
+          "followUpId": {
+            "title": "Follow up id",
+            "type": "string",
+            "format": "uuid",
+            "x-labels": {
+              "en": "Follow up id"
+            }
+          },
+          "dismissedOn": {
+            "title": "Dismissed on",
+            "type": "string",
+            "format": "date",
+            "x-labels": {
+              "en": "Dismissed on"
+            }
+          },
+          "reason": {
+            "title": "Reason",
+            "enum": [
+              "not-interested",
+              "seasonal",
+              "wrong-contact",
+              "no-longer-customer",
+              "already-handled",
+              "other"
+            ],
+            "x-labels": {
+              "en": "Reason"
+            }
+          }
+        },
+        "required": [
+          "followUpId",
+          "dismissedOn",
+          "reason"
+        ],
+        "additionalProperties": false,
+        "x-labels": {
+          "en": "Follow-up not relevant",
+          "et": "Järelkontakt pole asjakohane"
+        }
+      }
+    },
+    {
+      "name": "follow-up.opened",
+      "module": "sales-assistant",
+      "labels": {
+        "en": "Follow-up opened",
+        "et": "Järelkontakt avatud"
+      },
+      "hints": {},
+      "schema": {
+        "title": "Follow-up opened",
+        "x-contract": "follow-up.opened",
+        "x-module": "sales-assistant",
+        "type": "object",
+        "properties": {
+          "followUpId": {
+            "title": "Follow up id",
+            "type": "string",
+            "format": "uuid",
+            "x-labels": {
+              "en": "Follow up id"
+            }
+          },
+          "keyId": {
+            "title": "Key id",
+            "type": "string",
+            "format": "uuid",
+            "x-labels": {
+              "en": "Key id"
+            }
+          },
+          "target": {
+            "title": "Target",
+            "type": "object",
+            "properties": {
+              "kind": {
+                "title": "Kind",
+                "enum": [
+                  "customer",
+                  "contact"
+                ],
+                "x-labels": {
+                  "en": "Kind"
+                }
+              },
+              "id": {
+                "title": "Id",
+                "type": "string",
+                "format": "uuid",
+                "x-labels": {
+                  "en": "Id"
+                }
+              }
+            },
+            "required": [
+              "kind",
+              "id"
+            ],
+            "additionalProperties": false,
+            "x-labels": {
+              "en": "Target"
+            }
+          },
+          "kind": {
+            "title": "Kind",
+            "enum": [
+              "quote-follow-up",
+              "quote-expiring",
+              "opportunity-overdue",
+              "opportunity-idle",
+              "order-rhythm",
+              "turnover-drop",
+              "product-group-lost",
+              "key-customer-no-meeting",
+              "seasonal"
+            ],
+            "x-labels": {
+              "en": "Kind"
+            }
+          },
+          "subjectId": {
+            "title": "Subject id",
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "uuid",
+            "x-labels": {
+              "en": "Subject id"
+            }
+          },
+          "subjectKey": {
+            "title": "Subject key",
+            "type": [
+              "string",
+              "null"
+            ],
+            "x-labels": {
+              "en": "Subject key"
+            }
+          },
+          "ownerId": {
+            "title": "Owner id",
+            "type": [
+              "string",
+              "null"
+            ],
+            "x-labels": {
+              "en": "Owner id"
+            }
+          },
+          "openedOn": {
+            "title": "Opened on",
+            "type": "string",
+            "format": "date",
+            "x-labels": {
+              "en": "Opened on"
+            }
+          },
+          "score": {
+            "title": "Score",
+            "type": "integer",
+            "x-labels": {
+              "en": "Score"
+            }
+          },
+          "facts": {
+            "title": "Facts",
+            "type": "object",
+            "properties": {
+              "quoteId": {
+                "title": "Quote id",
+                "type": [
+                  "string",
+                  "null"
+                ],
+                "format": "uuid",
+                "default": null,
+                "x-labels": {
+                  "en": "Quote id"
+                }
+              },
+              "quoteNo": {
+                "title": "Quote no",
+                "type": [
+                  "string",
+                  "null"
+                ],
+                "default": null,
+                "x-labels": {
+                  "en": "Quote no"
+                }
+              },
+              "quoteDate": {
+                "title": "Quote date",
+                "type": [
+                  "string",
+                  "null"
+                ],
+                "format": "date",
+                "default": null,
+                "x-labels": {
+                  "en": "Quote date"
+                }
+              },
+              "validUntil": {
+                "title": "Valid until",
+                "type": [
+                  "string",
+                  "null"
+                ],
+                "format": "date",
+                "default": null,
+                "x-labels": {
+                  "en": "Valid until"
+                }
+              },
+              "lastContactOn": {
+                "title": "Last contact on",
+                "type": [
+                  "string",
+                  "null"
+                ],
+                "format": "date",
+                "default": null,
+                "x-labels": {
+                  "en": "Last contact on"
+                }
+              },
+              "opportunityId": {
+                "title": "Opportunity id",
+                "type": [
+                  "string",
+                  "null"
+                ],
+                "format": "uuid",
+                "default": null,
+                "x-labels": {
+                  "en": "Opportunity id"
+                }
+              },
+              "expectedCloseDate": {
+                "title": "Expected close date",
+                "type": [
+                  "string",
+                  "null"
+                ],
+                "format": "date",
+                "default": null,
+                "x-labels": {
+                  "en": "Expected close date"
+                }
+              },
+              "createdOn": {
+                "title": "Created on",
+                "type": [
+                  "string",
+                  "null"
+                ],
+                "format": "date",
+                "default": null,
+                "x-labels": {
+                  "en": "Created on"
+                }
+              },
+              "lastOrderOn": {
+                "title": "Last order on",
+                "type": [
+                  "string",
+                  "null"
+                ],
+                "format": "date",
+                "default": null,
+                "x-labels": {
+                  "en": "Last order on"
+                }
+              },
+              "usualIntervalDays": {
+                "title": "Usual interval days",
+                "type": [
+                  "integer",
+                  "null"
+                ],
+                "default": null,
+                "x-labels": {
+                  "en": "Usual interval days"
+                }
+              },
+              "basis": {
+                "title": "Basis",
+                "enum": [
+                  "auto",
+                  "orders",
+                  "invoices",
+                  null
+                ],
+                "default": null,
+                "type": [
+                  "string",
+                  "null"
+                ],
+                "x-labels": {
+                  "en": "Basis"
+                }
+              },
+              "quarterStart": {
+                "title": "Quarter start",
+                "type": [
+                  "string",
+                  "null"
+                ],
+                "format": "date",
+                "default": null,
+                "x-labels": {
+                  "en": "Quarter start"
+                }
+              },
+              "netNow": {
+                "title": "Net now",
+                "type": [
+                  "number",
+                  "null"
+                ],
+                "default": null,
+                "x-labels": {
+                  "en": "Net now"
+                }
+              },
+              "netYearBefore": {
+                "title": "Net year before",
+                "type": [
+                  "number",
+                  "null"
+                ],
+                "default": null,
+                "x-labels": {
+                  "en": "Net year before"
+                }
+              },
+              "dropPercent": {
+                "title": "Drop percent",
+                "type": [
+                  "number",
+                  "null"
+                ],
+                "default": null,
+                "x-labels": {
+                  "en": "Drop percent"
+                }
+              },
+              "productGroup": {
+                "title": "Product group",
+                "type": [
+                  "string",
+                  "null"
+                ],
+                "default": null,
+                "x-labels": {
+                  "en": "Product group"
+                }
+              },
+              "lastInvoicedOn": {
+                "title": "Last invoiced on",
+                "type": [
+                  "string",
+                  "null"
+                ],
+                "format": "date",
+                "default": null,
+                "x-labels": {
+                  "en": "Last invoiced on"
+                }
+              },
+              "reminderCode": {
+                "title": "Reminder code",
+                "type": [
+                  "string",
+                  "null"
+                ],
+                "default": null,
+                "x-labels": {
+                  "en": "Reminder code"
+                }
+              },
+              "dueOn": {
+                "title": "Due on",
+                "type": [
+                  "string",
+                  "null"
+                ],
+                "format": "date",
+                "default": null,
+                "x-labels": {
+                  "en": "Due on"
+                }
+              }
+            },
+            "additionalProperties": false,
+            "x-labels": {
+              "en": "Facts"
+            }
+          },
+          "source": {
+            "title": "Source",
+            "type": "string",
+            "x-labels": {
+              "en": "Source"
+            }
+          }
+        },
+        "required": [
+          "followUpId",
+          "keyId",
+          "target",
+          "kind",
+          "subjectId",
+          "subjectKey",
+          "ownerId",
+          "openedOn",
+          "score",
+          "facts",
+          "source"
+        ],
+        "additionalProperties": false,
+        "x-labels": {
+          "en": "Follow-up opened",
+          "et": "Järelkontakt avatud"
+        }
+      }
+    },
+    {
+      "name": "follow-up.refreshed",
+      "module": "sales-assistant",
+      "labels": {
+        "en": "Follow-up refreshed",
+        "et": "Järelkontakt värskendatud"
+      },
+      "hints": {},
+      "schema": {
+        "title": "Follow-up refreshed",
+        "x-contract": "follow-up.refreshed",
+        "x-module": "sales-assistant",
+        "type": "object",
+        "properties": {
+          "followUpId": {
+            "title": "Follow up id",
+            "type": "string",
+            "format": "uuid",
+            "x-labels": {
+              "en": "Follow up id"
+            }
+          },
+          "asOf": {
+            "title": "As of",
+            "type": "string",
+            "format": "date",
+            "x-labels": {
+              "en": "As of"
+            }
+          },
+          "ownerId": {
+            "title": "Owner id",
+            "type": [
+              "string",
+              "null"
+            ],
+            "x-labels": {
+              "en": "Owner id"
+            }
+          },
+          "score": {
+            "title": "Score",
+            "type": "integer",
+            "x-labels": {
+              "en": "Score"
+            }
+          },
+          "facts": {
+            "title": "Facts",
+            "type": "object",
+            "properties": {
+              "quoteId": {
+                "title": "Quote id",
+                "type": [
+                  "string",
+                  "null"
+                ],
+                "format": "uuid",
+                "default": null,
+                "x-labels": {
+                  "en": "Quote id"
+                }
+              },
+              "quoteNo": {
+                "title": "Quote no",
+                "type": [
+                  "string",
+                  "null"
+                ],
+                "default": null,
+                "x-labels": {
+                  "en": "Quote no"
+                }
+              },
+              "quoteDate": {
+                "title": "Quote date",
+                "type": [
+                  "string",
+                  "null"
+                ],
+                "format": "date",
+                "default": null,
+                "x-labels": {
+                  "en": "Quote date"
+                }
+              },
+              "validUntil": {
+                "title": "Valid until",
+                "type": [
+                  "string",
+                  "null"
+                ],
+                "format": "date",
+                "default": null,
+                "x-labels": {
+                  "en": "Valid until"
+                }
+              },
+              "lastContactOn": {
+                "title": "Last contact on",
+                "type": [
+                  "string",
+                  "null"
+                ],
+                "format": "date",
+                "default": null,
+                "x-labels": {
+                  "en": "Last contact on"
+                }
+              },
+              "opportunityId": {
+                "title": "Opportunity id",
+                "type": [
+                  "string",
+                  "null"
+                ],
+                "format": "uuid",
+                "default": null,
+                "x-labels": {
+                  "en": "Opportunity id"
+                }
+              },
+              "expectedCloseDate": {
+                "title": "Expected close date",
+                "type": [
+                  "string",
+                  "null"
+                ],
+                "format": "date",
+                "default": null,
+                "x-labels": {
+                  "en": "Expected close date"
+                }
+              },
+              "createdOn": {
+                "title": "Created on",
+                "type": [
+                  "string",
+                  "null"
+                ],
+                "format": "date",
+                "default": null,
+                "x-labels": {
+                  "en": "Created on"
+                }
+              },
+              "lastOrderOn": {
+                "title": "Last order on",
+                "type": [
+                  "string",
+                  "null"
+                ],
+                "format": "date",
+                "default": null,
+                "x-labels": {
+                  "en": "Last order on"
+                }
+              },
+              "usualIntervalDays": {
+                "title": "Usual interval days",
+                "type": [
+                  "integer",
+                  "null"
+                ],
+                "default": null,
+                "x-labels": {
+                  "en": "Usual interval days"
+                }
+              },
+              "basis": {
+                "title": "Basis",
+                "enum": [
+                  "auto",
+                  "orders",
+                  "invoices",
+                  null
+                ],
+                "default": null,
+                "type": [
+                  "string",
+                  "null"
+                ],
+                "x-labels": {
+                  "en": "Basis"
+                }
+              },
+              "quarterStart": {
+                "title": "Quarter start",
+                "type": [
+                  "string",
+                  "null"
+                ],
+                "format": "date",
+                "default": null,
+                "x-labels": {
+                  "en": "Quarter start"
+                }
+              },
+              "netNow": {
+                "title": "Net now",
+                "type": [
+                  "number",
+                  "null"
+                ],
+                "default": null,
+                "x-labels": {
+                  "en": "Net now"
+                }
+              },
+              "netYearBefore": {
+                "title": "Net year before",
+                "type": [
+                  "number",
+                  "null"
+                ],
+                "default": null,
+                "x-labels": {
+                  "en": "Net year before"
+                }
+              },
+              "dropPercent": {
+                "title": "Drop percent",
+                "type": [
+                  "number",
+                  "null"
+                ],
+                "default": null,
+                "x-labels": {
+                  "en": "Drop percent"
+                }
+              },
+              "productGroup": {
+                "title": "Product group",
+                "type": [
+                  "string",
+                  "null"
+                ],
+                "default": null,
+                "x-labels": {
+                  "en": "Product group"
+                }
+              },
+              "lastInvoicedOn": {
+                "title": "Last invoiced on",
+                "type": [
+                  "string",
+                  "null"
+                ],
+                "format": "date",
+                "default": null,
+                "x-labels": {
+                  "en": "Last invoiced on"
+                }
+              },
+              "reminderCode": {
+                "title": "Reminder code",
+                "type": [
+                  "string",
+                  "null"
+                ],
+                "default": null,
+                "x-labels": {
+                  "en": "Reminder code"
+                }
+              },
+              "dueOn": {
+                "title": "Due on",
+                "type": [
+                  "string",
+                  "null"
+                ],
+                "format": "date",
+                "default": null,
+                "x-labels": {
+                  "en": "Due on"
+                }
+              }
+            },
+            "additionalProperties": false,
+            "x-labels": {
+              "en": "Facts"
+            }
+          }
+        },
+        "required": [
+          "followUpId",
+          "asOf",
+          "ownerId",
+          "score",
+          "facts"
+        ],
+        "additionalProperties": false,
+        "x-labels": {
+          "en": "Follow-up refreshed",
+          "et": "Järelkontakt värskendatud"
+        }
+      }
+    },
+    {
+      "name": "follow-up.reopened",
+      "module": "sales-assistant",
+      "labels": {
+        "en": "Follow-up reopened",
+        "et": "Järelkontakt uuesti avatud"
+      },
+      "hints": {},
+      "schema": {
+        "title": "Follow-up reopened",
+        "x-contract": "follow-up.reopened",
+        "x-module": "sales-assistant",
+        "type": "object",
+        "properties": {
+          "followUpId": {
+            "title": "Follow up id",
+            "type": "string",
+            "format": "uuid",
+            "x-labels": {
+              "en": "Follow up id"
+            }
+          }
+        },
+        "required": [
+          "followUpId"
+        ],
+        "additionalProperties": false,
+        "x-labels": {
+          "en": "Follow-up reopened",
+          "et": "Järelkontakt uuesti avatud"
+        }
+      }
+    },
+    {
+      "name": "follow-up.resolved",
+      "module": "sales-assistant",
+      "labels": {
+        "en": "Follow-up resolved",
+        "et": "Järelkontakt lahenenud"
+      },
+      "hints": {},
+      "schema": {
+        "title": "Follow-up resolved",
+        "x-contract": "follow-up.resolved",
+        "x-module": "sales-assistant",
+        "type": "object",
+        "properties": {
+          "followUpId": {
+            "title": "Follow up id",
+            "type": "string",
+            "format": "uuid",
+            "x-labels": {
+              "en": "Follow up id"
+            }
+          },
+          "resolvedOn": {
+            "title": "Resolved on",
+            "type": "string",
+            "format": "date",
+            "x-labels": {
+              "en": "Resolved on"
+            }
+          }
+        },
+        "required": [
+          "followUpId",
+          "resolvedOn"
+        ],
+        "additionalProperties": false,
+        "x-labels": {
+          "en": "Follow-up resolved",
+          "et": "Järelkontakt lahenenud"
+        }
+      }
+    },
+    {
+      "name": "follow-up.snoozed",
+      "module": "sales-assistant",
+      "labels": {
+        "en": "Follow-up snoozed",
+        "et": "Järelkontakt edasi lükatud"
+      },
+      "hints": {},
+      "schema": {
+        "title": "Follow-up snoozed",
+        "x-contract": "follow-up.snoozed",
+        "x-module": "sales-assistant",
+        "type": "object",
+        "properties": {
+          "followUpId": {
+            "title": "Follow up id",
+            "type": "string",
+            "format": "uuid",
+            "x-labels": {
+              "en": "Follow up id"
+            }
+          },
+          "until": {
+            "title": "Until",
+            "type": "string",
+            "format": "date",
+            "x-labels": {
+              "en": "Until"
+            }
+          }
+        },
+        "required": [
+          "followUpId",
+          "until"
+        ],
+        "additionalProperties": false,
+        "x-labels": {
+          "en": "Follow-up snoozed",
+          "et": "Järelkontakt edasi lükatud"
         }
       }
     },
@@ -96348,6 +99294,21 @@
       "providers": []
     },
     {
+      "slot": "follow-up.signals",
+      "module": "sales-assistant",
+      "labels": {
+        "en": "Follow-up signals",
+        "et": "Järelkontaktide signaalid"
+      },
+      "descriptions": {
+        "en": "Which reasons to contact a customer or a prospect a day gives, and their scores: quotes, opportunities, ordering rhythm, turnover, product groups, key customers and seasonal reminders. Facts are checked against the books; only the scores and the choice of signals are the provider's.",
+        "et": "Milliseid põhjusi kliendi või huvilisega ühendust võtta päev annab ja nende skoorid: pakkumised, müügivõimalused, tellimisrütm, käive, tootegrupid, võtmekliendid ja hooajalised meeldetuletused. Faktid kontrollitakse raamatupidamise vastu; teenusepakkuja valib ainult skoorid ja signaalid."
+      },
+      "request": "follow-up.signals-request",
+      "result": "follow-up.signals-result",
+      "providers": []
+    },
+    {
       "slot": "projects.invoice-line-text",
       "module": "projects",
       "labels": {
@@ -98863,6 +101824,537 @@
       "filterLookups": {
         "customerId": "customer"
       }
+    },
+    {
+      "name": "follow-up.list",
+      "label": {
+        "en": "Follow up list row"
+      },
+      "entity": "follow-up",
+      "columns": [
+        {
+          "name": "id",
+          "type": "text",
+          "required": true,
+          "label": {
+            "en": "Id"
+          },
+          "hints": {
+            "hidden": true
+          }
+        },
+        {
+          "name": "targetKind",
+          "type": "enum",
+          "required": true,
+          "label": {
+            "en": "Target kind",
+            "et": "Sihtmärgi liik"
+          },
+          "options": [
+            {
+              "value": "customer",
+              "label": {
+                "en": "customer"
+              }
+            },
+            {
+              "value": "contact",
+              "label": {
+                "en": "contact"
+              }
+            }
+          ],
+          "hints": {
+            "hidden": true
+          }
+        },
+        {
+          "name": "targetId",
+          "type": "text",
+          "required": true,
+          "label": {
+            "en": "Customer",
+            "et": "Klient"
+          },
+          "hints": {
+            "hidden": true
+          }
+        },
+        {
+          "name": "targetName",
+          "type": "text",
+          "required": true,
+          "label": {
+            "en": "Customer",
+            "et": "Klient"
+          }
+        },
+        {
+          "name": "ownerId",
+          "type": "text",
+          "required": false,
+          "label": {
+            "en": "Salesperson",
+            "et": "Müügiesindaja"
+          },
+          "hints": {
+            "hidden": true
+          }
+        },
+        {
+          "name": "ownerName",
+          "type": "text",
+          "required": false,
+          "label": {
+            "en": "Salesperson",
+            "et": "Müügiesindaja"
+          }
+        },
+        {
+          "name": "kind",
+          "type": "enum",
+          "required": true,
+          "label": {
+            "en": "Kind",
+            "et": "Liik"
+          },
+          "options": [
+            {
+              "value": "quote-follow-up",
+              "label": {
+                "en": "quote-follow-up"
+              }
+            },
+            {
+              "value": "quote-expiring",
+              "label": {
+                "en": "quote-expiring"
+              }
+            },
+            {
+              "value": "opportunity-overdue",
+              "label": {
+                "en": "opportunity-overdue"
+              }
+            },
+            {
+              "value": "opportunity-idle",
+              "label": {
+                "en": "opportunity-idle"
+              }
+            },
+            {
+              "value": "order-rhythm",
+              "label": {
+                "en": "order-rhythm"
+              }
+            },
+            {
+              "value": "turnover-drop",
+              "label": {
+                "en": "turnover-drop"
+              }
+            },
+            {
+              "value": "product-group-lost",
+              "label": {
+                "en": "product-group-lost"
+              }
+            },
+            {
+              "value": "key-customer-no-meeting",
+              "label": {
+                "en": "key-customer-no-meeting"
+              }
+            },
+            {
+              "value": "seasonal",
+              "label": {
+                "en": "seasonal"
+              }
+            }
+          ]
+        },
+        {
+          "name": "reason",
+          "type": "text",
+          "required": true,
+          "label": {
+            "en": "Reason",
+            "et": "Põhjus"
+          }
+        },
+        {
+          "name": "score",
+          "type": "integer",
+          "required": true,
+          "label": {
+            "en": "Score",
+            "et": "Skoor"
+          }
+        },
+        {
+          "name": "rowScore",
+          "type": "integer",
+          "required": true,
+          "label": {
+            "en": "Row score",
+            "et": "Rea skoor"
+          },
+          "hints": {
+            "hidden": true
+          }
+        },
+        {
+          "name": "asOf",
+          "type": "date",
+          "required": true,
+          "label": {
+            "en": "As of",
+            "et": "Seisuga"
+          }
+        },
+        {
+          "name": "targetFollowUpIds",
+          "type": "lines",
+          "required": true,
+          "label": {
+            "en": "Target follow up ids"
+          },
+          "fields": [
+            {
+              "name": "variant",
+              "type": "integer",
+              "required": true,
+              "label": {
+                "en": "Variant"
+              }
+            },
+            {
+              "name": "version",
+              "type": "integer",
+              "required": true,
+              "label": {
+                "en": "Version"
+              }
+            }
+          ],
+          "hints": {
+            "hidden": true
+          }
+        }
+      ],
+      "filters": [
+        "targetId",
+        "ownerId",
+        "kind"
+      ],
+      "search": [],
+      "sortable": [],
+      "ranges": [],
+      "filterLookups": {}
+    },
+    {
+      "name": "follow-up.history",
+      "label": {
+        "en": "Follow up history row"
+      },
+      "entity": "follow-up",
+      "columns": [
+        {
+          "name": "id",
+          "type": "text",
+          "required": true,
+          "label": {
+            "en": "Id"
+          },
+          "hints": {
+            "hidden": true
+          }
+        },
+        {
+          "name": "targetKind",
+          "type": "enum",
+          "required": true,
+          "label": {
+            "en": "Target kind",
+            "et": "Sihtmärgi liik"
+          },
+          "options": [
+            {
+              "value": "customer",
+              "label": {
+                "en": "customer"
+              }
+            },
+            {
+              "value": "contact",
+              "label": {
+                "en": "contact"
+              }
+            }
+          ],
+          "hints": {
+            "hidden": true
+          }
+        },
+        {
+          "name": "targetId",
+          "type": "text",
+          "required": true,
+          "label": {
+            "en": "Customer",
+            "et": "Klient"
+          },
+          "hints": {
+            "hidden": true
+          }
+        },
+        {
+          "name": "ownerId",
+          "type": "text",
+          "required": false,
+          "label": {
+            "en": "Salesperson",
+            "et": "Müügiesindaja"
+          }
+        },
+        {
+          "name": "kind",
+          "type": "enum",
+          "required": true,
+          "label": {
+            "en": "Kind",
+            "et": "Liik"
+          },
+          "options": [
+            {
+              "value": "quote-follow-up",
+              "label": {
+                "en": "quote-follow-up"
+              }
+            },
+            {
+              "value": "quote-expiring",
+              "label": {
+                "en": "quote-expiring"
+              }
+            },
+            {
+              "value": "opportunity-overdue",
+              "label": {
+                "en": "opportunity-overdue"
+              }
+            },
+            {
+              "value": "opportunity-idle",
+              "label": {
+                "en": "opportunity-idle"
+              }
+            },
+            {
+              "value": "order-rhythm",
+              "label": {
+                "en": "order-rhythm"
+              }
+            },
+            {
+              "value": "turnover-drop",
+              "label": {
+                "en": "turnover-drop"
+              }
+            },
+            {
+              "value": "product-group-lost",
+              "label": {
+                "en": "product-group-lost"
+              }
+            },
+            {
+              "value": "key-customer-no-meeting",
+              "label": {
+                "en": "key-customer-no-meeting"
+              }
+            },
+            {
+              "value": "seasonal",
+              "label": {
+                "en": "seasonal"
+              }
+            }
+          ]
+        },
+        {
+          "name": "status",
+          "type": "enum",
+          "required": true,
+          "label": {
+            "en": "Status",
+            "et": "Olek"
+          },
+          "options": [
+            {
+              "value": "open",
+              "label": {
+                "en": "open"
+              }
+            },
+            {
+              "value": "completed",
+              "label": {
+                "en": "completed"
+              }
+            },
+            {
+              "value": "dismissed",
+              "label": {
+                "en": "dismissed"
+              }
+            },
+            {
+              "value": "resolved",
+              "label": {
+                "en": "resolved"
+              }
+            }
+          ]
+        },
+        {
+          "name": "openedOn",
+          "type": "date",
+          "required": true,
+          "label": {
+            "en": "Opened",
+            "et": "Avatud"
+          }
+        },
+        {
+          "name": "closedOn",
+          "type": "date",
+          "required": false,
+          "label": {
+            "en": "Closed",
+            "et": "Suletud"
+          }
+        },
+        {
+          "name": "closeReason",
+          "type": "enum",
+          "required": false,
+          "label": {
+            "en": "Close reason",
+            "et": "Sulgemise põhjus"
+          },
+          "options": [
+            {
+              "value": "done",
+              "label": {
+                "en": "done"
+              }
+            },
+            {
+              "value": "not-relevant",
+              "label": {
+                "en": "not-relevant"
+              }
+            },
+            {
+              "value": "condition-gone",
+              "label": {
+                "en": "condition-gone"
+              }
+            }
+          ]
+        },
+        {
+          "name": "reason",
+          "type": "text",
+          "required": true,
+          "label": {
+            "en": "Reason",
+            "et": "Põhjus"
+          }
+        }
+      ],
+      "filters": [
+        "targetId",
+        "ownerId",
+        "kind"
+      ],
+      "search": [],
+      "sortable": [],
+      "ranges": [],
+      "filterLookups": {}
+    },
+    {
+      "name": "sales-account.list",
+      "label": {
+        "en": "Sales account row"
+      },
+      "entity": "customer",
+      "columns": [
+        {
+          "name": "id",
+          "type": "text",
+          "required": true,
+          "label": {
+            "en": "Id"
+          },
+          "hints": {
+            "hidden": true
+          }
+        },
+        {
+          "name": "customerId",
+          "type": "text",
+          "required": true,
+          "label": {
+            "en": "Customer",
+            "et": "Klient"
+          },
+          "hints": {
+            "hidden": true
+          }
+        },
+        {
+          "name": "ownerId",
+          "type": "text",
+          "required": false,
+          "label": {
+            "en": "Salesperson",
+            "et": "Müügiesindaja"
+          },
+          "hints": {
+            "hidden": true
+          }
+        },
+        {
+          "name": "ownerName",
+          "type": "text",
+          "required": false,
+          "label": {
+            "en": "Salesperson",
+            "et": "Müügiesindaja"
+          }
+        },
+        {
+          "name": "key",
+          "type": "boolean",
+          "required": true,
+          "label": {
+            "en": "Key customer",
+            "et": "Võtmeklient"
+          }
+        }
+      ],
+      "filters": [
+        "customerId"
+      ],
+      "search": [],
+      "sortable": [],
+      "ranges": [],
+      "filterLookups": {}
     },
     {
       "name": "vendor.list",
@@ -111156,6 +114648,48 @@
               }
             },
             {
+              "value": "follow-up.complete",
+              "label": {
+                "en": "Done",
+                "et": "Tehtud"
+              }
+            },
+            {
+              "value": "follow-up.dismiss",
+              "label": {
+                "en": "Not relevant",
+                "et": "Pole asjakohane"
+              }
+            },
+            {
+              "value": "follow-up.record",
+              "label": {
+                "en": "Record follow-ups",
+                "et": "Salvesta järelkontaktid"
+              }
+            },
+            {
+              "value": "follow-up.reopen",
+              "label": {
+                "en": "Reopen",
+                "et": "Ava uuesti"
+              }
+            },
+            {
+              "value": "follow-up.set-settings",
+              "label": {
+                "en": "Sales assistant settings",
+                "et": "Müügiabi seaded"
+              }
+            },
+            {
+              "value": "follow-up.snooze",
+              "label": {
+                "en": "Snooze",
+                "et": "Lükka edasi"
+              }
+            },
+            {
               "value": "identity.assign-role",
               "label": {
                 "en": "Assign role",
@@ -112011,6 +115545,13 @@
               "label": {
                 "en": "Choose rule provider",
                 "et": "Vali reegli pakkuja"
+              }
+            },
+            {
+              "value": "sales-account.set",
+              "label": {
+                "en": "Set salesperson",
+                "et": "Määra müügiesindaja"
               }
             },
             {
@@ -114262,6 +117803,24 @@
           ]
         },
         {
+          "id": "salesperson",
+          "label": {
+            "en": "Salesperson",
+            "et": "Müügiesindaja"
+          },
+          "query": "sales-account.list",
+          "filter": "customerId"
+        },
+        {
+          "id": "follow-ups",
+          "label": {
+            "en": "Follow-ups",
+            "et": "Järelkontaktid"
+          },
+          "query": "follow-up.history",
+          "filter": "targetId"
+        },
+        {
           "id": "open-items",
           "label": {
             "en": "Open items",
@@ -114358,6 +117917,16 @@
           "when": {
             "field": "vatTreatmentProposal",
             "equals": "pending"
+          }
+        },
+        {
+          "command": "sales-account.set",
+          "label": {
+            "en": "Set salesperson",
+            "et": "Määra müügiesindaja"
+          },
+          "prefill": {
+            "customerId": "$self"
           }
         },
         {
@@ -131010,6 +134579,12 @@
       "filters": []
     },
     {
+      "entity": "follow-up.target-contact",
+      "filters": [
+        "targetId"
+      ]
+    },
+    {
       "entity": "vendor",
       "filters": []
     },
@@ -134183,6 +137758,222 @@
         "message": {
           "en": "Upload a PDF, XML, CSV or image file.",
           "et": "Laadi üles PDF-, XML-, CSV- või pildifail."
+        }
+      },
+      "follow-up.activity-not-ready": {
+        "message": {
+          "en": "The sales activity is not up to date; the follow-ups cannot be computed now.",
+          "et": "Müügitegevuse andmed pole ajakohased; järelkontakte ei saa praegu arvutada."
+        },
+        "nextStep": {
+          "en": "Try again later; if it persists, rebuild the read model.",
+          "et": "Proovi hiljem uuesti; kui see kordub, ehita lugemismudel uuesti."
+        }
+      },
+      "follow-up.as-of-before-last": {
+        "message": {
+          "en": "The day is before the last recorded day.",
+          "et": "Päev on enne viimati salvestatud päeva."
+        }
+      },
+      "follow-up.as-of-in-future": {
+        "message": {
+          "en": "The day is more than one day ahead.",
+          "et": "Päev on rohkem kui ühe päeva võrra ees."
+        }
+      },
+      "follow-up.different-targets": {
+        "message": {
+          "en": "The follow-ups are about different customers.",
+          "et": "Järelkontaktid on eri klientide kohta."
+        }
+      },
+      "follow-up.disabled": {
+        "message": {
+          "en": "The sales assistant is off for this company.",
+          "et": "Müügiabi on selles ettevõttes välja lülitatud."
+        },
+        "nextStep": {
+          "en": "Turn it on in the sales assistant settings.",
+          "et": "Lülita see sisse müügiabi seadetes."
+        }
+      },
+      "follow-up.duplicate-signal": {
+        "message": {
+          "en": "Two signals have the same target, kind and subject.",
+          "et": "Kahel signaalil on sama sihtmärk, liik ja teema."
+        }
+      },
+      "follow-up.external-ref-invalid": {
+        "message": {
+          "en": "The external reference is 1 to 200 of A-Z a-z 0-9 . _ : -.",
+          "et": "Väline viide on 1 kuni 200 märki A-Z a-z 0-9 . _ : -."
+        }
+      },
+      "follow-up.facts-invalid": {
+        "message": {
+          "en": "The signal's facts do not fit its kind or the books.",
+          "et": "Signaali faktid ei sobi selle liigi või raamatupidamisega."
+        }
+      },
+      "follow-up.interaction-kind-invalid": {
+        "message": {
+          "en": "Only a call, meeting or email completes a follow-up.",
+          "et": "Järelkontakti lõpetab ainult kõne, kohtumine või e-kiri."
+        }
+      },
+      "follow-up.interaction-not-of-target": {
+        "message": {
+          "en": "The interaction is not with this customer.",
+          "et": "Suhtlus ei ole selle kliendiga."
+        }
+      },
+      "follow-up.interaction-too-old": {
+        "message": {
+          "en": "The interaction happened before the follow-up was opened.",
+          "et": "Suhtlus toimus enne järelkontakti avamist."
+        }
+      },
+      "follow-up.list-too-large": {
+        "message": {
+          "en": "The company has more than {max:number} open follow-ups; this read cannot list them all.",
+          "et": "Ettevõttel on üle {max:number} avatud järelkontakti; seda nimekirja ei saa kõiki näidata."
+        }
+      },
+      "follow-up.muted-ignored": {
+        "message": {
+          "en": "{count:number} signals were ignored: people's feedback mutes them.",
+          "et": "{count:number} signaali jäeti kõrvale: inimeste tagasiside vaigistab need."
+        }
+      },
+      "follow-up.not-closed": {
+        "message": {
+          "en": "The follow-up is open and not snoozed.",
+          "et": "Järelkontakt on avatud ega ole edasi lükatud."
+        }
+      },
+      "follow-up.not-found": {
+        "message": {
+          "en": "There is no such follow-up.",
+          "et": "Sellist järelkontakti pole."
+        }
+      },
+      "follow-up.not-open": {
+        "message": {
+          "en": "The follow-up is not open.",
+          "et": "Järelkontakt ei ole avatud."
+        }
+      },
+      "follow-up.not-yours": {
+        "message": {
+          "en": "This follow-up is on another salesperson's list.",
+          "et": "See järelkontakt on teise müügiesindaja nimekirjas."
+        }
+      },
+      "follow-up.outside-source": {
+        "message": {
+          "en": "The company records its follow-ups from another source.",
+          "et": "Ettevõte salvestab järelkontaktid teisest allikast."
+        }
+      },
+      "follow-up.owner-not-member": {
+        "message": {
+          "en": "The salesperson is not a member of this company.",
+          "et": "Müügiesindaja ei ole selle ettevõtte liige."
+        }
+      },
+      "follow-up.person-only": {
+        "message": {
+          "en": "Only a signed-in person saves the sales assistant settings; an agent may simulate them.",
+          "et": "Müügiabi seaded salvestab ainult sisse loginud isik; agent võib neid simuleerida."
+        }
+      },
+      "follow-up.resolved-not-reopenable": {
+        "message": {
+          "en": "A follow-up whose reason went away is not reopened.",
+          "et": "Lahenenud järelkontakti ei avata uuesti."
+        }
+      },
+      "follow-up.restore-not-allowed": {
+        "message": {
+          "en": "This sales assistant record is not set back to an earlier version.",
+          "et": "Seda müügiabi kirjet ei taastata varasemaks versiooniks."
+        },
+        "nextStep": {
+          "en": "Save the settings again, or act on the follow-ups with their own commands.",
+          "et": "Salvesta seaded uuesti või kasuta järelkontaktide enda käske."
+        }
+      },
+      "follow-up.score-invalid": {
+        "message": {
+          "en": "A score is 0 to 1000.",
+          "et": "Skoor on 0 kuni 1000."
+        }
+      },
+      "follow-up.settings-invalid": {
+        "message": {
+          "en": "This setting is not valid.",
+          "et": "See seade ei sobi."
+        },
+        "nextStep": {
+          "en": "Correct the setting and save again.",
+          "et": "Paranda seadet ja salvesta uuesti."
+        }
+      },
+      "follow-up.snooze-not-in-future": {
+        "message": {
+          "en": "Snooze until a later day.",
+          "et": "Lükka edasi hilisemale päevale."
+        }
+      },
+      "follow-up.snooze-too-long": {
+        "message": {
+          "en": "A snooze lasts at most 365 days.",
+          "et": "Edasilükkamine kestab kuni 365 päeva."
+        }
+      },
+      "follow-up.source-not-configured": {
+        "message": {
+          "en": "The company does not take its follow-ups from this source.",
+          "et": "Ettevõte ei võta järelkontakte sellest allikast."
+        },
+        "nextStep": {
+          "en": "Set the record source in the sales assistant settings.",
+          "et": "Määra allikas müügiabi seadetes."
+        }
+      },
+      "follow-up.source-required": {
+        "message": {
+          "en": "A record names its source.",
+          "et": "Salvestus peab nimetama allika."
+        }
+      },
+      "follow-up.subject-invalid": {
+        "message": {
+          "en": "The signal's subject is not valid for its kind.",
+          "et": "Signaali teema ei sobi selle liigiga."
+        }
+      },
+      "follow-up.superseded": {
+        "message": {
+          "en": "A newer follow-up of the same kind and subject exists; only it can be reopened.",
+          "et": "Samast liigist ja teemal on uuem järelkontakt; uuesti saab avada ainult selle."
+        },
+        "nextStep": {
+          "en": "Reopen the newest follow-up of the same kind and subject instead.",
+          "et": "Ava uuesti hoopis sama liigi ja teema uusim järelkontakt."
+        }
+      },
+      "follow-up.target-invalid": {
+        "message": {
+          "en": "This kind of signal is not about a contact.",
+          "et": "Seda liiki signaal ei ole kontakti kohta."
+        }
+      },
+      "follow-up.too-many-signals": {
+        "message": {
+          "en": "A record carries at most {max:number} signals.",
+          "et": "Salvestuses võib olla kuni {max:number} signaali."
         }
       },
       "identity.already-member": {
@@ -138955,6 +142746,16 @@
           "et": "Kontrolli reegli nime."
         }
       },
+      "sales-account.owner-not-member": {
+        "message": {
+          "en": "The salesperson is not a member of this company.",
+          "et": "Müügiesindaja ei ole selle ettevõtte liige."
+        },
+        "nextStep": {
+          "en": "Choose a person who is a member of the company.",
+          "et": "Vali isik, kes on ettevõtte liige."
+        }
+      },
       "sales-credit-memo.line-not-found": {
         "message": {
           "en": "The invoice has no line {line}.",
@@ -141619,6 +145420,10 @@
       "cost.adjust": {
         "en": "Cost adjustment",
         "et": "Kulu korrigeerimine"
+      },
+      "crm.manage": {
+        "en": "Sales manager",
+        "et": "Müügijuht"
       },
       "crm.write": {
         "en": "Contacts and opportunities",
