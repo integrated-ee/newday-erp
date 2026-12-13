@@ -332,7 +332,7 @@ export interface paths {
         };
         /**
          * Download an annual report file
-         * @description The annual report's file (e.g. an XBRL instance) as an attachment, exactly get_annual_report's file.content; 400 with the report's errors when the file cannot be written.
+         * @description The annual report's file (e.g. an XBRL instance) as an attachment, exactly get_annual_report's file.content; 400 with the report's errors when the file cannot be written. Sent as application/xml when the format says so, otherwise as application/octet-stream.
          */
         get: operations["download_annual_report"];
         put?: never;

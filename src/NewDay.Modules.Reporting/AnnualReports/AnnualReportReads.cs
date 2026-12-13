@@ -191,6 +191,11 @@ public sealed class AnnualReportReader(ReadScope scope, TimeProvider? time = nul
             queries.Add(new(null, priorBooks.Start, priorBooks.End, instant, ClosingEntries: ClosingEntries.Exclude));
         }
 
+        // The year's later months, for the first entry's date when the first month is empty (year-partly-booked).
+        var months = Months(year);
+        var monthBase = queries.Count;
+        queries.AddRange(months.Skip(1).Select(m => new JournalLineQuery(null, m.From, m.To, instant, ClosingEntries: ClosingEntries.Include)));
+
         var read = await Scope.Explain.ReadJournalBatchAsync(ReadContext, new JournalReadBatch(queries, Position: true, PositionAt: instant), cancellationToken).ConfigureAwait(false);
         var current = new AnnualReportLegTotals(Nets(read.Totals[0]), Nets(read.Totals[1]));
         var priorLegs = priorBooks is null ? null : new AnnualReportLegTotals(Nets(read.Totals[3]), Nets(read.Totals[4]));
@@ -235,9 +240,17 @@ public sealed class AnnualReportReader(ReadScope scope, TimeProvider? time = nul
         }
         else
         {
-            var written = format.Write(new AnnualReportFormatInput(version, year, priorYear, computed.Statements, setup.Filer, filing));
-            errors.AddRange(written.Errors ?? []);
-            file = written.File;
+            try
+            {
+                var written = format.Write(new AnnualReportFormatInput(version, year, priorYear, computed.Statements, setup.Filer, filing));
+                errors.AddRange(written.Errors ?? []);
+                file = written.File;
+            }
+            catch (XbrlInstanceException invalid)
+            {
+                // A format that builds an instance the writer refuses: typed errors on the read, not a failed request.
+                errors.AddRange(invalid.Errors);
+            }
         }
 
         var warnings = new List<TypedError>();
@@ -251,8 +264,11 @@ public sealed class AnnualReportReader(ReadScope scope, TimeProvider? time = nul
                 args: ErrorArgs.Of(("end", ErrorArgs.Date(year.End)), ("on", ErrorArgs.Date(filing)))));
         }
 
-        if (read.Totals[2].Count == 0 && read.Totals[1].Count > 0
-            && await FirstEntryAsync(read.Totals[1], year, instant, cancellationToken).ConfigureAwait(false) is { } firstEntry)
+        var firstMonth = read.Totals[2].Count > 0
+            ? 0
+            : Enumerable.Range(1, months.Count - 1).FirstOrDefault(m => read.Totals[monthBase + m - 1].Count > 0, -1);
+        if (firstMonth > 0
+            && await FirstDayAsync(months[firstMonth], instant, cancellationToken).ConfigureAwait(false) is { } firstEntry)
         {
             warnings.Add(new TypedError(
                 AnnualReportErrors.YearPartlyBooked,
@@ -469,15 +485,10 @@ public sealed class AnnualReportReader(ReadScope scope, TimeProvider? time = nul
     /// <summary>The year's state in the ledger (decision 12): open when it was never closed; null without the ledger module.</summary>
     private static YearEndStatus? LedgerStatus(IReadContext reads, CompanyId company, DateOnly start)
     {
-        try
-        {
-            return reads.Get<YearEndState>(LedgerStreams.YearEnd(company, start))?.Status ?? YearEndStatus.Open;
-        }
-        catch (InvalidOperationException)
-        {
-            // The ledger module is not installed: its year-end category is not registered.
-            return null;
-        }
+        // Without the ledger module its slot answers its default, false (as the country packs ask it).
+        return reads.Provide(LedgerSlots.Registered, company)
+            ? reads.Get<YearEndState>(LedgerStreams.YearEnd(company, start))?.Status ?? YearEndStatus.Open
+            : null;
     }
 
     private static string StatusText(YearEndStatus status) => status switch
@@ -526,13 +537,14 @@ public sealed class AnnualReportReader(ReadScope scope, TimeProvider? time = nul
         var asked = new HashSet<string>(StringComparer.Ordinal);
         foreach (var column in columns)
         {
-            var opening = column.Opening.ToDictionary(n => n.Account, n => n.Net, StringComparer.Ordinal);
-            foreach (var account in column.Opening.Select(n => n.Account).Concat(column.Movement.Select(n => n.Account)).Distinct(StringComparer.Ordinal))
+            var opening = Sum(column.Opening);
+            var movement = Sum(column.Movement);
+            foreach (var account in opening.Keys.Concat(movement.Keys).Distinct(StringComparer.Ordinal))
             {
-                var movement = column.Movement.Where(n => n.Account == account).Sum(n => n.Net);
+                var moved = movement.GetValueOrDefault(account);
                 var amount = categories.TryGetValue(account, out var category) && AnnualReportLineRule.StatementOf(category) == StatementKind.ChangeOverYear
-                    ? movement
-                    : opening.GetValueOrDefault(account) + movement;
+                    ? moved
+                    : opening.GetValueOrDefault(account) + moved;
                 if (amount != 0m)
                 {
                     asked.Add(account);
@@ -541,6 +553,17 @@ public sealed class AnnualReportReader(ReadScope scope, TimeProvider? time = nul
         }
 
         return asked;
+    }
+
+    private static Dictionary<string, decimal> Sum(IEnumerable<AnnualReportAccountNet> nets)
+    {
+        var sums = new Dictionary<string, decimal>(StringComparer.Ordinal);
+        foreach (var net in nets)
+        {
+            sums[net.Account] = sums.GetValueOrDefault(net.Account) + net.Net;
+        }
+
+        return sums;
     }
 
     private static Dictionary<string, decimal> Amounts(IReadOnlyList<AnnualReportAccount> chart, IReadOnlyList<JournalAccountTotals> opening, IReadOnlyList<JournalAccountTotals> movement)
@@ -555,21 +578,37 @@ public sealed class AnnualReportReader(ReadScope scope, TimeProvider? time = nul
             StringComparer.Ordinal);
     }
 
-    /// <summary>The year's earliest journal line date (decision: year-partly-booked), over the accounts that moved in it.</summary>
-    private async Task<DateOnly?> FirstEntryAsync(IReadOnlyList<JournalAccountTotals> moved, AnnualReportYear year, DateTimeOffset instant, CancellationToken cancellationToken)
+    /// <summary>The year's months: from each month's first day to the day before the same day of the next month (the last one ends with the year).</summary>
+    private static List<(DateOnly From, DateOnly To)> Months(AnnualReportYear year)
     {
-        DateOnly? first = null;
-        foreach (var account in moved.Select(t => t.Account).Distinct(StringComparer.Ordinal))
+        var months = new List<(DateOnly From, DateOnly To)>();
+        for (var from = year.Start; from <= year.End; from = from.AddMonths(1))
         {
-            var lines = await Scope.Explain.FindJournalLinesAsync(
-                ReadContext, new JournalLineQuery([account], year.Start, year.End, instant), JournalLineOrder.AccountDate, 1, null, cancellationToken).ConfigureAwait(false);
-            if (lines.Count > 0 && (first is null || lines[0].PostingDate < first))
-            {
-                first = lines[0].PostingDate;
-            }
+            var to = from.AddMonths(1).AddDays(-1);
+            months.Add((from, to < year.End ? to : year.End));
         }
 
-        return first;
+        return months;
+    }
+
+    /// <summary>
+    /// The first day of <paramref name="month"/> with a journal line (decision: year-partly-booked): one batch of a query
+    /// per day at the same instant as the report, so its answer belongs to the same snapshot.
+    /// </summary>
+    private async Task<DateOnly?> FirstDayAsync((DateOnly From, DateOnly To) month, DateTimeOffset instant, CancellationToken cancellationToken)
+    {
+        var days = new List<DateOnly>();
+        for (var day = month.From; day <= month.To; day = day.AddDays(1))
+        {
+            days.Add(day);
+        }
+
+        var read = await Scope.Explain.ReadJournalBatchAsync(
+            ReadContext,
+            new JournalReadBatch([.. days.Select(d => new JournalLineQuery(null, d, d, instant, ClosingEntries: ClosingEntries.Include))]),
+            cancellationToken).ConfigureAwait(false);
+        var first = Enumerable.Range(0, days.Count).FirstOrDefault(i => read.Totals[i].Count > 0, -1);
+        return first < 0 ? null : days[first];
     }
 
     // ---- The line rule ------------------------------------------------------------------------------------------------

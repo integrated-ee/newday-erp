@@ -1,5 +1,5 @@
 {
-  "version": "sha256:3810731390174f60",
+  "version": "sha256:09fa5b5e32ec876a",
   "languages": [
     "en",
     "et"
@@ -131751,6 +131751,16 @@
         "nextStep": {
           "en": "Choose the first day of a fiscal year, or open the fiscal year.",
           "et": "Vali majandusaasta esimene päev või ava majandusaasta."
+        }
+      },
+      "annual-report.format-invalid": {
+        "message": {
+          "en": "The annual report format wrote an invalid file: {reason}",
+          "et": "Majandusaasta aruande vorming koostas vigase faili: {reason}"
+        },
+        "nextStep": {
+          "en": "Report it to the maker of the localization that offers the format.",
+          "et": "Teata sellest vormingut pakkuva lokaliseeringu tegijale."
         }
       },
       "annual-report.format-unavailable": {

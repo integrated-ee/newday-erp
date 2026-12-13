@@ -433,7 +433,7 @@ public static class AnnualReportComputation
             $"Income and expense accounts hold {Text(amount)} on {ErrorArgs.Date(asOf)}: an earlier year's result is not closed.",
             "fiscalYearStart",
             "earlier-years-closed",
-            new SuggestedCommand(ContractNameAttribute.Of(typeof(Ledger.CloseFiscalYear))!, $"Close the fiscal year starting on {ErrorArgs.Date(asOf.AddYears(-1))}."),
+            new SuggestedCommand(ContractNameAttribute.Of(typeof(Ledger.CloseFiscalYear))!, "Close the earlier fiscal years whose result is still on income and expense accounts."),
             ErrorArgs.Of(("amount", Text(amount)), ("asOf", ErrorArgs.Date(asOf)), ("column", column)));
 
         public static TypedError CheckFailed(AnnualReportCheck check, decimal left, decimal right, string column) => new(
@@ -458,6 +458,6 @@ public static class AnnualReportComputation
         };
 
         private static SuggestedCommand SetMapping(AnnualReportDefinition definition, string account) =>
-            new("annual-report.set-mapping", $"Map account {account} to a line of {definition.Code}.");
+            new(ContractNameAttribute.Of(typeof(SetAnnualReportMapping))!, $"Map account {account} to a line of {definition.Code}.");
     }
 }

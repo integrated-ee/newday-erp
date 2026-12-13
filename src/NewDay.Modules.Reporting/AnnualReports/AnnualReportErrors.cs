@@ -154,6 +154,18 @@ public static class AnnualReportErrors
     [NextStep("en", "Install the localization that offers the annual report.")]
     [NextStep("et", "Paigalda lokaliseering, mis majandusaasta aruande vormi pakub.")]
     public const string FormatUnavailable = "annual-report.format-unavailable";
+
+    /// <summary>
+    /// The format built an XBRL instance the writer refuses (<see cref="XbrlInstanceWriter.Check"/>): a reserved or
+    /// duplicate namespace prefix, an undeclared prefix, an unknown context or an amount with more than two decimals.
+    /// Field <c>definition</c>, rule <c>format-valid</c>, args <c>reason</c> and, where known, <c>prefix</c> or <c>element</c>.
+    /// Not in the spec's first table (erratum).
+    /// </summary>
+    [Text("en", "The annual report format wrote an invalid file: {reason}")]
+    [Text("et", "Majandusaasta aruande vorming koostas vigase faili: {reason}")]
+    [NextStep("en", "Report it to the maker of the localization that offers the format.")]
+    [NextStep("et", "Teata sellest vormingut pakkuva lokaliseeringu tegijale.")]
+    public const string FormatInvalid = "annual-report.format-invalid";
 }
 
 /// <summary>A read of the annual report was refused (definition unknown, year not found, no version, known-at too recent, a rule refused).</summary>

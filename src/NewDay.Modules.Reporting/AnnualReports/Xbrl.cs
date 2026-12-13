@@ -1,6 +1,7 @@
 using System.Globalization;
 using System.Text;
 using System.Xml;
+using NewDay.Kernel;
 
 namespace NewDay.Modules.Reporting;
 
@@ -62,9 +63,15 @@ public static class XbrlInstanceWriter
 {
     /// <summary>The instance as UTF-8 bytes without BOM, <c>\n</c> line ends, two-space indentation.</summary>
     /// <param name="instance">The instance.</param>
+    /// <exception cref="XbrlInstanceException">The instance is not writable: <see cref="Check"/> found errors.</exception>
     public static byte[] Write(XbrlInstance instance)
     {
         ArgumentNullException.ThrowIfNull(instance);
+        if (Check(instance) is { Count: > 0 } errors)
+        {
+            throw new XbrlInstanceException(errors);
+        }
+
         var namespaces = instance.Namespaces ?? [];
         string UriOf(string prefix) =>
             namespaces.FirstOrDefault(n => string.Equals(n.Prefix, prefix, StringComparison.Ordinal))?.Uri
@@ -224,9 +231,86 @@ public static class XbrlInstanceWriter
         return stream.ToArray();
     }
 
+    /// <summary>
+    /// The instance's problems as typed errors (<c>annual-report.format-invalid</c>, field <c>definition</c>, rule
+    /// <c>format-valid</c>): a format namespace prefix that is empty, reserved by the core's declarations (<c>xbrli</c>,
+    /// <c>link</c>, <c>xlink</c>, <c>iso4217</c>, <c>xbrldi</c>, <c>xml</c>, <c>xmlns</c>) or declared twice; a fact whose
+    /// element or dimension names no declared prefix; an unknown context base; a prior context without a prior year; an
+    /// amount with more than two decimals. <see cref="Write"/> refuses such an instance; the read reports these errors.
+    /// </summary>
+    /// <param name="instance">The instance.</param>
+    public static IReadOnlyList<TypedError> Check(XbrlInstance instance)
+    {
+        ArgumentNullException.ThrowIfNull(instance);
+        var errors = new List<TypedError>();
+        void Add(string reason, params (string Name, string? Value)[] args) => errors.Add(new TypedError(
+            AnnualReportErrors.FormatInvalid,
+            $"The annual report format wrote an invalid XBRL instance: {reason}",
+            "definition",
+            "format-valid",
+            args: ErrorArgs.Of([("reason", reason), .. args])));
+
+        var prefixes = new HashSet<string>(StringComparer.Ordinal);
+        foreach (var ns in instance.Namespaces ?? [])
+        {
+            if (string.IsNullOrWhiteSpace(ns?.Prefix) || string.IsNullOrWhiteSpace(ns.Uri))
+            {
+                Add("a namespace has no prefix or no URI.");
+            }
+            else if (Reserved.Contains(ns.Prefix))
+            {
+                Add($"the prefix {ns.Prefix} is the core's own.", ("prefix", ns.Prefix));
+            }
+            else if (!prefixes.Add(ns.Prefix))
+            {
+                Add($"the prefix {ns.Prefix} is declared twice.", ("prefix", ns.Prefix));
+            }
+        }
+
+        bool Known(string? name) => name is not null && name.IndexOf(':', StringComparison.Ordinal) is > 0 and var colon && prefixes.Contains(name[..colon]);
+        foreach (var fact in instance.Facts ?? [])
+        {
+            if (!Known(fact.Element))
+            {
+                Add($"the element {fact.Element} names no declared prefix.", ("element", fact.Element));
+            }
+
+            foreach (var member in fact.Members ?? [])
+            {
+                if (!Known(member.Dimension) || !Known(member.Member))
+                {
+                    Add($"the member {member.Dimension}={member.Member} of {fact.Element} names no declared prefix.", ("element", fact.Element));
+                }
+            }
+
+            if (!Bases.Contains(fact.ContextBase))
+            {
+                Add($"the context base {fact.ContextBase} of {fact.Element} is not one of CY_END, CY, PY_END and PY.", ("element", fact.Element));
+            }
+            else if (instance.Prior is null && fact.ContextBase is XbrlContextBases.PriorEnd or XbrlContextBases.Prior)
+            {
+                Add($"{fact.Element} uses a prior context but the instance has no prior year.", ("element", fact.Element));
+            }
+
+            if (decimal.Round(fact.Value, 2) != fact.Value)
+            {
+                Add($"the amount {fact.Value.ToString(CultureInfo.InvariantCulture)} of {fact.Element} has more than two decimals.", ("element", fact.Element));
+            }
+        }
+
+        return errors;
+    }
+
     /// <summary>An amount in invariant culture with exactly two decimals (decision 15); never a negative zero.</summary>
-    /// <param name="value">The amount.</param>
-    public static string Amount(decimal value) => (value == 0m ? 0m : value).ToString("0.00", CultureInfo.InvariantCulture);
+    /// <param name="value">The amount, at most two decimals.</param>
+    /// <exception cref="ArgumentOutOfRangeException">The amount has more than two decimals: it is never rounded silently.</exception>
+    public static string Amount(decimal value) =>
+        decimal.Round(value, 2) != value
+            ? throw new ArgumentOutOfRangeException(nameof(value), value, "An XBRL amount has at most two decimals.")
+            : (value == 0m ? 0m : value).ToString("0.00", CultureInfo.InvariantCulture);
+
+    /// <summary>The prefixes the writer declares itself, and the XML ones.</summary>
+    private static readonly HashSet<string> Reserved = new(StringComparer.Ordinal) { "xbrli", "link", "xlink", "iso4217", "xbrldi", "xml", "xmlns" };
 
     private const string XbrliNs = "http://www.xbrl.org/2003/instance";
     private const string LinkNs = "http://www.xbrl.org/2003/linkbase";
@@ -239,9 +323,18 @@ public static class XbrlInstanceWriter
 
     private static string Date(DateOnly date) => date.ToString("yyyy-MM-dd", CultureInfo.InvariantCulture);
 
-    /// <summary>The members sorted by dimension QName (ordinal), each dimension once.</summary>
+    /// <summary>The members sorted by dimension QName, then member QName (ordinal); duplicates are kept as given.</summary>
     private static IReadOnlyList<XbrlMember> Canonical(IReadOnlyList<XbrlMember>? members) =>
         [.. (members ?? []).OrderBy(m => m.Dimension, StringComparer.Ordinal).ThenBy(m => m.Member, StringComparer.Ordinal)];
+}
+
+/// <summary>An XBRL instance the writer refuses, with the typed errors of <see cref="XbrlInstanceWriter.Check"/>.</summary>
+/// <param name="errors">The errors.</param>
+public sealed class XbrlInstanceException(IReadOnlyList<TypedError> errors)
+    : ArgumentException(string.Join(" ", errors.Select(e => e.Message)))
+{
+    /// <summary>The errors (<c>annual-report.format-invalid</c>).</summary>
+    public IReadOnlyList<TypedError> Errors { get; } = errors;
 }
 
 /// <summary>Turns a computed report into XBRL facts as decision 15 says. Pure.</summary>

@@ -59,9 +59,8 @@ projection (ADR 0029).
 | Command | What it does | Errors |
 |---|---|---|
 | `reporting.define-report` | Compiles the definition (`DefinitionCompiler.Compile`), then checks coverage against `reporting.chart`; saves the record. | `report-definition.code-invalid` (`^[A-Z0-9_-]{1,20}$`), `report-definition.code-reserved` (TB, BS, IS), `report-definition.name-required`, `report-definition.no-rows`, `report-definition.no-columns`, `report-definition.too-many-rows` (> 500), `report-definition.too-many-columns` (> 50), `report-definition.line-code-invalid` (`^[A-Z][A-Z0-9_]{0,19}$`), `report-definition.duplicate-code`, `report-definition.selector-invalid`, `report-definition.formula-invalid`, `report-definition.formula-unknown-code`, `report-definition.formula-circular`, `report-definition.formula-too-deep`, `report.dimension-not-found`, `report.dimension-not-global`, `report.dimension-value-not-found`, `report-definition.account-not-covered`, `report-definition.account-covered-twice` |
-
 | `annual-report.set-mapping` | Upserts or (line null) removes the company's mapping rows of a definition, checked against its newest version; no change gives no event. | `annual-report.definition-unknown`, `account.not-found`, `annual-report.mapping-duplicate-account`, `annual-report.line-unknown`, `annual-report.mapping-wrong-statement`, `annual-report.mapping-too-many-rows` |
-| `annual-report.set-comparatives` | Saves the prior year's figures of a fiscal year by line (for a first year in the system); an empty list removes them. | `annual-report.definition-unknown`, `annual-report.fiscal-year-not-found`, `annual-report.comparatives-period-invalid` (prior start before the year, at most 18 months back), `annual-report.line-unknown`, `annual-report.comparatives-duplicate-line`, `annual-report.amount-precision` |
+| `annual-report.set-comparatives` | Saves the prior year's figures of a fiscal year by line (for a first year in the system); an empty list removes them; the same figures again save nothing (no event). | `annual-report.definition-unknown`, `annual-report.fiscal-year-not-found`, `annual-report.comparatives-period-invalid` (prior start before the year, at most 18 months back), `annual-report.line-unknown`, `annual-report.comparatives-duplicate-line`, `annual-report.amount-precision` |
 
 Both annual report commands are on scope `reporting.admin` and simulate like every command (pure handlers; the
 definitions come from the slot through the read context).
@@ -132,19 +131,23 @@ core computes and writes nothing country-specific.
   balance up to the day before the year, including closing entries; the year's movement, excluding them) or the
   entered comparatives; the year result line takes minus the income and expense movement. Totals and checks are
   formulas over the statement's lines. Every amount carries its `CellQuery` legs, so `explain_report_cell` explains it.
-  Errors: `annual-report.account-unmapped`, `annual-report.mapping-wrong-statement`, `annual-report.line-retired`,
+  Errors: `annual-report.account-unmapped`, `annual-report.mapping-wrong-statement`, `annual-report.mapping-line-retired`,
   `annual-report.earlier-result-not-closed`, `annual-report.check-failed` (difference = left − right); warnings
   `year-not-ended`, `year-partly-booked`, `no-comparatives`, `comparatives-entered`, `year-not-closed` (only with the
   ledger module, whose `YearEndState` it reads: hence the project reference to Ledger).
-- **One snapshot**: all legs, the first month's lines and the journal position come from one
+- **One snapshot**: all legs, the totals of each month of the year and the journal position come from one
   `ReadScope.Explain.ReadJournalBatchAsync` at the read instant (`knownAt`, at least 5 s back, else now); the preview
-  returns `journalPosition` and `readAt`.
+  returns `journalPosition` and `readAt`. Only when the first month is empty and a later one is not
+  (`year-partly-booked`), one more batch of day totals of that month, at the same instant, finds `firstEntry`.
 - **File**: `XbrlInstanceWriter` writes a deterministic XBRL instance (fixed namespace order, contexts `CY_END`, `CY`,
   `PY_END`, `PY` and numbered member contexts, unit `iso4217:EUR`, `decimals="2"`, invariant amounts, `\n` line
   ends, UTF-8 without BOM); `AnnualReportFile.Of` hashes it (`sha256:`). Nothing is saved: recording a filing is
   increment C.
-- **Error** `annual-report.format-unavailable` (not in the spec's table): no installed module writes the definition's
-  format.
+- **Errors** `annual-report.format-unavailable` (no installed module writes the definition's format) and
+  `annual-report.format-invalid` (the format built an XBRL instance `XbrlInstanceWriter.Check` refuses: reserved or
+  duplicate namespace prefix, undeclared prefix, unknown context, an amount with more than two decimals; the read
+  reports it instead of failing). The file route sends `application/xml` when the format says so, otherwise
+  `application/octet-stream`.
 
 ## Extension points
 

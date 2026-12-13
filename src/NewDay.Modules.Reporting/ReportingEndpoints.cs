@@ -260,7 +260,7 @@ internal static class ReportingEndpoints
         "/annual-reports/{definition}/{fiscalYearStart}/file",
         "download_annual_report",
         "Download an annual report file",
-        "The annual report's file (e.g. an XBRL instance) as an attachment, exactly get_annual_report's file.content; 400 with the report's errors when the file cannot be written.",
+        "The annual report's file (e.g. an XBRL instance) as an attachment, exactly get_annual_report's file.content; 400 with the report's errors when the file cannot be written. Sent as application/xml when the format says so, otherwise as application/octet-stream.",
         null,
         null,
         "The file.",
@@ -273,7 +273,8 @@ internal static class ReportingEndpoints
         Query = typeof(AnnualReportQuery),
         Operation = NewDayScopes.ReportingRead,
         AgentReadable = true,
-        Binary = new EndpointBinary(["application/xml", "application/octet-stream"]),
+        // The format chooses its media type; the route sends only these two, so the contract lists exactly what it answers.
+        Binary = new EndpointBinary([ReportingServer.XmlMediaType, ReportingServer.OctetStream]),
     };
 
     /// <summary><c>GET /annual-reports/{definition}/mapping</c>: every account with the line it feeds.</summary>

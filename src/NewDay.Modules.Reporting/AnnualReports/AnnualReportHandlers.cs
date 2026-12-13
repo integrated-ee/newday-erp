@@ -93,7 +93,7 @@ internal static class AnnualReportHandlers
                     $"Account {accountNo} ({AnnualReportComputation.Errors.CategoryText(account.Category)}) cannot feed {line} on statement {statement}.",
                     lineField,
                     "mapping-fits-statement",
-                    new SuggestedCommand("annual-report.set-mapping", $"Map account {accountNo} to a line of the {statement} statement's kind that fits it."),
+                    new SuggestedCommand(ContractNameAttribute.Of(typeof(SetAnnualReportMapping))!, $"Map account {accountNo} to a line of the {statement} statement's kind that fits it."),
                     ErrorArgs.Of(("account", accountNo), ("category", AnnualReportComputation.Errors.CategoryText(account.Category)), ("line", line), ("statement", statement))));
                 continue;
             }
@@ -185,9 +185,15 @@ internal static class AnnualReportHandlers
             return Decision.Refuse(errors);
         }
 
-        return Decision.Save(
-            AnnualReportStreams.Comparatives(company, command.Definition, command.FiscalYearStart),
-            new AnnualReportComparativesState(command.PriorStart, command.FiscalYearStart.AddDays(-1), [.. amounts]));
+        // Amounts keep the order given (the spec's record keeps the caller's order); the same figures again save nothing.
+        var stream = AnnualReportStreams.Comparatives(company, command.Definition, command.FiscalYearStart);
+        var state = new AnnualReportComparativesState(command.PriorStart, command.FiscalYearStart.AddDays(-1), [.. amounts]);
+        var saved = reads.Get<AnnualReportComparativesState>(stream);
+        var unchanged = saved is not null
+            && saved.PriorStart == state.PriorStart
+            && saved.PriorEnd == state.PriorEnd
+            && saved.Amounts.Select(a => (a.Line, a.Amount)).SequenceEqual(state.Amounts.Select(a => (a.Line, a.Amount)));
+        return unchanged ? Decision.None : Decision.Save(stream, state);
     }
 
     /// <summary>The newest version of the definition the slot offers the company, or null when none has the code.</summary>

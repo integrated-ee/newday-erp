@@ -2,7 +2,7 @@
   "openapi": "3.1.0",
   "info": {
     "title": "New Day ERP",
-    "version": "sha256:3810731390174f60",
+    "version": "sha256:09fa5b5e32ec876a",
     "description": "Every state change is a typed command. Each command can be simulated before it is executed; both return the same result shape."
   },
   "paths": {
@@ -53100,7 +53100,7 @@
       "get": {
         "operationId": "download_annual_report",
         "summary": "Download an annual report file",
-        "description": "The annual report's file (e.g. an XBRL instance) as an attachment, exactly get_annual_report's file.content; 400 with the report's errors when the file cannot be written.",
+        "description": "The annual report's file (e.g. an XBRL instance) as an attachment, exactly get_annual_report's file.content; 400 with the report's errors when the file cannot be written. Sent as application/xml when the format says so, otherwise as application/octet-stream.",
         "tags": [
           "reporting"
         ],

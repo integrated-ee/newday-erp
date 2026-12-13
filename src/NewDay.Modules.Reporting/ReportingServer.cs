@@ -39,6 +39,12 @@ internal static class ReportingServer
 
     // ---- The annual report (docs/specs/annual-report.md) ----------------------------------------------------------
 
+    /// <summary>The media type of an XML annual report file (e.g. XBRL).</summary>
+    internal const string XmlMediaType = "application/xml";
+
+    /// <summary>The media type the file route sends for any other format.</summary>
+    internal const string OctetStream = "application/octet-stream";
+
     private static Task<IResult> AnnualReportsAsync(HttpContext http) =>
         AnnualReadAsync(http, async reader => Json(await reader.ListAsync(http.RequestAborted).ConfigureAwait(false)));
 
@@ -72,7 +78,8 @@ internal static class ReportingServer
             }
 
             http.Response.Headers.XContentTypeOptions = "nosniff";
-            return Results.File(new System.Text.UTF8Encoding(false).GetBytes(file.Content), file.MediaType, file.FileName);
+            var mediaType = string.Equals(file.MediaType, XmlMediaType, StringComparison.OrdinalIgnoreCase) ? XmlMediaType : OctetStream;
+            return Results.File(new System.Text.UTF8Encoding(false).GetBytes(file.Content), mediaType, file.FileName);
         });
 
     /// <summary>The fiscal year from the path and <c>on</c> and <c>knownAt</c> from the query.</summary>
