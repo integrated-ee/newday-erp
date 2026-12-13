@@ -148,6 +148,18 @@ public static class WorkingCalendars
 
     /// <summary>
     /// The public holiday dates of <paramref name="calendar"/>'s holiday set from <paramref name="from"/> to
+    /// <paramref name="to"/>, asked of the slot <see cref="PublicHolidays"/> year by year (spec services §12); empty for a
+    /// calendar without a set; null when the slot answers null for any of those years.
+    /// </summary>
+    /// <param name="calendar">The calendar.</param>
+    /// <param name="from">The first day.</param>
+    /// <param name="to">The last day.</param>
+    /// <param name="reads">The read context.</param>
+    public static IReadOnlyCollection<DateOnly>? TryHolidays(CalendarState calendar, DateOnly from, DateOnly to, IReadContext reads) =>
+        throw new NotImplementedException("#297: WorkingCalendars.TryHolidays");
+
+    /// <summary>
+    /// The public holiday dates of <paramref name="calendar"/>'s holiday set from <paramref name="from"/> to
     /// <paramref name="to"/>, asked of the slot <see cref="PublicHolidays"/> year by year; empty without a set or when no
     /// installed module knows it.
     /// </summary>
