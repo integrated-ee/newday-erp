@@ -212,6 +212,7 @@ public sealed class ShippedWarningsRuleTests
                 "count.approver-is-counter(person:Principal)",
                 "customer.duplicate-registration-number(number:Number,customerId:Id)",
                 "customer.duplicate-vat-number(number:Number,customerId:Id)",
+                "follow-up.muted-ignored(count:Amount)", // sales-assistant SA50 (#582): how many signals feedback muted
                 "payment.bank-rate-deviates(rate:Amount,tableRate:Amount)",
                 "planning.proposal-skipped(id:Code,reason:Enum[no-vendor|depends-on-skipped])", // planning P3, args id and reason
                 "vat.annex-identifier-missing(annex:Code,partyKind:Enum[customer|vendor],partyId:Id,partyNumber:Number,amount:Amount,threshold:Amount,documents:Numbers,confirmKey:Code)",

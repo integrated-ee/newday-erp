@@ -28,6 +28,7 @@ public sealed partial class ShippedWarningsTests
         "vendor.duplicate-vat-number",
         "payment.bank-rate-deviates",
         "count.approver-is-counter",
+        "follow-up.muted-ignored", // sales-assistant SA50: feedback mutes a signal; the count of ignored ones, never which
         "planning.proposal-skipped", // planning P3: a proposal without a vendor, or drawing only on one, is not saved
         "vat.annex-identifier-missing",
         "vat.bank-posting-without-vendor-document",

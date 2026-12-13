@@ -31,7 +31,7 @@ public sealed class ReservationDueDateRulesContractTests
     /// <summary>Main's nine rules at 97c4ff59 (rule-bindings.md §6 as bank-entry-rules left it) and planning.draft-order-join (#610, PX109).</summary>
     private static readonly string[] MainRules =
     [
-        "bank.entry-proposal", "planning.cut-candidate-order", "planning.demand-order", "planning.draft-order-join", "planning.lot-size", "planning.sourcing-choice",
+        "bank.entry-proposal", "follow-up.signals", "planning.cut-candidate-order", "planning.demand-order", "planning.draft-order-join", "planning.lot-size", "planning.sourcing-choice",
         "planning.supply-order", "projects.invoice-line-text", "purchase.price", "sales.price",
     ];
 
@@ -74,7 +74,7 @@ public sealed class ReservationDueDateRulesContractTests
         Assert.Equal(
             [.. MainRules.Concat([ReserveSlot, DueDateSlot, NumberingSlot]).Order(StringComparer.Ordinal)],
             DemoCompany().Rules.Select(r => r.Slot).Order(StringComparer.Ordinal).ToArray());
-        Assert.Equal(13, DemoCompany().Rules.Count); // RDN1's twelve; planning C1 (#610, PX109) adds planning.draft-order-join, so thirteen.
+        Assert.Equal(14, DemoCompany().Rules.Count); // RDN1's twelve; planning C1 (#610, PX109) adds planning.draft-order-join, so thirteen; sales-assistant (#582) adds follow-up.signals, so fourteen.
     }
 
     [Theory]

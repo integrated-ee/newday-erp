@@ -388,12 +388,14 @@ public sealed class McpParityToolGenerationTests
     // ---- MP1 on the shipped catalog (increment 1) -------------------------------------------------------------------------
 
     /// <summary>
-    /// The declared endpoint tools of the shipped catalog after increments 1, 2 and 3, in module order (MP1): TaxReturns,
+    /// The declared endpoint tools of the shipped catalog after increments 1, 2 and 3, in module order (MP1): SalesAssistant
+    /// (<c>preview_follow_ups</c>, sales-assistant #582), TaxReturns,
     /// Bank (<c>upload_bank_statement</c>, <c>download_payment_file</c>), Documents (the file and document reads, then
     /// <c>upload_attachment_content</c>), Reporting, Home, Inbox (<c>upload_inbox_file</c>), Planning, System.
     /// </summary>
     private static readonly string[] ShippedEndpointTools =
     [
+        "preview_follow_ups",
         "list_tax_periods", "get_tax_period", "get_tax_first_period_change",
         "upload_bank_statement", "download_payment_file",
         "get_attachment_content", "get_document_status", "preview_document", "upload_attachment_content",

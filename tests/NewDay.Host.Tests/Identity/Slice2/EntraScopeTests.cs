@@ -111,7 +111,7 @@ public sealed class EntraScopeTests(Postgres postgres) : IClassFixture<Postgres>
 
         Assert.Equal(
             [
-                NewDayScopes.ApprovalDecide, NewDayScopes.ContractWrite, NewDayScopes.CostAdjust /* #481 */, NewDayScopes.CrmWrite, NewDayScopes.CustomerWrite, NewDayScopes.DocumentsWrite /* spec mcp-parity M1, #632 */, NewDayScopes.EInvoiceInbound, NewDayScopes.EInvoiceSend,
+                NewDayScopes.ApprovalDecide, NewDayScopes.ContractWrite, NewDayScopes.CostAdjust /* #481 */, NewDayScopes.CrmManage /* spec sales-assistant, #582 */, NewDayScopes.CrmWrite, NewDayScopes.CustomerWrite, NewDayScopes.DocumentsWrite /* spec mcp-parity M1, #632 */, NewDayScopes.EInvoiceInbound, NewDayScopes.EInvoiceSend,
                 NewDayScopes.EmailSend, NewDayScopes.LedgerPost, NewDayScopes.PaymentPost, NewDayScopes.ProjectPost, NewDayScopes.ProjectWrite, NewDayScopes.PurchaseOrder, NewDayScopes.PurchasePost, NewDayScopes.PurchaseReceive, // purchase.order, purchase.receive: orders O1 (#139)
                 NewDayScopes.ReportingRead, NewDayScopes.ResourceWrite, NewDayScopes.SalesOrder, NewDayScopes.SalesPost, NewDayScopes.SalesShip, // sales.order, sales.ship: orders O2 (#139)
                 NewDayScopes.TimeApprove,

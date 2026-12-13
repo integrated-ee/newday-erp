@@ -22,6 +22,7 @@
     <ProjectReference Include="..\..\src\NewDay.Modules.Banking\NewDay.Modules.Banking.csproj" />
     <ProjectReference Include="..\..\src\NewDay.Modules.Reporting\NewDay.Modules.Reporting.csproj" />
     <ProjectReference Include="..\..\src\NewDay.Modules.Sales\NewDay.Modules.Sales.csproj" />
+    <ProjectReference Include="..\..\src\NewDay.Modules.SalesAssistant\NewDay.Modules.SalesAssistant.csproj" />
     <ProjectReference Include="..\..\src\NewDay.Modules.TaxReturns\NewDay.Modules.TaxReturns.csproj" />
     <ProjectReference Include="..\..\src\NewDay.ServiceDefaults\NewDay.ServiceDefaults.csproj" />
 

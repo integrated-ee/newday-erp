@@ -95,6 +95,7 @@ public sealed class NavigationSectionsContractTests
         ("contract.list", "projects", 40, null),
         ("contact.list", "crm", 10, null),
         ("crm.opportunity-list", "crm", 20, null),
+        ("follow-up.list", "crm", 5, null), // sales-assistant.md SA83 (#582): the app page Follow-ups, first in CRM
         ("inbox.items", "banking", 10, null),
         ("bank-account.list", "banking", 20, null),
         ("bank-entry.list", "banking", 30, null),
