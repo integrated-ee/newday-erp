@@ -173,9 +173,9 @@ public static class WorkingCalendars
         }
 
         var dates = new HashSet<DateOnly>();
-        for (var year = Math.Max(from.Year, 1583); year <= to.Year; year++)
+        foreach (var (_, holidays) in AskYears(set, from, to, reads))
         {
-            if (reads.Provide(PublicHolidays, new PublicHolidayRequest(set, year)) is not { } holidays)
+            if (holidays is null)
             {
                 return null;
             }
@@ -211,15 +211,27 @@ public static class WorkingCalendars
         }
 
         var dates = new HashSet<DateOnly>();
-        // Years before the Gregorian calendar (1583) have no public holidays a provider can compute; they are skipped.
-        for (var year = Math.Max(from.Year, 1583); year <= to.Year; year++)
+        foreach (var (_, holidays) in AskYears(set, from, to, reads))
         {
-            foreach (var holiday in reads.Provide(PublicHolidays, new PublicHolidayRequest(set, year)) ?? [])
+            foreach (var holiday in holidays ?? [])
             {
                 dates.Add(holiday.Date);
             }
         }
 
         return dates;
+    }
+
+    /// <summary>
+    /// Asks the slot <see cref="PublicHolidays"/> for <paramref name="set"/> for each year from <paramref name="from"/>
+    /// to <paramref name="to"/>, in order, lazily (a caller that stops early asks no further year). Years before the
+    /// Gregorian calendar (1583) have no public holidays a provider can compute; they are not asked.
+    /// </summary>
+    private static IEnumerable<(int Year, IReadOnlyList<PublicHoliday>? Holidays)> AskYears(string set, DateOnly from, DateOnly to, IReadContext reads)
+    {
+        for (var year = Math.Max(from.Year, 1583); year <= to.Year; year++)
+        {
+            yield return (year, reads.Provide(PublicHolidays, new PublicHolidayRequest(set, year)));
+        }
     }
 }

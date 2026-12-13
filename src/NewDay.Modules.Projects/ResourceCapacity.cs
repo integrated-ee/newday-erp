@@ -23,7 +23,8 @@ internal static partial class ResourceCapacity
     /// The capacity of <paramref name="resource"/> at the scope's today (§12 "How the read works"). With committed reads
     /// the calendar and its holidays come from one snapshot; without them the calendar comes from the scope's state and a
     /// calendar with a set cannot be answered. A failing provider or committed read is logged as a warning and answers
-    /// <see cref="ResourceCapacityProblem.HolidaysUnavailable"/> (J93); cancellation is rethrown.
+    /// <see cref="ResourceCapacityProblem.HolidaysUnavailable"/> (J93); cancellation is rethrown. In December 9999 only
+    /// one row is returned (there is no next month).
     /// </summary>
     /// <param name="scope">The read scope.</param>
     /// <param name="resource">The resource, already read from the scope's state.</param>
@@ -53,10 +54,13 @@ internal static partial class ResourceCapacity
                 : new Answer(Rows(stored, [], months), null, null);
         }
 
+        // Only the committed read (the calendar and the holiday provider) is guarded: a failure there is "holidays
+        // unavailable" (J93); a bug in the arithmetic below fails the read instead of hiding behind that answer.
         CalendarState? calendar = null;
+        IReadOnlyCollection<DateOnly>? holidays;
         try
         {
-            var holidays = await committed.ReadCommittedAsync(
+            holidays = await committed.ReadCommittedAsync(
                 new CommandContext(scope.Tenant, scope.Company, new Actor("projects.read", ActorKind.System)),
                 reads =>
                 {
@@ -64,30 +68,36 @@ internal static partial class ResourceCapacity
                     return calendar is null ? null : WorkingCalendars.TryHolidays(calendar, from, to, reads);
                 },
                 cancellationToken).ConfigureAwait(false);
-
-            if (calendar is null)
-            {
-                return new Answer([], null, ResourceCapacityProblem.CalendarNotFound);
-            }
-
-            return holidays is null
-                ? new Answer([], calendar.HolidaySet, ResourceCapacityProblem.HolidaysUnavailable)
-                : new Answer(Rows(calendar, holidays, months), calendar.HolidaySet, null);
         }
         catch (Exception e) when (e is not OperationCanceledException)
         {
             if (scope.Services?.GetService(typeof(ILoggerFactory)) is ILoggerFactory factory)
             {
-                LogHolidaysFailed(factory.CreateLogger(typeof(ResourceCapacity).FullName!), e, resource.ResourceId, resource.CalendarCode, calendar?.HolidaySet ?? "not read");
+                LogHolidaysFailed(
+                    factory.CreateLogger(typeof(ResourceCapacity).FullName!),
+                    e,
+                    resource.ResourceId,
+                    resource.CalendarCode,
+                    calendar is null ? "not read" : calendar.HolidaySet ?? "none");
             }
 
             return new Answer([], calendar?.HolidaySet, ResourceCapacityProblem.HolidaysUnavailable);
         }
+
+        if (calendar is null)
+        {
+            return new Answer([], null, ResourceCapacityProblem.CalendarNotFound);
+        }
+
+        return holidays is null
+            ? new Answer([], calendar.HolidaySet, ResourceCapacityProblem.HolidaysUnavailable)
+            : new Answer(Rows(calendar, holidays, months), calendar.HolidaySet, null);
     }
 
     /// <summary>
     /// The first days of the month containing <paramref name="today"/> and of the next month (December's next month is
     /// January of the next year). In December of the last representable year there is no next month, so only one.
+    /// In December 9999 only one row is returned.
     /// </summary>
     /// <param name="today">The read's today.</param>
     internal static DateOnly[] Months(DateOnly today)
