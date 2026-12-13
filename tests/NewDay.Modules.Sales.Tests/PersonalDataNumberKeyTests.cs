@@ -7,21 +7,27 @@ using static NewDay.Modules.Sales.Tests.SalesTestData;
 namespace NewDay.Modules.Sales.Tests;
 
 /// <summary>
-/// Issue #752: the personal-data list-index check (spec personal-data decision 3, <c>personal-data.in-list-index</c>)
-/// compares a sealed text without letters (a postal code, a registration number) whole against every list-index key of the
-/// state. A document's number is keyed zero-padded to 19 digits (<see cref="ListKeys.Number"/>: SI-150 is
-/// <c>SI-␁0000000000000000150</c>) after its posting date (<c>2026-11-05</c>), so the invoice's own number or date can hold
-/// the customer's postal code by chance. A number or a date is not personal data: the invoice must post.
+/// Spec docs/specs/slice-4/personal-data.md "Added for #752", PD85-PD90 (decisions 13 and 15). The personal-data checks
+/// compared a sealed text without a letter (a postal code, a registration code) against list index keys and journal texts,
+/// so the invoice's own zero-padded number (<see cref="ListKeys.Number"/>: SI-150 is <c>SI-␁0000000000000000150</c>), its
+/// posting date (<c>2026-11-05</c>) or its number as a word of the entry's text could hold the customer's postal code by
+/// chance. A document number or a date is not personal data: the documents must post, on both kernels.
 /// </summary>
 public sealed class PersonalDataNumberKeyTests(SalesPostgres postgres) : IClassFixture<SalesPostgres>
 {
     /// <summary>One kernel, in memory or on PostgreSQL: execute a command.</summary>
     private sealed record Books(Func<Command, Task<ExecutionResult>> Execute, IAsyncDisposable? Owner);
 
-    private async Task<Books> StartAsync(string kernel, long lastInvoice)
+    private async Task<Books> StartAsync(string kernel, long lastInvoice, long lastCreditMemo = 0)
     {
-        // The series is defined before the pack, which then keeps it; SI-{lastInvoice + 1} is the next invoice.
-        Command[] givens = [NewCompany(), new DefineNumberSeries(Id(), SalesNumberSeries.Invoice, "SI-", 0, lastInvoice), ApplyPack()];
+        // The series are defined before the pack, which then keeps them; SI-{lastInvoice + 1} is the next invoice.
+        Command[] givens =
+        [
+            NewCompany(),
+            new DefineNumberSeries(Id(), SalesNumberSeries.Invoice, "SI-", 0, lastInvoice),
+            new DefineNumberSeries(Id(), SalesNumberSeries.CreditMemo, "SC-", 0, lastCreditMemo),
+            ApplyPack(),
+        ];
         if (kernel == "memory")
         {
             var memory = new InMemoryKernel(ModuleCatalog.Build(AllModules()));
@@ -38,43 +44,66 @@ public sealed class PersonalDataNumberKeyTests(SalesPostgres postgres) : IClassF
         return new Books(c => pg.ExecuteAsync(TestContexts.Default, CommandPlan.Of(c), Ct), pg);
     }
 
-    private static async Task SavedAsync(Books books, Command command)
+    private static async Task<ExecutionResult> SavedAsync(Books books, Command command, string what)
     {
         var result = await books.Execute(command);
-        Assert.True(result.Committed && result.Succeeded, $"{ContractNameAttribute.Of(command.GetType())} must commit, but got {Json(result.Errors)}");
+        Assert.True(result.Committed && result.Succeeded, $"{what} must commit, but got {Json(result.Errors)}");
+        return result;
     }
 
+    private static CreateCustomer CustomerWith(string? postalCode, string? registrationNumber) =>
+        Customer(CustomerC, CustomerName, registrationNumber, "EE100000001", "Tartu mnt 1", postalCode: postalCode, city: "Tallinn", countryCode: "EE");
+
     [Theory]
-    // Control: SI-1's key holds no "0150"; this case passes today.
+    // PD85 control: SI-1's key holds no "0150"; this case passes today.
     [InlineData("memory", "0150", null, 0L, "SI-1")]
     [InlineData("postgres", "0150", null, 0L, "SI-1")]
-    // An Oslo postal code inside the zero-padded number: SI-150 is keyed ...0000000000000000150.
+    // PD85: an Oslo postal code inside the zero-padded number: SI-150 is keyed ...0000000000000000150.
     [InlineData("memory", "0150", null, 149L, "SI-150")]
     [InlineData("postgres", "0150", null, 149L, "SI-150")]
-    // A Helsinki postal code inside the zero-padded number: SI-100 is keyed ...0000000000000000100.
+    // PD86: a Helsinki postal code inside the zero-padded number: SI-100 is keyed ...0000000000000000100.
     [InlineData("memory", "00100", null, 99L, "SI-100")]
     [InlineData("postgres", "00100", null, 99L, "SI-100")]
-    // A four-digit postal code equal to the posting year, inside the date part of the key (2026-11-05).
+    // PD87: a four-digit postal code equal to the posting year, inside the date part of the key (2026-11-05).
     [InlineData("memory", "2026", null, 0L, "SI-1")]
     [InlineData("postgres", "2026", null, 0L, "SI-1")]
-    // A Tallinn postal code equal to the number's digits: SI-10115 (also a word of the journal entry's text).
+    // PD88: a Tallinn postal code equal to the number's digits: SI-10115 (also a word of the journal entry's text).
     [InlineData("memory", "10115", null, 10114L, "SI-10115")]
     [InlineData("postgres", "10115", null, 10114L, "SI-10115")]
-    // A registration code (no letters) equal to the number's digits.
+    // PD89: a registration code (no letters) equal to the number's digits.
     [InlineData("memory", null, "10000150", 10000149L, "SI-10000150")]
     [InlineData("postgres", null, "10000150", 10000149L, "SI-10000150")]
-    public async Task An_invoice_posts_when_its_number_or_date_key_holds_the_customers_postal_code_or_registration_code(
+    public async Task PD85_PD89_an_invoice_posts_when_its_number_or_date_holds_the_customers_postal_code_or_registration_code(
         string kernel, string? postalCode, string? registrationNumber, long lastInvoice, string number)
     {
-        // [SCENARIO] #752: the customer's sealed postal code or registration code is a window of the invoice's own list-index
-        // key (its zero-padded number or its posting date), which is not personal data; the posting commits.
+        // [SCENARIO] PD85-PD89: the customer's sealed postal code or registration code is a window of the invoice's own
+        // list index key (its zero-padded number or its posting date) or a word of its entry's text (its number), neither of
+        // which is personal data; the posting commits.
         var books = await StartAsync(kernel, lastInvoice);
         await using var _ = books.Owner;
-        await SavedAsync(books, Customer(CustomerC, CustomerName, registrationNumber, "EE100000001", "Tartu mnt 1", postalCode: postalCode, city: "Tallinn", countryCode: "EE"));
+        await SavedAsync(books, CustomerWith(postalCode, registrationNumber), "customer.create");
 
         var result = await books.Execute(V1Invoice());
 
         Assert.True(result.Committed && result.Succeeded, $"{number} must post, but got {Json(result.Errors)}");
         Assert.Contains(number, Json(result.Events));
+    }
+
+    [Theory]
+    [InlineData("memory")]
+    [InlineData("postgres")]
+    public async Task PD90_a_credit_memo_posts_when_its_number_holds_the_customers_postal_code(string kernel)
+    {
+        // [SCENARIO] PD90: SI-1 posts (its key holds no "0150"); its credit memo draws SC-150, keyed ...0000000000000000150,
+        // and carries the invoice's snapshot with postal code 0150.
+        var books = await StartAsync(kernel, lastInvoice: 0, lastCreditMemo: 149);
+        await using var _ = books.Owner;
+        await SavedAsync(books, CustomerWith("0150", null), "customer.create");
+        await SavedAsync(books, V1Invoice(), "SI-1");
+
+        var result = await books.Execute(CreditMemo("SI-1", Nov5));
+
+        Assert.True(result.Committed && result.Succeeded, $"SC-150 must post, but got {Json(result.Errors)}");
+        Assert.Contains("SC-150", Json(result.Events));
     }
 }
