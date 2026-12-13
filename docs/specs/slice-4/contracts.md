@@ -54,10 +54,10 @@ also simulated: the simulation returns the same events, lines and number preview
   refused (closed period, setup), the whole run is refused and nothing is marked. When it billed something, the run
   records `contract.billing-run-completed` {billing date, contract code, invoiced, remaining} on stream
   `contracts.run/{company}:{billing date}`; with nothing due it is accepted with no event (a daily schedule never fails
-  for lack of work). Credited periods are never billed by a run. *Amended by §9 (#304):* a run over all contracts
-  chooses its 50 periods round by round per contract (§9 decision 7), still bills them in the order above, and
-  isolates a refused invoice: the other contracts bill, and the refused contract is recorded and shown in the queue. A
-  run for one contract stays atomic.
+  for lack of work). Credited periods are never billed by a run. *Amended by §9 (#304):* a run chooses its 50
+  periods round by round per contract (§9 decision 5) and still bills them in the order above. A scheduled run over all
+  contracts leaves out the contracts its scheduled input found refused (`refused`), records each of them and shows it
+  in the queue. Every run stays one atomic plan.
 - **Step budget.** A plan has at most 100 steps (`PlanRunner`, kernel `MaxSteps`), counting follow-ups; a run takes
   1 + up to 50 steps and a scheduled occurrence adds `schedule.record-run`, so one run in an occurrence takes at most
   52. Handlers do not see the plan, so a run cannot cap itself against what is left of it. Instead the contracts module
@@ -81,7 +81,8 @@ also simulated: the simulation returns the same events, lines and number preview
   `contract.period-credited` in the same transaction. Nothing else changes.
 - **Scheduled.** A schedule (`schedule.create`) with the step `contract.run-billing` and arguments `{}` (or
   `{"contractCode": …}`) runs billing on its recurrence. The scheduled input `ContractBillingInput` sets the billing date
-  to the occurrence's date in the schedule's time zone (it does no I/O). The plan runs as the schedule's principal (#194
+  to the occurrence's date in the schedule's time zone (it does no I/O; *amended by §9 (#304):* for a run over all
+  contracts it also pre-checks the due contracts by simulation and fills `refused`). The plan runs as the schedule's principal (#194
   item 35), so the invoices are audited as that principal's, inside the occurrence's plan. Billing never sends anything
   by itself; the posted invoice goes the normal way (night-3 brief).
 
@@ -153,7 +154,7 @@ The schedule `contract-billing` "Contract billing", one step `contract.run-billi
 | C29 | C28 | The next occurrence (2 Nov) | Succeeded with nothing billed: no new number |
 | C30 | CT-1 and the schedule; the principal check refuses `test-user` | 1 Nov 04:00:30Z | Refused with the access error; no invoice, no number |
 | C31 | CT-1 and the schedule; November closed | 1 Nov; then November reopened, 2 Nov | Refused with `period.closed`, nothing billed; on 2 Nov SI-1 for November posted 2 Nov, VAT date 2 Nov (EE pack) (missed billing catches up) |
-| C32 | — | `ContractBillingInput` for an occurrence on 1 Nov with arguments `{"contractCode":"CT-1"}` (or a stale billing date); with another command | `contract.run-billing` {billing date 1 Nov, CT-1}, no errors, no I/O; `schedule.invalid-arguments` |
+| C32 | — | `ContractBillingInput` for an occurrence on 1 Nov with arguments `{"contractCode":"CT-1"}` (or a stale billing date); with another command | `contract.run-billing` {billing date 1 Nov, CT-1}, no errors, no I/O; `schedule.invalid-arguments`. *Amended by §9 (#304):* `refused` is empty here (a run for one contract is not pre-checked); with arguments `{}` the input pre-checks and fills it (C50) |
 | C33 | CT-1 and the schedule | Two schedule workers tick at the same moment | One occurrence, one invoice (SI-1) |
 
 ## 6. Retries and concurrency
@@ -168,7 +169,7 @@ The schedule `contract-billing` "Contract billing", one step `contract.run-billi
 
 | # | Given | When | Then |
 | --- | --- | --- | --- |
-| C37 | The command records | Build | The module handles exactly `contract.create`, `contract.update`, `contract.index-prices`, `contract.run-billing`, `contract.bill-period`; each with en and et labels on the command and every field (nested lines too); in the shipped contracts (REST, MCP, UI metadata) with module `contracts`; the server ships the module after sales; CI fails if `contracts/` drifts. *Amended by §9 (#304):* the module also handles the internal `contract.record-billing-refusal` (on no surface) and records `contract.billing-refused` and `contract.billing-refusal-cleared` |
+| C37 | The command records | Build | The module handles exactly `contract.create`, `contract.update`, `contract.index-prices`, `contract.run-billing`, `contract.bill-period`; each with en and et labels on the command and every field (nested lines too); in the shipped contracts (REST, MCP, UI metadata) with module `contracts`; the server ships the module after sales; CI fails if `contracts/` drifts. *Amended by §9 (#304):* `contract.run-billing` gains the member `refused` (filled by the scheduled input), and the module records `contract.billing-refused` and `contract.billing-refusal-cleared` |
 | C38 | — | Authorize | `contract.create`, `contract.update`, `contract.index-prices` need the new scope `contract.write` ("Contracts" / "Lepingud"), which lists exactly these three (not `contract.*`); `contract.run-billing` and `contract.bill-period` need `sales.post` (they post sales invoices). The dev Accountant's Bookkeeping set gains `contract.*` |
 | C39 | Signed in | Navigation and a contract | List "Contracts" ("Lepingud", query `contract.list`, filter `customerId`); record `contract` with lines, indexations and the billing ledger (periods with invoice and credit memo); actions: change, index prices, bill period |
 | C40 | Every new error code | Message catalogue | `[Text]` in en and et; a `[NextStep]` in en and et for every code raised with a suggestion (#272) |
@@ -227,8 +228,10 @@ The schedule `contract-billing` "Contract billing", one step `contract.run-billi
    was missed (C31). Isolating each contract in its own plan would need the scheduler to run several plans per
    occurrence. Contracts are validated fully when saved so only later setup changes can refuse a run. **Known limit:**
    one bad contract stops the company's run until it is fixed; per-contract plans or skip-and-report, and alerting on
-   refused occurrences, are a follow-up issue (orchestrator, 2 Dec). *Superseded by §9 (#304) for a run over all
-   contracts:* a refused invoice is taken out of the plan and recorded against its contract, and the rest commits.
+   refused occurrences, are a follow-up issue (orchestrator, 2 Dec). *Amended by §9 (#304) for a scheduled run over
+   all contracts:* the scheduled input pre-checks each due contract by simulation; the run leaves out the ones found
+   refused and records them, and the rest commits as one plan. A run is still refused whole when a contract that
+   passed the pre-check is refused at commit.
 4. **At most 50 periods per run**, because the kernel caps a plan at 100 steps (`PostgresKernelOptions.MaxSteps`) and
    each period is one step. The run reports what remains (`remaining`); the next run continues (a daily schedule
    catches up within days; a person can run again at once). An automatic continuation is a follow-up. *Amended by §9
@@ -284,91 +287,81 @@ The schedule `contract-billing` "Contract billing", one step `contract.run-billi
 
 ## 9. A refused contract does not stop the billing run (#304)
 
-**Status.** Draft by the orchestrator's spec agent, 13 Dec 2026, for Villem's approval (`villem-approved`): it changes
-approved text of this spec (listed in 9.6) and, with the kernel increment, decision 9 of
-`docs/specs/reactor-follow-up-policy.md`. **Issue.** #304, from the review of #77.
+**Status.** Draft by the orchestrator's spec agent, 13 Dec 2026, revised the same day on the orchestrator's decision
+(no kernel change), for Villem's approval (`villem-approved`). It changes approved text of this spec, listed in 9.5.
+**Issue.** #304, from the review of #77.
 
 **Problem.** A run over all contracts is one atomic plan (open question 3). One contract whose invoice is refused
-stops every daily occurrence until someone fixes it, for example a customer blocked since the contract was saved, an
-exchange rate or tax rate missing, or a posting setup removed. The only signal is a Refused occurrence on the
-schedule. The run also takes the 50 periods that have been due longest, so a large backlog uses every slot for days
-while current contracts wait.
+stops every daily occurrence until someone fixes it, for example a customer blocked since the contract was saved, a
+missing exchange rate or tax rate, or a posting setup that was removed. The only signal is a Refused occurrence on the
+schedule. The run also takes the 50 periods due longest ago, so a large backlog uses every slot for days while
+current contracts wait.
 
 ### 9.1 Decisions
 
-1. **Skip and report inside the run, not one plan per contract.** A run over all contracts stays one plan per
-   occurrence. An invoice that is refused is taken out of the plan and recorded as a refusal of its contract, and the
-   rest commits. The reasons:
-   - *Atomicity.* The occurrence stays one transaction: invoices, their marks, refusals and `schedule.record-run`
-     commit together or not at all, and an invoice still commits with its mark (open question 2). One plan per contract
-     would make an occurrence many transactions that can partly commit. The schedule would need a new partial outcome,
-     and the occurrence would no longer be one audited plan (C28).
-   - *Simulate equals commit.* The simulation of a run shows exactly what the run commits, refusals included (C51).
-     Per-contract plans can only be simulated one at a time. A run that a person or an agent submits directly would
-     still be one atomic plan with today's problem.
-   - *Scheduled input rules.* `ContractBillingInput` stays as it is (C32: the occurrence's date, no I/O). Per-contract
-     plans would need the scheduler to submit several plans per occurrence, and the input to read the directory to
-     decide which contracts are due. That is a business decision taken outside the handler.
-   - *Idempotent retries.* A retried or re-ticked occurrence is one derived plan id. It returns the stored result or
-     decides the whole plan again; nothing is left half done (C62).
-   - *Gapless numbers.* Numbers are drawn inside the plan and committed with it. The number of a refused invoice is
-     released, and the next invoice of the run takes it (C52, C69). Per-contract plans would also keep numbers
-     gapless, so this does not decide the choice.
-   - *Why the run cannot check first.* Sales refuses for reasons contracts cannot list without copying sales: a blocked
-     customer, tax and exchange rates, posting setup, number series, policies and partner validators. A pre-check that
-     misses one stops the run again. The refusal must come from the real `sales.post-invoice` step, so the kernel gets
-     one new capability, the isolated follow-up (decision 2).
-2. **Kernel: an isolated follow-up** (9.5). A sync reactor may return a follow-up as *isolated*, together with a
-   fallback command. If the follow-up, or any of its own follow-ups, is refused with a typed error, the kernel drops
-   everything that subtree decided: events, journal lines, records, drawn numbers, list entries and policy facts. It
-   then decides the fallback in its place, with the refusal's errors, and the plan goes on.
-   - Only a step's own refusals are isolated: its handler, defaulters, validators, contributors, posting and period
-     checks, and number series.
-   - A refusal of the plan never is: authorization and scopes (C30), the step budget (C47), step-up and needs-a-person,
-     a policy refusal or approval of a follow-up (reactor-follow-up-policy decisions 7 and 9), a refused fallback, a
-     concurrency conflict (the plan reruns) and exceptions.
-   - The dropped steps' reads stay in the plan's read set, so a change committed meanwhile to what refused a step
-     reruns the plan (C63).
-   - Dropped steps are not audited and do not count toward the step budget. The fallback takes the follow-up's place,
-     so a run of 50 periods still takes at most 52 steps (C67).
-   - Simulation runs the same path.
-3. **Only a run over all contracts isolates.** A run for one contract (`contractCode` given) and `contract.bill-period`
-   are a request about one contract. They stay atomic and return the refusal itself, as today (C64).
-4. **The refusal record.** The fallback is the internal command `contract.record-billing-refusal` (on no surface, ids
-   derived like the invoice step's). It records `contract.billing-refused` {code, period start, period end, billing
-   date, errors} on the contract's billing stream `contracts.billing/{company}:{code}`.
-   - Each error keeps its code, field, rule and suggested command name, but not its message or args. Those may name
-     the customer, who can be a person, for example `customer.blocked` reads "Customer {name} is blocked". Screens show
-     the catalogue's text and next step for the code (#272), in the reader's language.
-   - The step is accepted with the warning `contract.period-not-billed` (args `contract`, `periodStart`, `error` = the
-     first error's code), so a person or an agent who runs billing sees it in the result (command warnings, #324).
-5. **A contract's periods bill oldest first; a refusal stops that contract for the run.** When one period's invoice is
-   refused, the contract's later periods selected in the same run are not billed either. Billing them would put them
-   out of order, and they would most likely fail for the same reason. Earlier periods that were billed stay billed. A
-   run records one `contract.billing-refused` per contract, for the first refused period. For the implementer,
-   non-normative: for example, the module's contributor refuses the request of a later period when an earlier period
-   of the contract was refused in the same run, and that period's fallback records nothing.
-6. **The billing date's period is checked once, by the run.** Once the run has selected at least one period, it checks
-   that the billing date's accounting period allows `sales.post-invoice` (`Periods.Check`). If not, the run refuses
-   with the kernel's period refusal (`period.closed` for a closed period) on `billingDate`, before any invoice. This
-   keeps C15 and C31: a closed period refuses the run, not each contract. A run with nothing due is accepted with no
-   event as before, whatever the period (C8, C65). Other setup errors that hit every contract, such as the SI series
-   removed, refuse the contracts one by one. Each contract gets its own refusal and queue item, and the occurrence
-   succeeds (open question 2 of 9.7).
-7. **Fair use of the 50 periods.** Which periods a run bills is decided apart from the order it posts them in. The
-   run selects at most 50 of the due periods, in this order:
-   1. contracts without an open refusal (decision 8) come before contracts with one. Among the latter, the contract
-      whose latest refusal is oldest goes first. Contracts refused every day therefore take turns and never take a slot
-      a healthy contract needs (C56, C57);
-   2. then by round: every contract's oldest due period, then every contract's second oldest, and so on. A backlog of
-      one contract takes one slot per round (C55);
-   3. within a round, by due date, then contract code.
+1. **The scheduled input pre-checks; the run skips what it was told is refused.** No kernel change.
+   - `ContractBillingInput.PrepareAsync` is outside the deterministic core and may do I/O. For a run over all
+     contracts it reads the due contracts and walks them in the fair-use order (decision 5).
+   - For each contract it meets, it simulates `contract.run-billing` (billing date, that contract code), the existing
+     single-contract run, in the occurrence's context (the schedule's principal).
+   - A contract whose simulation is refused goes into the new member `refused` of `RunContractBilling`:
+     `IReadOnlyList<ContractRefusal>`, where `ContractRefusal` is (code, errors) and the errors are stripped
+     (decision 3). A refused contract takes no slot.
+   - The walk stops once the passed contracts fill the 50-period cap. Contracts after that point are neither simulated
+     nor listed; they are `remaining`.
+   - The module declares `refused` as a filled member next to `billingDate`
+     (`ScheduledInput<RunContractBilling>(BillingDate, Refused)`). The input always sets it, so a schedule's arguments
+     cannot preset it (as with the billing date, open question 12).
+   - A simulation refused with a `policy.*` code is not listed: it is about the plan, not the contract, and the
+     occurrence meets it as today. A period refusal for the billing date is caught by the run itself first (decision 6).
+   - With a contract code the input does not pre-check, and `refused` stays empty (decision 4).
+   - `ServerApp` passes the kernel to the input so it can simulate. That is one simulation per contract the walk meets,
+     once a day.
+2. **The run handler.**
+   - It selects the due periods of the contracts that are not in `refused`, with fair use and the 50-period cap counted
+     over billed periods only, and bills them as today.
+   - For each entry in `refused` whose contract has a due, never-invoiced period, it emits `contract.billing-refused`
+     itself (decision 3). An entry for a contract with nothing due, or an unknown code, is ignored.
+   - It records `contract.billing-run-completed` when it billed or refused something. `invoiced` counts the billed
+     periods. `remaining` counts the due periods of contracts not in `refused` that the cap left out.
+   - The run stays one atomic plan, and simulate equals commit for the plan as composed: simulating the same command,
+     with the same `refused`, gives the same events and numbers (C51). No new command and no new step: refusals take
+     no part of the step budget, so an occurrence still takes at most 52 steps (C46).
+   - Gapless numbers hold trivially, because nothing is drawn for a refused contract.
+3. **The refusal record.**
+   - `contract.billing-refused` {code, period start, period end, billing date, errors} goes on the contract's billing
+     stream `contracts.billing/{company}:{code}`. The period is the contract's oldest due period that was never
+     invoiced: the first one the run would have billed.
+   - Each error keeps its code, field, rule and suggested command name, but not its message or args. Those may name the
+     customer, who can be a person, for example `customer.blocked` reads "Customer {name} is blocked". Screens show the
+     catalogue's text and next step for the code (#272), in the reader's language.
+   - The run step carries one warning `contract.period-not-billed` per refused contract (args `contract`,
+     `periodStart`, `error` = the first error's code). A person or an agent reading the occurrence's result sees it
+     (command warnings, #324).
+4. **Who may fill `refused`.** Only the scheduler.
+   - A run with a non-empty `refused` is refused with `contract.refused-list-scheduler-only` (`refused`, rule
+     `refused-list-from-scheduler`) unless its command id is a kernel-derived id (`DerivedIds.IsReserved`). Of all
+     submitted commands, only the scheduler's steps have such ids (`Schedules.StepId`); clients cannot send them.
+   - The check is on the id, not the actor, because an occurrence runs as the schedule's principal (C28), not as the
+     scheduler's system actor. An occurrence that waits for approval keeps its step ids, so the approval runs it too.
+   - A run submitted by a person or an agent (always with an empty `refused`) and a run for one contract stay atomic,
+     and return a refusal themselves, as today (C63). `contract.bill-period` is unchanged.
+5. **Fair use of the 50 periods.** The run, and the input's walk, take the due periods of the contracts not in
+   `refused` in this order:
+   1. by round: every contract's oldest due period, then every contract's second oldest, and so on. A backlog of one
+      contract takes one slot per round (C55);
+   2. within a round, by due date, then contract code.
 
-   The selected periods are billed in today's order: due date, contract code, period start. C10, C11, C14 and C46 are
-   unchanged. `remaining` still counts the due periods not selected. A per-contract cap was considered and rejected: it
-   leaves slots unused when only one contract has a backlog, and it needs a number of its own. Rounds use all 50 slots
-   and still give every contract its oldest period first.
-8. **The signal: one queue item per contract with an open refusal.** The contracts module adds a queue source
+   They stop at 50 billed periods. The selected periods are billed in today's order: due date, contract code, period
+   start. C10, C11, C14 and C46 are unchanged. A per-contract cap was considered and rejected: it leaves slots unused
+   when only one contract has a backlog, and it needs a number of its own. Rounds use all 50 slots and still give
+   every contract its oldest period first.
+6. **The billing date's period is checked once, by the run.** When any contract is due (to bill or in `refused`), the
+   run first checks that the billing date's accounting period allows `sales.post-invoice` (`Periods.Check`). If not,
+   it refuses with the kernel's period refusal (`period.closed` for a closed period) on `billingDate`, before
+   anything else. That outcome is C15 and C31 as written: no contract is recorded as refused and the occurrence is
+   Refused. A run with nothing due is accepted with no event, as before (C8, C64).
+7. **The signal: one queue item per contract with an open refusal.** The contracts module adds a queue source
    (`IQueueSource`, as email does, spec email.md E34) over a read model of open refusals.
    - **The item.** Id `contract-billing:{code}`; title `Contract {code} not billed: {en text of the first error's code}`
      (for example *Contract CT-8 not billed: The customer is blocked.*); command = the first error's suggested command,
@@ -380,98 +373,80 @@ while current contracts wait.
      - the refused period is invoiced (`contract.period-invoiced` for that contract and period start, by a run or by
        `contract.bill-period`);
      - `contract.update` changes bill-from or the end date so that the refused period is no longer billed. It then also
-       records `contract.billing-refusal-cleared` {code, period start} on the billing stream (C61).
+       records `contract.billing-refusal-cleared` {code, period start} on the billing stream (C60).
    - A later refusal of the same contract updates the item's latest date and errors; it stays one item.
-   - The scheduled occurrence is Succeeded: its outcome describes the plan, and the problem belongs to the contract.
+   - The occurrence is Succeeded: its outcome describes the plan, and the problem belongs to the contract.
+8. **Races between the pre-check and the commit.**
+   - If a contract that passed the pre-check is refused at commit, because state changed in between, the whole
+     occurrence is refused as today, with the errors on the schedule. This is rare, and the next occurrence pre-checks
+     again (C61).
+   - A contract listed in `refused` that would bill at commit, because it was fixed in between, is not billed in that
+     occurrence. Its refusal is recorded as listed, and the next run bills it and closes the refusal (C62).
 9. **Unchanged and out of scope.**
-   - The run's `contract.billing-run-completed` keeps its fields. `invoiced` now counts the periods the run sent to
-     invoicing; the refused ones are in `contract.billing-refused`. Renaming the field would change events stored in
-     the live company.
    - ADR 0021's directory hot spot, and an index of active contracts by next due date, are out of scope. This design
-     reads the same directory and ledgers as today: the open refusal is part of the ledger the run already reads.
-   - A queue item for a refused occurrence of any schedule is open question 3 of 9.7.
+     reads the same directory and ledgers as today (the input reads them as well).
+   - A queue item for a refused occurrence of any schedule is a separate issue (orchestrator).
+   - Leaving full error messages out of `schedule.run-recorded` is a separate issue (orchestrator).
 
 Givens of 9.2–9.4: as in §2 and §5, plus customer **E** "Gamma OÜ" (DOMESTIC, 14 days). Contract **CT-8** "Support"
 for E is monthly in advance from 1 Nov, 1 × 100.00 (SERVICES, STANDARD). It was saved while E was not blocked; then
-`customer.update` blocked E. Commands are run by the person `test-user`, so `customer.blocked` (`customerId`, rule
-`customer-not-blocked`) suggests `customer.update`.
+`customer.update` blocked E. The schedule's principal is the person `test-user`, so `customer.blocked` (`customerId`,
+rule `customer-not-blocked`) suggests `customer.update`. "Run *d*" means the occurrence of the daily
+`contract-billing` schedule (arguments `{}`) on date *d*.
 
-### 9.2 Isolation
-
-| # | Given | When | Then |
-| --- | --- | --- | --- |
-| C50 | CT-1; CT-8 (E blocked) | `contract.run-billing` billing date 1 Nov (all contracts) | Accepted. SI-1 for CT-1 exactly as C6. No invoice and no number for CT-8. Instead a `contract.record-billing-refusal` step records `contract.billing-refused` {CT-8, 1 Nov, 30 Nov, billing date 1 Nov, errors [`customer.blocked`, `customerId`, `customer-not-blocked`, `customer.update`]} on CT-8's billing stream, with the warning `contract.period-not-billed` (`contract` CT-8, `periodStart` 2026-11-01, `error` `customer.blocked`). `contract.billing-run-completed` {1 Nov, null, 2, 0}. Audited steps: the run, CT-1's `sales.post-invoice`, `contract.record-billing-refusal`; nothing of CT-8's dropped step |
-| C51 | As C50 | Simulate C50 | The same steps, events, lines, warning and number preview (SI-1; CT-8 draws none); nothing written, no queue item |
-| C52 | CT-1; CT-8 (E blocked); CT-9 "Backup" for D, monthly in advance from 1 Nov, 1 × 20.00 (SERVICES, STANDARD) | Run 1 Nov; then E unblocked; run 2 Nov | 1 Nov: SI-1 for CT-1, CT-8 refused, SI-2 for CT-9: the series has no gap. 2 Nov: SI-3 for CT-8's November, posted 2 Nov, no supply date, VAT date 2 Nov (EE pack); CT-8's refusal is closed (C59) |
-| C53 | CT-10 "Licences" for E (blocked), monthly in advance from 1 Sep, 10 × 1.11; CT-1 | Run 1 Nov | Selected: CT-10 September, October, November and CT-1 November. September is refused, so CT-10's October and November are not billed either. One `contract.billing-refused` {CT-10, 1 Sep, 30 Sep, billing date 1 Nov, [`customer.blocked` …]}; SI-1 for CT-1; {1 Nov, null, 4, 0} |
-| C54 | CT-1; CT-5 as in C16 but with the USD rate 0.9 valid only from 2 Nov | Run 1 Nov; run 2 Nov | 1 Nov: SI-1 for CT-1; CT-5 refused with `currency.no-rate` (rule `rate-valid-on-date`, the field `sales.post-invoice` gives) suggesting `currency.set-exchange-rate`. 2 Nov: SI-2 for CT-5's November in USD at rate 0.9, posted 2 Nov; the refusal is closed; nobody acted |
-
-### 9.3 Fair use of the run
+### 9.2 Pre-check and run
 
 | # | Given | When | Then |
 | --- | --- | --- | --- |
-| C55 | Five contracts CT-B1…CT-B5 for C, each 1 × 10.00 monthly in advance from 1 Jan 2026, never billed (January–November due: 55 periods); CT-1 | Run 1 Nov; run 2 Nov | 1 Nov selects 50 in rounds. Round 1 is CT-B1…CT-B5 January and CT-1 November. Rounds 2–9 are February–September of CT-B1…CT-B5. Round 10 has four slots left: CT-B1…CT-B4 October. Billed in due-date order: SI-1…SI-45 January–September (by contract within a month), SI-46…SI-49 CT-B1…CT-B4 October, SI-50 CT-1 November; {1 Nov, null, 50, 6}. Under the old rule CT-1 would have waited, because the 50 oldest are CT-B1…CT-B5 January–October. 2 Nov: SI-51 CT-B5 October, SI-52…SI-56 CT-B1…CT-B5 November; {2 Nov, null, 6, 0} |
-| C56 | CT-00 for E (blocked) and the 51 contracts CT-01…CT-51 of C14, all from 1 Nov | Run 1 Nov; run 2 Nov | 1 Nov: CT-00 has no open refusal yet, so it is selected first (code order) and refused; SI-1…SI-49 for CT-01…CT-49; {1 Nov, null, 50, 2}. 2 Nov: CT-00 now has an open refusal and is selected last; all three fit, so SI-50 and SI-51 go to CT-50 and CT-51 and CT-00 is refused again (posted in code order, CT-00's step first); {2 Nov, null, 3, 0} |
-| C57 | 52 contracts CT-E01…CT-E52 for E (blocked), from 1 Nov | Runs 1, 2 and 3 Nov | 1 Nov: CT-E01…CT-E50 are tried and refused; `remaining` 2. 2 Nov: CT-E51 and CT-E52 first (no open refusal), then CT-E01…CT-E48 (latest refusal 1 Nov, code order). 3 Nov: CT-E49 and CT-E50 first (latest refusal 1 Nov), then CT-E01…CT-E48. No invoice and no number in any run; 52 queue items, one per contract |
+| C50 | CT-1; CT-8 (E blocked) | Run 1 Nov | `ContractBillingInput` simulates the single-contract runs of CT-1 (accepted) and CT-8 (refused) and returns `contract.run-billing` {1 Nov, null, refused [CT-8: `customer.blocked`, `customerId`, `customer-not-blocked`, `customer.update`]}. The occurrence is Succeeded with 3 audited steps (the run, CT-1's `sales.post-invoice`, `schedule.record-run`), actor `test-user`. SI-1 for CT-1, exactly as C6. On CT-8's billing stream: `contract.billing-refused` {CT-8, 1 Nov, 30 Nov, billing date 1 Nov, the same errors}. The run carries the warning `contract.period-not-billed` (`contract` CT-8, `periodStart` 2026-11-01, `error` `customer.blocked`). `contract.billing-run-completed` {1 Nov, null, 1, 0}. No number for CT-8 |
+| C51 | As C50 | Simulate the command C50 committed (the same `refused`) | The same steps, events, warning and number preview SI-1; nothing written, no queue item |
+| C52 | CT-1; CT-8 (E blocked); CT-9 "Backup" for D, monthly in advance from 1 Nov, 1 × 20.00 (SERVICES, STANDARD) | Run 1 Nov; then E unblocked; run 2 Nov | 1 Nov: SI-1 for CT-1, SI-2 for CT-9, CT-8 refused; the series has no gap. 2 Nov: SI-3 for CT-8's November, posted 2 Nov, no supply date, VAT date 2 Nov (EE pack); CT-8's refusal is closed |
+| C53 | CT-10 "Licences" for E (blocked), monthly in advance from 1 Sep, 10 × 1.11; CT-1 | Run 1 Nov | CT-10 is refused as a whole: none of September, October or November is billed. One `contract.billing-refused` {CT-10, 1 Sep, 30 Sep, billing date 1 Nov, [`customer.blocked` …]}; SI-1 for CT-1; {1 Nov, null, 1, 0} |
+| C54 | CT-1; CT-5 as in C16, but with the USD rate 0.9 valid only from 2 Nov | Run 1 Nov; run 2 Nov | 1 Nov: SI-1 for CT-1. CT-5 is refused with `currency.no-rate` (rule `rate-valid-on-date`, the field `sales.post-invoice` gives) suggesting `currency.set-exchange-rate`. 2 Nov: the pre-check passes; SI-2 for CT-5's November in USD at rate 0.9, posted 2 Nov; the refusal is closed. Nobody acted |
+| C55 | Five contracts CT-B1…CT-B5 for C, each 1 × 10.00 monthly in advance from 1 Jan 2026, never billed (January–November due: 55 periods); CT-1 | Run 1 Nov; run 2 Nov | 1 Nov selects 50 periods in rounds. Round 1 is CT-B1…CT-B5 January and CT-1 November. Rounds 2–9 are February–September of CT-B1…CT-B5. Round 10 has four slots left: CT-B1…CT-B4 October. Billed in due-date order: SI-1…SI-45 January–September (by contract within a month), SI-46…SI-49 CT-B1…CT-B4 October, SI-50 CT-1 November; {1 Nov, null, 50, 6}. Under the old rule CT-1 would have waited, because the 50 oldest are CT-B1…CT-B5 January–October. 2 Nov: SI-51 CT-B5 October, SI-52…SI-56 CT-B1…CT-B5 November; {2 Nov, null, 6, 0} |
+| C56 | CT-00 for E (blocked) and the 51 contracts CT-01…CT-51 of C14, all from 1 Nov | Run 1 Nov; run 2 Nov | 1 Nov: the input simulates CT-00 (refused) and CT-01…CT-50 (accepted), then stops: the cap is full. CT-51 is not simulated. SI-1…SI-50 for CT-01…CT-50, CT-00 refused; {1 Nov, null, 50, 1}. A refused contract takes no slot. 2 Nov: SI-51 for CT-51, CT-00 refused again; {2 Nov, null, 1, 0} |
+| C57 | 50 contracts CT-E01…CT-E50 for E (blocked), due 1 Nov | Run 1 Nov | Succeeded with 2 audited steps (the run and `schedule.record-run`), 50 `contract.billing-refused` and 50 warnings; {1 Nov, null, 0, 0}; no number |
 
-### 9.4 The signal, retries and the schedule
-
-| # | Given | When | Then |
-| --- | --- | --- | --- |
-| C58 | C50 done | `GET /queue` (and MCP `get_queue`) as `test-user`; read `contract` CT-8 | One item, `contract-billing:CT-8`: title *Contract CT-8 not billed: The customer is blocked.*, command `customer.update`, actor `system` "Contract billing", created at C50's commit time, status `waiting`. No item for CT-1. The record shows the open refusal: 1–30 Nov, refused on 1 Nov (first and latest), the error with code, field, rule and next step (en and et from the catalogue) |
-| C59 | C50 done | E unblocked; `contract.bill-period` CT-8 from 1 Nov, billing date 1 Nov (or the next run, as in C52) | SI-2 for CT-8. CT-8's ledger has no open refusal and the queue item is gone, with no other command |
-| C60 | CT-8 (E blocked) and the daily `contract-billing` schedule | Occurrences 1, 2 and 3 Nov | Each is Succeeded and records one `contract.billing-refused` for CT-8: period 1 Nov, billing dates 1, 2 and 3 Nov. Still one queue item, created at the first refusal, with 3 Nov as the latest date. CT-8 never draws a number |
-| C61 | C50 done | `contract.update` CT-8 description only; then bill-from 1 Dec | The description change keeps the refusal open. The bill-from change saves version 3 and records `contract.billing-refusal-cleared` {CT-8, 1 Nov}; the queue item is gone. While E stays blocked, the 1 Dec run refuses December: a new open refusal and a new item |
-| C62 | As C50, with the daily schedule | Two workers run the 1 Nov occurrence; the scheduler retries it after it committed; a person retries C50 with the same command id | One plan: one SI-1 and one `contract.billing-refused`. The retries return the stored result (duplicate) and write nothing; one queue item |
-| C63 | As C50, PostgreSQL | E is unblocked, and commits after the run has decided but before the run commits | The run's plan conflicts on what CT-8's dropped step read (customer E) and reruns: SI-1 for CT-1, SI-2 for CT-8, no refusal recorded |
-| C64 | As C50 | `contract.run-billing` 1 Nov for CT-8 only; `contract.bill-period` CT-8 from 1 Nov | Both refused with `customer.blocked` (`customerId`), as today: nothing written, no refusal recorded, no queue item |
-| C65 | CT-1; CT-8 (E blocked); November closed | Run 1 Nov (all contracts); November soft-closed allowing `sales.post-invoice`, run 1 Nov; E unblocked and November billed for CT-1 and CT-8, then November closed, run 2 Nov | `period.closed` on `billingDate` from the run's own check, before any invoice: no refusal recorded for any contract, no number (as C15). Soft-closed: billed as C50. Nothing due: accepted with no event (C8) |
-| C66 | The schedule of §5; CT-1; CT-8 (E blocked) | The clock reaches 1 Nov 04:00:30Z | The occurrence is Succeeded, not Refused. SI-1 for CT-1. CT-8's `contract.record-billing-refusal` is audited in the occurrence's plan with actor `test-user`, and its error suggests `customer.update` (the principal is a person) |
-| C67 | 50 contracts CT-E01…CT-E50 for E (blocked), due 1 Nov, and the daily schedule | The 1 Nov occurrence | Succeeded with 52 audited steps: the run, 50 × `contract.record-billing-refusal`, `schedule.record-run`. The dropped invoice steps take no part of the budget. C46 still takes 52 steps when every invoice bills |
-
-### 9.5 Kernel: isolated follow-ups (Kernel.Tests, with a test module; in memory and on PostgreSQL)
+### 9.3 Who fills `refused`, races and the closed period
 
 | # | Given | When | Then |
 | --- | --- | --- | --- |
-| C68 | A sync reactor returns an isolated follow-up that is accepted | Execute; simulate | Exactly as a plain follow-up: the same steps, events, audit and result; the fallback never runs |
-| C69 | The isolated follow-up draws a number from a series and is then refused by a contributor; a later step of the plan draws from the same series | Execute | The follow-up's events, journal lines, records and number are dropped. The fallback runs in its place, with the errors (code, field, rule, suggested command; no message, no args) in its kernel-filled member. The later step draws the number the dropped step had. The plan commits, and the audit has no record of the dropped step |
-| C70 | The isolated follow-up's own sync follow-up is refused | Execute | The whole subtree (the follow-up and its follow-ups) is dropped and the fallback runs once, with the inner step's errors |
-| C71 | An isolated follow-up nested inside another isolated follow-up's subtree is refused | Execute | Only the inner subtree is dropped and its fallback runs; the outer follow-up commits |
-| C72 | In turn: the fallback is refused; the subtree exceeds the step budget; a step of the subtree needs a person or step-up; a policy rule makes the follow-up suggest-only | Execute | The plan is refused as today, with no isolation; nothing is written |
-| C73 | A plan waits for approval; its stored follow-ups include an isolated follow-up that was accepted (or its fallback) | The setup changes so the outcome flips; `approval.approve` | Refused as *follow-ups changed* (reactor-follow-up-policy decision 8): the follow-up and its fallback are different follow-ups |
-| C74 | A partner (WASM) sync reactor returns an isolated follow-up with a fallback | As C68–C70 | The same behaviour (design rule 6) |
+| C58 | As C50 | `contract.run-billing` 1 Nov with `refused` [CT-1 …] submitted by `test-user` (a client id); the same with an empty `refused`; a schedule saved with arguments `{"refused":[…]}` | `contract.refused-list-scheduler-only` (`refused`), nothing written. With an empty `refused`, the run is atomic as today: refused with `customer.blocked` (`customerId`) from CT-8's invoice step, nothing written, no refusal recorded. The saved schedule's `refused` is overwritten by the input, as C50 shows |
+| C59 | CT-1; CT-8 (E blocked) | Run 1 Nov (pre-check lists CT-8); E is unblocked after the pre-check and before the commit | CT-8 is not billed in this occurrence: its refusal is recorded as listed and the occurrence is Succeeded with SI-1 for CT-1. Run 2 Nov: SI-2 for CT-8; the refusal is closed |
+| C60 | C50 done | `contract.update` CT-8 description only; then bill-from 1 Dec | The description change keeps the refusal open. The bill-from change saves version 3 and records `contract.billing-refusal-cleared` {CT-8, 1 Nov}, and the queue item is gone. While E stays blocked, the 1 Dec run refuses December: a new open refusal and a new item |
+| C61 | CT-1; CT-8 (E not blocked) | Run 1 Nov; E is blocked after the pre-check passed CT-8 and before the commit | The plan is refused at CT-8's invoice step with `customer.blocked`, as today. The occurrence is Refused with that error, and nothing is billed or recorded for any contract. Run 2 Nov: the pre-check lists CT-8; CT-1 is billed (SI-1, posted 2 Nov) and CT-8's refusal is recorded |
+| C62 | As C50, with two schedule workers | Both run the 1 Nov occurrence at the same moment | One plan commits: one SI-1 and one `contract.billing-refused`. The other worker's plan returns the stored result (duplicate), or, if its pre-check came out differently, is refused `kernel.command-id-reused`. Either way it writes and records nothing; one queue item |
+| C63 | As C50 | `contract.run-billing` 1 Nov for CT-8 only (person or schedule); `contract.bill-period` CT-8 from 1 Nov | Not pre-checked; refused with `customer.blocked` (`customerId`) as today: nothing written, no refusal recorded, no queue item |
+| C64 | CT-1; CT-8 (E blocked); November closed | Run 1 Nov; November soft-closed allowing `sales.post-invoice`, run 1 Nov; CT-1 billed for November and CT-8 with nothing due (bill-from 1 Dec), then November closed, run 2 Nov | Refused with `period.closed` on `billingDate`, from the run's own check, before anything else: no refusal recorded for CT-8, no number; the occurrence is Refused (C15, C31). Soft-closed: as C50. Nothing due: accepted with no event (C8) |
 
-### 9.6 Changes to approved text
+### 9.4 The signal
+
+| # | Given | When | Then |
+| --- | --- | --- | --- |
+| C65 | C50 done | `GET /queue` (and MCP `get_queue`) as `test-user`; read `contract` CT-8 | One item, `contract-billing:CT-8`: title *Contract CT-8 not billed: The customer is blocked.*, command `customer.update`, actor `system` "Contract billing", created at C50's commit time, status `waiting`. No item for CT-1. The record shows the open refusal: 1–30 Nov, refused on 1 Nov (first and latest), the error with code, field, rule and next step (en and et from the catalogue) |
+| C66 | C50 done | E unblocked; `contract.bill-period` CT-8 from 1 Nov, billing date 1 Nov | SI-2 for CT-8. CT-8's ledger has no open refusal and the queue item is gone, with no other command |
+| C67 | CT-8 (E blocked) and the daily schedule | Runs 1, 2 and 3 Nov | Each is Succeeded and records one `contract.billing-refused` for CT-8: period 1 Nov, billing dates 1, 2 and 3 Nov. Still one queue item, created at the first refusal, with 3 Nov as the latest date. CT-8 never draws a number |
+
+### 9.5 Changes to approved text
 
 Each needs `villem-approved` with this section:
 
-- **Model, "Billing"**: an amendment note on the refusal and selection rules (decisions 1–7). The posting order and
-  the 50-period cap are unchanged.
-- **Open questions 3 and 4**: amendment notes. The known limit of open question 3 is superseded for a run over all
-  contracts.
-- **C37**: the module also handles the internal `contract.record-billing-refusal` and records two new events.
+- **Model, "Billing" and "Scheduled"**: amendment notes on the selection, the `refused` member and the input's
+  pre-check.
+- **Open questions 3 and 4**: amendment notes.
+- **C32**: `refused` is empty for a contract-code schedule (its result is unchanged). With arguments `{}` the input now
+  simulates through the kernel, so "no I/O" holds only for a run for one contract.
+- **C37**: `contract.run-billing` gains the member `refused`, and the module records two new events.
 - **C15 and C31**: the outcome as written is unchanged (`period.closed`, nothing billed, no number). The refusal now
-  comes from the run step's own check (decision 6), not from a `sales.post-invoice` step. An approved test that
-  asserts which step refused, or the field, changes with it.
-- **No other scenario changes.** C6–C14, C28–C36 and C41–C49 give the same results under decisions 1–8. C10, C11 and
-  C14 are unchanged because the selected periods post in today's order, and C46 and C47 because dropped steps take no
-  part of the budget.
-- **Changes to other specs (made with the kernel increment):**
-  - `docs/specs/reactor-follow-up-policy.md` decision 9 ("a refusal on a follow-up refuses the root") gains one
-    exception: the step's own typed refusals of an isolated follow-up (decision 2). Its policy refusals still refuse
-    the root.
-  - The kernel API, decided in ADR 0044. Proposal:
-    - a sync reactor returns, among its commands, a kernel record `IsolatedFollowUp(Command FollowUp, Command
-      Fallback)`;
-    - the fallback's type has one `[ServerFilled]` member of type `IReadOnlyList<RefusalError>` that the kernel fills,
-      where `RefusalError` is (code, field, rule, suggested command name);
-    - partner reactors get the same option in their reaction output.
+  comes from the run's own check (decision 6), not from a `sales.post-invoice` step. An approved test that asserts
+  which step refused, or the field, changes with it.
+- **No other scenario changes.** C10, C11, C14 and C46 keep their numbers and steps, because the selected periods
+  post in today's order and refusals add no step. No other spec changes. In the system docs, update
+  `docs/system/components/Contracts.md` with the implementation.
 
-  Implementation pages to update: `docs/system/components/Kernel.md` and `Contracts.md`.
+**Labels and texts (en / et).**
 
-**Labels (en / et).**
-
-- `contract.record-billing-refusal`: "Record contract billing refusal" / "Salvesta lepingu arveldamise keeldumine".
+- Member `refused`: "Refused contracts" / "Keeldutud lepingud".
 - `contract.billing-refused`: "Contract billing refused" / "Lepingu arveldamisest keelduti".
 - `contract.billing-refusal-cleared`: "Contract billing problem cleared" / "Lepingu arveldamise probleem kõrvaldatud".
 - Warning `contract.period-not-billed`:
@@ -479,30 +454,16 @@ Each needs `villem-approved` with this section:
     arveldatud perioodi eest alates {periodStart}.";
   - next step: "Fix what the error names; the next billing run bills the period." / "Paranda vea põhjus; järgmine
     arveldus arveldab perioodi.".
+- Error `contract.refused-list-scheduler-only`: "Only the scheduler can list contracts to leave out of a billing
+  run." / "Arveldusest välja jäetavaid lepinguid saab loetleda ainult ajastaja.".
 
 **Invariants added (property-tested).**
 
-- Invoice numbers stay gapless whichever contracts of a run are refused, in any mix and order.
-- When everything due fits in one run, a run that refuses some contracts commits for the other contracts exactly the
-  events, lines and numbers that the same run commits when the refused contracts are not due.
-- A run never bills a later period of a contract after refusing an earlier one in the same run.
-- A contract has exactly one queue item while it has an open refusal, and none otherwise. A refusal is open from
-  `contract.billing-refused` until its period is invoiced or `contract.billing-refusal-cleared`.
-- Simulate equals execute, refusals and warnings included. "Never billed twice" and "one mark per invoice" hold as
-  before.
-
-### 9.7 Open questions (with the author's recommendation)
-
-1. **Who decides the kernel change.** Isolated follow-ups amend an approved spec (reactor-follow-up-policy decision 9),
-   but not the design doc: a plan still commits atomically in one transaction (architecture.md, kernel). Recommendation:
-   Villem's `villem-approved` on this section covers it, and the orchestrator logs it on #194. No design-doc change.
-2. **Setup errors that hit every contract** (for example the invoice series removed) give one queue item per contract,
-   not one for the company. Recommendation: accept that now, and group items by error code later if it happens in
-   practice.
-3. **A queue item for a refused occurrence of any schedule** (the issue's "visible alert for a refused occurrence").
-   After this section, a billing occurrence is refused only for company-wide reasons: a closed period or access. That
-   gap exists for every schedule, not just contracts. Recommendation: a separate issue for a scheduler queue source:
-   an item while a schedule's last outcome is Refused, gone after the next Succeeded or Skipped occurrence.
-4. **Personal data in stored errors.** `contract.billing-refused` keeps code, field, rule and suggested command only,
-   and drops the message and args (decision 4). `schedule.run-recorded` still stores full messages. Recommendation:
-   the spec reviewer confirms this, and a separate issue applies the same rule to the scheduler's run records.
+- Invoice numbers stay gapless whichever contracts are listed in `refused`.
+- A run bills no period of a contract in `refused`, and records exactly one `contract.billing-refused` for each listed
+  contract that has a due period.
+- With the same `refused`, the billed contracts' events, lines and numbers are the same as for a run in which the
+  refused contracts are not due, as long as everything due fits under the cap.
+- A contract has exactly one queue item while it has an open refusal, and none otherwise.
+- Simulate equals execute for the composed command, refusals and warnings included. "Never billed twice" and "one
+  mark per invoice" hold as before.
