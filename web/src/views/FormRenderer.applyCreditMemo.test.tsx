@@ -12,8 +12,8 @@ import type { ViewDefinition } from './viewDefinition';
 import { validateView } from './validateView';
 
 // Spec ui-polish U39a, U39d (#267) on the REAL settlement.apply-credit-memo contract: the Applies to picker asks the
-// open-item lookup with partyOf = the picked credit memo's number, so applying customer C's credit memo never offers
-// customer D's invoices; with no credit memo yet it asks nothing and says which field to fill in first. The view is the
+// open-item lookup with partyOf = the picked credit memo's number, so applying customer A's credit memo never offers
+// customer B's invoices; with no credit memo yet it asks nothing and says which field to fill in first. The view is the
 // one U39a ships (the server's GET /views); its presence there is proved by the server tests.
 
 const catalog = adaptCatalog(parseJsonExact(readFileSync(resolve(process.cwd(), '../contracts/ui-metadata.json'), 'utf-8')));

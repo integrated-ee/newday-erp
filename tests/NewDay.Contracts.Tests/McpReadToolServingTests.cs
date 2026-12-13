@@ -446,8 +446,8 @@ public sealed class McpReadToolServingTests
     [Fact]
     public async Task U39b_partyOf_a_credit_memo_offers_its_partys_other_open_items_and_MCP_equals_REST()
     {
-        // [SCENARIO] U39b over REST and MCP: C's standalone credit memo; the Apply credit memo form's Applies to asks
-        // lookup/open-item?partyOf={its number}. C's other open items, never the demo customers' or V's.
+        // [SCENARIO] U39b over REST and MCP: customer A's (BankWorld.CustomerC) standalone credit memo; the Apply credit memo form's Applies to asks
+        // lookup/open-item?partyOf={its number}. A's other open items, never the demo customers' or V's.
         await using var world = await StartAsync();
         await using var mcp = await McpAsync(world.App);
         var party = "/lookup/open-item?partyId=" + BankWorld.CustomerC.ToString("D");
@@ -486,6 +486,22 @@ public sealed class McpReadToolServingTests
         var filter = Obj(view["fieldHints"]?["applications[].documentNo"]?["lookupFilter"]);
         Assert.Equal(["partyOf"], Keys(filter));
         Assert.Equal("$creditMemoNo", Str(filter["partyOf"]));
+    }
+
+    [Fact]
+    public async Task U39e_GET_views_ships_the_propose_match_form_scoped_by_partyId()
+    {
+        // [SCENARIO] U39e over REST: without this form bank-entry.propose has a generated form with a company-wide
+        // Applies to picker.
+        await using var world = await StartAsync();
+
+        var views = Arr((await OkAsync(world.Client, "/views", "P")).Body).Select(Obj).ToArray();
+
+        var view = Assert.Single(views, v => v["id"]?.GetValue<string>() == "bank-entry.propose");
+        Assert.Equal("bank-entry.propose", Str(view["command"]));
+        var filter = Obj(view["fieldHints"]?["applications[].documentNo"]?["lookupFilter"]);
+        Assert.Equal(["partyId"], Keys(filter));
+        Assert.Equal("$partyId", Str(filter["partyId"]));
     }
 
     [Fact]

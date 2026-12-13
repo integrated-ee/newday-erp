@@ -1,4 +1,5 @@
 using System.Text.Json;
+using NewDay.Contracts;
 using NewDay.Kernel;
 using NewDay.Kernel.Testing;
 using NewDay.Localization.EE;
@@ -30,7 +31,7 @@ public sealed class ApplyCreditMemoPickerTests
     }
 
     /// <summary>
-    /// U39b: U31's world (C: SI-1, SI-2, PR-1 open, SI-4 credited by SC-1; D: SI-3; V: PI-1) plus C's standalone credit
+    /// U39b: U31's world (A = CustomerC: SI-1, SI-2, PR-1 open, SI-4 credited by SC-1; B = CustomerD: SI-3; V: PI-1) plus A's standalone credit
     /// memo SC-2 of 124.00 (one EXEMPT SERVICES line), open and applied to nothing.
     /// </summary>
     private static InMemoryKernel U39Kernel() =>
@@ -89,14 +90,19 @@ public sealed class ApplyCreditMemoPickerTests
     [Fact]
     public void U39a_every_form_of_a_command_that_applies_to_open_items_scopes_its_picker()
     {
-        // [SCENARIO] U39a with U36: every shipped form of a command with applications[].documentNo (an open-item picker)
-        // names the party filter; a form without one would offer other parties' items again.
-        var catalog = NewKernel().Catalog;
-        var applying = new HashSet<string>(StringComparer.Ordinal)
-        {
-            "payment.record-received", "payment.record-made", "payment.record-customer-refund", "payment.record-vendor-refund",
-            "settlement.apply-payment", "settlement.apply-credit-memo",
-        };
+        // [SCENARIO] U39a and U39e with U36: every shipped command whose applications[].documentNo picks an open item has
+        // a designed form that names a party filter for that picker; without one its generated form offers every
+        // party's open items. The set is read from the whole distribution's contract, so a new command is guarded too.
+        var catalog = ModuleCatalog.Build(global::NewDay.Server.Distribution.Modules());
+        var metadata = ContractSet.Generate(catalog).ToUiMetadata();
+        var applying = metadata["commands"]!.AsArray()
+            .Select(c => c!.AsObject())
+            .Where(c => c["fields"]!.AsArray().Any(f =>
+                (string?)f!["path"] == "applications[].documentNo" && (string?)f["reference"] == PaymentReadNames.OpenItem))
+            .Select(c => (string)c["name"]!)
+            .ToHashSet(StringComparer.Ordinal);
+        Assert.Contains("settlement.apply-credit-memo", applying);
+        Assert.Contains("bank-entry.propose", applying);
 
         var forms = catalog.Views
             .Select(v => JsonElement.Parse(v))
@@ -116,12 +122,31 @@ public sealed class ApplyCreditMemoPickerTests
         }
     }
 
+    [Fact]
+    public void U39e_the_propose_match_form_scopes_applies_to_to_the_proposed_party()
+    {
+        // [SCENARIO] U39e: bank-entry.propose names its party in partyId; before, it had no designed view and its
+        // Applies to picker was company-wide.
+        var catalog = ModuleCatalog.Build(global::NewDay.Server.Distribution.Modules());
+        var view = Assert.Single(catalog.Views.Select(v => JsonElement.Parse(v)), v => v.GetProperty("id").GetString() == "bank-entry.propose");
+
+        Assert.Equal("form", view.GetProperty("kind").GetString());
+        Assert.Equal("bank-entry.propose", view.GetProperty("command").GetString());
+        Assert.Equal(("Propose match", "Tee sobitamise ettepanek"), (view.GetProperty("title").GetProperty("en").GetString(), view.GetProperty("title").GetProperty("et").GetString()));
+        var filter = view.GetProperty("fieldHints").GetProperty("applications[].documentNo").GetProperty("lookupFilter");
+        Assert.Equal(["partyId"], filter.EnumerateObject().Select(p => p.Name));
+        Assert.Equal("$partyId", filter.GetProperty("partyId").GetString());
+        var sections = view.GetProperty("sections").EnumerateArray().ToArray();
+        Assert.Equal(["header", "applications"], sections.Select(x => x.GetProperty("id").GetString()));
+        Assert.Equal(["applications"], sections[1].GetProperty("fields").EnumerateArray().Select(f => f.GetProperty("field").GetString()));
+    }
+
     // ---- U39b the picker of SC-2 ------------------------------------------------------------------------------------
 
     [Fact]
     public async Task U39b_partyOf_a_standalone_credit_memo_offers_its_partys_other_open_items_only()
     {
-        // [SCENARIO] U39b: the Apply credit memo form with SC-2 (C's): C's open items except SC-2; never D's SI-3, never
+        // [SCENARIO] U39b: the Apply credit memo form with SC-2 (A's): A's open items except SC-2; never B's SI-3, never
         // V's PI-1, never SI-4's closed credit memo SC-1.
         var kernel = U39Kernel();
         Assert.Equal(-124.00m, Item(kernel, "SC-2").Remaining);
