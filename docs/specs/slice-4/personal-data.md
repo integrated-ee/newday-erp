@@ -71,7 +71,8 @@ day.
    **No personal plaintext outside sealed members:** list-index sort keys and partitions built from personal data keep
    only `PersonalDataSortKey.Prefix` (3 characters, upper-cased); the kernel refuses an entry containing a longer piece
    of a sealed text of its state, case-insensitively (`personal-data.in-list-index`). A partition is searched whole,
-   never split on `|`, after masking only what cannot be personal data: GUIDs, `|words`, and only what an installed
+   never split on `|`, after masking only what cannot be personal data: GUIDs, the fixed-format segments the key helpers
+   mark (document numbers, dates, moments; decision 13, #752), `|words`, and only what an installed
    query declares: sort columns `|sort:{column}` (`[Sortable]`), filter names `|{name}:` (`[Filter]`, `[RangeFilter]`)
    and a filter's value when it is one of that filter's option codes (`[Option]`); an undeclared word in those positions,
    and any other value of a declared filter, is searched like any text (docs/specs/list-usability-2.md LV70-LV74,
@@ -79,7 +80,8 @@ day.
    adversarial plugin code (an encoded or reversed text gets past it); it applies no Unicode normalisation, and a whole
    name of three letters or fewer may appear (the prefix allowance). **Ledger texts carry no personal
    data:** a journal line names its party by `PartyRef` and the read side renders the name at read time; the kernel
-   refuses a step whose entry or line texts contain a sealed text of the step (`personal-data.in-ledger-text`). This
+   refuses a step whose entry or line texts contain, as whole words, a sealed text with a letter of the step
+   (`personal-data.in-ledger-text`; texts without a letter are not compared, decision 15, #752). This
    amends ADR 0009 item 4: the receivable line reads "SI-1", not "SI-1 Acme OÜ" (existing tests on `main` that assert
    the old text change with this, under `villem-approved`). Keys of keyed projections and stream keys never contain
    personal data. **Warnings carry no personal data** (amended by `docs/specs/command-warnings.md`, #324): stored on the
@@ -316,7 +318,117 @@ both kernels with `Localization.EE` installed.
 | PD83 | A, with or without the Estonian pack applied | The retention for a record dated 5 Nov 2026 is 31 Dec 2033 (decision 9); for one dated 5 Nov 2027 (year 2027 opened) 31 Dec 2034 |
 | PD84 | F, no pack applied | No answer for any record date: whatever asks the slot gets `kernel.no-provider`, as PD22; A in the same tenant still gets PD83's answer |
 
+### Added for #752 (document numbers, dates and moments in list index keys)
+
+**The bug.** The list index check (decision 3) compares a sealed text without a letter (a postal code, a registration
+code, a phone written as digits) whole against every key and partition of its state. The key helpers write digits that
+are not personal data: `ListKeys.Number` pads a document number's trailing digits to 19 (`SI-150` is
+`SI-␁0000000000000000150`), `Date` writes `2026-11-05`, `DateDescending` seven digits, `Moment` the 19-digit UTC ticks.
+A party's postal code inside one of them refuses an ordinary posting. Proven on both kernels by the failing tests of
+#752: a customer with postal code `0150` (Oslo) gets no invoice SI-150, one with `00100` (Helsinki) no SI-100, one with
+`2026` no invoice dated in 2026 (`personal-data.in-list-index`, index `sales.invoice-list`). The ledger text check has
+the same fault for whole words: a customer with postal code `10115` (Tallinn) gets no SI-10115, one with registration
+code `10000150` no SI-10000150 (`personal-data.in-ledger-text`, the entry's text is the invoice number).
+
+**How likely.** A code with leading zeros (Norway 0xxx, Finland 00xxx, also US, Italian and French codes starting
+with 0) is inside the padding of every number that starts with its other digits: `00100` blocks SI-100, SI-1000 to
+SI-1009, SI-10000 to SI-10099, and so on, about one number in a thousand below a million, for every customer with that
+code. Any other code blocks the numbers whose digits contain it (rare below 100 000, certain when the number equals
+it). A four-digit code equal to a year blocks every document of that customer dated or due in that year. A 19-digit
+moment holds a given four-digit code in about one entry in 600, at random.
+
+13. **Fixed-format key segments.** `ListKeys.FixedMark` is the reserved character U+0003. The helpers that write
+    digits which are not personal data put it before each run of digits they write, and nothing else writes it:
+    - `Date(d)`: `␃yyyy-MM-dd`; `DateDescending(d)`: `␃` and seven digits; `Moment(t)`: `␃` and 19 digits.
+    - `Number(no)`: the text before the trailing digits with `␃` before each run of ASCII digits in it, then the
+      separator, then `␃` and the padded digits: `SI-150` → `SI-␁␃0000000000000000150`, `2026/150` →
+      `␃2026/␁␃0000000000000000150`, `ABC` → `ABC␁␃0000000000000000000`.
+    - `CheckListIndex` masks, in every sort key and partition, each `␃` together with the whole run of ASCII digits and
+      hyphens (`[0-9-]`) that follows it, as it masks GUIDs; the rest is searched as before. A mark masks nothing with
+      a letter, a space, `+`, `@` or `.` in it, so it can only hide a letterless text made of digits and hyphens, and
+      only where a module passed that text through one of these helpers (decision 14 proves no shipped module does).
+    - So that only the helpers write the mark, `ListKeys` replaces every C0 control character (U+0000 to U+001F) in
+      a text it is given with a space (today only NUL and the separator), in `Text`, `Id`, `Filter`, `PersonalText`,
+      `SearchKeys`, `Lookup`, `PersonalLookup` and the text part of `Number`. A company collation whose key holds the
+      mark is refused like one holding the separator (`kernel.invalid-index-key`, rule `index-key-valid`).
+    - **Why a mark, not shapes or typed parts.** The key is a string the module joins with `ListKeys.Join` or `+`, and
+      the kernel sees only that string, also when it checks a stored key at a rebuild. Guessing by shape (mask every
+      19-digit or `yyyy-MM-dd` segment) would also mask a segment a module built by hand from a sealed text (a phone
+      `55550101` padded with `ToString("D19")`), and the kernel could not tell the two apart. Typed key parts would
+      change `ListIndexEntry` and every key builder (about forty index definitions) for the same result. The mark is
+      in the stored key, so the check is the same in both kernels, at commit and at rebuild, and the kernel can verify
+      what it masks: digits and hyphens after a mark only the helpers write.
+    - **Why U+0003.** U+0001 is the separator and U+0002 is what `RangeEnd` appends, so `[part, RangeEnd(part))` still
+      holds exactly the keys `{part}␁…`. The mark sorts below every printable character, so keys written by the same
+      helper keep their order (dates, numbers of one series, moments). Only the relative order of two series whose
+      prefixes have a digit and a non-digit at the same place can change (`SI1…` and `SI-…`); no list promises an
+      order between series.
+    - Every list index whose keys or partitions use these helpers raises its index version, so both kernels rebuild it
+      at the first start after the change (in `live`, once, at the deploy).
+14. **Sentinel sweep: the guard for what the mark hides.** The run-time check cannot see a sealed text a module passes
+    through `Number`, `Date`, `DateDescending` or `Moment`. A test proves no shipped module does, as GS3 does for the
+    search terms of #753. A demo company of every shipped module in which every sealed member of the seeded customers,
+    vendors and contacts (and so the snapshots of their documents) holds a distinct sentinel: some with letters, and
+    letterless ones made only of digits and hyphens (the only texts a mark can hide: `97531`, `8642-0975`,
+    `86420864`). It commits the seed and builds every list index entry of every stream the kernel holds
+    (`ModuleCatalog.ListIndexEntries`). Then, on the raw keys and partitions (GUIDs blanked, nothing else masked):
+    - no entry holds a whole letterless sentinel;
+    - no entry holds four consecutive characters of a sentinel with a letter, case ignored;
+    - no journal entry or line text holds a letterless sentinel (the guard decision 15 relies on).
+    A module that starts listing a new state holding personal data joins the sweep through the seed. An architecture
+    test also finds the mark (the literal `\u0003` or `FixedMark`) in no source outside `ListKeys`.
+15. **Ledger texts compare only texts with a letter.** `CheckStep` skips sealed texts without a letter in the ledger
+    text check, as the warning check already does (command-warnings decision 1). A journal text is made of document
+    numbers, dates and amounts; a postal code or registration code equal to one of them is a coincidence, and refusing
+    the posting blocks the books on data that is not personal.
+    **What is left, honestly.** A module that wrote a letterless personal text into a journal text (a natural
+    person's personal code used as registration number, a phone written as digits) would no longer be refused. The
+    text would stay in plaintext in an immutable ledger and outlive an erasure. Shipped modules name the party by
+    `PartyRef` only, and decision 14's sweep fails if one writes a letterless sentinel into a journal text; partner
+    plugin code is not covered by either (the check is a safety net, not a boundary, decision 3). A length threshold
+    (compare letterless texts of 11 characters or more, the length of an Estonian personal code) was considered and
+    rejected: such lengths are country-specific and the core is country-neutral (design rule 8).
+16. **Scope: global search (#122, PR #753).** Its decision 3 masks, for `search.*` indexes only, the keys built from
+    terms a card declares not personal, and leaves this bug to #752. Both masks belong in the one masking step of
+    `CheckListIndex` (GUIDs, marks, declared labels and codes, declared non-personal search terms). When both have
+    landed, #753's decision 3 is amended to say so: a document number in a search key is written with `ListKeys.Number`
+    and so carries the mark; GS3's sentinel sweep and decision 14's share one sentinel fixture. Whichever lands second
+    makes that change.
+
+**Not changed (known limits).**
+- A filter value is not typed: `ListKeys.Filter` lower-cases it (`|invoice:si-10115`), and the partition is searched
+  as before. The credit memo of SI-10115 to a customer with postal code 10115 is still refused (rare: the code must
+  equal four or more consecutive digits of the invoice number).
+- Numeric segments a module pads by hand (`ToString("D6")` line numbers, `D9` statement lines, `D19` positions and
+  versions in Banking, E-invoicing, Inventory, Manufacturing and Orders keys, the Crm quote revision) are not marked
+  and are searched as before. A wrong refusal is possible there; nothing leaks. A `ListKeys.Sequence` helper with the
+  mark is a follow-up, not this change.
+- The text part of a document number keeps its letters searched: a number series prefix that holds a sealed text with
+  a letter is refused as before (PD93).
+
+| Id | Given / When | Then |
+| --- | --- | --- |
+| PD85 | Customer with postal code `0150`; invoice series at 149, so `sales.post-invoice` draws SI-150; also SI-1 (series at 0) as the control | Both commit and are listed in `sales.invoice-list`, on both kernels (today SI-150 is refused `personal-data.in-list-index`) |
+| PD86 | Postal code `00100`; SI-100 | Commits, both kernels |
+| PD87 | Postal code `2026`; SI-1 dated 5 Nov 2026 (the date part of every key, due date too) | Commits, both kernels |
+| PD88 | Postal code `10115`; SI-10115 (also a whole word of the entry's text) | Commits, both kernels (today `personal-data.in-ledger-text`; once that is fixed the key would refuse it too) |
+| PD89 | Registration code `10000150`; SI-10000150 | Commits, both kernels (today `personal-data.in-ledger-text`) |
+| PD90 | Postal code `0150`; SI-1 posted; credit memo series at 149 | `sales.post-credit-memo` of SI-1 draws SC-150 and commits, both kernels |
+| PD91 | Vendor with postal code `0150`; purchase order series at 149; purchase invoice series at 149 | PO-150 commits (order states hold no sealed text, so the check does not run; a guard). PI-150 (the invoice holds the vendor's snapshot) commits |
+| PD92 | Toy module: person P with phone `0150`, `2026`, the seven digits of `DateDescending(5 Nov 2026)`, or five digits taken from the ticks of `Moment(5 Nov 2026 10:00 UTC)`; P listed at `Number("P-150")`, `Date(5 Nov 2026)`, `DateDescending(…)`, `Moment(…)` respectively | Registered and listed, both kernels. No shipped Moment-keyed index (CRM interactions, inbox items, received e-invoices) holds a sealed text today, so this case is kernel-level |
+| PD93 | Toy module: P listed at a key built by hand, `P-␁0000000000000000150` with phone `0150` (no mark); at `Join(Date(d), Text(name))` (name with letters); at `Number("Mari Maasikas 150")` | Each refused `personal-data.in-list-index`, nothing stored, both kernels: only marked digits are masked, never a letter |
+| PD94 | Toy module: P with address `1500` | `pd-test.post-sale` S-1500 (entry text `S-1500`) commits; `pd-test.post-sale-named` (the text names P) is still refused `personal-data.in-ledger-text` (PD10), both kernels |
+| PD95 | `ListKeys.Text`, `Id`, `PersonalText`, `Filter` and `SearchKeys` of a text holding U+0002, U+0003 and U+001F | The result holds no C0 control character (the separator `Filter` and `Join` add aside) |
+| PD96 | Decision 14's seeded world, every shipped module | No list index entry holds a letterless sentinel or four characters of a lettered one; no journal text holds a letterless sentinel; the seed reaches at least the invoice, credit memo, customer, vendor and contact lists |
+| PD97 | Every product source file | The mark (`\u0003`, `FixedMark`) appears only in `ListKeys` |
+
 ## Approved tests changed
+
+#752 (decision 13): `tests/NewDay.Kernel.Tests/ListKeysReviewTests.cs`
+`m8_a_descending_date_key_sorts_later_dates_first_and_leaves_the_rest_of_the_key_ascending` asserts the key of
+`DateDescending` is 7 characters; with the mark it is 8. Its order assertions
+stay.
+
 
 Decision 12 (aa) changes the call shape of `FindSubjectsAsync` (the company is added). These tests are not on `main`
 yet (earlier commits of this branch); each changes only the call, its assertions stay:
