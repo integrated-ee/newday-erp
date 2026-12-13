@@ -14,7 +14,7 @@ bounds, scan budget, cursor binding and screen behaviour (LU1–LU69) apply unch
 (the "other queries" with no search), LU7 (its example list), LU61/LU62 (yes/no filters) and list-usability "Not in
 this change" (search, sort and filters on the CRM lists, the chart of accounts, currencies, open items and setup lists).
 
-**Issues.** #364.
+**Issues.** #364; section 7 #327.
 
 Notation as in `docs/specs/slice-1.md`: **Given** state or events · **When** read or action · **Then** rows, what the
 person sees, or a typed error (`code`, `field`). Company EE with the Estonian pack. Labels are given en / et; every new
@@ -286,6 +286,70 @@ Some queries take a single calendar date parameter (not a From/To range): Planni
 | LV88 | LV87 | Clear *Planning date* and blur | Removes `asOf` and requests `itemNo=DOOR&locationCode=PLANT` (server defaults to `ReadScope.Today`) |
 | LV89 | Shipped views `planning.requirements` and `planning.proposals` | Read `GET /views` | Both ship `filters: ["itemNo", "locationCode", "asOf"]` (matching LV50 and LU62) |
 
+## 7. Language-aware name order and accent-insensitive search (amendment, #327)
+
+#245 and this spec left names in upper-cased ordinal order and search accent-sensitive (list-usability open question 4,
+paged-read-models open question 7): in an Estonian company Š, Ž, Õ, Ä, Ö, Ü sort after Z, and `pohja` does not find
+*Põhja Puit OÜ*. This section gives every list and lookup the order of the **company's language** and makes every search
+**accent-insensitive**. Everything else in sections 1 to 6 is unchanged; where they say "upper-cased invariant, ordinal"
+for names and other text, read "in the company's collation" (codes, numbers, ids and dates keep their order).
+
+- **Collation (kernel contract, country-neutral).** A `TextCollation` (Kernel.Abstractions) is a named, pure function
+  from a text to a **sort key**: a text whose code point order (`ListIndexOrder`, PostgreSQL `COLLATE "C"`) is the
+  language's alphabetical order, case ignored. It is computed when a list index entry is written (fold time), so a page
+  stays one index range read on both kernels, and it never calls ICU or the machine's culture: the same text gives the
+  same key on every runtime, OS and ICU version. A key never holds NUL or `ListKeys.Separator`, so compound keys
+  (`{name}{Separator}{number}`) keep comparing part by part. The core ships one collation, `TextCollation.Invariant`
+  (name `invariant`): exactly today's key, `ListKeys.Text` (upper-cased invariant, ordinal), so a company whose
+  language has no collation sees no change.
+- **The company's collation is a provider slot** (`TextCollations.Company`, `company.collation`, design rule 8, #549):
+  chained, starting from `TextCollation.Invariant`; a localization pack answers for the companies of its country. The
+  core names no language and no letter. The Estonian pack (`EstonianCollation`, name `et`) answers for companies whose
+  country is its pack code; a company of another country in the same installation keeps the invariant order. Any
+  installed module may refine the slot (a later provider in the chain wins), so the order is replaceable.
+- **Estonian order** (CLDR `et`, primary strength): A B C D E F G H I J K L M N O P Q R S **Š Z Ž** T U V W **Õ Ä Ö Ü**
+  X Y. Case is ignored. A letter with a mark that is not a letter of the alphabet (é, á, ç, ñ, å) sorts as its base
+  letter. Space, digits and the ASCII characters below `A` sort before every letter, among themselves by code point
+  (as today); any other character after the letters, by code point. A text that is the start of another sorts first.
+  A composed and a decomposed letter (`õ` and `o` + U+0303) give the same key. Texts with equal keys (`Õun`, `ÕUN`;
+  `Emile`, `Émile`) are ordered by the list's tie-breaker (section 1, "Orders"), so every order stays total.
+- **Names of persons** keep only their first three characters in a key (personal-data decision 3): the collation
+  orders that prefix (`ŠOK`, `ÕUN`), then the tie-breaker, exactly as section 1 says for the invariant order.
+- **Lists read in memory** (resources, people, contracts by customer, …) sort their names with the same collation, so a
+  list orders the same whether it is read from an index or in memory.
+- **Accent-insensitive search (every company, every language).** A search text and the searched text are compared
+  **folded**: upper-cased invariant after removing the marks that Unicode canonical decomposition (NFD) separates
+  (`ListKeys.SearchFold`: `Põhja` → `POHJA`, `Šokolaad` → `SOKOLAAD`, `Ülle` → `ULLE`). The word-start rule (LU10,
+  L24) is unchanged: `q=pohja` and `q=PÕHJA` find *Põhja Puit OÜ* and *Pohja Kala AS*; `q=hja` finds neither. Letters
+  that do not decompose (ø, ł, æ, ß) are compared as they are (open question 13). Lookup word keys are folded too, so
+  a lookup search stays a prefix read.
+- **REST and MCP give the same order** (API/MCP parity): sorting and search happen on the server, so
+  `GET /queries/{list}` and the MCP `query` tool (and `GET /lookup/{entity}` and `lookup`) answer the same rows in the
+  same order for the same parameters.
+- **Changing what a company collates by** (a pack installed later, a new pack version with another order) changes keys
+  that are already written: the indexes whose keys hold collated text raise their definition version, so PostgreSQL
+  rebuilds them from the stored states (ADR 0015 item 4) and the in-memory kernel's replay gives the same pages.
+
+**The examples** (section 7): company EE with the Estonian pack; customers *Aknad AS*, *Saar OÜ*, *Šokolaad OÜ*,
+*Zoja AS*, *Žanr OÜ*, *Tamm AS*, *Vaher OÜ*, *Õun AS*, *Ära OÜ*, *Ööbik AS*, *Ülle OÜ*, *Xenia AS*, *Yoga OÜ*
+(three-character prefixes AKN, SAA, ŠOK, ZOJ, ŽAN, TAM, VAH, ÕUN, ÄRA, ÖÖB, ÜLL, XEN, YOG); today's order puts
+TAM … YOG, ZOJ before Ä, Õ, Ö, Ü, then Š, Ž.
+
+| # | Given | When | Then |
+| --- | --- | --- | --- |
+| LV90 | The Estonian collation | Sort Yoga, Xenia, Ülle, Ööbik, Ära, Õun, Wolf, Vaher, Tamm, Žanna, Zoja, Šokk, Saar, Ott, Aaviks by their keys | Aaviks, Ott, Saar, Šokk, Zoja, Žanna, Tamm, Vaher, Wolf, Õun, Ära, Ööbik, Ülle, Xenia, Yoga. `õun`, `Õun`, `ÕUN` have one key; `Po`+U+0303+`hja` and `Põhja` have one key; *Eha* < *Élise* < *Ella* (é as e); *4 Roosi* < *Aaviks*; *Saar* < *Saar AS* < *Saare*; *Pohja* < *Põhja* (Õ after W) |
+| LV91 | `TextCollation.Invariant` | Its name; the key of any text | `invariant`; exactly `ListKeys.Text` of the text (today's key) |
+| LV92 | Random texts of space, `-`, `.`, digits, the Estonian alphabet in both cases and é/É | Compare their Estonian keys (`ListIndexOrder`) | The order of the alphabet of LV90's rule, case ignored; the same text twice gives the same key; no key holds NUL or U+0001; a text and its upper-cased form have one key (property) |
+| LV93 | — | `ListKeys.SearchFold`; `ListKeys.SearchMatches` and the lookup match with `q` = `pohja`, `PÕHJA`, `sokolaad`, `ulle`, `ou`, `oü`, `hja`, a decomposed `põhja` | `Põhja Puit OÜ` → `POHJA PUIT OU`; *Põhja Puit OÜ* and *Pohja Kala AS* match `pohja`, `PÕHJA` and the decomposed `põhja`; *Šokolaad OÜ* matches `sokolaad`; *Ülle OÜ* `ulle`; every OÜ matches `ou` and `oü`; nothing matches `hja` (not a word start). Folding is idempotent and leaves digits, spaces and punctuation as they are |
+| LV94 | The examples | `customer.list` with no sort, `sort=name` (limits 2 and 100); `sort=-name` | Aknad, Saar, Šokolaad, Zoja, Žanr, Tamm, Vaher, Õun, Ära, Ööbik, Ülle, Xenia, Yoga (the default is by name); the exact reverse |
+| LV95 | The examples; SI-1 to *Õun AS*, SI-2 to *Zoja AS*, SI-3 to *Tamm AS*, SI-4 to *Õun AS*, SI-5 to *Šokolaad OÜ* | `sales.invoice-list?sort=customerName`; `sort=-customerName` | SI-5, SI-2, SI-3, SI-1, SI-4 (Šokolaad, Zoja, Tamm, Õun; by number within Õun); the exact reverse |
+| LV96 | Company EE and company LV (country without a collation) in one installation with the Estonian pack; in each the accounts 1000 *Arveldusarve*, 3000 *Tulud*, 3100 *Šokolaadimüük*, 3200 *Žiroarved*, 6000 *Ümardused*, 6100 *Õigusabi*, 6200 *Ärikulud*, 6300 *Ööpäevarahad* | `account.list?sort=name` in each | EE: 1000, 3100, 3200, 3000, 6100, 6200, 6300, 6000 (Arveldusarve, Šokolaadimüük, Žiroarved, Tulud, Õigusabi, Ärikulud, Ööpäevarahad, Ümardused). LV: 1000, 3000, 6200, 6100, 6300, 6000, 3100, 3200 (today's order) |
+| LV97 | Resources *Tiit Tamm*, *Õie Org*, *Ülo Uus*, *Zoja Zeman*, *Saara Saar* (a list read in memory) | `resource.list?sort=name`; `sort=-name` | Saara Saar, Zoja Zeman, Tiit Tamm, Õie Org, Ülo Uus; the exact reverse |
+| LV98 | The examples and *Põhja Puit OÜ*, *Pohja Kala AS*; SI-1 to *Põhja Puit OÜ* | `customer.list` `q=pohja`; `q=PÕHJA`; `q=sokolaad`; `q=ou`; `q=hja`; `lookup/customer?q=pohja`; `sales.invoice-list?q=pohja` | Pohja Kala AS, Põhja Puit OÜ (by name: POH before PÕH); the same; Šokolaad OÜ; Põhja Puit OÜ, Saar OÜ, Šokolaad OÜ, Žanr OÜ, Vaher OÜ, Õun AS (its word ÕUN folds to OUN), Ära OÜ, Ülle OÜ, Yoga OÜ, by name; none; both options; SI-1 |
+| LV99 | The examples and a module that answers `company.collation` with another collation (A and Z swapped) after the Estonian pack | `customer.list?sort=name` | The other collation's order: the core does not decide the order; the slot does |
+| LV100 | Random customers whose names repeat in mixed case and share three-letter prefixes (`Õun AS`, `õun OÜ`, `ÕUNAAED`, `Oun`, `Saar`, `SAAR AS`, `Šokk`, `Zoja`, `Žanr`, …) | `customer.list` by `name` and `-name`, any limit, through every cursor; twice; and on the replayed kernel | Every customer exactly once, by the Estonian key of the name's prefix, then by id; ties (equal keys) always in the same order; `-name` the exact reverse; both reads and the replay identical (property: deterministic, total order) |
+| LV101 | PostgreSQL, the real host, the demo company (Estonian) with the examples and *Põhja Puit OÜ* | `GET /queries/customer.list?sort=name&limit=5` through `X-Next-After`; the MCP `query` tool with the same `name`, `sort` and `limit`; `GET /queries/customer.list?q=pohja` and `query` with `q=pohja`; `GET /lookup/customer?q=pohja` and `lookup` | The examples in LV94's order on REST; the tool answers exactly what the route answers, page by page (MP101); the search finds *Põhja Puit OÜ* on both; the lookup finds it on both |
+
 ## Read cost
 
 - **List-index lists** (open items, accounts, currencies, contacts, opportunities, quotes, inbox, inbound e-invoices):
@@ -317,6 +381,9 @@ Some queries take a single calendar date parameter (not a From/To range): Planni
 - Reads stay O(page) for open items by kind, by one sort or by a due-date range alone (LV19), for quote sorts (LV36),
   and for inbound e-invoices newest or oldest first and by status (LV42).
 - Open items: the listed items per party and control account still reconcile to the ledger (paged-read-models L38).
+- Every list order is total and deterministic in every collation: equal keys fall back on the list's tie-breaker, a
+  read and its repetition and the replayed kernel give the same pages, `-x` is the reverse of `x` (LV92, LV100).
+- The same order and the same search results on REST and MCP, on both kernels (LV101).
 
 ## Not in this change
 
@@ -325,7 +392,8 @@ Some queries take a single calendar date parameter (not a From/To range): Planni
 - Filters on amounts (open items over 1 000, overdue by N days) and sorting by an amount.
 - Search, sort and filters on related lists (LU open question 7) and on the related-only queries of section 1.
 - Moving the in-memory lists (time and expenses, contracts, projects) to list indexes (open question 5).
-- Culture-aware (Estonian) order and accent-insensitive search (LU "Not in this change").
+- A list order per person (the order is the company's, written into index keys once per company), a company language
+  setting other than its country's pack, and folding letters that do not decompose (open questions 13, 14).
 - Saved filters and column choice.
 
 ## Open questions (with the test author's choices)
@@ -369,3 +437,14 @@ Some queries take a single calendar date parameter (not a From/To range): Planni
     three-character prefix, then by number (personal-data decision 3, ADR 0026 item 5): a list index key never holds a
     person's whole name. Lists read in memory (contracts by customer, resources and people by name) and the opportunity
     name (not personal data) sort by the whole name.
+12. **Estonian order (#327).** The issue says Š, Ž, Õ, Ä, Ö, Ü sort "after Z, in that order". The Estonian alphabet
+    (CLDR `et`, as ICU and every Estonian dictionary sort) puts Š, Z, Ž between S and T and Õ, Ä, Ö, Ü between W and
+    X. Chosen: the alphabet (LV90). W is a letter of its own after V (CLDR today; older collations made W equal to V).
+13. **Letters without a decomposition** (ø, ł, æ, ß, đ) are not folded by search (NFD only, no hand-written table in
+    the core). Chosen: compared as they are; a pack-provided fold can follow if a country needs it.
+14. **Where the company's collation comes from.** Chosen: the pack of the company's country answers the slot (no new
+    stored setting, nothing to migrate, deterministic from the company state). A company language setting (an
+    Estonian company that wants English order) can refine the same slot later. A per-person order is not possible for
+    index keys, which are written once per company.
+15. **The invariant order stays as it is** (é after Z in a company without a language collation), so keys and approved
+    tests of other countries do not change. An accent-aware neutral default (é with e) is a follow-up.
