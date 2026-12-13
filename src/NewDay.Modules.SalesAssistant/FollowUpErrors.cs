@@ -179,6 +179,8 @@ public static class FollowUpErrors
     /// <summary>Reopen of an older episode (SA71). Field <c>followUpId</c>.</summary>
     [Text("en", "A newer follow-up of the same kind and subject exists; only it can be reopened.")]
     [Text("et", "Samast liigist ja teemal on uuem järelkontakt; uuesti saab avada ainult selle.")]
+    [NextStep("en", "Reopen the newest follow-up of the same kind and subject instead.")]
+    [NextStep("et", "Ava uuesti hoopis sama liigi ja teema uusim järelkontakt.")]
     public const string Superseded = "follow-up.superseded";
 
     /// <summary>More than 5000 open follow-ups for one read.</summary>

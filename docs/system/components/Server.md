@@ -71,8 +71,9 @@ The server fills the provider slots that need concrete, environment-dependent im
 | `IScheduledInput` | `RecurringJournalInput` | always |
 | `IScheduledInput` | `ContractBillingInput` | always; the billing date is the occurrence's date (C32) |
 | `IScheduledInput` | `PlanningProposalsInput` | always; reads `planning.proposals` over a `ReadScope` of the occurrence's company (committed state, read models, history, the company's decision rules, today = the occurrence's date), planning P3 / PE40 |
+| `IScheduledInput` | `FollowUpRecordInput` | always; fills `follow-up.record` with the day's signals over the same read scope as the planning input (sales-assistant decision 12, #582) |
 
-Modules in hook order (`Distribution.Modules()`): Finance, Sales, CRM, Purchasing, TaxReturns, Payments,
+Modules in hook order (`Distribution.Modules()`): Finance, Sales, CRM, SalesAssistant (#582), Purchasing, TaxReturns, Payments,
 PurchasePayments, Projects, Bank, Ledger, Contracts, Documents, Reporting, Home, Inbox, EInvoicing, Scheduler,
 FeatureFlags, Policy, ActivityLog, CustomFields, Extensions (#35), Inventory (#140), Orders (#139), Manufacturing (#150), Planning (#492), the EU localization, the Estonian localization, Identity, System.
 

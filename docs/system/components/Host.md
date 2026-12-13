@@ -242,6 +242,15 @@ need no scope; the agent tool `planning_plan` is a declared route whose operatio
 Planning P3: `planning.propose` covers `planning.save-proposals` and `planning.discard-proposals`; `planning.approve`
 covers `planning.accept-proposals` (the handler also requires a person). The set list and record need no scope.
 
+## Sales assistant scopes (#582)
+
+The scope catalog has `crm.manage` (label "Sales manager" / "Müügijuht"): `sales-account.*`, `follow-up.record` and
+the read-side operation `follow-up.manage-all` (see and act on every salesperson's follow-ups). `crm.write` also covers
+the feedback commands `follow-up.complete`, `follow-up.snooze`, `follow-up.dismiss` and `follow-up.reopen`;
+`setup.admin` covers `follow-up.set-settings`. The seeded Bookkeeping set holds the same patterns
+(`sales-account.*`, `follow-up.record`, `follow-up.manage-all` and the four feedback commands), since `crm.*` does
+not cover them ([sales-assistant](../../specs/sales-assistant.md), decision 4).
+
 ## Manufacturing scopes (#151)
 
 The scope catalog has `production.order` (create, change, release and cancel orders; reserve and release material),

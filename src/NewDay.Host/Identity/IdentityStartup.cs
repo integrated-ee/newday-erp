@@ -316,6 +316,11 @@ internal sealed partial class IdentityStartup(
             // Spec policy-engine decision 13: every person role approves and rejects what waits for a person (approval.decide).
             "approval.approve", "approval.reject", "notice.dismiss",
 
+            // Spec sales-assistant "Changes to other specs": the scope crm.manage (sales accounts, the follow-up list
+            // for every salesperson), and the follow-up feedback commands crm.write gained (crm.* does not cover them).
+            "sales-account.*", "follow-up.record", "follow-up.manage-all",
+            "follow-up.complete", "follow-up.snooze", "follow-up.dismiss", "follow-up.reopen",
+
             // Spec mcp-parity decision 6, M1 (Villem, 9 Dec 2026, option a): the accountant previews documents as before the
             // preview route was declared with this operation; the exact pattern only, so documents.* is not granted with it.
             "documents.preview",
@@ -323,11 +328,6 @@ internal sealed partial class IdentityStartup(
             // Spec costing (#481): the accountant runs the cost adjustment that clears the cost.pending close blocker;
             // the exact pattern only, so a later cost.* command is not granted with it. period.close stays setup.admin.
             "cost.adjust",
-
-            // Spec sales-assistant "Changes to other specs": the scope crm.manage (sales accounts, the follow-up list
-            // for every salesperson), and the follow-up feedback commands crm.write gained (crm.* does not cover them).
-            "sales-account.*", "follow-up.record", "follow-up.manage-all",
-            "follow-up.complete", "follow-up.snooze", "follow-up.dismiss", "follow-up.reopen",
         ]),
     ];
 

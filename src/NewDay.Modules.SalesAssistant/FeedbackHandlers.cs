@@ -37,8 +37,7 @@ internal static class FeedbackHandlers
                 CrmErrors.InteractionNotFound,
                 $"Interaction {c.InteractionId:D} does not exist.",
                 "interactionId",
-                "interaction-exists",
-                new SuggestedCommand("crm.log-interaction", "Log the call, meeting or email first, in the same plan.")));
+                "interaction-exists"));
         }
         else if (interaction.Kind is not (InteractionKind.Call or InteractionKind.Meeting or InteractionKind.Email))
         {

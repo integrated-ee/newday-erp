@@ -68,6 +68,7 @@ public sealed record FollowUpSettings(
 /// <param name="Day">A day every year has in that month.</param>
 /// <param name="LeadDays">0 to 120.</param>
 /// <param name="KeyCustomersOnly">Only for key customers; otherwise for every customer with a salesperson.</param>
+[AgentVisible(TrustReasons.CompanyText)]
 public sealed record SeasonalReminder(string Code, string Name, int Month, int Day, int LeadDays, bool KeyCustomersOnly);
 
 /// <summary>The built-in defaults, used while a company has no settings record.</summary>

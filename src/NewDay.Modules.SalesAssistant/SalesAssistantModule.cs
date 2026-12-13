@@ -65,6 +65,11 @@ public sealed class SalesAssistantModule : IHostedModule
             .Query(QueryDefinition.For<FollowUpListRow>(SalesAssistantReadNames.FollowUpList, "follow-up", ListPageAsync))
             .Query(QueryDefinition.For<FollowUpHistoryRow>(SalesAssistantReadNames.FollowUpHistory, "follow-up", HistoryPageAsync))
             .Query(QueryDefinition.For<SalesAccountRow>(SalesAssistantReadNames.SalesAccountList, "customer", SalesAccountPageAsync))
+            .Lookup(new LookupDefinition(SalesAssistantReadNames.TargetContact, (_, _, _, _) => Task.FromResult<IReadOnlyList<LookupOption>>([]))
+            {
+                Filters = ["targetId"],
+                FilteredSearch = FollowUpReads.TargetContactsAsync,
+            })
             .ExtendRecord(
                 "customer",
                 related:
@@ -212,7 +217,7 @@ internal static class SalesAssistantEndpoints
 
     private static string PersonOf(Caller caller) => caller.OnBehalfOf ?? caller.Context.OnBehalfOf?.Id ?? caller.Context.Actor.Id;
 
-    /// <summary><c>et</c> when the request's first language is Estonian, else <c>en</c>.</summary>
+    /// <summary><c>et</c> when the request's first language is <c>et</c>, else <c>en</c>.</summary>
     private static string LanguageOf(HttpContext http)
     {
         var accept = http.Request.Headers.AcceptLanguage.ToString();

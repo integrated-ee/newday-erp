@@ -33,6 +33,7 @@ what was built. Where the two differ, the component page says so.
 | [Modules.Documents](components/Modules.Documents.md) | Templates, PDF rendering, attachments, content store, document email and the inbox |
 | [Modules.Reporting](components/Modules.Reporting.md) | Report definitions, standard statements, G/L detail, aged reports and home key figures |
 | [Modules.Crm](components/Modules.Crm.md) | Contacts, interactions, opportunities in a pipeline, and quotes that become invoices |
+| [Modules.SalesAssistant](components/Modules.SalesAssistant.md) | Who to contact today and why: a daily list of follow-ups from ERP signals, with feedback by stated rules |
 | [Modules.Projects](components/Modules.Projects.md) | Resources, projects, time and expenses, project billing and WIP posting |
 | [Modules.Contracts](components/Modules.Contracts.md) | Recurring customer contracts billed per period through sales invoices |
 | [Modules.Inventory](components/Modules.Inventory.md) | Items, locations and bins, stock documents without orders, costing by moving average or FIFO |

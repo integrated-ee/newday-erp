@@ -26,7 +26,8 @@
   (`WarningAssert.EveryWarningIsListedWithItsTexts`).
 - **`ShippedWarnings`** (#324): the table of every warning code the shipped modules emit with each arg's
   `WarningArgKind` (spec command-warnings section 8): warnings name parties by kind, id and number only, never by name.
-  Planning P3 adds `planning.proposal-skipped` (`id` a code, `reason` `no-vendor` or `depends-on-skipped`).
+  Planning P3 adds `planning.proposal-skipped` (`id` a code, `reason` `no-vendor` or `depends-on-skipped`); the sales
+  assistant (#582, SA50) adds `follow-up.muted-ignored` (`count`, an amount: how many signals feedback muted).
 - **`WarningFixtureModule`** (`warnfx`, #324): a self-contained module for warning tests: accounts
   `warn-account/{no}`, `warnfx.open-account` and `warnfx.deposit` (warns above 1 000 and 10 000, may draw a receipt of
   series `WR` and ask a sync-reactor follow-up with a derived id), shared by the kernel, PostgreSQL and host tests.

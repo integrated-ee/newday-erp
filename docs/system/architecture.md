@@ -48,6 +48,7 @@ What each project references (project references only; every module also has the
 | `Modules.Sales`, `Modules.Purchasing` | Finance |
 | `Modules.Payments` | Finance, Sales, Purchasing |
 | `Modules.Crm`, `Modules.Contracts`, `Modules.Projects` | Finance, Sales |
+| `Modules.SalesAssistant` | Host, Finance, Sales, Crm, Orders, Payments |
 | `Modules.Ledger` | Finance, Payments |
 | `Modules.Documents` | Host, Finance, Payments, Sales (MailKit, Fluid) |
 | `Modules.Banking` | Host, Finance, Payments, Purchasing, Sales, Documents |

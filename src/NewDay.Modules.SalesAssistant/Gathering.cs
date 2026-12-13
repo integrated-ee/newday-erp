@@ -37,7 +37,8 @@ internal static class Gathering
     public static async Task<Gathered> GatherAsync(ReadScope scope, DateOnly asOf, FollowUpSettings settings, CancellationToken ct)
     {
         var activity = await ActivityAsync(scope, ct).ConfigureAwait(false);
-        var books = await Books.ReadAsync(scope, activity, ct).ConfigureAwait(false);
+        var zone = scope.TimeZone ?? await ZoneAsync(scope, ct).ConfigureAwait(false);
+        var books = await Books.ReadAsync(scope, activity, zone, ct).ConfigureAwait(false);
         var requests = books.Requests(asOf, settings);
         try
         {
@@ -48,6 +49,15 @@ internal static class Gathering
             throw new GatherRefusedException(e.Error);
         }
     }
+
+    /// <summary>The company's time zone through the slot <c>company.time-zone</c> when the read scope does not carry it.</summary>
+    private static async Task<string?> ZoneAsync(ReadScope scope, CancellationToken ct) =>
+        scope.Committed is { } committed
+            ? await committed.ReadCommittedAsync(
+                new CommandContext(scope.Tenant, scope.Company, new Actor("sales-assistant.read", ActorKind.System)),
+                reads => reads.Provide(CompanyTime.Zone, new CompanyTimeZoneRequest(scope.Company)),
+                ct).ConfigureAwait(false)
+            : null;
 
     /// <summary>The company's activity rows, after a catch-up read, when the model has no fold error and is of this version.</summary>
     private static async Task<Dictionary<string, ActivityRow>> ActivityAsync(ReadScope scope, CancellationToken ct)
@@ -144,17 +154,17 @@ internal static class Gathering
         private List<(Guid Target, FollowUpKind Kind, DismissalEntry Entry)> _dismissals = [];
         private List<(FollowUpState State, DateOnly On)> _done = [];
 
-        private Books(ReadScope scope, Dictionary<string, ActivityRow> activity)
+        private Books(ReadScope scope, Dictionary<string, ActivityRow> activity, string? zone)
         {
             _activity = activity;
             _companyId = scope.Company;
             _company = scope.Company.Value.ToString("D");
-            _zone = scope.TimeZone;
+            _zone = zone;
         }
 
-        public static async Task<Books> ReadAsync(ReadScope scope, Dictionary<string, ActivityRow> activity, CancellationToken ct)
+        public static async Task<Books> ReadAsync(ReadScope scope, Dictionary<string, ActivityRow> activity, string? zone, CancellationToken ct)
         {
-            var books = new Books(scope, activity);
+            var books = new Books(scope, activity, zone);
             var prefix = scope.CompanyPrefix;
             async Task<List<T>> All<T>(string category)
                 where T : class =>

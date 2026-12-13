@@ -32,6 +32,8 @@
 | `e-invoice.outbound-list` | E-invoices / Elektroonilised arved | outbound-e-invoice | `id`, `documentType`, `documentNo`, `status`, `attempt`, `channel`, `error` |
 | `email.list` | Email message row | email | `id`, `documentType`, `documentNo`, `to`, `subject`, `status`, `detail`, `requestedBy`, `requestedAt`, `updatedAt` |
 | `fiscal-year.list` | Fiscal years / Majandusaastad | fiscal-year | `id`, `start`, `end`, `status`, `documentNo`, `result`, `closedAt`, `closedBy` |
+| `follow-up.history` | Follow up history row | follow-up | `id`, `targetKind`, `targetId`, `ownerId`, `kind`, `status`, `openedOn`, `closedOn`, `closeReason`, `reason` |
+| `follow-up.list` | Follow up list row | follow-up | `id`, `targetKind`, `targetId`, `targetName`, `ownerId`, `ownerName`, `kind`, `reason`, `score`, `rowScore`, `asOf`, `targetFollowUpIds` |
 | `general-posting-setup.list` | General posting setup / Üldine konteerimisseadistus | general-posting-setup | `id`, `businessGroup`, `productGroup`, `salesAccount`, `salesAccountName`, `purchaseAccount`, `purchaseAccountName` |
 | `identity.people` | People / Inimesed | person | `id`, `name`, `email`, `status`, `roles` |
 | `inbox.items` | Inbox item row | inbox-item | `id`, `fileName`, `status`, `kind`, `format`, `channel`, `sender`, `receivedBy`, `receivedAt`, `mediaType`, `length`, `contentSha256`, `dmarc` |
@@ -79,6 +81,7 @@
 | `resource-role.list` | Resource roles / Ressursside rollid | resource-role | `id`, `code`, `name` |
 | `resource.list` | Resources / Ressursid | resource | `id`, `name`, `calendarCode`, `unitPrice`, `blocked` |
 | `routing.list` | Manufacturing version list row | routing | `id`, `itemNo`, `description`, `currentVersion`, `currentValidFrom`, `versions`, `hasDraft` |
+| `sales-account.list` | Sales account row | customer | `id`, `customerId`, `ownerId`, `ownerName`, `key` |
 | `sales.credit-memo-list` | Credit memos / Kreeditarved | sales-credit-memo | `id`, `number`, `invoiceNo`, `customerId`, `customerName`, `postingDate`, `currency`, `total`, `issuedNo` |
 | `sales.invoice-list` | Sales invoices / Müügiarved | sales-invoice | `id`, `number`, `customerId`, `customerName`, `postingDate`, `dueDate`, `currency`, `total`, `status`, `issuedNo` |
 | `sales.open-order-lines` | Open sales order line row | sales-order | `id`, `orderNo`, `lineNo`, `customerId`, `itemNo`, `description`, `locationCode`, `requestedDate`, `quantity`, `shipped`, `outstanding` |

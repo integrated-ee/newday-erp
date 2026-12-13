@@ -30,6 +30,12 @@ public static class SalesAssistantReadNames
 
     /// <summary>The activity read model (version 1).</summary>
     public const string Activity = "sales-assistant.activity";
+
+    /// <summary>
+    /// The contacts of a follow-up's target (lookup, filter <c>targetId</c>): the contacts whose interactions
+    /// <c>follow-up.complete</c> accepts for that target, for the "Done" dialog of the Follow-ups page (SA84).
+    /// </summary>
+    public const string TargetContact = "follow-up.target-contact";
 }
 
 /// <summary>Who reads: the person <c>$me</c> stands for, what they are permitted, and their language.</summary>
@@ -51,6 +57,7 @@ public sealed record FollowUpReader(string? PersonId, Func<string, bool>? Permit
 /// <param name="RowScore">The highest score of the target's rows on the same owner's list plus 10 for each other one.</param>
 /// <param name="AsOf">The day of its last record.</param>
 /// <param name="TargetFollowUpIds">The ids of the target's rows on the same owner's list (open, not snoozed).</param>
+[AgentVisible(TrustReasons.CompanyText)]
 public sealed record FollowUpListRow(
     [Hidden] Guid Id,
     [Label("en", "Target kind"), Label("et", "Sihtmärgi liik"), Hidden] TargetKind TargetKind,
@@ -76,6 +83,7 @@ public sealed record FollowUpListRow(
 /// <param name="ClosedOn">The day it was closed, or null.</param>
 /// <param name="CloseReason">Why it was closed, or null.</param>
 /// <param name="Reason">The reason text, as in the list.</param>
+[AgentVisible(TrustReasons.CompanyText)]
 public sealed record FollowUpHistoryRow(
     [Hidden] Guid Id,
     [Label("en", "Target kind"), Label("et", "Sihtmärgi liik"), Hidden] TargetKind TargetKind,
@@ -308,6 +316,36 @@ public static class FollowUpReads
         return new FollowUpPreviewResult(asOf, signals, [.. resolve.OrderBy(Gathering.D, StringComparer.Ordinal)]);
     }
 
+    /// <summary>
+    /// The contacts of the target named by the filter <c>targetId</c> whose name contains the request's text: the people
+    /// first, then the company contacts, each by name. Without the filter, no options.
+    /// </summary>
+    /// <param name="scope">The read scope.</param>
+    /// <param name="request">Text, limit and the filter <c>targetId</c>.</param>
+    /// <param name="cancellationToken">Cancels the read.</param>
+    public static async Task<IReadOnlyList<LookupOption>> TargetContactsAsync(ReadScope scope, LookupRequest request, CancellationToken cancellationToken = default)
+    {
+        ArgumentNullException.ThrowIfNull(scope);
+        ArgumentNullException.ThrowIfNull(request);
+        if (!Guid.TryParse(request.Filters.GetValueOrDefault("targetId"), out var targetId))
+        {
+            return [];
+        }
+
+        var contacts = (await scope.AllStatesWithinCapAsync(CrmStreams.ContactCategory, scope.CompanyPrefix, Gathering.Cap, cancellationToken).ConfigureAwait(false))
+            .Select(r => r.State).OfType<ContactState>().ToDictionary(c => c.ContactId);
+        ContactState? Contact(Guid id) => contacts.GetValueOrDefault(id);
+        var text = request.Text?.Trim() ?? "";
+        return [.. contacts.Values
+            .Where(c => Targets.OfContact(c.ContactId, Contact)?.Id == targetId)
+            .Where(c => text.Length == 0 || c.Name.Contains(text, StringComparison.OrdinalIgnoreCase))
+            .OrderBy(c => c.Kind == ContactKind.Person ? 0 : 1)
+            .ThenBy(c => c.Name, StringComparer.OrdinalIgnoreCase)
+            .ThenBy(c => c.ContactId)
+            .Take(Math.Clamp(request.Limit, 1, LookupDefinition.MaxLimit))
+            .Select(c => new LookupOption(c.ContactId.ToString("D"), c.Name, c.JobTitle))];
+    }
+
     /// <summary><c>sales-account.list</c>: the company's sales accounts, filtered by <c>customerId</c>.</summary>
     /// <param name="scope">The read scope.</param>
     /// <param name="filters">The filters, or null.</param>
@@ -484,9 +522,10 @@ public static class FollowUpReads
 /// <param name="OwnerId">The salesperson, or null.</param>
 /// <param name="OwnerName">The salesperson's name, or null.</param>
 /// <param name="Key">True for a key customer.</param>
+[AgentVisible(TrustReasons.CompanyText)]
 public sealed record SalesAccountRow(
     [Hidden] string Id,
-    [Label("en", "Customer"), Label("et", "Klient"), Hidden, Filter(Lookup = "customer")] string CustomerId,
+    [Label("en", "Customer"), Label("et", "Klient"), Hidden, Filter] string CustomerId,
     [Label("en", "Salesperson"), Label("et", "Müügiesindaja"), Hidden] string? OwnerId,
     [Label("en", "Salesperson"), Label("et", "Müügiesindaja")] string? OwnerName,
     [Label("en", "Key customer"), Label("et", "Võtmeklient")] bool Key);

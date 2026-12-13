@@ -59,7 +59,7 @@ internal static class Reasons
                     ? $"{(invoices ? "Viimane arve" : "Viimane tellimus")} {Date(f.LastOrderOn)} ({Ago(f.LastOrderOn)}), tavaliselt iga {usual} päeva järel"
                     : $"{(invoices ? "Last invoice" : "Last order")} {Date(f.LastOrderOn)} ({Ago(f.LastOrderOn)}), usually every {usual} {(usual == 1 ? "day" : "days")}";
             case FollowUpKind.TurnoverDrop:
-                var culture = et ? CultureInfo.GetCultureInfo("et-EE") : CultureInfo.InvariantCulture;
+                var culture = et ? CultureInfo.GetCultureInfo("et") : CultureInfo.InvariantCulture;
                 string Amount(decimal? a) => (a ?? 0m).ToString("N2", culture);
                 var drop = (f.DropPercent ?? 0m).ToString("0.0", culture);
                 return et
