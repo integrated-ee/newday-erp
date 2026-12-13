@@ -230,7 +230,7 @@ public sealed class RevaluationOpenItemsTests
         Assert.Equal(Json(new[] { E("PI-1", Usd, Nov(5)) }), Json(ActivityOf(kernel, 15, Nov(1))));
         // Nothing else is listed: never PR-1 or another payment.
         Assert.Equal(
-            [OpenRow(4).ToString(), OpenRow(9).ToString(), OpenRow(15).ToString(), ActivityRow(4, Nov(1)).ToString(), ActivityRow(9, Nov(1)).ToString(), ActivityRow(15, Nov(1)).ToString()],
+            new[] { OpenRow(4).ToString(), OpenRow(9).ToString(), OpenRow(15).ToString(), ActivityRow(4, Nov(1)).ToString(), ActivityRow(9, Nov(1)).ToString(), ActivityRow(15, Nov(1)).ToString() }.Order(StringComparer.Ordinal).ToArray(),
             ActualRowContent(kernel).Keys.Order(StringComparer.Ordinal).ToArray());
         Assert.Equal(Json(ExpectedRowContent(kernel)), Json(ActualRowContent(kernel)));
 
