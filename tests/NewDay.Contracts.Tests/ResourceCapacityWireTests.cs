@@ -155,7 +155,9 @@ public sealed class ResourceCapacityWireTests
         Assert.Equal("holidays-unavailable", Str(values["capacityProblem"]));
         Assert.Equal(EstonianHolidays.SetCode, Str(values["holidaySet"]));
         Assert.Equal((30.00m, 80.00m), (Num(values["unitCost"]), Num(values["unitPrice"])));
-        var warning = Assert.Single(logs.Entries, e => e.Level == LogLevel.Warning && e.Message.Contains("STANDARD", StringComparison.Ordinal));
+        // Exactly one warning from the capacity read's logger (review of #744), and it names the calendar and the set.
+        var warning = Assert.Single(logs.Entries, e => e.Level == LogLevel.Warning && e.Category == "NewDay.Modules.Projects.ResourceCapacity");
+        Assert.Contains("STANDARD", warning.Message, StringComparison.Ordinal);
         Assert.Contains(EstonianHolidays.SetCode, warning.Message, StringComparison.Ordinal);
     }
 

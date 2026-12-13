@@ -55,6 +55,7 @@ public sealed class TryHolidaysTests
         var holidays = Try(Calendar(Set(2027)), from, to);
 
         Assert.NotNull(holidays);
+        Assert.All(holidays, d => Assert.InRange(d, from, to));
         Assert.Equal([Day("2026-12-24"), Day("2027-01-01")], InRange(holidays, from, to));
         Assert.All(holidays, d => Assert.Contains(d, ToyHolidays(d.Year)));
     }
@@ -76,6 +77,7 @@ public sealed class TryHolidaysTests
         var holidays = Try(Calendar(Set(2026)), from, to);
 
         Assert.NotNull(holidays);
+        Assert.All(holidays, d => Assert.InRange(d, from, to));
         Assert.Equal([Day("2026-12-24")], InRange(holidays, from, to));
     }
 
@@ -113,6 +115,7 @@ public sealed class TryHolidaysTests
         var holidays = Try(calendar, from, to);
 
         Assert.NotNull(holidays);
+        Assert.All(holidays, d => Assert.InRange(d, from, to));
         Assert.Equal(22, WorkingCalendars.WorkingDays(calendar, holidays, from, to));
         Assert.Equal(176m, WorkingCalendars.WorkingHours(calendar, holidays, from, to));
     }
@@ -148,6 +151,7 @@ public sealed class TryHolidaysTests
                 }
 
                 Assert.NotNull(holidays);
+                Assert.All(holidays, d => Assert.InRange(d, from, to));
                 var expected = InRange(Enumerable.Range(from.Year, to.Year - from.Year + 1).SelectMany(ToyHolidays), from, to);
                 Assert.Equal(expected, InRange(holidays, from, to));
                 Assert.Equal(expected, InRange(Holidays(calendar, from, to), from, to));
