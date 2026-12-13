@@ -67,8 +67,8 @@ by `X-Company-Id`, in ordinal order, each once. It is computed by the server fro
 ## 3. Password managers stay out of business forms (#217)
 
 **The ignore set:** `autocomplete="off"`, `data-lpignore="true"` (LastPass), `data-1p-ignore` (1Password),
-`data-bwignore` (Bitwarden), `data-form-type="other"` (Dashlane). It is applied by the shared widgets only, from one
-place in `web/src/widgets/`; no screen sets it.
+`data-bwignore` (Bitwarden), `data-form-type="other"` (Dashlane). It is defined once, in `web/src/widgets/noAutofill.ts`;
+the shared widgets and the screens that render their own fields spread it (U93 to U100).
 
 | # | Given | When | Then |
 | --- | --- | --- | --- |
@@ -84,11 +84,12 @@ place in `web/src/widgets/`; no screen sets it.
 | U94 | The report pages: a statement report (`/reports/run/TB`), the G/L detail (`/reports/gl-detail`), aged receivables (`/reports/aged/receivables`) | Render each | Every parameter field (From, To, As of, Accounts, Buckets) carries the ignore set |
 | U95 | The shop floor terminal (`/manufacturing/shop-floor`), a released order loaded | Render; open the *Time*, *Consumption* and *Output* tabs in turn | The order search, Hours, and every Quantity, Lot and Serials field carry the ignore set |
 | U96 | The planning board (`/manufacturing/planning-board`) | Render | Its *Orders* and *Group by* selects carry the ignore set |
-| U97 | A record action that runs a command for each row and asks for a posting date (*Activate all*, `EachAction`) | Open its dialog | The asked fields (Posting date) carry the ignore set |
+| U97 | A record action that runs a command for each row and asks for a posting date (*Activate all*, `EachAction`) | Open its dialog | The asked fields (Posting date) carry the ignore set; likewise the *Reason* field of *Remove attachment* on the Attachments tab |
 | U98 | Setup → System and modules, a decision rule a person may change | Click *Change* on the rule | Every field of the change dialog (the slot, the provider select) carries the ignore set |
 | U99 | A VAT period page whose preview has a warning to confirm (`/vat-returns/KMD/<period>`) | Render | Its fields, the confirmation checkbox included, carry the ignore set |
+| U100 | The web sources (`web/src/**/*.tsx`, tests aside) | — | Every `<input>`, `<select>` and `<textarea>` element spreads `NO_AUTOFILL`, directly or through an object in the same file built from it, unless it is `type="file"` or `type="hidden"`; a new screen with a bare field fails. The token service's sign-in pages are not in `web/src` (U78) |
 
-U93 to U99 (added 13 Dec 2026, #217 reopened): the rule is "every field the web app renders", not only the command
+U93 to U100 (added 13 Dec 2026, #217 reopened): the rule is "every field the web app renders", not only the command
 forms. Screens that render their own fields (list filter bars, report parameters, the shop floor terminal, the planning
 board, record-action dialogs, setup dialogs, the VAT period page) take the ignore set from the same shared place in
 `web/src/widgets/` (U77 unchanged: `data-lpignore` is still written in exactly one non-test file). A file input

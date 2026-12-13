@@ -1,12 +1,16 @@
+import { readdirSync, readFileSync, statSync } from 'node:fs';
+import { join, relative, resolve } from 'node:path';
 import { fireEvent, screen, waitFor, within } from '@testing-library/react';
 import { MemoryRouter, Route, Routes } from 'react-router';
 import type { Company } from '../api/client';
 import type { PlanBody, PlanClient, PlanOutcome } from '../api/plans';
 import type { SystemClient, SystemModules } from '../api/system';
 import type { AuthUser } from '../auth/auth';
-import type { CommandMeta, QueryMeta, RecordAction, RecordActionEach, RecordData } from '../contracts/types';
+import type { DocumentsClient } from '../api/documents';
+import type { AttachmentRow, CommandMeta, QueryMeta, RecordAction, RecordActionEach, RecordData } from '../contracts/types';
 import { PlanningBoardPage } from '../manufacturing/PlanningBoardPage';
 import { ShopFloorPage } from '../manufacturing/ShopFloorPage';
+import { AttachmentsPanel } from '../records/DocumentSections';
 import { EachAction } from '../records/EachAction';
 import type { Session } from '../shell/session';
 import { SystemModulesPage } from '../system/SystemModulesPage';
@@ -328,6 +332,34 @@ describe('U97: a record action that asks for a posting date (Activate all)', () 
   });
 });
 
+describe('U97: a record dialog that asks a reason (Remove attachment)', () => {
+  it('the reason field', async () => {
+    const row: AttachmentRow = {
+      id: 'att-2',
+      record: 'sales.invoice/SI-1',
+      fileName: 'contract.pdf',
+      mediaType: 'application/pdf',
+      length: 800,
+      sha256: 'd'.repeat(64),
+      source: 'upload',
+      addedBy: 'villem',
+      addedAt: '2026-11-06T09:15:00Z',
+    };
+    const client = fakeClient();
+    client.query.mockResolvedValue([row as unknown as Record<string, unknown>]);
+    const documents: DocumentsClient = {
+      getDocumentStatus: vi.fn<DocumentsClient['getDocumentStatus']>(async () => null),
+      downloadAttachment: vi.fn<DocumentsClient['downloadAttachment']>(async () => new Blob([])),
+    };
+    const { user } = renderIn(<AttachmentsPanel stream="sales.invoice/SI-1" client={client} documents={documents} companyId="c1" canRemove />);
+    await user.click(await screen.findByRole('button', { name: 'Remove contract.pdf' }));
+    const dialog = await screen.findByRole('dialog', { name: 'Remove attachment' });
+
+    expect(missing(within(dialog).getByLabelText(/Reason/)), 'Reason').toBeNull();
+    expectIgnored(dialog, 'Remove attachment dialog', 1);
+  });
+});
+
 // ---- U98 a setup dialog -----------------------------------------------------------------------------------------------
 
 describe('U98: changing a decision rule (Setup → System and modules)', () => {
@@ -398,5 +430,50 @@ describe('U99: the VAT period page', () => {
 
     expect(missing(screen.getByRole('checkbox', { name: 'File without these parties in the annex' })), 'the confirmation checkbox').toBeNull();
     expectIgnored(container, 'VAT period page', 2);
+  });
+});
+
+// ---- U100 every field in the sources ---------------------------------------------------------------------------------
+
+describe('U100: every field element in the web sources spreads the shared ignore set', () => {
+  const src = resolve(process.cwd(), 'src');
+  const sources = (dir: string): string[] =>
+    readdirSync(dir).flatMap((entry) => {
+      const path = join(dir, entry);
+      if (statSync(path).isDirectory()) return sources(path);
+      return /\.tsx$/.test(entry) && !/\.test\.tsx$/.test(entry) ? [path] : [];
+    });
+
+  /** The opening tag that starts at `start`: up to the first `>` outside JSX braces. */
+  function openingTag(text: string, start: number): string {
+    let depth = 0;
+    for (let i = start; i < text.length; i++) {
+      const c = text[i];
+      if (c === '{') depth++;
+      else if (c === '}') depth--;
+      else if (c === '>' && depth === 0) return text.slice(start, i + 1);
+    }
+    return text.slice(start);
+  }
+
+  it('each <input>, <select> and <textarea> spreads NO_AUTOFILL (directly or through an object built from it), or is a file or hidden input', () => {
+    const offenders: string[] = [];
+    let checked = 0;
+    for (const path of sources(src)) {
+      const text = readFileSync(path, 'utf-8');
+      // Objects in the same file that carry the set, e.g. `const common = { ..., ...NO_AUTOFILL }`.
+      const carriers = [...text.matchAll(/const (\w+)\s*=\s*\{[^;]*?\.\.\.NO_AUTOFILL\b/gs)].map((m) => m[1]);
+      for (const match of text.matchAll(/<(input|select|textarea)\b/g)) {
+        const tag = openingTag(text, match.index);
+        checked++;
+        if (/\{\.\.\.NO_AUTOFILL\}/.test(tag)) continue;
+        if (carriers.some((name) => new RegExp(`\\{\\.\\.\\.${name}\\}`).test(tag))) continue;
+        if (/\btype="(file|hidden)"/.test(tag)) continue;
+        const line = text.slice(0, match.index).split('\n').length;
+        offenders.push(`${relative(src, path).replaceAll('\\', '/')}:${line} <${match[1]}>`);
+      }
+    }
+    expect(checked, 'precondition: the scan found field elements').toBeGreaterThan(20);
+    expect(offenders).toEqual([]);
   });
 });
