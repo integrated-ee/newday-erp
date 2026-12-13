@@ -75,7 +75,9 @@ Synchronous projections (`LedgerIndexes`), which exist because a handler reads b
 | `ledger.account-uses.{customer,vendor}-group-{created,updated}`, `ledger.account-uses.tax-category-{created,updated}` | `{company}` | `AccountUses` (code → accounts, append-only) | finance's posting group and tax category events | control-account rule |
 
 The two item rows (`LedgerItemRows`, spec month-end §6, #301) list every currency, the base currency too (a fold cannot
-tell the base currency), and never a payment. The bucket of a document number is FNV-1a 32 bit over its raw UTF-8 bytes,
+tell the base currency), and never a payment. An open row's entries are bounded by what is open now, not by history;
+its months grow by one per currency and month with an item event and are never pruned.
+The bucket of a document number is FNV-1a 32 bit over its raw UTF-8 bytes,
 then `(h XOR (h >> 16)) AND 15` (`LedgerItemRows.Bucket`): every event of an item is on its stream
 `payments.open-item/{company}:{no}`, so the number routes all of them to one bucket, and writers of different items
 rarely share a row. The key sees only the stream and the event, so a payment item's event also raises the version of
@@ -323,6 +325,11 @@ PC50–PC56, PC60–PC63), `RevaluationOpenItemsTests` (G56–G62, decisions 22�
 - A revaluation dated long ago (after reopening old periods) reads the activity rows of every month since its date and
   every item with an event since: bounded by what happened since then. A settlement after the date that closes an item
   the run uses reruns it once (month-end §6, open question 2). Activity rows are never pruned.
+- Every item event rewrites its bucket's open row whole (about a sixteenth of the company's open items, plus its months);
+  at a scale where that is too much, raise the bucket count or split the months out (to look at with #318).
+- A revaluation always reads the activity rows of its date's own month (whenever a bucket had an item event that month),
+  although only events after the date can make an item open on it that is not open now: the selection works by month,
+  not by day, so it also reads items that had all their events on or before the date (decision 24).
 - A holding revaluation posted before #301 on the end of a period still open left out items posted before the first
   period; closing that period is blocked `revaluation.not-posted` until it is reversed and posted again (decision 27,
   G58).
