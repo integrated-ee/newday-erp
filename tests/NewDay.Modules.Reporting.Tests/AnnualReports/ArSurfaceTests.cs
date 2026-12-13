@@ -33,7 +33,8 @@ public sealed class ArSurfaceTests
 
     private static readonly string[] ReadTools = ["list_annual_reports", "get_annual_report", "get_annual_report_mapping"];
 
-    private static readonly string[] CommandTools = ["annual-report.set-mapping", "annual-report.set-comparatives"];
+    // The command tools carry the MCP names: McpToolSchema replaces '.' and '-' with '_'.
+    private static readonly string[] CommandTools = ["annual_report_set_mapping", "annual_report_set_comparatives"];
 
     /// <summary>The development caller's company: the host's REST and MCP callers read it.</summary>
     private static CommandContext Dev => TestContexts.Default with { Tenant = DevelopmentCallerContext.Tenant, Company = DevelopmentCallerContext.Company };

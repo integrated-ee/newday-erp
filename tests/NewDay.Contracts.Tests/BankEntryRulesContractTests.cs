@@ -30,13 +30,13 @@ public sealed class BankEntryRulesContractTests
 
     /// <summary>
     /// The other rules of the shipped catalog: main's nine (rule-bindings.md §6 as changed by this spec; planning.draft-order-join
-    /// from #610, PX109) and the three of reservation-due-date-numbering-rules (#549), which lists twelve rules in all.
+    /// from #610, PX109) and the three of reservation-due-date-numbering-rules (#549), which lists twelve rules in all; reporting.annual-report-line from the annual report (#89, docs/specs/annual-report.md).
     /// </summary>
     private static readonly string[] MainRules =
     [
         "finance.due-date", "manufacturing.reserve-material", "numbering.series",
         "planning.cut-candidate-order", "planning.demand-order", "planning.draft-order-join", "planning.lot-size", "planning.sourcing-choice", "planning.supply-order",
-        "projects.invoice-line-text", "purchase.price", "sales.price",
+        "projects.invoice-line-text", "purchase.price", "reporting.annual-report-line", "sales.price",
     ];
 
     private static SystemCompanyInfo DemoCompany() =>
