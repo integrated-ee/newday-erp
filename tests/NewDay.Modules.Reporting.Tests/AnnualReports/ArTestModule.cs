@@ -18,6 +18,15 @@ public sealed class ArModuleOptions
 
     /// <summary>T-AR's RESULT line carries the member t:ScopeAxis = t:Separate (AR50a).</summary>
     public bool ResultMember { get; init; }
+
+    /// <summary>
+    /// A namespace the test format declares after <c>t</c> (the format-invalid erratum): a reserved prefix makes the
+    /// instance one the core writer refuses, so <see cref="XbrlInstanceWriter.Write"/> throws inside the format.
+    /// </summary>
+    public XbrlNamespace? ExtraNamespace { get; init; }
+
+    /// <summary>The media type the test format gives its file (the download route's media type erratum).</summary>
+    public string MediaType { get; init; } = "application/xml";
 }
 
 /// <summary>
@@ -189,7 +198,7 @@ public sealed class TestXbrlFormat(ArModuleOptions options) : IAnnualReportForma
         var registration = input.Filer.RegistrationNumber!;
         var instance = new XbrlInstance(
             TestAnnualReportModule.SchemaRef,
-            [new XbrlNamespace("t", TestAnnualReportModule.Namespace)],
+            [new XbrlNamespace("t", TestAnnualReportModule.Namespace), .. options.ExtraNamespace is { } extra ? new[] { extra } : []],
             TestAnnualReportModule.EntityScheme,
             registration,
             new XbrlPeriod(input.FiscalYear.Start, input.FiscalYear.End),
@@ -197,7 +206,7 @@ public sealed class TestXbrlFormat(ArModuleOptions options) : IAnnualReportForma
             AnnualReportXbrl.Facts(input));
         var content = new UTF8Encoding(false).GetString(XbrlInstanceWriter.Write(instance));
         return new AnnualReportFormatResult(
-            AnnualReportFile.Of($"t-{registration}-{input.FiscalYear.Start.Year:D4}.xbrl", "application/xml", content),
+            AnnualReportFile.Of($"t-{registration}-{input.FiscalYear.Start.Year:D4}.xbrl", options.MediaType, content),
             []);
     }
 }

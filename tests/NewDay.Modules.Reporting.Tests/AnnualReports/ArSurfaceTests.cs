@@ -39,9 +39,9 @@ public sealed class ArSurfaceTests
     /// <summary>The development caller's company: the host's REST and MCP callers read it.</summary>
     private static CommandContext Dev => TestContexts.Default with { Tenant = DevelopmentCallerContext.Tenant, Company = DevelopmentCallerContext.Company };
 
-    private static async Task<WebApplication> StartAsync(Action<InMemoryKernel>? more = null)
+    private static async Task<WebApplication> StartAsync(Action<InMemoryKernel>? more = null, ArModuleOptions? options = null)
     {
-        var setup = new ArSetup(Context: Dev);
+        var setup = new ArSetup(options, Context: Dev);
         var kernel = Givens(setup);
         more?.Invoke(kernel);
         var builder = NewDayHost.CreateBuilder(["--environment=Testing"], ArModules(setup));
@@ -153,7 +153,7 @@ public sealed class ArSurfaceTests
     [Fact]
     public async Task AR38_the_mapping_route_never_matches_the_report_route()
     {
-        // {fiscalYearStart} has a yyyy-MM-dd constraint, so …/T-AR/mapping is the mapping read.
+        // The literal mapping segment takes precedence over {fiscalYearStart} (erratum: no route constraint), so …/T-AR/mapping is the mapping read.
         await using var app = await StartAsync();
         using var client = app.GetTestClient();
 
@@ -220,5 +220,87 @@ public sealed class ArSurfaceTests
         Assert.Equal(2, Assert.IsType<JsonArray>(cash["current"]?["legs"], exactMatch: false).Count);
         Assert.StartsWith("sha256:", (string?)preview["file"]?["sha256"], StringComparison.Ordinal);
         Assert.Equal("2026-05-02T09:30:00+00:00", ((string?)preview["readAt"])?.Replace("Z", "+00:00", StringComparison.Ordinal));
+    }
+
+    // ---- The format-invalid and media type errata (increment A review) -----------------------------------------------
+
+    private static readonly ArModuleOptions InvalidFormat = new() { ExtraNamespace = new XbrlNamespace("xbrli", "http://example.test/other") };
+
+    private static JsonObject OneError(JsonNode? errors, string what)
+    {
+        var error = Assert.IsType<JsonObject>(Assert.Single(Assert.IsType<JsonArray>(errors, exactMatch: false)));
+        Assert.True(
+            ((string?)error["code"], (string?)error["field"], (string?)error["rule"]) == (AnnualReportErrors.FormatInvalid, "definition", "format-valid"),
+            $"{what}: expected annual-report.format-invalid on definition, rule format-valid; got {error.ToJsonString()}");
+        Assert.Equal("xbrli", (string?)error["args"]?["prefix"]);
+        return error;
+    }
+
+    [Fact]
+    public async Task Erratum_format_invalid_over_rest_the_preview_has_the_error_and_no_file_and_the_download_answers_400()
+    {
+        await using var app = await StartAsync(options: InvalidFormat);
+        using var client = app.GetTestClient();
+
+        var (previewStatus, previewBody, previewResponse) = await GetAsync(client, PreviewPath);
+        previewResponse.Dispose();
+        Assert.True(previewStatus == HttpStatusCode.OK, $"The preview reports the errors with 200 (no 500); got {(int)previewStatus}: {previewBody}");
+        var preview = JsonNode.Parse(previewBody)!;
+        Assert.Null(preview["file"]);
+        OneError(preview["errors"], "preview");
+        Assert.Equal(2940.00m, (decimal?)Assert.IsType<JsonArray>(preview["statements"]?[0]?["lines"], exactMatch: false).Single(l => (string?)l?["code"] == "CASH")!["current"]?["value"]);
+
+        var (fileStatus, fileBody, fileResponse) = await GetAsync(client, FilePath);
+        fileResponse.Dispose();
+        Assert.True(fileStatus == HttpStatusCode.BadRequest, $"The download answers 400 with the errors (no 500); got {(int)fileStatus}: {fileBody}");
+        OneError(JsonNode.Parse(fileBody)?["errors"], "download");
+    }
+
+    [Fact]
+    public async Task Erratum_format_invalid_over_mcp_get_annual_report_equals_rest_and_download_annual_report_is_the_same_refusal()
+    {
+        await using var app = await StartAsync(options: InvalidFormat);
+        using var client = app.GetTestClient();
+        await using var mcp = await ConnectAsync(app);
+
+        var (status, body, response) = await GetAsync(client, PreviewPath);
+        response.Dispose();
+        Assert.True(status == HttpStatusCode.OK, $"GET {PreviewPath} must answer 200; got {(int)status}: {body}");
+        var read = await CallAsync(mcp, "get_annual_report", new JsonObject { ["definition"] = "T-AR", ["fiscalYearStart"] = "2026-01-01", ["on"] = "2027-03-15", ["knownAt"] = KnownAt });
+        Assert.False(read.IsError == true, "get_annual_report reports the errors in its answer, not as a failure; got " + Text(read));
+        var structured = JsonSerializer.SerializeToNode(read.StructuredContent);
+        Assert.True(JsonNode.DeepEquals(JsonNode.Parse(body), structured), $"get_annual_report must answer what the route answers.{Environment.NewLine}REST: {body}{Environment.NewLine}MCP:  {structured?.ToJsonString()}");
+        Assert.Null(structured?["file"]);
+        OneError(structured?["errors"], "get_annual_report");
+
+        var download = await CallAsync(mcp, "download_annual_report", new JsonObject { ["definition"] = "T-AR", ["fiscalYearStart"] = "2026-01-01", ["on"] = "2027-03-15", ["knownAt"] = KnownAt });
+        Assert.True(download.IsError == true, "download_annual_report must be an error result; got " + Text(download));
+        Assert.DoesNotContain(download.Content, b => b is EmbeddedResourceBlock);
+        OneError(JsonSerializer.SerializeToNode(download.StructuredContent)?["errors"], "download_annual_report");
+    }
+
+    [Theory]
+    [InlineData("application/xml", "application/xml")]
+    [InlineData("text/xml", "application/octet-stream")]
+    [InlineData("text/html", "application/octet-stream")]
+    [InlineData("application/pdf", "application/octet-stream")]
+    public async Task Erratum_the_download_answers_application_xml_only_when_the_formats_media_type_is_that(string formatMediaType, string answered)
+    {
+        await using var app = await StartAsync(options: new ArModuleOptions { MediaType = formatMediaType });
+        using var client = app.GetTestClient();
+
+        var (previewStatus, previewBody, previewResponse) = await GetAsync(client, "/annual-reports/T-AR/2026-01-01?on=2027-03-15");
+        previewResponse.Dispose();
+        Assert.True(previewStatus == HttpStatusCode.OK, $"The preview must answer 200; got {(int)previewStatus}: {previewBody}");
+        var content = (string?)JsonNode.Parse(previewBody)?["file"]?["content"];
+        Assert.False(string.IsNullOrEmpty(content), "The preview carries the file: " + previewBody);
+
+        using var response = await client.GetAsync(new Uri(FilePath, UriKind.Relative), Ct);
+        var bytes = await response.Content.ReadAsByteArrayAsync(Ct);
+
+        Assert.True(response.StatusCode == HttpStatusCode.OK, $"The download must answer 200; got {(int)response.StatusCode}: {Encoding.UTF8.GetString(bytes)}");
+        Assert.Equal(answered, response.Content.Headers.ContentType?.MediaType);
+        Assert.Equal(new UTF8Encoding(false).GetBytes(content!), bytes);
+        Assert.Equal(["nosniff"], response.Headers.TryGetValues("X-Content-Type-Options", out var values) ? values : []);
     }
 }
