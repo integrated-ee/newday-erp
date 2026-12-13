@@ -31,6 +31,12 @@ Notation as in `docs/specs/slice-1.md`: **Given** state or events · **When** co
 output or a typed error (`code`, field). Amounts in EUR; journal amounts debit positive. Every command scenario is also
 simulated: the simulation returns exactly what execute writes and writes nothing (K3).
 
+Argument conventions (the test author's, increment A): `annual-report.check-failed`'s `difference` is `left` −
+`right` (AR42: 900.00 − 800.00 = 100.00); a `category` argument is compared case-insensitively (`income`, `Income`);
+amounts in arguments are compared as numbers, not as text (`100.00` = `100`). A suggestion is a `SuggestedCommand`
+(command and reason only): it names the command, and the record it concerns (for example the account) is in the
+error's args.
+
 ## Increments
 
 Three increments, built in this order. Each is one implementer's work; each ends with its own system documentation.
@@ -219,7 +225,8 @@ this spec's PR. The ones Villem should look at first are in *Open questions*.
     `difference`, `column`; a column's checks are not evaluated while that column has an unmapped account, a mapping
     that no longer fits or an earlier result not closed, because they would fail only for that reason), and the
     format's own errors. The core has no error of its own for a missing registration number: it passes the filer's
-    registration number (or null) to the format, and the format refuses, as KMD's format does
+    registration number (or null) to the format — the company's registration number from its company details, set
+    with `company.set-details` — and the format refuses, as KMD's format does
     (`localization.ee.kmd-registration-code-required`). A failed check on an entered comparatives column is an error
     too: the file would not be accepted.
 14. **The download is a read; filing is recorded by a person.** Generating the file writes nothing, so it is a read
@@ -238,7 +245,11 @@ this spec's PR. The ones Villem should look at first are in *Open questions*.
       `http://www.xbrl.org/2003/linkbase`, `xlink` `http://www.w3.org/1999/xlink`, `iso4217`
       `http://www.xbrl.org/2003/iso4217`, `xbrldi` `http://xbrl.org/2006/xbrldi` (only when some context has members),
       then the format's namespaces in the order the format lists them.
-    - **Element order:** `link:schemaRef`, then the contexts, then `xbrli:unit id="EUR"`, then the facts.
+    - **Declaration and layout:** `<?xml version="1.0" encoding="utf-8"?>` (lower-case `utf-8`); empty elements
+      written with a space before the slash (`<link:schemaRef … />`); the file ends with one `\n`.
+    - **Element order:** `link:schemaRef`, then the contexts, then `xbrli:unit id="EUR"`, then the facts. Inside a
+      context: `xbrli:entity`, `xbrli:period`, then `xbrli:scenario` (only with members).
+    - **Attribute order on a fact:** `contextRef`, `unitRef`, `decimals`.
     - **Contexts:** `CY_END` (instant, current last day), `CY` (current year), `PY_END`, `PY` (only when there is a
       prior column); a context with members gets the base id plus `-` and a number from 2 (`CY_END-2`), numbered in
       order of first use by the facts, and is written right after its base context (before the next base context).
@@ -384,11 +395,11 @@ Every error has English and Estonian texts and a next step (`[Text]`, `[NextStep
 | `annual-report.no-version` | reads, filing | `on` | `version-in-force` | `definition`, `on`, `first` | none |
 | `annual-report.fiscal-year-not-found` | reads, commands | `fiscalYearStart` | `fiscal-year-exists` | `start` | `company.open-fiscal-year` |
 | `annual-report.line-unknown` | commands | `rows[i].line` / `amounts[i].line` | `line-mappable` | `line`, `definition` | none |
-| `annual-report.mapping-wrong-statement` | `set-mapping`; read (AR33) | `rows[i].line`; read: `mapping` | `mapping-fits-statement` | `account`, `category`, `line`, `statement` | `annual-report.set-mapping` (`definition`, `account`) |
-| `annual-report.mapping-line-retired` | read | `mapping` | `line-mappable` | `account`, `line`, `version` | `annual-report.set-mapping` (`definition`, `account`) |
+| `annual-report.mapping-wrong-statement` | `set-mapping`; read (AR33) | `rows[i].line`; read: `mapping` | `mapping-fits-statement` | `account`, `category`, `line`, `statement` | `annual-report.set-mapping` (the account is in the args) |
+| `annual-report.mapping-line-retired` | read | `mapping` | `line-mappable` | `account`, `line`, `version` | `annual-report.set-mapping` (the account is in the args) |
 | `annual-report.mapping-duplicate-account`, `annual-report.mapping-too-many-rows` | `set-mapping` | `rows[i].account` / `rows` | `mapping-rows` | `account` / `count` | none |
 | `annual-report.comparatives-period-invalid`, `annual-report.comparatives-duplicate-line`, `annual-report.amount-precision` | `set-comparatives` | `priorStart` / `amounts[i].line` / `amounts[i].amount` | `comparatives-valid` | `priorStart`, `fiscalYearStart` / `line` / `amount` | none |
-| `annual-report.account-unmapped` | read | `mapping` | `account-mapped` | `account`, `name`, `amount`, `column` (`current`, `prior`) | `annual-report.set-mapping` (`definition`, `account`) |
+| `annual-report.account-unmapped` | read | `mapping` | `account-mapped` | `account`, `name`, `amount`, `column` (`current`, `prior`) | `annual-report.set-mapping` (the account is in the args) |
 | `annual-report.earlier-result-not-closed` | read | `fiscalYearStart` | `earlier-years-closed` | `amount`, `asOf` (the column's first day), `column` | `year-end.close` (`start` of the year before that column's year) |
 | `annual-report.check-failed` | read | `statements` | the check's code | `check`, `left`, `right`, `difference`, `column` | none |
 | `annual-report.person-required` | `record-filing` | none | `file-by-person` | — | none |
@@ -408,7 +419,8 @@ for a warning.
 ## Givens (increment A)
 
 The year-end close givens (`docs/specs/year-end-close.md` *Givens*), unchanged: company Demo, EUR, registration
-number `TEST-0001`; accounts 1000 Bank, 1200 Receivables (asset); 2100 Payables, 2410 VAT payable (liability); 2900
+number `TEST-0001` (the givens set it on the company and in its company details with `company.set-details`; the
+filer's number is read from the company details); accounts 1000 Bank, 1200 Receivables (asset); 2100 Payables, 2410 VAT payable (liability); 2900
 Share capital, 2950 Retained earnings (equity); 3000 Revenue, 3100 Other income (income); 4000 Purchases, 4100
 Salaries (expense). Fiscal years 2026 and 2027; entries E1–E5 and E7. The company's today is 15 Mar 2027 unless
 stated; 2026 has ended and is open in the ledger (not year-end closed) unless stated.
@@ -456,13 +468,13 @@ identifier, and file name `t-{registration}-{yyyy}.xbrl`, media type `applicatio
 | # | Given | When | Then |
 | --- | --- | --- | --- |
 | AR1 | Givens | `get_annual_report` `T-AR` 2026-01-01, `on` 2027-03-15 | Version 2020-01-01; statements `BS` then `IS` with the table above in the current column; prior source `none`, prior amounts null; warnings exactly `annual-report.no-comparatives` (priorStart null) and `annual-report.year-not-closed` (start 2026-01-01) — no `year-partly-booked`, because January 2026 has E1 (5 Jan); errors empty; `file` not null |
-| AR2 | Givens | AR1, the legs of `CASH` current, each sent to `explain_report_cell` | Two legs: opening `{Cell (CASH, current-open), Measure Net, Accounts [1000], From null, To 2025-12-31, KnownAt = the read instant, Dimensions [], FlipSign false, Operands [], ClosingEntries Include}` explains to 0.00 with no lines; movement `{…, Accounts [1000], From 2026-01-01, To 2026-12-31, ClosingEntries Exclude}` explains to 2940.00 = E1 2500.00 + E4 1240.00 − E5 800.00. The line's amount is the sum of the legs |
+| AR2 | Givens | AR1, the legs of `CASH` current, each sent to `explain_report_cell` | Two legs: opening `{Cell (CASH, current-open), Measure Net, Accounts [1000], From null, To 2025-12-31, KnownAt = the read instant, Dimensions [], FlipSign false, Operands [], ClosingEntries Include}` explains to 0.00 with no lines; movement `{Cell (CASH, current-movement), …, Accounts [1000], From 2026-01-01, To 2026-12-31, ClosingEntries Exclude}` explains to 2940.00 = E1 2500.00 + E4 1240.00 − E5 800.00. The line's amount is the sum of the legs |
 | AR2a | Givens | The legs of `ASSETS` | None: a total lists its operand lines `CASH`, `RECEIVABLES` |
 | AR3 | Givens | Explain `RESULT` current (its one movement leg over every income and expense account, flipped) | Explains to 3000 −1500.00, 4000 +300.00, 4100 +800.00 (nets over 2026, closing entries excluded), flipped: 400.00 |
 | AR4 | Givens; YE10 (2026 closed, entry `YE2026-12`) | AR1 | The same statements and the same `file` byte for byte (decision 7); warnings exactly `annual-report.no-comparatives` |
 | AR5 | AR4, then `year-end.reopen` (reversal posted) | AR1 | The same file as AR1 and AR4 |
 | AR6 | Givens; fiscal year 2025 with E0 (30 Jun 2025: 1000 +100.00 / 3100 −100.00), closed (`YE2025-12`: 3100 +100.00 / 2950 −100.00) | AR1 | Current: `CASH` 3040.00, `ASSETS` 3660.00, `RETAINED` 100.00, `RESULT` 400.00, `EQUITY` 3000.00, `LIAB_EQ` 3660.00. Prior (source `books`, 2025-01-01–2025-12-31): `CASH` 100.00, `ASSETS` 100.00, `RETAINED` 0.00, `RESULT` 100.00, `LIAB_EQ` 100.00; `OTHER_INCOME` 100.00, `PROFIT` 100.00. No warnings about comparatives |
-| AR7 | Givens; a journal on 31 Dec 2026: 4100 +50.00 (DEPT ADMIN) / 1000 −50.00 committed at T2 | AR1 with `knownAt` before T2; then without | First the AR1 statements; then `STAFF` −850.00, `PROFIT` 350.00, `CASH` 2890.00, `RESULT` 350.00; both files differ only in those facts |
+| AR7 | Givens; a journal on 31 Dec 2026: 4100 +50.00 (DEPT ADMIN) / 1000 −50.00 committed at T2 | AR1 with `knownAt` before T2; then without | First the AR1 statements; then `STAFF` −850.00, `PROFIT` 350.00, `CASH` 2890.00, `RESULT` 350.00 and the totals over them (`ASSETS` 3510.00, `EQUITY` 2850.00, `LIAB_EQ` 3510.00); the two files differ only in those facts |
 | AR8 | Givens; a journal 15 Jan 2027: 1000 +70.00 / 3000 −70.00 | AR1 | Unchanged: 2027 is outside the year |
 | AR9 | AR6's givens; the company maps 2950 to `CAPITAL` (`set-mapping`) | AR1 | Current `CAPITAL` 2600.00 and `RETAINED` 0.00 (instead of 2500.00 and 100.00); every total unchanged; the file differs only in those two facts (the `RETAINED` fact is gone: zero, not required) |
 | AR10 | Givens; dimension filters exist on the company | AR1 | Unfiltered: the report always covers the whole company (no dimension parameter) |
@@ -484,10 +496,10 @@ identifier, and file name `t-{registration}-{yyyy}.xbrl`, media type `applicatio
 
 | # | Given | When | Then |
 | --- | --- | --- | --- |
-| AR30 | Givens; account 1700 Equipment (asset) added; a journal 31 Dec 2026: 1700 +100.00 / 1000 −100.00 | AR1 | `file` null; errors exactly [`annual-report.account-unmapped` (field `mapping`, args account 1700, name Equipment, amount 100.00, column current; suggestion `annual-report.set-mapping` {definition T-AR, account 1700})]; the statements are still returned (`CASH` 2840.00, `ASSETS` 3460.00); the current column's checks are not evaluated (decision 13), so the unmapped amount is reported once |
+| AR30 | Givens; account 1700 Equipment (asset) added; a journal 31 Dec 2026: 1700 +100.00 / 1000 −100.00 | AR1 | `file` null; errors exactly [`annual-report.account-unmapped` (field `mapping`, args account 1700, name Equipment, amount 100.00, column current; suggestion `annual-report.set-mapping`)]; the statements are still returned (`CASH` 2840.00, `ASSETS` 3460.00); the current column's checks are not evaluated (decision 13), so the unmapped amount is reported once |
 | AR31 | Givens; fiscal year 2025 with E0, **not** closed | AR1 | Errors exactly [`annual-report.earlier-result-not-closed` (amount −100.00, asOf 2026-01-01, column current, suggestion `year-end.close` 2025-01-01)]; the current column's checks are not evaluated; the prior column (2025, from the books) passes its checks. `file` null. After `year-end.close` 2025: AR6 |
 | AR32 | Givens; account 1700 added with no amounts | AR1 | No error: a zero account need not be mapped |
-| AR33 | (a) Givens; account 1700 Equipment (asset) mapped to `CASH`; then 1700's category changed to expense (`account.update`, allowed while it has no lines) and 1700 +100.00 / 1000 −100.00 posted on 31 Dec 2026. (b) AR6's givens (2025 closed, so 2950 holds −100.00); the company's row 2950 → `RETAINED` saved while the test module offers only version 2020-01-01; then the test host is rebuilt with the test module also offering version 2027-01-01 of `T-AR`, which has no `RETAINED` line and whose `EQUITY` formula is `CAPITAL + RESULT` (a newer module version) | (a) AR1; (b) AR1 (its `on` 2027-03-15 picks 2027-01-01) | (a) Error `annual-report.mapping-wrong-statement` (field `mapping`, account 1700, category expense, line `CASH`, statement BS). (b) Error `annual-report.mapping-line-retired` (field `mapping`, account 2950, line `RETAINED`, version 2027-01-01). Both suggest `annual-report.set-mapping`; `file` null; neither is `kernel.rule-result-invalid`, because the slot's check does not apply to the built-in answer (decision 3). A wrong row on an account without amounts is listed by `get_annual_report_mapping` but is not an error of the report |
+| AR33 | (a) Givens; account 1700 Equipment (asset) mapped to `CASH`; then 1700's category changed to expense (`account.update`, allowed while it has no lines) and 1700 +100.00 / 1000 −100.00 posted on 31 Dec 2026. (b) AR6's givens (2025 closed, so 2950 holds −100.00); the company's row 2950 → `RETAINED` saved while the test module offers only version 2020-01-01; then version 2027-01-01 of `T-AR` is switched on (in the tests, an option of the test module set between the `set-mapping` and the read; the providers stay pure), which has no `RETAINED` line and whose `EQUITY` formula is `CAPITAL + RESULT` (a newer module version) | (a) AR1; (b) AR1 (its `on` 2027-03-15 picks 2027-01-01) | (a) Error `annual-report.mapping-wrong-statement` (field `mapping`, account 1700, category expense, line `CASH`, statement BS). (b) Error `annual-report.mapping-line-retired` (field `mapping`, account 2950, line `RETAINED`, version 2027-01-01). Both suggest `annual-report.set-mapping`; `file` null; neither is `kernel.rule-result-invalid`, because the slot's check does not apply to the built-in answer (decision 3). A wrong row on an account without amounts is listed by `get_annual_report_mapping` but is not an error of the report |
 | AR33c | AR26's binding (`t.by-name`, passing `previous` on for every account but 1000) and AR33(a) | AR1 | As AR33(a): error `annual-report.mapping-wrong-statement` for 1700, not `kernel.rule-result-invalid`: the provider passed on the built-in's company row, which the check lets through (decision 3) |
 | AR34 | Givens; the company has no registration number | AR1 | The test format's own error `t.registration-required` (field `registrationNumber`, suggestion `company.set-details`); the core adds none; statements returned; `file` null |
 | AR35 | Givens; the test format returns error `t.format-refused` | AR1 | That error in `errors`; `file` null |
@@ -512,7 +524,7 @@ identifier, and file name `t-{registration}-{yyyy}.xbrl`, media type `applicatio
 
 | # | Given | When | Then |
 | --- | --- | --- | --- |
-| AR50 | Givens | AR1's file | Equal to the golden file `tests/…/AnnualReports/Golden/AR50.xbrl`, which is: the XML declaration; root `xbrli:xbrl` declaring `xbrli`, `link`, `xlink`, `iso4217`, then the test format's `t` (`http://example.test/t`), in that order (no `xbrldi`: no members); `link:schemaRef` (`xlink:type="simple"`, `xlink:href="http://example.test/t-2020.xsd"`); contexts `CY_END` (instant 2026-12-31) and `CY` (2026-01-01 to 2026-12-31), each with entity identifier `TEST-0001` scheme `http://example.test/id`; unit `EUR` (`iso4217:EUR`); facts, each `contextRef`, `unitRef="EUR"`, `decimals="2"`: `t:Cash` 2940.00, `t:Receivables` 620.00, `t:Assets` 3560.00, `t:Payables` 660.00, `t:Capital` 2500.00, `t:YearResult` 400.00, `t:Equity` 2900.00, `t:LiabilitiesAndEquity` 3560.00 on `CY_END`; `t:Revenue` 1500.00, `t:Materials` -300.00, `t:Staff` -800.00, `t:Profit` 400.00 on `CY`. No `t:OtherIncome` or `t:Retained` (zero, not required); no prior facts (no prior column) |
+| AR50 | Givens | AR1's file | Equal byte for byte to the golden file `AnnualReports/Golden/AR50.xbrl` of the Reporting tests (the reference for the layout rules of decision 15), which is: the XML declaration (`encoding="utf-8"`); root `xbrli:xbrl` declaring `xbrli`, `link`, `xlink`, `iso4217`, then the test format's `t` (`http://example.test/t`), in that order (no `xbrldi`: no members); `link:schemaRef` (`xlink:type="simple"`, `xlink:href="http://example.test/t-2020.xsd"`); contexts `CY_END` (instant 2026-12-31) and `CY` (2026-01-01 to 2026-12-31), each with entity identifier `TEST-0001` scheme `http://example.test/id`; unit `EUR` (`iso4217:EUR`); facts, each `contextRef`, `unitRef="EUR"`, `decimals="2"`: `t:Cash` 2940.00, `t:Receivables` 620.00, `t:Assets` 3560.00, `t:Payables` 660.00, `t:Capital` 2500.00, `t:YearResult` 400.00, `t:Equity` 2900.00, `t:LiabilitiesAndEquity` 3560.00 on `CY_END`; `t:Revenue` 1500.00, `t:Materials` -300.00, `t:Staff` -800.00, `t:Profit` 400.00 on `CY`. No `t:OtherIncome` or `t:Retained` (zero, not required); no prior facts (no prior column) |
 | AR50a | Givens; `T-AR`'s `RESULT` line carries the member `t:ScopeAxis` = `t:Separate` | AR1's file | `xbrldi` declared after `iso4217`; a context `CY_END-2` (instant 2026-12-31, `xbrli:scenario` with `xbrldi:explicitMember dimension="t:ScopeAxis"` `t:Separate`) written after `CY_END` and before `CY`; `t:YearResult` uses it |
 | AR51 | Givens | AR1 twice, and once with `knownAt` a minute later (nothing posted in between), and on another server instance | Byte-identical files and equal `sha256` |
 | AR52 | AR6 | AR1's file | Adds contexts `PY_END` (2025-12-31) and `PY` (2025); each line's current fact comes before its prior fact |
