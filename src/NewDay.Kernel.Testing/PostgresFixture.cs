@@ -42,7 +42,7 @@ public class PostgresFixture : IAsyncDisposable
     /// in an area that grows by segments of doubling size and never shrinks. The shared server
     /// keeps every test's database until the process ends, some 50 kB of statistics each, so a test assembly of about
     /// 1,200 databases needed a 32 MB segment beyond the 62 MB it held, and connections failed with "could not resize
-    /// shared memory segment ... No space left on device" (53100, #780). 1 GB is headroom, about sixteen times as many
+    /// shared memory segment ... No space left on device" (53100, #780). 1 GiB is headroom, about 16 times as many
     /// databases, not a bound: dropping each fixture's databases on dispose (forced, as pools may still be connected)
     /// would bound it, #782. tmpfs holds only the pages PostgreSQL writes, so the limit costs nothing until it is used.
     /// </summary>
