@@ -15,6 +15,21 @@ public static class ListKeys
     /// <summary>The longest text part of a key; longer names are cut (rows that differ only after it fall back on the stream key).</summary>
     public const int MaxText = 100;
 
+    /// <summary>
+    /// The reserved mark (U+0003) around a run of digits these helpers write that is not personal data, a <i>closed run</i>
+    /// <c>␃digits␃</c> (docs/specs/slice-4/personal-data.md decision 13, #752): a document number's digits, a date, a moment.
+    /// Only these helpers write it (every text they are given loses its C0 control characters), so the personal-data check
+    /// masks a closed run of digits and hyphens without searching it. It sorts below every printable character and above
+    /// <see cref="Separator"/> and the character <see cref="RangeEnd"/> appends, so keys a helper writes keep their order.
+    /// </summary>
+    public const char FixedMark = '\u0003';
+
+    /// <summary>
+    /// The version of the key format these helpers write: part of what an index is built from, so every index is built
+    /// again once after it changes (2: closed runs, #752; 1: before).
+    /// </summary>
+    public const int FormatVersion = 2;
+
     /// <summary>The company part of a company-scoped stream key (<c>{company}:{rest}</c>): the partition of the company's whole list.</summary>
     /// <param name="stream">The stream.</param>
     public static string Company(StreamId stream)
@@ -62,7 +77,9 @@ public static class ListKeys
     public static string Text(string? text, TextCollation collation)
     {
         ArgumentNullException.ThrowIfNull(collation);
-        var key = collation.SortKey(text);
+
+        // The text loses its control characters before the collation keys it (personal-data decision 13, review M3).
+        var key = collation.SortKey(text is null ? null : CleanControls(text));
         return string.IsNullOrEmpty(key) ? " " : key;
     }
 
@@ -83,24 +100,27 @@ public static class ListKeys
         return char.IsHighSurrogate(text[MaxText - 1]) ? text[..(MaxText - 1)] : text[..MaxText];
     }
 
-    /// <summary>A date in list order.</summary>
+    /// <summary>A date in list order, a closed run (<see cref="FixedMark"/>): <c>␃2026-11-05␃</c>. For keys only, never a row or option.</summary>
     /// <param name="date">The date.</param>
-    public static string Date(DateOnly date) => date.ToString("yyyy-MM-dd", CultureInfo.InvariantCulture);
+    public static string Date(DateOnly date) => Closed(date.ToString("yyyy-MM-dd", CultureInfo.InvariantCulture));
 
     /// <summary>
     /// A date in reverse list order (latest first) for a key read ascending: the days to the last date, zero-padded, so
-    /// a later part of the key (e.g. a name) still sorts A to Z within one date.
+    /// a later part of the key (e.g. a name) still sorts A to Z within one date. Seven digits in a closed run
+    /// (<see cref="FixedMark"/>).
     /// </summary>
     /// <param name="date">The date.</param>
-    public static string DateDescending(DateOnly date) => (DateOnly.MaxValue.DayNumber - date.DayNumber).ToString("D7", CultureInfo.InvariantCulture);
+    public static string DateDescending(DateOnly date) => Closed((DateOnly.MaxValue.DayNumber - date.DayNumber).ToString("D7", CultureInfo.InvariantCulture));
 
-    /// <summary>A moment in list order (UTC ticks, zero-padded).</summary>
+    /// <summary>A moment in list order (UTC ticks, zero-padded to 19 digits, in a closed run: <see cref="FixedMark"/>).</summary>
     /// <param name="moment">The moment.</param>
-    public static string Moment(DateTimeOffset moment) => moment.UtcTicks.ToString("D19", CultureInfo.InvariantCulture);
+    public static string Moment(DateTimeOffset moment) => Closed(moment.UtcTicks.ToString("D19", CultureInfo.InvariantCulture));
 
     /// <summary>
     /// A document number in number order: its text before the trailing digits, then the digits as a number, so SI-9
-    /// sorts before SI-10 and every series keeps together (docs/specs/paged-read-models.md L21, L31).
+    /// sorts before SI-10 and every series keeps together (docs/specs/paged-read-models.md L21, L31). Every run of digits
+    /// is closed (<see cref="FixedMark"/>, personal-data decision 13): <c>SI-150</c> is <c>SI-␁␃0000000000000000150␃</c>,
+    /// <c>2026/150</c> is <c>␃2026␃/␁␃0000000000000000150␃</c>.
     /// </summary>
     /// <param name="number">The number.</param>
     public static string Number(string? number)
@@ -113,12 +133,21 @@ public static class ListKeys
         }
 
         var tail = text[digits..].TrimStart('0');
-        return text[..digits] + Separator + tail.PadLeft(19, '0');
+        return CloseRuns(text[..digits], static _ => true, lastOpen: false) + Separator + Closed(tail.PadLeft(19, '0'));
     }
 
-    /// <summary>The parts of a compound sort key, joined by <see cref="Separator"/>.</summary>
+    /// <summary>
+    /// The parts of a compound sort key, joined by <see cref="Separator"/>. Each part keeps the separator and the closed
+    /// runs the helpers write; any other control character, and a <see cref="FixedMark"/> that is not part of a closed run
+    /// (<c>␃</c>, digits and hyphens, <c>␃</c>), becomes a space (personal-data decision 13, round 2 MA3). Never throws on
+    /// a part's characters: a lot number scanned with a group separator (U+001D) is keyed with a space.
+    /// </summary>
     /// <param name="parts">The parts, most significant first.</param>
-    public static string Join(params string[] parts) => string.Join(Separator, parts);
+    public static string Join(params string[] parts)
+    {
+        ArgumentNullException.ThrowIfNull(parts);
+        return string.Join(Separator, parts.Select(CleanPart));
+    }
 
     /// <summary>
     /// The end of the key range of every compound key whose first part is <paramref name="part"/>: the part followed by
@@ -242,12 +271,34 @@ public static class ListKeys
     {
         ArgumentNullException.ThrowIfNull(option);
         var words = WordsPartition(company);
-        var id = Cut(SearchFold(option.Id));
+        var id = IdKey(option.Id, out _);
         var keys = SearchKeys(option)
-            .Select(k => k == id ? k : k.Length <= PersonalDataSortKey.PrefixLength ? k : k[..PersonalDataSortKey.PrefixLength])
+            .Select(k => k == id ? k : PersonalCut(k))
             .Where(k => !HasLoneSurrogate(k))
             .Distinct(StringComparer.Ordinal);
         return [new ListIndexEntry(company, displayKey), .. keys.Select(k => new ListIndexEntry(words, k))];
+    }
+
+    /// <summary>
+    /// A word key cut to <see cref="PersonalDataSortKey.PrefixLength"/> characters other than <see cref="FixedMark"/>; the
+    /// run the cut reaches the end of stays open (<c>␃10115␃ TALLINN</c> → <c>␃101</c>, <c>␃123␃ MAIN</c> → <c>␃123</c>), so
+    /// the mask leaves it to the prefix allowance (personal-data decision 13, round 2 minor 3).
+    /// </summary>
+    internal static string PersonalCut(string key)
+    {
+        var taken = 0;
+        var end = 0;
+        while (end < key.Length && taken < PersonalDataSortKey.PrefixLength)
+        {
+            if (key[end] != FixedMark)
+            {
+                taken++;
+            }
+
+            end++;
+        }
+
+        return key[..end];
     }
 
     /// <summary>
@@ -279,21 +330,25 @@ public static class ListKeys
     /// <summary>
     /// The folded id and the text from each word start of the label and detail, each once: folded as search compares
     /// (<see cref="SearchFold"/>), so a search without the marks is a prefix read (docs/specs/list-usability-2.md LV93).
+    /// Every run of digits in the id is closed (<see cref="FixedMark"/>, personal-data decision 13): <c>SI-␃10115␃</c>; an
+    /// id in GUID form is left as it is (the personal-data check blanks it as a GUID). In a word key a run of digits is
+    /// closed only when the id's key holds the same run; every other run stays as it is and is searched.
     /// </summary>
     /// <param name="option">The option.</param>
     public static IReadOnlyList<string> SearchKeys(LookupOption option)
     {
         ArgumentNullException.ThrowIfNull(option);
         var keys = new List<string>();
-        Add(SearchFold(option.Id));
+        Add(IdKey(option.Id, out var idRuns));
         foreach (var text in new[] { option.Label, option.Detail })
         {
+            // Word starts are found on the text without marks; the marks are added after.
             var clean = SearchFold(text);
             for (var i = 0; i < clean.Length; i++)
             {
                 if (IsWordStart(clean, i))
                 {
-                    Add(clean[i..]);
+                    Add(idRuns.Count == 0 ? clean[i..] : CloseRuns(clean[i..], idRuns.Contains, lastOpen: false));
                 }
             }
         }
@@ -311,11 +366,43 @@ public static class ListKeys
     }
 
     /// <summary>
-    /// The search text as the word keys hold it: trimmed and folded (<see cref="SearchFold"/>: marks off, upper-cased); empty
-    /// for no search.
+    /// The folded id as a lookup key: every run of digits closed, except for an id in GUID form (<c>D</c>, 36 characters),
+    /// which is kept as it is; <paramref name="runs"/> holds the runs it closed.
+    /// </summary>
+    private static string IdKey(string? id, out HashSet<string> runs)
+    {
+        var folded = SearchFold(id);
+        runs = new HashSet<string>(StringComparer.Ordinal);
+        if (folded.Length == 36 && Guid.TryParseExact(folded, "D", out _))
+        {
+            return Cut(folded);
+        }
+
+        var closed = runs;
+        return Cut(CloseRuns(
+            folded,
+            run =>
+            {
+                closed.Add(run);
+                return true;
+            },
+            lastOpen: false));
+    }
+
+    /// <summary>
+    /// The search text as list searches compare it: trimmed and folded (<see cref="SearchFold"/>: marks off, upper-cased);
+    /// empty for no search. It holds no <see cref="FixedMark"/>; a prefix read of lookup keys uses <see cref="LookupPrefix"/>.
     /// </summary>
     /// <param name="text">The search text.</param>
     public static string SearchText(string? text) => SearchFold(text).Trim();
+
+    /// <summary>
+    /// The search text as a prefix of the lookup keys it finds (personal-data decision 13, round 2 MA2): trimmed and folded
+    /// as <see cref="SearchText"/>, then every run of digits closed (<see cref="FixedMark"/>) but the one that ends the text,
+    /// which stays open: <c>SI-101</c> → <c>SI-␃101</c>, a prefix of <c>SI-␃10115␃</c>; empty for no search.
+    /// </summary>
+    /// <param name="text">The search text.</param>
+    public static string LookupPrefix(string? text) => CloseRuns(SearchText(text), static _ => true, lastOpen: true);
 
     /// <summary>
     /// True when the option matches the search text: its id starts with it, or the text from a word start of its label
@@ -386,13 +473,115 @@ public static class ListKeys
         return false;
     }
 
+    /// <summary>A run of digits between two <see cref="FixedMark"/>s.</summary>
+    private static string Closed(string digits) => FixedMark + digits + FixedMark;
+
     /// <summary>
-    /// Text without the characters keys reserve (NUL, which no key may hold, and the separator) and without half
-    /// characters (a lone surrogate has no UTF-8; it becomes U+FFFD, as an encoder would replace it).
+    /// The text with each run of ASCII digits that <paramref name="close"/> accepts closed (<see cref="FixedMark"/>), the
+    /// others as they are; with <paramref name="lastOpen"/> a closed run that ends the text keeps no closing mark.
+    /// </summary>
+    private static string CloseRuns(string text, Func<string, bool> close, bool lastOpen)
+    {
+        if (!text.Any(char.IsAsciiDigit))
+        {
+            return text;
+        }
+
+        var marked = new StringBuilder(text.Length + 4);
+        var i = 0;
+        while (i < text.Length)
+        {
+            if (!char.IsAsciiDigit(text[i]))
+            {
+                marked.Append(text[i++]);
+                continue;
+            }
+
+            var start = i;
+            while (i < text.Length && char.IsAsciiDigit(text[i]))
+            {
+                i++;
+            }
+
+            var run = text[start..i];
+            if (!close(run))
+            {
+                marked.Append(run);
+                continue;
+            }
+
+            marked.Append(FixedMark).Append(run);
+            if (!lastOpen || i < text.Length)
+            {
+                marked.Append(FixedMark);
+            }
+        }
+
+        return marked.ToString();
+    }
+
+    /// <summary>
+    /// A part of a compound key (<see cref="Join"/>): its separators and closed runs kept, any other control character and
+    /// any <see cref="FixedMark"/> outside a closed run replaced with a space.
+    /// </summary>
+    private static string CleanPart(string? part)
+    {
+        if (part is null || !part.Any(c => c < ' ' && c != Separator))
+        {
+            return part ?? "";
+        }
+
+        var clean = new StringBuilder(part.Length);
+        for (var i = 0; i < part.Length; i++)
+        {
+            var c = part[i];
+            if (c == FixedMark)
+            {
+                var end = i + 1;
+                while (end < part.Length && (char.IsAsciiDigit(part[end]) || part[end] == '-'))
+                {
+                    end++;
+                }
+
+                if (end < part.Length && part[end] == FixedMark)
+                {
+                    clean.Append(part, i, end - i + 1);
+                    i = end;
+                    continue;
+                }
+            }
+
+            clean.Append(c < ' ' && c != Separator ? ' ' : c);
+        }
+
+        return clean.ToString();
+    }
+
+    /// <summary>The text with every C0 control character (U+0000 to U+001F) replaced with a space.</summary>
+    private static string CleanControls(string text)
+    {
+        if (!text.Any(c => c < ' '))
+        {
+            return text;
+        }
+
+        return string.Create(text.Length, text, static (chars, source) =>
+        {
+            for (var i = 0; i < source.Length; i++)
+            {
+                chars[i] = source[i] < ' ' ? ' ' : source[i];
+            }
+        });
+    }
+
+    /// <summary>
+    /// Text without the characters keys reserve (every C0 control character: NUL, which no key may hold, the separator and
+    /// <see cref="FixedMark"/>, which only the helpers write; personal-data decision 13) and without half characters (a
+    /// lone surrogate has no UTF-8; it becomes U+FFFD, as an encoder would replace it).
     /// </summary>
     private static string Clean(string text)
     {
-        if (!text.Contains('\0', StringComparison.Ordinal) && !text.Contains(Separator, StringComparison.Ordinal) && !HasLoneSurrogate(text))
+        if (!text.Any(c => c < ' ') && !HasLoneSurrogate(text))
         {
             return text;
         }
@@ -400,7 +589,7 @@ public static class ListKeys
         var chars = text.ToCharArray();
         for (var i = 0; i < chars.Length; i++)
         {
-            if (chars[i] is '\0' or Separator)
+            if (chars[i] < ' ')
             {
                 chars[i] = ' ';
             }
@@ -612,8 +801,9 @@ public static class ListIndexReads
         return new ListIndexPage([.. rows.Select(r => r.Row)], next is null ? null : EncodeBound(next, query)) { SortKeys = [.. rows.Select(r => r.SortKey)] };
     }
 
-    // A cursor of a scan page: "s1." + 16 hex digits of the query's hash + "." + the list index cursor (LU27).
-    private const string BoundPrefix = "s1.";
+    // A cursor of a scan page: "s2." + 16 hex digits of the query's hash + "." + the list index cursor (LU27). "s1." was
+    // the key format before closed runs (personal-data decision 13, review m2): such a cursor is refused as invalid paging.
+    private const string BoundPrefix = "s2.";
 
     private static string EncodeBound(ListIndexCursor cursor, ulong query) =>
         BoundPrefix + query.ToString("x16", System.Globalization.CultureInfo.InvariantCulture) + "." + cursor.Encode();
@@ -792,42 +982,41 @@ public static class ListIndexReads
             return [.. first.Select(r => (r.Row, Option: option(r.Row))).Where(r => r.Option is not null).Select(r => (r.Row, r.Option!))];
         }
 
-        // A state is under several word keys; read on (at most a few pages) until enough distinct options match.
+        // A state is under several word keys; read on (at most a few pages) until enough distinct options match. A digit run
+        // of a word key is closed when the option's id holds it (ListKeys.SearchKeys, personal-data decision 13), so the
+        // keys are read under the search text with its runs closed (ListKeys.LookupPrefix: SI-101 finds SI-␃10115␃) and,
+        // when that differs, as typed (1234 finds a registration code in a detail).
         var found = new Dictionary<StreamId, (StateRow Row, LookupOption Option, string Key)>();
-        ListIndexCursor? after = null;
-        for (var pages = 0; pages < 4 && found.Count < limit; pages++)
+        var marked = ListKeys.LookupPrefix(text);
+        foreach (var prefix in new[] { ListKeys.Cut(marked), ListKeys.Cut(q) }.Distinct(StringComparer.Ordinal))
         {
-            var page = await scope.State.ListIndexAsync(
-                scope.Tenant,
-                new ListIndexRead(index, ListKeys.WordsPartition(partition), limit) { After = after, Prefix = ListKeys.Cut(q) },
-                cancellationToken).ConfigureAwait(false);
-            foreach (var row in page)
-            {
-                if (found.Count < limit && !found.ContainsKey(row.Row.Stream) && option(row.Row) is { } o && ListKeys.Matches(o, text))
-                {
-                    found[row.Row.Stream] = (row.Row, o, displayKey(row.Row));
-                }
-            }
-
-            if (page.Count < limit)
-            {
-                break;
-            }
-
-            after = page[^1].Cursor;
+            await ReadAsync(prefix, 4, limit).ConfigureAwait(false);
         }
 
         if (personal && found.Count == 0 && q.Length > PersonalDataSortKey.PrefixLength)
         {
-            // Nothing under the whole text: a lookup over personal data keeps only word prefixes (ListKeys.PersonalLookup), so read the prefix of the
-            // search text and match the opened options in memory.
-            after = null;
-            var prefix = q[..PersonalDataSortKey.PrefixLength];
-            for (var pages = 0; pages < 20 && found.Count < limit; pages++)
+            // Nothing under the whole text: a lookup over personal data keeps only word prefixes (ListKeys.PersonalLookup), so
+            // read the prefix of the search text (three characters besides the marks, as the keys are cut) and match the
+            // opened options in memory.
+            foreach (var prefix in new[] { ListKeys.PersonalCut(marked), q[..PersonalDataSortKey.PrefixLength] }.Distinct(StringComparer.Ordinal))
+            {
+                await ReadAsync(prefix, 20, Math.Max(limit, 50)).ConfigureAwait(false);
+            }
+        }
+
+        return [.. found
+            .OrderBy(f => f.Value.Key, ListIndexOrder.Comparer)
+            .ThenBy(f => f.Key.Key, ListIndexOrder.Comparer)
+            .Select(f => (f.Value.Row, f.Value.Option))];
+
+        async Task ReadAsync(string prefix, int maxPages, int pageSize)
+        {
+            ListIndexCursor? after = null;
+            for (var pages = 0; pages < maxPages && found.Count < limit; pages++)
             {
                 var page = await scope.State.ListIndexAsync(
                     scope.Tenant,
-                    new ListIndexRead(index, ListKeys.WordsPartition(partition), Math.Max(limit, 50)) { After = after, Prefix = prefix },
+                    new ListIndexRead(index, ListKeys.WordsPartition(partition), pageSize) { After = after, Prefix = prefix },
                     cancellationToken).ConfigureAwait(false);
                 foreach (var row in page)
                 {
@@ -837,7 +1026,7 @@ public static class ListIndexReads
                     }
                 }
 
-                if (page.Count < Math.Max(limit, 50))
+                if (page.Count < pageSize)
                 {
                     break;
                 }
@@ -845,11 +1034,6 @@ public static class ListIndexReads
                 after = page[^1].Cursor;
             }
         }
-
-        return [.. found
-            .OrderBy(f => f.Value.Key, ListIndexOrder.Comparer)
-            .ThenBy(f => f.Key.Key, ListIndexOrder.Comparer)
-            .Select(f => (f.Value.Row, f.Value.Option))];
     }
 }
 

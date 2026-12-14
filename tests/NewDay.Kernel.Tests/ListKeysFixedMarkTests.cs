@@ -19,16 +19,8 @@ public sealed partial class ListKeysFixedMarkTests
     [GeneratedRegex("\u0003[0-9-]*\u0003", RegexOptions.CultureInvariant)]
     private static partial Regex Run();
 
-    /// <summary>
-    /// <c>ListKeys.LookupPrefix(text)</c> (decision 13, round 2 MA2), new with #752: called by reflection so that this
-    /// project builds before the implementation adds it; the implementation PR replaces this with the direct call.
-    /// </summary>
-    private static string LookupPrefix(string text)
-    {
-        var method = typeof(ListKeys).GetMethod("LookupPrefix", [typeof(string)]);
-        Assert.True(method is not null, "ListKeys.LookupPrefix(string) does not exist yet (#752 decision 13).");
-        return (string)method.Invoke(null, [text])!;
-    }
+    /// <summary><c>ListKeys.LookupPrefix(text)</c> (decision 13, round 2 MA2), new with #752.</summary>
+    private static string LookupPrefix(string text) => ListKeys.LookupPrefix(text);
 
     private static string Hex(string key) => string.Join(",", key.Select(c => ((int)c).ToString("X4", System.Globalization.CultureInfo.InvariantCulture)));
 
