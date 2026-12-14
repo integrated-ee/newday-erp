@@ -237,8 +237,13 @@ public sealed class JournalEntry
     /// True for a closing entry (docs/specs/year-end-close.md decision 5): only a command registered with
     /// <see cref="IModuleBuilder.ClosingEntries{TCommand}"/> may post one, and only on the primary ledger.
     /// </param>
+    /// <param name="kind">
+    /// What kind of entry this is, as the posting module names it (docs/specs/slice-2/payments.md §6, ADR 0044), e.g.
+    /// <c>payments.payment</c>; null for none. Lowercase dotted segments, at most 64 characters.
+    /// </param>
     /// <exception cref="UnbalancedEntryException">The lines break an invariant.</exception>
-    public JournalEntry(DateOnly postingDate, IEnumerable<JournalLine> lines, string? documentNo = null, string? description = null, bool closing = false)
+    /// <exception cref="ArgumentException"><paramref name="kind"/> is not null and not a well-formed kind.</exception>
+    public JournalEntry(DateOnly postingDate, IEnumerable<JournalLine> lines, string? documentNo = null, string? description = null, bool closing = false, string? kind = null)
     {
         ArgumentNullException.ThrowIfNull(lines);
         var list = lines.ToArray();
@@ -252,10 +257,22 @@ public sealed class JournalEntry
         DocumentNo = documentNo;
         Description = description;
         Closing = closing;
+
+        // TODO(#277): stub for the tests; validate the form and keep the kind.
+        if (kind is not null)
+        {
+            throw new NotImplementedException("#277: JournalEntry.Kind is not implemented yet.");
+        }
     }
 
     /// <summary>True for a closing entry (docs/specs/year-end-close.md decision 5); <see cref="Reverse"/> keeps it.</summary>
     public bool Closing { get; }
+
+    /// <summary>
+    /// What kind of entry this is, as the posting module names it (ADR 0044), or null; <see cref="Reverse"/> keeps it.
+    /// The kernel stores it and gives it no meaning.
+    /// </summary>
+    public string? Kind { get; }
 
     /// <summary>The posting date.</summary>
     public DateOnly PostingDate { get; }
@@ -403,6 +420,11 @@ public sealed class JournalEntryBuilder
         _description = description;
         return this;
     }
+
+    /// <summary>Sets the entry's kind (<see cref="JournalEntry.Kind"/>, ADR 0044).</summary>
+    /// <param name="code">The kind, e.g. <c>payments.payment</c>.</param>
+    public JournalEntryBuilder Kind(string code) =>
+        throw new NotImplementedException("#277: JournalEntryBuilder.Kind is not implemented yet.");
 
     /// <summary>Adds a debit line.</summary>
     /// <param name="account">The account.</param>

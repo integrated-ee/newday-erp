@@ -313,13 +313,15 @@ public sealed record EventOutcome(string Stream, string Type, JsonElement Data)
 /// <param name="Currency">The accounting currency (ISO 4217).</param>
 /// <param name="Lines">The lines.</param>
 /// <param name="Closing">True when the entry is a closing entry (docs/specs/year-end-close.md).</param>
+/// <param name="Kind">The entry's kind as the posting module named it, e.g. <c>payments.payment</c> (ADR 0044), or null.</param>
 public sealed record JournalEntryOutcome(
     DateOnly PostingDate,
     string? DocumentNo,
     string? Description,
     string Currency,
     IReadOnlyList<JournalLineOutcome> Lines,
-    bool Closing = false)
+    bool Closing = false,
+    string? Kind = null)
 {
     /// <summary>Maps a kernel journal entry, without account names.</summary>
     /// <param name="entry">The entry.</param>
