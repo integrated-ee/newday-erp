@@ -9,14 +9,14 @@ namespace NewDay.Kernel.Tests.Audit;
 public sealed class ProvenanceTextTests
 {
     [Fact]
-    public void The_replacement_is_U_FFFD() => Assert.Equal('�', ProvenanceText.Replacement);
+    public void The_replacement_is_U_FFFD() => Assert.Equal('\uFFFD', ProvenanceText.Replacement);
 
     [Theory]
-    [InlineData("in\0voice.pdf", "in�voice.pdf")]
-    [InlineData("\0", "�")]
-    [InlineData("\0\0", "��")]
-    [InlineData("invoice.pdf\0", "invoice.pdf�")]
-    [InlineData("\0invoice.pdf", "�invoice.pdf")]
+    [InlineData("in\0voice.pdf", "in\uFFFDvoice.pdf")]
+    [InlineData("\0", "\uFFFD")]
+    [InlineData("\0\0", "\uFFFD\uFFFD")]
+    [InlineData("invoice.pdf\0", "invoice.pdf\uFFFD")]
+    [InlineData("\0invoice.pdf", "\uFFFDinvoice.pdf")]
     public void Every_NUL_is_replaced_by_U_FFFD(string text, string expected)
     {
         // [UNIT] #201 decision 3.
@@ -28,7 +28,7 @@ public sealed class ProvenanceTextTests
     [InlineData("invoice.pdf")]
     [InlineData("tab\tand\u0001\u001b\u007f\u0085 controls")]
     [InlineData("\\u0000 literally")]
-    [InlineData("� already")]
+    [InlineData("\uFFFD already")]
     public void Text_without_NUL_is_returned_as_given(string text)
     {
         // [UNIT] #201 decision 3: only U+0000 is touched; the same instance comes back.
@@ -58,7 +58,7 @@ public sealed class ProvenanceTextTests
         var source = new SourceReference("file", "blob-1", "sha256:abcd", ProvenanceText.WithoutNul(name));
         var provenance = new Provenance(ProvenanceText.WithoutNul("Paid\0twice"), [source]);
 
-        Assert.Equal(("Mari�Maasikas.pdf", "Paid�twice"), (source.Label, provenance.Reason));
+        Assert.Equal(("Mari\uFFFDMaasikas.pdf", "Paid\uFFFDtwice"), (source.Label, provenance.Reason));
     }
 
     [Fact]
@@ -71,7 +71,7 @@ public sealed class ProvenanceTextTests
 
             return !result.Contains('\0', StringComparison.Ordinal)
                 && result.Length == text.Length
-                && Enumerable.Range(0, text.Length).All(i => text[i] == '\0' ? result[i] == '�' : result[i] == text[i])
+                && Enumerable.Range(0, text.Length).All(i => text[i] == '\0' ? result[i] == '\uFFFD' : result[i] == text[i])
                 && ProvenanceText.HasNul(text) == text.Contains('\0', StringComparison.Ordinal);
         });
     }

@@ -59,7 +59,8 @@
   (`ProvenanceText.Replacement`), same length, otherwise unchanged, for text from outside that is only shown (a
   sender's file name as a label) before it becomes provenance.
 - **`TypedError`** (`TypedError.cs`): code, message, field, rule, `SuggestedCommand`, args. `KernelErrorCodes` lists
-  the kernel's codes.
+  the kernel's codes; `ReasonInvalid` (`provenance.invalid-reason`, the envelope's and a schedule's code too) refuses a
+  marked command's reason member the rules of `provenance.reason` do not take (#201).
 - **Journal** (`Posting.cs`): `Currency`, `Money`, `Dimensions` (four global dimensions and a dimension set id),
   `JournalLine` (account, amount in accounting currency with debit positive, dimensions, tax date, source amount,
   ledger, description, `PartyRef`, `StockRef` — the item and location an inventory line's value belongs to, #140;

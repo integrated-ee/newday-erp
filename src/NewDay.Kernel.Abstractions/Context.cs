@@ -208,7 +208,7 @@ public sealed partial record SourceReference
 public static class ProvenanceText
 {
     /// <summary>What stands in for U+0000 in text from outside: U+FFFD REPLACEMENT CHARACTER.</summary>
-    public const char Replacement = '�';
+    public const char Replacement = '\uFFFD';
 
     /// <summary>True when <paramref name="text"/> holds U+0000.</summary>
     /// <param name="text">The text, or null.</param>

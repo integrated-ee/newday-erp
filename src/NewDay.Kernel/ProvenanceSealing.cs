@@ -233,9 +233,14 @@ public static class ProvenanceSealing
     private static IReadOnlyList<PersonalDataSubject> Order(IEnumerable<PersonalDataSubject> subjects) =>
         [.. subjects.Distinct().OrderBy(s => s.Kind, StringComparer.Ordinal).ThenBy(s => s.Id.ToString("D"), StringComparer.Ordinal)];
 
-    /// <summary>The provenance with its reason and each label mapped (null texts stay null); the same instance when nothing changed.</summary>
+    /// <summary>
+    /// The provenance with its reason and each label mapped (null texts stay null); the same instance when nothing changed.
+    /// A mapped text goes through <see cref="ProvenanceText.WithoutNul"/>: a text sealed before provenance refused U+0000
+    /// (#201) may open to one, and reading the history must not throw.
+    /// </summary>
     private static Provenance Map(Provenance provenance, Func<string, string, string> map)
     {
+        map = WithoutNul(map);
         var reason = provenance.Reason is { } r ? map(ReasonPath, r) : null;
         var changed = !string.Equals(reason, provenance.Reason, StringComparison.Ordinal);
         var sources = new SourceReference[provenance.Sources.Count];
@@ -249,4 +254,7 @@ public static class ProvenanceSealing
 
         return changed ? new Provenance(reason, sources) { Vouched = provenance.Vouched } : provenance;
     }
+
+    private static Func<string, string, string> WithoutNul(Func<string, string, string> map) =>
+        (path, text) => ProvenanceText.WithoutNul(map(path, text));
 }

@@ -96,13 +96,13 @@ public abstract class ProvenanceTextScenarios(IKernelFactory factory, PolicyCloc
     public static TheoryData<string> UnusualButLegalTexts => new()
     {
         "Paid \U0001F9FE twice \U0001F44D\U0001F3FD",
-        "Replacement � kept",
+        "Replacement \uFFFD kept",
         "Col1\tCol2\r\nLine two\nLine three",
         "Bell \u0007, escape \u001b[31m, unit separator \u001f, DEL \u007f, C1 \u0085 and \u009f",
         "Õunad, šokolaad, 東京, مرحبا, é",
-        "zero​width﻿ and bidi ‮ kept at the kernel",
+        "zero\u200Bwidth\uFEFF and bidi \u202E kept at the kernel",
         "Quote \" backslash \\ and the six characters \\u0000 literally",
-        "Highest 􏿿 and \U0001F600",
+        "Highest \U0010FFFF and \U0001F600",
     };
 
     [Theory]
@@ -137,7 +137,7 @@ public abstract class ProvenanceTextScenarios(IKernelFactory factory, PolicyCloc
         string[] pieces =
         [
             "a", "Z", "7", " ", "\t", "\n", "\r\n", "\u0001", "\u0007", "\u001b", "\u001f", "\u007f", "\u0085", "\u009f",
-            "�", "\U0001F9FE", "\U0001F44D\U0001F3FD", "é", "​", "﻿", "‮", " ", "õäöü", "東京",
+            "\uFFFD", "\U0001F9FE", "\U0001F44D\U0001F3FD", "é", "\u200B", "\uFEFF", "\u202E", " ", "õäöü", "東京",
             "\\u0000", "\"", "\\", "{}", "'",
         ];
         var text = Gen.OneOf(pieces).Array[0, 10].Select(string.Concat);

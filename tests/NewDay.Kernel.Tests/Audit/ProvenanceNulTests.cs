@@ -19,7 +19,7 @@ public sealed class ProvenanceNulTests
     private static readonly string[] LegalPieces =
     [
         "a", "Z", "7", " ", "\t", "\n", "\r\n", "\u0001", "\u0007", "\u001b", "\u001f", "\u007f", "\u0085", "\u009f",
-        "�", "\U0001F9FE", "\U0001F44D\U0001F3FD", "é", "​", "﻿", "‮", " ", "õäöü", "東京",
+        "\uFFFD", "\U0001F9FE", "\U0001F44D\U0001F3FD", "é", "\u200B", "\uFEFF", "\u202E", " ", "õäöü", "東京",
         "\\u0000", "\"", "\\", "{}", "'",
     ];
 
@@ -33,7 +33,7 @@ public sealed class ProvenanceNulTests
         "Paid twice\0",
         "  Paid twice\0  ",
         "  \0  ",
-        "​\0",
+        "\u200B\0",
         "Paid \u001b and \0 twice",
     };
 
@@ -114,8 +114,8 @@ public sealed class ProvenanceNulTests
     {
         // [SCENARIO] #201 decision 1, control: only U+0000 is refused at this level. ESC, BEL, U+0001, DEL and C1
         // controls, tabs and line breaks, U+FFFD and emoji are kept exactly (the wire's plain-text rule is separate).
-        const string reason = "Paid \u001b[31m twice\u0007 \u0001\u007f\u0085\u009f\tcol\r\nline � \U0001F9FE";
-        var source = new SourceReference("file", "blob\u0001\t�\U0001F9FE", "sha256:\u001b\u007f", "invoice\u0007\t�\U0001F9FE.pdf");
+        const string reason = "Paid \u001b[31m twice\u0007 \u0001\u007f\u0085\u009f\tcol\r\nline \uFFFD \U0001F9FE";
+        var source = new SourceReference("file", "blob\u0001\t\uFFFD\U0001F9FE", "sha256:\u001b\u007f", "invoice\u0007\t\uFFFD\U0001F9FE.pdf");
 
         var provenance = new Provenance(reason, [source]);
         var copied = source with { Label = "copy\u0001\u009f.pdf", ContentHash = "sha256:\u0085", Id = "blob\u001f" };
@@ -123,7 +123,7 @@ public sealed class ProvenanceNulTests
         Assert.Equal(reason, provenance.Reason);
         var kept = Assert.Single(provenance.Sources);
         Assert.Equal(
-            ("file", "blob\u0001\t�\U0001F9FE", "sha256:\u001b\u007f", "invoice\u0007\t�\U0001F9FE.pdf"),
+            ("file", "blob\u0001\t\uFFFD\U0001F9FE", "sha256:\u001b\u007f", "invoice\u0007\t\uFFFD\U0001F9FE.pdf"),
             (kept.Kind, kept.Id, kept.ContentHash, kept.Label));
         Assert.Equal(("blob\u001f", "sha256:\u0085", "copy\u0001\u009f.pdf"), (copied.Id, copied.ContentHash, copied.Label));
     }

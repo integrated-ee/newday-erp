@@ -33,18 +33,20 @@ public sealed class MailNulProvenanceTests
     }
 
     [Fact]
-    public async Task A_NUL_in_a_message_id_reaches_the_provenance_only_as_its_hash()
+    public async Task A_message_id_with_a_NUL_is_unparseable_and_the_email_source_falls_back_to_the_raw_mail_hash()
     {
-        // [SCENARIO] #201 decision 3: the e-mail source's id is sha256: and 64 hex digits of the header, never the header.
+        // [SCENARIO] #201 decision 3 with IN48: the Message-ID is refused as unparseable, so the e-mail source's id is
+        // sha256: and the hash of the raw message (SourceIds.OfEmail without a Message-ID), never the header.
+        const string messageId = "<a\0b@vendor.example>";
         var rig = new MailboxRig();
-        rig.Provider.Deliver(Mail(messageId: "<a\0b@vendor.example>", attachments: Pdf()));
+        rig.Provider.Deliver(Mail(messageId: messageId, attachments: Pdf()));
 
         var outcome = Assert.Single(await rig.PollAsync());
 
         Assert.Equal(InboxOutcomeKind.Received, outcome.Kind);
         var audit = Assert.Single(rig.Kernel.Audit);
         var email = Assert.Single(audit.Provenance.Sources, s => s.Kind == SourceIds.Email);
-        Assert.Matches("^sha256:[0-9a-f]{64}$", email.Id);
+        Assert.Equal("sha256:" + Sha(RawMessage(messageId)), email.Id);
         Assert.All(audit.Provenance.Sources, s => Assert.False(ProvenanceText.HasNul(s.Id) || ProvenanceText.HasNul(s.Label) || ProvenanceText.HasNul(s.ContentHash)));
     }
 }

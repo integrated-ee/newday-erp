@@ -131,7 +131,7 @@ public sealed class ProvenanceNulUploadHostTests(Postgres postgres) : IClassFixt
         await AssertStatusAsync(response, HttpStatusCode.OK);
         var audit = Assert.Single(await ActivityAsync(host, "bank-statement.import")).Audit;
         var file = Assert.Single(audit.Provenance.Sources, s => s.Kind == "file");
-        Assert.Equal("state�ment�.xml", file.Label);
+        Assert.Equal("state\uFFFDment\uFFFD.xml", file.Label);
     }
 
     [Fact]

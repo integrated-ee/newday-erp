@@ -252,7 +252,7 @@ hash-chained erasure log; a restart re-applies pending erasures before any publi
 `CommandPlan.DefaultMaxSteps` = 250 steps since ADR 0032, before 100; duplicate ids), `kernel.no-provider`, `kernel.reserved-stream`, `kernel.wrong-stream-kind`,
 `kernel.invalid-projection-key`, `kernel.invalid-index-key`, `kernel.reserved-id`,
 `kernel.recent-sign-in-required`, `kernel.step-up-in-follow-up`, `kernel.governance-not-follow-up`, `kernel.reason-required`,
-`kernel.policy-facts-failed` (#566).
+`kernel.policy-facts-failed` (#566), and `provenance.invalid-reason` (`KernelErrorCodes.ReasonInvalid`, #201, below).
 
 ## Events
 
@@ -494,6 +494,17 @@ an unmarked follow-up gets its grandparent's reason. Follow-ups
 of approved commands keep the approval's origin, as before. `PlanPolicy` keeps an origin context it finds when it
 records a rule's allow decision for that step. Follow-ups still skip the reason check itself (open question 5 of
 provenance-and-activity-log).
+
+Because a filled reason member becomes an audit reason, it follows the rules of `provenance.reason` (#201):
+`ReasonRules.MemberReasonProblem` runs `ReasonRules.TextProblem` on the member's trimmed text and refuses a step whose
+member is over 1000 characters (`max-length`) or not plain text (`plain-text`, a U+0000 included) with
+`provenance.invalid-reason` at the member's field (e.g. `reason`). `PlanRunner.Decide` checks it for every step, follow-ups
+and approval runs included, in execute and simulate alike, before the step's hooks, and again on the command as decided
+when a defaulter changed it; so a NUL in the member never reaches the provenance constructor in the plan runner or the
+audit trail. A blank member is not checked here (the reason-required rule covers it). A NUL anywhere else in a command
+payload is #777. `ProvenanceSealing` maps every opened (or sealed, hidden) reason and label through
+`ProvenanceText.WithoutNul`, so a text sealed before provenance refused U+0000 reads back with U+FFFD instead of
+throwing.
 
 ## Decision rules and rule bindings (#549, ADR 0041)
 
