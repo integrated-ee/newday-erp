@@ -130,6 +130,29 @@ public abstract class PersonalDataKeySegmentScenarios(IPdReviewKernelFactory fac
         await AssertRefusedAsync(result, kernel, person);
     }
 
+    [Fact]
+    public async Task PD93_digits_written_straight_after_a_marked_run_are_still_searched()
+    {
+        // [SCENARIO] PD93 (review M5): Date(d) + "55550101" without a separator: the date's run is closed by its mark, so the
+        // phone written after it is not part of it and is refused.
+        var (result, kernel, person) = await RegisterAsync(p => ListKeys.Date(Day) + p.Phone, PdData.PName, "55550101");
+        await using var _ = kernel;
+
+        await AssertRefusedAsync(result, kernel, person);
+    }
+
+    [Fact]
+    public async Task PD93_a_sealed_text_holding_the_mark_written_into_a_key_by_hand_is_refused()
+    {
+        // [SCENARIO] PD93 (review M5): a person's phone holds U+0003 around its digits; a key built by hand from it holds a
+        // well-formed marked run, which the mask would hide; the check also searches the raw key for a sealed text holding
+        // the mark, so it is refused.
+        var (result, kernel, person) = await RegisterAsync(p => "P" + ListKeys.Separator + p.Phone, PdData.PName, "\u000355550101\u0003");
+        await using var _ = kernel;
+
+        await AssertRefusedAsync(result, kernel, person);
+    }
+
     // --- PD94: ledger texts compare only texts with a letter ------------------------------------------------------
 
     [Fact]
