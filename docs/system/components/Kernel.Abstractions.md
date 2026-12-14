@@ -418,5 +418,7 @@ Spec [currencies §8](../../specs/slice-2/currencies.md) (decisions 1–3, 5, 6;
 - **`ScheduleErrorCodes.ErrorNotStoredAsCode`** (`schedule.error-not-stored-as-code`, rule `errors-stored-as-codes`,
   en/et texts): a run record whose error carries a message or a suggestion.
 - **`TypedError.Suggestion`** is `[AgentVisible]` on the member (AR3): a live error's suggestion is the command and reason
-  the raising module builds. The read roots that reach it are warnings and errors of live reads (activity rows, setup
+  the raising module builds. The reason may quote an identifier read from a parsed file (the bank statement's IBAN,
+  quoted only when its check digits are correct), which the same answer also shows; a partner plugin's reason is
+  passed through as the plugin gives it. The read roots that reach it are warnings and errors of live reads (activity rows, setup
   views, previews, the statement upload answer); only the schedule's stored copy of an old suggestion is untrusted.
