@@ -17,7 +17,7 @@ namespace NewDay.Kernel;
 /// <item>Success: one plan, the steps followed by <see cref="RecordScheduleRun"/> (Succeeded), in the schedule principal's context,
 /// with provenance source <see cref="Schedules.SourceKind"/> <c>{code}@{occurrence key}</c> plus the inputs' sources.</item>
 /// <item>Refusal (scope, authorization, input or a step's typed errors): only <see cref="RecordScheduleRun"/> (Refused,
-/// with the errors) commits, as <see cref="SystemActor"/>.</item>
+/// with the errors stored as codes, <see cref="ScheduleRunError.Of"/>) commits, as <see cref="SystemActor"/>.</item>
 /// <item>A schedule paused while its occurrence was prepared: nothing commits and nothing is recorded.</item>
 /// <item>A schedule of an archived company is left out: nothing runs and nothing is recorded; after an unarchive only
 /// occurrences later than the unarchive's commit time are considered (spec company-archive §4).</item>
@@ -475,7 +475,7 @@ public sealed class ScheduleRunner
         Guid? planId = null,
         Guid? commandId = null)
     {
-        var record = new RecordScheduleRun(commandId ?? Schedules.RecordId(tenant, company, code, occurrence), code, occurrence, outcome, planId, [.. errors.Select(e => new ScheduleRunError(e.Code, e.Field, e.Rule, e.Args, null, e.Message, e.Suggestion))], count, through); // STUB (#741): still the pre-#741 shape until implemented
+        var record = new RecordScheduleRun(commandId ?? Schedules.RecordId(tenant, company, code, occurrence), code, occurrence, outcome, planId, [.. errors.Select(ScheduleRunError.Of)], count, through);
         var context = new CommandContext(
             tenant,
             company,

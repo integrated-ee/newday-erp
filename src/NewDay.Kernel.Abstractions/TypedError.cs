@@ -54,6 +54,12 @@ public sealed partial record TypedError
     public string? Rule { get; }
 
     /// <summary>A command that could resolve the error, or null.</summary>
+    /// <remarks>
+    /// Agent-visible (spec currencies §8.7, AR3): a live error's suggestion is the command and reason the raising module
+    /// builds, never text read from outside. A schedule's run record stored before #741 keeps its suggestion in
+    /// <see cref="ScheduleRunError.Suggestion"/>, which is <see cref="UntrustedTextAttribute">untrusted</see> instead.
+    /// </remarks>
+    [AgentVisible("a module's own suggested command and reason, built where the error is raised; never read from an outside file")]
     public SuggestedCommand? Suggestion { get; }
 
     /// <summary>The error's values by name as invariant text, sorted by name; null when it names none.</summary>

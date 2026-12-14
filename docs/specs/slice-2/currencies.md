@@ -706,3 +706,10 @@ Each needs `villem-approved` with this section.
 3. **A save closes the item** (decision 5). The issue named only a later success and a pause. Recommendation: also
    an update or a resume, so a person who changed the schedule is not shown the old refusal.
 4. **No item for a rejected approval** (decision 5). A person made the decision. Recommendation: keep.
+
+### 8.9 Clarifications made in the implementation (14 Dec 2026)
+
+- **Streak and stamp (decision 6).** Every record stamps `LastScheduleVersion`, except a late-resolved one. A Refused record continues the streak only when its stamp equals the stamp of the streak's first refusal; otherwise it starts a new streak (`RefusedSince` = its occurrence). Missed keeps the streak at that stamp; under another stamp (the schedule was saved since) it ends it, as the next refusal would start a new one anyway.
+- **Old records open no streak (decisions 2 and 6).** A record stored before #740 has no stamp, so it neither starts nor continues a streak and the fold keeps `RefusedSince` null: replay and `RebuildProjectionsAsync` then give the state the old kernel stored (X78 (b)), and its item is created at `LastOccurrence` (decision 6's fallback).
+- **The index (decision 8).** `schedule.open-refusals` is partitioned by `ListKeys.Company(company)`.
+- **`storedErrors` is not a column.** `ScheduleRunRow.StoredErrors` carries `[Hidden]`; run rows have no record view of their own, so it only keeps the field off list columns.

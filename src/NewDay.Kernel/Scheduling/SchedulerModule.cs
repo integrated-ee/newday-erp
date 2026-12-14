@@ -56,6 +56,7 @@ public sealed class SchedulerModule : IModule
             .Surface<ResumeSchedule>()
             .SyncProjection<ScheduleRunRecorded, ScheduleRunRow>(ScheduleReadNames.RunRowCategory, RunRowKey, ApplyRun)
             .ListIndex<ScheduleRunRow>(ScheduleReadNames.RunList, ScheduleReadNames.RunRowCategory, RunEntries)
+            .ListIndex<ScheduleRunState>(ScheduleReadNames.OpenRefusals, Schedules.RunCategory, OpenRefusalEntries)
             .RecordRead(RecordReadDefinition.For<ScheduleView>(ScheduleReadNames.Schedule, Schedules.Category, ReadScheduleAsync) with
             {
                 TitleField = "name",
@@ -99,7 +100,7 @@ public sealed class SchedulerModule : IModule
 
     /// <summary>A recorded occurrence as its row shows it.</summary>
     internal static ScheduleRunRow ApplyRun(ScheduleRunRow? row, ScheduleRunRecorded run) =>
-        new(run.Code + ":" + Schedules.OccurrenceKey(run.Occurrence), run.Code, run.Occurrence, Outcome(run.Outcome), run.Count, run.Through, run.PlanId, Errors(run.Errors));
+        new(run.Code + ":" + Schedules.OccurrenceKey(run.Occurrence), run.Code, run.Occurrence, Outcome(run.Outcome), run.Count, run.Through, run.PlanId, Errors(run.Errors), StoredErrors(run.Errors));
 
     /// <summary>
     /// A run row's list entries: the company's runs and the schedule's, by occurrence; the run list reads them newest
@@ -111,6 +112,17 @@ public sealed class SchedulerModule : IModule
         var key = ListKeys.Moment(run.Occurrence);
         return [new(company, key), new(ListKeys.Filter(company, "schedule", run.Schedule), key)];
     }
+
+    /// <summary>
+    /// A run state's entry in <see cref="ScheduleReadNames.OpenRefusals"/> (spec currencies §8 decision 8): one, in the
+    /// company's partition, while its latest outcome is Refused and not by a rejected approval, sorted by the streak's
+    /// first refusal (else the last occurrence, for a state folded from records stored before #740). Whether the
+    /// schedule is enabled and unsaved since is read from its record by the queue source.
+    /// </summary>
+    internal static IReadOnlyList<ListIndexEntry> OpenRefusalEntries(StreamId runs, ScheduleRunState state) =>
+        state.LastOutcome == ScheduleRunOutcome.Refused && !ScheduleHandlers.IsRejection(state.LastErrors)
+            ? [new(ListKeys.Company(runs), ListKeys.Moment(state.RefusedSince ?? state.LastOccurrence))]
+            : [];
 
     private static async Task<RecordSnapshot?> ReadScheduleAsync(ReadScope scope, string id, CancellationToken cancellationToken)
     {
@@ -137,7 +149,8 @@ public sealed class SchedulerModule : IModule
             schedule.RunAsOnBehalfOf?.Id,
             last?.LastOccurrence,
             last is null ? null : Outcome(last.LastOutcome),
-            last is null ? null : Errors(last.LastErrors)));
+            last is null ? null : Errors(last.LastErrors),
+            last is null ? null : StoredErrors(last.LastErrors)));
     }
 
     private static async Task<QueryPage> ListAsync(ReadScope scope, QueryRequest request, CancellationToken cancellationToken)
@@ -179,8 +192,22 @@ public sealed class SchedulerModule : IModule
 
     private static string Outcome(ScheduleRunOutcome outcome) => JsonNamingPolicy.KebabCaseLower.ConvertName(outcome.ToString());
 
-    private static string? Errors(IReadOnlyList<ScheduleRunError> errors) =>
-        errors.Count == 0 ? null : string.Join("; ", errors.Select(e => e.Field is null ? $"{e.Code}: {e.Message}" : $"{e.Code} ({e.Field}): {e.Message}"));
+    /// <summary>
+    /// The errors as text (spec currencies §8 decision 3): <c>{code} ({field})</c>, or <c>{code}</c> without a field, joined
+    /// with <c>; </c>; an error stored before #741 as it read then, <c>{code} ({field}): {message}</c>. Null when none.
+    /// </summary>
+    internal static string? Errors(IReadOnlyList<ScheduleRunError> errors) =>
+        errors.Count == 0 ? null : string.Join("; ", errors.Select(Text));
+
+    private static string Text(ScheduleRunError e)
+    {
+        var head = e.Field is null ? e.Code : $"{e.Code} ({e.Field})";
+        return e.Message is null ? head : $"{head}: {e.Message}";
+    }
+
+    /// <summary>The stored errors (<see cref="ScheduleRunError.Stored"/>), or null when none.</summary>
+    internal static IReadOnlyList<StoredError>? StoredErrors(IReadOnlyList<ScheduleRunError> errors) =>
+        errors.Count == 0 ? null : [.. errors.Select(e => e.Stored)];
 
     /// <summary>The company id of a run stream key (<c>{company}:{code}</c>), or null.</summary>
     private static string? CompanyOf(StreamId stream)
@@ -300,4 +327,4 @@ public sealed record ScheduleRunRow(
     [Label("en", "Through"), Label("et", "Kuni")] DateTimeOffset? Through,
     [Label("en", "Plan"), Label("et", "Plaan"), Hidden] Guid? PlanId,
     [UntrustedText("stored before #741; may name a party or quote a remote answer")] [Label("en", "Error text"), Label("et", "Vigade tekst")] string? Errors,
-    [Label("en", "Errors"), Label("et", "Vead")] IReadOnlyList<StoredError>? StoredErrors = null);
+    [Label("en", "Errors"), Label("et", "Vead"), Hidden] IReadOnlyList<StoredError>? StoredErrors = null);

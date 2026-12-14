@@ -254,7 +254,7 @@ public sealed record ScheduleRunRecorded(
     IReadOnlyList<ScheduleRunError> Errors,
     int Count = 1,
     DateTimeOffset? Through = null,
-    long? ScheduleVersion = null) : Event;
+    [property: System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)] long? ScheduleVersion = null) : Event;
 
 /// <summary>A schedule as saved (the record's state; its version is the record version).</summary>
 /// <param name="Code">The schedule code.</param>
@@ -297,7 +297,10 @@ public sealed record ScheduleState(
 /// <see cref="ScheduleRunOutcome.Refused"/> (spec policy-engine decision 14). Null for none.
 /// </param>
 /// <param name="LastScheduleVersion">The <see cref="ScheduleRunRecorded.ScheduleVersion"/> of the last record (not changed by a late-resolved one); null for records stored before #740.</param>
-/// <param name="RefusedSince">The first refused occurrence of the open streak (spec currencies §8 decision 6); null when none, and in states stored before #740.</param>
+/// <param name="RefusedSince">
+/// The first refused occurrence of the open streak (spec currencies §8 decision 6); null when none, and in states folded
+/// from records stored before #740, which have no stamp (their queue item is created at <paramref name="LastOccurrence"/>).
+/// </param>
 public sealed record ScheduleRunState(
     string Code,
     DateTimeOffset LastOccurrence,
