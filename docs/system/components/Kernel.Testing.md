@@ -39,13 +39,15 @@
 journal, number series per company (or a test-setup series shared by every company when `company` is null), the
 record versions, synchronous projection rows, list index entries, asynchronous read model rows (folded right after
 each commit, so a test reads them at once), the balance projection and per-account cost-object balances (#538, kept in `AddToBalances` and copied by `Replay()`), committed plans and commands with their
-fingerprints, audit records, and personal-data references. Personal-data keys and the erasure log are in memory too
+fingerprints, where each committed plan sits in the event log (the first and last position of each step's events and, for a plan without
+events, the last position before it, recorded as it commits and copied by `Replay()`; `FindPlanLogPositionsAsync`,
+#270; exact, since plans commit one at a time, so `StreamsBefore` stays null), audit records, and personal-data references. Personal-data keys and the erasure log are in memory too
 (`InMemoryPersonalDataKeyStore`, `InMemoryPersonalDataErasureLog`; share one log between kernels to model a restore).
 
 Test-only setters: `Seed(stream, events)` appends events without a command, `SeedRecord(record, state)` seeds a versioned record state (for migration tests, #552), `DefineNumberSeries(definition,
 lastSequence, company)` defines a series directly. Inspectors: `State<T>(stream)`, `Streams()` (in stream order, `KernelRebuild.InStreamOrder`), `NumberSeries()`,
 `Log`, `Journal`, `Audit`, `RecordVersions`, `ReadLatestRecordVersionAsync`, `Replay()` (a new kernel folded from this one's log, with records,
-journal, audit and committed plans copied), `RebuildReadModel(name)`, `Explainer()` (an `ExplainService` over it). `CountingKernelHistory` delegates `ReadLatestRecordVersionAsync` alongside the other history reads.
+journal, audit and committed plans copied), `RebuildReadModel(name)`, `Explainer()` (an `ExplainService` over it). `CountingKernelHistory` delegates `ReadLatestRecordVersionAsync` and `FindPlanLogPositionsAsync` alongside the other history reads.
 
 The kernel records the tenant whose command first wrote each stream (`Replay()` keeps the record), and
 `ListStatesAsync` lists only the streams of the tenant asked for, as the PostgreSQL kernel's tenant-scoped read does. A

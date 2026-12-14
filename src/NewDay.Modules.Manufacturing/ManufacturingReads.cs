@@ -23,6 +23,8 @@ internal static class ManufacturingReads
             (scope, text, limit, ct) => scope.LookupAsync(WorkCenterLookupIndex, text, limit, r => WorkCenterOption((WorkCenterState)r.State), r => ((WorkCenterState)r.State).Code, ct)))
         .RecordRead(RecordReadDefinition.For<BomView>(ManufacturingReadNames.Bom, ManufacturingStreams.BomCategory, ReadBomAsync) with
         {
+            // A multi-stream record whose id is the item: its stream is the first alternative's, as the read orders them (#745).
+            Locate = LocateBomAsync,
             TitleField = "itemNo",
             Related = [new RelatedList("used-in", ManufacturingReadNames.BomWhereUsed, ComponentFilter, ManufacturingListReads.Labels("Used in", "Kasutatakse"))],
             Actions = ManufacturingListReads.VersionActions<CertifyBomVersion, CloseBomVersion>(),
@@ -89,6 +91,26 @@ internal static class ManufacturingReads
         var versions = rows.SelectMany(r => ((BomState)r.State).Versions.Select(v => v with { Alternative = ((BomState)r.State).Alternative })).ToArray();
         var streams = rows.Count > 1 ? rows.Select(r => r.Stream).ToArray() : null;
         return new RecordSnapshot(rows[0].Stream, rows.Sum(r => r.Version), new BomView(item, versions, Flag(versions.Any(v => v.Status == VersionStatus.Draft)), Flag(versions.Any(v => v.Status == VersionStatus.Certified))), streams);
+    }
+
+    /// <summary>
+    /// The stream a <c>bom</c> record read names: its first alternative's, from the BOM state rows alone (#745). Alternative 1,
+    /// which the read puts first, is one row read; only an item without it costs the bounded scan of its alternatives.
+    /// </summary>
+    private static async Task<StreamId?> LocateBomAsync(ReadScope scope, string id, CancellationToken ct)
+    {
+        if (Id(id) is not { } item)
+        {
+            return null;
+        }
+
+        var first = ManufacturingStreams.Bom(scope.Company, item);
+        if (await scope.State.GetStateAsync(scope.Tenant, first, ct).ConfigureAwait(false) is { State: BomState { Alternative: "1" } bom } && bom.ItemNo == item)
+        {
+            return first;
+        }
+
+        return await BomAlternativesAsync(scope, item, ct).ConfigureAwait(false) is [var row, ..] ? row.Stream : null;
     }
 
     /// <summary>The BOM streams of every alternative of an item, alternative 1 first, then by alternative.</summary>

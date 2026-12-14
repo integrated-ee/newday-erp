@@ -515,6 +515,11 @@ setup, cost versions and standard costs; on-hand, position and ledger say `creat
 batch (`cost.batch`) and each movement with a nonzero adjustment, its provisional and actual cost and takes
 (`cost.movement`).
 
+**Record existence probe (#745).** `stock-lot` declares `RecordReadDefinition.Locate`: it finds the lot row the way the
+read does (`FindLotAsync`, shared by both: the id `{item}:{lot}` as sent, then unescaped), so a provenance source or the
+activity log's record filter that names a lot reads that one row, never the full read. The other inventory records use
+the kernel's key-form probe (their ids are codes or numbers in the key form).
+
 ## Extension points
 
 | Slot | Declared by | Default | Filled by |

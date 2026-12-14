@@ -11,7 +11,7 @@ namespace NewDay.Kernel.Postgres;
 /// <c>tx_id</c> (xid8 of the writing transaction), <c>category</c>, <c>key</c>, <c>version</c>, <c>contract_name</c>,
 /// <c>schema_version</c>, <c>data</c> (jsonb), <c>command_id</c>, <c>company</c>, <c>actor_id</c>, <c>actor_kind</c>,
 /// <c>correlation_id</c>, <c>committed_at</c>. Unique per (category, key, version). Append-only.</description></item>
-/// <item><term><c>stream</c></term><description>Projection rows: <c>category</c>, <c>key</c>, <c>version</c>, <c>state</c> (jsonb).</description></item>
+/// <item><term><c>stream</c></term><description>Projection rows: <c>category</c>, <c>key</c> (<c>COLLATE "C"</c> since schema 19, so a page of a category in code point order is a range of the primary key), <c>version</c>, <c>state</c> (jsonb).</description></item>
 /// <item><term><c>plan_log</c>, <c>command_log</c></term><description>Committed plans and commands with their idempotency fingerprints (<c>step_no</c> from 1; <c>audit_record.step</c> counts from 0, as <see cref="AuditRecord.Step"/>). Append-only.</description></item>
 /// <item><term><c>journal_entry</c></term><description><c>id</c> (bigserial), <c>tx_id</c> (forced to the inserting transaction),
 /// <c>command_id</c>, <c>company</c>, <c>entry_no</c> (default 1), <c>posting_date</c>, <c>document_no</c>, <c>description</c>,
@@ -55,8 +55,8 @@ public static class KernelSchema
     public const string ClosedEntryConstraint = "journal_entry_closed";
 
     /// <summary>The schema version <see cref="MigrateAsync(NpgsqlDataSource, CancellationToken)"/> brings a database to (the number of migrations).</summary>
-    /// <remarks><c>account_cost_object_balance</c> (#538) is the last migration; merged after another one, only this number moves.</remarks>
-    public const int CurrentVersion = 18;
+    /// <remarks><c>stream.key COLLATE "C"</c> (#426) is the last migration; merged after another one, only this number moves.</remarks>
+    public const int CurrentVersion = 19;
 
     /// <summary>Serialises migrations of one database (an advisory lock key no stream or series hashes to in practice).</summary>
     private const long MigrationLock = 0x4E44_4B53_4348_454D; // "NDKSCHEM"
@@ -578,6 +578,16 @@ public static class KernelSchema
         FROM journal_line l JOIN journal_entry e ON e.id = l.entry_id
         WHERE l.ledger IS NULL
         GROUP BY e.company, l.account;
+        """,
+
+        // 19: stream.key in the "C" collation (#426), as read_model_row.key and list_index_entry.key. The paged category
+        // scan (ListStatesAsync) filters and orders by key COLLATE "C", and a list index page joins its "C" keys to stream;
+        // with the key in the database's default collation neither could use the primary key (category, key), so every
+        // page sorted the whole category and every list index page hashed the whole table. The order a reader sees does
+        // not change: the scan was already "C", and equality is byte equality in both collations. The heap is not
+        // rewritten (same bytes); the primary key is rebuilt under the ACCESS EXCLUSIVE lock of the ALTER.
+        """
+        ALTER TABLE stream ALTER COLUMN key TYPE text COLLATE "C";
         """,
     ];
 

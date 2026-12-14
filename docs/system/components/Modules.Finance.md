@@ -317,6 +317,11 @@ registration number*, *Party VAT number*, *Party address*, *Party record version
 `PartySnapshotFacts.Of` reads it with `CodeTexts.Of`, so the explain fact over the kernel, REST and MCP and the UI's
 `messages.facts` catalogue name a fact the same (`docs/specs/party-snapshot.md` S22–S23, #636).
 
+**Record existence probe (#745).** Two records declare `RecordReadDefinition.Locate`: `accounting-period` (a row of the
+company's period calendar, a stream outside the record's category: `PeriodAsync`, shared with the read) and
+`tax-treatment-mapping` (only `eu` and `non-eu` are records; a domestic mapping row is not). The other finance records
+use the kernel's key-form probe.
+
 ## Extension points
 
 Declared extension points: `finance.setup-pack`, `finance.public-holidays`, `finance.exchange-rates`.

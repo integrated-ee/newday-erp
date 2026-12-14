@@ -267,6 +267,35 @@ public interface IKernelHistory : IStreamLog
     Task<IReadOnlyList<RecordedEvent>> FindEventsAsync(TenantId tenant, IReadOnlyCollection<Guid> commandIds, CancellationToken cancellationToken = default);
 
     /// <summary>
+    /// Where committed plans sit in the event log (spec docs/specs/kernel-ids-audit.md §3, #270), so explain cuts a
+    /// posting's account names off as the command result and a retry do (<c>AccountNameCutoff.ForStep</c>): per plan,
+    /// the first and last log position of each step's events and, for a plan that appended none, what was committed
+    /// before it: the position of the last event (<see cref="PlanLogPositions.Before"/>) and, for each of
+    /// <paramref name="streams"/>, the stream's version (<see cref="PlanLogPositions.StreamsBefore"/>). Positions and
+    /// versions only, never event payloads; a plan that is not found, or is another tenant's, is left out.
+    /// <para>
+    /// The in-memory kernel commits one plan at a time, so its positions are exact. The PostgreSQL kernel places a plan
+    /// without events by the transaction of its journal entries, in the order subscribers read the log (<c>tx_id</c>,
+    /// then position): an event of an earlier transaction is before the plan, and a stream's version before it is the
+    /// last version an earlier transaction appended. That is exact when commits do not overlap. Known limit (ADR 0013
+    /// item 4, follow-up #767): a rename of an account the posting did not read, by a transaction with a lower
+    /// <c>tx_id</c> that committed after the posting decided (or was still in flight at its commit), counts as before
+    /// it; the reference is the first result's names, taken from the decision snapshot.
+    /// </para>
+    /// <para>
+    /// Every kernel history declares it (an architecture test checks); this default, a test double's, finds none, and
+    /// explain then cuts a posting's names off at its own last event, or its commit time when it appended none.
+    /// </para>
+    /// </summary>
+    /// <param name="tenant">The tenant.</param>
+    /// <param name="planIds">The plan ids (<see cref="AuditRecord.PlanId"/>).</param>
+    /// <param name="streams">The streams whose versions before a plan without events are wanted; null or empty for none.</param>
+    /// <param name="cancellationToken">Cancels the call.</param>
+    Task<IReadOnlyDictionary<Guid, PlanLogPositions>> FindPlanLogPositionsAsync(
+        TenantId tenant, IReadOnlyCollection<Guid> planIds, IReadOnlyCollection<StreamId>? streams = null, CancellationToken cancellationToken = default) =>
+        Task.FromResult<IReadOnlyDictionary<Guid, PlanLogPositions>>(new Dictionary<Guid, PlanLogPositions>());
+
+    /// <summary>
     /// For each query, the stream of one event its command appended on a stream of one of <paramref name="categories"/>:
     /// the one whose key is the query's <see cref="RecordStreamQuery.PreferredKey"/> when the command appended one there,
     /// else the first in log order (docs/specs/general-journal-ui.md §4: the record of the document that posted an
@@ -676,6 +705,48 @@ public static class KernelRebuild
         return [.. rows];
     }
 }
+
+/// <summary>
+/// Where a committed plan sits in the event log (<see cref="IKernelHistory.FindPlanLogPositionsAsync"/>, spec
+/// docs/specs/kernel-ids-audit.md §3): enough to cut a posting step's account names off at a place in the log.
+/// </summary>
+/// <param name="Steps">The plan's steps in step order (follow-up commands included), each with its events' positions.</param>
+/// <param name="Before">
+/// For a plan that appended no events, the position of the last event committed before it (0 when there is none); null
+/// when the plan appended events (their positions place it) or the kernel cannot tell. On PostgreSQL it is the last event
+/// of an earlier transaction, and it does not cut off the names of a stream listed in <paramref name="StreamsBefore"/>:
+/// only of streams that were not asked for, so a caller that passes no streams gets position order only.
+/// </param>
+/// <param name="CommittedAt">When the plan committed (UTC).</param>
+/// <param name="StreamsBefore">
+/// For a plan that appended no events, on a kernel whose log orders commits by transaction (PostgreSQL), each requested
+/// stream's version as the transactions before the plan left it (0 when none appended to it); null otherwise, and then
+/// <paramref name="Before"/> places the plan.
+/// </param>
+public sealed record PlanLogPositions(
+    IReadOnlyList<PlanStepPositions> Steps, long? Before, DateTimeOffset CommittedAt, IReadOnlyDictionary<StreamId, long>? StreamsBefore = null)
+{
+    /// <summary>The index of the step that committed <paramref name="commandId"/>, from 0; -1 when it is not a step of the plan.</summary>
+    /// <param name="commandId">The command id.</param>
+    public int StepOf(Guid commandId)
+    {
+        for (var i = 0; i < Steps.Count; i++)
+        {
+            if (Steps[i].CommandId == commandId)
+            {
+                return i;
+            }
+        }
+
+        return -1;
+    }
+}
+
+/// <summary>One step of a committed plan and where its events are in the log.</summary>
+/// <param name="CommandId">The step's command id.</param>
+/// <param name="First">The position of its first event; null when it appended none.</param>
+/// <param name="Last">The position of its last event; null when it appended none.</param>
+public sealed record PlanStepPositions(Guid CommandId, long? First, long? Last);
 
 /// <summary>Totals of the entries that match an <see cref="EntryQuery"/>.</summary>
 /// <param name="EntryCount">How many entries match.</param>
