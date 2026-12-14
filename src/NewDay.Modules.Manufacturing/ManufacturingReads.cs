@@ -23,6 +23,8 @@ internal static class ManufacturingReads
             (scope, text, limit, ct) => scope.LookupAsync(WorkCenterLookupIndex, text, limit, r => WorkCenterOption((WorkCenterState)r.State), r => ((WorkCenterState)r.State).Code, ct)))
         .RecordRead(RecordReadDefinition.For<BomView>(ManufacturingReadNames.Bom, ManufacturingStreams.BomCategory, ReadBomAsync) with
         {
+            // A multi-stream record whose id is the item: its stream is the first alternative's, as the read orders them (#745).
+            Locate = LocateBomAsync,
             TitleField = "itemNo",
             Related = [new RelatedList("used-in", ManufacturingReadNames.BomWhereUsed, ComponentFilter, ManufacturingListReads.Labels("Used in", "Kasutatakse"))],
             Actions = ManufacturingListReads.VersionActions<CertifyBomVersion, CloseBomVersion>(),
@@ -90,6 +92,10 @@ internal static class ManufacturingReads
         var streams = rows.Count > 1 ? rows.Select(r => r.Stream).ToArray() : null;
         return new RecordSnapshot(rows[0].Stream, rows.Sum(r => r.Version), new BomView(item, versions, Flag(versions.Any(v => v.Status == VersionStatus.Draft)), Flag(versions.Any(v => v.Status == VersionStatus.Certified))), streams);
     }
+
+    /// <summary>The stream a <c>bom</c> record read names: its first alternative's, from the BOM state rows alone (#745).</summary>
+    private static async Task<StreamId?> LocateBomAsync(ReadScope scope, string id, CancellationToken ct) =>
+        Id(id) is { } item && await BomAlternativesAsync(scope, item, ct).ConfigureAwait(false) is [var first, ..] ? first.Stream : null;
 
     /// <summary>The BOM streams of every alternative of an item, alternative 1 first, then by alternative.</summary>
     internal static async Task<IReadOnlyList<StateRow>> BomAlternativesAsync(ReadScope scope, string item, CancellationToken ct)

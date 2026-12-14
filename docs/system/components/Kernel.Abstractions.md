@@ -137,6 +137,29 @@ Definitions the read surface and the web app are generated from (`ReadSurface.cs
   opens (the record of the column's reference or `[Link]`; spec operations-web, OW17). `RecordAction` may carry
   `Each` (`RecordActionEach(query, filters, rowPrefill, asked)`): the web reads the list query with the filters
   (`$self` = the record's id) and runs one plan with a step per row, its command prefilled from the row (OW55).
+- **Record existence probe (#745).** `RecordReadDefinition.LocateAsync(scope, id)` answers whether one record of the
+  scope's company exists and which stream it is, reading state rows of `scope.State` for `scope.Tenant` only and never
+  running `Read` (which may ask committed reads, provider slots, read models or explain): it returns what
+  `Read(scope, id)?.Stream` would. A type that declares no `Locate` gets the key-form probe: the state row of
+  `{company}:{key}` in `Category` for the id as sent and its URI-escaped form (for an id that parses as a GUID: the GUID
+  in "D" form, then the id as sent), at most two single-row reads, a form holding '/' skipped, no scan. That matches a
+  read that keys by the id, by the id escaped, or by the id unescaped and escaped again, for the id as `RecordLink.Of`
+  gives it and its escaped spelling. A type whose read maps ids otherwise declares `Locate`, usually with
+  `RecordReadDefinition.LocateRows(candidates, exists)` (the state row of each candidate stream in the read's order,
+  the first whose state exists and is accepted). A type whose key does not start with `{company}:` must declare one;
+  a type that cannot be told from state rows falls back explicitly with `definition.LocatedByRead()`, whose probe is
+  the full read with its cost (none does today). Partner (WebAssembly) records key `{company}:{id}` and use the
+  key-form probe. Types that declare `Locate`: `stock-lot`
+  (raw, then unescaped `{item}:{lot}`, shared with the read), `bom` (the first alternative of the item, as the read
+  orders them), `production-order` and `production-posting` (raw, then unescaped), `accounting-period` (a row of the
+  company's period calendar, a stream outside its category), `fiscal-year` (the fiscal year's finance row, shown at its
+  year-end stream), `project-billing-settings` (one record per company keyed by the company alone: every id),
+  `tax-treatment-mapping` (`eu` and `non-eu` only), `company-bank-account` and `bank-statement` (key parts escaped as sent, never
+  unescaped first) and `tax-return-start` (located once a first period was recorded: its state row; a return its
+  localization defines but nobody changed is answered by the read through committed reads and is not located). The
+  probe is what provenance sources and the activity log's record filter use (Contracts, Kernel); the conformance test
+  over every record type of the three demo companies (`NewDay.DemoData.Tests` `RecordProbeConformance`) compares it
+  with the read.
 - `IStateStore` (states, list index pages, last numbers), `ReadScope` (with `Committed`, the kernel's
   `ICommittedReads` for a read that asks a provider slot; the read endpoints set it), `RecordSnapshot` (with optional `Streams` for multi-stream records, #528), `QueryRequest`/`QueryPage` (with optional `Summary`, #538), `BalanceTarget.WithoutCostObject` and `AccountCostObjectBalance` / `IExplainService.AccountCostObjectBalancesAsync`, refusals
   `QueryRefusedException` and `ReadLimitExceededException`.

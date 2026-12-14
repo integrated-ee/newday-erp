@@ -136,6 +136,10 @@ public sealed class TaxReturnsModule : IHostedModule
             })
             .RecordRead(RecordReadDefinition.For<TaxReturnStartView>(TaxReturnReadNames.Start, TaxReturnStreams.StartCategory, ReadStartAsync) with
             {
+                // From state rows alone (#745): located once a first period was recorded for the return (its state row). The
+                // read also answers a return the company's localization defines but nobody changed, through committed reads
+                // and the definitions slot; the probe does not ask them, so that record is not located until it is changed.
+                Locate = RecordReadDefinition.LocateRows((scope, id) => IsReturnCode(id) ? [TaxReturnStreams.Start(scope.Company, id)] : []),
                 TitleField = "id",
                 History = true,
             });
@@ -145,12 +149,18 @@ public sealed class TaxReturnsModule : IHostedModule
     /// The first period record <c>{returnCode}</c> of the scope's company (spec vat-returns-history decision 13): the
     /// effective first period, where it comes from and every recorded change; null for a code that is no return's.
     /// </summary>
+    /// <summary>True when <paramref name="id"/> is a return code: 1 to 20 of <c>A-Z</c>, <c>0-9</c> and '-'.</summary>
+    private static bool IsReturnCode(string? id) =>
+        id is { Length: >= 1 and <= 20 } && id.All(ch => ch is (>= 'A' and <= 'Z') or (>= '0' and <= '9') or '-');
+
     private static async Task<RecordSnapshot?> ReadStartAsync(ReadScope scope, string id, CancellationToken cancellationToken)
     {
-        if (id is not { Length: >= 1 and <= 20 } code || !code.All(ch => ch is (>= 'A' and <= 'Z') or (>= '0' and <= '9') or '-'))
+        if (!IsReturnCode(id))
         {
             return null;
         }
+
+        var code = id;
 
         var committed = scope.Committed
             ?? scope.State as ICommittedReads

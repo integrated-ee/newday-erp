@@ -132,6 +132,8 @@ internal static class ProjectReads
             })
             .RecordRead(RecordReadDefinition.For<ProjectBillingSettingsView>(ProjectReadNames.BillingSettingsRecord, ProjectStreams.BillingSettingsCategory, ReadBillingSettingsAsync) with
             {
+                // One record per company, keyed by the company alone: any id names it, set or not, as the read answers (#745).
+                Locate = (scope, _, _) => Task.FromResult<StreamId?>(ProjectStreams.BillingSettings(scope.Company)),
                 TitleField = "personOnInvoiceLines",
                 History = true,
                 Actions =

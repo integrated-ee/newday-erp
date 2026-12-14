@@ -275,6 +275,11 @@ preview's lines carry `proposedBy`. Provider titles come from the catalog's `Slo
 Counterparty names and IBANs are never index keys (personal data, BW55,
 BW58).
 
+**Record existence probe (#745).** `company-bank-account` and `bank-statement` declare `RecordReadDefinition.Locate`
+(`LocateRows`): their keys escape the code (and the statement id) as sent and the reads never unescape the id first,
+which the kernel's key-form probe does not reproduce for an escaped spelling. `StatementStream` is shared by the
+statement read and its probe. Entries, payment files and import proposals use the key-form probe (GUID ids).
+
 ## Extension points
 
 - **Declares** the decision rule `bank.entry-proposal` (`BankSlots.EntryProposal`; request
