@@ -29,11 +29,14 @@ public sealed class MigrationTransactionCatchUpSettingTests
     [InlineData("0", 0L)]
     [InlineData("1000", 1_000L)]
     [InlineData("200000000", 200_000_000L)]
+    [InlineData("1000000000", 1_000_000_000L)]
     public void A_whole_number_is_the_limit(string value, long expected) =>
         Assert.Equal(expected, NewDayHost.MaxTransactionCatchUp(Configuration(value)));
 
     [Theory]
     [InlineData("-1")]
+    [InlineData("1000000001")]
+    [InlineData("99999999999999999999")]
     [InlineData("1,000")]
     [InlineData("1e6")]
     [InlineData("lots")]
@@ -43,14 +46,32 @@ public sealed class MigrationTransactionCatchUpSettingTests
         Assert.Contains(NewDayHost.MaxTransactionCatchUpKey, refused.Message, StringComparison.Ordinal);
     }
 
-    [Fact]
-    public async Task A_negative_limit_is_refused_before_the_database_is_touched()
+    [Theory]
+    [InlineData(-1L)]
+    [InlineData(KernelSchema.MaxTransactionCatchUpCeiling + 1)]
+    public async Task A_limit_below_zero_or_over_the_ceiling_is_refused_before_the_database_is_touched(long limit)
     {
         // Nothing listens here: the refusal must come before any connection is opened.
         await using var owner = NpgsqlDataSource.Create("Host=127.0.0.1;Port=1;Username=nobody;Database=none;Timeout=1");
         await Assert.ThrowsAsync<ArgumentOutOfRangeException>(
-            () => NewDayDatabase.MigrateAsync(owner, null, null, -1, TestContext.Current.CancellationToken));
+            () => NewDayDatabase.MigrateAsync(owner, null, null, limit, TestContext.Current.CancellationToken));
         await Assert.ThrowsAsync<ArgumentOutOfRangeException>(
-            () => KernelSchema.MigrateAsync(owner, -1, TestContext.Current.CancellationToken));
+            () => KernelSchema.MigrateAsync(owner, limit, TestContext.Current.CancellationToken));
+    }
+
+    [Theory]
+    [InlineData("lots")]
+    [InlineData("1000000001")]
+    public void A_bad_setting_stops_the_server_while_it_is_built_not_at_the_kernels_first_use(string value)
+    {
+        // The database is never reached: building the host must fail on the setting alone.
+        var refused = Assert.Throws<InvalidOperationException>(() => NewDayHost.CreateBuilder(
+            [
+                "--environment=Testing",
+                $"--ConnectionStrings:{NewDayHost.DatabaseName}=Host=127.0.0.1;Port=1;Username=nobody;Database=none;Timeout=1",
+                $"--{NewDayHost.MaxTransactionCatchUpKey}={value}",
+            ],
+            []));
+        Assert.Contains(NewDayHost.MaxTransactionCatchUpKey, refused.Message, StringComparison.Ordinal);
     }
 }

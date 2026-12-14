@@ -395,11 +395,13 @@ module workers' event subscribers (`PostgresKernel.Subscriber`) wait for the sch
 
 **Transaction counter after a restore** (#430). `NewDayHost.MaxTransactionCatchUpKey` (`Database:MaxTransactionCatchUp`),
 read by `NewDayHost.MaxTransactionCatchUp(configuration)`: unset or empty means `KernelSchema.DefaultMaxTransactionCatchUp`
-(50 million); anything but a whole number of zero or more throws `InvalidOperationException` naming the setting. The
-server passes it to the kernel as `PostgresKernelOptions.MaxTransactionCatchUp` (migration on startup), and
+(50 million); anything but a whole number from 0 to `KernelSchema.MaxTransactionCatchUpCeiling` (one billion) throws
+`InvalidOperationException` naming the setting. `CreateBuilder` reads it once, next to `Database:MigrateOnStartup`, so a
+bad value stops the server while it is built. The server passes it to the kernel as
+`PostgresKernelOptions.MaxTransactionCatchUp` (migration on startup), and
 `NewDay.Server migrate` to `NewDayDatabase.MigrateAsync(owner, appRole, keysConnectionString, maxTransactionCatchUp)`,
-which passes it to `KernelSchema.MigrateAsync` (negative throws `ArgumentOutOfRangeException` before connecting; the
-older overloads use the default). What the kernel does with it is in [Kernel](Kernel.md).
+which passes it to `KernelSchema.MigrateAsync` (negative or over the ceiling throws `ArgumentOutOfRangeException`
+before connecting; the older overloads use the default). What the kernel does with it is in [Kernel](Kernel.md).
 
 The job also migrates the personal-data key store (#666): `MigrateAsync(owner, appRole, keysConnectionString)` (the
 two-argument form uses `{owner database}_keys` on the owner's server). It takes over a key database, its `public`

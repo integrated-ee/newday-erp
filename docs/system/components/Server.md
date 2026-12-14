@@ -97,7 +97,7 @@ and no configuration key changes the clock. The demo company seed now asks the h
   the owner's connection to the key database (the server's `PersonalData:KeysConnectionString` is the app role's);
   empty means `{database}_keys` on the owner's server. It refuses, before changing anything, a key connection whose
   user is `Database:AppRole`, that names no user, or that names the tenant database itself. `Database:MaxTransactionCatchUp`
-  (default 50 million; a whole number of zero or more, anything else stops the job before it connects) limits how many
+  (default 50 million; a whole number from 0 to one billion, anything else stops the job before it connects) limits how many
   empty transactions the kernel's migration may run to move the database server's transaction counter past the
   restored transaction ids after a restore onto another server (#430, see [Kernel](Kernel.md)); further behind, the job
   fails with `TransactionCounterBehindException` and changes nothing.

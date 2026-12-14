@@ -520,11 +520,15 @@ would refuse removing the rule again): the work runs as a job inside the environ
    subscribers' cursors keep the source server's transaction ids, and a cursor lets through only events
    with a higher one: on a server whose counter is lower, new events would never reach the subscribers.
    The `migrate` job of step 7 moves the counter past the highest stored `tx_id` before anything else
-   writes, up to `Database:MaxTransactionCatchUp` empty transactions (default 50 million); further
-   behind it fails and changes nothing, and its message says what to do
-   ([backup runbook](../docs/runbooks/local-backup.md#the-transaction-counter-after-a-restore-430)). Do
-   not start the server before the job has run. On 10 Dec, before this was automatic, the counter was
-   already ahead (9610 against 8369) and was moved to 10001 by hand all the same.
+   writes, up to `Database:MaxTransactionCatchUp` empty transactions (default 50 million, at most one
+   billion); further behind it fails and changes nothing, and its message says what to do
+   ([backup runbook](../docs/runbooks/local-backup.md#the-transaction-counter-after-a-restore-430)). Each
+   id costs about 40-50 bytes of WAL (about 2 GB for 50 million) and the server runs roughly 200,000 a
+   second on a laptop, slower on a burstable server; the job's `replicaTimeout` is 600 s, so for a large
+   gap raise it for that run or advance the counter by hand first, as the runbook shows. An interrupted
+   run keeps what it did, and running the job again converges. Do not start the server before the job
+   has run. On 10 Dec, before this was automatic, the counter was already ahead (9610 against 8369) and
+   was moved to 10001 by hand all the same.
 7. **Run the `migrate` job, then `dbinit`**, as `release.sh` does: the restore drops the app role's
    rights in the schemas it recreates, and these two give them back.
 8. **Copy the blob folder** to the root of the `blobs` share (`az storage file upload-batch`), all of

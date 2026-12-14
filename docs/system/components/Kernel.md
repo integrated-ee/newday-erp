@@ -353,22 +353,28 @@ table inside a caller's transaction (the `migrate` job, after its takeover); the
 keep raw PostgreSQL transaction ids (`xid8`), and delivery orders by `(tx_id, position)`. After `pg_restore` onto
 another server whose counter is behind the restored ids, new events would sort before the cursors and never be
 delivered. So every migration (`KernelSchema.MigrateAsync`, `MigrateToAsync`, migrate-on-first-use in
-`PostgresKernel`, `EventSubscriber` and `ReadModelProjector`, and the `migrate` job), before anything else writes and
-also when the schema is already current, reads in one snapshot the highest `tx_id` of every visible table with an
-`xid8` column `tx_id` (`event`, `journal_entry`, `subscriber_position`, `read_model`; found in `pg_attribute`, so a
-later table counts too; each is `ORDER BY tx_id DESC LIMIT 1`, an index scan for `event`) and the server's next id,
-`pg_snapshot_xmax(pg_current_snapshot())`, which assigns none. When the next id is past the highest stored one (the
-normal case) it does nothing more. Otherwise it runs one `DO` loop outside a transaction block, `WHILE
-pg_current_xact_id() < '<highest>'::xid8 LOOP COMMIT; END LOOP`, with `synchronous_commit` off and no statement
-timeout for that statement only, which stops with the next id one past the highest. Two migrations at once need no
-lock: each loop stops as soon as its own id reaches the target. The limit is `maxTransactionCatchUp`
-(`KernelSchema.MigrateAsync(dataSource, maxTransactionCatchUp, ct)`; `KernelSchema.DefaultMaxTransactionCatchUp`,
-50 million, for the other overloads and subscribers; `PostgresKernelOptions.MaxTransactionCatchUp` for the kernel's own
-migration; negative throws `ArgumentOutOfRangeException`; 0 never moves the counter). When the gap (`highest - next +
-1`) is over it, migration throws `TransactionCounterBehindException` (`HighestStoredTxId`, `NextTxId`, `Gap`,
-`MaxTransactionCatchUp`; the message gives them in plain digits and names the two ways out: raise
-`Database:MaxTransactionCatchUp` and migrate again, or run the loop by hand as in
-[the backup runbook](../../runbooks/local-backup.md)) before it changes anything, the schema included.
+`PostgresKernel`, a standalone `EventSubscriber` or `ReadModelProjector`, and the `migrate` job; a subscriber or
+projector the kernel built waits for the kernel's own migration instead of running one), before anything else writes
+and also when the schema is already current, reads in one snapshot the highest `tx_id` of the tables in
+`KernelSchema.TxIdTables` (`event`, `journal_entry`, `subscriber_position`, `read_model`; those that exist yet, each
+resolved with `to_regclass`; each is `ORDER BY tx_id DESC LIMIT 1`, an index scan for `event`, one pass for
+`journal_entry`) and the server's next id, `pg_snapshot_xmax(pg_current_snapshot())`, which assigns none. A test
+compares the list with every `xid8` `tx_id` column of a freshly migrated schema, so a new table cannot be forgotten.
+When the next id is past the highest stored one (the normal case) it does nothing more. Otherwise it runs one `DO` loop
+outside a transaction block, `WHILE pg_current_xact_id() < '<highest>'::xid8 LOOP COMMIT; END LOOP`, without a command
+timeout, which stops with the next id one past the highest. For the loop it sets `synchronous_commit` off and
+`statement_timeout` and (PostgreSQL 17+) `transaction_timeout` to 0 at session level, and sets them back to the
+session's defaults afterwards. Two migrations at once need no lock: each loop stops as soon as its own id reaches the
+target. An interrupted loop keeps the ids it used; the next migration goes on from there. The limit is
+`maxTransactionCatchUp` (`KernelSchema.MigrateAsync(dataSource, maxTransactionCatchUp, ct)`;
+`KernelSchema.DefaultMaxTransactionCatchUp`, 50 million, for the other overloads and standalone subscribers and
+projectors; `PostgresKernelOptions.MaxTransactionCatchUp` for the kernel's own migration). It must be 0 to
+`KernelSchema.MaxTransactionCatchUpCeiling` (one billion), or the call throws `ArgumentOutOfRangeException`; 0 never
+moves the counter. When the gap (`highest - next + 1`) is over it, migration throws `TransactionCounterBehindException`
+(`HighestStoredTxId`, `NextTxId`, `Gap`, `MaxTransactionCatchUp`; the message gives them in plain digits and names the
+two ways out: raise `Database:MaxTransactionCatchUp` and migrate again, or run the loop by hand as in
+[the backup runbook](../../runbooks/local-backup.md)) before it changes anything, the schema included. Each burned id
+costs about 40-50 bytes of WAL; the runbook gives the time and the job timeout.
 
 **PostgreSQL kernel details** (`Postgres/`): `PostgresKernel` (two-phase execution, stored results, reads),
 `PgStateView` (phase-1 snapshot and phase-2 locked view, values cached per view), `LockSet` (advisory lock keys,

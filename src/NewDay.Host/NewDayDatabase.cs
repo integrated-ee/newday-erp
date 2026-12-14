@@ -81,7 +81,8 @@ public static partial class NewDayDatabase
     /// <param name="owner">The database as the role that owns (or will own) the tables.</param>
     /// <param name="appRole">The role the server runs as; null skips the role, the takeover and the grants.</param>
     /// <param name="keysConnectionString">The key database as the owner; null or empty for <c>{owner database}_keys</c> on the owner's server.</param>
-    /// <param name="maxTransactionCatchUp">The most empty transactions to run; not negative.</param>
+    /// <param name="maxTransactionCatchUp">The most empty transactions to run, 0 to <see cref="KernelSchema.MaxTransactionCatchUpCeiling"/>.</param>
+    /// <exception cref="ArgumentOutOfRangeException"><paramref name="maxTransactionCatchUp"/> is negative or over <see cref="KernelSchema.MaxTransactionCatchUpCeiling"/>.</exception>
     /// <param name="cancellationToken">Cancels the call.</param>
     /// <exception cref="TransactionCounterBehindException">The counter is further behind than <paramref name="maxTransactionCatchUp"/>; nothing was changed.</exception>
     public static async Task MigrateAsync(
@@ -89,6 +90,7 @@ public static partial class NewDayDatabase
     {
         ArgumentNullException.ThrowIfNull(owner);
         ArgumentOutOfRangeException.ThrowIfNegative(maxTransactionCatchUp);
+        ArgumentOutOfRangeException.ThrowIfGreaterThan(maxTransactionCatchUp, KernelSchema.MaxTransactionCatchUpCeiling);
         if (appRole is not null)
         {
             if (appRole.Name is null || !RoleName().IsMatch(appRole.Name))

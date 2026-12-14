@@ -75,6 +75,8 @@ public static partial class NewDayHost
             // Locally the kernel migrates its tables on first use; a deployment migrates beforehand as the owner
             // role (NewDayDatabase.MigrateAsync) and runs with Database:MigrateOnStartup off.
             var migrate = MigratesOnStartup(builder.Configuration);
+            // Read now, so a bad value stops the start here rather than at the kernel's first use (#430).
+            var maxTransactionCatchUp = MaxTransactionCatchUp(builder.Configuration);
             // Personal data (#51): the subjects' keys live outside the tenant database (PersonalData:KeysConnectionString, by
             // default the database {tenant}_keys on the same server); erasure needs an erasure log, a folder backed up apart
             // from the database (PersonalData:ErasureLogDirectory); without one the kernel refuses to erase.
@@ -102,7 +104,7 @@ public static partial class NewDayHost
                 {
                     Time = services.GetRequiredService<TimeProvider>(),
                     MigrateOnFirstUse = migrate,
-                    MaxTransactionCatchUp = MaxTransactionCatchUp(builder.Configuration),
+                    MaxTransactionCatchUp = maxTransactionCatchUp,
                     RecordSinks = [.. services.GetServices<IRecordCommitSink>()],
                     PersonalDataKeys = keys,
                     ErasureLog = erasureLog,
@@ -180,13 +182,14 @@ public static partial class NewDayHost
     /// Configuration key of the most empty transactions the kernel's migration (<c>NewDay.Server migrate</c>, and the
     /// server's own on startup) may run to move the database server's transaction counter past the transaction ids
     /// stored in the kernel's tables, as after a restore onto another server (#430). Default
-    /// <see cref="KernelSchema.DefaultMaxTransactionCatchUp"/>; 0 never moves the counter.
+    /// <see cref="KernelSchema.DefaultMaxTransactionCatchUp"/>; 0 never moves the counter; at most
+    /// <see cref="KernelSchema.MaxTransactionCatchUpCeiling"/>.
     /// </summary>
     public const string MaxTransactionCatchUpKey = "Database:MaxTransactionCatchUp";
 
     /// <summary>The value of <see cref="MaxTransactionCatchUpKey"/>, or <see cref="KernelSchema.DefaultMaxTransactionCatchUp"/> when it is not set.</summary>
     /// <param name="configuration">The host's or the migration job's configuration.</param>
-    /// <exception cref="InvalidOperationException">The setting is not a whole number of zero or more.</exception>
+    /// <exception cref="InvalidOperationException">The setting is not a whole number from 0 to <see cref="KernelSchema.MaxTransactionCatchUpCeiling"/>.</exception>
     public static long MaxTransactionCatchUp(IConfiguration configuration)
     {
         ArgumentNullException.ThrowIfNull(configuration);
@@ -196,8 +199,10 @@ public static partial class NewDayHost
         }
 
         return long.TryParse(text, System.Globalization.NumberStyles.None, System.Globalization.CultureInfo.InvariantCulture, out var value)
+            && value <= KernelSchema.MaxTransactionCatchUpCeiling
             ? value
-            : throw new InvalidOperationException($"{MaxTransactionCatchUpKey} must be a whole number of zero or more (empty transactions), not '{text}'.");
+            : throw new InvalidOperationException(
+                $"{MaxTransactionCatchUpKey} must be a whole number of empty transactions from 0 to {KernelSchema.MaxTransactionCatchUpCeiling.ToString(System.Globalization.CultureInfo.InvariantCulture)}, not '{text}'.");
     }
 
     /// <summary>
