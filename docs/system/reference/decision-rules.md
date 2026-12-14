@@ -7,6 +7,7 @@ Decision rules are provider slots a company binds to one named provider with `ru
 |---|---|---|---|---|---|
 | `bank.entry-proposal` | Bank match proposal / Pangakande sobitamise ettepanek | bank | `bank.entry-proposal-request` | `bank.entry-proposal-result` | none |
 | `finance.due-date` | Due date / Maksetähtaeg | finance | `finance.due-date-request` | `finance.due-date-result` | none |
+| `follow-up.signals` | Follow-up signals / Järelkontaktide signaalid | sales-assistant | `follow-up.signals-request` | `follow-up.signals-result` | none |
 | `manufacturing.reserve-material` | Material reservation / Materjali reserveerimine | manufacturing | `manufacturing.reserve-material-request` | `manufacturing.reserve-material-result` | `manufacturing.reserve-none` (Reserve nothing automatically / Ära reserveeri automaatselt) |
 | `numbering.series` | Number series choice / Numbriseeria valik | kernel | `numbering.series-request` | `numbering.series-result` | none |
 | `planning.cut-candidate-order` | Coil choice for cutting / Rulli valik lõikamisel | planning | `planning.cut-candidate-order-request` | `planning.cut-candidate-order-result` | none |

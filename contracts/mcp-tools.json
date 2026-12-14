@@ -14646,6 +14646,1284 @@
       }
     },
     {
+      "name": "follow_up_complete",
+      "title": "Done",
+      "description": "Done. Calling this tool executes and commits the command. Call the 'simulate' tool with this command first to preview its events, journal lines and numbers. Give provenance.reason with every call: why you run the command (an agent's call without a reason is refused); name the records and inputs it is based on in provenance.sources.",
+      "inputSchema": {
+        "title": "Done",
+        "type": "object",
+        "properties": {
+          "followUpIds": {
+            "title": "Follow-ups",
+            "type": "array",
+            "items": {
+              "type": "string",
+              "format": "uuid"
+            }
+          },
+          "interactionId": {
+            "title": "Interaction",
+            "type": "string",
+            "format": "uuid"
+          },
+          "commandId": {
+            "title": "Command id",
+            "description": "Idempotency key: a new UUID for each intent, reused unchanged when the same command is retried.",
+            "type": "string",
+            "format": "uuid"
+          },
+          "provenance": {
+            "type": "object",
+            "title": "Provenance",
+            "description": "Why the command is run and which records and inputs it is based on. Kept in the audit trail and the activity log; never used to decide the command. An agent always gives a reason.",
+            "additionalProperties": false,
+            "properties": {
+              "reason": {
+                "type": "string",
+                "maxLength": 1000,
+                "description": "Why this is done, in plain text (line breaks allowed)."
+              },
+              "sources": {
+                "type": "array",
+                "maxItems": 20,
+                "description": "The records and inputs the command is based on, in order; each must exist in the company.",
+                "items": {
+                  "type": "object",
+                  "additionalProperties": false,
+                  "required": [
+                    "kind",
+                    "id"
+                  ],
+                  "properties": {
+                    "kind": {
+                      "type": "string",
+                      "description": "What the source is: a record entity (as in GET /records/{entity}/{id}) or an input kind such as bank-entry or file.",
+                      "enum": [
+                        "account",
+                        "accounting-period",
+                        "bank-entry",
+                        "bank-import-proposal",
+                        "bank-statement",
+                        "bom",
+                        "calendar",
+                        "company-bank-account",
+                        "contact",
+                        "contract",
+                        "cost-version",
+                        "currency",
+                        "customer",
+                        "customer-posting-group",
+                        "file",
+                        "fiscal-year",
+                        "general-journal",
+                        "general-posting-setup",
+                        "inbound-e-invoice",
+                        "inbox-item",
+                        "interaction",
+                        "inventory-posting-setup",
+                        "item",
+                        "location",
+                        "number-series",
+                        "open-item",
+                        "opportunity",
+                        "order-posting-setup",
+                        "outbound-e-invoice",
+                        "overhead-rule",
+                        "payment-file",
+                        "planning-proposal-set",
+                        "product-posting-group",
+                        "production-order",
+                        "production-posting",
+                        "project",
+                        "project-billing-settings",
+                        "project-entry",
+                        "purchase-credit-memo",
+                        "purchase-invoice",
+                        "purchase-order",
+                        "purchase-receipt",
+                        "purchase-return",
+                        "recurring-journal",
+                        "resource",
+                        "resource-posting-group",
+                        "resource-role",
+                        "routing",
+                        "sales-credit-memo",
+                        "sales-invoice",
+                        "sales-order",
+                        "sales-quote",
+                        "sales-return",
+                        "sales-shipment",
+                        "standard-cost",
+                        "stock-document",
+                        "stock-lot",
+                        "tax-category",
+                        "tax-period",
+                        "tax-return-start",
+                        "tax-treatment-mapping",
+                        "vendor",
+                        "vendor-posting-group",
+                        "work-center"
+                      ]
+                    },
+                    "id": {
+                      "type": "string",
+                      "minLength": 1,
+                      "maxLength": 200,
+                      "description": "The source's id within its kind, e.g. a customer id or SI-1."
+                    }
+                  }
+                }
+              }
+            }
+          }
+        },
+        "required": [
+          "followUpIds",
+          "interactionId",
+          "commandId"
+        ],
+        "additionalProperties": false
+      },
+      "annotations": {
+        "readOnlyHint": false,
+        "destructiveHint": false,
+        "idempotentHint": true,
+        "openWorldHint": false
+      }
+    },
+    {
+      "name": "follow_up_dismiss",
+      "title": "Not relevant",
+      "description": "Not relevant. Calling this tool executes and commits the command. Call the 'simulate' tool with this command first to preview its events, journal lines and numbers. Give provenance.reason with every call: why you run the command (an agent's call without a reason is refused); name the records and inputs it is based on in provenance.sources.",
+      "inputSchema": {
+        "title": "Not relevant",
+        "type": "object",
+        "properties": {
+          "followUpId": {
+            "title": "Follow-up",
+            "type": "string",
+            "format": "uuid"
+          },
+          "reason": {
+            "title": "Reason",
+            "enum": [
+              "not-interested",
+              "seasonal",
+              "wrong-contact",
+              "no-longer-customer",
+              "already-handled",
+              "other"
+            ]
+          },
+          "commandId": {
+            "title": "Command id",
+            "description": "Idempotency key: a new UUID for each intent, reused unchanged when the same command is retried.",
+            "type": "string",
+            "format": "uuid"
+          },
+          "provenance": {
+            "type": "object",
+            "title": "Provenance",
+            "description": "Why the command is run and which records and inputs it is based on. Kept in the audit trail and the activity log; never used to decide the command. An agent always gives a reason.",
+            "additionalProperties": false,
+            "properties": {
+              "reason": {
+                "type": "string",
+                "maxLength": 1000,
+                "description": "Why this is done, in plain text (line breaks allowed)."
+              },
+              "sources": {
+                "type": "array",
+                "maxItems": 20,
+                "description": "The records and inputs the command is based on, in order; each must exist in the company.",
+                "items": {
+                  "type": "object",
+                  "additionalProperties": false,
+                  "required": [
+                    "kind",
+                    "id"
+                  ],
+                  "properties": {
+                    "kind": {
+                      "type": "string",
+                      "description": "What the source is: a record entity (as in GET /records/{entity}/{id}) or an input kind such as bank-entry or file.",
+                      "enum": [
+                        "account",
+                        "accounting-period",
+                        "bank-entry",
+                        "bank-import-proposal",
+                        "bank-statement",
+                        "bom",
+                        "calendar",
+                        "company-bank-account",
+                        "contact",
+                        "contract",
+                        "cost-version",
+                        "currency",
+                        "customer",
+                        "customer-posting-group",
+                        "file",
+                        "fiscal-year",
+                        "general-journal",
+                        "general-posting-setup",
+                        "inbound-e-invoice",
+                        "inbox-item",
+                        "interaction",
+                        "inventory-posting-setup",
+                        "item",
+                        "location",
+                        "number-series",
+                        "open-item",
+                        "opportunity",
+                        "order-posting-setup",
+                        "outbound-e-invoice",
+                        "overhead-rule",
+                        "payment-file",
+                        "planning-proposal-set",
+                        "product-posting-group",
+                        "production-order",
+                        "production-posting",
+                        "project",
+                        "project-billing-settings",
+                        "project-entry",
+                        "purchase-credit-memo",
+                        "purchase-invoice",
+                        "purchase-order",
+                        "purchase-receipt",
+                        "purchase-return",
+                        "recurring-journal",
+                        "resource",
+                        "resource-posting-group",
+                        "resource-role",
+                        "routing",
+                        "sales-credit-memo",
+                        "sales-invoice",
+                        "sales-order",
+                        "sales-quote",
+                        "sales-return",
+                        "sales-shipment",
+                        "standard-cost",
+                        "stock-document",
+                        "stock-lot",
+                        "tax-category",
+                        "tax-period",
+                        "tax-return-start",
+                        "tax-treatment-mapping",
+                        "vendor",
+                        "vendor-posting-group",
+                        "work-center"
+                      ]
+                    },
+                    "id": {
+                      "type": "string",
+                      "minLength": 1,
+                      "maxLength": 200,
+                      "description": "The source's id within its kind, e.g. a customer id or SI-1."
+                    }
+                  }
+                }
+              }
+            }
+          }
+        },
+        "required": [
+          "followUpId",
+          "reason",
+          "commandId"
+        ],
+        "additionalProperties": false
+      },
+      "annotations": {
+        "readOnlyHint": false,
+        "destructiveHint": false,
+        "idempotentHint": true,
+        "openWorldHint": false
+      }
+    },
+    {
+      "name": "follow_up_record",
+      "title": "Record follow-ups",
+      "description": "Record follow-ups. Calling this tool executes and commits the command. Call the 'simulate' tool with this command first to preview its events, journal lines and numbers. Give provenance.reason with every call: why you run the command (an agent's call without a reason is refused); name the records and inputs it is based on in provenance.sources.",
+      "inputSchema": {
+        "title": "Record follow-ups",
+        "type": "object",
+        "properties": {
+          "asOf": {
+            "title": "As of",
+            "type": "string",
+            "format": "date"
+          },
+          "signals": {
+            "title": "Signals",
+            "type": "array",
+            "items": {
+              "type": "object",
+              "properties": {
+                "target": {
+                  "title": "Target",
+                  "type": "object",
+                  "properties": {
+                    "kind": {
+                      "title": "Kind",
+                      "enum": [
+                        "customer",
+                        "contact"
+                      ]
+                    },
+                    "id": {
+                      "title": "Id",
+                      "type": "string",
+                      "format": "uuid"
+                    }
+                  },
+                  "required": [
+                    "kind",
+                    "id"
+                  ],
+                  "additionalProperties": false
+                },
+                "kind": {
+                  "title": "Kind",
+                  "enum": [
+                    "quote-follow-up",
+                    "quote-expiring",
+                    "opportunity-overdue",
+                    "opportunity-idle",
+                    "order-rhythm",
+                    "turnover-drop",
+                    "product-group-lost",
+                    "key-customer-no-meeting",
+                    "seasonal"
+                  ]
+                },
+                "subjectId": {
+                  "title": "Subject id",
+                  "type": [
+                    "string",
+                    "null"
+                  ],
+                  "format": "uuid"
+                },
+                "subjectKey": {
+                  "title": "Subject key",
+                  "type": [
+                    "string",
+                    "null"
+                  ]
+                },
+                "ownerId": {
+                  "title": "Owner id",
+                  "type": [
+                    "string",
+                    "null"
+                  ]
+                },
+                "score": {
+                  "title": "Score",
+                  "type": "integer"
+                },
+                "facts": {
+                  "title": "Facts",
+                  "type": "object",
+                  "properties": {
+                    "quoteId": {
+                      "title": "Quote id",
+                      "type": [
+                        "string",
+                        "null"
+                      ],
+                      "format": "uuid"
+                    },
+                    "quoteNo": {
+                      "title": "Quote no",
+                      "type": [
+                        "string",
+                        "null"
+                      ]
+                    },
+                    "quoteDate": {
+                      "title": "Quote date",
+                      "type": [
+                        "string",
+                        "null"
+                      ],
+                      "format": "date"
+                    },
+                    "validUntil": {
+                      "title": "Valid until",
+                      "type": [
+                        "string",
+                        "null"
+                      ],
+                      "format": "date"
+                    },
+                    "lastContactOn": {
+                      "title": "Last contact on",
+                      "type": [
+                        "string",
+                        "null"
+                      ],
+                      "format": "date"
+                    },
+                    "opportunityId": {
+                      "title": "Opportunity id",
+                      "type": [
+                        "string",
+                        "null"
+                      ],
+                      "format": "uuid"
+                    },
+                    "expectedCloseDate": {
+                      "title": "Expected close date",
+                      "type": [
+                        "string",
+                        "null"
+                      ],
+                      "format": "date"
+                    },
+                    "createdOn": {
+                      "title": "Created on",
+                      "type": [
+                        "string",
+                        "null"
+                      ],
+                      "format": "date"
+                    },
+                    "lastOrderOn": {
+                      "title": "Last order on",
+                      "type": [
+                        "string",
+                        "null"
+                      ],
+                      "format": "date"
+                    },
+                    "usualIntervalDays": {
+                      "title": "Usual interval days",
+                      "type": [
+                        "integer",
+                        "null"
+                      ]
+                    },
+                    "basis": {
+                      "title": "Basis",
+                      "enum": [
+                        "auto",
+                        "orders",
+                        "invoices",
+                        null
+                      ],
+                      "type": [
+                        "string",
+                        "null"
+                      ]
+                    },
+                    "quarterStart": {
+                      "title": "Quarter start",
+                      "type": [
+                        "string",
+                        "null"
+                      ],
+                      "format": "date"
+                    },
+                    "netNow": {
+                      "title": "Net now",
+                      "type": [
+                        "number",
+                        "null"
+                      ]
+                    },
+                    "netYearBefore": {
+                      "title": "Net year before",
+                      "type": [
+                        "number",
+                        "null"
+                      ]
+                    },
+                    "dropPercent": {
+                      "title": "Drop percent",
+                      "type": [
+                        "number",
+                        "null"
+                      ]
+                    },
+                    "productGroup": {
+                      "title": "Product group",
+                      "type": [
+                        "string",
+                        "null"
+                      ]
+                    },
+                    "lastInvoicedOn": {
+                      "title": "Last invoiced on",
+                      "type": [
+                        "string",
+                        "null"
+                      ],
+                      "format": "date"
+                    },
+                    "reminderCode": {
+                      "title": "Reminder code",
+                      "type": [
+                        "string",
+                        "null"
+                      ]
+                    },
+                    "dueOn": {
+                      "title": "Due on",
+                      "type": [
+                        "string",
+                        "null"
+                      ],
+                      "format": "date"
+                    }
+                  },
+                  "additionalProperties": false
+                }
+              },
+              "required": [
+                "target",
+                "kind",
+                "subjectId",
+                "subjectKey",
+                "ownerId",
+                "score",
+                "facts"
+              ],
+              "additionalProperties": false
+            }
+          },
+          "source": {
+            "title": "Source",
+            "type": "string"
+          },
+          "externalRef": {
+            "title": "External reference",
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "commandId": {
+            "title": "Command id",
+            "description": "Idempotency key: a new UUID for each intent, reused unchanged when the same command is retried.",
+            "type": "string",
+            "format": "uuid"
+          },
+          "provenance": {
+            "type": "object",
+            "title": "Provenance",
+            "description": "Why the command is run and which records and inputs it is based on. Kept in the audit trail and the activity log; never used to decide the command. An agent always gives a reason.",
+            "additionalProperties": false,
+            "properties": {
+              "reason": {
+                "type": "string",
+                "maxLength": 1000,
+                "description": "Why this is done, in plain text (line breaks allowed)."
+              },
+              "sources": {
+                "type": "array",
+                "maxItems": 20,
+                "description": "The records and inputs the command is based on, in order; each must exist in the company.",
+                "items": {
+                  "type": "object",
+                  "additionalProperties": false,
+                  "required": [
+                    "kind",
+                    "id"
+                  ],
+                  "properties": {
+                    "kind": {
+                      "type": "string",
+                      "description": "What the source is: a record entity (as in GET /records/{entity}/{id}) or an input kind such as bank-entry or file.",
+                      "enum": [
+                        "account",
+                        "accounting-period",
+                        "bank-entry",
+                        "bank-import-proposal",
+                        "bank-statement",
+                        "bom",
+                        "calendar",
+                        "company-bank-account",
+                        "contact",
+                        "contract",
+                        "cost-version",
+                        "currency",
+                        "customer",
+                        "customer-posting-group",
+                        "file",
+                        "fiscal-year",
+                        "general-journal",
+                        "general-posting-setup",
+                        "inbound-e-invoice",
+                        "inbox-item",
+                        "interaction",
+                        "inventory-posting-setup",
+                        "item",
+                        "location",
+                        "number-series",
+                        "open-item",
+                        "opportunity",
+                        "order-posting-setup",
+                        "outbound-e-invoice",
+                        "overhead-rule",
+                        "payment-file",
+                        "planning-proposal-set",
+                        "product-posting-group",
+                        "production-order",
+                        "production-posting",
+                        "project",
+                        "project-billing-settings",
+                        "project-entry",
+                        "purchase-credit-memo",
+                        "purchase-invoice",
+                        "purchase-order",
+                        "purchase-receipt",
+                        "purchase-return",
+                        "recurring-journal",
+                        "resource",
+                        "resource-posting-group",
+                        "resource-role",
+                        "routing",
+                        "sales-credit-memo",
+                        "sales-invoice",
+                        "sales-order",
+                        "sales-quote",
+                        "sales-return",
+                        "sales-shipment",
+                        "standard-cost",
+                        "stock-document",
+                        "stock-lot",
+                        "tax-category",
+                        "tax-period",
+                        "tax-return-start",
+                        "tax-treatment-mapping",
+                        "vendor",
+                        "vendor-posting-group",
+                        "work-center"
+                      ]
+                    },
+                    "id": {
+                      "type": "string",
+                      "minLength": 1,
+                      "maxLength": 200,
+                      "description": "The source's id within its kind, e.g. a customer id or SI-1."
+                    }
+                  }
+                }
+              }
+            }
+          }
+        },
+        "required": [
+          "asOf",
+          "signals",
+          "commandId",
+          "source"
+        ],
+        "additionalProperties": false
+      },
+      "annotations": {
+        "readOnlyHint": false,
+        "destructiveHint": false,
+        "idempotentHint": true,
+        "openWorldHint": false
+      }
+    },
+    {
+      "name": "follow_up_reopen",
+      "title": "Reopen",
+      "description": "Reopen. Calling this tool executes and commits the command. Call the 'simulate' tool with this command first to preview its events, journal lines and numbers. Give provenance.reason with every call: why you run the command (an agent's call without a reason is refused); name the records and inputs it is based on in provenance.sources.",
+      "inputSchema": {
+        "title": "Reopen",
+        "type": "object",
+        "properties": {
+          "followUpId": {
+            "title": "Follow-up",
+            "type": "string",
+            "format": "uuid"
+          },
+          "commandId": {
+            "title": "Command id",
+            "description": "Idempotency key: a new UUID for each intent, reused unchanged when the same command is retried.",
+            "type": "string",
+            "format": "uuid"
+          },
+          "provenance": {
+            "type": "object",
+            "title": "Provenance",
+            "description": "Why the command is run and which records and inputs it is based on. Kept in the audit trail and the activity log; never used to decide the command. An agent always gives a reason.",
+            "additionalProperties": false,
+            "properties": {
+              "reason": {
+                "type": "string",
+                "maxLength": 1000,
+                "description": "Why this is done, in plain text (line breaks allowed)."
+              },
+              "sources": {
+                "type": "array",
+                "maxItems": 20,
+                "description": "The records and inputs the command is based on, in order; each must exist in the company.",
+                "items": {
+                  "type": "object",
+                  "additionalProperties": false,
+                  "required": [
+                    "kind",
+                    "id"
+                  ],
+                  "properties": {
+                    "kind": {
+                      "type": "string",
+                      "description": "What the source is: a record entity (as in GET /records/{entity}/{id}) or an input kind such as bank-entry or file.",
+                      "enum": [
+                        "account",
+                        "accounting-period",
+                        "bank-entry",
+                        "bank-import-proposal",
+                        "bank-statement",
+                        "bom",
+                        "calendar",
+                        "company-bank-account",
+                        "contact",
+                        "contract",
+                        "cost-version",
+                        "currency",
+                        "customer",
+                        "customer-posting-group",
+                        "file",
+                        "fiscal-year",
+                        "general-journal",
+                        "general-posting-setup",
+                        "inbound-e-invoice",
+                        "inbox-item",
+                        "interaction",
+                        "inventory-posting-setup",
+                        "item",
+                        "location",
+                        "number-series",
+                        "open-item",
+                        "opportunity",
+                        "order-posting-setup",
+                        "outbound-e-invoice",
+                        "overhead-rule",
+                        "payment-file",
+                        "planning-proposal-set",
+                        "product-posting-group",
+                        "production-order",
+                        "production-posting",
+                        "project",
+                        "project-billing-settings",
+                        "project-entry",
+                        "purchase-credit-memo",
+                        "purchase-invoice",
+                        "purchase-order",
+                        "purchase-receipt",
+                        "purchase-return",
+                        "recurring-journal",
+                        "resource",
+                        "resource-posting-group",
+                        "resource-role",
+                        "routing",
+                        "sales-credit-memo",
+                        "sales-invoice",
+                        "sales-order",
+                        "sales-quote",
+                        "sales-return",
+                        "sales-shipment",
+                        "standard-cost",
+                        "stock-document",
+                        "stock-lot",
+                        "tax-category",
+                        "tax-period",
+                        "tax-return-start",
+                        "tax-treatment-mapping",
+                        "vendor",
+                        "vendor-posting-group",
+                        "work-center"
+                      ]
+                    },
+                    "id": {
+                      "type": "string",
+                      "minLength": 1,
+                      "maxLength": 200,
+                      "description": "The source's id within its kind, e.g. a customer id or SI-1."
+                    }
+                  }
+                }
+              }
+            }
+          }
+        },
+        "required": [
+          "followUpId",
+          "commandId"
+        ],
+        "additionalProperties": false
+      },
+      "annotations": {
+        "readOnlyHint": false,
+        "destructiveHint": false,
+        "idempotentHint": true,
+        "openWorldHint": false
+      }
+    },
+    {
+      "name": "follow_up_set_settings",
+      "title": "Sales assistant settings",
+      "description": "Sales assistant settings. Calling this tool executes and commits the command. Call the 'simulate' tool with this command first to preview its events, journal lines and numbers. Give provenance.reason with every call: why you run the command (an agent's call without a reason is refused); name the records and inputs it is based on in provenance.sources. A reason is required: give provenance.reason.",
+      "inputSchema": {
+        "title": "Sales assistant settings",
+        "type": "object",
+        "properties": {
+          "settings": {
+            "title": "Settings",
+            "type": "object",
+            "properties": {
+              "enabled": {
+                "title": "Enabled",
+                "type": "boolean"
+              },
+              "recordSource": {
+                "title": "Record source",
+                "type": "string"
+              },
+              "rhythmBasis": {
+                "title": "Rhythm basis",
+                "enum": [
+                  "auto",
+                  "orders",
+                  "invoices"
+                ]
+              },
+              "rhythmMinDates": {
+                "title": "Rhythm min dates",
+                "type": "integer"
+              },
+              "rhythmFactor": {
+                "title": "Rhythm factor",
+                "type": "number"
+              },
+              "rhythmMinDays": {
+                "title": "Rhythm min days",
+                "type": "integer"
+              },
+              "orderRhythm": {
+                "title": "Order rhythm",
+                "type": "boolean"
+              },
+              "quoteFollowUp": {
+                "title": "Quote follow up",
+                "type": "boolean"
+              },
+              "quoteFollowUpDays": {
+                "title": "Quote follow up days",
+                "type": "integer"
+              },
+              "quoteExpiring": {
+                "title": "Quote expiring",
+                "type": "boolean"
+              },
+              "quoteExpiringDays": {
+                "title": "Quote expiring days",
+                "type": "integer"
+              },
+              "opportunityOverdue": {
+                "title": "Opportunity overdue",
+                "type": "boolean"
+              },
+              "opportunityIdle": {
+                "title": "Opportunity idle",
+                "type": "boolean"
+              },
+              "opportunityIdleDays": {
+                "title": "Opportunity idle days",
+                "type": "integer"
+              },
+              "turnoverDrop": {
+                "title": "Turnover drop",
+                "type": "boolean"
+              },
+              "turnoverDropPercent": {
+                "title": "Turnover drop percent",
+                "type": "integer"
+              },
+              "turnoverMinPrevious": {
+                "title": "Turnover min previous",
+                "type": "number"
+              },
+              "productGroupLost": {
+                "title": "Product group lost",
+                "type": "boolean"
+              },
+              "keyCustomerNoMeeting": {
+                "title": "Key customer no meeting",
+                "type": "boolean"
+              },
+              "keyCustomerMeetingDays": {
+                "title": "Key customer meeting days",
+                "type": "integer"
+              },
+              "keyCustomerTopN": {
+                "title": "Key customer top n",
+                "type": [
+                  "integer",
+                  "null"
+                ]
+              },
+              "overdueSuppressDays": {
+                "title": "Overdue suppress days",
+                "type": "integer"
+              },
+              "doneCooldownDays": {
+                "title": "Done cooldown days",
+                "type": "integer"
+              },
+              "dismissDays": {
+                "title": "Dismiss days",
+                "type": "integer"
+              },
+              "seasonal": {
+                "title": "Seasonal",
+                "type": "array",
+                "items": {
+                  "type": "object",
+                  "properties": {
+                    "code": {
+                      "title": "Code",
+                      "type": "string"
+                    },
+                    "name": {
+                      "title": "Name",
+                      "type": "string"
+                    },
+                    "month": {
+                      "title": "Month",
+                      "type": "integer"
+                    },
+                    "day": {
+                      "title": "Day",
+                      "type": "integer"
+                    },
+                    "leadDays": {
+                      "title": "Lead days",
+                      "type": "integer"
+                    },
+                    "keyCustomersOnly": {
+                      "title": "Key customers only",
+                      "type": "boolean"
+                    }
+                  },
+                  "required": [
+                    "code",
+                    "name",
+                    "month",
+                    "day",
+                    "leadDays",
+                    "keyCustomersOnly"
+                  ],
+                  "additionalProperties": false
+                }
+              }
+            },
+            "required": [
+              "enabled",
+              "recordSource",
+              "rhythmBasis",
+              "rhythmMinDates",
+              "rhythmFactor",
+              "rhythmMinDays",
+              "orderRhythm",
+              "quoteFollowUp",
+              "quoteFollowUpDays",
+              "quoteExpiring",
+              "quoteExpiringDays",
+              "opportunityOverdue",
+              "opportunityIdle",
+              "opportunityIdleDays",
+              "turnoverDrop",
+              "turnoverDropPercent",
+              "turnoverMinPrevious",
+              "productGroupLost",
+              "keyCustomerNoMeeting",
+              "keyCustomerMeetingDays",
+              "keyCustomerTopN",
+              "overdueSuppressDays",
+              "doneCooldownDays",
+              "dismissDays",
+              "seasonal"
+            ],
+            "additionalProperties": false
+          },
+          "commandId": {
+            "title": "Command id",
+            "description": "Idempotency key: a new UUID for each intent, reused unchanged when the same command is retried.",
+            "type": "string",
+            "format": "uuid"
+          },
+          "provenance": {
+            "type": "object",
+            "title": "Provenance",
+            "description": "Why the command is run and which records and inputs it is based on. Kept in the audit trail and the activity log; never used to decide the command. An agent always gives a reason.",
+            "additionalProperties": false,
+            "properties": {
+              "reason": {
+                "type": "string",
+                "maxLength": 1000,
+                "description": "Why this is done, in plain text (line breaks allowed)."
+              },
+              "sources": {
+                "type": "array",
+                "maxItems": 20,
+                "description": "The records and inputs the command is based on, in order; each must exist in the company.",
+                "items": {
+                  "type": "object",
+                  "additionalProperties": false,
+                  "required": [
+                    "kind",
+                    "id"
+                  ],
+                  "properties": {
+                    "kind": {
+                      "type": "string",
+                      "description": "What the source is: a record entity (as in GET /records/{entity}/{id}) or an input kind such as bank-entry or file.",
+                      "enum": [
+                        "account",
+                        "accounting-period",
+                        "bank-entry",
+                        "bank-import-proposal",
+                        "bank-statement",
+                        "bom",
+                        "calendar",
+                        "company-bank-account",
+                        "contact",
+                        "contract",
+                        "cost-version",
+                        "currency",
+                        "customer",
+                        "customer-posting-group",
+                        "file",
+                        "fiscal-year",
+                        "general-journal",
+                        "general-posting-setup",
+                        "inbound-e-invoice",
+                        "inbox-item",
+                        "interaction",
+                        "inventory-posting-setup",
+                        "item",
+                        "location",
+                        "number-series",
+                        "open-item",
+                        "opportunity",
+                        "order-posting-setup",
+                        "outbound-e-invoice",
+                        "overhead-rule",
+                        "payment-file",
+                        "planning-proposal-set",
+                        "product-posting-group",
+                        "production-order",
+                        "production-posting",
+                        "project",
+                        "project-billing-settings",
+                        "project-entry",
+                        "purchase-credit-memo",
+                        "purchase-invoice",
+                        "purchase-order",
+                        "purchase-receipt",
+                        "purchase-return",
+                        "recurring-journal",
+                        "resource",
+                        "resource-posting-group",
+                        "resource-role",
+                        "routing",
+                        "sales-credit-memo",
+                        "sales-invoice",
+                        "sales-order",
+                        "sales-quote",
+                        "sales-return",
+                        "sales-shipment",
+                        "standard-cost",
+                        "stock-document",
+                        "stock-lot",
+                        "tax-category",
+                        "tax-period",
+                        "tax-return-start",
+                        "tax-treatment-mapping",
+                        "vendor",
+                        "vendor-posting-group",
+                        "work-center"
+                      ]
+                    },
+                    "id": {
+                      "type": "string",
+                      "minLength": 1,
+                      "maxLength": 200,
+                      "description": "The source's id within its kind, e.g. a customer id or SI-1."
+                    }
+                  }
+                }
+              }
+            }
+          }
+        },
+        "required": [
+          "settings",
+          "commandId"
+        ],
+        "additionalProperties": false
+      },
+      "annotations": {
+        "readOnlyHint": false,
+        "destructiveHint": false,
+        "idempotentHint": true,
+        "openWorldHint": false
+      }
+    },
+    {
+      "name": "follow_up_snooze",
+      "title": "Snooze",
+      "description": "Snooze. Calling this tool executes and commits the command. Call the 'simulate' tool with this command first to preview its events, journal lines and numbers. Give provenance.reason with every call: why you run the command (an agent's call without a reason is refused); name the records and inputs it is based on in provenance.sources.",
+      "inputSchema": {
+        "title": "Snooze",
+        "type": "object",
+        "properties": {
+          "followUpIds": {
+            "title": "Follow-ups",
+            "type": "array",
+            "items": {
+              "type": "string",
+              "format": "uuid"
+            }
+          },
+          "until": {
+            "title": "Until",
+            "type": "string",
+            "format": "date"
+          },
+          "commandId": {
+            "title": "Command id",
+            "description": "Idempotency key: a new UUID for each intent, reused unchanged when the same command is retried.",
+            "type": "string",
+            "format": "uuid"
+          },
+          "provenance": {
+            "type": "object",
+            "title": "Provenance",
+            "description": "Why the command is run and which records and inputs it is based on. Kept in the audit trail and the activity log; never used to decide the command. An agent always gives a reason.",
+            "additionalProperties": false,
+            "properties": {
+              "reason": {
+                "type": "string",
+                "maxLength": 1000,
+                "description": "Why this is done, in plain text (line breaks allowed)."
+              },
+              "sources": {
+                "type": "array",
+                "maxItems": 20,
+                "description": "The records and inputs the command is based on, in order; each must exist in the company.",
+                "items": {
+                  "type": "object",
+                  "additionalProperties": false,
+                  "required": [
+                    "kind",
+                    "id"
+                  ],
+                  "properties": {
+                    "kind": {
+                      "type": "string",
+                      "description": "What the source is: a record entity (as in GET /records/{entity}/{id}) or an input kind such as bank-entry or file.",
+                      "enum": [
+                        "account",
+                        "accounting-period",
+                        "bank-entry",
+                        "bank-import-proposal",
+                        "bank-statement",
+                        "bom",
+                        "calendar",
+                        "company-bank-account",
+                        "contact",
+                        "contract",
+                        "cost-version",
+                        "currency",
+                        "customer",
+                        "customer-posting-group",
+                        "file",
+                        "fiscal-year",
+                        "general-journal",
+                        "general-posting-setup",
+                        "inbound-e-invoice",
+                        "inbox-item",
+                        "interaction",
+                        "inventory-posting-setup",
+                        "item",
+                        "location",
+                        "number-series",
+                        "open-item",
+                        "opportunity",
+                        "order-posting-setup",
+                        "outbound-e-invoice",
+                        "overhead-rule",
+                        "payment-file",
+                        "planning-proposal-set",
+                        "product-posting-group",
+                        "production-order",
+                        "production-posting",
+                        "project",
+                        "project-billing-settings",
+                        "project-entry",
+                        "purchase-credit-memo",
+                        "purchase-invoice",
+                        "purchase-order",
+                        "purchase-receipt",
+                        "purchase-return",
+                        "recurring-journal",
+                        "resource",
+                        "resource-posting-group",
+                        "resource-role",
+                        "routing",
+                        "sales-credit-memo",
+                        "sales-invoice",
+                        "sales-order",
+                        "sales-quote",
+                        "sales-return",
+                        "sales-shipment",
+                        "standard-cost",
+                        "stock-document",
+                        "stock-lot",
+                        "tax-category",
+                        "tax-period",
+                        "tax-return-start",
+                        "tax-treatment-mapping",
+                        "vendor",
+                        "vendor-posting-group",
+                        "work-center"
+                      ]
+                    },
+                    "id": {
+                      "type": "string",
+                      "minLength": 1,
+                      "maxLength": 200,
+                      "description": "The source's id within its kind, e.g. a customer id or SI-1."
+                    }
+                  }
+                }
+              }
+            }
+          }
+        },
+        "required": [
+          "followUpIds",
+          "until",
+          "commandId"
+        ],
+        "additionalProperties": false
+      },
+      "annotations": {
+        "readOnlyHint": false,
+        "destructiveHint": false,
+        "idempotentHint": true,
+        "openWorldHint": false
+      }
+    },
+    {
       "name": "identity_assign_role",
       "title": "Assign role",
       "description": "Assign role. Calling this tool executes and commits the command. Call the 'simulate' tool with this command first to preview its events, journal lines and numbers. Give provenance.reason with every call: why you run the command (an agent's call without a reason is refused); name the records and inputs it is based on in provenance.sources.",
@@ -35338,6 +36616,162 @@
       }
     },
     {
+      "name": "sales_account_set",
+      "title": "Set salesperson",
+      "description": "Set salesperson. Calling this tool executes and commits the command. Call the 'simulate' tool with this command first to preview its events, journal lines and numbers. Give provenance.reason with every call: why you run the command (an agent's call without a reason is refused); name the records and inputs it is based on in provenance.sources.",
+      "inputSchema": {
+        "title": "Set salesperson",
+        "type": "object",
+        "properties": {
+          "customerId": {
+            "title": "Customer",
+            "type": "string",
+            "format": "uuid"
+          },
+          "ownerId": {
+            "title": "Salesperson",
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "key": {
+            "title": "Key customer",
+            "type": [
+              "boolean",
+              "null"
+            ]
+          },
+          "clearOwner": {
+            "title": "Clear salesperson",
+            "type": "boolean",
+            "default": false
+          },
+          "commandId": {
+            "title": "Command id",
+            "description": "Idempotency key: a new UUID for each intent, reused unchanged when the same command is retried.",
+            "type": "string",
+            "format": "uuid"
+          },
+          "provenance": {
+            "type": "object",
+            "title": "Provenance",
+            "description": "Why the command is run and which records and inputs it is based on. Kept in the audit trail and the activity log; never used to decide the command. An agent always gives a reason.",
+            "additionalProperties": false,
+            "properties": {
+              "reason": {
+                "type": "string",
+                "maxLength": 1000,
+                "description": "Why this is done, in plain text (line breaks allowed)."
+              },
+              "sources": {
+                "type": "array",
+                "maxItems": 20,
+                "description": "The records and inputs the command is based on, in order; each must exist in the company.",
+                "items": {
+                  "type": "object",
+                  "additionalProperties": false,
+                  "required": [
+                    "kind",
+                    "id"
+                  ],
+                  "properties": {
+                    "kind": {
+                      "type": "string",
+                      "description": "What the source is: a record entity (as in GET /records/{entity}/{id}) or an input kind such as bank-entry or file.",
+                      "enum": [
+                        "account",
+                        "accounting-period",
+                        "bank-entry",
+                        "bank-import-proposal",
+                        "bank-statement",
+                        "bom",
+                        "calendar",
+                        "company-bank-account",
+                        "contact",
+                        "contract",
+                        "cost-version",
+                        "currency",
+                        "customer",
+                        "customer-posting-group",
+                        "file",
+                        "fiscal-year",
+                        "general-journal",
+                        "general-posting-setup",
+                        "inbound-e-invoice",
+                        "inbox-item",
+                        "interaction",
+                        "inventory-posting-setup",
+                        "item",
+                        "location",
+                        "number-series",
+                        "open-item",
+                        "opportunity",
+                        "order-posting-setup",
+                        "outbound-e-invoice",
+                        "overhead-rule",
+                        "payment-file",
+                        "planning-proposal-set",
+                        "product-posting-group",
+                        "production-order",
+                        "production-posting",
+                        "project",
+                        "project-billing-settings",
+                        "project-entry",
+                        "purchase-credit-memo",
+                        "purchase-invoice",
+                        "purchase-order",
+                        "purchase-receipt",
+                        "purchase-return",
+                        "recurring-journal",
+                        "resource",
+                        "resource-posting-group",
+                        "resource-role",
+                        "routing",
+                        "sales-credit-memo",
+                        "sales-invoice",
+                        "sales-order",
+                        "sales-quote",
+                        "sales-return",
+                        "sales-shipment",
+                        "standard-cost",
+                        "stock-document",
+                        "stock-lot",
+                        "tax-category",
+                        "tax-period",
+                        "tax-return-start",
+                        "tax-treatment-mapping",
+                        "vendor",
+                        "vendor-posting-group",
+                        "work-center"
+                      ]
+                    },
+                    "id": {
+                      "type": "string",
+                      "minLength": 1,
+                      "maxLength": 200,
+                      "description": "The source's id within its kind, e.g. a customer id or SI-1."
+                    }
+                  }
+                }
+              }
+            }
+          }
+        },
+        "required": [
+          "customerId",
+          "commandId"
+        ],
+        "additionalProperties": false
+      },
+      "annotations": {
+        "readOnlyHint": false,
+        "destructiveHint": false,
+        "idempotentHint": true,
+        "openWorldHint": false
+      }
+    },
+    {
       "name": "sales_accept_quote",
       "title": "Accept quote",
       "description": "Accept quote. Calling this tool executes and commits the command. Call the 'simulate' tool with this command first to preview its events, journal lines and numbers. Give provenance.reason with every call: why you run the command (an agent's call without a reason is refused); name the records and inputs it is based on in provenance.sources.",
@@ -47660,6 +49094,12 @@
                     "extensions.uninstall",
                     "feature.disable",
                     "feature.enable",
+                    "follow-up.complete",
+                    "follow-up.dismiss",
+                    "follow-up.record",
+                    "follow-up.reopen",
+                    "follow-up.set-settings",
+                    "follow-up.snooze",
                     "identity.assign-role",
                     "identity.cancel-invitation",
                     "identity.define-permission-set",
@@ -47778,6 +49218,7 @@
                     "routing.close-version",
                     "routing.save-version",
                     "rule-binding.set",
+                    "sales-account.set",
                     "sales.accept-quote",
                     "sales.cancel-order",
                     "sales.change-order",
@@ -48207,6 +49648,12 @@
                     "extensions.uninstall",
                     "feature.disable",
                     "feature.enable",
+                    "follow-up.complete",
+                    "follow-up.dismiss",
+                    "follow-up.record",
+                    "follow-up.reopen",
+                    "follow-up.set-settings",
+                    "follow-up.snooze",
                     "identity.assign-role",
                     "identity.cancel-invitation",
                     "identity.define-permission-set",
@@ -48325,6 +49772,7 @@
                     "routing.close-version",
                     "routing.save-version",
                     "rule-binding.set",
+                    "sales-account.set",
                     "sales.accept-quote",
                     "sales.cancel-order",
                     "sales.change-order",
@@ -48528,6 +49976,213 @@
       },
       "annotations": {
         "readOnlyHint": false,
+        "destructiveHint": false,
+        "idempotentHint": true,
+        "openWorldHint": false
+      }
+    },
+    {
+      "name": "preview_follow_ups",
+      "title": "Preview follow-ups",
+      "description": "The signals follow-up.record would be given for a day (asOf, default today) with the stored settings or unsaved ones, each marked open, refresh or unchanged, and the open follow-ups it would resolve. Works while the sales assistant is off. Writes nothing. A salesperson sees only their own signals; follow-up.manage-all sees every one. Reading only: calling it changes nothing.",
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "asOf": {
+            "title": "As of",
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "date"
+          },
+          "settings": {
+            "title": "Settings",
+            "type": [
+              "object",
+              "null"
+            ],
+            "properties": {
+              "enabled": {
+                "title": "Enabled",
+                "type": "boolean"
+              },
+              "recordSource": {
+                "title": "Record source",
+                "type": "string"
+              },
+              "rhythmBasis": {
+                "title": "Rhythm basis",
+                "enum": [
+                  "auto",
+                  "orders",
+                  "invoices"
+                ]
+              },
+              "rhythmMinDates": {
+                "title": "Rhythm min dates",
+                "type": "integer"
+              },
+              "rhythmFactor": {
+                "title": "Rhythm factor",
+                "type": "number"
+              },
+              "rhythmMinDays": {
+                "title": "Rhythm min days",
+                "type": "integer"
+              },
+              "orderRhythm": {
+                "title": "Order rhythm",
+                "type": "boolean"
+              },
+              "quoteFollowUp": {
+                "title": "Quote follow up",
+                "type": "boolean"
+              },
+              "quoteFollowUpDays": {
+                "title": "Quote follow up days",
+                "type": "integer"
+              },
+              "quoteExpiring": {
+                "title": "Quote expiring",
+                "type": "boolean"
+              },
+              "quoteExpiringDays": {
+                "title": "Quote expiring days",
+                "type": "integer"
+              },
+              "opportunityOverdue": {
+                "title": "Opportunity overdue",
+                "type": "boolean"
+              },
+              "opportunityIdle": {
+                "title": "Opportunity idle",
+                "type": "boolean"
+              },
+              "opportunityIdleDays": {
+                "title": "Opportunity idle days",
+                "type": "integer"
+              },
+              "turnoverDrop": {
+                "title": "Turnover drop",
+                "type": "boolean"
+              },
+              "turnoverDropPercent": {
+                "title": "Turnover drop percent",
+                "type": "integer"
+              },
+              "turnoverMinPrevious": {
+                "title": "Turnover min previous",
+                "type": "number"
+              },
+              "productGroupLost": {
+                "title": "Product group lost",
+                "type": "boolean"
+              },
+              "keyCustomerNoMeeting": {
+                "title": "Key customer no meeting",
+                "type": "boolean"
+              },
+              "keyCustomerMeetingDays": {
+                "title": "Key customer meeting days",
+                "type": "integer"
+              },
+              "keyCustomerTopN": {
+                "title": "Key customer top n",
+                "type": [
+                  "integer",
+                  "null"
+                ]
+              },
+              "overdueSuppressDays": {
+                "title": "Overdue suppress days",
+                "type": "integer"
+              },
+              "doneCooldownDays": {
+                "title": "Done cooldown days",
+                "type": "integer"
+              },
+              "dismissDays": {
+                "title": "Dismiss days",
+                "type": "integer"
+              },
+              "seasonal": {
+                "title": "Seasonal",
+                "type": "array",
+                "items": {
+                  "type": "object",
+                  "properties": {
+                    "code": {
+                      "title": "Code",
+                      "type": "string"
+                    },
+                    "name": {
+                      "title": "Name",
+                      "type": "string"
+                    },
+                    "month": {
+                      "title": "Month",
+                      "type": "integer"
+                    },
+                    "day": {
+                      "title": "Day",
+                      "type": "integer"
+                    },
+                    "leadDays": {
+                      "title": "Lead days",
+                      "type": "integer"
+                    },
+                    "keyCustomersOnly": {
+                      "title": "Key customers only",
+                      "type": "boolean"
+                    }
+                  },
+                  "required": [
+                    "code",
+                    "name",
+                    "month",
+                    "day",
+                    "leadDays",
+                    "keyCustomersOnly"
+                  ],
+                  "additionalProperties": false
+                }
+              }
+            },
+            "required": [
+              "enabled",
+              "recordSource",
+              "rhythmBasis",
+              "rhythmMinDates",
+              "rhythmFactor",
+              "rhythmMinDays",
+              "orderRhythm",
+              "quoteFollowUp",
+              "quoteFollowUpDays",
+              "quoteExpiring",
+              "quoteExpiringDays",
+              "opportunityOverdue",
+              "opportunityIdle",
+              "opportunityIdleDays",
+              "turnoverDrop",
+              "turnoverDropPercent",
+              "turnoverMinPrevious",
+              "productGroupLost",
+              "keyCustomerNoMeeting",
+              "keyCustomerMeetingDays",
+              "keyCustomerTopN",
+              "overdueSuppressDays",
+              "doneCooldownDays",
+              "dismissDays",
+              "seasonal"
+            ],
+            "additionalProperties": false
+          }
+        },
+        "additionalProperties": false
+      },
+      "annotations": {
+        "readOnlyHint": true,
         "destructiveHint": false,
         "idempotentHint": true,
         "openWorldHint": false
@@ -49853,6 +51508,9 @@
               "crm.opportunity-list",
               "crm.interaction-list",
               "sales.quote-list",
+              "follow-up.list",
+              "follow-up.history",
+              "sales-account.list",
               "vendor.list",
               "purchase.invoice-list",
               "purchase.credit-memo-list",
@@ -50121,6 +51779,7 @@
               "interaction",
               "sales-quote",
               "crm-stage",
+              "follow-up.target-contact",
               "vendor",
               "purchase-invoice",
               "purchase-credit-memo",

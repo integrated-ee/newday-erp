@@ -34,7 +34,7 @@ public sealed class BankEntryRulesContractTests
     /// </summary>
     private static readonly string[] MainRules =
     [
-        "finance.due-date", "manufacturing.reserve-material", "numbering.series",
+        "finance.due-date", "follow-up.signals", "manufacturing.reserve-material", "numbering.series",
         "planning.cut-candidate-order", "planning.demand-order", "planning.draft-order-join", "planning.lot-size", "planning.sourcing-choice", "planning.supply-order",
         "projects.invoice-line-text", "purchase.price", "reporting.annual-report-line", "sales.price",
     ];

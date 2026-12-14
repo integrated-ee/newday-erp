@@ -614,6 +614,10 @@ public sealed class KeyFiguresService
         new("bank-proposals", BankReadNames.ProposalList, [], "Bank proposals to confirm", "Kinnitamata pangaettepanekud"),
         new("inbox", "inbox.items", [("status", "new")], "New in the inbox", "Uued sisendkaustas"),
         new("e-invoices", "e-invoice.inbound-list", [("status", "received")], "Received e-invoices", "Saabunud elektroonilised arved"),
+
+        // The sales assistant's list (spec sales-assistant decision 18): the query resolves $me to its reader, so the
+        // count is the reader's own follow-ups, 0 while the feature is off (the web hides a 0 item, HK85).
+        new("follow-ups", "follow-up.list", [("ownerId", "$me")], "Follow-ups", "Järelkontaktid"),
     ];
 
     /// <summary>
@@ -651,8 +655,19 @@ public sealed class KeyFiguresService
             }
 
             var filters = item.Filters.ToDictionary(f => f.Name, f => f.Value, StringComparer.Ordinal);
-            var page = await query.Read(_scope, new QueryRequest(filters, null, WorkCap + 1), cancellationToken).ConfigureAwait(false);
-            var count = page.Rows.Count + (page.Next is null ? 0 : 1);
+            int count;
+            try
+            {
+                var page = await query.Read(_scope, new QueryRequest(filters, null, WorkCap + 1), cancellationToken).ConfigureAwait(false);
+                count = page.Rows.Count + (page.Next is null ? 0 : 1);
+            }
+            catch (Exception e) when (e is QueryRefusedException or ReadLimitExceededException)
+            {
+                // A work item's filters are fixed, so a refusal means the list is larger than its read covers (e.g.
+                // follow-up.list-too-large): the item shows "more than the cap" instead of failing the home figures.
+                count = WorkCap + 1;
+            }
+
             work.Add(Work(item.Code, count, item.En, item.Et, Link(KeyFigureLinkKind.List, item.Query, item.Filters)));
         }
 

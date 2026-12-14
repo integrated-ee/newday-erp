@@ -98,6 +98,7 @@ public sealed partial class CompanyArchiveArchitectureTests
         ["NewDay.Modules.Planning:planning.read"] = Work.ReadsOnly,
         ["NewDay.Modules.Projects:projects.read"] = Work.ReadsOnly,
         ["NewDay.Modules.Reporting:read"] = Work.ReadsOnly,
+        ["NewDay.Modules.SalesAssistant:sales-assistant.read"] = Work.ReadsOnly,
         ["NewDay.Modules.TaxReturns:tax-returns.read"] = Work.ReadsOnly,
     };
 

@@ -48,7 +48,8 @@ public sealed class CrmCommandScopeTests
         var scope = Assert.Single(ScopeCatalog.Default.Scopes, s => s.Name == CrmWrite);
 
         Assert.False(string.IsNullOrWhiteSpace(scope.Description));
-        Assert.Equal(["contact.*", "crm.*"], scope.Commands.Order(StringComparer.Ordinal));
+        // Spec sales-assistant (#582): crm.write also covers a salesperson's follow-up feedback commands and the preview read (#743 m1).
+        Assert.Equal(["contact.*", "crm.*", "follow-up.complete", "follow-up.dismiss", "follow-up.preview", "follow-up.reopen", "follow-up.snooze"], scope.Commands.Order(StringComparer.Ordinal));
     }
 
     [Fact]

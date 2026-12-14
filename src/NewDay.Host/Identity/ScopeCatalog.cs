@@ -27,6 +27,12 @@ public static class NewDayScopes
     /// <summary>Contacts, interactions, opportunities and the sales pipeline (CRM).</summary>
     public const string CrmWrite = "crm.write";
 
+    /// <summary>
+    /// Sales manager: every salesperson's follow-ups and customers (spec sales-assistant decision 4): sales accounts,
+    /// recording the follow-up list and the read-side operation <c>follow-up.manage-all</c>.
+    /// </summary>
+    public const string CrmManage = "crm.manage";
+
     /// <summary>Memberships, roles and permission sets.</summary>
     public const string IdentityAdmin = "identity.admin";
 
@@ -233,7 +239,7 @@ public sealed partial class ScopeCatalog
             // countrypack.apply-additions and countrypack.record-additions-refusal have no scope on purpose (internal
             // commands, spec auto-pack-updates AP6): only the pack update worker runs them.
             new(NewDayScopes.SetupAdmin, "Set up companies, country packs, accounts, periods, tax, number series, schedules and the policy",
-                ["company.*", "countrypack.apply", "countrypack.acknowledge-update", "account.*", "dimension.*", "period.*", "year-end.close", "year-end.reopen", "year-end.hard-close", "finance.*", "tax.*", "currency.*", "posting.*", "posting-group.*", "number-series.*", "payment-terms.*", "payment-setup.*", "ledger-setup.*", "schedule.*", "calendar.*", "project.set-posting-setup", "project.set-billing-settings", "bank-account.*", "e-invoice.set-up", "feature.*", "release-ring.*", "policy.update", "schema.*", "rule-binding.*", "extensions.*"],
+                ["company.*", "countrypack.apply", "countrypack.acknowledge-update", "account.*", "dimension.*", "period.*", "year-end.close", "year-end.reopen", "year-end.hard-close", "finance.*", "tax.*", "currency.*", "posting.*", "posting-group.*", "number-series.*", "payment-terms.*", "payment-setup.*", "ledger-setup.*", "schedule.*", "calendar.*", "project.set-posting-setup", "project.set-billing-settings", "bank-account.*", "e-invoice.set-up", "feature.*", "release-ring.*", "policy.update", "schema.*", "rule-binding.*", "extensions.*", "follow-up.set-settings"],
                 Label("Company setup", "Ettevõtte seadistus")),
             new(NewDayScopes.CustomerWrite, "Create and change customers", ["customer.*"], Label("Customers", "Kliendid")),
             new(NewDayScopes.SalesPost, "Post sales invoices and credit memos, manage quotes, and bill recurring contracts",
@@ -284,7 +290,12 @@ public sealed partial class ScopeCatalog
                 ["sales.create-order", "sales.change-order", "sales.release-order", "sales.cancel-order", "sales.close-order", "sales.reopen-order"],
                 Label("Sales orders", "Müügitellimused")),
             new(NewDayScopes.SalesShip, "Post and reverse sales shipments and customer returns", ["sales.post-shipment", "sales.reverse-shipment", "sales.post-return-receipt", "sales.reverse-return-receipt"], Label("Shipments", "Lähetused")),
-            new(NewDayScopes.CrmWrite, "Manage contacts, interactions and opportunities", ["contact.*", "crm.*"], Label("Contacts and opportunities", "Kontaktid ja müügivõimalused")),
+            new(NewDayScopes.CrmWrite, "Manage contacts, interactions and opportunities, and act on one's own follow-ups",
+                ["contact.*", "crm.*", "follow-up.complete", "follow-up.snooze", "follow-up.dismiss", "follow-up.reopen", "follow-up.preview"],
+                Label("Contacts and opportunities", "Kontaktid ja müügivõimalused")),
+            new(NewDayScopes.CrmManage, "Sales manager: every salesperson's follow-ups and customers",
+                ["sales-account.*", "follow-up.record", "follow-up.manage-all"],
+                Label("Sales manager", "Müügijuht")),
             new(NewDayScopes.ResourceWrite, "Create and change resources, their prices and roles", ["resource.*", "resource-role.*"], Label("Resources", "Ressursid")),
             new(NewDayScopes.ProjectWrite, "Create and change projects and complete milestones", ["project.*"], Label("Projects", "Projektid")),
             new(NewDayScopes.ProjectPost, "Invoice projects and post their work in progress",

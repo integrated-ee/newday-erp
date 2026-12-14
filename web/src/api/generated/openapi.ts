@@ -3,6 +3,26 @@
 // tests/NewDay.Contracts.Tests), then run `npm run contracts:generate`.
 
 export interface paths {
+    "/follow-ups/preview": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Preview follow-ups
+         * @description The signals follow-up.record would be given for a day (asOf, default today) with the stored settings or unsaved ones, each marked open, refresh or unchanged, and the open follow-ups it would resolve. Works while the sales assistant is off. Writes nothing. A salesperson sees only their own signals; follow-up.manage-all sees every one.
+         */
+        post: operations["preview_follow_ups"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/vat/periods": {
         parameters: {
             query?: never;
@@ -462,6 +482,246 @@ export interface components {
                     [key: string]: string;
                 } | null;
             }[];
+        };
+        FollowUpPreviewRequest: {
+            /**
+             * As of
+             * Format: date
+             */
+            asOf: string | null;
+            /** Settings */
+            settings: {
+                /** Enabled */
+                enabled: boolean;
+                /** Record source */
+                recordSource: string;
+                /**
+                 * Rhythm basis
+                 * @enum {unknown}
+                 */
+                rhythmBasis: "auto" | "orders" | "invoices";
+                /** Rhythm min dates */
+                rhythmMinDates: number;
+                /** Rhythm factor */
+                rhythmFactor: number;
+                /** Rhythm min days */
+                rhythmMinDays: number;
+                /** Order rhythm */
+                orderRhythm: boolean;
+                /** Quote follow up */
+                quoteFollowUp: boolean;
+                /** Quote follow up days */
+                quoteFollowUpDays: number;
+                /** Quote expiring */
+                quoteExpiring: boolean;
+                /** Quote expiring days */
+                quoteExpiringDays: number;
+                /** Opportunity overdue */
+                opportunityOverdue: boolean;
+                /** Opportunity idle */
+                opportunityIdle: boolean;
+                /** Opportunity idle days */
+                opportunityIdleDays: number;
+                /** Turnover drop */
+                turnoverDrop: boolean;
+                /** Turnover drop percent */
+                turnoverDropPercent: number;
+                /** Turnover min previous */
+                turnoverMinPrevious: number;
+                /** Product group lost */
+                productGroupLost: boolean;
+                /** Key customer no meeting */
+                keyCustomerNoMeeting: boolean;
+                /** Key customer meeting days */
+                keyCustomerMeetingDays: number;
+                /** Key customer top n */
+                keyCustomerTopN: number | null;
+                /** Overdue suppress days */
+                overdueSuppressDays: number;
+                /** Done cooldown days */
+                doneCooldownDays: number;
+                /** Dismiss days */
+                dismissDays: number;
+                /** Seasonal */
+                seasonal: {
+                    /** Code */
+                    code: string;
+                    /** Name */
+                    name: string;
+                    /** Month */
+                    month: number;
+                    /** Day */
+                    day: number;
+                    /** Lead days */
+                    leadDays: number;
+                    /** Key customers only */
+                    keyCustomersOnly: boolean;
+                }[];
+            } | null;
+        };
+        FollowUpPreviewResult: {
+            /**
+             * As of
+             * Format: date
+             */
+            asOf: string;
+            /** Signals */
+            signals: {
+                /** Signal */
+                signal: {
+                    /** Target */
+                    target: {
+                        /**
+                         * Kind
+                         * @enum {unknown}
+                         */
+                        kind: "customer" | "contact";
+                        /**
+                         * Id
+                         * Format: uuid
+                         */
+                        id: string;
+                    };
+                    /**
+                     * Kind
+                     * @enum {unknown}
+                     */
+                    kind: "quote-follow-up" | "quote-expiring" | "opportunity-overdue" | "opportunity-idle" | "order-rhythm" | "turnover-drop" | "product-group-lost" | "key-customer-no-meeting" | "seasonal";
+                    /**
+                     * Subject id
+                     * Format: uuid
+                     */
+                    subjectId: string | null;
+                    /** Subject key */
+                    subjectKey: string | null;
+                    /** Owner id */
+                    ownerId: string | null;
+                    /** Score */
+                    score: number;
+                    /** Facts */
+                    facts: {
+                        /**
+                         * Quote id
+                         * Format: uuid
+                         * @default null
+                         */
+                        quoteId: string | null;
+                        /**
+                         * Quote no
+                         * @default null
+                         */
+                        quoteNo: string | null;
+                        /**
+                         * Quote date
+                         * Format: date
+                         * @default null
+                         */
+                        quoteDate: string | null;
+                        /**
+                         * Valid until
+                         * Format: date
+                         * @default null
+                         */
+                        validUntil: string | null;
+                        /**
+                         * Last contact on
+                         * Format: date
+                         * @default null
+                         */
+                        lastContactOn: string | null;
+                        /**
+                         * Opportunity id
+                         * Format: uuid
+                         * @default null
+                         */
+                        opportunityId: string | null;
+                        /**
+                         * Expected close date
+                         * Format: date
+                         * @default null
+                         */
+                        expectedCloseDate: string | null;
+                        /**
+                         * Created on
+                         * Format: date
+                         * @default null
+                         */
+                        createdOn: string | null;
+                        /**
+                         * Last order on
+                         * Format: date
+                         * @default null
+                         */
+                        lastOrderOn: string | null;
+                        /**
+                         * Usual interval days
+                         * @default null
+                         */
+                        usualIntervalDays: number | null;
+                        /**
+                         * Basis
+                         * @default null
+                         * @enum {string|null}
+                         */
+                        basis: "auto" | "orders" | "invoices" | null;
+                        /**
+                         * Quarter start
+                         * Format: date
+                         * @default null
+                         */
+                        quarterStart: string | null;
+                        /**
+                         * Net now
+                         * @default null
+                         */
+                        netNow: number | null;
+                        /**
+                         * Net year before
+                         * @default null
+                         */
+                        netYearBefore: number | null;
+                        /**
+                         * Drop percent
+                         * @default null
+                         */
+                        dropPercent: number | null;
+                        /**
+                         * Product group
+                         * @default null
+                         */
+                        productGroup: string | null;
+                        /**
+                         * Last invoiced on
+                         * Format: date
+                         * @default null
+                         */
+                        lastInvoicedOn: string | null;
+                        /**
+                         * Reminder code
+                         * @default null
+                         */
+                        reminderCode: string | null;
+                        /**
+                         * Due on
+                         * Format: date
+                         * @default null
+                         */
+                        dueOn: string | null;
+                    };
+                };
+                /**
+                 * Action
+                 * @enum {unknown}
+                 */
+                action: "open" | "refresh" | "unchanged";
+                /**
+                 * Follow up id
+                 * Format: uuid
+                 */
+                followUpId: string | null;
+            }[];
+            /** Would resolve */
+            wouldResolve: string[];
         };
         TaxPeriodSummary: {
             /** Return code */
@@ -3209,6 +3469,75 @@ export interface components {
 }
 export type $defs = Record<string, never>;
 export interface operations {
+    preview_follow_ups: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["FollowUpPreviewRequest"];
+            };
+        };
+        responses: {
+            /** @description The signals and the follow-ups that would resolve. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["FollowUpPreviewResult"];
+                };
+            };
+            /** @description The request is refused (follow-up.settings-invalid, follow-up.activity-not-ready, or a company decision rule's kernel.rule-provider-missing, kernel.rule-provider-failed, kernel.rule-result-invalid, kernel.rule-reads-exceeded). */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Not signed in (auth.unauthenticated). */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description The caller has no membership (auth.no-membership) or no role in the company (auth.not-permitted). */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description The read would exceed the row cap (read.too-many-rows). */
+            500: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description No kernel is configured on this server (read.not-available). */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+        };
+    };
     list_tax_periods: {
         parameters: {
             query?: never;
