@@ -475,7 +475,7 @@ public sealed class ScheduleRunner
         Guid? planId = null,
         Guid? commandId = null)
     {
-        var record = new RecordScheduleRun(commandId ?? Schedules.RecordId(tenant, company, code, occurrence), code, occurrence, outcome, planId, errors, count, through);
+        var record = new RecordScheduleRun(commandId ?? Schedules.RecordId(tenant, company, code, occurrence), code, occurrence, outcome, planId, [.. errors.Select(e => new ScheduleRunError(e.Code, e.Field, e.Rule, e.Args, null, e.Message, e.Suggestion))], count, through); // STUB (#741): still the pre-#741 shape until implemented
         var context = new CommandContext(
             tenant,
             company,

@@ -57,7 +57,7 @@ public sealed class SchemaFourUpgradeTests(Postgres postgres) : IClassFixture<Po
         new(Guid.NewGuid(), Vendor, vendorNo, date, date, [new PurchaseLine("Paper", 1m, 10m, EstonianAccounts.Purchases, EstonianTaxCategories.Standard)]);
 
     private static RecordScheduleRun Run(string code, int day) =>
-        new(Guid.NewGuid(), code, Monday.AddDays(day), ScheduleRunOutcome.Refused, null, [new TypedError("currency.not-found", "No such currency.")]);
+        new(Guid.NewGuid(), code, Monday.AddDays(day), ScheduleRunOutcome.Refused, null, [ScheduleRunError.Of(new TypedError("currency.not-found", "No such currency."))]);
 
     private static async Task RecordRunsAsync(PostgresKernel kernel, params RecordScheduleRun[] runs)
     {

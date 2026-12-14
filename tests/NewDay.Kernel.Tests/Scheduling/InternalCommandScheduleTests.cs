@@ -104,6 +104,12 @@ public sealed class InternalCommandScheduleTests
         Assert.Equal((field, "internal-command"), (error.Field, error.Rule));
     }
 
+    private static void AssertInternalRule(IReadOnlyList<ScheduleRunError> errors, string field)
+    {
+        var error = Assert.Single(errors, e => e.Code == ScheduleErrorCodes.CommandNotSchedulable);
+        Assert.Equal((field, "internal-command"), (error.Field, error.Rule));
+    }
+
     /// <summary>The scope catalog of these tests: the worker command needs <c>toy.worker</c>, the toy commands <c>toy.accounting</c>.</summary>
     private sealed class WorkerScopes : ICommandAccess
     {

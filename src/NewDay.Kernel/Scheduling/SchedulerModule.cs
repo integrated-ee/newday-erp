@@ -179,7 +179,7 @@ public sealed class SchedulerModule : IModule
 
     private static string Outcome(ScheduleRunOutcome outcome) => JsonNamingPolicy.KebabCaseLower.ConvertName(outcome.ToString());
 
-    private static string? Errors(IReadOnlyList<TypedError> errors) =>
+    private static string? Errors(IReadOnlyList<ScheduleRunError> errors) =>
         errors.Count == 0 ? null : string.Join("; ", errors.Select(e => e.Field is null ? $"{e.Code}: {e.Message}" : $"{e.Code} ({e.Field}): {e.Message}"));
 
     /// <summary>The company id of a run stream key (<c>{company}:{code}</c>), or null.</summary>
@@ -207,6 +207,13 @@ public static class ScheduleReadNames
     /// listed by the <see cref="RunList"/> list index (docs/specs/paged-read-models.md, open question 6).
     /// </summary>
     public const string RunRowCategory = "schedule.run-row";
+
+    /// <summary>
+    /// The list index of run states whose latest outcome is Refused and whose first stored error is not
+    /// <c>approval.rejected</c>: partition the company, sort key <c>RefusedSince</c> (else the last occurrence); the
+    /// schedule queue source pages it (spec currencies §8 decision 8, #740).
+    /// </summary>
+    public const string OpenRefusals = "schedule.open-refusals";
 }
 
 /// <summary>A row of <see cref="ScheduleReadNames.List"/>.</summary>
@@ -254,7 +261,8 @@ public sealed record ScheduleStepView(
 /// <param name="RunAsOnBehalfOf">The person that principal acted for, or null.</param>
 /// <param name="LastRunAt">The last recorded occurrence, or null.</param>
 /// <param name="LastOutcome">Its outcome, or null.</param>
-/// <param name="LastErrors">Its error codes and messages, or null.</param>
+/// <param name="LastErrors">Its errors as text (<c>{code} ({field})</c>, or as stored before #741), or null; for persons only.</param>
+/// <param name="LastStoredErrors">Its errors as stored errors (codes, fields, rules, args, suggested commands), or null.</param>
 [Label("en", "Schedule")]
 [Label("et", "Ajakava")]
 public sealed record ScheduleView(
@@ -268,7 +276,8 @@ public sealed record ScheduleView(
     [Label("en", "On behalf of"), Label("et", "Kelle nimel")] string? RunAsOnBehalfOf,
     [Label("en", "Last run"), Label("et", "Viimane käivitus"), Importance(FieldImportance.Primary)] DateTimeOffset? LastRunAt,
     [Label("en", "Last outcome"), Label("et", "Viimane tulemus"), Option("succeeded", "en", "Succeeded"), Option("succeeded", "et", "Õnnestus"), Option("refused", "en", "Refused"), Option("refused", "et", "Keelduti"), Option("missed", "en", "Missed"), Option("missed", "et", "Vahele jäänud"), Option("skipped", "en", "Skipped"), Option("skipped", "et", "Vahele jäetud")] string? LastOutcome,
-    [Label("en", "Last errors"), Label("et", "Viimased vead")] string? LastErrors);
+    [UntrustedText("stored before #741; may name a party or quote a remote answer")] [Label("en", "Last error text"), Label("et", "Viimaste vigade tekst")] string? LastErrors,
+    [Label("en", "Last errors"), Label("et", "Viimased vead")] IReadOnlyList<StoredError>? LastStoredErrors = null);
 
 /// <summary>A row of <see cref="ScheduleReadNames.RunList"/>, and the state of a <see cref="ScheduleReadNames.RunRowCategory"/> row.</summary>
 /// <param name="Id">The row key within the company: <c>{code}:{occurrence key}</c>.</param>
@@ -278,7 +287,8 @@ public sealed record ScheduleView(
 /// <param name="Count">How many occurrences the record covers (a Missed range); 1 otherwise.</param>
 /// <param name="Through">The last occurrence of a Missed range, or null.</param>
 /// <param name="PlanId">The occurrence's plan id, or null.</param>
-/// <param name="Errors">The error codes and messages of a refused occurrence, or null.</param>
+/// <param name="Errors">The errors as text (<c>{code} ({field})</c>, or as stored before #741), or null; for persons only.</param>
+/// <param name="StoredErrors">The errors as stored errors, or null (and for rows written before #741 until the projections are rebuilt).</param>
 [Label("en", "Schedule runs")]
 [Label("et", "Ajakava käivitused")]
 public sealed record ScheduleRunRow(
@@ -289,4 +299,5 @@ public sealed record ScheduleRunRow(
     [Label("en", "Occurrences"), Label("et", "Käivitusi")] int Count,
     [Label("en", "Through"), Label("et", "Kuni")] DateTimeOffset? Through,
     [Label("en", "Plan"), Label("et", "Plaan"), Hidden] Guid? PlanId,
-    [Label("en", "Errors"), Label("et", "Vead")] string? Errors);
+    [UntrustedText("stored before #741; may name a party or quote a remote answer")] [Label("en", "Error text"), Label("et", "Vigade tekst")] string? Errors,
+    [Label("en", "Errors"), Label("et", "Vead")] IReadOnlyList<StoredError>? StoredErrors = null);
