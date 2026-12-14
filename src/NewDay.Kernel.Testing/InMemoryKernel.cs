@@ -96,6 +96,13 @@ public sealed class InMemoryKernel : IKernel, IPlanLimits, IStateView, INumberSe
     /// <summary>The most steps one plan may take: <see cref="CommandPlan.DefaultMaxSteps"/>.</summary>
     public int MaxSteps => CommandPlan.DefaultMaxSteps;
 
+    /// <summary>
+    /// The most distinct names one plan may touch (docs/specs/slice-4/period-close.md decision 17, #318), as
+    /// <c>PostgresKernelOptions.MaxPlanFootprint</c>; <see cref="CommandPlan.DefaultMaxPlanFootprint"/> unless set.
+    /// </summary>
+    /// <remarks>#318 compile stub: the property exists; the kernel's runner does not enforce it yet.</remarks>
+    public int MaxPlanFootprint { get; init; } = CommandPlan.DefaultMaxPlanFootprint;
+
     /// <summary>The kernel's clock now (the system clock unless one was given), e.g. for a recent sign-in.</summary>
     public DateTimeOffset UtcNow => _time.GetUtcNow();
 

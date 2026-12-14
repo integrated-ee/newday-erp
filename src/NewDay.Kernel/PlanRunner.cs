@@ -30,8 +30,13 @@ public sealed class PlanRunner
     /// True when the kernel has an erasure log (spec personal-data decision 7); without one <c>person-data.erase</c> is
     /// refused <see cref="PersonalDataErrorCodes.ErasureLogMissing"/>.
     /// </param>
-    public PlanRunner(ModuleCatalog catalog, int maxSteps = CommandPlan.DefaultMaxSteps, TimeProvider? time = null, bool hasErasureLog = false)
+    /// <param name="maxPlanFootprint">
+    /// The most distinct names a plan may touch (docs/specs/slice-4/period-close.md decision 17, #318); a plan over it is
+    /// refused <see cref="KernelErrorCodes.PlanTooLarge"/>. #318 compile stub: accepted, not enforced yet.
+    /// </param>
+    public PlanRunner(ModuleCatalog catalog, int maxSteps = CommandPlan.DefaultMaxSteps, TimeProvider? time = null, bool hasErasureLog = false, int maxPlanFootprint = CommandPlan.DefaultMaxPlanFootprint)
     {
+        _ = maxPlanFootprint;
         _catalog = catalog ?? throw new ArgumentNullException(nameof(catalog));
         ArgumentOutOfRangeException.ThrowIfLessThan(maxSteps, 1);
         _maxSteps = maxSteps;

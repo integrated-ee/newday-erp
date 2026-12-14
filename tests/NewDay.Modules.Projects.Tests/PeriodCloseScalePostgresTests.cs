@@ -6,7 +6,9 @@ using NewDay.Kernel.Postgres;
 using NewDay.Kernel.Testing;
 using NewDay.Localization.EE;
 using NewDay.Modules.Finance;
+using NewDay.Modules.Payments;
 using NewDay.Modules.Sales;
+using static NewDay.Modules.Projects.Tests.PeriodCloseCandidates;
 using static NewDay.Modules.Projects.Tests.ProjectsTestData;
 
 namespace NewDay.Modules.Projects.Tests;
@@ -24,51 +26,59 @@ public sealed class DefaultSettingsPostgres : PostgresFixture, IAsyncLifetime
 }
 
 /// <summary>
-/// #318: <c>period.close</c> on a company with thousands of projects and open foreign-currency items, on the PostgreSQL
-/// kernel with every shipped module (<see cref="global::NewDay.Server.Distribution.Modules"/>).
+/// docs/specs/slice-4/period-close.md §9 (#318), the scale guard on PostgreSQL: <c>period.close</c> with every shipped
+/// module (<see cref="global::NewDay.Server.Distribution.Modules"/>) on a server with default settings. The close's
+/// advisory locks at commit (counted in the <c>BeforeCommit</c> hook) grow with the projects and items that can still
+/// block, never with history (PC89, PC94) and by at most the per-candidate costs of decisions 19 and 20 (PC90); a close
+/// over the footprint limit is refused before any lock (PC91); and the issue's reproduction commits within an absolute
+/// bound (PC95, performance run). The read-set sizes, lock counts and timings are written to the test output.
 /// <para>
-/// The close asks the <c>period.close-blockers</c> slot (docs/specs/slice-4/period-close.md, Model); its providers read
-/// through the close's read context, and phase 2 takes a shared advisory lock per read. Two companies in one database
-/// differ only in what the close should not have to pay for: the big one has many projects that never had any WIP activity
-/// and many more open USD invoices (all at the period-end rate, so none has a revaluation difference). Both have the same
-/// projects with WIP activity in November, their WIP posted as of 30 Nov, so neither has a hard blocker.
+/// Sizes: the correctness sizes are the spec's; each is the smallest that still separates "grows with history" from the
+/// slack: B's history (650 projects, 250 settled invoices) is ten times the 64-lock slack, L2 − L1 (40 active, 40 open)
+/// costs 200 locks by design against a bound of 264, and L3's 60 entries and 20 invoices after E are far below anything
+/// that would hide a per-project or per-entry regression.
 /// </para>
-/// <para>What the fix must give (the issue's expectation; spec "Known limits", read cost on big companies):</para>
-/// <list type="bullet">
-/// <item>the big company's close commits (or refuses with a typed error); it never throws, in particular never a raw
-/// PostgreSQL error such as 53200;</item>
-/// <item>its preview (the simulation of <c>period.close</c>) returns exactly what executing it returns (PC5);</item>
-/// <item>the advisory locks its commit transaction holds do not grow with the idle projects and the open items: at most
-/// <see cref="LockSlack"/> more than the small company's close holds.</item>
-/// </list>
-/// The read-set sizes, lock counts and timings are written to the test output.
 /// </summary>
 public sealed class PeriodCloseScalePostgresTests(DefaultSettingsPostgres postgres, ITestOutputHelper output) : IClassFixture<DefaultSettingsPostgres>
 {
-    /// <summary>
-    /// How many more advisory locks the big company's close may hold than the small one's. One
-    /// <c>max_locks_per_transaction</c> (default 64): far below what 2,900 idle projects or 1,980 open items cost when
-    /// each is a lock, and enough for a few per-currency or per-company rows.
-    /// </summary>
+    /// <summary>The slack of every bound: one <c>max_locks_per_transaction</c> (default 64).</summary>
     public const int LockSlack = 64;
 
-    private static readonly DateTimeOffset Now = new(2026, 12, 2, 8, 0, 0, TimeSpan.Zero);
-    private static readonly DateOnly Nov1 = new(2026, 11, 1);
+    private static readonly DateTimeOffset Now = new(2026, 12, 10, 8, 0, 0, TimeSpan.Zero);
 
-    // R1 may record at most 24 h a day: the active projects' hours are spread over November's working days.
-    private static readonly DateOnly[] WorkingDays =
-        [.. Enumerable.Range(1, 30).Select(d => new DateOnly(2026, 11, d)).Where(d => d.DayOfWeek is not (DayOfWeek.Saturday or DayOfWeek.Sunday))];
     private const string Usd = "USD";
 
     /// <summary>True in a performance run (environment variable <c>NEWDAY_PERFORMANCE=1</c>).</summary>
     public static bool PerformanceRun => Environment.GetEnvironmentVariable("NEWDAY_PERFORMANCE") == "1";
 
-    /// <summary>The sizes of the two companies.</summary>
-    /// <param name="Active">Projects with time approved in November and WIP posted as of 30 Nov, in both companies.</param>
-    /// <param name="Idle">Projects without any entry, in the big company only.</param>
-    /// <param name="SmallItems">Open USD invoices of the small company.</param>
-    /// <param name="BigItems">Open USD invoices of the big company.</param>
-    public sealed record Sizes(int Active, int Idle, int SmallItems, int BigItems);
+    /// <summary>What a company holds (§9's givens).</summary>
+    /// <param name="Active">Time-and-materials projects with time approved in November and WIP posted as of 30 Nov.</param>
+    /// <param name="Open">USD invoices posted 5 Nov at 0.92, open.</param>
+    /// <param name="Idle">History: projects without any entry.</param>
+    /// <param name="InvoicedOctober">History: time-and-materials projects with time in October invoiced in full in October, no WIP posted.</param>
+    /// <param name="InvoicedNov15">History: time-and-materials projects with time in early November invoiced in full on 15 Nov, no WIP posted.</param>
+    /// <param name="FixedInvoiced">History: fixed-price projects with a plan line dated in October, invoiced in full in October.</param>
+    /// <param name="PaidOctober">History: USD invoices posted 5 Oct and paid in full on 20 Oct.</param>
+    /// <param name="PaidNov20">History: USD invoices posted 5 Nov and paid in full on 20 Nov.</param>
+    /// <param name="EntriesPerActive">Time entries per active project (PC94: 3).</param>
+    /// <param name="ActiveInvoicedDec3">PC94's L3: each active project's November time invoiced on 3 Dec after its WIP was posted.</param>
+    public sealed record Shape(
+        int Active,
+        int Open,
+        int Idle = 0,
+        int InvoicedOctober = 0,
+        int InvoicedNov15 = 0,
+        int FixedInvoiced = 0,
+        int PaidOctober = 0,
+        int PaidNov20 = 0,
+        int EntriesPerActive = 1,
+        bool ActiveInvoicedDec3 = false);
+
+    private static Shape Small(bool performance) => performance ? new Shape(Active: 100, Open: 20) : new Shape(Active: 20, Open: 10);
+
+    private static Shape Big(bool performance) => performance
+        ? Small(true) with { Idle = 1_000, InvoicedOctober = 900, InvoicedNov15 = 100, FixedInvoiced = 900, PaidOctober = 2_000, PaidNov20 = 200 }
+        : Small(false) with { Idle = 100, InvoicedOctober = 100, InvoicedNov15 = 50, FixedInvoiced = 100, PaidOctober = 200, PaidNov20 = 50 };
 
     private sealed class FixedClock(DateTimeOffset now) : TimeProvider
     {
@@ -94,251 +104,464 @@ public sealed class PeriodCloseScalePostgresTests(DefaultSettingsPostgres postgr
             $"{Name}: preview {PreviewMs} ms ({Outcome(Preview)}), execute {ExecuteMs} ms ({(Thrown is null ? Outcome(Executed!) : Describe(Thrown))}), read set {ReadSet} [{ReadsByCategory}], advisory locks at commit {(LocksAtCommit is { } l ? l.ToString(CultureInfo.InvariantCulture) : "never reached")}, peak advisory locks seen {PeakLocks}, attempts [{string.Join(",", Attempts)}]");
     }
 
-    [Fact]
-    public async Task A_company_with_300_idle_projects_and_200_open_usd_invoices_closes_its_period_with_the_locks_of_a_small_one()
+    /// <summary>One database on the default-settings server, a kernel over it with every shipped module, and the hooks that count the close's locks.</summary>
+    private sealed class Harness : IAsyncDisposable
     {
-        // [SCENARIO] #318 at a size the correctness run affords (the 3,000-project company is the performance test below):
-        // 20 projects with WIP activity in both companies; the big one adds 300 idle projects and 190 more open USD
-        // invoices. Its close commits like the small one's, the preview equals the execution, and it holds at most
-        // LockSlack more advisory locks.
-        await AssertCloseScalesAsync(new Sizes(Active: 20, Idle: 300, SmallItems: 10, BigItems: 200));
+        private readonly HashSet<Guid> _closeIds = [];
+        private readonly Dictionary<Guid, List<int>> _attempts = [];
+        private readonly Dictionary<Guid, long> _locksAtCommit = [];
+
+        private Harness(string database) => Database = database;
+
+        public string Database { get; }
+
+        public PostgresKernel Kernel { get; private set; } = null!;
+
+        /// <summary>Every plan id a hook of this harness saw (PC91: the close's must never be among them).</summary>
+        public HashSet<Guid> HookedPlans { get; } = [];
+
+        public static async Task<Harness> StartAsync(PostgresFixture postgres, int? maxPlanFootprint = null)
+        {
+            var harness = new Harness(await postgres.CreateDatabaseAsync());
+            harness.Kernel = await harness.KernelAsync(maxPlanFootprint);
+            return harness;
+        }
+
+        /// <summary>Another kernel (app server) over the same database, with the same hooks and, when given, its own limit.</summary>
+        public async Task<PostgresKernel> KernelAsync(int? maxPlanFootprint)
+        {
+            var hooks = new KernelTestHooks
+            {
+                BetweenPhases = (plan, attempt, _) =>
+                {
+                    lock (_attempts)
+                    {
+                        HookedPlans.Add(plan.PlanId);
+                        if (_closeIds.Contains(plan.PlanId))
+                        {
+                            _attempts[plan.PlanId].Add(attempt);
+                        }
+                    }
+
+                    return Task.CompletedTask;
+                },
+                BeforeCommit = async (plan, _, ct) =>
+                {
+                    lock (_attempts)
+                    {
+                        HookedPlans.Add(plan.PlanId);
+                    }
+
+                    if (_closeIds.Contains(plan.PlanId))
+                    {
+                        // Every lock of the plan is held here: after the writes, before COMMIT. Nothing else runs.
+                        await using var connection = new NpgsqlConnection(Database);
+                        await connection.OpenAsync(ct);
+                        _locksAtCommit[plan.PlanId] = await AdvisoryLocksAsync(connection, ct);
+                    }
+                },
+            };
+
+            // Plans of the set-up hold up to 100 commands and their follow-ups.
+            var options = new PostgresKernelOptions
+            {
+                Time = new FixedClock(Now),
+                Hooks = hooks,
+                MaxSteps = 5_000,
+                MaxPlanFootprint = maxPlanFootprint ?? CommandPlan.DefaultMaxPlanFootprint,
+            };
+
+            return await PostgresKernel.CreateAsync(Database, global::NewDay.Server.Distribution.Modules(), options, Ct);
+        }
+
+        /// <summary>Simulates, then executes <c>period.close</c> November for the company on <paramref name="kernel"/>, sampling pg_locks meanwhile.</summary>
+        public async Task<CloseRun> CloseAsync(CommandContext context, string name, PostgresKernel? kernel = null)
+        {
+            kernel ??= Kernel;
+            var close = new ClosePeriod(Id(), Nov1);
+            lock (_attempts)
+            {
+                _closeIds.Add(close.CommandId);
+                _attempts[close.CommandId] = [];
+            }
+
+            var watch = Stopwatch.StartNew();
+            var preview = await kernel.SimulateAsync(context, CommandPlan.Of(close with { CommandId = Id() }), Ct);
+            var previewMs = watch.ElapsedMilliseconds;
+            var distinct = preview.Steps.SelectMany(s => s.Reads).Select(r => r.Stream).Distinct().ToArray();
+            var byCategory = string.Join(", ", distinct
+                .GroupBy(s => s.Category, StringComparer.Ordinal)
+                .OrderByDescending(g => g.Count())
+                .ThenBy(g => g.Key, StringComparer.Ordinal)
+                .Select(g => string.Create(CultureInfo.InvariantCulture, $"{g.Key} {g.Count()}")));
+
+            using var stop = CancellationTokenSource.CreateLinkedTokenSource(Ct);
+            var sampler = SamplePeakLocksAsync(Database, stop.Token);
+            ExecutionResult? executed = null;
+            Exception? thrown = null;
+            watch.Restart();
+            try
+            {
+                executed = await kernel.ExecuteAsync(context, CommandPlan.Of(close), Ct);
+            }
+#pragma warning disable CA1031 // What the close throws is the finding; the test reports and asserts on it.
+            catch (Exception e)
+#pragma warning restore CA1031
+            {
+                thrown = e;
+            }
+
+            var executeMs = watch.ElapsedMilliseconds;
+            await stop.CancelAsync();
+            var peak = await sampler;
+            return new CloseRun(
+                name,
+                preview,
+                executed,
+                thrown,
+                distinct.Length,
+                byCategory,
+                _locksAtCommit.TryGetValue(close.CommandId, out var l) ? l : null,
+                peak,
+                previewMs,
+                executeMs,
+                _attempts[close.CommandId]);
+        }
+
+        public async ValueTask DisposeAsync() => await Kernel.DisposeAsync();
+    }
+
+    // ---- PC89 ----------------------------------------------------------------------------------------------------------
+
+    [Fact]
+    public async Task PC89_history_adds_no_more_than_the_slack_to_the_close()
+    {
+        // [SCENARIO] PC89 (correctness size): S 20 active, 10 open; B the same plus 100 idle, 100 invoiced in October,
+        // 50 invoiced 15 Nov, 100 invoiced fixed-price projects, 200 USD invoices paid in October and 50 paid 20 Nov.
+        await AssertHistoryAddsNoLocksAsync(performance: false);
     }
 
     [Fact(Skip = "Performance test: run with NEWDAY_PERFORMANCE=1 and --filter Category=Performance.", SkipUnless = nameof(PerformanceRun))]
     [Trait("Category", "Performance")]
-    public async Task A_company_with_3000_projects_and_2000_open_usd_invoices_closes_its_period_without_a_postgres_error()
+    public async Task PC89_performance_history_of_3000_projects_adds_no_more_than_the_slack_to_the_close()
     {
-        // [SCENARIO] #318 at the issue's size: 3,000 projects (100 with WIP activity in November, 2,900 idle) and 2,000
-        // open USD invoices, against 100 projects and 20 invoices. On a default server (64 locks per transaction × about
-        // 120 backends) a lock per read cannot fit; the close must commit or refuse with a typed error, never throw
-        // 53200, its preview must equal its execution, and its locks must not grow with the idle projects and the items.
-        await AssertCloseScalesAsync(new Sizes(Active: 100, Idle: 2_900, SmallItems: 20, BigItems: 2_000));
+        // [SCENARIO] PC89 (performance run): S 100 active, 20 open; B the same plus 1,000 idle, 900 invoiced in October,
+        // 100 invoiced 15 Nov, 900 invoiced fixed-price projects, 2,000 USD invoices paid in October and 200 paid 20 Nov.
+        await AssertHistoryAddsNoLocksAsync(performance: true);
     }
 
-    private async Task AssertCloseScalesAsync(Sizes sizes)
+    private async Task AssertHistoryAddsNoLocksAsync(bool performance)
     {
-        var database = await postgres.CreateDatabaseAsync();
-        await LogServerSettingsAsync(database);
+        await using var harness = await Harness.StartAsync(postgres);
+        await LogServerSettingsAsync(harness.Database);
+        var small = NewContext();
+        var big = NewContext();
+        await GivenAsync(harness.Kernel, small, Small(performance), "small");
+        await GivenAsync(harness.Kernel, big, Big(performance), "big");
 
-        var closeIds = new HashSet<Guid>();
-        var attempts = new Dictionary<Guid, List<int>>();
-        var locksAtCommit = new Dictionary<Guid, long>();
-        var hooks = new KernelTestHooks
-        {
-            BetweenPhases = (plan, attempt, _) =>
-            {
-                if (closeIds.Contains(plan.PlanId))
-                {
-                    lock (attempts)
-                    {
-                        attempts[plan.PlanId].Add(attempt);
-                    }
-                }
+        var smallRun = Report(await harness.CloseAsync(small, "S"));
+        var bigRun = Report(await harness.CloseAsync(big, "B"));
 
-                return Task.CompletedTask;
-            },
-            BeforeCommit = async (plan, _, ct) =>
-            {
-                if (closeIds.Contains(plan.PlanId))
-                {
-                    // Every lock of the plan is held here: after the writes, before COMMIT. Nothing else runs.
-                    await using var connection = new NpgsqlConnection(database);
-                    await connection.OpenAsync(ct);
-                    locksAtCommit[plan.PlanId] = await AdvisoryLocksAsync(connection, ct);
-                }
-            },
-        };
-
-        // Plans of the set-up hold up to 100 commands and their follow-ups.
-        await using var kernel = await PostgresKernel.CreateAsync(
-            database,
-            global::NewDay.Server.Distribution.Modules(),
-            new PostgresKernelOptions { Time = new FixedClock(Now), Hooks = hooks, MaxSteps = 5_000 },
-            Ct);
-
-        var small = TestContexts.Default with { Company = new CompanyId(Guid.NewGuid()) };
-        var big = TestContexts.Default with { Company = new CompanyId(Guid.NewGuid()) };
-
-        var setup = Stopwatch.StartNew();
-        await GivenCompanyAsync(kernel, small, sizes.Active, idle: 0, sizes.SmallItems);
-        var smallSetup = setup.ElapsedMilliseconds;
-        setup.Restart();
-        await GivenCompanyAsync(kernel, big, sizes.Active, sizes.Idle, sizes.BigItems);
-        var bigSetup = setup.ElapsedMilliseconds;
-        output.WriteLine(string.Create(CultureInfo.InvariantCulture, $"Set-up: small company ({sizes.Active} projects, {sizes.SmallItems} USD invoices) {smallSetup} ms; big company ({sizes.Active + sizes.Idle} projects, {sizes.BigItems} USD invoices) {bigSetup} ms"));
-
-        var smallRun = await CloseAsync(kernel, database, small, "small", closeIds, attempts, locksAtCommit);
-        output.WriteLine(smallRun.Line());
-        var bigRun = await CloseAsync(kernel, database, big, "big", closeIds, attempts, locksAtCommit);
-        output.WriteLine(bigRun.Line());
-
-        // The small company is the baseline: it must close (no hard blocker), or the givens are wrong.
-        Assert.True(smallRun.Thrown is null, $"The small company's close threw: {Describe(smallRun.Thrown)}");
-        var smallClosed = AssertClosed(smallRun.Executed!, "small");
-        AssertPreviewEqualsExecution(smallRun);
-
-        // The big company: never a raw database error, the same outcome as its preview, and the small one's locks.
+        var smallClosed = AssertCommitted(smallRun);
+        var bigClosed = AssertCommitted(bigRun);
+        Assert.Equal(Json(smallClosed.Warnings), Json(bigClosed.Warnings));
+        var (smallLocks, bigLocks) = (smallRun.LocksAtCommit!.Value, bigRun.LocksAtCommit!.Value);
         Assert.True(
-            bigRun.Thrown is null,
-            $"period.close on the big company must commit or refuse with a typed error, but it threw {Describe(bigRun.Thrown)}. {bigRun.Line()}");
-        var executed = bigRun.Executed!;
-        if (executed.Committed)
-        {
-            // Idle projects and items without a revaluation difference raise nothing: the same warnings as the small one.
-            Assert.Equal(Json(smallClosed.Warnings), Json(AssertClosed(executed, "big").Warnings));
-        }
-        else
-        {
-            Assert.NotEmpty(executed.Errors);
-            Assert.All(executed.Errors, e => Assert.False(string.IsNullOrEmpty(e.Code), $"A refusal is a typed error with a code: {Json(executed.Errors)}"));
-        }
-
-        AssertPreviewEqualsExecution(bigRun);
-        if (executed.Committed)
-        {
-            // Both closes see the same blockers (the same active projects and no revaluation difference), so a refusal of
-            // one and not the other would show; for the lock bound both must have reached their commit.
-            var smallLocks = smallRun.LocksAtCommit ?? throw new Xunit.Sdk.XunitException("The small close committed without passing its BeforeCommit hook.");
-            var bigLocks = bigRun.LocksAtCommit ?? throw new Xunit.Sdk.XunitException("The big close committed without passing its BeforeCommit hook.");
-            Assert.True(
-                bigLocks <= smallLocks + LockSlack,
-                string.Create(CultureInfo.InvariantCulture, $"The big company's close held {bigLocks} advisory locks at commit, the small one's {smallLocks}: {sizes.Idle} idle projects and {sizes.BigItems - sizes.SmallItems} more open USD invoices may add at most {LockSlack}. {bigRun.Line()}"));
-        }
+            bigLocks <= smallLocks + LockSlack,
+            Inv($"B's close held {bigLocks} advisory locks at commit, S's {smallLocks}: its history may add at most {LockSlack}. {bigRun.Line()}"));
     }
 
-    private static PeriodClosed AssertClosed(ExecutionResult result, string name)
+    // ---- PC90 ----------------------------------------------------------------------------------------------------------
+
+    [Fact]
+    public async Task PC90_the_close_grows_by_at_most_four_locks_per_active_project_and_one_per_open_item()
     {
-        // The active projects' WIP is posted and no USD item has a revaluation difference: no hard blocker.
-        Assert.True(result.Committed && result.Succeeded, $"The {name} company's close must commit (it has no hard blocker), but got {Json(result.Errors)}");
-        var closed = Assert.Single(result.Events.Select(e => e.Event).OfType<PeriodClosed>());
-        Assert.Equal(Nov1, closed.Start);
-        return closed;
+        // [SCENARIO] PC90: L1 20 active, 10 open; L2 60 active, 50 open; no history. locks(L2) − locks(L1) ≤ 4 × 40 + 1 × 40
+        // + 64. Today's close already pays these costs; the bound catches a candidate or an item that costs more.
+        await using var harness = await Harness.StartAsync(postgres);
+        var l1 = NewContext();
+        var l2 = NewContext();
+        await GivenAsync(harness.Kernel, l1, new Shape(Active: 20, Open: 10), "L1");
+        await GivenAsync(harness.Kernel, l2, new Shape(Active: 60, Open: 50), "L2");
+
+        var run1 = Report(await harness.CloseAsync(l1, "L1"));
+        var run2 = Report(await harness.CloseAsync(l2, "L2"));
+
+        _ = AssertCommitted(run1);
+        _ = AssertCommitted(run2);
+        const int bound = (4 * 40) + (1 * 40) + LockSlack;
+        var growth = run2.LocksAtCommit!.Value - run1.LocksAtCommit!.Value;
+        Assert.True(growth <= bound, Inv($"locks(L2) − locks(L1) = {growth}, more than {bound}. {run1.Line()} {run2.Line()}"));
     }
 
-    private static void AssertPreviewEqualsExecution(CloseRun run)
+    // ---- PC91 ----------------------------------------------------------------------------------------------------------
+
+    [Fact]
+    public async Task PC91_a_close_over_the_footprint_limit_is_refused_before_any_lock_and_November_stays_open()
     {
+        // [SCENARIO] PC91 (PostgreSQL): B of PC89, the kernel's limit 100. Simulate and execute give kernel.plan-too-large
+        // (limit 100, command period.close); nothing is thrown; the close's BetweenPhases and BeforeCommit hooks never run
+        // and no advisory lock is held for it while the call runs; November is still open.
+        await using var harness = await Harness.StartAsync(postgres);
+        var big = NewContext();
+        await GivenAsync(harness.Kernel, big, Big(performance: false), "B");
+        await using var limited = await harness.KernelAsync(maxPlanFootprint: 100);
+
+        var run = Report(await harness.CloseAsync(big, "B, limit 100", limited));
+
+        Assert.True(run.Thrown is null, $"Nothing is thrown, but got {Describe(run.Thrown)}");
+        AssertTooLarge(run.Preview, 100);
+        AssertTooLarge(run.Executed!, 100);
+        Assert.Empty(run.Attempts);
+        Assert.Null(run.LocksAtCommit);
+        Assert.Equal(0L, run.PeakLocks);
+
+        // November is still open: the kernel without the limit closes it.
+        var closed = await harness.Kernel.ExecuteAsync(big, CommandPlan.Of(new ClosePeriod(Id(), Nov1)), Ct);
+        Assert.True(closed.Committed && closed.Succeeded, $"November is still open and closes without the limit: {Json(closed.Errors)}");
+    }
+
+    [Fact]
+    public void PC91_in_memory_a_close_over_the_footprint_limit_gives_the_same_refusal()
+    {
+        // [SCENARIO] PC91 (in memory): 40 active projects (four names each at least: over 100 on their own), limit 100.
+        var kernel = new InMemoryKernel(ModuleCatalog.Build(AllModules())) { MaxPlanFootprint = 100 };
+        Given(kernel, TestContexts.Default, [.. Resources(), .. WipSetup()]);
+        foreach (var code in Enumerable.Range(1, 40).Select(i => Inv($"ACT-{i:D4}")))
+        {
+            Given(kernel, TestContexts.Default, [Tm(code), .. ApprovedTime(code, Nov3, 0.25m), Wip(Nov30, project: code)]);
+        }
+
+        var before = (kernel.Log.Count, Json(kernel.Streams().Select(s => new { s.Key, s.Value.Version })));
+
+        var simulated = kernel.Simulate(TestContexts.Default, CommandPlan.Of(new ClosePeriod(Id(), Nov1)));
+        var executed = kernel.Execute(TestContexts.Default, CommandPlan.Of(new ClosePeriod(Id(), Nov1)));
+
+        AssertTooLarge(simulated, 100);
+        AssertTooLarge(executed, 100);
+        Assert.Equal(before, (kernel.Log.Count, Json(kernel.Streams().Select(s => new { s.Key, s.Value.Version }))));
+    }
+
+    // ---- PC94 ----------------------------------------------------------------------------------------------------------
+
+    [Fact]
+    public async Task PC94_entries_invoiced_after_the_period_end_cost_one_lock_each_and_one_per_invoice()
+    {
+        // [SCENARIO] PC94: L1 of PC90 with 3 time entries per active project (60 entries); L3 the same, but each project's
+        // November time invoiced on 3 Dec after its WIP was posted as of 30 Nov (20 invoices, k = 60). Both commit (L3's
+        // WIP as of 30 Nov equals its posted WIP); locks(L3) − locks(L1) ≤ k + 20 + 64.
+        await using var harness = await Harness.StartAsync(postgres);
+        var l1 = NewContext();
+        var l3 = NewContext();
+        await GivenAsync(harness.Kernel, l1, new Shape(Active: 20, Open: 10, EntriesPerActive: 3), "L1");
+        await GivenAsync(harness.Kernel, l3, new Shape(Active: 20, Open: 10, EntriesPerActive: 3, ActiveInvoicedDec3: true), "L3");
+
+        var run1 = Report(await harness.CloseAsync(l1, "L1"));
+        var run3 = Report(await harness.CloseAsync(l3, "L3"));
+
+        _ = AssertCommitted(run1);
+        _ = AssertCommitted(run3);
+        const int k = 60;
+        const int bound = k + 20 + LockSlack;
+        var growth = run3.LocksAtCommit!.Value - run1.LocksAtCommit!.Value;
+        Assert.True(growth <= bound, Inv($"locks(L3) − locks(L1) = {growth}, more than {bound}. {run1.Line()} {run3.Line()}"));
+    }
+
+    // ---- PC95 ----------------------------------------------------------------------------------------------------------
+
+    [Fact(Skip = "Performance test: run with NEWDAY_PERFORMANCE=1 and --filter Category=Performance.", SkipUnless = nameof(PerformanceRun))]
+    [Trait("Category", "Performance")]
+    public async Task PC95_the_issue_reproduction_commits_within_the_absolute_bound()
+    {
+        // [SCENARIO] PC95: one company with 100 active projects, 2,900 idle projects and 2,000 open USD invoices. Commits,
+        // the preview equals the execution, nothing is thrown, locks at commit ≤ fixed + 4 × 100 + 1 × 2,000 + 64, where
+        // fixed is the locks at commit of a company with the same set-up and no projects or invoices, in the same run.
+        await using var harness = await Harness.StartAsync(postgres);
+        await LogServerSettingsAsync(harness.Database);
+        var empty = NewContext();
+        var issue = NewContext();
+        await GivenAsync(harness.Kernel, empty, new Shape(Active: 0, Open: 0), "fixed");
+        await GivenAsync(harness.Kernel, issue, new Shape(Active: 100, Open: 2_000, Idle: 2_900), "issue");
+
+        var fixedRun = Report(await harness.CloseAsync(empty, "fixed"));
+        var run = Report(await harness.CloseAsync(issue, "issue"));
+
+        _ = AssertCommitted(fixedRun);
+        _ = AssertCommitted(run);
+        var bound = fixedRun.LocksAtCommit!.Value + (4 * 100) + (1 * 2_000) + LockSlack;
+        Assert.True(run.LocksAtCommit!.Value <= bound, Inv($"The close held {run.LocksAtCommit} advisory locks at commit, more than {bound}. {run.Line()}"));
+    }
+
+    // ---- assertions ----------------------------------------------------------------------------------------------------
+
+    private CloseRun Report(CloseRun run)
+    {
+        output.WriteLine(run.Line());
+        return run;
+    }
+
+    /// <summary>Nothing thrown; the close committed <c>period.closed</c>; the preview equals the execution; the hook counted its locks.</summary>
+    private static PeriodClosed AssertCommitted(CloseRun run)
+    {
+        Assert.True(run.Thrown is null, $"{run.Name}: period.close must commit or refuse with a typed error, but it threw {Describe(run.Thrown)}. {run.Line()}");
         var executed = run.Executed!;
+        Assert.True(executed.Committed && executed.Succeeded, $"{run.Name}: the close must commit (no hard blocker), but got {Json(executed.Errors)}");
+        var closed = Assert.Single(executed.Events.Select(e => e.Event).OfType<PeriodClosed>());
+        Assert.Equal(Nov1, closed.Start);
         Assert.False(run.Preview.Committed);
         Assert.Equal(executed.Succeeded, run.Preview.Succeeded);
         Assert.Equal(Json(run.Preview.Events), Json(executed.Events));
         Assert.Equal(Json(run.Preview.Errors), Json(executed.Errors));
+        Assert.True(run.LocksAtCommit is not null, $"{run.Name}: the close committed without passing its BeforeCommit hook.");
+        return closed;
     }
 
-    /// <summary>Simulates, then executes <c>period.close</c> November for the company, sampling pg_locks meanwhile.</summary>
-    private static async Task<CloseRun> CloseAsync(
-        PostgresKernel kernel,
-        string database,
-        CommandContext context,
-        string name,
-        HashSet<Guid> closeIds,
-        Dictionary<Guid, List<int>> attempts,
-        Dictionary<Guid, long> locksAtCommit)
+    private static void AssertTooLarge(ExecutionResult result, int limit)
     {
-        var close = new ClosePeriod(Id(), Nov1);
+        Assert.False(result.Committed, "A close over the footprint limit must not commit.");
+        var error = Assert.Single(result.Errors);
+        Assert.Equal((KernelErrorCodes.PlanTooLarge, (string?)null, "plan-footprint", (string?)null), (error.Code, error.Field, error.Rule, error.Suggestion?.Command));
+        Assert.Equal(
+            Json(new SortedDictionary<string, string>(StringComparer.Ordinal) { ["command"] = "period.close", ["limit"] = limit.ToString(CultureInfo.InvariantCulture) }),
+            Json(new SortedDictionary<string, string>(error.Args!.ToDictionary(), StringComparer.Ordinal)));
+        Assert.Empty(result.Events);
+    }
+
+    // ---- givens --------------------------------------------------------------------------------------------------------
+
+    private static CommandContext NewContext() => TestContexts.Default with { Company = new CompanyId(Guid.NewGuid()) };
+
+    private static string Inv(FormattableString text) => FormattableString.Invariant(text);
+
+    /// <summary>Working days of a month: R1 records a quarter hour per entry, spread over them.</summary>
+    private static DateOnly[] WorkingDays(int month, int lastDay = 31) =>
+        [.. Enumerable.Range(1, lastDay).Where(d => d <= DateTime.DaysInMonth(2026, month)).Select(d => new DateOnly(2026, month, d)).Where(d => d.DayOfWeek is not (DayOfWeek.Saturday or DayOfWeek.Sunday))];
+
+    /// <summary>§9's set-up, then the company's projects and invoices.</summary>
+    private async Task GivenAsync(PostgresKernel kernel, CommandContext context, Shape shape, string name)
+    {
         var watch = Stopwatch.StartNew();
-        var preview = await kernel.SimulateAsync(context, CommandPlan.Of(close with { CommandId = Id() }), Ct);
-        var previewMs = watch.ElapsedMilliseconds;
-        var reads = preview.Steps.SelectMany(s => s.Reads).ToArray();
-        var distinct = reads.Select(r => r.Stream).Distinct().ToArray();
-        var byCategory = string.Join(", ", distinct
-            .GroupBy(s => s.ToString().Split('/')[0], StringComparer.Ordinal)
-            .OrderByDescending(g => g.Count())
-            .ThenBy(g => g.Key, StringComparer.Ordinal)
-            .Select(g => string.Create(CultureInfo.InvariantCulture, $"{g.Key} {g.Count()}")));
-
-        lock (attempts)
-        {
-            closeIds.Add(close.CommandId);
-            attempts[close.CommandId] = [];
-        }
-
-        using var stop = CancellationTokenSource.CreateLinkedTokenSource(Ct);
-        var sampler = SamplePeakLocksAsync(database, stop.Token);
-        ExecutionResult? executed = null;
-        Exception? thrown = null;
-        watch.Restart();
-        try
-        {
-            executed = await kernel.ExecuteAsync(context, CommandPlan.Of(close), Ct);
-        }
-#pragma warning disable CA1031 // What the close throws is the finding; the test reports and asserts on it.
-        catch (Exception e)
-#pragma warning restore CA1031
-        {
-            thrown = e;
-        }
-
-        var executeMs = watch.ElapsedMilliseconds;
-        await stop.CancelAsync();
-        var peak = await sampler;
-        return new CloseRun(
-            name,
-            preview,
-            executed,
-            thrown,
-            distinct.Length,
-            byCategory,
-            locksAtCommit.TryGetValue(close.CommandId, out var l) ? l : null,
-            peak,
-            previewMs,
-            executeMs,
-            attempts[close.CommandId]);
-    }
-
-    /// <summary>Company, pack, customer C, calendar, R1, the WIP accounts and setup, USD, then the projects and invoices.</summary>
-    private static async Task GivenCompanyAsync(PostgresKernel kernel, CommandContext context, int active, int idle, int items)
-    {
         await RunAsync(kernel, context, new CreateCompany(Id(), context.Company.Value, "Demo OÜ", "12345678", Eur, "EE", new DateOnly(2026, 1, 1)));
         await RunAsync(kernel, context, ApplyPack());
         await RunAsync(kernel, context, [NewCustomer(), NewCalendar(), NewR1(), .. WipSetup()]);
+
+        // USD at 0.92 on 1 Nov and 30 Nov (§9); also from 1 Oct, which the history's October invoices and payments need.
         await RunAsync(
             kernel,
             context,
             new CreateCurrency(Id(), Usd, "US dollar", 2),
+            new SetExchangeRate(Id(), Usd, Oct1, 0.92m),
             new SetExchangeRate(Id(), Usd, Nov1, 0.92m),
             new SetExchangeRate(Id(), Usd, Nov30, 0.92m));
 
-        // Projects with activity: time on 2 Nov, approved, WIP posted as of 30 Nov (no project.wip-not-posted).
-        var activeCodes = Enumerable.Range(1, active).Select(i => string.Create(CultureInfo.InvariantCulture, $"ACT-{i:D4}")).ToArray();
-        foreach (var batch in activeCodes.Chunk(100))
+        var november = WorkingDays(11);
+        var october = WorkingDays(10);
+        var earlyNovember = WorkingDays(11, lastDay: 13);
+
+        // Active: time approved in November, WIP posted as of 30 Nov; in L3 then invoiced on 3 Dec.
+        await ProjectsAsync(kernel, context, Codes("ACT", shape.Active), november, shape.EntriesPerActive, async batch =>
         {
-            await RunAsync(kernel, context, [.. batch.Select(NewProject)]);
-            var entries = batch.Select(code => (Code: code, Entry: Id())).ToArray();
-            await RunAsync(kernel, context, [.. entries.Select((e, i) => Time(e.Entry, R1, Dev, WorkingDays[i % WorkingDays.Length], 1m, "Work", project: e.Code))]);
-            await RunAsync(kernel, context, new ApproveProjectEntries(Id(), [.. entries.Select(e => e.Entry)]));
             foreach (var wip in batch.Chunk(50))
             {
                 await RunAsync(kernel, context, [.. wip.Select(code => Wip(Nov30, project: code))]);
             }
+
+            if (shape.ActiveInvoicedDec3)
+            {
+                foreach (var invoices in batch.Chunk(25))
+                {
+                    await RunAsync(kernel, context, [.. invoices.Select(code => InvoiceTm(Nov30, Dec3, project: code))]);
+                }
+            }
+        });
+
+        // History.
+        foreach (var batch in Codes("IDLE", shape.Idle).Chunk(100))
+        {
+            await RunAsync(kernel, context, [.. batch.Select(Tm)]);
         }
 
-        // Projects that never had an entry.
-        var idleCodes = Enumerable.Range(1, idle).Select(i => string.Create(CultureInfo.InvariantCulture, $"IDLE-{i:D4}"));
-        foreach (var batch in idleCodes.Chunk(100))
+        await ProjectsAsync(kernel, context, Codes("OCT", shape.InvoicedOctober), october, 1, async batch =>
         {
-            await RunAsync(kernel, context, [.. batch.Select(NewProject)]);
+            foreach (var invoices in batch.Chunk(25))
+            {
+                await RunAsync(kernel, context, [.. invoices.Select(code => InvoiceTm(Oct31, Oct31, project: code))]);
+            }
+        });
+
+        await ProjectsAsync(kernel, context, Codes("N15", shape.InvoicedNov15), earlyNovember, 1, async batch =>
+        {
+            foreach (var invoices in batch.Chunk(25))
+            {
+                await RunAsync(kernel, context, [.. invoices.Select(code => InvoiceTm(new DateOnly(2026, 11, 15), new DateOnly(2026, 11, 15), project: code))]);
+            }
+        });
+
+        foreach (var batch in Codes("FIX", shape.FixedInvoiced).Chunk(50))
+        {
+            await RunAsync(kernel, context, [.. batch.Select(code => Fixed(code, new ProjectBillingPlanLine("F1", "October instalment", 1000.00m, Oct15)))]);
+            foreach (var invoices in batch.Chunk(25))
+            {
+                await RunAsync(kernel, context, [.. invoices.Select(code => InvoicePlan(code, Oct20, "F1"))]);
+            }
         }
 
-        // Open USD invoices posted 5 Nov at 0.92; the 30 Nov rate is 0.92 too, so none has a revaluation difference.
-        foreach (var batch in Enumerable.Range(0, items).Chunk(50))
+        // USD invoices: open (5 Nov), paid in October (5 Oct, paid 20 Oct) and paid 20 Nov (5 Nov).
+        foreach (var batch in Enumerable.Range(0, shape.Open).Chunk(50))
         {
-            await RunAsync(kernel, context, [.. batch.Select(_ => UsdInvoice())]);
+            await RunAsync(kernel, context, [.. batch.Select(_ => UsdInvoice(Nov5))]);
+        }
+
+        await PaidAsync(kernel, context, shape.PaidOctober, new DateOnly(2026, 10, 5), Oct20);
+        await PaidAsync(kernel, context, shape.PaidNov20, Nov5, Nov20);
+        output.WriteLine(Inv($"Set-up {name}: {shape} in {watch.ElapsedMilliseconds} ms"));
+    }
+
+    private static string[] Codes(string prefix, int count) => [.. Enumerable.Range(1, count).Select(i => Inv($"{prefix}-{i:D4}"))];
+
+    /// <summary>Time-and-materials projects with <paramref name="entries"/> approved quarter-hour entries each on <paramref name="days"/>, then <paramref name="after"/> per batch.</summary>
+    private static async Task ProjectsAsync(PostgresKernel kernel, CommandContext context, string[] codes, DateOnly[] days, int entries, Func<string[], Task> after)
+    {
+        var day = 0;
+        foreach (var batch in codes.Chunk(100))
+        {
+            await RunAsync(kernel, context, [.. batch.Select(Tm)]);
+            var recorded = batch.SelectMany(code => Enumerable.Range(0, entries).Select(_ => (Code: code, Entry: Id()))).ToArray();
+            foreach (var chunk in recorded.Chunk(100))
+            {
+                await RunAsync(kernel, context, [.. chunk.Select(e => Time(e.Entry, R1, Dev, days[day++ % days.Length], 0.25m, "Work", project: e.Code))]);
+                await RunAsync(kernel, context, new ApproveProjectEntries(Id(), [.. chunk.Select(e => e.Entry)]));
+            }
+
+            await after(batch);
         }
     }
 
-    private static CreateProject NewProject(string code) =>
-        new(Id(), code, "Project " + code, CustomerC, BillingMethod.TimeAndMaterials, EstonianPostingGroups.Services, EstonianTaxCategories.Standard, [new ProjectTask(Dev, "Development")]);
+    private static async Task PaidAsync(PostgresKernel kernel, CommandContext context, int count, DateOnly posted, DateOnly paid)
+    {
+        foreach (var batch in Enumerable.Range(0, count).Chunk(50))
+        {
+            var invoices = await RunAsync(kernel, context, [.. batch.Select(_ => UsdInvoice(posted))]);
+            var numbers = invoices.Numbers.Where(n => n.Series == SalesNumberSeries.Invoice).Select(n => n.Value).ToArray();
+            Assert.Equal(batch.Length, numbers.Length);
+            await RunAsync(kernel, context, [.. numbers.Select(no => new RecordReceivedPayment(Id(), CustomerC, paid, EstonianAccounts.Bank, 10.00m, Usd, null, [new PaymentApplication(no)]))]);
+        }
+    }
 
-    private static PostSalesInvoice UsdInvoice() =>
-        new(Id(), CustomerC, Nov5, [new SalesLine("Consulting", 1m, 10.00m, EstonianPostingGroups.Services, EstonianTaxCategories.Standard)], Currency: Usd);
+    /// <summary>A USD invoice to C of exactly 10.00 (exempt).</summary>
+    private static PostSalesInvoice UsdInvoice(DateOnly posted) =>
+        new(Id(), CustomerC, posted, [new SalesLine("Consulting", 1m, 10.00m, EstonianPostingGroups.Services, EstonianTaxCategories.Exempt)], Currency: Usd);
 
-    private static async Task RunAsync(PostgresKernel kernel, CommandContext context, params Command[] commands)
+    private static async Task<ExecutionResult> RunAsync(PostgresKernel kernel, CommandContext context, params Command[] commands)
     {
         var result = await kernel.ExecuteAsync(context, CommandPlan.Of(commands), Ct);
         Assert.True(
             result.Committed && result.Succeeded,
             $"Test setup: a plan of {commands.Length} ({ContractNameAttribute.Of(commands[0].GetType())} first) must commit, but got {Json(result.Errors)}");
+        return result;
     }
+
+    // ---- locks ---------------------------------------------------------------------------------------------------------
 
     /// <summary>The advisory locks held in this database by other sessions than <paramref name="connection"/>'s.</summary>
     private static async Task<long> AdvisoryLocksAsync(NpgsqlConnection connection, CancellationToken cancellationToken)
@@ -379,7 +602,7 @@ public sealed class PeriodCloseScalePostgresTests(DefaultSettingsPostgres postgr
         await using var connection = new NpgsqlConnection(database);
         await connection.OpenAsync(Ct);
         await using var command = new NpgsqlCommand(
-            "SELECT current_setting('max_locks_per_transaction') || ' locks per transaction, ' || current_setting('max_connections') || ' connections, ' || current_setting('max_worker_processes') || ' worker processes'",
+            "SELECT current_setting('max_locks_per_transaction') || ' locks per transaction, ' || current_setting('max_connections') || ' connections'",
             connection);
         output.WriteLine("Server: " + (string)(await command.ExecuteScalarAsync(Ct))!);
     }
