@@ -12,6 +12,7 @@ import { useDocumentTitle } from '../shell/useDocumentTitle';
 import { newId } from '../views/formValues';
 import { ErrorDisplay } from '../widgets';
 import { useReturnFocus } from '../widgets/useReturnFocus';
+import { NO_AUTOFILL } from '../widgets/noAutofill';
 
 /** A row of `follow-up.list`, as the page reads it. */
 interface FollowUpRow {
@@ -219,7 +220,7 @@ export function FollowUpsPage(): React.JSX.Element {
         {manageAll && (
           <label className="field-inline">
             <span>{t('followUps.salesperson')}</span>
-            <select value={ownerId} onChange={(e) => setOwnerId(e.target.value)}>
+            <select {...NO_AUTOFILL} value={ownerId} onChange={(e) => setOwnerId(e.target.value)}>
               <option value="">{t('followUps.everyone')}</option>
               <option value="$unassigned">{t('followUps.unassigned')}</option>
               {ownerChoices.map(([id, owner]) => (
@@ -232,7 +233,7 @@ export function FollowUpsPage(): React.JSX.Element {
         )}
         <label className="field-inline">
           <span>{t('followUps.kind')}</span>
-          <select value={kind} onChange={(e) => setKind(e.target.value)}>
+          <select {...NO_AUTOFILL} value={kind} onChange={(e) => setKind(e.target.value)}>
             <option value="">{t('followUps.allKinds')}</option>
             {KINDS.map((k) => (
               <option key={k} value={k}>
@@ -447,7 +448,7 @@ function ActionDialog({ action, plans, client, companyId, today, onClose, onFini
     fields = (
       <>
         <Field label={t('followUps.interactionKind')} id={`${formId}-kind`}>
-          <select id={`${formId}-kind`} value={doneKind} onChange={(e) => setDoneKind(e.target.value)}>
+          <select {...NO_AUTOFILL} id={`${formId}-kind`} value={doneKind} onChange={(e) => setDoneKind(e.target.value)}>
             {DONE_KINDS.map((k) => (
               <option key={k} value={k}>
                 {t(`followUps.interaction.${k}` as MessageKey)}
@@ -456,7 +457,7 @@ function ActionDialog({ action, plans, client, companyId, today, onClose, onFini
           </select>
         </Field>
         <Field label={t('followUps.contact')} id={`${formId}-contact`}>
-          <select id={`${formId}-contact`} value={contactId} onChange={(e) => setContactId(e.target.value)}>
+          <select {...NO_AUTOFILL} id={`${formId}-contact`} value={contactId} onChange={(e) => setContactId(e.target.value)}>
             {row.opportunityId !== null && <option value="">{t('followUps.noContact')}</option>}
             {(contacts ?? []).map((c) => (
               <option key={c.id} value={c.id}>
@@ -471,17 +472,17 @@ function ActionDialog({ action, plans, client, companyId, today, onClose, onFini
           </p>
         )}
         <Field label={t('followUps.subject')} id={`${formId}-subject`}>
-          <input id={`${formId}-subject`} type="text" required value={subject} onChange={(e) => setSubject(e.target.value)} />
+          <input {...NO_AUTOFILL} id={`${formId}-subject`} type="text" required value={subject} onChange={(e) => setSubject(e.target.value)} />
         </Field>
         <Field label={t('followUps.when')} id={`${formId}-when`}>
-          <input id={`${formId}-when`} type="datetime-local" required value={occurredAt} onChange={(e) => setOccurredAt(e.target.value)} />
+          <input {...NO_AUTOFILL} id={`${formId}-when`} type="datetime-local" required value={occurredAt} onChange={(e) => setOccurredAt(e.target.value)} />
         </Field>
       </>
     );
   } else if (action.kind === 'snooze') {
     fields = (
       <Field label={t('followUps.until')} id={`${formId}-until`}>
-        <input
+        <input {...NO_AUTOFILL}
           id={`${formId}-until`}
           type="date"
           required
@@ -496,7 +497,7 @@ function ActionDialog({ action, plans, client, companyId, today, onClose, onFini
     fields = (
       <>
         <Field label={t('followUps.reasonCode')} id={`${formId}-code`}>
-          <select id={`${formId}-code`} value={dismissReason} onChange={(e) => setDismissReason(e.target.value)}>
+          <select {...NO_AUTOFILL} id={`${formId}-code`} value={dismissReason} onChange={(e) => setDismissReason(e.target.value)}>
             {DISMISS_REASONS.map((r) => (
               <option key={r} value={r}>
                 {t(`followUps.dismissReason.${r}` as MessageKey)}
@@ -505,7 +506,7 @@ function ActionDialog({ action, plans, client, companyId, today, onClose, onFini
           </select>
         </Field>
         <Field label={t('followUps.reasonText')} id={`${formId}-reason`}>
-          <input id={`${formId}-reason`} type="text" value={reasonText} onChange={(e) => setReasonText(e.target.value)} />
+          <input {...NO_AUTOFILL} id={`${formId}-reason`} type="text" value={reasonText} onChange={(e) => setReasonText(e.target.value)} />
         </Field>
       </>
     );
