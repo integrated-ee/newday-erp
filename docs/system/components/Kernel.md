@@ -413,7 +413,7 @@ costs about 40-50 bytes of WAL; the runbook gives the time and the job timeout.
 **PostgreSQL kernel details** (`Postgres/`): `PostgresKernel` (two-phase execution, stored results, reads),
 `PgStateView` (phase-1 snapshot and phase-2 locked view, values cached per view), `LockSet` (advisory lock keys,
 ascending order, shared or exclusive), `EventStore`, `JournalStore` (posting and balance rows), `KernelSchema`
-(19 migrations, the 19th makes `stream.key` `COLLATE "C"` (#426, below), the 18th `account_cost_object_balance` (#538), the 17th marks `planning.acceptance-orders` for a refold after its row key moved to SHA-256 (#680), the 16th marks every folded synchronous projection category for a refold (`UPDATE sync_projection SET built_at = '-infinity'`, below), the 15th `journal_entry.closing`, the 14th the partial index `journal_line_cost_object` on `(cost_object_kind, cost_object_id)`, the 13th `audit_record.warnings`; the 10th the stock reference columns with their pair check added `NOT VALID` then validated; append-only triggers, the deferred balance constraint trigger `journal_entry_balanced`, forward-only
+(20 migrations, the 20th `journal_entry.kind` with its `CHECK` (#277, below), the 19th makes `stream.key` `COLLATE "C"` (#426, below), the 18th `account_cost_object_balance` (#538), the 17th marks `planning.acceptance-orders` for a refold after its row key moved to SHA-256 (#680), the 16th marks every folded synchronous projection category for a refold (`UPDATE sync_projection SET built_at = '-infinity'`, below), the 15th `journal_entry.closing`, the 14th the partial index `journal_line_cost_object` on `(cost_object_kind, cost_object_id)`, the 13th `audit_record.warnings`; the 10th the stock reference columns with their pair check added `NOT VALID` then validated; append-only triggers, the deferred balance constraint trigger `journal_entry_balanced`, forward-only
 number series), `PostgresPersonalDataKeyStore` (keys in a separate database, default `{tenant database}_keys`),
 `PostgresKernelOptions` (`MaxAttempts` 100, `MaxSteps` `CommandPlan.DefaultMaxSteps` (250, ADR 0032), `HotStreams` lock-first, `HotStreamWindow` 10 s,
 `MigrateOnFirstUse`, `MaxTransactionCatchUp` (default `KernelSchema.DefaultMaxTransactionCatchUp`, #430, above), `Logger` (the host passes its `ILogger<PostgresKernel>`; default none), test hooks between the phases and before commit). `PostgresKernel` implements `IPlanLimits`
@@ -562,6 +562,20 @@ Spec: [year-end close](../../specs/year-end-close.md) decision 18, increment A.
 - **One tenant per database.** `PgStateView.LedgerBalances` filters by company only, like the other PostgreSQL balance
   reads (`account_period_balance` has no tenant column), so it relies on a database holding one tenant. The in-memory
   view also filters by tenant.
+
+## Schema 19: the kind of an entry (#277, ADR 0044)
+
+Spec: [payments §6](../../specs/slice-2/payments.md) decisions 1, 2, 5 and 8.
+
+- **The column.** Migration 19 adds `journal_entry.kind text NULL` with no default and no backfill: the table is
+  append-only, so every row committed before reads back with kind null and no row is rewritten. The `CHECK`
+  `journal_entry_kind_form` is `kind IS NULL OR (kind ~ '^[a-z][a-z0-9-]*(\.[a-z][a-z0-9-]*)+$' AND length(kind) <= 64)`,
+  the rule of `JournalEntry`'s constructor, so a row written straight in SQL cannot hold a kind the code refuses.
+- **Write and read.** `JournalStore.Post` inserts `JournalEntry.Kind` with the entry; `JournalStore.ReadAsync` reads it
+  back onto the entry, so the journal, command results (stored duplicates included) and explain return it as posted.
+  `ExplainService` copies it onto `ExplainedEntry`. Simulate shows it because it is on the decided entry.
+- **Deployment.** The journal insert names the column, so a server of this release cannot post on schema 18: run
+  `NewDay.Server migrate` before the new binary serves.
 
 ## A follow-up audited with its command's reason (#71, #562)
 

@@ -16,7 +16,8 @@ namespace NewDay.Kernel.Postgres;
 /// <item><term><c>journal_entry</c></term><description><c>id</c> (bigserial), <c>tx_id</c> (forced to the inserting transaction),
 /// <c>command_id</c>, <c>company</c>, <c>entry_no</c> (default 1), <c>posting_date</c>, <c>document_no</c>, <c>description</c>,
 /// <c>currency</c>, <c>currency_decimals</c> (default 2), <c>committed_at</c> (default now), <c>closing</c> (default false: a closing
-/// entry, docs/specs/year-end-close.md). Append-only.</description></item>
+/// entry, docs/specs/year-end-close.md), <c>kind</c> (null, or the entry's kind as the posting module names it, ADR 0044; a
+/// <c>CHECK</c> refuses a malformed one). Append-only.</description></item>
 /// <item><term><c>journal_line</c></term><description><c>entry_id</c>, <c>line_no</c>, <c>account</c>, <c>amount</c>,
 /// <c>global_dim_1</c> … <c>global_dim_4</c>, <c>dimension_set_id</c> (default 0), <c>ledger</c>, <c>vat_date</c>,
 /// <c>source_amount</c>, <c>source_currency</c>, <c>source_decimals</c>, <c>description</c>, <c>party_kind</c>, <c>party_id</c>, <c>stock_item</c>, <c>stock_location</c> (both null or both set), <c>cost_object_kind</c>, <c>cost_object_id</c>, <c>earlier_sale</c> (default false). Append-only; lines may be
@@ -55,8 +56,8 @@ public static class KernelSchema
     public const string ClosedEntryConstraint = "journal_entry_closed";
 
     /// <summary>The schema version <see cref="MigrateAsync(NpgsqlDataSource, CancellationToken)"/> brings a database to (the number of migrations).</summary>
-    /// <remarks><c>stream.key COLLATE "C"</c> (#426) is the last migration; merged after another one, only this number moves.</remarks>
-    public const int CurrentVersion = 19;
+    /// <remarks><c>journal_entry.kind</c> (#277) is the last migration; merged after another one, only this number moves.</remarks>
+    public const int CurrentVersion = 20;
 
     /// <summary>Serialises migrations of one database (an advisory lock key no stream or series hashes to in practice).</summary>
     private const long MigrationLock = 0x4E44_4B53_4348_454D; // "NDKSCHEM"
@@ -588,6 +589,18 @@ public static class KernelSchema
         // rewritten (same bytes); the primary key is rebuilt under the ACCESS EXCLUSIVE lock of the ALTER.
         """
         ALTER TABLE stream ALTER COLUMN key TYPE text COLLATE "C";
+        """,
+
+        // 20: the kind of a journal entry (docs/specs/slice-2/payments.md section 6, #277, ADR 0044): an optional code the
+        // posting module owns, e.g. payments.payment, that the kernel stores and gives no meaning. No default and no
+        // backfill: the table is append-only and posted history is not rewritten, so every existing row stays NULL. Adding
+        // a nullable column without a default rewrites no row, and the CHECK only reads the rows (all NULL) once. It is the
+        // rule of JournalEntry's constructor: two or more dot-separated lowercase segments, at most 64 characters.
+        """
+        ALTER TABLE journal_entry ADD COLUMN IF NOT EXISTS kind text NULL;
+        ALTER TABLE journal_entry DROP CONSTRAINT IF EXISTS journal_entry_kind_form;
+        ALTER TABLE journal_entry ADD CONSTRAINT journal_entry_kind_form
+            CHECK (kind IS NULL OR (kind ~ '^[a-z][a-z0-9-]*(\.[a-z][a-z0-9-]*)+$' AND length(kind) <= 64));
         """,
     ];
 

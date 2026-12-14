@@ -186,6 +186,12 @@ implements `ILedgerBalanceView`: `LedgerBalances` sums the company's (and tenant
 `IReadContext.LedgerBalances` and its commit-time re-check behave as on PostgreSQL. `Replay()` takes the mark from
 each entry ([year-end close](../../specs/year-end-close.md), ADR 0040).
 
+## The kind of an entry (#277)
+
+The in-memory kernel keeps each committed `JournalEntry` as posted, so `Journal`, command results, simulate and
+explain return its `Kind` exactly as the PostgreSQL kernel does ([payments §6](../../specs/slice-2/payments.md),
+ADR 0044).
+
 ## Known limits and follow-ups
 
 - No concurrency in memory: races are tested only on PostgreSQL.

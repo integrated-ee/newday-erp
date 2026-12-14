@@ -158,6 +158,149 @@ USD with rate 0.92 from 1 Nov. SI-1 in USD: 1 × 100.00 + 24 % = 124.00 USD, 114
 | Y71 | Y50 | `explain` the 3510 line | Facts: `settlement.id` (source: the settlement), one `settlement.item` per item (`PR-1: -124.00 USD, -117.80 EUR`, `SI-1: 124.00 USD, 114.08 EUR`; source: the item), `settlement.realized` `3.72` |
 | Y72 | Y11 | `explain` C's balance on 1200 | 0.00 from the entries SI-1 and PR-1, each with its command and actor |
 
+### The entry says what kind it is (#277)
+
+*Amendment, 14 Dec 2026 (#277, from the review of #272; [ADR 0044](../../adr/0044-journal-entry-kind.md)).* A payment
+command can post up to three entries with the payment's number: the payment's own, a settlement's realised exchange
+difference and a settlement's write-off. Explain tells them apart by their lines. `PaymentLineExplainer.IsPaymentEntry`
+takes any two-line entry with the bank account (no party) and the control account (the party) as the payment's. When
+the bank account is also the realised gain or loss account (`payment-setup.set` allows that: those accounts need
+direct posting only) or a write-off account, a settlement entry has the same lines, and its lines get the payment's
+facts as well as the settlement's. The reversal facts have a related gap. Every line of every entry in a command with
+`payments.settlement-unapplied` gets `reversal.of` the settlement. That includes the credit memo's own reversing
+entry in `sales.reverse-credit-memo` or `purchase.reverse-credit-memo` when the memo settled on posting. Now the
+entries say what kind they are.
+
+**Decisions.**
+
+1. **The marker is on the journal entry: a new kernel member `JournalEntry.Kind`.** The issue asked for the marker on
+   the event. ADR 0044 records why it is on the entry instead.
+   - **What it is.** An optional code that the posting module owns, lowercase and dotted (`payments.payment`). The
+     kernel stores it in a new column `journal_entry.kind` and gives it no meaning.
+   - **Model.** It follows the one kernel concept that already marks an entry, `JournalEntry.Closing` (ADR 0040).
+     Like `Closing`, it is the constructor's last optional parameter (after `closing`), and `Reverse` keeps it.
+     `ExplainedEntry` and the wire's `JournalEntryOutcome` and `ExplainedEntryOutcome` carry it.
+     `JournalEntryBuilder` gets `Kind(code)`.
+   - **Not "role".** The name is not *role*, which already means identity roles and `OpenItemRole`.
+   - **Why not an event member.** A member on `PaymentRecorded` cannot name an entry. An entry gets its sequence only
+     at commit, and an explainer sees one entry and the command's events, not the entry's place among the command's
+     entries. The member would have to be a position that the kernel exposes first, and it would move when a
+     contributor adds an entry or a handler reorders its postings.
+   - **Why not copy the posting into the event.** That duplicates the ledger in the event store, and explain would
+     still match by content. Content can be identical: a payment made of 100.00 and a write-off of 100.00 on a vendor
+     item, both on the same two accounts, have the same lines.
+   - **Simulate.** The kind is on the entry while it is decided, so simulate and the party texts of uncommitted steps
+     (`PartyLineNames`, ADR 0024) see the kind that commit stores.
+2. **Form.** Only null means "no kind". Anything else must match `^[a-z][a-z0-9-]*(\.[a-z][a-z0-9-]*)+$` and be at
+   most 64 characters: two or more dot-separated segments, each starting with a lowercase letter. An empty or
+   whitespace value is malformed like any other.
+   - **Code.** The `JournalEntry` constructor throws `ArgumentException` for a malformed kind, because it is a bug in
+     the posting rule.
+   - **Database.** A `CHECK` added with the column refuses it too:
+     `kind IS NULL OR (kind ~ '^[a-z][a-z0-9-]*(\.[a-z][a-z0-9-]*)+$' AND length(kind) <= 64)`. Every existing row is
+     NULL and passes.
+   - **Prefix (known limit).** The kernel does not check that the first segment names the module that built the
+     entry. Payments posts entries inside other modules' commands (a credit memo's settlement), so the command's
+     module does not tell who built the entry. The damage is bounded, because explain also needs the matching event
+     in the same command (decision 4). Revisit this when plugins post entries.
+3. **Payments marks every kind of entry it posts.** This holds wherever they are posted, also inside sales' and
+   purchases' credit memo commands.
+
+   | Entry | Kind | Built by |
+   | --- | --- | --- |
+   | The payment's own entry (received, made and both refunds) | `payments.payment` | `PaymentHandlers.PaymentEntry` |
+   | A settlement's realised exchange difference | `payments.exchange-difference` | `Settlements.ExchangeEntry` |
+   | A settlement's write-off | `payments.write-off` | `WriteOffs.Entry` |
+
+   Reversals keep the kind, because a reversal is still that kind of entry. The reversing command's events say that
+   it is a reversal. No other module's entries get a kind in this change.
+4. **When an entry has a kind, the kind decides.**
+   - **Which explainer.** The kind alone decides which facts an entry can get, and the line shape is not checked.
+   - **Which event.** The event that supplies the facts is the one in the same command with the entry's document
+     number:
+
+     | Kind | Event | Facts |
+     | --- | --- | --- |
+     | `payments.payment` | `PaymentRecorded` | E9, E10 |
+     | `payments.payment` | `PaymentReversed` | E11 `reversal.of` the payment |
+     | `payments.exchange-difference` | `SettlementApplied` | Y71 |
+     | `payments.write-off` | `SettlementApplied` | WO12 |
+     | `payments.exchange-difference` or `payments.write-off` | `SettlementUnapplied` | E12 `reversal.of` the settlement |
+
+     A command applies or unapplies at most one settlement, so there is at most one matching settlement.
+   - **Write-off lines.** They map to the settlement's write-offs by the layout of `WriteOffs.Entry`: for each
+     write-off, its control line, then its write-off account line unless its base amount is 0.
+   - **Other kinds.** An entry with a kind not in this table gets no payments facts.
+5. **An entry without a kind is an old payments entry, or any other module's entry.** Entries committed before this
+   change have no kind and never get one. The kernel migration (schema 20) adds the nullable column and writes no row:
+   the table is append-only, and filling the column would rewrite posted history (design rule 4). No event changes,
+   so nothing is upcast. For an entry without a kind:
+   - **`PaymentRecorded`, `SettlementApplied`.** Today's shape rules: `IsPaymentEntry`, `IsExchangeEntry` and the
+     write-off line match `WriteOffOfLines`.
+   - **`PaymentReversed`.** Today's rule: the entry has the payment's document number. Only `payment.reverse` emits
+     the event, and that command posts nothing else.
+   - **`SettlementUnapplied` in `settlement.unapply`.** `reversal.of` on every line, as today. That command, which
+     the audit record's `CommandName` names, posts only the settlement's reversed entries.
+   - **`SettlementUnapplied` in any other command** (credit memo reversals). The reviewer asked for `IsExchangeEntry`
+     or `WriteOffOfLines` on the negated lines. Those need the applied settlement's accounts, party and write-offs,
+     and the reversing command's events do not carry them; explainers are pure and read nothing else. So the rule is
+     the reversed exchange shape that the events do give. The entry has two lines, the first with a party and the
+     second without. The first line's amount is the sum of the `AmountAccounting` of that settlement's
+     `payments.item-unsettled` events in the command, and the second line's amount is minus that sum. Otherwise the
+     entry gets no `reversal.of`.
+
+   **Known limits, on entries without a kind only.** The coinciding-accounts case stays ambiguous. A credit memo's own
+   two-line reversing entry whose amount happens to equal that sum still gets `reversal.of`. A reversed write-off
+   inside an old credit memo reversal gets none.
+6. **Contracts.**
+   - **Events.** No event gains a member. The schemas of `payments.payment-recorded`, `payments.settlement-applied`
+     and every other event stay the same, with no new schema version and no upcaster.
+   - **Records that gain an optional, nullable `kind`:**
+     - `JournalEntry` (kernel, no schema of its own);
+     - `ExplainedEntry` (kernel explain);
+     - `JournalEntryOutcome`, in simulate and execute results over REST and MCP;
+     - `ExplainedEntryOutcome` (`ExplainWire.cs`), in `POST /explain` and the MCP `explain` tool.
+   - **What does not carry the kind:** `JournalLine`, `JournalLineRow`, `AccountLine`, `GlDetailPage`,
+     `ExplainedLine`, `ExplainedLineOutcome`, `PeriodBalance`, and anything exported from them.
+   - **Generated files.** They are regenerated in the same PR, never edited by hand. `contracts/openapi.json` gains the
+     optional `kind` on both records. `contracts/mcp-tools.json`, `web/src/api/generated/openapi.ts` and
+     `docs/system/reference/` are regenerated and checked; they do not change because neither record appears in them.
+     The content of `contracts/ui-metadata.json` does not change; its `version` fingerprint moves with the contract set.
+   - **Web app.** It does not show the kind in this change.
+7. **System documentation, in the same PR:**
+   - `docs/system/components/Kernel.Abstractions.md`: `JournalEntry.Kind`, beside *Closing entries*;
+   - `Kernel.md`: schema 20, the column and its `CHECK`;
+   - `Contracts.md`: the two outcome records;
+   - `Modules.Payments.md`: the three kinds and the explain rules;
+   - `Kernel.Testing.md`: the in-memory kernel keeps the kind.
+8. **Deployment.** Run `NewDay.Server migrate` to bring the kernel schema to 19 before the new binary serves: its
+   journal insert names the new column, so it cannot post on schema 18.
+
+**Test notes.**
+- **Explainer unit tests.** The explainers are internal. Tests reach them through `kernel.Catalog.LineExplainers` and
+  build a `LineExplainContext` from a committed entry, as `tests/NewDay.Modules.Sales.Tests/PartySnapshotExplainTests.cs`
+  does. For an entry without a kind, they rebuild the committed entry with `kind: null`.
+- **Kernel migration test.** It seeds rows with schema 18's insert, then migrates to 19.
+- **Company per fixture.** Each fixture of Y73 is in its own company.
+
+**Clarifications (14 Dec 2026, orchestrator, from the test author's questions on #277).**
+- *Y84's given.* The difference on posting comes from rounding after a partial settlement (a small USD payment on SI-1 or PI-1 first, then the memo at the invoice's rate), so Y84 lives in the orders tests: only a memo of a shipment- or receipt-built invoice can be reversed (OR126/B2).
+- *Y84's other entries.* Every entry of the reversal command other than the reversed exchange entry has no kind, no `reversal.of` and no payments facts; on the sales side that is the memo's reversing entry and the orders entry that undoes SH-1's invoicing.
+- *Write-off facts.* Every line of a `payments.write-off` entry gets the `settlement.*` facts, the control-account line included.
+- *"Gets only `reversal.of`".* A reversal line gets no `payment.*`, `settlement.*` or party facts; the posting module's `document.*` facts are allowed.
+- *Y79's oracle.* The model derives the expected payments entries from each command's events with the posting rules of this spec, never from the kind or the shape.
+
+| # | Given | When | Then |
+| --- | --- | --- | --- |
+| Y73 | In separate companies: Y50 committed; WO2 committed (write-off setup of fx-payments-write-off); Y10's PR-1 reversed (Y47); SI-1 posted | Read the entries back (Postgres and the in-memory kernel). Build a `JournalEntry` with kind `payments.payment`, a kind of exactly 64 characters, `Payments`, `payments`, `payments.`, `payments..payment`, `payments.1payment`, `payments.-payment`, `""`, `" "` or 65 characters. Insert a `journal_entry` row with kind `Payments` directly in SQL | Kind `payments.payment` on Y50's payment entry PR-1 and `payments.exchange-difference` on its exchange entry. `payments.write-off` on WO2's write-off entry. `payments.payment` on Y47's reversing entry. SI-1's entry has no kind (null). The kinds read back exactly as posted. The first two kinds are accepted; each other one throws `ArgumentException` when the entry is built. The SQL insert fails the `CHECK` constraint |
+| Y74 | Y50's givens, but `payment-setup.set` with realised gains account 1020 (the bank account) | Received 124.00 USD on 20 Nov to bank 1020, applying SI-1; explain every line of both PR-1 entries | **Payment entry** (kind `payments.payment`): 1020 +117.80, 1200 −117.80 (party C). Its lines get the payment's facts only: E9's `payment.no` PR-1, `payment.direction` received and `payment.amount` 124.00, plus E6's USD currency and rate. The 1200 line also gets `party.name` and `payment.applied-to` SI-1. No `settlement.*` fact. **Exchange entry** (kind `payments.exchange-difference`): 1200 +3.72 (party C, source 0.00 USD), 1020 −3.72. Its lines get Y71's facts only (`settlement.id`, `settlement.item` PR-1 and SI-1, `settlement.realized` 3.72), and no `payment.*` or `party.*` fact. **Visible change:** before this change the exchange entry's 1200 line also got `party.name`, so its text in results and explain named C (ADR 0024). Now it shows the stored text only. The same with `payment.record-made` V, PI-1 in USD at a loss, and realised losses account 1020 |
+| Y75 | Entries without a kind, as committed before this change: Y11's payment entry PR-1; Y50's payment and exchange entries; Y54's reversing exchange entry; Y84's two reversing entries | Explain their lines | Y11 and Y50 get what E9 and Y71 say today, found by the shape rules. In the Y74 layout without kinds, the exchange entry's lines still get both sets of facts (known limit, decision 5). Y54's reversing entry (`settlement.unapply`) gets `reversal.of` the settlement on every line. In Y84, the reversed exchange entry gets `reversal.of` through the reversed exchange shape from the events. The credit memo's own reversing entry gets none (its lines are not that shape). The kernel's migration test reads seeded rows back with kind null and finds no row changed |
+| Y76 | Y74 committed | `settlement.unapply` the settlement on 21 Nov; then `payment.reverse` PR-1 on 21 Nov | The reversing exchange entry has kind `payments.exchange-difference`, and each line gets only `reversal.of` = the settlement id (E12). The reversing payment entry has kind `payments.payment`, and each line gets only `reversal.of` PR-1 (E11), with no `payment.no` and no `settlement.*` facts. Unit: for any `PaymentRecorded` p, `PaymentEntry(p, …).Reverse(d).Kind == "payments.payment"`. `payment.reverse` builds its entry from the event and reads no stored entry, so a payment whose entry has no kind (Y75) is reversed with kind `payments.payment` |
+| Y77 | Y74's givens | Simulate Y74, then execute it | The simulation shows the two entries with `kind` `payments.payment` and `payments.exchange-difference`, and the same lines and line texts (ADR 0024) as the execution returns and the kernel stores. The simulation writes nothing. A retry with the same command id is a duplicate and posts no third entry |
+| Y78 | The host with Y74's company (its own company on the host); Y74 committed | The MCP `explain` tool (`kind: line`) and `POST /explain` (REST), as the same accountant, on the payment entry's 1020 line and on the exchange entry's 1020 line | Both surfaces return Y74's facts in the same order, with equal code, label, value and source on every fact. Each `ExplainedEntryOutcome` carries its `kind`. The payment line has no `settlement.*` fact and the exchange line has no `payment.*` fact (API/MCP parity as E35) |
+| Y79 | E14's random sequences, plus credit memo reversals, write-offs, and companies whose realised gains, realised losses or write-off accounts equal the bank account | Explain every line of every entry | The oracle is the generator's own model of each step, never the kind. **Expected entries:** a payment entry for each payment recorded; an exchange entry when the settlement's base parts do not net to zero; a write-off entry when the step writes off; the reversal of each of these that unapply, `payment.reverse` or a credit memo reversal undoes. **Expected facts:** `payment.*` facts only on the model's payment entries, `settlement.*` facts only on its exchange and write-off entries, and `reversal.of` only on its reversed payments entries (the payment number on a reversed payment, the settlement id on a reversed exchange or write-off entry). No line gets more than one family. **Expected kinds:** each such entry's kind is the model's kind for it, and every entry the model says another module posted has no kind and no payments facts |
+| Y84 | A USD credit memo SC-1 of C for SI-1 whose on-posting settlement realised an exchange difference: SI-1 invoices shipment SH-1 (only such a memo can be reversed, OR126/B2) and was first paid a small USD amount, so the memo, posted at SI-1's rate, settles the rest with a rounding difference in the base currency; the same on the purchase side with PC-1 for PI-1 (invoicing receipt GR-1). In the orders tests | `sales.reverse-credit-memo` SC-1; `purchase.reverse-credit-memo` PC-1 | The reversed exchange entry has kind `payments.exchange-difference`, and each line gets `reversal.of` = the on-posting settlement's id (E12). The memo's own reversing entry has no kind and gets no `reversal.of`: only its own module's facts. Before this change both entries got `reversal.of`. (Y84 belongs with this section; Y80–Y83 were already §7's) |
+
 ## 7. Screens and MCP
 
 | # | Given | When | Then |
