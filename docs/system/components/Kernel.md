@@ -637,8 +637,9 @@ full rebuild over every folded state, on a first-use rebuild and after an erasur
 in committed state (`CompanyCollation(company, view, committed, out settled)`; at a commit the PostgreSQL kernel passes
 the locked committed view, so a company that exists only in the commit's own rows, which may roll back, is not
 remembered), so commits do not ask the slot again; the plan runner still asks per
-run over its overlay. A collated key holding NUL or `ListKeys.Separator` (a broken collation) is refused by
-`CheckListIndexEntries` as `kernel.invalid-index-key`. The two-argument `CheckListIndexEntries` is internal; the
+run over its overlay. A collated key holding any C0 control character, NUL, `ListKeys.Separator` or `ListKeys.FixedMark`
+included (a broken collation; the mark since #752), is refused by `CheckListIndexEntries` as `kernel.invalid-index-key`
+(rule `index-key-valid`), and nothing is stored. The two-argument `CheckListIndexEntries` is internal; the
 two-argument `ListIndexEntries` (tests and tools) gives collated indexes the invariant collation.
 
 **Rebuild when the collation changes (review M1).** `ModuleCatalog.CollationFingerprint` lists the slot's providers in
@@ -652,3 +653,36 @@ change. The indexes changed by #327 also raised their definition versions.
 
 `ReadSideProviders.CompanyCollationAsync` answers the slot on the read side over an `IStateStore`, remembered per state
 store, tenant and company once settled (the read endpoints use it).
+
+## Fixed-format key segments and the personal-data checks (#752)
+
+Spec [personal-data "Added for #752"](../../specs/slice-4/personal-data.md) (decisions 13-16, PD85-PD100). The key helpers
+close every run of digits they write between two `ListKeys.FixedMark` (U+0003) characters (see
+[Kernel.Abstractions](Kernel.Abstractions.md#fixed-format-key-segments-752)), and only they write the mark.
+
+- **`PersonalDataRules.CheckListIndex`** searches each sort key and partition in three forms: *raw* (GUIDs blanked),
+  *masked* (the raw form with every closed run `␃[0-9-]*␃` replaced by a space, then the partition's declared labels
+  and codes masked) and *unmarked* (the raw form with the marks deleted and GUIDs blanked again, labels and codes
+  masked). A sealed text without a letter (a postal code, a registration code) is looked for whole in the masked form,
+  so a party's postal code inside a document number, date or moment no longer refuses the posting; an unclosed mark or
+  a run holding any other character masks nothing, and digits written straight after a closed run are searched. The
+  four-character pieces of a text with a letter (taken from the text with its marks deleted) are looked for in the
+  unmarked form, so a mark cannot split a window. A sealed text that itself holds the mark is also looked for whole in
+  the raw form (a person's text written into a key by hand cannot pass as a closed run). The refusal is unchanged:
+  `personal-data.in-list-index`.
+- **`PersonalDataRules.CheckStep`** compares only sealed texts with a letter with the journal entry and line texts
+  (`personal-data.in-ledger-text`), as it already did for warnings (decision 15): an invoice number equal to a party's
+  postal or registration code posts. A text naming the person is still refused.
+- **`ModuleCatalog`** refuses a company collation key holding any C0 control character (the mark included) as
+  `kernel.invalid-index-key`.
+- **Rebuild once (`PostgresKernel.BuiltFrom`).** `list_index.category` records `{category}[|collation:{fingerprint}]|keys:{ListKeys.FormatVersion}`
+  (2 since #752). Every index recorded without it, or at another key format, is built again at the next start, with no
+  index version of any module raised; a later start builds nothing. The rebuild stores the entries of committed states
+  and runs no personal-data check. The in-memory kernel builds its entries at every start.
+- **Guards.** The sentinel sweep (`PersonalDataKeySentinelTests`, PD96) seeds every shipped module with distinct
+  sentinels in the sealed members of customers, vendors and contacts and finds none in any raw list index entry or
+  journal text; PD97 is a lint that only `ListKeys`, `PersonalDataKernel` and `ModuleCatalog` name the mark; PD100 finds
+  no C0 character but the separator in any row or lookup option of that world.
+- **Residual risk (decision 15, needs Villem).** A letterless personal text a module or a user writes into a journal
+  text (a personal code typed as a bank posting's description) is no longer refused there; a letterless sealed text
+  equal to a run of a lookup option's own document number is masked in that option's keys.

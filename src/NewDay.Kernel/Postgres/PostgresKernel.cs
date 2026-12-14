@@ -1440,14 +1440,17 @@ public sealed partial class PostgresKernel : IKernel, IPlanLimits, IKernelHistor
     /// collation (docs/specs/list-usability-2.md section 7, #327) also <c>|collation:</c> and the
     /// <see cref="ModuleCatalog.CollationFingerprint"/> when there is one. A change of either rebuilds the index on first
     /// use (<see cref="PendingBuildAsync"/>), so a collation provider installed, removed or at a new version re-keys the
-    /// index without a definition version of the index's own module. An index built before has the bare category, which
-    /// is what it is built from while no module provides a collation.
+    /// index without a definition version of the index's own module. Every index ends with <c>|keys:</c> and
+    /// <see cref="ListKeys.FormatVersion"/> (docs/specs/slice-4/personal-data.md decision 13, review M2): a change of the key
+    /// helpers' format rebuilds every index once, with no module's index version raised. An index built before the key
+    /// format was recorded has no <c>|keys:</c> and is built again.
     /// </summary>
     private string BuiltFrom(string index)
     {
         var category = Catalog.ListIndexes[index];
         var fingerprint = Catalog.CollationFingerprint;
-        return fingerprint.Length > 0 && Catalog.CollatedListIndexes.Contains(index) ? category + "|collation:" + fingerprint : category;
+        var from = fingerprint.Length > 0 && Catalog.CollatedListIndexes.Contains(index) ? category + "|collation:" + fingerprint : category;
+        return from + "|keys:" + ListKeys.FormatVersion.ToString(System.Globalization.CultureInfo.InvariantCulture);
     }
 
     /// <summary>
