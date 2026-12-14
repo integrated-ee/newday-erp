@@ -49,6 +49,7 @@ What each project references (project references only; every module also has the
 | `Modules.Payments` | Finance, Sales, Purchasing |
 | `Modules.Crm`, `Modules.Projects` | Finance, Sales |
 | `Modules.Contracts` | Host, Contracts, Finance, Sales (ASP.NET Core framework reference) |
+| `Modules.SalesAssistant` | Host, Finance, Sales, Crm, Orders, Payments |
 | `Modules.Ledger` | Finance, Payments |
 | `Modules.Documents` | Host, Finance, Payments, Sales (MailKit, Fluid) |
 | `Modules.Banking` | Host, Finance, Payments, Purchasing, Sales, Documents |

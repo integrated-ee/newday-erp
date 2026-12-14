@@ -85,6 +85,9 @@ public sealed class DevSeedCommandTests(Postgres postgres) : IClassFixture<Postg
         // Spec policy-engine decision 13: every person role approves, rejects and dismisses notices (approval.decide).
         "approval.approve", "approval.reject", "notice.dismiss",
 
+        // Spec sales-assistant (#582), "Changes to other specs": crm.manage and the follow-up feedback commands.
+        "sales-account.*", "follow-up.record", "follow-up.manage-all", "follow-up.complete", "follow-up.snooze", "follow-up.dismiss", "follow-up.reopen", "follow-up.preview",
+
         // Spec mcp-parity M1 (Villem, #632, option a): the accountant previews a posted document; the exact name, so
         // Bookkeeping gains documents.write only through it. Right before cost.adjust, as the seed places it.
         "documents.preview",
@@ -211,7 +214,7 @@ public sealed class DevSeedCommandTests(Postgres postgres) : IClassFixture<Postg
         await using (var second = await IdentityTestHost.StartOnDatabaseAsync(database))
         {
             Assert.Equal(
-                KernelJson.Canonical(new PermissionSetState("Bookkeeping", ["customer.*", "sales.*", "tax.*", "vendor.*", "purchase.*", "contact.*", "crm.*", "payment.*", "settlement.*", "journal.*", "revaluation.*", .. Services, "contract.*", "email.send", "reporting.read", .. Bank, .. BankImports, .. EInvoicing, "approval.approve", "approval.reject", "notice.dismiss", "documents.preview" /* spec mcp-parity M1, #632 */, "cost.adjust"])),
+                KernelJson.Canonical(new PermissionSetState("Bookkeeping", ["customer.*", "sales.*", "tax.*", "vendor.*", "purchase.*", "contact.*", "crm.*", "payment.*", "settlement.*", "journal.*", "revaluation.*", .. Services, "contract.*", "email.send", "reporting.read", .. Bank, .. BankImports, .. EInvoicing, "approval.approve", "approval.reject", "notice.dismiss", "sales-account.*", "follow-up.record", "follow-up.manage-all", "follow-up.complete", "follow-up.snooze", "follow-up.dismiss", "follow-up.reopen", "follow-up.preview" /* spec sales-assistant, #582 */, "documents.preview" /* spec mcp-parity M1, #632 */, "cost.adjust"])),
                 KernelJson.Canonical(await StateAsync<PermissionSetState>(second, record)));
             var versions = await VersionsAsync(second, record);
             Assert.Equal(before + 1, versions.Count);

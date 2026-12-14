@@ -22,6 +22,7 @@ using NewDay.Modules.Projects;
 using NewDay.Modules.Purchasing;
 using NewDay.Modules.Reporting;
 using NewDay.Modules.Sales;
+using NewDay.Modules.SalesAssistant;
 using NewDay.Modules.TaxReturns;
 
 namespace NewDay.Server;
@@ -69,6 +70,7 @@ public static class Distribution
         new FinanceModule(),
         new SalesModule(),
         new CrmModule(),
+        new SalesAssistantModule(),
         new PurchasingModule(),
         new TaxReturnsModule(),
         new PaymentsModule(),
