@@ -508,3 +508,12 @@ runs in every company (its system command is not gated).
 
 `IdentitySchedulePrincipals` builds its tenant scope (no company) with `ReadScope.Collation` set to the invariant
 collation, explicitly ([list-usability-2 section 7](../../specs/list-usability-2.md)).
+
+## Schedule queue items (#740)
+
+Spec [currencies §8](../../specs/slice-2/currencies.md) decision 8. `NewDayHost` registers one `ScheduleQueueSource`
+(`IQueueSource`, with `ErrorTexts.For(catalog)`) next to the `ScheduleWorker`, on hosts with a database only (without
+one no schedule runs and nothing is refused), and only when the module catalogue holds the list index
+`schedule.open-refusals`, which SchedulerModule declares: a host without that module answers `GET /queue` and
+`get_queue` with the other sources' items (spec §8.9). `GET /queue` and MCP `get_queue` then list a `schedule:{code}` item for
+each schedule whose latest occurrence was refused while its refusal is open ([Contracts](Contracts.md)).

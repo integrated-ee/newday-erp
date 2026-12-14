@@ -261,7 +261,7 @@ internal static class BankImportHandlers
                     "bank-account-exists",
                     new SuggestedCommand(
                         BankRules.Name<CreateBankAccount>(),
-                        $"Create a bank account with IBAN {iban}, then import the file through the bank statement import (POST /bank/statements).")));
+                        BankRules.CreateAccountReason(iban, "then import the file through the bank statement import (POST /bank/statements)."))));
                 continue;
             }
 

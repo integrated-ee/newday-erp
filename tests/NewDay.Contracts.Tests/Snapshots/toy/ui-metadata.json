@@ -1,5 +1,5 @@
 {
-  "version": "sha256:6986c282f116e6a7",
+  "version": "sha256:d7630dcb0db682a5",
   "languages": [
     "en",
     "de",
@@ -2034,6 +2034,12 @@
         "nextStep": {
           "en": "Change the existing schedule instead.",
           "et": "Muuda hoopis olemasolevat ajakava."
+        }
+      },
+      "schedule.error-not-stored-as-code": {
+        "message": {
+          "en": "A run record may hold only error codes, not messages.",
+          "et": "Käivituse kirjes tohib olla ainult veakoode, mitte teateid."
         }
       },
       "schedule.invalid-arguments": {

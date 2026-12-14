@@ -350,3 +350,29 @@ the read: a warning is logged and the read sorts in the invariant order (as the 
 Review of #327: `ScopeOfAsync` asks `ReadSideProviders.CompanyCollationAsync` (remembered per company after the first
 read). A provider that fails is a bug (providers are pure): the error is logged and the read is refused with the typed
 503 `read.not-available` (`ScopeOfAsync` answers null), never answered in another order than the company's indexes.
+
+## Schedule queue items and catalogue texts (#740, #741)
+
+Spec [currencies §8](../../specs/slice-2/currencies.md) (decisions 5–9, 11; X79, X81–X87, X90, X92).
+
+- **`ErrorTexts`** (`ErrorTexts.cs`, public): `ErrorTexts.For(ModuleCatalog)` builds the English texts of every error
+  code from the same code assemblies the contract generator passes to `MessageCatalog.Build` for the UI metadata's
+  `messages` (`ContractSet.CodeAssemblies`), so the queue and the screens read one catalogue. `Fill(code, args)`:
+  `{name}` and `{name:kind}` take the arg's raw invariant value whatever the kind; an optional part `[…]` is shown only
+  when it has all its args; a missing arg fills as empty text; a code without a text gives the code itself.
+- **`ScheduleQueueSource : IQueueSource`** (`Surface/ScheduleQueueSource.cs`): pages the kernel's list index
+  `schedule.open-refusals` for the scope's company (at most 5000 entries), reads the listed schedules' records (one by
+  one for up to 8 listed schedules, else the company's schedules once, at most 5000, joined in memory) and keeps
+  the open ones: enabled, and the record's version equal to the run state's `LastScheduleVersion`, or no stamp (a
+  record stored before #740). Each is the item `schedule:{code}`, title `Schedule {name} did not run: {text}` with the
+  English catalogue text of the first stored error filled from its args (never a stored message), or
+  `Schedule {name} did not run.` for a refusal with no errors, command the first
+  error's suggested command else `schedule.update`, actor (`system`, "Scheduler"), created at the run state's
+  `RefusedSince` else its `LastOccurrence`, status `waiting`. It only reads. `GET /queue` and MCP `get_queue` list it
+  with the other sources' items, newest first; the answers are equal for every reader. When a new refusal follows one
+  stored before #740 (no stamp), the item's created-at moves forward once, to the new refusal's occurrence. Where a
+  read's services hold a module catalogue without the index, the source gives no items (the host does not register it
+  there anyway).
+- **Redaction.** `ScheduleRunError.Message` and `.Suggestion`, `ScheduleView.LastErrors` and `ScheduleRunRow.Errors` are
+  `[UntrustedText]`, so the generic redaction nulls them for redacted readers on the record, the run list and the run
+  stream's history (`get_history`); the stored errors stay. The host registers the source ([Host](Host.md)).

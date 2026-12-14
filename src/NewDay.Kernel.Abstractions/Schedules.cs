@@ -199,7 +199,7 @@ public sealed record ResumeSchedule(
 /// <param name="Occurrence">The occurrence (UTC).</param>
 /// <param name="Outcome">What happened.</param>
 /// <param name="PlanId">The occurrence's plan id when it ran; null when Missed.</param>
-/// <param name="Errors">The typed errors of a Refused occurrence; empty otherwise.</param>
+/// <param name="Errors">The errors of a Refused occurrence, the reason of a Skipped one, stored as codes (<see cref="ScheduleRunError.Of"/>, spec currencies §8 decision 1); empty otherwise.</param>
 /// <param name="Count">How many occurrences the record covers: the skipped ones of a Missed record; 1 otherwise.</param>
 /// <param name="Through">The last skipped occurrence of a Missed record (equal to <paramref name="Occurrence"/> when it covers one); null otherwise.</param>
 [ContractName("schedule.record-run")]
@@ -209,7 +209,7 @@ public sealed record RecordScheduleRun(
     DateTimeOffset Occurrence,
     ScheduleRunOutcome Outcome,
     Guid? PlanId,
-    IReadOnlyList<TypedError> Errors,
+    IReadOnlyList<ScheduleRunError> Errors,
     int Count = 1,
     DateTimeOffset? Through = null) : Command(CommandId);
 
@@ -241,18 +241,20 @@ public enum ScheduleRunOutcome
 /// <param name="Occurrence">The occurrence (UTC).</param>
 /// <param name="Outcome">What happened.</param>
 /// <param name="PlanId">The occurrence's plan id, or null when Missed.</param>
-/// <param name="Errors">The typed errors of a Refused occurrence.</param>
+/// <param name="Errors">The errors of a Refused occurrence (stored as codes from #741; with messages in older records).</param>
 /// <param name="Count">How many occurrences the record covers: the skipped ones of a Missed record; 1 otherwise.</param>
 /// <param name="Through">The last skipped occurrence of a Missed record; null otherwise.</param>
+/// <param name="ScheduleVersion">The version of the schedule record the handler read (spec currencies §8 decision 5); null (and left out of the JSON) in records stored before #740.</param>
 [ContractName("schedule.run-recorded")]
 public sealed record ScheduleRunRecorded(
     string Code,
     DateTimeOffset Occurrence,
     ScheduleRunOutcome Outcome,
     Guid? PlanId,
-    IReadOnlyList<TypedError> Errors,
+    IReadOnlyList<ScheduleRunError> Errors,
     int Count = 1,
-    DateTimeOffset? Through = null) : Event;
+    DateTimeOffset? Through = null,
+    [property: System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)] long? ScheduleVersion = null) : Event;
 
 /// <summary>A schedule as saved (the record's state; its version is the record version).</summary>
 /// <param name="Code">The schedule code.</param>
@@ -294,14 +296,21 @@ public sealed record ScheduleState(
 /// occurrences were recorded since; when one is rejected, the scheduler records it
 /// <see cref="ScheduleRunOutcome.Refused"/> (spec policy-engine decision 14). Null for none.
 /// </param>
+/// <param name="LastScheduleVersion">The <see cref="ScheduleRunRecorded.ScheduleVersion"/> of the last record (not changed by a late-resolved one); null for records stored before #740.</param>
+/// <param name="RefusedSince">
+/// The first refused occurrence of the open streak (spec currencies §8 decision 6); null when none, and in states folded
+/// from records stored before #740, which have no stamp (their queue item is created at <paramref name="LastOccurrence"/>).
+/// </param>
 public sealed record ScheduleRunState(
     string Code,
     DateTimeOffset LastOccurrence,
     ScheduleRunOutcome LastOutcome,
     Guid? LastPlanId,
-    IReadOnlyList<TypedError> LastErrors,
+    IReadOnlyList<ScheduleRunError> LastErrors,
     long Recorded,
-    IReadOnlyList<AwaitingRun>? Awaiting = null);
+    IReadOnlyList<AwaitingRun>? Awaiting = null,
+    long? LastScheduleVersion = null,
+    DateTimeOffset? RefusedSince = null);
 
 /// <summary>An occurrence whose plan waits for a person's approval.</summary>
 /// <param name="PlanId">The occurrence's plan id.</param>
@@ -403,6 +412,14 @@ public static class ScheduleErrorCodes
     [NextStep("en", "Resume the schedule; its next run then takes place.")]
     [NextStep("et", "Jätka ajakava; siis toimub selle järgmine käivitus.")]
     public const string Paused = "schedule.paused";
+
+    /// <summary>
+    /// A run record's error carries a message or a suggestion: a run record holds only error codes (spec currencies §8
+    /// decision 1, #741). Field <c>errors[i]</c>, rule <c>errors-stored-as-codes</c>.
+    /// </summary>
+    [Text("en", "A run record may hold only error codes, not messages.")]
+    [Text("et", "Käivituse kirjes tohib olla ainult veakoode, mitte teateid.")]
+    public const string ErrorNotStoredAsCode = "schedule.error-not-stored-as-code";
 }
 
 /// <summary>

@@ -131,7 +131,7 @@ public sealed class CompanyArchiveScheduleTests
     public static TheoryData<ScheduleRunOutcome> RecordedOutcomes() => [ScheduleRunOutcome.Missed, ScheduleRunOutcome.Refused];
 
     private static RecordScheduleRun RecordRun(ScheduleRunOutcome outcome, string code) => outcome == ScheduleRunOutcome.Refused
-        ? new RecordScheduleRun(Guid.NewGuid(), code, Nov(9, 16), outcome, null, [new TypedError("toy.account-not-found", "No account.")])
+        ? new RecordScheduleRun(Guid.NewGuid(), code, Nov(9, 16), outcome, null, [ScheduleRunError.Of(new TypedError("toy.account-not-found", "No account."))])
         : new RecordScheduleRun(Guid.NewGuid(), code, Nov(9, 16), outcome, null, []);
 
     [Theory]

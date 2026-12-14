@@ -1,5 +1,5 @@
 {
-  "version": "sha256:c5ce9a7e17861ee9",
+  "version": "sha256:bcd6c65b597bea8d",
   "languages": [
     "en",
     "et"
@@ -102826,8 +102826,86 @@
           "type": "text",
           "required": false,
           "label": {
+            "en": "Error text",
+            "et": "Vigade tekst"
+          },
+          "untrusted": true
+        },
+        {
+          "name": "storedErrors",
+          "type": "lines",
+          "required": false,
+          "label": {
             "en": "Errors",
             "et": "Vead"
+          },
+          "fields": [
+            {
+              "name": "code",
+              "type": "text",
+              "required": true,
+              "label": {
+                "en": "Code",
+                "et": "Kood"
+              }
+            },
+            {
+              "name": "field",
+              "type": "text",
+              "required": false,
+              "label": {
+                "en": "Field",
+                "et": "Väli"
+              }
+            },
+            {
+              "name": "rule",
+              "type": "text",
+              "required": false,
+              "label": {
+                "en": "Rule",
+                "et": "Reegel"
+              }
+            },
+            {
+              "name": "args",
+              "type": "lines",
+              "required": false,
+              "label": {
+                "en": "Arguments",
+                "et": "Argumendid"
+              },
+              "fields": [
+                {
+                  "name": "key",
+                  "type": "text",
+                  "required": false,
+                  "label": {
+                    "en": "Key"
+                  }
+                },
+                {
+                  "name": "value",
+                  "type": "text",
+                  "required": false,
+                  "label": {
+                    "en": "Value"
+                  }
+                }
+              ]
+            },
+            {
+              "name": "suggestedCommand",
+              "type": "text",
+              "required": false,
+              "label": {
+                "en": "Suggested command",
+                "et": "Soovitatud käsk"
+              }
+            }
+          ],
+          "hints": {
+            "hidden": true
           }
         }
       ],
@@ -123982,9 +124060,84 @@
           "type": "text",
           "required": false,
           "label": {
+            "en": "Last error text",
+            "et": "Viimaste vigade tekst"
+          },
+          "untrusted": true
+        },
+        {
+          "name": "lastStoredErrors",
+          "type": "lines",
+          "required": false,
+          "label": {
             "en": "Last errors",
             "et": "Viimased vead"
-          }
+          },
+          "fields": [
+            {
+              "name": "code",
+              "type": "text",
+              "required": true,
+              "label": {
+                "en": "Code",
+                "et": "Kood"
+              }
+            },
+            {
+              "name": "field",
+              "type": "text",
+              "required": false,
+              "label": {
+                "en": "Field",
+                "et": "Väli"
+              }
+            },
+            {
+              "name": "rule",
+              "type": "text",
+              "required": false,
+              "label": {
+                "en": "Rule",
+                "et": "Reegel"
+              }
+            },
+            {
+              "name": "args",
+              "type": "lines",
+              "required": false,
+              "label": {
+                "en": "Arguments",
+                "et": "Argumendid"
+              },
+              "fields": [
+                {
+                  "name": "key",
+                  "type": "text",
+                  "required": false,
+                  "label": {
+                    "en": "Key"
+                  }
+                },
+                {
+                  "name": "value",
+                  "type": "text",
+                  "required": false,
+                  "label": {
+                    "en": "Value"
+                  }
+                }
+              ]
+            },
+            {
+              "name": "suggestedCommand",
+              "type": "text",
+              "required": false,
+              "label": {
+                "en": "Suggested command",
+                "et": "Soovitatud käsk"
+              }
+            }
+          ]
         }
       ],
       "related": [
@@ -140195,6 +140348,12 @@
         "nextStep": {
           "en": "Change the existing schedule instead.",
           "et": "Muuda hoopis olemasolevat ajakava."
+        }
+      },
+      "schedule.error-not-stored-as-code": {
+        "message": {
+          "en": "A run record may hold only error codes, not messages.",
+          "et": "Käivituse kirjes tohib olla ainult veakoode, mitte teateid."
         }
       },
       "schedule.invalid-arguments": {

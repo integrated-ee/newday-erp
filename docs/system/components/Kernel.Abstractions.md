@@ -440,3 +440,30 @@ collation)` composes the text (NFC) before it cuts the three-character prefix, s
 name's key. In-memory cursors (`ListPaging`) are bound to the scope's collation when it is not the invariant one, so a
 cursor of another order is refused instead of skipping or repeating rows. `ListKeys.Matches` and `SearchMatches` fold
 the query once and each field once.
+
+## Refused schedule occurrences stored as codes (#741, #740)
+
+Spec [currencies §8](../../specs/slice-2/currencies.md) (decisions 1–3, 5, 6; X75–X80, X89, X91).
+
+- **`StoredError`** (`StoredErrors.cs`): `(Code, Field, Rule, Args, SuggestedCommand)`, labelled "Error" / "Viga", every
+  member `[NotPersonalData]`. `StoredError.Of(TypedError)` keeps the code, field, rule, args (sorted ordinally, none as
+  null) and `suggestion.command`, and drops the message and the suggestion's reason. Content equality: every member
+  equal, the args compared by content (null and empty alike). It has the members and JSON names of #747's
+  `BillingError`, so that type can become this one (#757).
+- **`ScheduleRunError`**: the errors of `schedule.record-run`, `schedule.run-recorded` and `ScheduleRunState.LastErrors`.
+  The five members of a stored error plus `Message` and `Suggestion`, which only records stored before #741 have; both
+  are left out of the JSON while null and are `[UnattributedPersonalData]` and `[UntrustedText]` (an old message may
+  name a party or quote a remote answer). An error stored before #741 (a whole `TypedError` as JSON) reads into this
+  type unchanged; nothing is rewritten. `ScheduleRunError.Of(TypedError)` fills the first five members; `Stored` (never
+  serialized) gives the stored error, with `SuggestedCommand ?? Suggestion?.Command`. Content equality as above, every
+  member counting.
+- **`ScheduleRunRecorded.ScheduleVersion`**: the version of the schedule record the record-run handler read; left out of
+  the JSON while null (records stored before #740). **`ScheduleRunState`** gains `LastScheduleVersion` and
+  `RefusedSince` (the first refused occurrence of the open streak); see [Kernel](Kernel.md) for the fold.
+- **`ScheduleErrorCodes.ErrorNotStoredAsCode`** (`schedule.error-not-stored-as-code`, rule `errors-stored-as-codes`,
+  en/et texts): a run record whose error carries a message or a suggestion.
+- **`TypedError.Suggestion`** is `[AgentVisible]` on the member (AR3): a live error's suggestion is the command and reason
+  the raising module builds. The reason may quote an identifier read from a parsed file (the bank statement's IBAN,
+  quoted only when its check digits are correct), which the same answer also shows; a partner plugin's reason is
+  passed through as the plugin gives it. The read roots that reach it are warnings and errors of live reads (activity rows, setup
+  views, previews, the statement upload answer); only the schedule's stored copy of an old suggestion is untrusted.

@@ -748,3 +748,38 @@ change. The indexes changed by #327 also raised their definition versions.
 
 `ReadSideProviders.CompanyCollationAsync` answers the slot on the read side over an `IStateStore`, remembered per state
 store, tenant and company once settled (the read endpoints use it).
+
+## Refused schedule occurrences: codes and the open-refusals index (#741, #740)
+
+Spec [currencies §8](../../specs/slice-2/currencies.md) (decisions 1–8; X75–X87, X89–X92).
+
+- **Codes only.** `ScheduleRunner` records every error of a Refused occurrence, the reason of a Skipped one and the
+  `approval.rejected` error of a rejected approval (arg `reason`) as `ScheduleRunError.Of(error)`: code, field, rule,
+  args and the suggested command's name, never a message or a suggestion's reason. `ScheduleRunReport.Errors` stays
+  `TypedError`: it is returned in memory and never stored.
+- **The guard.** `ScheduleHandlers.RecordRun` refuses a record whose error carries a message or a suggestion with
+  `schedule.error-not-stored-as-code` (field `errors[i]`, one error per such index, rule `errors-stored-as-codes`) after
+  the archive check; nothing is written.
+- **The stamp.** The handler reads the schedule record with `GetWithVersion` and stamps its version on the event
+  (`scheduleVersion`). The read joins the read set, so a save racing with the record conflicts and the record is decided
+  again. Simulate and commit give the same event (X92).
+- **The fold** (`ScheduleHandlers.ApplyRun`): every record sets `LastScheduleVersion` to its stamp, except a
+  late-resolved one (an approval resolved after a later occurrence), which changes neither it nor `RefusedSince`.
+  `RefusedSince`: a Refused record continues the open streak only when its stamp equals the streak's (the state's
+  `LastScheduleVersion`), else starts one at its occurrence; a rejected approval (`approval.rejected` first) clears it;
+  Missed keeps it at the same stamp and ends it under another (the schedule was saved since); Succeeded, Skipped and
+  AwaitingApproval clear it. A record stored before #740 has no stamp and opens no streak, so a replay or
+  `RebuildProjectionsAsync` folds exactly the state the old kernel stored (X78 (b)); its queue item is created at the
+  state's `LastOccurrence`.
+- **Text and stored errors on reads** (`SchedulerModule`): `ScheduleView.LastErrors` and `ScheduleRunRow.Errors` read
+  `{code} ({field})` (or `{code}`) joined with `; ` for new records and `{code} ({field}): {message}` for old ones; both
+  are `[UntrustedText]`, so redacted readers (agents, MCP) get them null and listed in `redacted`.
+  `ScheduleView.LastStoredErrors` is read from the run state, so old records have it too; `ScheduleRunRow.StoredErrors`
+  (`[Hidden]`, not a column) is folded from the event, so rows written before #741 gain it only when the projections
+  are rebuilt.
+- **The list index `schedule.open-refusals`** (`ScheduleReadNames.OpenRefusals`), registered by `SchedulerModule` over
+  the kernel's `schedule-run` states: one entry while the latest outcome is Refused and its first error is not
+  `approval.rejected`, partition `ListKeys.Company(company)`, sort key `ListKeys.Moment(RefusedSince ?? LastOccurrence)`.
+  It is written in the commit transaction and built from the stored states at the first start (ADR 0015), so schedules
+  that are already refused are listed at once. Whether the schedule is enabled and unsaved since is not folded: the
+  queue source reads it from the schedule record ([Contracts](Contracts.md)).

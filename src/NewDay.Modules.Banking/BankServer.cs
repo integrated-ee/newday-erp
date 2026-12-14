@@ -234,7 +234,7 @@ public static class BankServer
                     $"No bank account of the company has the IBAN {statement.Iban}.",
                     "iban",
                     "bank-account-exists",
-                    new SuggestedCommand(ContractNameAttribute.Of(typeof(CreateBankAccount))!, $"Create a bank account with IBAN {statement.Iban}, then upload the file again."))], StatementHash(statement)));
+                    new SuggestedCommand(ContractNameAttribute.Of(typeof(CreateBankAccount))!, BankRules.CreateAccountReason(statement.Iban, "then upload the file again.")))], StatementHash(statement)));
                 continue;
             }
 
