@@ -149,7 +149,10 @@ public `GET /openapi/v1.json`:
 (a command of a disabled feature → 403 `feature.not-enabled`, unknown → 404 `contract.unknown-command`);
 `ICommandAccessPolicy.Check` (403); body must be JSON (415 for another media type, 400 for invalid JSON); split the
 `provenance` envelope (reason and up to a limit of sources, each a declared source kind that must exist in the company:
-`provenance.*` errors); `CommandReader.Read` with strict JSON (numbers as numbers, exact member names, no duplicates,
+`provenance.*` errors; a source id holding U+0000 is 400 `contract.invalid-payload` at `provenance.sources[i].id`, rule
+`ProvenanceEnvelope.NulRule` (`no-nul`), decided from the id's form before any source is built or looked up, so the same
+for every kind, `demo` included (#201); a U+0000 in the reason is `provenance.invalid-reason`, rule `plain-text`, and a
+source never takes a label or content hash from a caller (PV8), so those are `contract.invalid-payload` at the member); `CommandReader.Read` with strict JSON (numbers as numbers, exact member names, no duplicates,
 enum names; server-filled members refused) → 400 `contract.invalid-payload` naming the field; refuse UUID version 8 ids
 (`kernel.reserved-id`); approver ceiling; copy the token's scopes into the context and refuse plan steps outside them;
 call `IKernel`. A plan of one `ICreatesCompany` command runs in the new company's context. Results: 200 with

@@ -50,6 +50,14 @@
 - **`CommandContext`** (`Context.cs`): tenant, company, actor (`Person`, `Agent`, `Plugin`, `System`), correlation id,
   on-behalf-of, provenance, authentication methods, token scopes, sign-in time. Filled from the session, never from the
   payload. `Provenance` (reason and `SourceReference`s) is evidence for the audit trail, never input to a decision.
+  Neither holds U+0000, which PostgreSQL `text` and `jsonb` cannot store (#201): `Provenance`'s constructor refuses it in
+  the reason, and `SourceReference` refuses it in the id, content hash and label, in the constructor and in the `init`
+  accessors (so a `with` copy is checked too), with an `ArgumentException` naming the parameter (`reason`, `Id`,
+  `ContentHash`, `Label`). The check runs before blank-text handling, so `"  \0  "` is refused, not dropped. Every other
+  character, other control characters included, is kept as given; a surface's `plain-text` rule is separate.
+  `ProvenanceText` is the one rule: `HasNul(text)`, and `WithoutNul(text)`, which replaces each U+0000 with U+FFFD
+  (`ProvenanceText.Replacement`), same length, otherwise unchanged, for text from outside that is only shown (a
+  sender's file name as a label) before it becomes provenance.
 - **`TypedError`** (`TypedError.cs`): code, message, field, rule, `SuggestedCommand`, args. `KernelErrorCodes` lists
   the kernel's codes.
 - **Journal** (`Posting.cs`): `Currency`, `Money`, `Dimensions` (four global dimensions and a dimension set id),

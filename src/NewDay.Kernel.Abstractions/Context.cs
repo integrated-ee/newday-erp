@@ -92,10 +92,15 @@ public sealed record CommandContext(
 public sealed record Provenance
 {
     /// <summary>Creates a provenance.</summary>
-    /// <param name="reason">The reason in plain text, e.g. an agent's explanation; optional.</param>
+    /// <param name="reason">
+    /// The reason in plain text, e.g. an agent's explanation; optional. It cannot hold U+0000, which PostgreSQL text
+    /// cannot store (#201); text from outside goes through <see cref="ProvenanceText.WithoutNul"/> first.
+    /// </param>
     /// <param name="sources">The inputs the command was derived from; null for none.</param>
+    /// <exception cref="ArgumentException">The reason holds U+0000, or a source is null.</exception>
     public Provenance(string? reason = null, IReadOnlyList<SourceReference>? sources = null)
     {
+        ProvenanceText.RefuseNul(reason, nameof(reason));
         Reason = string.IsNullOrWhiteSpace(reason) ? null : reason;
         Sources = sources is null ? [] : [.. sources];
         if (Sources.Any(s => s is null))
@@ -132,16 +137,22 @@ public sealed partial record SourceReference
 {
     private readonly string _kind = null!;
     private readonly string _id = null!;
+    private readonly string? _contentHash;
+    private readonly string? _label;
 
     /// <summary>Creates a reference.</summary>
     /// <param name="Kind">What is referenced: lowercase letters, digits and hyphens, e.g. <c>email</c>, <c>file</c>, <c>e-invoice</c>, <c>event</c>, <c>document</c>.</param>
-    /// <param name="Id">Its id within its kind, e.g. a message id, a blob key or a document number; non-empty.</param>
-    /// <param name="ContentHash">The content hash of the referenced bytes, e.g. <c>sha256:…</c>; null when not a file.</param>
+    /// <param name="Id">Its id within its kind, e.g. a message id, a blob key or a document number; non-empty, without U+0000.</param>
+    /// <param name="ContentHash">The content hash of the referenced bytes, e.g. <c>sha256:…</c>; null when not a file; without U+0000.</param>
     /// <param name="Label">
-    /// A short display text, e.g. the file name; optional. It may come from outside (a sender's file
-    /// name), so explain returns it only when free text is requested.
+    /// A short display text, e.g. the file name; optional, without U+0000. It may come from outside (a sender's file
+    /// name), so explain returns it only when free text is requested; such text goes through
+    /// <see cref="ProvenanceText.WithoutNul"/> first.
     /// </param>
-    /// <exception cref="ArgumentException">The kind or id is malformed.</exception>
+    /// <exception cref="ArgumentException">
+    /// The kind or id is malformed, or the id, content hash or label holds U+0000 (PostgreSQL text cannot store it, #201).
+    /// A <c>with</c> copy runs the same checks: it sets the members through their <c>init</c> accessors.
+    /// </exception>
     public SourceReference(string Kind, string Id, string? ContentHash = null, string? Label = null)
     {
         this.Kind = Kind;
@@ -163,18 +174,61 @@ public sealed partial record SourceReference
     public string Id
     {
         get => _id;
-        init => _id = !string.IsNullOrWhiteSpace(value) ? value : throw new ArgumentException("A source needs an id.", nameof(Id));
+        init => _id = !string.IsNullOrWhiteSpace(value)
+            ? ProvenanceText.RefuseNul(value, nameof(Id))!
+            : throw new ArgumentException("A source needs an id.", nameof(Id));
     }
 
     /// <summary>The content hash of the referenced bytes, or null.</summary>
-    public string? ContentHash { get; init; }
+    public string? ContentHash
+    {
+        get => _contentHash;
+        init => _contentHash = ProvenanceText.RefuseNul(value, nameof(ContentHash));
+    }
 
     /// <summary>A short display text, or null. Untrusted: it may come from outside.</summary>
     [UntrustedText("a principal's or outside channel's free text (provenance, persons only)")]
-    public string? Label { get; init; }
+    public string? Label
+    {
+        get => _label;
+        init => _label = ProvenanceText.RefuseNul(value, nameof(Label));
+    }
 
     [GeneratedRegex("^[a-z][a-z0-9-]*$", RegexOptions.CultureInvariant)]
     private static partial Regex KindPattern();
+}
+
+/// <summary>
+/// The one rule for U+0000 in provenance text (#201). PostgreSQL <c>text</c> and <c>jsonb</c> cannot hold it, so
+/// <see cref="Provenance.Reason"/> and a <see cref="SourceReference"/>'s id, content hash and label refuse it when they
+/// are built, before a command reaches the commit. Text from outside that is only shown (a sender's file name as a
+/// label) goes through <see cref="WithoutNul"/> first; a surface refuses U+0000 in a caller's input with a typed error.
+/// Every other character, other control characters included, is kept as given.
+/// </summary>
+public static class ProvenanceText
+{
+    /// <summary>What stands in for U+0000 in text from outside: U+FFFD REPLACEMENT CHARACTER.</summary>
+    public const char Replacement = '�';
+
+    /// <summary>True when <paramref name="text"/> holds U+0000.</summary>
+    /// <param name="text">The text, or null.</param>
+    public static bool HasNul(string? text) => text is not null && text.Contains('\0', StringComparison.Ordinal);
+
+    /// <summary>
+    /// The text with every U+0000 replaced by <see cref="Replacement"/>: the same length, otherwise unchanged; null stays
+    /// null. For text from outside that becomes provenance (a sender's file name as a label), so it can be kept.
+    /// </summary>
+    /// <param name="text">The text, or null.</param>
+    [return: System.Diagnostics.CodeAnalysis.NotNullIfNotNull(nameof(text))]
+    public static string? WithoutNul(string? text) => HasNul(text) ? text!.Replace('\0', Replacement) : text;
+
+    /// <summary>The text as given, or an <see cref="ArgumentException"/> naming <paramref name="parameter"/> when it holds U+0000.</summary>
+    /// <param name="text">The text, or null.</param>
+    /// <param name="parameter">The parameter or member the text is for.</param>
+    /// <exception cref="ArgumentException">The text holds U+0000.</exception>
+    internal static string? RefuseNul(string? text, string parameter) => HasNul(text)
+        ? throw new ArgumentException($"Provenance text cannot hold the NUL character (U+0000); {parameter} has one.", parameter)
+        : text;
 }
 
 /// <summary>

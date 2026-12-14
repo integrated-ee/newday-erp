@@ -305,7 +305,9 @@ BW58).
   - `POST /bank/statements` (multipart `file`, ≤ 50 MiB, optional `reason`; `?simulate=true|false`, anything else
     `bank-file.invalid-parameter`). Access as for `bank-statement.import`. Tries every installed statement format, finds
     each statement's account by IBAN and issues one `bank-statement.import` per statement as the caller, with the file
-    hash as provenance; simulate returns a preview of entries and proposals (BW60). Returns per statement: account,
+    hash as provenance and the sender's file name, cut to 200 characters, as the source's label, with any U+0000 in it
+    shown as U+FFFD (`ProvenanceText.WithoutNul`, #201), so a NUL in a file name never fails the import; simulate returns
+    a preview of entries and proposals (BW60). Returns per statement: account,
     command id, committed, errors, content hash. Declared as `BankRoutes.UploadStatement` (MCP tool
     `upload_bank_statement`, authorized by the `bank-statement.import` command, #578) and mapped with `MapContract`, so
     a caller who may not import is refused before the body is read with exactly the refusal of
