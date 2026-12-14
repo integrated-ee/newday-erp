@@ -226,8 +226,11 @@ public sealed record PostedEntry(long Sequence, Guid CommandId, JournalEntry Ent
 /// the amounts sum to zero per ledger. Posted entries are immutable; corrections are new, reversing
 /// entries (design rule 4). Use <see cref="JournalEntryBuilder"/> to build one.
 /// </summary>
-public sealed class JournalEntry
+public sealed partial class JournalEntry
 {
+    /// <summary>The longest kind (<see cref="Kind"/>) an entry may have, in characters.</summary>
+    private const int MaxKindLength = 64;
+
     /// <summary>Creates an entry.</summary>
     /// <param name="postingDate">The date the entry posts on; decides the period.</param>
     /// <param name="lines">The lines.</param>
@@ -237,8 +240,13 @@ public sealed class JournalEntry
     /// True for a closing entry (docs/specs/year-end-close.md decision 5): only a command registered with
     /// <see cref="IModuleBuilder.ClosingEntries{TCommand}"/> may post one, and only on the primary ledger.
     /// </param>
+    /// <param name="kind">
+    /// What kind of entry this is, as the posting module names it (docs/specs/slice-2/payments.md §6, ADR 0044), e.g.
+    /// <c>payments.payment</c>; null for none. Lowercase dotted segments, at most 64 characters.
+    /// </param>
     /// <exception cref="UnbalancedEntryException">The lines break an invariant.</exception>
-    public JournalEntry(DateOnly postingDate, IEnumerable<JournalLine> lines, string? documentNo = null, string? description = null, bool closing = false)
+    /// <exception cref="ArgumentException"><paramref name="kind"/> is not null and not a well-formed kind.</exception>
+    public JournalEntry(DateOnly postingDate, IEnumerable<JournalLine> lines, string? documentNo = null, string? description = null, bool closing = false, string? kind = null)
     {
         ArgumentNullException.ThrowIfNull(lines);
         var list = lines.ToArray();
@@ -247,15 +255,41 @@ public sealed class JournalEntry
             throw new UnbalancedEntryException(problem);
         }
 
+        if (kind is not null && !IsWellFormedKind(kind))
+        {
+            throw new ArgumentException(
+                $"Journal entry kind '{kind}' must be lowercase dotted segments (each starting with a letter, then letters, digits or hyphens) of at most {MaxKindLength} characters.",
+                nameof(kind));
+        }
+
         PostingDate = postingDate;
         Lines = list;
         DocumentNo = documentNo;
         Description = description;
         Closing = closing;
+        Kind = kind;
     }
+
+    /// <summary>
+    /// True when <paramref name="kind"/> is a well-formed entry kind (docs/specs/slice-2/payments.md §6 decision 2, ADR 0044):
+    /// two or more dot-separated segments, each a lowercase ASCII letter then lowercase letters, digits or hyphens, at most
+    /// <see cref="MaxKindLength"/> characters. The database's <c>CHECK</c> on <c>journal_entry.kind</c> is the same rule.
+    /// </summary>
+    /// <param name="kind">A candidate kind.</param>
+    private static bool IsWellFormedKind(string? kind) =>
+        kind is not null && kind.Length <= MaxKindLength && KindPattern().IsMatch(kind);
+
+    [GeneratedRegex("^[a-z][a-z0-9-]*(\\.[a-z][a-z0-9-]*)+\\z", RegexOptions.CultureInvariant)]
+    private static partial Regex KindPattern();
 
     /// <summary>True for a closing entry (docs/specs/year-end-close.md decision 5); <see cref="Reverse"/> keeps it.</summary>
     public bool Closing { get; }
+
+    /// <summary>
+    /// What kind of entry this is, as the posting module names it (ADR 0044), or null; <see cref="Reverse"/> keeps it.
+    /// The kernel stores it and gives it no meaning.
+    /// </summary>
+    public string? Kind { get; }
 
     /// <summary>The posting date.</summary>
     public DateOnly PostingDate { get; }
@@ -295,7 +329,8 @@ public sealed class JournalEntry
             }),
             documentNo ?? DocumentNo,
             description ?? Description,
-            Closing);
+            Closing,
+            Kind);
 
     /// <summary>Returns why <paramref name="lines"/> cannot form an entry, or null when they can.</summary>
     /// <param name="lines">Candidate lines.</param>
@@ -378,6 +413,7 @@ public sealed class JournalEntryBuilder
     private readonly Currency _currency;
     private string? _documentNo;
     private string? _description;
+    private string? _kind;
 
     /// <summary>Starts an entry.</summary>
     /// <param name="postingDate">The posting date.</param>
@@ -401,6 +437,15 @@ public sealed class JournalEntryBuilder
     public JournalEntryBuilder Description(string description)
     {
         _description = description;
+        return this;
+    }
+
+    /// <summary>Sets the entry's kind (<see cref="JournalEntry.Kind"/>, ADR 0044).</summary>
+    /// <param name="code">The kind, e.g. <c>payments.payment</c>.</param>
+    /// <remarks>The form is checked by <see cref="Build"/>, which throws <see cref="ArgumentException"/> for a malformed kind.</remarks>
+    public JournalEntryBuilder Kind(string code)
+    {
+        _kind = code;
         return this;
     }
 
@@ -456,5 +501,6 @@ public sealed class JournalEntryBuilder
 
     /// <summary>Creates the entry.</summary>
     /// <exception cref="UnbalancedEntryException">The lines do not balance.</exception>
-    public JournalEntry Build() => new(_postingDate, _lines, _documentNo, _description);
+    /// <exception cref="ArgumentException">The kind is malformed.</exception>
+    public JournalEntry Build() => new(_postingDate, _lines, _documentNo, _description, kind: _kind);
 }

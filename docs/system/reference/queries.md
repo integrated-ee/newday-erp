@@ -91,7 +91,7 @@
 | `sales.shipment-list` | Sales shipment list row | sales-shipment | `id`, `no`, `orderNo`, `customerName`, `postingDate`, `reversed`, `customerId` |
 | `sales.shipped-not-invoiced` | Shipped not invoiced row | sales-shipment | `id`, `customerId`, `shipmentNo`, `shipmentLineNo`, `orderNo`, `postingDate`, `itemNo`, `locationCode`, `quantity`, `value`, `unitPrice`, `currency` |
 | `schedule.list` | Schedules / Ajakavad | schedule | `id`, `code`, `name`, `commands`, `cron`, `timeZone`, `enabled`, `runAs`, `lastRunAt`, `lastOutcome` |
-| `schedule.run-list` | Schedule runs / Ajakava käivitused | schedule | `id`, `schedule`, `occurrence`, `outcome`, `count`, `through`, `planId`, `errors` |
+| `schedule.run-list` | Schedule runs / Ajakava käivitused | schedule | `id`, `schedule`, `occurrence`, `outcome`, `count`, `through`, `planId`, `errors`, `storedErrors` |
 | `standard-cost.list` | Standard cost list row | standard-cost | `id`, `itemNo`, `description`, `costingMethod`, `activeVersion`, `activeFrom`, `activeTotal` |
 | `standard-cost.version-items` | Standard cost version item row | standard-cost | `id`, `itemNo`, `description`, `costingMethod`, `source`, `total`, `activeVersion`, `activeTotal`, `quantityOnHand`, `revaluation`, `active`, `versionCode`, `currentStandard`, `newStandard`, `locations` |
 | `stock.document-list` | Stock document list row | stock-document | `id`, `no`, `kind`, `postingDate`, `locationCode`, `itemNo`, `reversed` |

@@ -112,7 +112,10 @@ equal the account's (`bank-statement.iban-mismatch`, `currency-mismatch`); `id-r
 inside the period (`line-outside-period`), non-zero, at the currency's decimals, below 10^12 (`amount-invalid`); then
 balance (`unbalanced`), statement id not imported and live (`duplicate`), content hash not live under another id
 (`duplicate-file`). Writes `bank.statement-imported` (with credit/debit totals and the computed hash) and one
-`bank.entry-imported` per line. A line whose bank reference matches a live (open, matched or posted) entry of the
+`bank.entry-imported` per line. When a statement's IBAN names no company account (statement upload and `bank-import.propose`,
+`bank-account.not-found`), the suggestion to run `bank-account.create` quotes that IBAN only when its check digits are
+correct (`BankRules.CreateAccountReason`), else it says "the statement's IBAN": the suggestion is agent-visible (#740
+review). A line whose bank reference matches a live (open, matched or posted) entry of the
 account, or an earlier line of the same file, gets `DuplicateOf` and no proposal. Posts nothing; importing into a
 closed period is allowed (B19).
 
@@ -274,6 +277,12 @@ reject proposal, post to account, record refund from vendor or to customer, unma
 preview's lines carry `proposedBy`. Provider titles come from the catalog's `SlotDescription.RuleProviderTitles`.
 Counterparty names and IBANs are never index keys (personal data, BW55,
 BW58).
+
+**Record existence probe (#745).** `company-bank-account` and `bank-statement` declare `RecordReadDefinition.Locate`
+(`LocateRows`): their keys escape the code (and the statement id) as sent and the reads never unescape the id first,
+which the kernel's key-form probe does not reproduce for an escaped spelling. `StatementStream` is shared by the
+statement read and its probe. `bank-entry`, `payment-file` and `bank-import-proposal` say `GuidIds`: their reads parse
+the id as a GUID, so the key-form probe finds them by any spelling of it, in "D" form.
 
 ## Extension points
 

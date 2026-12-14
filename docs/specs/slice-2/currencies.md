@@ -78,7 +78,8 @@ A due occurrence is one after the later of: the last recorded occurrence (for a 
 **successful** occurrence is one plan: the steps followed by `schedule.record-run` (Succeeded), so the work
 and its run record commit together or not at all. A **refused** occurrence (authorization, scope, input or
 the command's own typed errors) commits only `schedule.record-run` (Refused, with the errors), as the
-system actor `scheduler`. When several occurrences are due at once, the latest runs and **all the earlier
+system actor `scheduler`. *Amended by §8 (#741):* each error is stored as its code, field, rule, args and the suggested
+command's name, without the message or the suggestion's reason (8.1 decision 1). When several occurrences are due at once, the latest runs and **all the earlier
 ones are one Missed record**: `Occurrence` the first skipped, `Through` the last skipped, `Count` how many
 (1 and `Through` = `Occurrence` for a single one; Succeeded and Refused records have `Count` 1 and no
 `Through`). Records are in order and never overlap (`schedule.occurrence-already-recorded`). A Succeeded
@@ -196,7 +197,7 @@ Views as data, existing widgets (grid, record view, history, actions), en and et
 | X60 | USD and GBP with rates | Open "Currencies" (`currency.list` grid) | Rows: code, name, decimals, latest rate, its date and source |
 | X61 | X60 | Open USD (`/records/currency/USD`) | Its fields, every rate newest first with source, History, action "Set exchange rate" prefilled with the currency |
 | X62 | `ecb-rates` with runs | Open "Schedules" (`schedule.list` grid) | Rows: name, commands, recurrence and zone, enabled, runs as, last run, last outcome |
-| X63 | X62 | Open `ecb-rates` | Steps, recurrence, enabled, runs as, last run and errors; related list of runs (`schedule.run-list`, newest first); actions Pause (when enabled) and Resume (when paused) |
+| X63 | X62 | Open `ecb-rates` | Steps, recurrence, enabled, runs as, last run and errors; related list of runs (`schedule.run-list`, newest first); actions Pause (when enabled) and Resume (when paused). *Amended by §8 (#741):* the errors are also given as stored errors (`lastStoredErrors`, and `storedErrors` on each run); the error text members are for persons only (8.1 decision 3) |
 | X64 | Web app on the mock | Sidebar → Currencies, Schedules | The two lists from the views; USD opens with its rates; the ECB schedule shows its last run Succeeded |
 | X65 | A schedule with more than 5000 run records | `schedule.run-list` for it | The first page holds the newest runs, newest first |
 
@@ -319,3 +320,401 @@ A manual rate that an import must not overwrite.
     it again); only dev data saved before 14 has such schedules. Pack-created schedules store the applying
     principal's scopes, and a schedule saved by a scheduled run gets the scopes of the schedule that ran it.
     In-process callers without a host scope check (tests) have no ceiling.
+
+## 8. Refused occurrences: stored as codes, shown in the queue (#741, #740)
+
+**Status.** Draft by the orchestrator's spec agent, 14 Dec 2026, for Villem's approval (`villem-approved`). It changes
+approved text of this spec, listed in 8.7. **Issues.** #741 (refused runs store error codes, not messages) and #740 (a
+refused occurrence shows as a queue item). Both were found while specifying #304 (PR #747, contracts spec §9).
+
+**Problem.**
+- `schedule.run-recorded`, and the audit record of the `schedule.record-run` that wrote it, store each error of a
+  refused occurrence whole: message and suggestion reason included. A message can name a customer or vendor who is a
+  natural person: a contract's invoice step refuses with *Customer Mari Maasikas is blocked: no new invoices.* That
+  text then sits in an immutable event, outside the reach of the person's erasure (personal-data decision 3 seals only
+  `[PersonalData]` members).
+- When an occurrence is refused, the only sign is a `Refused` row in the schedule's run list. Nobody is told. This holds
+  for every schedule: the ECB import, contract billing, cost adjustment, planning, the sales assistant's daily record
+  (#582).
+
+Design rules: the only writes are `schedule.record-run` and the existing schedule commands (rule 1); folds and list
+entries are pure (rule 2); `schedule.record-run` simulates as it commits (rule 3); no stored event or audit record is
+changed (rule 4); the shapes below are C# records and the contracts are generated from them (rule 5); agents get no
+stored message (rule 7); nothing here knows a country (rule 8).
+
+### 8.1 Decisions
+
+1. **A stored error is code, field, rule, args and the suggested command's name.**
+   - **The shared shape.** A new record `StoredError(Code, Field, Rule, Args, SuggestedCommand)` in
+     Kernel.Abstractions. `StoredError.Of(TypedError)` keeps the code, field, rule, args and `suggestion.command`, and
+     drops the message and the suggestion's reason. It has the members, order and JSON names of #747's `BillingError`
+     (contracts spec §9 decision 3), so that type can become this one (8.6).
+   - **The schedule's records.** The errors of `schedule.record-run` and `schedule.run-recorded` become
+     `ScheduleRunError`: the five members of a stored error, plus two members that only records stored before this
+     change have (decision 2). From now on the scheduler stores every error as `ScheduleRunError.Of(error)`:
+     - the errors of a Refused occurrence, in order;
+     - the reason of a Skipped one (planning MRP79b);
+     - the `approval.rejected` error of a rejected approval, with its arg `reason` (policy-engine decision 14).
+   - **A guard.** Only the scheduler issues `schedule.record-run`. Its handler still refuses an error that carries a
+     message or a suggestion, with a new code `schedule.error-not-stored-as-code` (field `errors[i]`, rule
+     `errors-stored-as-codes`), so a later change cannot store messages again by mistake. Texts: "A run record may hold
+     only error codes, not messages." / "Käivituse kirjes tohib olla ainult veakoode, mitte teateid."
+   - **Equality.** `StoredError` and `ScheduleRunError` have content equality as `TypedError` has: every member equal,
+     the args compared by content. X89 and X91 compare with it.
+   - **Personal data.** The five members are `[NotPersonalData("codes, fields, rules, typed args and command names
+     only")]`. Args hold the values a code's catalogue text names (explain-palette decision 5): codes, dates, numbers,
+     contract and scope names, record ids. They never hold a name: warnings follow the same rule (personal-data
+     decision 3). There is no guard for it, because a refused plan stores nothing, so the kernel has no sealed texts to
+     compare against. X89 tests the rule on the shipped path. **Known limit:** an arg can be a principal's id, which may
+     be an e-mail address. That is identity data (personal-data increment 3), like the schedule's own `runAs`.
+   - **Why not seal the message instead.** A message belongs to no single subject, and a seal needs one. The
+     catalogue's text, filled from the args, says the same thing, in the reader's language.
+2. **Old records stay as they are, and are read as they are.**
+   - **Nothing is rewritten.** Events are immutable (design rule 4). No migration rewrites them, and no upcaster
+     changes them when they are read. The change is additive: `ScheduleRunError` also has the members `message` and
+     `suggestion`, so an error stored before this change reads into it unchanged, message included. The same holds for
+     the audit records and the `command_log` rows of `schedule.record-run`, the stored run states and the run rows.
+     Replay gives the same states and rows.
+   - **No rebuild at deploy.** Deploying this change runs no `RebuildProjectionsAsync`; stored states and rows stay as
+     written. An operator may run it later: it gives the same states, and run rows of old records then gain
+     `storedErrors` (derived as below) while keeping their text.
+   - **How old records are read.** An error with a `message` or a `suggestion` is an old one. Its stored error is
+     `ScheduleRunError.Stored`: the code, field, rule, args, and the suggested command's name (`suggestedCommand`, or
+     the old `suggestion.command`). Its message is kept only as a fallback text (decision 3). The design doc's upcasters
+     (architecture tab, "Rules for every hook") are not needed here, because no member changes its meaning and both
+     shapes read into the one type.
+   - **Derived copies.** Rows and states folded from old records keep the text they hold today. The old message stays
+     where it already is and goes nowhere new: the queue never shows it (decision 6), and agents never get it
+     (decision 3).
+3. **The read side shows text from the catalogue.**
+   - **The text of an error.** It is the catalogue's text of the code, filled from the args (`messages` in the UI
+     metadata, explain-palette decisions 5 and 6). Screens show it in the reader's language; the queue shows English.
+     When the code has no text, the stored message is shown (old records only), and otherwise the code. This is the
+     web's existing rule (explain-palette E18).
+   - **Record and run list.** `ScheduleView` gains `lastStoredErrors`, and `ScheduleRunRow` gains `storedErrors`.
+     - The existing text members `lastErrors` and `errors` stay. For new records they read `{code} ({field})`, or
+       `{code}` alone when the field is null, joined with `; `. Old rows keep what they hold
+       (`{code} ({field}): {message}`).
+     - The text members become `[UntrustedText]`, and so do `ScheduleRunError.Message` and `.Suggestion`. An old
+       message may name a party, or quote outside text (for example the `{why}` of `currency.source-unavailable` is a
+       remote server's answer). The flag that would hide such a message (`TypedError.QuotesOutside`) is never stored.
+       So redacted readers (agents and every MCP caller, ADR 0042) get only the stored errors, wherever an old record
+       is read: the record and run list, the run stream's history (`get_history`), and the audit record of
+       `schedule.record-run` in the activity log and in explain.
+     - **A widening of `[UntrustedText]`.** Until now it marked text from outside the company. Here it also covers the
+       system's own legacy text that may name a party: the safest class for a text no reader should copy into a
+       decision. (The coordinator logs this on #194.)
+     - `lastStoredErrors` is read from the run state (`LastErrors`, each `.Stored`), so it is there for old records
+       too. Rows written before this change have no `storedErrors` until the projections are rebuilt
+       (`RebuildProjectionsAsync`); a redacted reader sees no errors on those rows until then.
+   - **The web.** It shows `lastStoredErrors` in the generic record view, as it shows the steps. Showing each error as
+     its catalogue text and next step comes with #748's error rendering (8.6).
+4. **Other stored refusal messages are follow-ups.** Every event, command and state with a message-like member was
+   checked (grep for `Message`, `Errors`, `Problems`, `Reason` in event records):
+
+   | Stored text | Holds | In this increment |
+   | --- | --- | --- |
+   | `schedule.run-recorded`, the audit record and `command_log` row of `schedule.record-run`, `ScheduleRunState.LastErrors`, the `schedule.run-row` rows | Typed errors with message and suggestion reason | **Yes** |
+   | `inbox.hand-on-refused` (inbox-hand-on IN63), `countrypack.additions-refused`, `contract.billing-refused` (#747) | Codes, fields and rules (and args) only | Nothing to do |
+   | Warnings on audit records | Guarded by `personal-data.in-warning` | Nothing to do |
+   | `period.closed` `warnings` | Typed errors with messages built by modules, e.g. a received e-invoice's number and date | Follow-up A (#755) |
+   | `documents.document-render-failed` and `documents.record-render-failure` `message` | A render error's text | Follow-up A (#755) |
+   | `email.failed` and `email.record-failure`, `e-invoice.send-failed` `message` | A remote server's answer (`[UntrustedText]`); it may quote the recipient's address | Follow-up B (#756) |
+   | `e-invoice.received`, `.duplicate-received`, `.auto-send-refused` `problems` | Parser messages that quote the file | Follow-up B (#756) |
+   | `vat.filing-result-recorded` `problems` | The tax authority's texts | Follow-up B (#756) |
+
+   - **Why only the scheduler now.** The other texts are owned by other modules. The outside texts (follow-up B) cannot
+     be rebuilt from a catalogue, so they need another remedy: seal them under the party when one is known, or keep
+     only codes. Follow-up A is the same change as this one, in other modules. Neither is needed for #740.
+5. **One queue item per schedule whose latest occurrence was refused.**
+   - **Open.** A schedule's item is open when all of these hold:
+     - its latest recorded occurrence (the run state's last) is Refused;
+     - the first stored error of that occurrence is not `approval.rejected`. A person made that decision, and the
+       approval was its own queue item;
+     - the schedule is enabled;
+     - the schedule was not saved since the refusal was recorded. To know this, the record-run handler stamps the
+       version of the schedule record it read on the event (`scheduleVersion`). The read is recorded, so a save that
+       races with the record conflicts and is decided again. The item is open while the schedule's current version
+       equals the stamp. Old records have no stamp: their item is open while the schedule is enabled.
+   - **Closed.** The item closes, with no other command, when:
+     - a later occurrence is Succeeded or Skipped;
+     - the latest occurrence awaits approval (the approval is the queue item then);
+     - the schedule is paused, updated or resumed: each of these saves a new version.
+   - **Why a save closes it.** The person acted on the schedule. The next occurrence tells whether that worked, and a
+     refusal then opens a new item. Without this rule, a resumed schedule would show a refusal from before its pause.
+   - **Missed records.** A Missed record is written in the tick before the latest occurrence runs, so it is the latest
+     only when that run threw (X26). Until the next tick the item is then not shown.
+   - **No `schedule.delete`.** There is no such command: a schedule is stopped by pausing it. A delete added later
+     closes the item as a pause does.
+   - **Known limits.**
+     - An automated save also closes the item: a pack update that re-saves the schedule, or a scheduled step that
+       runs `schedule.update`. The next occurrence opens it again if the problem remains.
+     - Refusals recorded before this change have no stamp, so on deploy every schedule whose latest occurrence was
+       refused shows an item while it is enabled, even if it was saved since. The next occurrence settles it.
+6. **The item.**
+   - **Id:** `schedule:{code}`.
+   - **Title:** `Schedule {name} did not run: {text}`.
+     - `{name}` is the schedule's current name, which is company text.
+     - `{text}` is the English catalogue text of the first stored error, filled from its args (dates in ISO form), or
+       the code when the code has no text.
+     - The title never uses a stored message, not even for an old record.
+     - Titles are English, as email's and contract billing's items are (email decision 6).
+   - **Command:** the first stored error's suggested command, else `schedule.update`.
+   - **Actor:** (`system`, "Scheduler").
+   - **No assignee:** the queue response has no such member (`QueueItemResponse`). The schedule's record names who it
+     runs as.
+   - **Created at:** the run state's `RefusedSince`, the first refused occurrence (UTC) of the open streak; for a
+     state stored before this change (no `RefusedSince`), its `LastOccurrence`. The fold of `RefusedSince`, in record
+     order:
+     - a Refused record whose first error is not `approval.rejected` keeps `RefusedSince` when the state's last outcome
+       was Refused (or Missed after one) and its stamp equals `LastScheduleVersion`; otherwise it starts a new streak
+       at its occurrence;
+     - a Refused record with `approval.rejected` neither starts nor continues a streak: it clears `RefusedSince`;
+     - Missed keeps it;
+     - Succeeded, Skipped and AwaitingApproval clear it;
+     - a late-resolved record (an approval resolved after a later occurrence was recorded, which today's fold applies
+       only to `Recorded` and `Awaiting`) changes neither `RefusedSince` nor `LastScheduleVersion`.
+     - This differs from #747, which uses the commit time. The fold is pure and sees no commit time, and a record
+       commits within a tick of its occurrence.
+   - **Status:** `waiting`.
+7. **Who sees it: every reader of the company's queue.**
+   - **Same as every other item.** Approvals, notices, email items and contract billing items work this way too.
+   - **Why not only the schedule's principal or `setup.admin`.**
+     - The queue has no per-person view yet: `ReadScope` names no caller.
+     - The fix is often outside the schedule: `customer.update` for a blocked customer, `currency.set-exchange-rate` for
+       a missing rate.
+     - The principal may have left the company.
+   - **What it reveals.** The item shows only the schedule's name and a catalogue text. Routing items to the principal
+     or to an admin is open question 1.
+8. **Where it is built.**
+   - **Kernel.**
+     - `ScheduleRunState` is the fold of `schedule.run-recorded`. It gains `LastScheduleVersion` and `RefusedSince`.
+     - The `SchedulerModule` registers the list index `schedule.open-refusals` over the run states. It lists a state
+       once while its latest outcome is Refused and its first stored error is not `approval.rejected`: partition the
+       company, sort key `RefusedSince` (else the last occurrence).
+     - The index is written in the commit transaction, built from the stored states at the first start (ADR 0015) and
+       rebuilt with them, so schedules that are already refused show at once.
+   - **The schedule's side is read, not folded.** Whether the schedule is enabled, and its version, are read from the
+     schedule record when the queue is read. Schedule saves are record versions, which the asynchronous event log does
+     not carry; that is why #747 had to add `contract.billing-refusal-cleared`. A list index plus one record read per
+     listed schedule needs no new event.
+   - **The source.** `ScheduleQueueSource : IQueueSource` in NewDay.Contracts.
+     - It pages the index for the scope's company (at most 5000 entries, as the schedule list).
+     - It reads each listed schedule's record and keeps the open ones (decision 5): enabled, and the record row's
+       `StateRow.Version` equal to the run state's `LastScheduleVersion` (the stamp the handler took with
+       `GetWithVersion`), or no stamp.
+     - It titles them with `ErrorTexts` (decision 9). It only reads.
+     - `NewDayHost` registers it, next to the `ScheduleWorker` (the host's scheduling setup).
+   - **No lag.** A refusal shows in the queue as soon as it commits; there is no read-model projector to wait for.
+9. **One catalogue text filler.** `ErrorTexts` gives a code's English text filled from args. It becomes a public
+   class of NewDay.Contracts, built with `ErrorTexts.For(ModuleCatalog catalog)` from the same code assemblies the
+   contract generator passes to `MessageCatalog.Build` for the UI metadata's `messages`, so the queue and the screens
+   read one catalogue.
+   - `{name}` and `{name:kind}` take the arg's raw invariant value, whatever the kind: a date as `yyyy-MM-dd`, a
+     number or amount with a dot, a command or scope as its contract name.
+   - An optional part `[…]` is shown only when it has all its args; a missing arg fills as empty text.
+   - A code without a text gives the code itself.
+   - #747 has an internal copy in the contracts module; replacing it is #757 (8.6).
+10. **Module items and schedule items describe different refusals.**
+    - **No refusal has two items.** A module that refuses one record but lets the occurrence succeed (contract billing,
+      #747) raises its own item, and the occurrence is Succeeded: no schedule item. A schedule item exists only when the
+      occurrence as a whole was Refused, and then the module recorded nothing for it (#747 C58, C63, C66, C67).
+    - **Both can be open at once, about different things.** For example: a contract's open refusal from an earlier run,
+      and today's whole run refused because the period is closed. Neither wins: they say different things and close on
+      different events. Nothing suppresses the schedule item, and no module can hide it.
+    - **The rule for modules:** refuse the occurrence only for what stops the whole run (#747 decision 1.6 does this).
+11. **Agents.**
+    - **The queue.** MCP `get_queue` shows the item, equal to REST's for the same caller (mcp-parity MP16).
+    - **What an agent sees of a refusal is built from codes and args only:**
+      - the item's title (catalogue text, args and the schedule's name, which is company text) and its command;
+      - on the schedule's record and its runs, the stored errors.
+    - **Never a message.** No agent gets a stored message, old or new (decision 3).
+    - **Known limit:** an arg can carry free or outside text, and `StoredError` keeps no outside-text marker. Two
+      shipped examples: the number of a received e-invoice in `e-invoice.not-posted` (arg `number`), and the free-text
+      arg `problem` of `kernel.rule-result-invalid`, which a rule provider's answer fills. The first is not a
+      scheduled refusal; the second can be, when a scheduled step's rule provider answers badly, and then the queue
+      title carries its text to an agent. If that matters, `StoredError` gains a marker (8.6).
+12. **An archived company.**
+    - **Reads do not change** (company-archive CA27): an item that is open when the company is archived stays in its
+      queue.
+    - **Nothing runs.** No occurrence runs or is recorded while the company is archived (CA33, CA37a), so no item opens
+      or closes. The item's command is refused `company.archived`.
+    - **After unarchiving,** the next occurrence decides.
+13. **Erasure, honestly.**
+    - **New records name nobody.** Records stored after this change hold no message, so there is nothing in them for
+      an erasure to reach.
+    - **Old records keep their messages.** They are in five places: the event, the audit record of its
+      `schedule.record-run`, that command's `command_log` row (the stored command, kept for idempotency), the run row
+      and the run state.
+      - They are not `[PersonalData]`. An erasure does not make them beyond use, and an export does not list them.
+      - They are in backups.
+      - People who can read the schedule's runs see them on REST and on the web; agents do not (decision 3).
+    - **This increment does not remove them,** because that would mean rewriting immutable events (design rule 4).
+    - **Classification.** `ScheduleRunError.Message` and `.Suggestion` are classified `[UnattributedPersonalData]`
+      and `[UntrustedText]` (decision 3). The personal-data spec's Known limits gain this case (8.7).
+    - **The rest is open question 2.**
+
+### 8.2 Signatures
+
+These are for the test author. The names are binding, and members are listed in order.
+
+- `StoredError(string Code, string? Field, string? Rule, IReadOnlyDictionary<string, string>? Args, string?
+  SuggestedCommand)` in `NewDay.Kernel` (Kernel.Abstractions), with `static StoredError Of(TypedError error)`. Args are
+  sorted ordinally, as on `TypedError`. Labels "Error" / "Viga". Its members are labelled:
+  - Code: "Code" / "Kood";
+  - Field: "Field" / "Väli";
+  - Rule: "Rule" / "Reegel";
+  - Args: "Arguments" / "Argumendid";
+  - SuggestedCommand: "Suggested command" / "Soovitatud käsk".
+- `ScheduleRunError(string Code, string? Field = null, string? Rule = null, IReadOnlyDictionary<string, string>? Args =
+  null, string? SuggestedCommand = null, string? Message = null, SuggestedCommand? Suggestion = null)`.
+  - `static ScheduleRunError Of(TypedError error)` fills the first five members.
+  - `StoredError Stored` gives `SuggestedCommand ?? Suggestion?.Command` as the suggested command.
+  - `Message` and `Suggestion` are set only in records stored before this change. They are left out of the JSON while
+    null. Each is classified `[UnattributedPersonalData("the message of an occurrence refused before #741: it may
+    name a party")]` and `[UntrustedText("stored before #741; may name a party or quote a remote answer")]`.
+  - Every member except `Code` is optional, so both shapes read.
+  - `StoredError` and `ScheduleRunError` have content equality (decision 1).
+- Error code `schedule.error-not-stored-as-code` (`ScheduleErrorCodes.ErrorNotStoredAsCode`), rule
+  `errors-stored-as-codes`.
+- `RecordScheduleRun(Guid CommandId, string Code, DateTimeOffset Occurrence, ScheduleRunOutcome Outcome, Guid? PlanId,
+  IReadOnlyList<ScheduleRunError> Errors, int Count = 1, DateTimeOffset? Through = null)`.
+- `ScheduleRunRecorded(string Code, DateTimeOffset Occurrence, ScheduleRunOutcome Outcome, Guid? PlanId,
+  IReadOnlyList<ScheduleRunError> Errors, int Count = 1, DateTimeOffset? Through = null, long? ScheduleVersion = null)`.
+  `ScheduleVersion` is the version of the schedule record the handler read; it is left out of the JSON while null.
+- `ScheduleRunState(string Code, DateTimeOffset LastOccurrence, ScheduleRunOutcome LastOutcome, Guid? LastPlanId,
+  IReadOnlyList<ScheduleRunError> LastErrors, long Recorded, IReadOnlyList<AwaitingRun>? Awaiting = null, long?
+  LastScheduleVersion = null, DateTimeOffset? RefusedSince = null)`.
+- `ScheduleView` gains a last member, `IReadOnlyList<StoredError>? LastStoredErrors` ("Last errors" / "Viimased vead").
+  `LastErrors` is relabelled "Last error text" / "Viimaste vigade tekst" and becomes `[UntrustedText]`.
+- `ScheduleRunRow` gains a last member, `IReadOnlyList<StoredError>? StoredErrors` ("Errors" / "Vead", not a column).
+  `Errors` is relabelled "Error text" / "Vigade tekst" and becomes `[UntrustedText]`.
+- `ScheduleReadNames.OpenRefusals` = `schedule.open-refusals`, the list index.
+- `ScheduleQueueSource(ErrorTexts texts) : IQueueSource` (NewDay.Contracts), registered by `NewDayHost`.
+- `public sealed class ErrorTexts` (NewDay.Contracts): `static ErrorTexts For(ModuleCatalog catalog)` and `string
+  Fill(string code, IReadOnlyDictionary<string, string>? args)` (decision 9).
+- `ScheduleRunReport.Errors` stays `IReadOnlyList<TypedError>`: the runner returns it in memory and never stores it.
+
+**Givens of 8.3–8.4.** As in §1–2, plus:
+- Person **P** saves every schedule, with the scopes its steps need.
+- **`ecb-rates`**, named "ECB exchange rates", is X59's schedule (`currency.import-rates` `{"source":"ECB"}`, `0 17-22 *
+  * 1-5` `Europe/Berlin`). The feed is a local fake (X58), and "the 503" means the feed answers 503 at an occurrence.
+- **`bill-ct-m`**, named "Bill CT-M", runs `contract.run-billing` `{"contractCode":"CT-M"}` daily at `0 6 * * *`
+  `Europe/Tallinn` (04:00Z in November).
+  - CT-M is a contract for private customer **M** "Mari Maasikas", a natural person as in personal-data PD46. It is
+    monthly in advance from 1 Nov, 1 × 10.00.
+  - M was blocked after CT-M was saved.
+  - Its run is refused at the invoice step with `customer.blocked` (`customerId`, rule `customer-not-blocked`, no
+    args). The suggestion is `customer.update`, because P is a person. The step's message is *Customer Mari Maasikas is
+    blocked: no new invoices.*
+- Tue 10 Nov 2026 16:00Z is an `ecb-rates` occurrence (17:00 Berlin).
+
+### 8.3 What is stored and read
+
+| # | Given | When | Then |
+| --- | --- | --- | --- |
+| X75 | `ecb-rates`, version 1 | The 503 on Tue 10 Nov; tick at 16:00:30 | `schedule.record-run` Refused commits as `scheduler`, with errors [{`currency.source-unavailable`, `steps[0].arguments.source`, `source-available`, no args, no suggested command}] and no `message` or `suggestion` member. `schedule.run-recorded` has the same errors and `scheduleVersion` 1. Neither the event nor the audit record holds the input's message text. The run row: outcome `refused`, `errors` text `currency.source-unavailable (steps[0].arguments.source)`, `storedErrors` as the event's. Simulating the same `schedule.record-run` returns the same event and writes nothing |
+| X76 | `ecb-rates` | In process, `schedule.record-run` Refused for Wed 16:00Z whose error has a `message`, or a `suggestion` | Refused `schedule.error-not-stored-as-code` (`errors[0]`, rule `errors-stored-as-codes`); nothing written. The same record with `ScheduleRunError.Of` errors is accepted |
+| X77 | A schedule whose input skips (MRP79b); one awaiting approval that is rejected `suspicious` (policy-engine decision 14); X75's schedule after the feed recovers | Their ticks | Skipped: one stored error `planning.nothing-to-save` (`scope`), no message. Rejected: Refused with one stored error `approval.rejected`, args {`reason` `suspicious`}, no message. Succeeded and Missed: no errors. Every record has `scheduleVersion` |
+| X78 | `bill-ct-m`'s run stream ends with a `schedule.run-recorded` stored before this change: Refused Wed 11 Nov 04:00Z, errors [{`customer.blocked`, message *Customer Mari Maasikas is blocked: no new invoices.*, `customerId`, `customer-not-blocked`, suggestion {`customer.update`, "Unblock the customer if new invoices are allowed again."}}], no `scheduleVersion`; its audit record, `command_log` row, run state and run row as the old kernel wrote them (PostgreSQL, the old rows inserted as stored) | (a) Start the kernel, with no rebuild (as a deploy); read the event, `schedule` `bill-ct-m` and `schedule.run-list` as P on REST. (b) Then `RebuildProjectionsAsync` and read again | (a) The event, `audit_record` and `command_log` rows are byte for byte unchanged, and the event reads with that message and suggestion. `lastStoredErrors` [{`customer.blocked`, `customerId`, `customer-not-blocked`, no args, `customer.update`}], read from the state. `lastErrors` reads as before: `customer.blocked (customerId): Customer Mari Maasikas is blocked: no new invoices.` The old run row has no `storedErrors`. (b) The rebuilt run state equals the stored one; the rebuilt run row keeps its `errors` text and gains `storedErrors` equal to `lastStoredErrors`. Old error with code `toy.retired-code`, which no installed module declares: its stored error keeps the code, and P on the web sees the stored message (E18) |
+| X79 | X75 and X78 (a) and (b) | As P over MCP and as an agent acting for P: `get_record` `schedule` `ecb-rates` and `bill-ct-m`; `query` `schedule.run-list`; `get_history` of `bill-ct-m`'s run stream (`schedule-run`); `query` `activity.list` and `explain` of the old `schedule.record-run` audit record | `lastErrors`, each row's `errors`, and each error's `message` and `suggestion` in the history and the audit record's command are null and listed in `redacted`. `lastStoredErrors` is given for both schedules; `storedErrors` on X75's row and on the old row after the rebuild (b), none on the old row before it (a). Codes, fields, rules, args and command names are given. No answer contains "Mari Maasikas", the suggestion's reason or the input's message |
+| X80 | X78; M's balance is zero and nothing was ever posted for M (CT-M was never billed) | `person-data.erase` M by a person with `identity.admin` and a recent sign-in; then read as in X78; the next `bill-ct-m` occurrence | The erasure is accepted, and M's keys are shredded. The old event, the audit record of its `schedule.record-run`, that command's `command_log` row, the run row and the run state still hold *Mari Maasikas* in plaintext. P on REST still reads it in `lastErrors` and the run's `errors` text. `person-data.export` of M, run before the erasure, listed none of these. The next occurrence is Refused, and its stored errors hold none of M's sealed texts (compared as in X89) |
+
+### 8.4 The queue item
+
+| # | Given | When | Then |
+| --- | --- | --- | --- |
+| X81 | X75 | `GET /queue` as P; MCP `get_queue` as P and as an agent acting for P | One item, `schedule:ecb-rates`: title exactly *Schedule ECB exchange rates did not run: The exchange rate source could not be read. Try again later.*, command `schedule.update` (the error suggests nothing), actor (`system`, "Scheduler"), created at 2026-11-10T16:00Z, status `waiting`. The three answers are equal. Before X75 the queue had no `schedule:` item |
+| X82 | X81 | (a) The next occurrence, Tue 17:00Z (18:00 Berlin), meets the 503 too; (b) the feed answers again, and the next occurrence is Succeeded (X59) | (a) Still one item, created at 2026-11-10T16:00Z (the streak's first refusal). (b) The item is gone; nobody acted |
+| X83 | `ecb-rates` | (a) Skipped occurrence; (b) Refused, then a Skipped occurrence; (c) an occurrence awaiting approval as the latest; (d) that approval is rejected and recorded Refused (`approval.rejected`) as the latest; (e) Missed then Refused in one tick (the worker was down) | (a) No item. (b) The item is gone after the Skipped one. (c) No `schedule:` item; the approval is its own item. (d) No item. (e) One item, created at the Refused occurrence |
+| X84 | X81 (version 1) | Wed 10:00 `schedule.pause`; `schedule.pause` again; Thu 10:00 `schedule.resume` by P; the 503 at the Thu 12 Nov 16:00Z occurrence. Separately, from X81: `schedule.update` (new name "ECB rates") and no pause | After the pause the item is gone. The second pause saves nothing. After the resume (version 3) there is still no item until Thu's refusal, which opens a new one created at 2026-11-12T16:00Z. After the update (version 2) the item is gone, and the next refusal opens one titled *Schedule ECB rates did not run: …* |
+| X85 | X81; `bill-ct-m` refused at Wed 11 Nov 04:00Z; company B has a refused schedule too | `GET /queue` as P in A; then M is unblocked and Thu's `bill-ct-m` occurrence is Succeeded | Two items, newest first: `schedule:bill-ct-m` (*Schedule Bill CT-M did not run: The customer is blocked.*, command `customer.update`, created at 2026-11-11T04:00Z), then `schedule:ecb-rates`. B's item is not listed. After Thu only `schedule:ecb-rates` is left |
+| X86 | X78 (an old record, no stamp); `bill-ct-m` enabled | `GET /queue` as P and MCP `get_queue` as an agent; then `schedule.update` `bill-ct-m`; also the variant whose old error is `toy.retired-code` | One item `schedule:bill-ct-m`, title *Schedule Bill CT-M did not run: The customer is blocked.* (from the catalogue, never the stored message), command `customer.update`, created at 2026-11-11T04:00Z. After the update it is still there (an unstamped record cannot tell a later save from an earlier one; decisions 5 and 8), and a pause closes it; the next occurrence decides otherwise (amended 14 Dec 2026, #740) The variant's title is *Schedule Bill CT-M did not run: toy.retired-code*, with command `customer.update` from its old suggestion |
+| X87 | X85 (two items) in company A | `company.archive` A; ticks Thu and Fri; read the queue; run the item's `customer.update`; `company.unarchive` A on Sat; M unblocked; Sun's `bill-ct-m` occurrence | While archived, the queue is unchanged (both items), nothing is recorded (CA33), and `customer.update` is refused `company.archived`. After the unarchive Sun's occurrence is Succeeded and `schedule:bill-ct-m` is gone. `schedule:ecb-rates` stays until its next occurrence decides |
+| X88 | A test skipped until #747 merges, naming #747: its givens (contracts §9) and the daily `contract-billing` schedule (arguments `{}`, named "Contract billing") | (a) C50; (b) C58 with 12 contracts; (c) C50, then C67's closed November for the 2 Nov run; (d) C58's variant with 9 contracts, run 1 Nov (9 contract items); then 3 more contracts CT-E10…CT-E12 for E, due from 2 Nov, so the 2 Nov run checks 12, all refused: systemic (contracts decision 1.6) | (a) Only `contract-billing:CT-8`; the occurrence is Succeeded; no `schedule:` item. (b) Only `schedule:contract-billing`: title *Schedule Contract billing did not run: The customer is blocked.*, command `customer.update`; no contract item. (c) Both, `contract-billing:CT-8` and `schedule:contract-billing` (the `period.closed` text filled from its args, command the error's suggestion). Neither hides the other. (d) The 9 contract items stay open and `schedule:contract-billing` opens too: ten items about the same cause (E blocked), as decision 10 allows. After E is unblocked, the next occurrence bills all 12: it is Succeeded, so `schedule:contract-billing` closes, and the 9 contract items close as in C69 |
+
+### 8.5 Invariants (property-tested)
+
+| # | Invariant | How it is tested |
+| --- | --- | --- |
+| X89 | Nothing the scheduler stores from now on holds a message, a suggestion reason or a person's text | `PdModule` (personal-data) persons; random refused occurrences whose errors carry messages and reasons naming them, plus Skipped and rejected ones. No new `schedule.run-recorded`, `schedule.record-run` audit record, run state, run row or index entry contains a message, a reason, or any of the persons' sealed texts. Each record's errors equal `ScheduleRunError.Of` of the refusal's errors, in order (content equality, decision 1) |
+| X90 | A schedule has exactly one queue item while its refusal is open (decision 5), and none otherwise | Random sequences of occurrences (every outcome), approvals approved and rejected, pauses, resumes and updates. After each step the queue has a `schedule:{code}` item exactly for the open ones. Its created-at is the streak's first refused occurrence, and its command is the first error's suggestion or `schedule.update` |
+| X91 | Old records are read as they are | Old-shape rows (events, audit records and `command_log` rows, with messages and suggestions) mixed with new ones. The bytes of those rows never change. Replay rebuilds identical states and index entries; rebuilt run rows equal the stored ones except that old rows gain `storedErrors`. `Stored` of an old error equals `StoredError.Of` of the typed error it was written from (content equality, decision 1) |
+| X92 | Simulate equals commit; the queue writes nothing | `schedule.record-run` simulated and executed in every scenario gives the same events. Reading the queue changes no stream, row or index |
+
+### 8.6 Follow-ups
+
+- **#757: #747's types.** After #747 merges, `BillingError` and `ContractBillingErrorView` become `StoredError`, and
+  #747's internal `ErrorTexts` becomes the shared one (decision 9). The JSON names are the same, so stored
+  `contract.billing-refused` events read unchanged. #747 is not changed by this increment.
+- **#755: follow-up A.** Store codes only for module-built messages: `period.closed` warnings, and document render
+  failures (decision 4).
+- **#756: follow-up B.** A remedy for stored outside texts: e-mail and e-invoice failures, e-invoice problems, and VAT
+  filing problems (decision 4).
+- **#748's rendering.** The web shows each stored error as its catalogue text and next step, on the schedule record
+  and the run list too.
+- **An outside-text marker.** `StoredError` gains one if a scheduled refusal ever carries outside text in an arg
+  (decision 11).
+- **Per-person queues.** An assignee or routing for queue items (open question 1).
+
+### 8.7 Changes to approved text
+
+Each needs `villem-approved` with this section.
+
+- **This spec.**
+  - §2: the amendment note on how a refused occurrence's errors are stored.
+  - X63: the amendment note on stored errors and the text members.
+  - No scenario's outcome changes. X14, X15, X20, X21, X27, X55, X58 and X59 name codes and fields, which are still
+    stored.
+- **Approved tests.** These change with the implementation. Each change is type-only: a `new TypedError(…)` passed
+  to `RecordScheduleRun`, or a stored error read as `TypedError`, becomes `ScheduleRunError.Of(…)` or
+  `ScheduleRunError`. No asserted outcome changes.
+  - `tests/NewDay.Kernel.Tests/Scheduling/ScheduleReviewTests.cs`, `X65_the_unfiltered_run_list_…` (lines 120–123).
+  - `tests/NewDay.Kernel.Tests/Scheduling/SchedulerSurfaceTests.cs`, `X65_with_more_than_5000_runs_…` (139–144).
+  - `tests/NewDay.Kernel.Tests/Scheduling/CompanyArchiveScheduleTests.cs`, `RecordRun` (CA37a, line 134).
+  - `tests/NewDay.Kernel.Tests/Scheduling/InternalCommandScheduleTests.cs`, `AssertInternalRule` (96, 101).
+  - `tests/NewDay.Host.Tests/Identity/SchemaFourUpgradeTests.cs` (line 60).
+  - `tests/NewDay.Kernel.Tests/Scheduling/SchedulingKit.cs`, `Runs()`.
+  Tests that read codes, fields and args of stored runs keep passing.
+- **The redaction architecture test (AR3, `tests/NewDay.Architecture.Tests/ReadTrustTests.cs` lines 270–302).** Once
+  `ScheduleRunError.Message` and `.Suggestion` are stored `[UntrustedText]` members of Kernel.Abstractions, AR3
+  requires every read member of that assembly named `Message` or `Suggestion` that a read root reaches to carry a
+  member-level class: `[UntrustedText]` or `[AgentVisible]` with a reason. For example `TypedError.Suggestion` (and
+  `TypedError.Message`, which has one already) wherever a read root reaches it. The implementation classifies them; no
+  test changes for this.
+- **Other specs, with the implementation.**
+  - planning.md, "Changes to other specs", Kernel scheduler: "the reason in the run's `Errors` list" becomes a stored
+    error.
+  - personal-data.md, Known limits: messages of occurrences refused before this change stay in plaintext in five
+    places (the event, the audit record, the `command_log` row, the run row and the run state), beyond erasure and
+    export (decision 13).
+- **Other documents, with the implementation.**
+  - `docs/system/components/Kernel.Abstractions.md`: `StoredError`, `ScheduleRunError`, the new error code.
+  - `Kernel.md`: the record-run guard, the stamp, the `RefusedSince` fold and the list index.
+  - `Contracts.md`: `ScheduleQueueSource` and `ErrorTexts`.
+  - `Host.md`: `NewDayHost` registers `ScheduleQueueSource`.
+  - The generated reference.
+
+### 8.8 Open questions for Villem (choices made)
+
+1. **Who sees the item.** Every reader of the company's queue (decision 7). The alternative is to route it to the
+   schedule's principal or to `setup.admin`, once the queue has per-person views. Recommendation: keep it
+   company-wide now.
+2. **Old messages stay** (decision 13). They are immutable, readable by people, hidden from agents, and beyond the
+   reach of erasure. The only way to remove them is an operator-run, logged redaction outside the command path, which
+   breaks "events are immutable". Recommendation: accept, and list it as a known limit.
+3. **A save closes the item** (decision 5). The issue named only a later success and a pause. Recommendation: also
+   an update or a resume, so a person who changed the schedule is not shown the old refusal.
+4. **No item for a rejected approval** (decision 5). A person made the decision. Recommendation: keep.
+
+### 8.9 Clarifications made in the implementation (14 Dec 2026)
+
+- **Streak and stamp (decision 6).** Every record stamps `LastScheduleVersion`, except a late-resolved one. A Refused record continues the streak only when its stamp equals the stamp of the streak's first refusal; otherwise it starts a new streak (`RefusedSince` = its occurrence). Missed keeps the streak at that stamp; under another stamp (the schedule was saved since) it ends it, as the next refusal would start a new one anyway.
+- **Old records open no streak (decisions 2 and 6).** A record stored before #740 has no stamp, so it neither starts nor continues a streak and the fold keeps `RefusedSince` null: replay and `RebuildProjectionsAsync` then give the state the old kernel stored (X78 (b)), and its item is created at `LastOccurrence` (decision 6's fallback).
+- **The index (decision 8).** `schedule.open-refusals` is partitioned by `ListKeys.Company(company)`.
+- **`storedErrors` is not a column.** `ScheduleRunRow.StoredErrors` carries `[Hidden]`; run rows have no record view of their own, so it only keeps the field off list columns.
+- **X79.** It covers `get_history` and `activity.list`; "explain of the old `schedule.record-run` audit record" is dropped, since MCP explain targets cannot reach audit records. For `activity.list` it suffices that no message or reason text appears.
+- **Registration (decision 8).** `NewDayHost` registers `ScheduleQueueSource` only on hosts with a database, next to the `ScheduleWorker`, and only when the module catalogue holds the list index `schedule.open-refusals` (SchedulerModule is installed); elsewhere `GET /queue` and `get_queue` answer without schedule items. The source also gives no items when a read's services hold a catalogue without that index.
+- **After deploy (decision 6).** When a new refusal follows a refusal stored before #740 (no stamp), the new record starts the streak, so the schedule's item stays listed but its created-at moves forward once, from the old record's occurrence to the new one.
+- **Title without errors (decision 7).** A Refused record with no errors gives the title `Schedule {name} did not run.` and the command `schedule.update`.
+- **Reads (decision 8).** For up to 8 listed schedules the source reads each schedule record; for more it reads the company's schedules once (at most 5000) and joins them in memory.

@@ -240,12 +240,14 @@ public sealed class BillingRunTests
     [Fact]
     public void C15_a_run_into_a_closed_period_is_refused_and_marks_nothing()
     {
-        // [SCENARIO] C15
+        // [SCENARIO] C15. Amended by §9.6 (#304): the refusal comes from the run's own period check, on billingDate, before
+        // any sales.post-invoice step.
         var result = WithCustomers()
             .GivenExecuted(Ct1Contract(), new ClosePeriod(Id(), Nov(1)))
             .When(Run(Nov(1)))
-            .ThenRefused(PeriodErrorCodes.Closed);
+            .ThenRefused(PeriodErrorCodes.Closed, "billingDate");
 
+        Assert.DoesNotContain(result.Executed.Steps, s => s.Command is PostSalesInvoice);
         Assert.Equal(0L, LastInvoiceNo(result.Kernel));
         Assert.Null(Billing(result.Kernel, Ct1));
         Assert.Empty(LoggedEvents<ContractBillingRunCompleted>(result.Kernel));
@@ -254,13 +256,15 @@ public sealed class BillingRunTests
     [Fact]
     public void C15_one_refused_invoice_refuses_the_whole_run()
     {
-        // Open question 3: one run is one atomic plan. CT-1 and CT-3 are both due; the closed November refuses the first
-        // invoice and with it the whole run, so neither contract is marked and nothing posts.
+        // Open question 3: one run is one atomic plan. CT-1 and CT-3 are both due; the closed November refuses the whole
+        // run, so neither contract is marked and nothing posts. Amended by §9.6 (#304): the run's own check refuses it on
+        // billingDate (once, not per contract), before any invoice step.
         var result = WithCustomers()
             .GivenExecuted(Ct1Contract(), Ct3Contract(), new ClosePeriod(Id(), Nov(1)))
             .When(Run(Nov(1)))
-            .ThenRefused(PeriodErrorCodes.Closed);
+            .ThenRefused(PeriodErrorCodes.Closed, "billingDate");
 
+        Assert.DoesNotContain(result.Executed.Steps, s => s.Command is PostSalesInvoice);
         Assert.Null(Billing(result.Kernel, Ct1));
         Assert.Null(Billing(result.Kernel, Ct3));
         Assert.Empty(result.Kernel.Journal);

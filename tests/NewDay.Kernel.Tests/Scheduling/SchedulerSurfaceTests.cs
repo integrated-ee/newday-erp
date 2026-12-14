@@ -136,7 +136,7 @@ public sealed class SchedulerSurfaceTests
         const int total = 5_050;
         var kit = new SchedulingKit().Given(NewSchedule(recurrence: new Recurrence("* * * * *", "UTC")));
         var first = Monday10.AddMinutes(1);
-        var refusal = new TypedError("toy.account-not-found", "No account.");
+        var refusal = ScheduleRunError.Of(new TypedError("toy.account-not-found", "No account."));
         for (var i = 0; i < total; i++)
         {
             var result = kit.Kernel.Execute(

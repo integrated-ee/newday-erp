@@ -391,17 +391,25 @@ public sealed class ReadModelProjector : IReadModelStore
 
     private async Task EnsureMigratedAsync(CancellationToken cancellationToken)
     {
-        if (Ready is { } ready)
-        {
-            await ready(cancellationToken).ConfigureAwait(false);
-        }
-
-        if (_migrated || !_migrateOnFirstUse)
+        if (_migrated)
         {
             return;
         }
 
-        await KernelSchema.MigrateAsync(_db, cancellationToken).ConfigureAwait(false);
+        if (Ready is { } ready)
+        {
+            // The kernel's start check migrates (with its own limits) or checks the schema, as the kernel's setting says.
+            await ready(cancellationToken).ConfigureAwait(false);
+        }
+        else if (_migrateOnFirstUse)
+        {
+            await KernelSchema.MigrateAsync(_db, cancellationToken).ConfigureAwait(false);
+        }
+        else
+        {
+            return;
+        }
+
         _migrated = true;
     }
 }

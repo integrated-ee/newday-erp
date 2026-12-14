@@ -58,6 +58,7 @@ public sealed record ContractBilledPeriodView(
 /// <param name="Lines">The lines.</param>
 /// <param name="Indexations">The indexations, by date.</param>
 /// <param name="Periods">The billing ledger, oldest first.</param>
+/// <param name="BillingProblem">The open refusal of the contract's billing (spec §9, #304), or null.</param>
 [Label("en", "Contract")]
 [Label("et", "Leping")]
 [AgentVisible(TrustReasons.CompanyText)]
@@ -78,7 +79,8 @@ public sealed record ContractView(
     [Label("en", "Reference"), Label("et", "Viide")] string? Reference,
     [Label("en", "Lines"), Label("et", "Read")] IReadOnlyList<ContractLineView> Lines,
     [Label("en", "Indexations"), Label("et", "Indekseerimised")] IReadOnlyList<ContractIndexationView> Indexations,
-    [Label("en", "Billed periods"), Label("et", "Arveldatud perioodid")] IReadOnlyList<ContractBilledPeriodView> Periods);
+    [Label("en", "Billed periods"), Label("et", "Arveldatud perioodid")] IReadOnlyList<ContractBilledPeriodView> Periods,
+    [Label("en", "Billing problem"), Label("et", "Arveldamise probleem")] ContractBillingProblemView? BillingProblem = null);
 
 /// <summary>A row of <see cref="ContractReadNames.ContractList"/>.</summary>
 /// <param name="Id">The contract code (the record id).</param>
@@ -175,7 +177,15 @@ internal static class ContractReads
             contract.Reference,
             [.. contract.Lines.Select(l => new ContractLineView(l.Description, l.Quantity, l.UnitPrice, l.ProductGroup, l.TaxCategory))],
             [.. contract.Indexations.Select(i => new ContractIndexationView(i.EffectiveFrom, i.Percent))],
-            [.. (billing?.Periods ?? []).Select(p => new ContractBilledPeriodView(p.PeriodStart, p.PeriodEnd, new RecordRef(p.InvoiceNo, p.InvoiceNo), p.Net, p.CreditMemoNo))]));
+            [.. (billing?.Periods ?? []).Select(p => new ContractBilledPeriodView(p.PeriodStart, p.PeriodEnd, new RecordRef(p.InvoiceNo, p.InvoiceNo), p.Net, p.CreditMemoNo))],
+            billing?.Refusal is { } open
+                ? new ContractBillingProblemView(
+                    open.PeriodStart,
+                    open.PeriodEnd,
+                    open.FirstBillingDate,
+                    open.LatestBillingDate,
+                    [.. open.Errors.Select(e => new ContractBillingErrorView(e.Code, e.Field, e.Rule, e.Args, e.SuggestedCommand))])
+                : null));
     }
 
     private static async Task<IReadOnlyList<ContractState>> AllAsync(ReadScope scope, CancellationToken cancellationToken) =>

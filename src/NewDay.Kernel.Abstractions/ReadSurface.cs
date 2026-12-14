@@ -448,6 +448,153 @@ public sealed record RecordReadDefinition
     /// <summary>Reads one record of the scope's company by id; null when there is none there.</summary>
     public Func<ReadScope, string, CancellationToken, Task<RecordSnapshot?>> Read { get; }
 
+    /// <summary>
+    /// Finds the stream of one record of the scope's company by id from state rows alone, never running
+    /// <see cref="Read"/> (#745; the one exception is a type that falls back with <see cref="LocatedByRead"/>): the stream
+    /// <c>Read(scope, id)?.Stream</c> names, or null when the read finds no record.
+    /// Null (the default): the record's id is its stream key without the company prefix, as <see cref="RecordLink.Of"/>
+    /// maps a stream back to an id; the probe reads the state row of each such key under the scope's company prefix in
+    /// <see cref="Category"/> (the id itself, then the id escaped as a URI data string; for a type that says
+    /// <see cref="GuidIds"/>, an id that parses as a GUID only in "D" format), at most two single rows, and scans nothing.
+    /// A type whose read maps ids otherwise (normalises them, unescapes them, or composes several streams) declares its
+    /// own, usually with <see cref="LocateRows"/>; a type that cannot always answer from state rows falls back to its full
+    /// read with <see cref="LocatedByRead"/>.
+    /// </summary>
+    public Func<ReadScope, string, CancellationToken, Task<StreamId?>>? Locate { get; init; }
+
+    /// <summary>
+    /// True when the type's read takes any spelling of a GUID id (it parses the id and keys the record by the GUID in "D"
+    /// format), so the key-form probe tries the GUID in "D" format too (#745 review M1). False (the default): the probe
+    /// never normalises a GUID-shaped id; a read that keys free-form ids as sent (e.g. <c>planning-proposal-set</c>, partner
+    /// records) finds an upper-case spelling of a lower-case id nowhere, and neither does the probe.
+    /// </summary>
+    public bool GuidIds { get; init; }
+
+    /// <summary>
+    /// Whether one record of the scope's company exists and which stream it is, read from its state row only (#745): what a
+    /// provenance source or the activity log's record filter needs, without the work a full <see cref="Read"/> may do
+    /// (committed reads, provider slots). Same answer as <c>Read(scope, id)?.Stream</c>; another company's or tenant's
+    /// record is not found. Runs <see cref="Locate"/> when the type declares one, else the key-form probe described there;
+    /// only a type declared with <see cref="LocatedByRead"/> may run its read.
+    /// </summary>
+    /// <param name="scope">The caller's company read scope.</param>
+    /// <param name="id">The record's id, as <see cref="Read"/> takes it.</param>
+    /// <param name="cancellationToken">Cancels the call.</param>
+    /// <returns>The record's stream, or null when the scope's company has no such record.</returns>
+    public Task<StreamId?> LocateAsync(ReadScope scope, string id, CancellationToken cancellationToken = default)
+    {
+        ArgumentNullException.ThrowIfNull(scope);
+        ArgumentNullException.ThrowIfNull(id);
+        return Locate is { } locate ? locate(scope, id, cancellationToken) : LocateByKeyAsync(scope, id, cancellationToken);
+    }
+
+    /// <summary>
+    /// This record type with a <see cref="Locate"/> that falls back to the full <see cref="Read"/>: the explicit exception
+    /// for a type whose existence cannot always be told from state rows (#745). The probe runs <paramref name="first"/>
+    /// (a state-row probe, e.g. <see cref="LocateRows"/>) when given and returns what it locates; otherwise (or when it
+    /// locates nothing) it runs the read and returns its snapshot's stream, so that existence check costs a full read, as
+    /// it did before the probe. A read that throws (other than for cancellation) means "not located": null, never an
+    /// exception. Prefer <see cref="LocateRows"/> or a declared <see cref="Locate"/>.
+    /// </summary>
+    /// <param name="first">A state-row probe tried before the read; null to always run the read.</param>
+    /// <returns>A copy of this definition whose probe ends in its read.</returns>
+    public RecordReadDefinition LocatedByRead(Func<ReadScope, string, CancellationToken, Task<StreamId?>>? first = null)
+    {
+        var read = Read;
+        return this with
+        {
+            Locate = async (scope, id, ct) =>
+            {
+                if (first is not null && await first(scope, id, ct).ConfigureAwait(false) is { } located)
+                {
+                    return located;
+                }
+
+                try
+                {
+                    return (await read(scope, id, ct).ConfigureAwait(false))?.Stream;
+                }
+#pragma warning disable CA1031 // A read that fails shows nothing exists: "not located", as provenance sources always treated it.
+                catch (Exception e) when (e is not OperationCanceledException)
+#pragma warning restore CA1031
+                {
+                    return null;
+                }
+            },
+        };
+    }
+
+    /// <summary>
+    /// A <see cref="Locate"/> that reads the state row of each candidate stream in order and returns the first that has a
+    /// state (and, when <paramref name="exists"/> is given, whose state it accepts); null when none does (#745). For a
+    /// type whose read computes its stream from the id: the candidates are the streams the read would look at, in the
+    /// order it looks.
+    /// </summary>
+    /// <param name="candidates">The streams the read would find the record at for this scope and id; empty for none.</param>
+    /// <param name="exists">Whether a found state (with the id asked) is the record, as the read decides; null accepts any state.</param>
+    /// <returns>The probe.</returns>
+    public static Func<ReadScope, string, CancellationToken, Task<StreamId?>> LocateRows(
+        Func<ReadScope, string, IEnumerable<StreamId>> candidates,
+        Func<string, object, bool>? exists = null)
+    {
+        ArgumentNullException.ThrowIfNull(candidates);
+        return async (scope, id, ct) =>
+        {
+            foreach (var stream in candidates(scope, id))
+            {
+                if (await scope.State.GetStateAsync(scope.Tenant, stream, ct).ConfigureAwait(false) is { State: { } state }
+                    && (exists is null || exists(id, state)))
+                {
+                    return stream;
+                }
+            }
+
+            return null;
+        };
+    }
+
+    /// <summary>The default probe: the state row of each key form of the id under the scope's company prefix.</summary>
+    private async Task<StreamId?> LocateByKeyAsync(ReadScope scope, string id, CancellationToken cancellationToken)
+    {
+        foreach (var key in KeyForms(id))
+        {
+            var stream = StreamId.For(Category, scope.CompanyPrefix + key);
+            if (await scope.State.GetStateAsync(scope.Tenant, stream, cancellationToken).ConfigureAwait(false) is { State: not null })
+            {
+                return stream;
+            }
+        }
+
+        return null;
+    }
+
+    /// <summary>
+    /// The stream key forms (without the company prefix) a record's id may have, at most two: for a type that says
+    /// <see cref="GuidIds"/> and an id that parses as a GUID, only the GUID in "D" form (how its read keys it); otherwise
+    /// the id as sent and its URI-escaped form (how numbers with reserved characters are keyed). A GUID-shaped id of any
+    /// other type is never normalised: its read keys it as sent. A form holding '/' is no stream key and is left out.
+    /// </summary>
+    private IEnumerable<string> KeyForms(string id)
+    {
+        if (GuidIds && Guid.TryParse(id, out var guid))
+        {
+            yield return guid.ToString("D");
+            yield break;
+        }
+
+        if (!id.Contains('/', StringComparison.Ordinal))
+        {
+            yield return id;
+        }
+
+        // The escaped form never holds '/' (it is escaped as %2F).
+        var escaped = Uri.EscapeDataString(id);
+        if (!string.Equals(escaped, id, StringComparison.Ordinal))
+        {
+            yield return escaped;
+        }
+    }
+
     /// <summary>The field shown as the title (camelCase name).</summary>
     public string TitleField { get; init; } = "name";
 
