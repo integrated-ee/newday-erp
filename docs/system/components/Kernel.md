@@ -865,7 +865,7 @@ Spec [period close §6](../../specs/slice-4/period-close.md) (decisions 17 and 1
   (event id 3 `LocksExhausted`). Nothing throws to the caller (PC76).
 - **Measured footprints** (decision 17, with §7 and #301 in place; the #318 limit and performance tests excluded):
   the whole solution's tests on 14 Dec 2026 (both kernels, the demo data runs included) gave, per command, at most
-  10,009 for `bank.import-statement` (`BankLargeStatementTests`, 5,000 lines: 5,000 `bank.entry` streams and 5,000
+  10,009 for `bank-statement.import` (`BankLargeStatementTests`, 5,000 lines: 5,000 `bank.entry` streams and 5,000
   `bank.entry-reference` rows), 5,098 for `period.close` (`CycleLateCostTests` MF264: 2,507 `inventory.cost-movement`
   and 2,507 `inventory.cost-cycle-line` streams read by the inventory close blocker), 5,069 for `cost.settle-cycle`
   (the same 2,500-line cycle), 4,006 for `cost.adjust`, 2,023 for `production.post-consumption`, 1,515 for
