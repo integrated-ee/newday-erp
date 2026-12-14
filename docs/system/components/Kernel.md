@@ -864,7 +864,14 @@ Spec [period close §6](../../specs/slice-4/period-close.md) (decisions 17 and 1
   stores nothing, so the same ids run the plan again once the table has room; the kernel logs a warning
   (event id 3 `LocksExhausted`). Nothing throws to the caller (PC76).
 - **Measured footprints** (decision 17, with §7 and #301 in place; the #318 limit and performance tests excluded):
-  MEASURED_FIGURES
+  the whole solution's tests on 14 Dec 2026 (both kernels, the demo data runs included) gave, per command, at most
+  10,009 for `bank.import-statement` (`BankLargeStatementTests`, 5,000 lines: 5,000 `bank.entry` streams and 5,000
+  `bank.entry-reference` rows), 5,098 for `period.close` (`CycleLateCostTests` MF264: 2,507 `inventory.cost-movement`
+  and 2,507 `inventory.cost-cycle-line` streams read by the inventory close blocker), 5,069 for `cost.settle-cycle`
+  (the same 2,500-line cycle), 4,006 for `cost.adjust`, 2,023 for `production.post-consumption`, 1,515 for
+  `stock.post-receipt`; every other command stayed under 1,100. Twice the maximum is above 5,000, so the default is
+  not settled: it waits for Villem's decision on #318 (spec decision 17), and until then those tests are refused
+  `kernel.plan-too-large` at the default. The migration tool's plans were not replayed (not available locally).
 
 ## Synchronous projections keyed on the stream's state (#318)
 
