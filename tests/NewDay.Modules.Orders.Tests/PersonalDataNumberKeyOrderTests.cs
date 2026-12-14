@@ -66,7 +66,7 @@ public sealed class PersonalDataNumberKeyOrderTests(OrdersPostgres postgres) : I
     [InlineData("postgres")]
     public async Task PD91_a_purchase_order_and_a_purchase_invoice_post_when_their_numbers_hold_the_vendors_postal_code(string kernel)
     {
-        // [SCENARIO] PD91; PD100 for the purchase order lookup.
+        // [SCENARIO] PD91; PD100 and PD98 for the purchase order lookup.
         var books = await StartAsync(kernel);
         await using var _ = books.Owner;
 
@@ -80,6 +80,11 @@ public sealed class PersonalDataNumberKeyOrderTests(OrdersPostgres postgres) : I
         var option = Assert.Single(options, o => o.Id == "PO-150");
         Assert.DoesNotContain(new[] { option.Id, option.Label, option.Detail ?? "" }, t => t.Any(c => c < '\u0020'));
         Assert.Contains("2026-11-01", option.Detail ?? "", StringComparison.Ordinal);
+
+        // PD98 (round 2 minor 4): a lookup over no personal data finds PO-150 by the prefix PO-1 (SearchKeys PO-␃150␃,
+        // LookupPrefix PO-␃1).
+        Assert.Contains("PO-150", (await books.Catalog.Lookups.Single(l => l.Entity == OrderReadNames.PurchaseOrder)
+            .SearchAsync(books.Scope, new LookupRequest("PO-1", 20, new Dictionary<string, string>()), Ct)).Select(o => o.Id));
 
         var invoice = await books.Execute(Invoice(Kask, "K-1", Nov(5), Unmatched("Services", 1m, 10.00m, OtherExpense)));
         Assert.True(invoice.Committed && invoice.Succeeded, $"PI-150 must post, but got {Json(invoice.Errors)}");

@@ -17,6 +17,22 @@ public sealed class PdKeyedModule(Func<PdPerson, string> key) : IModule
 }
 
 /// <summary>
+/// A module that offers people in a lookup (<see cref="ListKeys.Lookup"/>, not the personal variant) with the option
+/// <paramref name="option"/> builds from the person, displayed at <c>ListKeys.Number</c> of the option's id.
+/// </summary>
+public sealed class PdLookupModule(Func<PdPerson, LookupOption> option) : IModule
+{
+    public const string Index = "pd-lookup.people";
+
+    public const string Partition = "all";
+
+    public string Name => "pd-lookup";
+
+    public void Register(IModuleBuilder builder) =>
+        builder.ListIndex<PdPerson>(Index, PdModule.PersonCategory, (_, p) => ListKeys.Lookup(Partition, ListKeys.Number(option(p).Id), option(p)));
+}
+
+/// <summary>
 /// docs/specs/slice-4/personal-data.md "Added for #752", PD92-PD94 (decisions 13 and 15), on both kernels. The key helpers
 /// <see cref="ListKeys.Number"/>, <see cref="ListKeys.Date"/>, <see cref="ListKeys.DateDescending"/> and
 /// <see cref="ListKeys.Moment"/> write digits that are not personal data, so a person's letterless text (here the toy
@@ -148,6 +164,40 @@ public abstract class PersonalDataKeySegmentScenarios(IPdReviewKernelFactory fac
         // well-formed marked run, which the mask would hide; the check also searches the raw key for a sealed text holding
         // the mark, so it is refused.
         var (result, kernel, person) = await RegisterAsync(p => "P" + ListKeys.Separator + p.Phone, PdData.PName, "\u000355550101\u0003");
+        await using var _ = kernel;
+
+        await AssertRefusedAsync(result, kernel, person);
+    }
+
+    // --- PD98: lookup keys mark only the digits of the id ----------------------------------------------------------
+
+    private async Task<(ExecutionResult Result, PdKernel Kernel, Guid Person)> OfferAsync(Func<PdPerson, LookupOption> option, string phone)
+    {
+        var kernel = await factory.StartAsync(_clock, new PdModule(), new PdLookupModule(option));
+        var person = Guid.NewGuid();
+        var result = await kernel.Under.ExecuteAsync(new RegisterPerson(PdData.Id(), person, PdData.PName, null, phone, null, PdData.Segment));
+        return (result, kernel, person);
+    }
+
+    [Fact]
+    public async Task PD98_a_lookup_detail_repeating_the_document_number_lists_the_person()
+    {
+        // [SCENARIO] PD98 (round 2 MA4): phone 10115 equals the option's number P-10115, which its label and detail repeat;
+        // the run is in the id's key, so it is marked in every key and masked.
+        var (result, kernel, person) = await OfferAsync(_ => new LookupOption("P-10115", "P-10115", "P-10115 · 10115"), "10115");
+        await using var _ = kernel;
+
+        Assert.True(result.Committed && result.Succeeded, Canon.Json(result.Errors));
+        var rows = await kernel.States.ListIndexAsync(Ctx.Tenant, new ListIndexRead(PdLookupModule.Index, PdLookupModule.Partition, 10), Ct);
+        Assert.Equal(PdModule.Person(person), Assert.Single(rows).Row.Stream);
+    }
+
+    [Fact]
+    public async Task PD98_a_phone_in_a_lookup_detail_is_still_refused()
+    {
+        // [SCENARIO] PD98 (round 2 MA4): the detail shows the person's phone 55550101, which the id P-1 does not hold; it is
+        // not marked, so the check finds it.
+        var (result, kernel, person) = await OfferAsync(p => new LookupOption("P-1", "P-1", "call " + p.Phone), "55550101");
         await using var _ = kernel;
 
         await AssertRefusedAsync(result, kernel, person);

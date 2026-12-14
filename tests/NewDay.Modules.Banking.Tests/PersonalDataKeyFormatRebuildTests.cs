@@ -31,13 +31,20 @@ public sealed class PersonalDataKeyFormatRebuildTests(BankPostgres postgres) : I
 
     private static ReadScope Scope(PostgresKernel pg) => new(Tenant, Company, pg, pg.ReadModels, new ExplainService(pg.Catalog, pg));
 
-    private static async Task<long> ScalarAsync(string database, string sql)
+    private static async Task<object?> QueryAsync(string database, string sql)
     {
         await using var connection = new NpgsqlConnection(database);
         await connection.OpenAsync(Ct);
         await using var command = new NpgsqlCommand(sql, connection);
-        return Convert.ToInt64(await command.ExecuteScalarAsync(Ct), System.Globalization.CultureInfo.InvariantCulture);
+        return await command.ExecuteScalarAsync(Ct);
     }
+
+    private static async Task<long> ScalarAsync(string database, string sql) =>
+        Convert.ToInt64(await QueryAsync(database, sql), System.Globalization.CultureInfo.InvariantCulture);
+
+    /// <summary>Every index with when it was built, in name order: unchanged when a start builds nothing.</summary>
+    private static async Task<string> BuiltAtAsync(string database) =>
+        (string)(await QueryAsync(database, "SELECT string_agg(name || '@' || built_at::text, ',' ORDER BY name) FROM list_index"))!;
 
     [Fact]
     public async Task PD99_indexes_built_in_the_old_key_format_are_rebuilt_once_at_start_and_the_as_of_reads_agree()
@@ -62,7 +69,15 @@ public sealed class PersonalDataKeyFormatRebuildTests(BankPostgres postgres) : I
             """);
         Assert.Equal(0, await ScalarAsync(database, "SELECT count(*) FROM list_index_entry WHERE strpos(sort_key, chr(3)) > 0"));
 
+        string built;
+        await using (var second = await PostgresKernel.CreateAsync(database, AllModules(), new PostgresKernelOptions(), Ct))
+        {
+            built = await BuiltAtAsync(database);
+        }
+
+        // Once: a third start finds every index built at the current format and builds nothing (round 2 minor 1).
         await using var pg = await PostgresKernel.CreateAsync(database, AllModules(), new PostgresKernelOptions(), Ct);
+        Assert.Equal(built, await BuiltAtAsync(database));
 
         // Rebuilt once: every index records the key format, and the keys carry the marks again.
         Assert.Equal(0, await ScalarAsync(database, "SELECT count(*) FROM list_index WHERE category NOT LIKE '%|keys:%'"));

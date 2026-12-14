@@ -19,6 +19,17 @@ public sealed partial class ListKeysFixedMarkTests
     [GeneratedRegex("\u0003[0-9-]*\u0003", RegexOptions.CultureInvariant)]
     private static partial Regex Run();
 
+    /// <summary>
+    /// <c>ListKeys.LookupPrefix(text)</c> (decision 13, round 2 MA2), new with #752: called by reflection so that this
+    /// project builds before the implementation adds it; the implementation PR replaces this with the direct call.
+    /// </summary>
+    private static string LookupPrefix(string text)
+    {
+        var method = typeof(ListKeys).GetMethod("LookupPrefix", [typeof(string)]);
+        Assert.True(method is not null, "ListKeys.LookupPrefix(string) does not exist yet (#752 decision 13).");
+        return (string)method.Invoke(null, [text])!;
+    }
+
     private static string Hex(string key) => string.Join(",", key.Select(c => ((int)c).ToString("X4", System.Globalization.CultureInfo.InvariantCulture)));
 
     /// <summary>The key holds no C0 control character but the separator (and, when allowed, closed marked runs).</summary>
@@ -67,15 +78,18 @@ public sealed partial class ListKeysFixedMarkTests
     }
 
     [Fact]
-    public void PD95_join_refuses_a_part_holding_a_control_character_that_is_not_the_separator_or_a_closed_run()
+    public void PD95_join_keeps_the_helpers_output_and_replaces_any_other_control_character_or_stray_mark_with_a_space()
     {
-        // [SCENARIO] PD95 (review M5, decision 13): Join keeps the helpers' output as it is and refuses anything else.
+        // [SCENARIO] PD95 (review round 2 MA3, decision 13): Join cleans its parts as the other helpers clean their texts
+        // and never throws; the separator and the helpers' closed runs are kept.
         var day = new DateOnly(2026, 11, 5);
-        _ = ListKeys.Join(ListKeys.Date(day), ListKeys.Number("SI-150"), ListKeys.Text("Mari"));
-
-        Assert.Throws<ArgumentException>(() => ListKeys.Join("a\u0002b", "c"));
-        Assert.Throws<ArgumentException>(() => ListKeys.Join(ListKeys.Date(day), Mark + "55550101"));
-        Assert.Throws<ArgumentException>(() => ListKeys.Join(Mark + "12a" + Mark));
+        Assert.Equal(
+            ListKeys.Date(day) + ListKeys.Separator + ListKeys.Number("SI-150") + ListKeys.Separator + ListKeys.Text("Mari"),
+            ListKeys.Join(ListKeys.Date(day), ListKeys.Number("SI-150"), ListKeys.Text("Mari")));
+        Assert.Equal("a b" + ListKeys.Separator + "c", ListKeys.Join("a\u0002b", "c"));
+        Assert.Equal("L 01" + ListKeys.Separator + "L 02", ListKeys.Join("L\u001d01", "L\t02"));
+        Assert.Equal(ListKeys.Date(day) + ListKeys.Separator + " 55550101", ListKeys.Join(ListKeys.Date(day), Mark + "55550101"));
+        Assert.Equal(" 12a ", ListKeys.Join(Mark + "12a" + Mark));
     }
 
     // --- PD98: closed runs, marked lookup keys and search text --------------------------------------------------------
@@ -93,23 +107,70 @@ public sealed partial class ListKeysFixedMarkTests
     }
 
     [Fact]
-    public void PD98_lookup_keys_mark_their_digit_runs_and_the_search_text_leaves_its_last_run_open()
+    public void PD98_lookup_keys_mark_the_ids_digit_runs_and_the_lookup_prefix_leaves_its_last_run_open()
     {
-        // [SCENARIO] PD98 (review B1): the id key of SI-10115 is SI-␃10115␃, so the personal-data check masks its digits; a
-        // search for SI-101 or si-10115 is SI-␃101 or SI-␃10115, a prefix of it.
+        // [SCENARIO] PD98 (review B1; round 2 MA2): the id key of SI-10115 is SI-␃10115␃, so the personal-data check masks
+        // its digits; LookupPrefix (trimmed, then marked) of SI-101 or si-10115 is SI-␃101 or SI-␃10115, a prefix of it.
+        // SearchText stays unmarked: list searches compare it with unmarked fields.
         var option = new LookupOption("SI-10115", "SI-10115", "Acme OÜ · 2026-11-05");
         var keys = ListKeys.SearchKeys(option);
         Assert.Contains("SI-\u000310115\u0003", keys);
-        Assert.Equal("SI-\u0003101", ListKeys.SearchText("SI-101"));
-        Assert.Equal("SI-\u000310115", ListKeys.SearchText("si-10115"));
-        Assert.Equal("SI-\u000310115\u0003 X", ListKeys.SearchText("si-10115 x"));
-        Assert.StartsWith(ListKeys.SearchText("SI-101"), "SI-\u000310115\u0003", StringComparison.Ordinal);
+        Assert.Equal("SI-101", ListKeys.SearchText("SI-101"));
+        Assert.Equal("SI-\u0003101", LookupPrefix("SI-101"));
+        Assert.Equal("SI-\u000310115", LookupPrefix("  si-10115  "));
+        Assert.Equal("SI-\u000310115\u0003 X", LookupPrefix("si-10115 x"));
+        Assert.Equal("", LookupPrefix("   "));
+        Assert.StartsWith(LookupPrefix("SI-101"), "SI-\u000310115\u0003", StringComparison.Ordinal);
 
         // Matches answers as before.
         Assert.True(ListKeys.Matches(option, "SI-101"));
         Assert.True(ListKeys.Matches(option, "si-10115"));
         Assert.True(ListKeys.Matches(option, "acme"));
         Assert.True(ListKeys.Matches(option, "10115"));
+    }
+
+    [Fact]
+    public void PD98_a_list_search_still_finds_a_number_by_its_first_digits()
+    {
+        // [SCENARIO] PD98 (round 2 MA2): SearchMatches compares the unmarked search text with the row's fields.
+        Assert.True(ListKeys.SearchMatches("SI-101", "SI-10115"));
+        Assert.True(ListKeys.SearchMatches("1000", "SI-10005"));
+        Assert.True(ListKeys.SearchMatches("si-10115", "Acme OÜ", "SI-10115"));
+        Assert.False(ListKeys.SearchMatches("SI-102", "SI-10115"));
+    }
+
+    [Fact]
+    public void PD98_a_guid_id_key_is_left_unmarked()
+    {
+        // [SCENARIO] PD98 (round 2 MA1): a GUID-shaped id is blanked by the check as a GUID; marked, it would no longer be
+        // one, and its hex (…0000ee100001) would be searched for four-character windows such as EE10 of a VAT number.
+        var id = new Guid("00000000-0000-4000-8000-0000ee100001").ToString("D");
+        var keys = ListKeys.SearchKeys(new LookupOption(id, "Qzx Customer", "C-17 · 12345678"));
+        Assert.Contains(ListKeys.SearchFold(id), keys);
+        Assert.DoesNotContain(keys, k => k.Contains(Mark, StringComparison.Ordinal));
+    }
+
+    [Fact]
+    public void PD98_a_label_or_detail_run_is_marked_only_when_the_id_holds_it()
+    {
+        // [SCENARIO] PD98 (round 2 MA4): the detail repeats the number's digits (marked, as in the id) and holds a phone
+        // (unmarked, so the check still searches it).
+        var keys = ListKeys.SearchKeys(new LookupOption("SI-10115", "SI-10115", "10115 · 55550101"));
+        Assert.Contains("\u000310115\u0003 · 55550101", keys);
+        Assert.Contains("55550101", keys);
+        Assert.DoesNotContain(keys, k => k.Contains("\u000355550101", StringComparison.Ordinal));
+    }
+
+    [Fact]
+    public void PD98_a_run_ending_at_the_third_character_of_a_cut_word_key_stays_open()
+    {
+        // [SCENARIO] PD98 (round 2 minor 3): the cut keeps three characters besides the marks and drops the closing mark of a
+        // run it reaches the end of, so the key is ␃123, never ␃123␃.
+        var keys = ListKeys.PersonalLookup("c", "k", new LookupOption("X-123", "X-123", "123 Main")).Select(e => e.SortKey).ToArray();
+        Assert.Contains("X-\u0003123\u0003", keys);
+        Assert.Contains("\u0003123", keys);
+        Assert.DoesNotContain("\u0003123\u0003", keys);
+        Assert.Contains("MAI", keys);
     }
 
     [Fact]

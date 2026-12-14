@@ -63,9 +63,9 @@ public sealed class PersonalDataNumberKeyTests(SalesPostgres postgres) : IClassF
     private static CreateCustomer CustomerWith(string? postalCode, string? registrationNumber) =>
         Customer(CustomerC, CustomerName, registrationNumber, "EE100000001", "Tartu mnt 1", postalCode: postalCode, city: "Tallinn", countryCode: "EE");
 
-    private static async Task<string> ListedAsync(Books books) =>
+    private static async Task<string> ListedAsync(Books books, string? search = null) =>
         Json((await books.Catalog.Queries.Single(q => q.Name == SalesReadNames.InvoiceList)
-            .Read(books.Scope, new QueryRequest(new Dictionary<string, string>(), null, 50), Ct)).Rows);
+            .Read(books.Scope, new QueryRequest(new Dictionary<string, string>(), null, 50) { Search = search }, Ct)).Rows);
 
     private static async Task<IReadOnlyList<LookupOption>> FoundAsync(Books books, string text) =>
         await books.Catalog.Lookups.Single(l => l.Entity == SalesReadNames.Invoice)
@@ -142,5 +142,28 @@ public sealed class PersonalDataNumberKeyTests(SalesPostgres postgres) : IClassF
         {
             Assert.Contains("SI-10115", (await FoundAsync(books, text)).Select(o => o.Label));
         }
+
+        // Round 2 MA2: a list search compares the unmarked search text, so it finds the invoice by its first digits too.
+        foreach (var text in new[] { "SI-101", "1011" })
+        {
+            Assert.Contains("\"SI-10115\"", await ListedAsync(books, text));
+        }
+    }
+
+    [Theory]
+    [InlineData("memory")]
+    [InlineData("postgres")]
+    public async Task PD98_a_customer_whose_id_holds_letters_of_its_vat_number_is_created(string kernel)
+    {
+        // [SCENARIO] PD98 (round 2 MA1): the customer lookup's id key is the customer's GUID, whose hex holds ee10, and the
+        // sealed VAT number EE100000001 holds EE10; the id key stays unmarked, so the check blanks it as a GUID.
+        var books = await StartAsync(kernel, lastInvoice: 0);
+        await using var _ = books.Owner;
+        var id = new Guid("00000000-0000-4000-8000-0000ee100001");
+
+        await SavedAsync(books, Customer(id, "Qzx Kask OÜ", "12345678", "EE100000001", "Tartu mnt 1", postalCode: "10115", city: "Tallinn", countryCode: "EE"), "customer.create");
+
+        Assert.Contains(id.ToString("D"), (await books.Catalog.Lookups.Single(l => l.Entity == SalesReadNames.Customer)
+            .SearchAsync(books.Scope, new LookupRequest("Qzx", 20, new Dictionary<string, string>()), Ct)).Select(o => o.Id));
     }
 }

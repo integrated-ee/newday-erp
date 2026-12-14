@@ -130,7 +130,8 @@ public sealed partial class PersonalDataKeySentinelTests
     public async Task PD100_no_query_row_or_lookup_option_of_the_seeded_world_holds_a_control_character()
     {
         // [SCENARIO] PD100 (review M1): the key helpers write the mark, so they are for keys only; a row id, a date shown in
-        // a lookup option's detail or a parsed key that used them would carry it to the screen and the API.
+        // a lookup option's detail or a parsed key that used them would carry it to the screen and the API. Only the
+        // separator, which Join-built row ids hold by design, is allowed.
         var kernel = Seeded();
         var scope = new ReadScope(DevelopmentCallerContext.Tenant, DevelopmentCallerContext.Company, kernel, kernel, kernel.Explainer());
         var found = new SortedSet<string>(StringComparer.Ordinal);
@@ -142,7 +143,7 @@ public sealed partial class PersonalDataKeySentinelTests
             {
                 page = await query.Read(scope, new QueryRequest(new Dictionary<string, string>(), null, 50), Ct);
             }
-            catch (Exception e) when (e is QueryRefusedException or ArgumentException or FormatException or InvalidOperationException or KeyNotFoundException)
+            catch (Exception e) when (e is QueryRefusedException or FormatException or InvalidOperationException or KeyNotFoundException)
             {
                 continue; // a query that needs a filter
             }
@@ -161,7 +162,7 @@ public sealed partial class PersonalDataKeySentinelTests
             {
                 options = await lookup.SearchAsync(scope, new LookupRequest("", 50, new Dictionary<string, string>()), Ct);
             }
-            catch (Exception e) when (e is QueryRefusedException or ArgumentException or FormatException or InvalidOperationException or KeyNotFoundException)
+            catch (Exception e) when (e is QueryRefusedException or FormatException or InvalidOperationException or KeyNotFoundException)
             {
                 continue;
             }
@@ -249,7 +250,12 @@ public sealed partial class PersonalDataKeySentinelTests
         }
     }
 
-    private static bool HasControl(string text) => text.Any(c => c < '\u0020' && c is not '\t' and not '\n' and not '\r');
+    /// <summary>
+    /// A C0 control character other than the separator (round 2 minor 5): row ids that join their parts with
+    /// <c>ListKeys.Join</c> (InventoryReads.cs:806, 841, MethodChangeReads.cs:43) hold U+0001 by design and round-trip it as
+    /// an opaque id; the mark, U+0002 and the rest never belong in a row or an option.
+    /// </summary>
+    private static bool HasControl(string text) => text.Any(c => c < '\u0020' && c != ListKeys.Separator);
 
     private static string Escaped(string text) => string.Concat(text.Select(c => c < '\u0020' ? $"\\u{(int)c:X4}" : c.ToString()));
 
