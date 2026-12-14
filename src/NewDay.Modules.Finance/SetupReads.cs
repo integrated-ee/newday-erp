@@ -127,6 +127,10 @@ internal static class SetupReads
             })
             .RecordRead(RecordReadDefinition.For<TaxTreatmentMappingView>(FinanceReadNames.TaxTreatmentMapping, FinanceStreams.TaxTreatmentMappingCategory, ReadTaxTreatmentMappingAsync) with
             {
+                // Only the treatments the read serves: a domestic mapping row is no record (#745).
+                Locate = RecordReadDefinition.LocateRows(
+                    (scope, id) => MappedTreatment(id) is { } t ? [FinanceStreams.TaxTreatmentMapping(scope.Company, t)] : [],
+                    (_, state) => state is TaxTreatmentMappingState),
                 TitleField = "treatment",
                 History = true,
                 Actions =
@@ -139,6 +143,8 @@ internal static class SetupReads
             })
             .RecordRead(RecordReadDefinition.For<AccountingPeriodRow>(FinanceReadNames.AccountingPeriod, AccountingPeriodCategory, ReadPeriodAsync) with
             {
+                // A period is a row of the company's period calendar, a stream outside this category (#745).
+                Locate = async (scope, id, ct) => await PeriodAsync(scope, id, ct).ConfigureAwait(false) is { } found ? found.Row.Stream : null,
                 TitleField = "id",
                 StatusField = "status",
                 History = true,
@@ -442,15 +448,17 @@ internal static class SetupReads
 
     // ---- VAT treatment mappings -------------------------------------------------------------------------------------
 
+    /// <summary>The treatment a <c>tax-treatment-mapping</c> id names: <c>eu</c> or <c>non-eu</c>; null for any other id.</summary>
+    private static PartyVatTreatment? MappedTreatment(string id) => id switch
+    {
+        "eu" => PartyVatTreatment.Eu,
+        "non-eu" => PartyVatTreatment.NonEu,
+        _ => null,
+    };
+
     private static async Task<RecordSnapshot?> ReadTaxTreatmentMappingAsync(ReadScope scope, string id, CancellationToken cancellationToken)
     {
-        PartyVatTreatment? treatment = id switch
-        {
-            "eu" => PartyVatTreatment.Eu,
-            "non-eu" => PartyVatTreatment.NonEu,
-            _ => null,
-        };
-        if (treatment is not { } t
+        if (MappedTreatment(id) is not { } t
             || (await scope.State.GetStateAsync(scope.Tenant, FinanceStreams.TaxTreatmentMapping(scope.Company, t), cancellationToken).ConfigureAwait(false)) is not { State: TaxTreatmentMappingState mapping } row)
         {
             return null;
@@ -480,17 +488,18 @@ internal static class SetupReads
 
     // ---- accounting periods -----------------------------------------------------------------------------------------
 
-    private static async Task<RecordSnapshot?> ReadPeriodAsync(ReadScope scope, string id, CancellationToken cancellationToken)
-    {
-        if (!DateOnly.TryParseExact(id, "yyyy-MM-dd", CultureInfo.InvariantCulture, DateTimeStyles.None, out var start)
-            || (await scope.State.GetStateAsync(scope.Tenant, Periods.Calendar(scope.Company), cancellationToken).ConfigureAwait(false)) is not { State: PeriodCalendar calendar } row
-            || calendar.Periods.FirstOrDefault(p => p.Start == start) is not { } period)
-        {
-            return null;
-        }
+    /// <summary>The period a record id (its first day, <c>yyyy-MM-dd</c>) names and the calendar row holding it; null when there is none.</summary>
+    private static async Task<(StateRow Row, AccountingPeriod Period)?> PeriodAsync(ReadScope scope, string id, CancellationToken cancellationToken) =>
+        DateOnly.TryParseExact(id, "yyyy-MM-dd", CultureInfo.InvariantCulture, DateTimeStyles.None, out var start)
+        && (await scope.State.GetStateAsync(scope.Tenant, Periods.Calendar(scope.Company), cancellationToken).ConfigureAwait(false)) is { State: PeriodCalendar calendar } row
+        && calendar.Periods.FirstOrDefault(p => p.Start == start) is { } period
+            ? (row, period)
+            : null;
 
-        return new RecordSnapshot(row.Stream, row.Version, PeriodRow(period));
-    }
+    private static async Task<RecordSnapshot?> ReadPeriodAsync(ReadScope scope, string id, CancellationToken cancellationToken) =>
+        await PeriodAsync(scope, id, cancellationToken).ConfigureAwait(false) is { } found
+            ? new RecordSnapshot(found.Row.Stream, found.Row.Version, PeriodRow(found.Period))
+            : null;
 
     private static async Task<QueryPage> PeriodListAsync(ReadScope scope, QueryRequest request, CancellationToken cancellationToken)
     {

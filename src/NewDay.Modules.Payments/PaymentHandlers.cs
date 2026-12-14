@@ -230,7 +230,7 @@ internal static class PaymentHandlers
     /// party's control account debited and the bank credited. In a foreign currency each line carries the payment
     /// amount as its source amount, except the bank line of a payment with a bank amount: that account is a
     /// base-currency account and moved by exactly the bank amount (spec fx-payments-write-off, open question 3).
-    /// Both lines read "{no}".
+    /// Both lines read "{no}". Kind <see cref="PaymentEntryKinds.Payment"/>.
     /// </summary>
     internal static JournalEntry PaymentEntry(PaymentRecorded p, Currency accounting, Currency currency)
     {
@@ -241,7 +241,7 @@ internal static class PaymentHandlers
         var bankSource = foreign && p.BankAmount is null ? new Money(sign * p.Amount, currency) : (Money?)null;
         var bank = new JournalLine(p.BankAccount, new Money(sign * p.AmountAccounting, accounting), Dimensions.None, SourceAmount: bankSource, Description: text);
         var control = new JournalLine(p.ControlAccount, new Money(-sign * p.AmountAccounting, accounting), Dimensions.None, SourceAmount: foreign ? new Money(-sign * p.Amount, currency) : null, Description: text, Party: p.Party);
-        return new JournalEntry(p.PostingDate, p.Direction == PaymentDirection.Received ? [bank, control] : [control, bank], p.No);
+        return new JournalEntry(p.PostingDate, p.Direction == PaymentDirection.Received ? [bank, control] : [control, bank], p.No, kind: PaymentEntryKinds.Payment);
     }
 
     private static Decision Record(

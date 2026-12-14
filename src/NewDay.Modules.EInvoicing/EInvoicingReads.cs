@@ -230,6 +230,7 @@ internal static class EInvoicingReads
             .ReadModel<InboundOrderRow>(EInvoicingReadNames.InboundOrderModel, InboundOrderVersion, ApplyOrder)
             .RecordRead(RecordReadDefinition.For<InboundEInvoiceView>(EInvoicingReadNames.Inbound, EInvoicingStreams.InboundCategory, ReadInboundAsync) with
             {
+                GuidIds = true, // The read parses the id as a GUID and keys it in "D" format (#745).
                 TitleField = "title",
                 NumberField = "number",
                 StatusField = "status",

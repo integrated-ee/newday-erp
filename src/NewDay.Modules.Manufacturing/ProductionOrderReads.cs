@@ -97,6 +97,8 @@ internal static class ProductionOrderReads
         .ListIndex<ProductionPostingState>(PostingLookupIndex, PostingLookupVersion, ProductionStreams.PostingCategory, (s, p) => ListKeys.Lookup(ListKeys.Company(s), ListKeys.Number(p.DocumentNo), PostingOption(p)))
         .RecordRead(RecordReadDefinition.For<ProductionOrderView>(ProductionReadNames.Order, ProductionStreams.OrderCategory, ReadOrderAsync) with
         {
+            // The read finds the order by the raw route id, then unescaped (#535); its probe the same way (#745).
+            Locate = async (scope, id, ct) => await GetByRouteIdAsync(scope, id, ProductionStreams.Order, ct).ConfigureAwait(false) is { State: ProductionOrderState } row ? row.Stream : null,
             TitleField = "no",
             NumberField = "no",
             StatusField = "status",
@@ -110,6 +112,7 @@ internal static class ProductionOrderReads
         })
         .RecordRead(RecordReadDefinition.For<ProductionPostingView>(ProductionReadNames.Posting, ProductionStreams.PostingCategory, ReadPostingAsync) with
         {
+            Locate = async (scope, id, ct) => await GetByRouteIdAsync(scope, id, ProductionStreams.Posting, ct).ConfigureAwait(false) is { State: ProductionPostingState } row ? row.Stream : null,
             TitleField = "no",
             NumberField = "no",
             StatusField = "status",

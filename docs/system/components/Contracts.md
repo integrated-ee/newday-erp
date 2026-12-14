@@ -149,7 +149,10 @@ public `GET /openapi/v1.json`:
 (a command of a disabled feature → 403 `feature.not-enabled`, unknown → 404 `contract.unknown-command`);
 `ICommandAccessPolicy.Check` (403); body must be JSON (415 for another media type, 400 for invalid JSON); split the
 `provenance` envelope (reason and up to a limit of sources, each a declared source kind that must exist in the company:
-`provenance.*` errors); `CommandReader.Read` with strict JSON (numbers as numbers, exact member names, no duplicates,
+`provenance.*` errors; a record source is checked with the record type's existence probe,
+`RecordReadDefinition.LocateAsync`, which reads its state row only and never the full record read (#745; the one
+exception is `tax-return-start` without a recorded first period, see TaxReturns), so citing a record costs no committed
+read or provider call, and a record whose read would throw is accepted when its state row exists; another company's record, by id or in its stream key form, is refused like a missing one); `CommandReader.Read` with strict JSON (numbers as numbers, exact member names, no duplicates,
 enum names; server-filled members refused) → 400 `contract.invalid-payload` naming the field; refuse UUID version 8 ids
 (`kernel.reserved-id`); approver ceiling; copy the token's scopes into the context and refuse plan steps outside them;
 call `IKernel`. A plan of one `ICreatesCompany` command runs in the new company's context. Results: 200 with
@@ -204,6 +207,11 @@ drop every `x-` keyword, so the tools' property lists are unchanged.
 Closing entries (#71, [year-end close](../../specs/year-end-close.md)): the explain wire
 (`ExplainedEntryOutcome.Closing`, `ExplainedLineOutcome.Closing`) and the simulate/execute outcome
 (`JournalEntryOutcome.Closing`) carry an entry's closing mark, so REST and MCP show what the kernel's explain shows.
+
+The kind of an entry (#277, [payments §6](../../specs/slice-2/payments.md), ADR 0044): `JournalEntryOutcome.Kind`
+(simulate and execute results over REST and MCP) and `ExplainedEntryOutcome.Kind` (`POST /explain` and the MCP
+`explain` tool) carry `JournalEntry.Kind`, an optional, nullable string (for example `payments.payment`). No event
+schema changes, and lines (`JournalLineOutcome`, `ExplainedLineOutcome`) do not carry it. The web app does not show it.
 
 ## Extension points
 
@@ -342,3 +350,29 @@ the read: a warning is logged and the read sorts in the invariant order (as the 
 Review of #327: `ScopeOfAsync` asks `ReadSideProviders.CompanyCollationAsync` (remembered per company after the first
 read). A provider that fails is a bug (providers are pure): the error is logged and the read is refused with the typed
 503 `read.not-available` (`ScopeOfAsync` answers null), never answered in another order than the company's indexes.
+
+## Schedule queue items and catalogue texts (#740, #741)
+
+Spec [currencies §8](../../specs/slice-2/currencies.md) (decisions 5–9, 11; X79, X81–X87, X90, X92).
+
+- **`ErrorTexts`** (`ErrorTexts.cs`, public): `ErrorTexts.For(ModuleCatalog)` builds the English texts of every error
+  code from the same code assemblies the contract generator passes to `MessageCatalog.Build` for the UI metadata's
+  `messages` (`ContractSet.CodeAssemblies`), so the queue and the screens read one catalogue. `Fill(code, args)`:
+  `{name}` and `{name:kind}` take the arg's raw invariant value whatever the kind; an optional part `[…]` is shown only
+  when it has all its args; a missing arg fills as empty text; a code without a text gives the code itself.
+- **`ScheduleQueueSource : IQueueSource`** (`Surface/ScheduleQueueSource.cs`): pages the kernel's list index
+  `schedule.open-refusals` for the scope's company (at most 5000 entries), reads the listed schedules' records (one by
+  one for up to 8 listed schedules, else the company's schedules once, at most 5000, joined in memory) and keeps
+  the open ones: enabled, and the record's version equal to the run state's `LastScheduleVersion`, or no stamp (a
+  record stored before #740). Each is the item `schedule:{code}`, title `Schedule {name} did not run: {text}` with the
+  English catalogue text of the first stored error filled from its args (never a stored message), or
+  `Schedule {name} did not run.` for a refusal with no errors, command the first
+  error's suggested command else `schedule.update`, actor (`system`, "Scheduler"), created at the run state's
+  `RefusedSince` else its `LastOccurrence`, status `waiting`. It only reads. `GET /queue` and MCP `get_queue` list it
+  with the other sources' items, newest first; the answers are equal for every reader. When a new refusal follows one
+  stored before #740 (no stamp), the item's created-at moves forward once, to the new refusal's occurrence. Where a
+  read's services hold a module catalogue without the index, the source gives no items (the host does not register it
+  there anyway).
+- **Redaction.** `ScheduleRunError.Message` and `.Suggestion`, `ScheduleView.LastErrors` and `ScheduleRunRow.Errors` are
+  `[UntrustedText]`, so the generic redaction nulls them for redacted readers on the record, the run list and the run
+  stream's history (`get_history`); the stored errors stay. The host registers the source ([Host](Host.md)).

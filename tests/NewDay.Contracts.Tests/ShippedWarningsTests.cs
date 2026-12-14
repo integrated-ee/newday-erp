@@ -34,6 +34,7 @@ public sealed partial class ShippedWarningsTests
         "vat.before-first-period", // erratum 27: vat.file-return and vat.amend-return carry it
         "vat.first-period-hides-periods",
         "kernel.reason-required",
+        "contract.period-not-billed", // contracts §9 (#304): a scheduled billing run left a refused contract out
     ];
 
     private static HashSet<string> Listed() => new(ShippedWarnings.All.Select(r => r.Code), StringComparer.Ordinal);

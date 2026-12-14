@@ -264,11 +264,38 @@ consume them; no module reacts to them.
 ## Read side
 
 - **`IKernelHistory`** (`KernelHistory.cs`): entries, audit records, events by command (index
-  `event_command_position`), record versions, journal line pages and totals. Implemented by both kernels.
+  `event_command_position`), record versions, journal line pages and totals, and where committed plans sit in the
+  event log (`FindPlanLogPositionsAsync` → `PlanLogPositions`: each step's first and last event position and, for a
+  plan that appended none, what was committed before it: `Before`, the last event's position, and on PostgreSQL
+  `StreamsBefore`, each requested stream's version; #270). Implemented by both kernels: the in-memory kernel commits
+  one plan at a time and records it as a plan commits (exact). PostgreSQL reads `command_log` and the events'
+  positions (no payloads), filtered by `plan_log.tenant`, and places a plan without events by the transaction of its
+  journal entries, in the order subscribers read the log (`tx_id`, then position): `Before` is the last event of an
+  earlier transaction (`event_delivery` index), `StreamsBefore` each stream's last version an earlier transaction
+  appended (backward scan of the stream's version index; one statement over the plans × streams). Exact when commits
+  do not overlap; known limit (ADR 0013 item 4, follow-up #767): a rename of an account the posting did not read, by
+  a transaction with a lower `tx_id` that committed after the posting decided (or was still in flight at its commit),
+  counts as before it; the reference is the first result's names, taken from the decision snapshot. `Before` does not
+  cut off a stream listed in `StreamsBefore`; called without streams, PostgreSQL gives position order only. The
+  interface default
+  (a test double's) knows no plans; `KernelHistoryImplementationTests` checks that every `IKernelHistory` in the
+  product's assemblies declares the method itself.
 - **`ExplainService`**: `IExplainService` (explain a balance, entry, line or document: entries, lines with facts from
   `ILineExplainer`s, which get the catalog's `DescribeSlot` on their context for rule provider titles (#549), the
   command trace with actor, provenance and read set) and `IRecordHistory` (a record's versions
-  as field changes). Account names come from `AccountNameFold`, as the account stood when the entry was posted.
+  as field changes). Account names come from `AccountNameFold`, as the account stood when the entry was posted:
+  every target (entry, line, balance, document) cuts a posting's names off with `AccountNameCutoff.ForStep`, the
+  rule a retried command's stored result uses on PostgreSQL, so explain, the result and a retry name a line alike
+  (spec [kernel-ids-audit §3](../../specs/kernel-ids-audit.md), K20–K22, #259, #270;
+  [ADR 0013](../../adr/0013-chart-of-accounts-and-account-names.md) item 4). The cut-off is a place in the log, never
+  a time, whenever the log can place the plan: the posting's own last event when it appended events (explain reads no
+  plan for it; a plan appends its steps' events in step order); else the last event of an earlier step of its plan;
+  else the last event before the plan's first event; else, for a plan that appended no events, what was committed
+  before it (in memory the last position; on PostgreSQL each account stream's version before it in transaction
+  order). Exact when commits do not overlap (see the known limit above). It falls back to the commit time of the
+  posting alone when the plan cannot be placed: a test double's history, explain on PostgreSQL under another tenant
+  than the plan's (the tenant filter; possible only in a shared Development database), or a plan without events that
+  has no journal entries either.
   `BalanceTarget.Stock` narrows a balance to one stock reference; `StockBalancesAsync` sums an account by stock
   reference from the journal lines' `stock_item` / `stock_location` columns (migration adds them to `journal_line`;
   `KernelJson` round-trips `JournalLine.Stock`), spec inventory, #140. `BalanceTarget.CostObject` (and
@@ -287,8 +314,15 @@ consume them; no module reacts to them.
   company and query. Reasons and source labels go only to a person. Since #324 (view version 2) each row also carries
   the step's stored `warnings` and `hasWarnings`, a `[Filter]` Yes / No: a residual filter bounded by
   `ActivityQuery.ScanBudget`; `ActivityLog.Fingerprint` appends it only when set, so cursors made before stay valid.
+  The `record` filter (`{entity}/{id}`) finds the record's stream with the record type's existence probe
+  (`RecordReadDefinition.LocateAsync`, #745), from its state row, never the full record read (but for
+  `tax-return-start` without a recorded first period); a value that names no
+  installed record type is still refused on `record` (`query.invalid-filter`), and a record the company does not have
+  gives an empty page.
 - **State store** (`IStateStore`): `GetStateAsync`, `ListStatesAsync`, `ListIndexAsync` (pages of list index entries in
-  sort order), `LastNumberAsync`. Used by the read endpoints.
+  sort order), `LastNumberAsync`. Used by the read endpoints. On PostgreSQL a `ListStatesAsync` page is one range of
+  `stream`'s primary key (category, key) in code point order, and a list index page probes that key once per entry
+  (schema 19, below).
 - **Read models** (`ReadModelProjector`): folds events into `read_model_row` in batches, one transaction per batch with
   the cursor, an advisory lock per model; a higher registered version rebuilds the rows. `CatchUpReadModelStore`
   catches a model up before each read.
@@ -349,13 +383,40 @@ source makes (`CloneWith`). `KernelSchema.InstalledVersionAsync` returns the ins
 schema (also on an open connection). `PostgresPersonalDataKeyStore.MigrateAsync(connection, transaction)` creates the
 table inside a caller's transaction (the `migrate` job, after its takeover); the table's definition lives only here. `PostgresKernel.CreateAsync` with `MigrateOnFirstUse` off only checks the schema.
 
+**Transaction counter after a restore** (#430). Events, journal entries and the subscriber and read-model cursors
+keep raw PostgreSQL transaction ids (`xid8`), and delivery orders by `(tx_id, position)`. After `pg_restore` onto
+another server whose counter is behind the restored ids, new events would sort before the cursors and never be
+delivered. So every migration (`KernelSchema.MigrateAsync`, `MigrateToAsync`, migrate-on-first-use in
+`PostgresKernel`, a standalone `EventSubscriber` or `ReadModelProjector`, and the `migrate` job; a subscriber or
+projector the kernel built waits for the kernel's own migration instead of running one), before anything else writes
+and also when the schema is already current, reads in one snapshot the highest `tx_id` of the tables in
+`KernelSchema.TxIdTables` (`event`, `journal_entry`, `subscriber_position`, `read_model`; those that exist yet, each
+resolved with `to_regclass`; each is `ORDER BY tx_id DESC LIMIT 1`, an index scan for `event`, one pass for
+`journal_entry`) and the server's next id, `pg_snapshot_xmax(pg_current_snapshot())`, which assigns none. A test
+compares the list with every `xid8` `tx_id` column of a freshly migrated schema, so a new table cannot be forgotten.
+When the next id is past the highest stored one (the normal case) it does nothing more. Otherwise it runs one `DO` loop
+outside a transaction block, `WHILE pg_current_xact_id() < '<highest>'::xid8 LOOP COMMIT; END LOOP`, without a command
+timeout, which stops with the next id one past the highest. For the loop it sets `synchronous_commit` off and
+`statement_timeout` and (PostgreSQL 17+) `transaction_timeout` to 0 at session level, and sets them back to the
+session's defaults afterwards. Two migrations at once need no lock: each loop stops as soon as its own id reaches the
+target. An interrupted loop keeps the ids it used; the next migration goes on from there. The limit is
+`maxTransactionCatchUp` (`KernelSchema.MigrateAsync(dataSource, maxTransactionCatchUp, ct)`;
+`KernelSchema.DefaultMaxTransactionCatchUp`, 50 million, for the other overloads and standalone subscribers and
+projectors; `PostgresKernelOptions.MaxTransactionCatchUp` for the kernel's own migration). It must be 0 to
+`KernelSchema.MaxTransactionCatchUpCeiling` (one billion), or the call throws `ArgumentOutOfRangeException`; 0 never
+moves the counter. When the gap (`highest - next + 1`) is over it, migration throws `TransactionCounterBehindException`
+(`HighestStoredTxId`, `NextTxId`, `Gap`, `MaxTransactionCatchUp`; the message gives them in plain digits and names the
+two ways out: raise `Database:MaxTransactionCatchUp` and migrate again, or run the loop by hand as in
+[the backup runbook](../../runbooks/local-backup.md)) before it changes anything, the schema included. Each burned id
+costs about 40-50 bytes of WAL; the runbook gives the time and the job timeout.
+
 **PostgreSQL kernel details** (`Postgres/`): `PostgresKernel` (two-phase execution, stored results, reads),
 `PgStateView` (phase-1 snapshot and phase-2 locked view, values cached per view), `LockSet` (advisory lock keys,
 ascending order, shared or exclusive), `EventStore`, `JournalStore` (posting and balance rows), `KernelSchema`
-(17 migrations, the 17th marks `planning.acceptance-orders` for a refold after its row key moved to SHA-256 (#680), the 16th marks every folded synchronous projection category for a refold (`UPDATE sync_projection SET built_at = '-infinity'`, below), the 15th `journal_entry.closing`, the 14th the partial index `journal_line_cost_object` on `(cost_object_kind, cost_object_id)`, the 13th `audit_record.warnings`; the 10th the stock reference columns with their pair check added `NOT VALID` then validated; append-only triggers, the deferred balance constraint trigger `journal_entry_balanced`, forward-only
+(20 migrations, the 20th `journal_entry.kind` with its `CHECK` (#277, below), the 19th makes `stream.key` `COLLATE "C"` (#426, below), the 18th `account_cost_object_balance` (#538), the 17th marks `planning.acceptance-orders` for a refold after its row key moved to SHA-256 (#680), the 16th marks every folded synchronous projection category for a refold (`UPDATE sync_projection SET built_at = '-infinity'`, below), the 15th `journal_entry.closing`, the 14th the partial index `journal_line_cost_object` on `(cost_object_kind, cost_object_id)`, the 13th `audit_record.warnings`; the 10th the stock reference columns with their pair check added `NOT VALID` then validated; append-only triggers, the deferred balance constraint trigger `journal_entry_balanced`, forward-only
 number series), `PostgresPersonalDataKeyStore` (keys in a separate database, default `{tenant database}_keys`),
 `PostgresKernelOptions` (`MaxAttempts` 100, `MaxSteps` `CommandPlan.DefaultMaxSteps` (250, ADR 0032), `HotStreams` lock-first, `HotStreamWindow` 10 s,
-`MigrateOnFirstUse`, `Logger` (the host passes its `ILogger<PostgresKernel>`; default none), test hooks between the phases and before commit). `PostgresKernel` implements `IPlanLimits`
+`MigrateOnFirstUse`, `MaxTransactionCatchUp` (default `KernelSchema.DefaultMaxTransactionCatchUp`, #430, above), `Logger` (the host passes its `ILogger<PostgresKernel>`; default none), test hooks between the phases and before commit). `PostgresKernel` implements `IPlanLimits`
 (its `MaxSteps`), which `GET /contracts` reports as `limits.planMaxSteps` (spec operations-web OW59). On first use the kernel folds sync projection
 categories registered after history exists or marked for a refold (`sync_projection.built_at = '-infinity'`) and rebuilds
 list indexes whose definition version changed (`BuildOnFirstUseAsync`). The first-use build and `RebuildProjectionsAsync`
@@ -441,6 +502,27 @@ Spec: [kernel-ids-audit](../../specs/kernel-ids-audit.md) section 3a; ADR 0036.
   the rebuilt one (compare with a replay of the log), enable the trigger again (`... ENABLE TRIGGER ...`) and start the
   kernel again or rerun the rebuild. Nothing was written by the refused build, so the database is as before until then.
 
+## Schema 19: stream keys in code point order (#426)
+
+`stream.key` is `COLLATE "C"`, as `read_model_row.key` and `list_index_entry.key` already were. Before, the column had
+the database's default collation (a language order, e.g. `en_US.utf8`), while `ListStatesAsync` filters and orders by
+`key COLLATE "C"` and a list index page joins its "C" keys to `stream`; PostgreSQL could use the primary key
+(category, key) for neither, so a page of a category sorted the whole table (a sequential scan and a top-N sort) and a
+list index page hashed every `stream` row. Now a page is an index range scan of `stream_pkey` that reads about one page
+of entries (a key prefix bounds the range too, which `starts_with` can do only in "C"), and a list index page is a
+nested loop of primary-key probes.
+
+- **Order.** Nothing a reader sees changes order: the paged scan was already "C", keyset cursors stay valid, and
+  equality is byte equality in both collations (a stream's point read and `PgStateView`'s batch read are as before). The
+  explicit `COLLATE "C"` stays in `ListStatesAsync`'s statement and equals the column's. Statements that order `stream`
+  by `key` with no collation, of which the product has none (two tests compare such reads between databases at the same
+  schema), now get "C" order.
+- **Upgrade.** `ALTER TABLE stream ALTER COLUMN key TYPE text COLLATE "C"`, run by the migration role (the tables'
+  owner) like every migration. The heap is not rewritten (same bytes); `stream_pkey` is rebuilt under the ALTER's
+  ACCESS EXCLUSIVE lock: about 0.1 s for 100 000 streams and 1.6 s for 1 000 000 on a laptop.
+- Tests: `StreamKeyCollationTests` (EXPLAIN of both pages on a category of 3 000 streams; an upgrade from 18 keeps every
+  row and the page order; the table keeps its relfilenode).
+
 ## Stored warnings (#324, ADR 0023)
 
 A committed step's warnings are kept on its audit record ([command-warnings](../../specs/command-warnings.md)):
@@ -480,6 +562,20 @@ Spec: [year-end close](../../specs/year-end-close.md) decision 18, increment A.
 - **One tenant per database.** `PgStateView.LedgerBalances` filters by company only, like the other PostgreSQL balance
   reads (`account_period_balance` has no tenant column), so it relies on a database holding one tenant. The in-memory
   view also filters by tenant.
+
+## Schema 19: the kind of an entry (#277, ADR 0044)
+
+Spec: [payments §6](../../specs/slice-2/payments.md) decisions 1, 2, 5 and 8.
+
+- **The column.** Migration 19 adds `journal_entry.kind text NULL` with no default and no backfill: the table is
+  append-only, so every row committed before reads back with kind null and no row is rewritten. The `CHECK`
+  `journal_entry_kind_form` is `kind IS NULL OR (kind ~ '^[a-z][a-z0-9-]*(\.[a-z][a-z0-9-]*)+$' AND length(kind) <= 64)`,
+  the rule of `JournalEntry`'s constructor, so a row written straight in SQL cannot hold a kind the code refuses.
+- **Write and read.** `JournalStore.Post` inserts `JournalEntry.Kind` with the entry; `JournalStore.ReadAsync` reads it
+  back onto the entry, so the journal, command results (stored duplicates included) and explain return it as posted.
+  `ExplainService` copies it onto `ExplainedEntry`. Simulate shows it because it is on the decided entry.
+- **Deployment.** The journal insert names the column, so a server of this release cannot post on schema 18: run
+  `NewDay.Server migrate` before the new binary serves.
 
 ## A follow-up audited with its command's reason (#71, #562)
 
@@ -690,3 +786,38 @@ close every run of digits they write between two `ListKeys.FixedMark` (U+0003) c
   text (a personal code typed as a bank posting's description) is no longer refused there; a letterless sealed text
   equal to a run of a lookup option's own document number is masked in that option's keys (only in a word whose runs
   are all the id's; a word mixing them is searched in full, so it may be refused wrongly, never leak).
+
+## Refused schedule occurrences: codes and the open-refusals index (#741, #740)
+
+Spec [currencies §8](../../specs/slice-2/currencies.md) (decisions 1–8; X75–X87, X89–X92).
+
+- **Codes only.** `ScheduleRunner` records every error of a Refused occurrence, the reason of a Skipped one and the
+  `approval.rejected` error of a rejected approval (arg `reason`) as `ScheduleRunError.Of(error)`: code, field, rule,
+  args and the suggested command's name, never a message or a suggestion's reason. `ScheduleRunReport.Errors` stays
+  `TypedError`: it is returned in memory and never stored.
+- **The guard.** `ScheduleHandlers.RecordRun` refuses a record whose error carries a message or a suggestion with
+  `schedule.error-not-stored-as-code` (field `errors[i]`, one error per such index, rule `errors-stored-as-codes`) after
+  the archive check; nothing is written.
+- **The stamp.** The handler reads the schedule record with `GetWithVersion` and stamps its version on the event
+  (`scheduleVersion`). The read joins the read set, so a save racing with the record conflicts and the record is decided
+  again. Simulate and commit give the same event (X92).
+- **The fold** (`ScheduleHandlers.ApplyRun`): every record sets `LastScheduleVersion` to its stamp, except a
+  late-resolved one (an approval resolved after a later occurrence), which changes neither it nor `RefusedSince`.
+  `RefusedSince`: a Refused record continues the open streak only when its stamp equals the streak's (the state's
+  `LastScheduleVersion`), else starts one at its occurrence; a rejected approval (`approval.rejected` first) clears it;
+  Missed keeps it at the same stamp and ends it under another (the schedule was saved since); Succeeded, Skipped and
+  AwaitingApproval clear it. A record stored before #740 has no stamp and opens no streak, so a replay or
+  `RebuildProjectionsAsync` folds exactly the state the old kernel stored (X78 (b)); its queue item is created at the
+  state's `LastOccurrence`.
+- **Text and stored errors on reads** (`SchedulerModule`): `ScheduleView.LastErrors` and `ScheduleRunRow.Errors` read
+  `{code} ({field})` (or `{code}`) joined with `; ` for new records and `{code} ({field}): {message}` for old ones; both
+  are `[UntrustedText]`, so redacted readers (agents, MCP) get them null and listed in `redacted`.
+  `ScheduleView.LastStoredErrors` is read from the run state, so old records have it too; `ScheduleRunRow.StoredErrors`
+  (`[Hidden]`, not a column) is folded from the event, so rows written before #741 gain it only when the projections
+  are rebuilt.
+- **The list index `schedule.open-refusals`** (`ScheduleReadNames.OpenRefusals`), registered by `SchedulerModule` over
+  the kernel's `schedule-run` states: one entry while the latest outcome is Refused and its first error is not
+  `approval.rejected`, partition `ListKeys.Company(company)`, sort key `ListKeys.Moment(RefusedSince ?? LastOccurrence)`.
+  It is written in the commit transaction and built from the stored states at the first start (ADR 0015), so schedules
+  that are already refused are listed at once. Whether the schedule is enabled and unsaved since is not folded: the
+  queue source reads it from the schedule record ([Contracts](Contracts.md)).

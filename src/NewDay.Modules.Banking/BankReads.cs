@@ -69,6 +69,10 @@ internal static class BankReads
             .Query(QueryDefinition.For<PaymentFileListRow>(BankReadNames.PaymentFileList, BankReadNames.PaymentFile, PaymentFileListAsync))
             .RecordRead(RecordReadDefinition.For<BankAccountView>(BankReadNames.Account, BankStreams.AccountCategory, ReadAccountAsync) with
             {
+                // The key escapes the code as sent; an id is never unescaped first (#745).
+                Locate = RecordReadDefinition.LocateRows(
+                    (scope, id) => string.IsNullOrWhiteSpace(id) ? [] : [BankStreams.Account(scope.Company, id)],
+                    (_, state) => state is BankAccountState),
                 TitleField = "name",
                 Related =
                 [
@@ -78,6 +82,10 @@ internal static class BankReads
             })
             .RecordRead(RecordReadDefinition.For<BankStatementView>(BankReadNames.Statement, BankStreams.StatementCategory, ReadStatementAsync) with
             {
+                // The id is {bank account}:{statement id}; the key escapes each part (#745).
+                Locate = RecordReadDefinition.LocateRows(
+                    (scope, id) => StatementStream(scope, id) is { } stream ? [stream] : [],
+                    (_, state) => state is BankStatementState),
                 TitleField = "title",
                 StatusField = "status",
                 Related = [new RelatedList("entries", BankReadNames.EntryList, "statement", Labels("Entries", "Kanded"))],
@@ -92,6 +100,7 @@ internal static class BankReads
             })
             .RecordRead(RecordReadDefinition.For<BankEntryView>(BankReadNames.Entry, BankStreams.EntryCategory, ReadEntryAsync) with
             {
+                GuidIds = true, // The read parses the id as a GUID and keys it in "D" format (#745).
                 TitleField = "title",
                 NumberField = "postingNo",
                 StatusField = "status",
@@ -100,6 +109,7 @@ internal static class BankReads
             })
             .RecordRead(RecordReadDefinition.For<PaymentFileView>(BankReadNames.PaymentFile, BankStreams.PaymentFileCategory, ReadPaymentFileAsync) with
             {
+                GuidIds = true, // The read parses the id as a GUID and keys it in "D" format (#745).
                 TitleField = "messageId",
                 StatusField = "status",
                 Actions =
@@ -537,15 +547,20 @@ internal static class BankReads
             account.Code, account.Name, account.Iban, account.Bic, account.Currency, account.GlAccount, account.Blocked, b.StatementDate, b.StatementBalance, b.LedgerBalance, b.Difference, b.Uncleared));
     }
 
-    private static async Task<RecordSnapshot?> ReadStatementAsync(ReadScope scope, string id, CancellationToken cancellationToken)
+    /// <summary>The stream a statement record id (<c>{bank account}:{statement id}</c>, split at the first ':') names; null when it is not one.</summary>
+    private static StreamId? StatementStream(ReadScope scope, string? id)
     {
         var colon = id?.IndexOf(':', StringComparison.Ordinal) ?? -1;
-        if (colon <= 0 || colon == id!.Length - 1)
+        return colon <= 0 || colon == id!.Length - 1 ? null : BankStreams.Statement(scope.Company, id[..colon], id[(colon + 1)..]);
+    }
+
+    private static async Task<RecordSnapshot?> ReadStatementAsync(ReadScope scope, string id, CancellationToken cancellationToken)
+    {
+        if (StatementStream(scope, id) is not { } stream)
         {
             return null;
         }
 
-        var stream = BankStreams.Statement(scope.Company, id[..colon], id[(colon + 1)..]);
         if ((await scope.State.GetStateAsync(scope.Tenant, stream, cancellationToken).ConfigureAwait(false)) is not { State: BankStatementState state } row)
         {
             return null;

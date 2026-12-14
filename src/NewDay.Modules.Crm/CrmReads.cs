@@ -100,6 +100,7 @@ internal static class CrmReads
             .ListIndex<SalesQuoteState>(QuoteLookupIndex, QuoteLookupVersion, CrmStreams.QuoteCategory, (stream, q) => ListKeys.PersonalLookup(ListKeys.Company(stream), QuoteLookupKey(q), QuoteOption(q)))
             .RecordRead(RecordReadDefinition.For<ContactView>(CrmReadNames.Contact, CrmStreams.ContactCategory, ReadContactAsync) with
             {
+                GuidIds = true, // The read parses the id as a GUID and keys it in "D" format (#745).
                 TitleField = "name",
                 History = true,
                 Related =
@@ -137,6 +138,7 @@ internal static class CrmReads
             })
             .RecordRead(RecordReadDefinition.For<OpportunityView>(CrmReadNames.Opportunity, CrmStreams.OpportunityCategory, ReadOpportunityAsync) with
             {
+                GuidIds = true, // The read parses the id as a GUID and keys it in "D" format (#745).
                 TitleField = "name",
                 StatusField = "status",
                 History = true,
@@ -158,6 +160,7 @@ internal static class CrmReads
             })
             .RecordRead(RecordReadDefinition.For<InteractionView>(CrmReadNames.Interaction, CrmStreams.InteractionCategory, ReadInteractionAsync) with
             {
+                GuidIds = true, // The read parses the id as a GUID and keys it in "D" format (#745).
                 TitleField = "subject",
                 StatusField = "status",
                 History = true,
@@ -168,6 +171,7 @@ internal static class CrmReads
             })
             .RecordRead(RecordReadDefinition.For<SalesQuoteView>(CrmReadNames.Quote, CrmStreams.QuoteCategory, ReadQuoteAsync) with
             {
+                GuidIds = true, // The read parses the id as a GUID and keys it in "D" format (#745).
                 TitleField = "title",
                 NumberField = "number",
                 StatusField = "status",

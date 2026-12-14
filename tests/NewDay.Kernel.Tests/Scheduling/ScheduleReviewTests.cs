@@ -117,7 +117,7 @@ public sealed class ScheduleReviewTests
         // [SCENARIO] A busy schedule has more than 5000 runs; a quiet one ran last. Its run is the newest and comes first.
         var kit = new SchedulingKit().Given(NewSchedule(code: "busy", recurrence: new Recurrence("* * * * *", "UTC")), NewSchedule(code: "quiet"));
         var system = new CommandContext(Tenant, Company, ScheduleRunner.SystemActor);
-        var refusal = new TypedError("toy.account-not-found", "No account.");
+        var refusal = ScheduleRunError.Of(new TypedError("toy.account-not-found", "No account."));
         for (var i = 0; i < 5_050; i++)
         {
             Assert.True(kit.Kernel.Execute(system, CommandPlan.Of(new RecordScheduleRun(Guid.NewGuid(), "busy", Monday10.AddMinutes(1 + i), ScheduleRunOutcome.Refused, null, [refusal]))).Succeeded);
