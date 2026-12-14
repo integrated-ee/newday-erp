@@ -221,9 +221,10 @@ saves nothing. Without a record the module works with the default: scheme `RF`, 
 
 The reference lists their members. Consumers outside this module:
 
-- `payments.item-opened` — `Modules.Ledger` (`LedgerFolds` sync projection of document numbers), `Modules.Banking`
-  (`BankIndexes` vendor-invoice index for the `vendor-iban` proposal).
-- `OpenItemState` (read, not subscribed) — `Modules.Ledger/Revaluations.cs` (open foreign-currency items),
+- `payments.item-opened`, `payments.item-settled`, `payments.item-unsettled`, `payments.item-reversed` —
+  `Modules.Ledger` (`LedgerItemRows`: the open-item and item-activity rows the revaluation reads, month-end §6, #301).
+  `payments.item-opened` also `Modules.Banking` (`BankIndexes` vendor-invoice index for the `vendor-iban` proposal).
+- `OpenItemState` (read, not subscribed) — `Modules.Ledger/Revaluations.cs` (the candidates the item rows list, read as values),
   `Modules.Reporting/ReportService.cs` (aged receivables/payables), `Modules.Documents/DocumentRenderWorker.cs` and
   `Modules.EInvoicing/EInvoicingHandlers.cs` (the item's payment reference on the invoice).
 - `PaymentState` / `payments.payment-recorded` — `Modules.Banking/PaymentFileHandlers.cs` (payment files for vendor
