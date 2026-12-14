@@ -392,7 +392,7 @@ public static class PlanningReads
             }
 
             rows.Add(new SourcingListRow(
-                row.Stream.Key + "@" + ListKeys.Date(version.ValidFrom),
+                row.Stream.Key + "@" + version.ValidFrom.ToString("yyyy-MM-dd", CultureInfo.InvariantCulture),
                 s.ItemNo,
                 s.VendorId,
                 name,
@@ -445,7 +445,8 @@ public static class PlanningReads
             return null;
         }
 
-        var last = sortKey[(sortKey.LastIndexOf(ListKeys.Separator) + 1)..];
+        // The last part of the key is ListKeys.Date's closed run: its marks go before it is parsed.
+        var last = string.Concat(sortKey[(sortKey.LastIndexOf(ListKeys.Separator) + 1)..].Where(c => !char.IsControl(c)));
         return DateOnly.TryParseExact(last, "yyyy-MM-dd", CultureInfo.InvariantCulture, DateTimeStyles.None, out var date) ? date : null;
     }
 }
