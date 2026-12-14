@@ -687,10 +687,11 @@ Consumption's reservation draw-down follows erratum E67 (Reservations, above).
   comes from `production.order-released` `CostVersion` through the movement rows' detail).
 
 **Record existence probe (#745).** Three records declare `RecordReadDefinition.Locate`: `bom` (a multi-stream record
-whose id is the item: the stream of its first alternative, alternative 1 first, from `BomAlternativesAsync`, which the
-read shares) and `production-order` and `production-posting` (`GetByRouteIdAsync`, shared with the reads: the raw route
-id first, then unescaped). A provenance source or the activity log's record filter therefore reads state rows only,
-never the order's costs, movements and stock. The other records use the kernel's key-form probe.
+whose id is the item: alternative 1's stream, which the read puts first, by one row read; an item without alternative 1
+costs a bounded scan of its alternatives, `BomAlternativesAsync`, which the read shares) and `production-order` and
+`production-posting` (`GetByRouteIdAsync`, shared with the reads: the raw route id first, then unescaped). A provenance
+source or the activity log's record filter therefore reads BOM and order state rows only, never the order's costs,
+movements and stock. The other records use the kernel's key-form probe.
 
 ## Extension points
 

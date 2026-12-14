@@ -100,6 +100,7 @@ internal static class BankReads
             })
             .RecordRead(RecordReadDefinition.For<BankEntryView>(BankReadNames.Entry, BankStreams.EntryCategory, ReadEntryAsync) with
             {
+                GuidIds = true, // The read parses the id as a GUID and keys it in "D" format (#745).
                 TitleField = "title",
                 NumberField = "postingNo",
                 StatusField = "status",
@@ -108,6 +109,7 @@ internal static class BankReads
             })
             .RecordRead(RecordReadDefinition.For<PaymentFileView>(BankReadNames.PaymentFile, BankStreams.PaymentFileCategory, ReadPaymentFileAsync) with
             {
+                GuidIds = true, // The read parses the id as a GUID and keys it in "D" format (#745).
                 TitleField = "messageId",
                 StatusField = "status",
                 Actions =

@@ -76,6 +76,7 @@ internal static class ProjectReads
             })
             .RecordRead(RecordReadDefinition.For<ResourceView>(ProjectReadNames.Resource, ProjectStreams.ResourceCategory, ReadResourceAsync) with
             {
+                GuidIds = true, // The read parses the id as a GUID and keys it in "D" format (#745).
                 TitleField = "name",
                 History = true,
                 Actions =
@@ -89,6 +90,7 @@ internal static class ProjectReads
             })
             .RecordRead(RecordReadDefinition.For<ProjectEntryView>(ProjectReadNames.Entry, ProjectStreams.EntryCategory, ReadEntryAsync) with
             {
+                GuidIds = true, // The read parses the id as a GUID and keys it in "D" format (#745).
                 TitleField = "description",
                 StatusField = "status",
                 History = true,

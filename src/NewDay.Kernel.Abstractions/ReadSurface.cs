@@ -450,14 +450,15 @@ public sealed record RecordReadDefinition
 
     /// <summary>
     /// Finds the stream of one record of the scope's company by id from state rows alone, never running
-    /// <see cref="Read"/> (#745): the stream <c>Read(scope, id)?.Stream</c> names, or null when the read finds no record.
+    /// <see cref="Read"/> (#745; the one exception is a type that falls back with <see cref="LocatedByRead"/>): the stream
+    /// <c>Read(scope, id)?.Stream</c> names, or null when the read finds no record.
     /// Null (the default): the record's id is its stream key without the company prefix, as <see cref="RecordLink.Of"/>
     /// maps a stream back to an id; the probe reads the state row of each such key under the scope's company prefix in
-    /// <see cref="Category"/> (the id itself, or the id escaped as a URI data string; for an id that parses as a GUID, the
-    /// GUID in "D" format and the id itself), at most two single rows, and scans nothing. A type whose read maps ids
-    /// otherwise (normalises them, unescapes them, or composes several streams) declares its own, usually with
-    /// <see cref="LocateRows"/>; a type that cannot answer from state rows falls back to its full read with
-    /// <see cref="LocatedByRead"/>.
+    /// <see cref="Category"/> (the id itself, then the id escaped as a URI data string; for a type that says
+    /// <see cref="GuidIds"/>, an id that parses as a GUID only in "D" format), at most two single rows, and scans nothing.
+    /// A type whose read maps ids otherwise (normalises them, unescapes them, or composes several streams) declares its
+    /// own, usually with <see cref="LocateRows"/>; a type that cannot always answer from state rows falls back to its full
+    /// read with <see cref="LocatedByRead"/>.
     /// </summary>
     public Func<ReadScope, string, CancellationToken, Task<StreamId?>>? Locate { get; init; }
 
@@ -467,14 +468,14 @@ public sealed record RecordReadDefinition
     /// never normalises a GUID-shaped id; a read that keys free-form ids as sent (e.g. <c>planning-proposal-set</c>, partner
     /// records) finds an upper-case spelling of a lower-case id nowhere, and neither does the probe.
     /// </summary>
-    /// <remarks>Test-author stub: not wired into the probe yet; the implementer may rename it.</remarks>
     public bool GuidIds { get; init; }
 
     /// <summary>
     /// Whether one record of the scope's company exists and which stream it is, read from its state row only (#745): what a
     /// provenance source or the activity log's record filter needs, without the work a full <see cref="Read"/> may do
     /// (committed reads, provider slots). Same answer as <c>Read(scope, id)?.Stream</c>; another company's or tenant's
-    /// record is not found. Runs <see cref="Locate"/> when the type declares one, else the key-form probe described there.
+    /// record is not found. Runs <see cref="Locate"/> when the type declares one, else the key-form probe described there;
+    /// only a type declared with <see cref="LocatedByRead"/> may run its read.
     /// </summary>
     /// <param name="scope">The caller's company read scope.</param>
     /// <param name="id">The record's id, as <see cref="Read"/> takes it.</param>
@@ -488,15 +489,39 @@ public sealed record RecordReadDefinition
     }
 
     /// <summary>
-    /// This record type with a <see cref="Locate"/> that runs the full <see cref="Read"/> and returns its snapshot's stream:
-    /// the explicit fallback for a type whose existence cannot be told from state rows (#745), so an existence check of it
-    /// costs a full read, as it did before the probe. Prefer <see cref="LocateRows"/> or a declared <see cref="Locate"/>.
+    /// This record type with a <see cref="Locate"/> that falls back to the full <see cref="Read"/>: the explicit exception
+    /// for a type whose existence cannot always be told from state rows (#745). The probe runs <paramref name="first"/>
+    /// (a state-row probe, e.g. <see cref="LocateRows"/>) when given and returns what it locates; otherwise (or when it
+    /// locates nothing) it runs the read and returns its snapshot's stream, so that existence check costs a full read, as
+    /// it did before the probe. A read that throws (other than for cancellation) means "not located": null, never an
+    /// exception. Prefer <see cref="LocateRows"/> or a declared <see cref="Locate"/>.
     /// </summary>
-    /// <returns>A copy of this definition whose probe is its read.</returns>
-    public RecordReadDefinition LocatedByRead()
+    /// <param name="first">A state-row probe tried before the read; null to always run the read.</param>
+    /// <returns>A copy of this definition whose probe ends in its read.</returns>
+    public RecordReadDefinition LocatedByRead(Func<ReadScope, string, CancellationToken, Task<StreamId?>>? first = null)
     {
         var read = Read;
-        return this with { Locate = async (scope, id, ct) => (await read(scope, id, ct).ConfigureAwait(false))?.Stream };
+        return this with
+        {
+            Locate = async (scope, id, ct) =>
+            {
+                if (first is not null && await first(scope, id, ct).ConfigureAwait(false) is { } located)
+                {
+                    return located;
+                }
+
+                try
+                {
+                    return (await read(scope, id, ct).ConfigureAwait(false))?.Stream;
+                }
+#pragma warning disable CA1031 // A read that fails shows nothing exists: "not located", as provenance sources always treated it.
+                catch (Exception e) when (e is not OperationCanceledException)
+#pragma warning restore CA1031
+                {
+                    return null;
+                }
+            },
+        };
     }
 
     /// <summary>
@@ -544,21 +569,29 @@ public sealed record RecordReadDefinition
     }
 
     /// <summary>
-    /// The stream key forms (without the company prefix) a record's id may have, at most two, most likely first: for a GUID
-    /// its "D" form (how GUID-keyed records are keyed) and then the id as sent; otherwise the id as sent and its URI-escaped
-    /// form (how numbers with reserved characters are keyed). A form holding '/' is no stream key and is left out.
+    /// The stream key forms (without the company prefix) a record's id may have, at most two: for a type that says
+    /// <see cref="GuidIds"/> and an id that parses as a GUID, only the GUID in "D" form (how its read keys it); otherwise
+    /// the id as sent and its URI-escaped form (how numbers with reserved characters are keyed). A GUID-shaped id of any
+    /// other type is never normalised: its read keys it as sent. A form holding '/' is no stream key and is left out.
     /// </summary>
-    private static IEnumerable<string> KeyForms(string id)
+    private IEnumerable<string> KeyForms(string id)
     {
-        var (first, second) = Guid.TryParse(id, out var guid) ? (guid.ToString("D"), id) : (id, Uri.EscapeDataString(id));
-        if (!first.Contains('/', StringComparison.Ordinal))
+        if (GuidIds && Guid.TryParse(id, out var guid))
         {
-            yield return first;
+            yield return guid.ToString("D");
+            yield break;
         }
 
-        if (!string.Equals(second, first, StringComparison.Ordinal) && !second.Contains('/', StringComparison.Ordinal))
+        if (!id.Contains('/', StringComparison.Ordinal))
         {
-            yield return second;
+            yield return id;
+        }
+
+        // The escaped form never holds '/' (it is escaped as %2F).
+        var escaped = Uri.EscapeDataString(id);
+        if (!string.Equals(escaped, id, StringComparison.Ordinal))
+        {
+            yield return escaped;
         }
     }
 

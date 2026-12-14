@@ -175,8 +175,9 @@ Views: grids `project.list`, `resource.list`, `project-entry.list` (section "Pro
 navigation entry (RN60's table has none); they open from the resource form's role field and as records.
 
 **Record existence probe (#745).** `project-billing-settings` declares `RecordReadDefinition.Locate`: one record per
-company keyed by the company alone (no `{company}:` prefix), so every id names it, set or not, as the read answers. The
-other project records use the kernel's key-form probe.
+company keyed by the company alone (no `{company}:` prefix), so every id names it, set or not, as the read answers.
+`resource` and `project-entry` say `GuidIds` (their reads parse the id as a GUID, so the key-form probe finds them by
+any spelling of it, in "D" form). The other project records use the key-form probe.
 
 ## Extension points
 

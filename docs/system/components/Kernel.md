@@ -288,7 +288,8 @@ consume them; no module reacts to them.
   the step's stored `warnings` and `hasWarnings`, a `[Filter]` Yes / No: a residual filter bounded by
   `ActivityQuery.ScanBudget`; `ActivityLog.Fingerprint` appends it only when set, so cursors made before stay valid.
   The `record` filter (`{entity}/{id}`) finds the record's stream with the record type's existence probe
-  (`RecordReadDefinition.LocateAsync`, #745), from its state row, never the full record read; a value that names no
+  (`RecordReadDefinition.LocateAsync`, #745), from its state row, never the full record read (but for
+  `tax-return-start` without a recorded first period); a value that names no
   installed record type is still refused on `record` (`query.invalid-filter`), and a record the company does not have
   gives an empty page.
 - **State store** (`IStateStore`): `GetStateAsync`, `ListStatesAsync`, `ListIndexAsync` (pages of list index entries in

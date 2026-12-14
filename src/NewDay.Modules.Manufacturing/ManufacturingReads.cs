@@ -93,9 +93,25 @@ internal static class ManufacturingReads
         return new RecordSnapshot(rows[0].Stream, rows.Sum(r => r.Version), new BomView(item, versions, Flag(versions.Any(v => v.Status == VersionStatus.Draft)), Flag(versions.Any(v => v.Status == VersionStatus.Certified))), streams);
     }
 
-    /// <summary>The stream a <c>bom</c> record read names: its first alternative's, from the BOM state rows alone (#745).</summary>
-    private static async Task<StreamId?> LocateBomAsync(ReadScope scope, string id, CancellationToken ct) =>
-        Id(id) is { } item && await BomAlternativesAsync(scope, item, ct).ConfigureAwait(false) is [var first, ..] ? first.Stream : null;
+    /// <summary>
+    /// The stream a <c>bom</c> record read names: its first alternative's, from the BOM state rows alone (#745). Alternative 1,
+    /// which the read puts first, is one row read; only an item without it costs the bounded scan of its alternatives.
+    /// </summary>
+    private static async Task<StreamId?> LocateBomAsync(ReadScope scope, string id, CancellationToken ct)
+    {
+        if (Id(id) is not { } item)
+        {
+            return null;
+        }
+
+        var first = ManufacturingStreams.Bom(scope.Company, item);
+        if (await scope.State.GetStateAsync(scope.Tenant, first, ct).ConfigureAwait(false) is { State: BomState { Alternative: "1" } bom } && bom.ItemNo == item)
+        {
+            return first;
+        }
+
+        return await BomAlternativesAsync(scope, item, ct).ConfigureAwait(false) is [var row, ..] ? row.Stream : null;
+    }
 
     /// <summary>The BOM streams of every alternative of an item, alternative 1 first, then by alternative.</summary>
     internal static async Task<IReadOnlyList<StateRow>> BomAlternativesAsync(ReadScope scope, string item, CancellationToken ct)
