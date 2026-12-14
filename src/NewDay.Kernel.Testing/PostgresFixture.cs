@@ -36,6 +36,18 @@ public class PostgresFixture : IAsyncDisposable
     /// </summary>
     public const int SharedMaxConnections = 1000;
 
+    /// <summary>
+    /// Size of the container's <c>/dev/shm</c>, where PostgreSQL keeps its dynamic shared memory (Docker's default is
+    /// 64 MB). Since PostgreSQL 15 the cumulative statistics live there: an entry per table and index of every database,
+    /// in an area that grows by segments of doubling size (1, 1, 2, 2, 4, 4 ... MB) and never shrinks. The shared server
+    /// keeps every test's database until the process ends, some 50 kB of statistics each, so a test assembly of about
+    /// 1,200 databases needed a 32 MB segment beyond the 62 MB it held, and connections failed with "could not resize
+    /// shared memory segment ... No space left on device" (53100, #780). Test databases are not dropped: a test has no
+    /// end hook into the fixture, and its kernels' pools may still be connected. 1 GB takes about sixteen times as many;
+    /// tmpfs holds only the pages PostgreSQL writes, so the limit costs nothing until it is used.
+    /// </summary>
+    public const long SharedMemoryBytes = 1L << 30;
+
     /// <summary>The host address the container's port is published on, and the only one: see <see cref="StartServerAsync"/>.</summary>
     public const string HostAddress = "127.0.0.1";
 
@@ -102,6 +114,7 @@ public class PostgresFixture : IAsyncDisposable
             var builder = new PostgreSqlBuilder(Image);
             var container = (configure is null ? builder : configure(builder))
                 .WithCreateParameterModifier(PublishOnHostAddressOnly)
+                .WithCreateParameterModifier(GiveSharedMemory)
                 .Build();
             string? problem;
             try
@@ -140,6 +153,12 @@ public class PostgresFixture : IAsyncDisposable
         {
             binding.HostIP = HostAddress;
         }
+    }
+
+    private static void GiveSharedMemory(CreateContainerParameters parameters)
+    {
+        parameters.HostConfig ??= new HostConfig();
+        parameters.HostConfig.ShmSize = SharedMemoryBytes;
     }
 
     private static async Task DisposeQuietlyAsync(PostgreSqlContainer container)
