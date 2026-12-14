@@ -7,9 +7,11 @@ namespace NewDay.Modules.Projects;
 /// 14695981039346656037, prime 1099511628211) modulo 16, written as two digits <c>00</c> to <c>15</c>. Rows hold project
 /// codes, plan line codes, counts, flags and dates only, in ordinal order of the code; never a name or an amount.
 /// </summary>
-/// <remarks>#318 compile stub: the shapes and names the tests read; nothing registers or writes these rows yet.</remarks>
 public static class ProjectCloseRows
 {
+    /// <summary>The number of buckets per company.</summary>
+    public const int Buckets = 16;
+
     /// <summary><c>projects.wip-open/{company}:{bucket}</c>: the projects with unbilled entries or posted WIP (conditions a and b).</summary>
     public const string WipOpenCategory = "projects.wip-open";
 

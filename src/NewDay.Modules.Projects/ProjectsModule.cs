@@ -59,6 +59,13 @@ public sealed class ProjectsModule : IModule
                 ProjectStreams.InvoiceLinkCategory,
                 (stream, e) => ProjectStreams.CompanyPart(stream) + ":" + Uri.EscapeDataString(e.InvoiceNo),
                 ProjectFolds.ApplyInvoiceLink)
+
+            // The rows the period close finds its candidates in (spec period-close decision 19, #318).
+            .SyncProjectionByKeys<ProjectWipOpenRow>(ProjectCloseRows.WipOpenCategory, ProjectCloseFolds.WipOpenEvents, ProjectCloseFolds.WipOpenKeys, ProjectCloseFolds.FoldWipOpen)
+            .SyncProjectionByKeys<ProjectInvoicedMonthRow>(ProjectCloseRows.InvoicedMonthCategory, ProjectCloseFolds.InvoicedEvents, ProjectCloseFolds.InvoicedMonthKeys, ProjectCloseFolds.FoldInvoicedMonth)
+            .SyncProjectionByKeys<ProjectInvoicedMonthsRow>(ProjectCloseRows.InvoicedMonthsCategory, ProjectCloseFolds.InvoicedEvents, ProjectCloseFolds.InvoicedMonthsKeys, ProjectCloseFolds.FoldInvoicedMonths)
+            .SyncProjectionByKeys<ProjectPlanLinesRow>(ProjectCloseRows.PlanInvoicedCategory, ProjectCloseFolds.PlanInvoicedEvents, ProjectCloseFolds.PlanInvoicedKeys, ProjectCloseFolds.FoldPlanInvoiced)
+            .RecordProjection<ProjectState, ProjectPlanLinesRow>(ProjectCloseRows.BillingPlansCategory, ProjectStreams.ProjectCategory, ProjectCloseFolds.BillingPlanKeys, ProjectCloseFolds.FoldBillingPlans)
             .Handle<CreateResource>(ResourceHandlers.Create)
             .Handle<UpdateResource>(ResourceHandlers.Update)
             .Handle<SetResourcePrice>(ResourceHandlers.SetPrice)

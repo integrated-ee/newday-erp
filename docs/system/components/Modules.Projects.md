@@ -67,6 +67,11 @@ All keys start with `{company}:`.
 | `projects.task-use/{company}:{code}:{task}` | sync projection | `ProjectTaskUse` (entries ever recorded on the task, rejected and reversed included) |
 | `projects.resource-day/{company}:{resourceId}:{date}` | sync projection of `project-entry.time-recorded` | `ResourceDayState` (entry ids) |
 | `projects.invoice/{company}:{escaped invoiceNo}` | sync projection of `project.invoiced` | `ProjectInvoiceLink` (project, net, entries, plan lines) |
+| `projects.wip-open/{company}:{bucket}` | sync projection keyed on state (#318) | `ProjectWipOpenRow`: per project of the bucket, its unbilled entry count and whether posted WIP is not 0 |
+| `projects.invoiced-month/{company}:{yyyy-MM}:{bucket}` | sync projection keyed on state (#318) | `ProjectInvoicedMonthRow`: per project invoiced in the month, the latest posting date |
+| `projects.invoiced-months/{company}:{bucket}` | sync projection keyed on state (#318) | `ProjectInvoicedMonthsRow`: the months with an `invoiced-month` row of the bucket |
+| `projects.billing-plans/{company}:{bucket}` | record projection of `projects.project` (#318) | `ProjectPlanLinesRow`: plan line codes of fixed-price and milestone projects |
+| `projects.plan-invoiced/{company}:{bucket}` | sync projection keyed on state (#318) | `ProjectPlanLinesRow`: the plan line codes invoiced now |
 
 ## Commands
 
@@ -209,9 +214,9 @@ any spelling of it, in "D" form). The other project records use the key-form pro
 ## Extension points
 
 - **Fills:** `PeriodSlots.CloseBlockers` (chained) with `WipCloseBlockers`: when a posting setup exists, for every
-  project in the directory whose WIP as of the period end differs from what is posted (or whose accounts moved), and
+  candidate project (below) whose WIP as of the period end differs from what is posted (or whose accounts moved), and
   whose last WIP as-of is not after the period end, adds a **hard** blocker `project.wip-not-posted` suggesting
-  `project.post-wip` (spec period-close PC30–PC35).
+  `project.post-wip` (spec period-close PC30–PC35). Since #318 it reads no directory.
 - **Fills:** `PersonalDataSlots.Subjects` with `ResourcePersonalData`: subject kind `resource` is a natural person, no
   linked subjects.
 - **Fills:** contributors on `sales.post-invoice` and `sales.post-credit-memo` (above).
@@ -262,3 +267,35 @@ Spec [list-usability-2 section 7](../../specs/list-usability-2.md) (LV97, LV98).
 so an Estonian company lists Saara Saar, Zoja Zeman, Tiit Tamm, Õie Org, Ülo Uus; search is accent-insensitive. The
 other in-memory lists sort with `ReadScope.Collation`, which the read endpoints set, so on the host they follow the
 company's collation too.
+
+## The close reads only projects that can block (#318)
+
+Spec [period close](../../specs/slice-4/period-close.md) decision 19 (PC77–PC83, PC89, PC90, PC94).
+
+- **Buckets.** Each candidate row is one of 16 per company: the unsigned 64-bit FNV-1a hash of the project code's UTF-16
+  code units (offset basis 14695981039346656037, prime 1099511628211) modulo 16, written `00` to `15`
+  (`ProjectCloseFolds.Bucket`). Rows hold project codes, plan line codes, counts, flags and dates, in ordinal order of
+  the code; never a name or an amount.
+- **The rows** (`ProjectCloseFolds`, registered in `ProjectsModule`; pure, no reads): `wip-open` follows each entry
+  event's change of `IsUnbilled` (before vs after the entry's state) and each `project.wip-posted` that changes whether
+  the posted WIP is 0; a project leaves the row when its count is 0 and its flag clear. `invoiced-month` takes the
+  latest posting date of a project's invoices in the month; `invoiced-months` is keyed only on a project's first
+  invoice in a month (the ledger before it has none) and lists the months. `plan-invoiced` follows the plan lines the
+  ledger shows invoiced after `project.invoiced` and `project.invoice-credited`. `billing-plans` is folded from the
+  saved project versions (ADR 0023 record projection): the plan line codes of a fixed-price or milestone project. No
+  key without a change: an event or save that changes nothing a row stores writes no row and locks none. The
+  categories are folded on first use from the log and the change log (no schema migration).
+- **The candidates** (`WipCloseBlockers.Candidates`) for period end E: the projects in the 16 `wip-open` rows (posted
+  WIP or unbilled entries), those with an invoice posted after E (for each bucket, the `invoiced-month` rows of the
+  months its `invoiced-months` row lists from month(E) on), and those with a plan line in `billing-plans` that is not in
+  `plan-invoiced`. All 16 rows of each index are read every time, so the close's fixed reads do not depend on the data.
+  Each candidate is then decided as before (`BeforeLast`, `WipHandlers.Change`); `Change` takes `readHeld`: the close
+  passes false and reads `projects.wip-accounts` only when posted WIP is not 0, `project.post-wip` passes true. The
+  blockers equal the full scan's (PC81); idle and fully invoiced projects cost nothing.
+- **Write side.** An approval, a reversal, an invoice or credit memo of entries and a WIP posting that changes the flag
+  also lock one of 16 `wip-open` rows; a project invoice one `invoiced-month` row of its month (and the bucket's
+  `invoiced-months` row on the project's first invoice of that month); a project save that changes its plan lines
+  one `billing-plans` row. Two such commands on projects of the same bucket serialise on that row.
+- **Tests:** `PeriodCloseCandidateTests`, `PeriodCloseCandidatePropertyTests` (PC81: equal to the full scan over random
+  histories), `PeriodCloseCandidatePostgresTests` (PC82 rerun between the phases, PC83 rebuild and first-use build),
+  `PeriodCloseScalePostgresTests` (PC89–PC91, PC94, PC95).
