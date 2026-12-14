@@ -205,6 +205,11 @@ Closing entries (#71, [year-end close](../../specs/year-end-close.md)): the expl
 (`ExplainedEntryOutcome.Closing`, `ExplainedLineOutcome.Closing`) and the simulate/execute outcome
 (`JournalEntryOutcome.Closing`) carry an entry's closing mark, so REST and MCP show what the kernel's explain shows.
 
+The kind of an entry (#277, [payments §6](../../specs/slice-2/payments.md), ADR 0044): `JournalEntryOutcome.Kind`
+(simulate and execute results over REST and MCP) and `ExplainedEntryOutcome.Kind` (`POST /explain` and the MCP
+`explain` tool) carry `JournalEntry.Kind`, an optional, nullable string (for example `payments.payment`). No event
+schema changes, and lines (`JournalLineOutcome`, `ExplainedLineOutcome`) do not carry it. The web app does not show it.
+
 ## Extension points
 
 Seams the host fills (each has a development stand-in registered with `TryAdd`, answering only in Development and

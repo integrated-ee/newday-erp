@@ -8,8 +8,8 @@ internal static class JournalStore
     // The entry, its lines, and the G/L detail's keyset index rows of its primary-ledger lines (#303, ADR 0029).
     private const string Insert = """
         WITH e AS (
-            INSERT INTO journal_entry (command_id, company, entry_no, posting_date, document_no, description, currency, currency_decimals, committed_at, closing)
-            VALUES ($1, $2, $3, $4, $5::text, $6::text, $7, $8, $9, $30)
+            INSERT INTO journal_entry (command_id, company, entry_no, posting_date, document_no, description, currency, currency_decimals, committed_at, closing, kind)
+            VALUES ($1, $2, $3, $4, $5::text, $6::text, $7, $8, $9, $30, $31::text)
             RETURNING id),
         n AS (
             INSERT INTO journal_line (entry_id, line_no, account, amount, global_dim_1, global_dim_2, global_dim_3, global_dim_4,
@@ -158,7 +158,8 @@ internal static class JournalStore
             lines.Select(l => l.CostObject?.Kind).ToArray(),
             lines.Select(l => l.CostObject?.Id).ToArray(),
             lines.Select(l => l.EarlierSale).ToArray(),
-            entry.Closing);
+            entry.Closing,
+            entry.Kind);
     }
 
     /// <summary>Committed entries, all or those of some commands, in entry id order.</summary>
@@ -180,7 +181,7 @@ internal static class JournalStore
             SELECT e.id, e.command_id, e.company, e.posting_date, e.document_no, e.description, e.currency, e.currency_decimals,
                    l.account, l.amount, l.global_dim_1, l.global_dim_2, l.global_dim_3, l.global_dim_4, l.dimension_set_id, l.ledger,
                    l.vat_date, l.source_amount, l.source_currency, l.source_decimals, l.description, l.party_kind, l.party_id, l.stock_item, l.stock_location,
-                   l.cost_object_kind, l.cost_object_id, l.earlier_sale, e.closing
+                   l.cost_object_kind, l.cost_object_id, l.earlier_sale, e.closing, e.kind
             FROM journal_entry e JOIN journal_line l ON l.entry_id = e.id
             WHERE {entryFilter}
             ORDER BY e.id, l.line_no
@@ -188,13 +189,13 @@ internal static class JournalStore
             args);
         var entries = new List<PostedJournalEntry>();
         var lines = new List<JournalLine>();
-        (long Id, Guid CommandId, CompanyId Company, DateOnly Date, string? DocumentNo, string? Description, bool Closing)? current = null;
+        (long Id, Guid CommandId, CompanyId Company, DateOnly Date, string? DocumentNo, string? Description, bool Closing, string? Kind)? current = null;
 
         void Flush()
         {
             if (current is { } c)
             {
-                entries.Add(new PostedJournalEntry(c.Id, c.CommandId, c.Company, new JournalEntry(c.Date, lines, c.DocumentNo, c.Description, c.Closing)));
+                entries.Add(new PostedJournalEntry(c.Id, c.CommandId, c.Company, new JournalEntry(c.Date, lines, c.DocumentNo, c.Description, c.Closing, c.Kind)));
             }
 
             lines = [];
@@ -207,7 +208,7 @@ internal static class JournalStore
             if (current?.Id != id)
             {
                 Flush();
-                current = (id, reader.GetGuid(1), new CompanyId(reader.GetGuid(2)), reader.GetFieldValue<DateOnly>(3), Text(reader, 4), Text(reader, 5), reader.GetBoolean(28));
+                current = (id, reader.GetGuid(1), new CompanyId(reader.GetGuid(2)), reader.GetFieldValue<DateOnly>(3), Text(reader, 4), Text(reader, 5), reader.GetBoolean(28), Text(reader, 29));
             }
 
             var currency = new Currency(reader.GetString(6), reader.GetInt32(7));

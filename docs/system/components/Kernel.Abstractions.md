@@ -270,6 +270,22 @@ Spec: [year-end close](../../specs/year-end-close.md), increment A.
   of the primary ledger, sorted, as `LedgerBalanceRows`, recorded as `LedgerBalanceRead` with a canonical text and its
   SHA-256 for the audit trail. Read contexts that do not read balances throw `NotSupportedException`.
 
+## The kind of an entry (#277, ADR 0044)
+
+Spec: [payments §6, "The entry says what kind it is"](../../specs/slice-2/payments.md); decision record
+[ADR 0044](../../adr/0044-journal-entry-kind.md).
+
+- `JournalEntry.Kind` is an optional code the posting module owns (for example `payments.payment`), the constructor's
+  last optional parameter after `closing`. The kernel stores it, returns it on every read and gives it no meaning.
+  `Reverse` keeps it, as it keeps `Closing`; `JournalEntryBuilder.Kind(code)` sets it.
+- **Form.** Only null means "no kind". Anything else must match `^[a-z][a-z0-9-]*(\.[a-z][a-z0-9-]*)+$` (ASCII, no
+  trailing newline) and be at most 64 characters; the constructor (and so `JournalEntryBuilder.Build`) throws
+  `ArgumentException` otherwise, after the balance check. An empty or whitespace kind is malformed.
+- `ExplainedEntry.Kind` carries it on explain. `JournalLine`, `JournalLineRow`, `ExplainedLine` and `PeriodBalance` do
+  not.
+- **Known limit.** The kernel does not check that the first segment names the module that built the entry: a module
+  can post entries inside another module's command (payments in a credit memo command).
+
 ## Decision rules and rule bindings (#549, ADR 0041)
 
 Spec: [rule bindings](../../specs/rule-bindings.md); decision record [ADR 0041](../../adr/0041-replaceable-decision-rules.md).

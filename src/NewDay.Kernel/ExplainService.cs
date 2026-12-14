@@ -264,7 +264,8 @@ public sealed class ExplainService : IExplainService, IRecordHistory
                 lines.Sum(l => l.Line.Amount.Amount),
                 lines,
                 Trace(audit, commandEvents, request.IncludeFreeText),
-                x.Entry.Entry.Closing);
+                x.Entry.Entry.Closing,
+                x.Entry.Entry.Kind);
         }).ToArray();
 
         return new Explanation(request.Target, totals.Amount, totals.Currency, totals.EntryCount, truncated, explained);

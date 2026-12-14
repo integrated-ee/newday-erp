@@ -354,7 +354,8 @@ public sealed record JournalEntryOutcome(
                 l.Ledger,
                 texts is not null && i < texts.Count ? texts[i] : l.Description,
                 accountNames?.GetValueOrDefault(l.Account))).ToArray(),
-            entry.Closing);
+            entry.Closing,
+            entry.Kind);
     }
 }
 

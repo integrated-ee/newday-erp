@@ -294,7 +294,8 @@ internal static partial class ExplainWire
             entry.Amount,
             entry.Lines.Select(From).ToArray(),
             From(entry.Command, freeText),
-            entry.Closing);
+            entry.Closing,
+            entry.Kind);
 
     private static ExplainedLineOutcome From(ExplainedLine line) =>
         new(
