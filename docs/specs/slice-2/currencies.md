@@ -714,4 +714,7 @@ Each needs `villem-approved` with this section.
 - **The index (decision 8).** `schedule.open-refusals` is partitioned by `ListKeys.Company(company)`.
 - **`storedErrors` is not a column.** `ScheduleRunRow.StoredErrors` carries `[Hidden]`; run rows have no record view of their own, so it only keeps the field off list columns.
 - **X79.** It covers `get_history` and `activity.list`; "explain of the old `schedule.record-run` audit record" is dropped, since MCP explain targets cannot reach audit records. For `activity.list` it suffices that no message or reason text appears.
-- **Registration (decision 8).** `NewDayHost` registers `ScheduleQueueSource` only on hosts with a database, next to the `ScheduleWorker`.
+- **Registration (decision 8).** `NewDayHost` registers `ScheduleQueueSource` only on hosts with a database, next to the `ScheduleWorker`, and only when the module catalogue holds the list index `schedule.open-refusals` (SchedulerModule is installed); elsewhere `GET /queue` and `get_queue` answer without schedule items. The source also gives no items when a read's services hold a catalogue without that index.
+- **After deploy (decision 6).** When a new refusal follows a refusal stored before #740 (no stamp), the new record starts the streak, so the schedule's item stays listed but its created-at moves forward once, from the old record's occurrence to the new one.
+- **Title without errors (decision 7).** A Refused record with no errors gives the title `Schedule {name} did not run.` and the command `schedule.update`.
+- **Reads (decision 8).** For up to 8 listed schedules the source reads each schedule record; for more it reads the company's schedules once (at most 5000) and joins them in memory.

@@ -353,13 +353,18 @@ Spec [currencies §8](../../specs/slice-2/currencies.md) (decisions 5–9, 11; X
   `{name}` and `{name:kind}` take the arg's raw invariant value whatever the kind; an optional part `[…]` is shown only
   when it has all its args; a missing arg fills as empty text; a code without a text gives the code itself.
 - **`ScheduleQueueSource : IQueueSource`** (`Surface/ScheduleQueueSource.cs`): pages the kernel's list index
-  `schedule.open-refusals` for the scope's company (at most 5000 entries), reads each listed schedule's record and keeps
+  `schedule.open-refusals` for the scope's company (at most 5000 entries), reads the listed schedules' records (one by
+  one for up to 8 listed schedules, else the company's schedules once, at most 5000, joined in memory) and keeps
   the open ones: enabled, and the record's version equal to the run state's `LastScheduleVersion`, or no stamp (a
   record stored before #740). Each is the item `schedule:{code}`, title `Schedule {name} did not run: {text}` with the
-  English catalogue text of the first stored error filled from its args (never a stored message), command the first
+  English catalogue text of the first stored error filled from its args (never a stored message), or
+  `Schedule {name} did not run.` for a refusal with no errors, command the first
   error's suggested command else `schedule.update`, actor (`system`, "Scheduler"), created at the run state's
   `RefusedSince` else its `LastOccurrence`, status `waiting`. It only reads. `GET /queue` and MCP `get_queue` list it
-  with the other sources' items, newest first; the answers are equal for every reader.
+  with the other sources' items, newest first; the answers are equal for every reader. When a new refusal follows one
+  stored before #740 (no stamp), the item's created-at moves forward once, to the new refusal's occurrence. Where a
+  read's services hold a module catalogue without the index, the source gives no items (the host does not register it
+  there anyway).
 - **Redaction.** `ScheduleRunError.Message` and `.Suggestion`, `ScheduleView.LastErrors` and `ScheduleRunRow.Errors` are
   `[UntrustedText]`, so the generic redaction nulls them for redacted readers on the record, the run list and the run
   stream's history (`get_history`); the stored errors stay. The host registers the source ([Host](Host.md)).

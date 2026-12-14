@@ -121,8 +121,12 @@ public static partial class NewDayHost
             // Runs due schedule occurrences as their principals (#38); stateless, so every replica may run one.
             builder.Services.AddHostedService<ScheduleWorker>();
 
-            // A schedule whose latest occurrence was refused is a queue item (spec currencies §8 decision 8, #740).
-            builder.Services.AddSingleton<IQueueSource>(_ => new ScheduleQueueSource(ErrorTexts.For(catalog)));
+            // A schedule whose latest occurrence was refused is a queue item (spec currencies §8 decision 8, #740), on hosts
+            // where SchedulerModule is installed: it declares the list index the source pages (§8.9).
+            if (catalog.ListIndexes.ContainsKey(ScheduleReadNames.OpenRefusals))
+            {
+                builder.Services.AddSingleton<IQueueSource>(_ => new ScheduleQueueSource(ErrorTexts.For(catalog)));
+            }
         }
 
         // Browsers may call the API and the token service from the listed web app origins (bearer tokens, no cookies).
