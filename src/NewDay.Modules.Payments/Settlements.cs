@@ -257,7 +257,8 @@ internal static class Settlements
     /// <summary>
     /// The realised exchange difference entry of a settlement, dated the settlement date with the applied document's
     /// number: the control account −D naming the party (a source amount of 0 in a foreign item currency, so the
-    /// party's balance in that currency is untouched) and D on the gain or loss account. Line texts: the documents.
+    /// party's balance in that currency is untouched) and D on the gain or loss account. Line texts: the documents. Kind
+    /// <see cref="PaymentEntryKinds.ExchangeDifference"/>.
     /// </summary>
     public static JournalEntry ExchangeEntry(SettlementApplied settlement, Currency accounting, Currency itemCurrency)
     {
@@ -275,7 +276,8 @@ internal static class Settlements
                     Party: settlement.Party),
                 new JournalLine(settlement.GainLossAccount!, new Money(difference, accounting), Dimensions.None, Description: text),
             ],
-            settlement.DocumentNo);
+            settlement.DocumentNo,
+            kind: PaymentEntryKinds.ExchangeDifference);
     }
 
     /// <summary>True while something of the item is open and its document was not reversed.</summary>

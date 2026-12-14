@@ -7,33 +7,48 @@ namespace NewDay.Kernel;
 /// </summary>
 /// <param name="Position">Fold the events at or before this log position; null to use <paramref name="At"/>.</param>
 /// <param name="At">Without a position, fold the events committed at or before this time; unused (default) with one.</param>
-internal readonly record struct AccountNameCutoff(long? Position, DateTimeOffset At)
+/// <param name="Versions">
+/// For a plan without events on PostgreSQL, each account stream's version before the plan in transaction order
+/// (<see cref="PlanLogPositions.StreamsBefore"/>): a listed stream is folded up to that version, whatever the positions.
+/// </param>
+internal readonly record struct AccountNameCutoff(long? Position, DateTimeOffset At, IReadOnlyDictionary<StreamId, long>? Versions = null)
 {
     /// <summary>
-    /// The cut-off of step <paramref name="step"/> of a committed plan (spec kernel-ids-audit §3): the position of the
-    /// last event appended by this step or an earlier step of the plan; when none of those appended events, the last
-    /// event before the plan's first event; when the plan appended none, everything committed by the plan's commit.
+    /// The cut-off of step <paramref name="step"/> of a committed plan (spec kernel-ids-audit §3, #270), a place in the
+    /// log, never a time, whenever the log can place the plan: the position of the last event appended by this step or
+    /// an earlier step of the plan; when none of those appended events, the last event before the plan's first event;
+    /// when the plan appended none, what was committed before the plan (on PostgreSQL each stream's version before it in
+    /// transaction order, <see cref="PlanLogPositions.StreamsBefore"/>; else <see cref="PlanLogPositions.Before"/>).
+    /// Only a plan the log cannot place (a test double's history, or a plan without events that posted nothing either)
+    /// falls back to everything committed by its commit time. The command result of a retry (PostgreSQL) and explain
+    /// both use it.
     /// </summary>
-    /// <param name="stepEvents">The positions of the events each step of the plan appended, by step (from 0).</param>
+    /// <param name="plan">Where the plan sits in the log.</param>
     /// <param name="step">The step, from 0.</param>
-    /// <param name="committedAt">When the plan committed.</param>
-    public static AccountNameCutoff ForStep(IReadOnlyList<IReadOnlyCollection<long>> stepEvents, int step, DateTimeOffset committedAt)
+    public static AccountNameCutoff ForStep(PlanLogPositions plan, int step)
     {
-        ArgumentNullException.ThrowIfNull(stepEvents);
-        var upToStep = stepEvents.Take(step + 1).SelectMany(p => p).ToArray();
-        if (upToStep.Length > 0)
+        ArgumentNullException.ThrowIfNull(plan);
+        if (plan.Steps.Take(step + 1).Max(s => s.Last) is { } last)
         {
-            return new(upToStep.Max(), default);
+            return new(last, default);
         }
 
-        var all = stepEvents.SelectMany(p => p).ToArray();
-        return all.Length > 0 ? new(all.Min() - 1, default) : new(null, committedAt);
+        if (plan.Steps.Min(s => s.First) is { } first)
+        {
+            return new(first - 1, default);
+        }
+
+        return plan.Before is { } before
+            ? new(before, default, plan.StreamsBefore)
+            : new(null, plan.CommittedAt, plan.StreamsBefore);
     }
 
     /// <summary>True when <paramref name="recorded"/> is at or before the cut-off.</summary>
     /// <param name="recorded">An event of the log.</param>
     public bool Includes(RecordedEvent recorded) =>
-        Position is { } last ? recorded.Position <= last : recorded.CommittedAt <= At;
+        Versions is not null && Versions.TryGetValue(recorded.Stream, out var version)
+            ? recorded.Version <= version
+            : Position is { } last ? recorded.Position <= last : recorded.CommittedAt <= At;
 }
 
 /// <summary>Folds account names from account streams' history (see <see cref="AccountNameCutoff"/>), caching per account and cut-off.</summary>

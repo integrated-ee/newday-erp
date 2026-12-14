@@ -31,13 +31,18 @@ public sealed class PeriodEndPassTests(ManufacturingRunFixture baseline, PeriodE
     private static readonly DemoFingerprints? BaselineBefore602 = new(
         // Plan re-pinned after merging main 893afbd7 (#630 and earlier): main alone (6fff2a91, without v22) gives this Plan
         // too; was fb0dbe724d041775ff1f5755bf40920af3e66ca3773740712363389757fc6612.
-        Plan: "e1ea2091c878c4d6fdabc59a9994bcc5550359d89e58629c611390d569e3fcdd",
+        // Plan and State re-pinned after #58 (#717, main ad2860a8): it added an optional PostingGroup to resource.create and ResourceState; KernelJson writes it as
+        // "postingGroup":null, so the plan hash of every resource.create and the state hash of every resource move. Ledger
+        // unchanged; with that null member left out of the JSON, ad2860a8 gives the old values exactly (#746, not #736/#327).
+        // Plan was e1ea2091c878c4d6fdabc59a9994bcc5550359d89e58629c611390d569e3fcdd.
+        Plan: "3d4bee3accabc0c684819096e4aca5a4bdbd3c69ed85fc5d9e6310c7b4f2ecef",
         Ledger: "d53ccf9408090e7cf5231ef0fefa9a7de56de8b1298518201387c8de13fa2a51",
         // State re-pinned for EE pack v22 (#599): its PRODUCTS mapping rows and EU/FOREIGN × PRODUCTS setups are new setup
         // records; ledger unchanged. Was 726bc171e1b45ef520ff94d48cc457f26643a8c53188b8ced5fccd5543a736e2, then
         // 4026f2574c74c6612e9286050128b8c3ea71721135e0505a5d18511ccc2c64e9; main alone (6fff2a91) gives
-        // 6556cb4c3d954791f723915297eab2237790acb5f067df1fbd7b89b35501a34f.
-        State: "f222866978287ec62ca7651fff08b0dedb24c6fa633aca36ff4456f21ba36e43");
+        // 6556cb4c3d954791f723915297eab2237790acb5f067df1fbd7b89b35501a34f. Then f222866978287ec62ca7651fff08b0dedb24c6fa633aca36ff4456f21ba36e43
+        // before #58 (see Plan).
+        State: "3c23f71adb6c2141616b319e89cb7b1a93c68e2b2a4374c4699c3452a6bc831b");
 
     private RecordedRun Run => fixture.Run.AssertComplete();
 

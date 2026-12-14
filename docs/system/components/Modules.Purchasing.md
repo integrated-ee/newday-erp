@@ -165,6 +165,10 @@ matching) and `Localization.EE` (party VAT numbers).
 | `vendor.list`, `purchase.invoice-list`, `purchase.credit-memo-list` | queries | As in Sales (filters vendor, status, invoice, posting-date range; search). |
 | lookups | `vendor`, `purchase-invoice`, `purchase-credit-memo`, `vendor-posting-group` | Pickers. |
 
+**Record existence probe (#745).** `vendor` says `GuidIds`: its read parses the id as a GUID and keys it in "D" format,
+so the kernel's key-form probe (provenance sources, the activity log's record filter) finds the record by any spelling
+of the GUID, from one state row, never running the full read.
+
 ## Extension points
 
 - Fills `PersonalDataSlots.Subjects` (`VendorPersonalData`), same rule as customers.
