@@ -230,6 +230,7 @@ internal static class EInvoicingReads
             .ReadModel<InboundOrderRow>(EInvoicingReadNames.InboundOrderModel, InboundOrderVersion, ApplyOrder)
             .RecordRead(RecordReadDefinition.For<InboundEInvoiceView>(EInvoicingReadNames.Inbound, EInvoicingStreams.InboundCategory, ReadInboundAsync) with
             {
+                GuidIds = true, // The read parses the id as a GUID and keys it in "D" format (#745).
                 TitleField = "title",
                 NumberField = "number",
                 StatusField = "status",
@@ -359,7 +360,9 @@ internal static class EInvoicingReads
     /// <summary>The keys an inbound e-invoice is listed under: oldest and newest first, for the company and for its status.</summary>
     private static IEnumerable<string> EntryKeys(CompanyId company, InboundOrderRow row)
     {
-        var ascending = ListKeys.Join(ListKeys.Moment(row.ReceivedAt), row.Position.ToString("D19", CultureInfo.InvariantCulture));
+        // Plain ticks, not ListKeys.Moment: the key helpers are for list index keys, which the key format version rebuilds; a
+        // read model's rows are rebuilt only when its own version rises (personal-data decision 13, #752).
+        var ascending = ListKeys.Join(row.ReceivedAt.UtcTicks.ToString("D19", CultureInfo.InvariantCulture), row.Position.ToString("D19", CultureInfo.InvariantCulture));
         var descending = ListKeys.Join(
             (DateTimeOffset.MaxValue.UtcTicks - row.ReceivedAt.UtcTicks).ToString("D19", CultureInfo.InvariantCulture),
             (long.MaxValue - row.Position).ToString("D19", CultureInfo.InvariantCulture));

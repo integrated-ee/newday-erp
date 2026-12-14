@@ -50,8 +50,17 @@
 - **`CommandContext`** (`Context.cs`): tenant, company, actor (`Person`, `Agent`, `Plugin`, `System`), correlation id,
   on-behalf-of, provenance, authentication methods, token scopes, sign-in time. Filled from the session, never from the
   payload. `Provenance` (reason and `SourceReference`s) is evidence for the audit trail, never input to a decision.
+  Neither holds U+0000, which PostgreSQL `text` and `jsonb` cannot store (#201): `Provenance`'s constructor refuses it in
+  the reason, and `SourceReference` refuses it in the id, content hash and label, in the constructor and in the `init`
+  accessors (so a `with` copy is checked too), with an `ArgumentException` naming the parameter (`reason`, `Id`,
+  `ContentHash`, `Label`). The check runs before blank-text handling, so `"  \0  "` is refused, not dropped. Every other
+  character, other control characters included, is kept as given; a surface's `plain-text` rule is separate.
+  `ProvenanceText` is the one rule: `HasNul(text)`, and `WithoutNul(text)`, which replaces each U+0000 with U+FFFD
+  (`ProvenanceText.Replacement`), same length, otherwise unchanged, for text from outside that is only shown (a
+  sender's file name as a label) before it becomes provenance.
 - **`TypedError`** (`TypedError.cs`): code, message, field, rule, `SuggestedCommand`, args. `KernelErrorCodes` lists
-  the kernel's codes.
+  the kernel's codes; `ReasonInvalid` (`provenance.invalid-reason`, the envelope's and a schedule's code too) refuses a
+  marked command's reason member the rules of `provenance.reason` do not take (#201).
 - **Journal** (`Posting.cs`): `Currency`, `Money`, `Dimensions` (four global dimensions and a dimension set id),
   `JournalLine` (account, amount in accounting currency with debit positive, dimensions, tax date, source amount,
   ledger, description, `PartyRef`, `StockRef` — the item and location an inventory line's value belongs to, #140;
@@ -137,6 +146,35 @@ Definitions the read surface and the web app are generated from (`ReadSurface.cs
   opens (the record of the column's reference or `[Link]`; spec operations-web, OW17). `RecordAction` may carry
   `Each` (`RecordActionEach(query, filters, rowPrefill, asked)`): the web reads the list query with the filters
   (`$self` = the record's id) and runs one plan with a step per row, its command prefilled from the row (OW55).
+- **Record existence probe (#745).** `RecordReadDefinition.LocateAsync(scope, id)` answers whether one record of the
+  scope's company exists and which stream it is, reading state rows of `scope.State` for `scope.Tenant` only and, except
+  for the one type below, never running `Read` (which may ask committed reads, provider slots, read models or explain): it
+  returns what `Read(scope, id)?.Stream` would. A type that declares no `Locate` gets the key-form probe: the state row of
+  `{company}:{key}` in `Category` for the id as sent, then its URI-escaped form, at most two single-row reads, a form
+  holding '/' skipped, no scan. A GUID-shaped id is never normalised unless the type says `GuidIds = true` (its read
+  parses the id as a GUID and keys it in "D" format); then any spelling the read takes (upper case, "N", braces) is probed
+  once, in "D" form. Types that say `GuidIds`: `customer`, `vendor`, `contact`, `opportunity`, `interaction`,
+  `sales-quote`, `resource`, `project-entry`, `bank-entry`, `payment-file`, `bank-import-proposal`, `inbox-item` and
+  `inbound-e-invoice`; free-form ids keyed as sent (`planning-proposal-set`, partner WebAssembly records, keyed
+  `{company}:{id}`) do not. The key-form probe matches a read that keys by the id, by the id escaped, or by the id
+  unescaped and escaped again, for the id as `RecordLink.Of` gives it and its escaped spelling. A type whose read maps ids
+  otherwise declares `Locate`, usually with `RecordReadDefinition.LocateRows(candidates, exists)` (the state row of each
+  candidate stream in the read's order, the first whose state exists and is accepted). A type whose key does not start
+  with `{company}:` must declare one. Types that declare `Locate`: `stock-lot` (raw, then unescaped `{item}:{lot}`, shared
+  with the read), `bom` (alternative 1 by one row read, else the first alternative of the item from a bounded scan, as the
+  read orders them), `production-order` and `production-posting` (raw, then unescaped), `accounting-period` (a row of the
+  company's period calendar, a stream outside its category), `fiscal-year` (the fiscal year's finance row, shown at its
+  year-end stream), `project-billing-settings` (one record per company keyed by the company alone: every id),
+  `tax-treatment-mapping` (`eu` and `non-eu` only) and `company-bank-account` and `bank-statement` (key parts escaped as
+  sent, never unescaped first). The one exception to "never runs the read" is `definition.LocatedByRead(first)`: it runs
+  the state-row probe `first` and, when that locates nothing, the full read, a read that throws meaning "not located"
+  (null). Only `tax-return-start` uses it: a return whose first period was recorded is located from its state row; a
+  return its localization defines but nobody changed (a company created before first periods were recorded) has no row,
+  and its read answers it through committed reads and the definitions slot. The probe is what provenance sources and the
+  activity log's record filter use (Contracts, Kernel). The conformance test over the three demo companies
+  (`NewDay.DemoData.Tests` `RecordProbeConformance`) compares probe and read for the record types that have state rows
+  under `{company}:` in their own category, for several spellings of each id; types keyed otherwise (`accounting-period`,
+  `project-billing-settings`) rely on their declared `Locate`, covered by review and their reads' shared helpers.
 - `IStateStore` (states, list index pages, last numbers), `ReadScope` (with `Committed`, the kernel's
   `ICommittedReads` for a read that asks a provider slot; the read endpoints set it), `RecordSnapshot` (with optional `Streams` for multi-stream records, #528), `QueryRequest`/`QueryPage` (with optional `Summary`, #538), `BalanceTarget.WithoutCostObject` and `AccountCostObjectBalance` / `IExplainService.AccountCostObjectBalancesAsync`, refusals
   `QueryRefusedException` and `ReadLimitExceededException`.
@@ -270,6 +308,22 @@ Spec: [year-end close](../../specs/year-end-close.md), increment A.
   of the primary ledger, sorted, as `LedgerBalanceRows`, recorded as `LedgerBalanceRead` with a canonical text and its
   SHA-256 for the audit trail. Read contexts that do not read balances throw `NotSupportedException`.
 
+## The kind of an entry (#277, ADR 0044)
+
+Spec: [payments §6, "The entry says what kind it is"](../../specs/slice-2/payments.md); decision record
+[ADR 0044](../../adr/0044-journal-entry-kind.md).
+
+- `JournalEntry.Kind` is an optional code the posting module owns (for example `payments.payment`), the constructor's
+  last optional parameter after `closing`. The kernel stores it, returns it on every read and gives it no meaning.
+  `Reverse` keeps it, as it keeps `Closing`; `JournalEntryBuilder.Kind(code)` sets it.
+- **Form.** Only null means "no kind". Anything else must match `^[a-z][a-z0-9-]*(\.[a-z][a-z0-9-]*)+$` (ASCII, no
+  trailing newline) and be at most 64 characters; the constructor (and so `JournalEntryBuilder.Build`) throws
+  `ArgumentException` otherwise, after the balance check. An empty or whitespace kind is malformed.
+- `ExplainedEntry.Kind` carries it on explain. `JournalLine`, `JournalLineRow`, `ExplainedLine` and `PeriodBalance` do
+  not.
+- **Known limit.** The kernel does not check that the first segment names the module that built the entry: a module
+  can post entries inside another module's command (payments in a credit memo command).
+
 ## Decision rules and rule bindings (#549, ADR 0041)
 
 Spec: [rule bindings](../../specs/rule-bindings.md); decision record [ADR 0041](../../adr/0041-replaceable-decision-rules.md).
@@ -367,8 +421,8 @@ filter every pass the system starts on its own uses).
 Spec [list-usability-2 section 7](../../specs/list-usability-2.md); index rebuilds per [ADR 0015](../../adr/0015-list-indexes.md) item 4.
 
 - **`TextCollation`**: a named, pure function from a text to a sort key whose code point order (`ListIndexOrder`,
-  PostgreSQL `COLLATE "C"`) is a language's alphabetical order, case ignored; a key never holds NUL or
-  `ListKeys.Separator`. The core ships only `TextCollation.Invariant` (name `invariant`), whose key is exactly
+  PostgreSQL `COLLATE "C"`) is a language's alphabetical order, case ignored; a key never holds a C0 control
+  character (NUL, `ListKeys.Separator`, `ListKeys.FixedMark`; #752). The core ships only `TextCollation.Invariant` (name `invariant`), whose key is exactly
   `ListKeys.Text` (upper-cased invariant, ordinal), so a company without a language collation keeps today's order. The
   core names no language.
 - **Slot `company.collation`** (`TextCollations.Company`, chained, request `CompanyCollationRequest(Company)`, initial
@@ -390,8 +444,72 @@ Review of #327 ([list-usability-2 section 7](../../specs/list-usability-2.md)): 
 `ITextCollationSource` (a provider names the collations it may answer), which the kernel fingerprints so collated indexes
 are rebuilt when a collation changes. The slot's documentation says a provider and its collation are pure in-process
 code (no WebAssembly provider), read only data that never changes for a company (its country: the reads are not part
-of a command's read set or locks), and never put NUL or `ListKeys.Separator` in a key. `ListKeys.PersonalText(text,
+of a command's read set or locks), and never put a C0 control character (NUL, `ListKeys.Separator`, the mark) in a key. `ListKeys.PersonalText(text,
 collation)` composes the text (NFC) before it cuts the three-character prefix, so a decomposed name has the composed
 name's key. In-memory cursors (`ListPaging`) are bound to the scope's collation when it is not the invariant one, so a
 cursor of another order is refused instead of skipping or repeating rows. `ListKeys.Matches` and `SearchMatches` fold
 the query once and each field once.
+
+## Fixed-format key segments (#752)
+
+Spec [personal-data "Added for #752"](../../specs/slice-4/personal-data.md) (decision 13, PD92-PD100); how the kernel
+uses the marks: [Kernel](Kernel.md#fixed-format-key-segments-and-the-personal-data-checks-752).
+
+- **`ListKeys.FixedMark`** (U+0003) closes each run of digits a helper writes that is not personal data, a *closed run*
+  `␃digits␃`: `Date` → `␃2026-11-05␃`, `DateDescending` → `␃` seven digits `␃`, `Moment` → `␃` 19 digits `␃`, `Number`
+  → the text part with each digit run closed, the separator, the padded digits closed (`SI-150` →
+  `SI-␁␃0000000000000000150␃`, `2026/150` → `␃2026␃/␁␃…150␃`). The mark sorts above `Separator` and the character
+  `RangeEnd` appends and below every printable character, so a helper's keys keep their order and date ranges
+  `[Date(from), RangeEnd(Date(to)))` still hold exactly their keys. The helpers are for keys only: a row, an id or a
+  lookup option's text shows a date as plain ISO (`yyyy-MM-dd`).
+- **`ListKeys.FormatVersion`** (2; 1 before #752) is the key format, part of what the PostgreSQL kernel records an
+  index as built from, so a change rebuilds every index once.
+- **C0 cleaning.** `Text`, `Id`, `Filter`, `PersonalText`, `SearchKeys`, `SearchText`, `SearchFold`, `LookupPrefix`,
+  `Lookup`, `PersonalLookup` and the text part of `Number` replace every C0 control character of their input with a
+  space (before: NUL and the separator); the collated `Text(text, collation)` and `PersonalText(text, collation)` clean
+  the text before the collation keys it. **`Join`** keeps each part's separators and closed runs (`␃`, digits and
+  hyphens, `␃`) and replaces any other control character and any stray mark with a space; it never throws (a GS1 lot
+  `L␝01` is keyed `L 01`). Inventory's lot lookup now joins its display keys with `Join`.
+- **Lookup keys.** `SearchKeys` (and so `Lookup` and `PersonalLookup`) closes every digit run of the id key
+  (`SI-␃10115␃`); an id in GUID form (`D`, 36 characters) stays unmarked. A word key of the label or detail closes its
+  runs only when the id's key holds every run in it (`10115 Tallinn` of SI-10115); a word with any other run (a phone
+  shown in a detail, or `SO-5 2026-11-05` of SH-5, which mixes the id's run with a date's) stays as typed, so a search
+  across both runs finds it and the personal-data check searches it in full. `PersonalLookup` cuts word keys at three characters other than the mark
+  and leaves the run it cuts open (`␃101`, `␃123`).
+- **`ListKeys.LookupPrefix(text)`**: trimmed and folded as `SearchText`, every digit run closed but the one that ends
+  the text (`SI-101` → `SI-␃101`, a prefix of `SI-␃10115␃`). `ListIndexReads.LookupCoreAsync` reads the word keys under
+  it and, when it differs, under the unmarked `SearchText` too (a run in a label or detail that the id does not hold is
+  stored unmarked); the personal fallback reads both three-character prefixes. `SearchText`, `Matches` and
+  `SearchMatches` are unchanged. `LookupPrefix` is for reads only: it ends in an open run, so a key built from it could
+  close that run around digits written after it (only `ListIndexReads.cs` calls it, a PD97 lint).
+- **The helpers are for list index keys only.** `FormatVersion` rebuilds list indexes, not read models; the inbound
+  e-invoice order model keys its rows with plain `UtcTicks` digits again (#752 implementation review M1).
+- **Scan cursors** of `ListIndexReads.PageAsync` start `s2.` (`s1.` before): a cursor made before the key format
+  changed is refused as invalid paging (LU27) instead of continuing from a key the rebuilt index no longer holds.
+
+## Refused schedule occurrences stored as codes (#741, #740)
+
+Spec [currencies §8](../../specs/slice-2/currencies.md) (decisions 1–3, 5, 6; X75–X80, X89, X91).
+
+- **`StoredError`** (`StoredErrors.cs`): `(Code, Field, Rule, Args, SuggestedCommand)`, labelled "Error" / "Viga", every
+  member `[NotPersonalData]`. `StoredError.Of(TypedError)` keeps the code, field, rule, args (sorted ordinally, none as
+  null) and `suggestion.command`, and drops the message and the suggestion's reason. Content equality: every member
+  equal, the args compared by content (null and empty alike). It has the members and JSON names of #747's
+  `BillingError`, so that type can become this one (#757).
+- **`ScheduleRunError`**: the errors of `schedule.record-run`, `schedule.run-recorded` and `ScheduleRunState.LastErrors`.
+  The five members of a stored error plus `Message` and `Suggestion`, which only records stored before #741 have; both
+  are left out of the JSON while null and are `[UnattributedPersonalData]` and `[UntrustedText]` (an old message may
+  name a party or quote a remote answer). An error stored before #741 (a whole `TypedError` as JSON) reads into this
+  type unchanged; nothing is rewritten. `ScheduleRunError.Of(TypedError)` fills the first five members; `Stored` (never
+  serialized) gives the stored error, with `SuggestedCommand ?? Suggestion?.Command`. Content equality as above, every
+  member counting.
+- **`ScheduleRunRecorded.ScheduleVersion`**: the version of the schedule record the record-run handler read; left out of
+  the JSON while null (records stored before #740). **`ScheduleRunState`** gains `LastScheduleVersion` and
+  `RefusedSince` (the first refused occurrence of the open streak); see [Kernel](Kernel.md) for the fold.
+- **`ScheduleErrorCodes.ErrorNotStoredAsCode`** (`schedule.error-not-stored-as-code`, rule `errors-stored-as-codes`,
+  en/et texts): a run record whose error carries a message or a suggestion.
+- **`TypedError.Suggestion`** is `[AgentVisible]` on the member (AR3): a live error's suggestion is the command and reason
+  the raising module builds. The reason may quote an identifier read from a parsed file (the bank statement's IBAN,
+  quoted only when its check digits are correct), which the same answer also shows; a partner plugin's reason is
+  passed through as the plugin gives it. The read roots that reach it are warnings and errors of live reads (activity rows, setup
+  views, previews, the statement upload answer); only the schedule's stored copy of an old suggestion is untrusted.

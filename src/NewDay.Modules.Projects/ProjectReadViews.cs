@@ -168,6 +168,12 @@ public sealed record ResourcePriceView(
 /// <param name="Prices">The price list.</param>
 /// <param name="RoleCode">The resource's role (spec invoice-line-person-names decision 5), or null.</param>
 /// <param name="PostingGroup">The resource's posting group (spec posting-groups-setup PG14), or null.</param>
+/// <param name="Capacity">
+/// Capacity this month and next (spec services §12, J81–J93): two rows, this month first; empty when
+/// <paramref name="CapacityProblem"/> is set.
+/// </param>
+/// <param name="HolidaySet">The resource's calendar's holiday set, or null (whether public holidays were subtracted).</param>
+/// <param name="CapacityProblem">Why no capacity is shown, or null.</param>
 [Label("en", "Resource")]
 [Label("et", "Ressurss")]
 [AgentVisible(TrustReasons.CompanyText)]
@@ -181,7 +187,43 @@ public sealed record ResourceView(
     [Label("en", "Unit price today"), Label("et", "Ühikuhind täna"), Scale(6), Importance(FieldImportance.Primary)] decimal UnitPrice,
     [Label("en", "Prices"), Label("et", "Hinnad")] IReadOnlyList<ResourcePriceView> Prices,
     [Label("en", "Role"), Label("et", "Roll"), Reference(ProjectReadNames.ResourceRole)] string? RoleCode = null,
-    [Label("en", "Posting group"), Label("et", "Konteerimisgrupp"), Reference(FinanceReadNames.ResourcePostingGroup)] string? PostingGroup = null);
+    [Label("en", "Posting group"), Label("et", "Konteerimisgrupp"), Reference(FinanceReadNames.ResourcePostingGroup)] string? PostingGroup = null,
+    [Label("en", "Capacity"), Label("et", "Tööaja maht")] IReadOnlyList<ResourceCapacityView>? Capacity = null,
+    [Label("en", "Holiday set"), Label("et", "Pühade komplekt")] string? HolidaySet = null,
+    [Label("en", "Capacity not shown"), Label("et", "Tööaja maht puudub"),
+     Option("calendar-not-found", "en", "Calendar not found"), Option("calendar-not-found", "et", "Kalendrit ei leitud"),
+     Option("holidays-unavailable", "en", "Public holidays not available"), Option("holidays-unavailable", "et", "Riigipühad pole saadaval")] ResourceCapacityProblem? CapacityProblem = null);
+
+/// <summary>
+/// A month of a resource's capacity as its record shows it (spec services §12): the working days of the resource's
+/// calendar in the month and the hours they make available.
+/// </summary>
+/// <param name="From">The month's first day.</param>
+/// <param name="To">The month's last day.</param>
+/// <param name="WorkingDays">Working days: working weekdays that are neither a public holiday nor a company day off.</param>
+/// <param name="PublicHolidays">The set's public holidays that fall on a working weekday of the calendar.</param>
+/// <param name="CompanyDaysOff">The calendar's own non-working days on a working weekday that is not a public holiday.</param>
+/// <param name="Hours">Hours per day × working days.</param>
+public sealed record ResourceCapacityView(
+    [Label("en", "From"), Label("et", "Alates")] DateOnly From,
+    [Label("en", "To"), Label("et", "Kuni")] DateOnly To,
+    [Label("en", "Working days"), Label("et", "Tööpäevad")] int WorkingDays,
+    [Label("en", "Public holidays"), Label("et", "Riigipühad")] int PublicHolidays,
+    [Label("en", "Company days off"), Label("et", "Ettevõtte vabad päevad")] int CompanyDaysOff,
+    [Label("en", "Hours"), Label("et", "Tunnid"), Scale(2)] decimal Hours);
+
+/// <summary>
+/// Why a resource record shows no capacity (spec services §12; wire <c>calendar-not-found</c>,
+/// <c>holidays-unavailable</c>).
+/// </summary>
+public enum ResourceCapacityProblem
+{
+    /// <summary>The resource's calendar has no record.</summary>
+    CalendarNotFound,
+
+    /// <summary>The calendar's holiday set has no answer for a year the two months touch, or asking for it failed.</summary>
+    HolidaysUnavailable,
+}
 
 /// <summary>A time or expense entry as its record shows it (<c>GET /records/project-entry/{id}</c>, spec services J67).</summary>
 /// <param name="EntryId">The id.</param>

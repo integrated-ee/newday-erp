@@ -107,6 +107,28 @@ public static class ReasonRules
     }
 
     /// <summary>
+    /// The refusal of a marked command's reason member that the rules of <c>provenance.reason</c> do not take
+    /// (<see cref="TextProblem"/>: <c>max-length</c> or <c>plain-text</c>, a U+0000 included), at the member's field; null
+    /// when the command has no reason member, it is blank, or it can be kept. Checked in execute and simulate before the
+    /// step's hooks, since the member becomes the audit's reason (PV46) and a provenance cannot hold U+0000 (#201).
+    /// </summary>
+    /// <param name="command">The command as submitted or decided.</param>
+    public static TypedError? MemberReasonProblem(Command command)
+    {
+        ArgumentNullException.ThrowIfNull(command);
+        return MarkingOf(command.GetType()) is { Field: { } field } && MemberReason(command) is { } reason && TextProblem(reason) is { } problem
+            ? new TypedError(
+                KernelErrorCodes.ReasonInvalid,
+                problem.Message,
+                field,
+                problem.Rule,
+                args: problem.Rule == "max-length"
+                    ? new Dictionary<string, string>(StringComparer.Ordinal) { ["max"] = MaxLength.ToString(System.Globalization.CultureInfo.InvariantCulture) }
+                    : null)
+            : null;
+    }
+
+    /// <summary>
     /// A schedule command whose own reason is blank, with the context's reason kept in it (trimmed), so every occurrence is
     /// audited with the saver's reason (review M3 of #368); null when the command is no schedule command, has its own
     /// reason, or the context gives none.

@@ -112,7 +112,10 @@ equal the account's (`bank-statement.iban-mismatch`, `currency-mismatch`); `id-r
 inside the period (`line-outside-period`), non-zero, at the currency's decimals, below 10^12 (`amount-invalid`); then
 balance (`unbalanced`), statement id not imported and live (`duplicate`), content hash not live under another id
 (`duplicate-file`). Writes `bank.statement-imported` (with credit/debit totals and the computed hash) and one
-`bank.entry-imported` per line. A line whose bank reference matches a live (open, matched or posted) entry of the
+`bank.entry-imported` per line. When a statement's IBAN names no company account (statement upload and `bank-import.propose`,
+`bank-account.not-found`), the suggestion to run `bank-account.create` quotes that IBAN only when its check digits are
+correct (`BankRules.CreateAccountReason`), else it says "the statement's IBAN": the suggestion is agent-visible (#740
+review). A line whose bank reference matches a live (open, matched or posted) entry of the
 account, or an earlier line of the same file, gets `DuplicateOf` and no proposal. Posts nothing; importing into a
 closed period is allowed (B19).
 
@@ -275,6 +278,12 @@ preview's lines carry `proposedBy`. Provider titles come from the catalog's `Slo
 Counterparty names and IBANs are never index keys (personal data, BW55,
 BW58).
 
+**Record existence probe (#745).** `company-bank-account` and `bank-statement` declare `RecordReadDefinition.Locate`
+(`LocateRows`): their keys escape the code (and the statement id) as sent and the reads never unescape the id first,
+which the kernel's key-form probe does not reproduce for an escaped spelling. `StatementStream` is shared by the
+statement read and its probe. `bank-entry`, `payment-file` and `bank-import-proposal` say `GuidIds`: their reads parse
+the id as a GUID, so the key-form probe finds them by any spelling of it, in "D" form.
+
 ## Extension points
 
 - **Declares** the decision rule `bank.entry-proposal` (`BankSlots.EntryProposal`; request
@@ -305,7 +314,9 @@ BW58).
   - `POST /bank/statements` (multipart `file`, ≤ 50 MiB, optional `reason`; `?simulate=true|false`, anything else
     `bank-file.invalid-parameter`). Access as for `bank-statement.import`. Tries every installed statement format, finds
     each statement's account by IBAN and issues one `bank-statement.import` per statement as the caller, with the file
-    hash as provenance; simulate returns a preview of entries and proposals (BW60). Returns per statement: account,
+    hash as provenance and the sender's file name, cut to 200 characters, as the source's label, with any U+0000 in it
+    shown as U+FFFD (`ProvenanceText.WithoutNul`, #201), so a NUL in a file name never fails the import; simulate returns
+    a preview of entries and proposals (BW60). Returns per statement: account,
     command id, committed, errors, content hash. Declared as `BankRoutes.UploadStatement` (MCP tool
     `upload_bank_statement`, authorized by the `bank-statement.import` command, #578) and mapped with `MapContract`, so
     a caller who may not import is refused before the body is read with exactly the refusal of

@@ -18,9 +18,18 @@ public sealed class PostgresKernelOptions
     /// <summary>
     /// When true (the default, for local development and tests), the kernel creates or upgrades its
     /// tables on first use with its own connection. Turn it off where the application role must not
-    /// own the tables: run <see cref="KernelSchema.MigrateAsync"/> with an owner role at deployment.
+    /// own the tables: run <see cref="KernelSchema.MigrateAsync(Npgsql.NpgsqlDataSource, CancellationToken)"/> with an owner role at deployment.
     /// </summary>
     public bool MigrateOnFirstUse { get; init; } = true;
+
+    /// <summary>
+    /// The most empty transactions migration on first use may run to move the server's transaction counter past the
+    /// highest transaction id stored in the kernel's tables, as after a restore onto another server (#430); further behind,
+    /// it refuses with <see cref="TransactionCounterBehindException"/> and changes nothing. 0 never moves the counter (and
+    /// refuses only when it is behind). Default <see cref="KernelSchema.DefaultMaxTransactionCatchUp"/>; 0 to
+    /// <see cref="KernelSchema.MaxTransactionCatchUpCeiling"/>, otherwise migration throws <see cref="ArgumentOutOfRangeException"/>.
+    /// </summary>
+    public long MaxTransactionCatchUp { get; init; } = KernelSchema.DefaultMaxTransactionCatchUp;
 
     /// <summary>
     /// How plans that touch a hot stream run. The default, <see cref="HotStreamMode.LockFirst"/>, was

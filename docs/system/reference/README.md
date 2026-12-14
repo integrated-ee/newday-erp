@@ -8,7 +8,7 @@ Every command and event the REST API, MCP tools and the web client see, from `co
 | [approval](approval.md) | 2 | 0 |
 | [bank](bank.md) | 16 | 17 |
 | [company](company.md) | 2 | 0 |
-| [contracts](contracts.md) | 5 | 5 |
+| [contracts](contracts.md) | 5 | 7 |
 | [crm](crm.md) | 21 | 16 |
 | [documents](documents.md) | 9 | 13 |
 | [e-invoicing](e-invoicing.md) | 7 | 14 |
@@ -33,6 +33,7 @@ Every command and event the REST API, MCP tools and the web client see, from `co
 | [reporting](reporting.md) | 3 | 0 |
 | [rule-binding](rule-binding.md) | 1 | 0 |
 | [sales](sales.md) | 12 | 7 |
+| [sales-assistant](sales-assistant.md) | 7 | 7 |
 | [schedule](schedule.md) | 4 | 0 |
 | [schema](schema.md) | 3 | 0 |
 | [tax-returns](tax-returns.md) | 3 | 9 |

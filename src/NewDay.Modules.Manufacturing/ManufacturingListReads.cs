@@ -412,7 +412,7 @@ internal static class ManufacturingListReads
             .Select(x => new LookupOption(
                 x.Version.VersionCode,
                 x.Alternative == "1" ? x.Version.VersionCode : $"{x.Version.VersionCode} ({x.Alternative})",
-                ListKeys.Date(x.Version.ValidFrom)))];
+                x.Version.ValidFrom.ToString("yyyy-MM-dd", System.Globalization.CultureInfo.InvariantCulture)))];
     }
 
     private static async Task<IReadOnlyList<LookupOption>> RoutingVersionsAsync(ReadScope scope, LookupRequest request, CancellationToken ct) =>
@@ -428,7 +428,7 @@ internal static class ManufacturingListReads
             .Where(v => status is null || Wire(v.Status) == status)
             .Where(v => ListKeys.SearchMatches(request.Text, v.Code))
             .Take(request.Limit)
-            .Select(v => new LookupOption(v.Code, v.Code, ListKeys.Date(v.ValidFrom)))];
+            .Select(v => new LookupOption(v.Code, v.Code, v.ValidFrom.ToString("yyyy-MM-dd", System.Globalization.CultureInfo.InvariantCulture)))];
     }
 }
 

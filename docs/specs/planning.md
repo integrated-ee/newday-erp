@@ -831,7 +831,8 @@ Production-web's entries table gains four entries in the `manufacturing` section
     `ScheduledInputResult.Nothing(reason)`: no command, no errors, the reason set.
   - `ScheduleRunOutcome` gains **`Skipped`**: the occurrence ran and found nothing to do.
   - When a step's input returns `Skip`, no step of the occurrence runs (a plan is all or nothing), and the runner
-    records the run as `Skipped` with the reason in the run's `Errors` list, in place of today's refusal
+    records the run as `Skipped` with the reason in the run's `Errors` list (*amended by currencies §8, #741:* stored as
+    a stored error, `ScheduleRunError.Of(reason)`: code, field, rule and args, no message), in place of today's refusal
     `schedule.invalid-arguments` (ScheduleRunner.cs:275–278). The record commits alone, as for `Missed`.
   - A null command without errors and without `Skip` is refused as today.
   - `Skipped` is not a failure wherever outcomes are shown or filtered (`schedule.list`'s `lastOutcome` gains the

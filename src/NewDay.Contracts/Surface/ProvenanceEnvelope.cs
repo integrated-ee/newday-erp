@@ -58,6 +58,9 @@ public static class ProvenanceEnvelope
     /// <summary>The most characters of a source id.</summary>
     public const int MaxIdLength = 200;
 
+    /// <summary>The rule of the refusal of a source id with U+0000 (code <c>contract.invalid-payload</c>, #201).</summary>
+    public const string NulRule = "no-nul";
+
     /// <summary>What every MCP command tool's description adds: an agent always says why.</summary>
     internal const string AgentNote = " Give provenance.reason with every call: why you run the command (an agent's call without a reason is refused); name the records and inputs it is based on in provenance.sources.";
 
@@ -379,11 +382,19 @@ public static class ProvenanceEnvelope
             return Invalid(string.Create(CultureInfo.InvariantCulture, $"{at}.id must be 1 to {MaxIdLength} characters."), $"{at}.id");
         }
 
+        // PostgreSQL text cannot hold U+0000 (#201): refused from the id's form, before a source is built or looked up, for
+        // every kind (the demo kind is never looked up). The message never quotes the id. A label or content hash never
+        // travels from a caller: they are refused above as members a source does not take (PV8).
+        if (ProvenanceText.HasNul(id))
+        {
+            return new TypedError(ContractErrorCodes.InvalidPayload, $"{at}.id cannot hold the NUL character (U+0000).", $"{at}.id", NulRule);
+        }
+
         source = (kind, id);
         return null;
     }
 
-    /// <summary>True when the scope's company holds the source: a record its record read returns, or an input of a module's kind.</summary>
+    /// <summary>True when the scope's company holds the source: a record its record type's probe locates (#745), or an input of a module's kind.</summary>
     private static async Task<bool> ExistsAsync(SourceReference source, ReadScope scope, ModuleCatalog catalog, CancellationToken cancellationToken)
     {
         if (catalog.RecordReads.FirstOrDefault(r => r.Entity == source.Kind) is { } record)
@@ -401,11 +412,13 @@ public static class ProvenanceEnvelope
                 id = source.Id[(colon + 1)..];
             }
 
+            // The record registry's existence probe reads the record's state row only (#745), never the full read (which may
+            // ask committed reads or provider slots): a record with a state row is a source even when its read would fail.
             try
             {
-                return await record.Read(scope, id, cancellationToken).ConfigureAwait(false) is not null;
+                return await record.LocateAsync(scope, id, cancellationToken).ConfigureAwait(false) is not null;
             }
-#pragma warning disable CA1031 // Any failure of a record read means the source cannot be shown to exist: refused, never a 500.
+#pragma warning disable CA1031 // Any failure of the probe means the source cannot be shown to exist: refused, never a 500.
             catch (Exception e) when (e is not OperationCanceledException)
 #pragma warning restore CA1031
             {

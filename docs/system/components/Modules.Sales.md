@@ -152,6 +152,10 @@ Both require a reason. They post nothing.
 
 Views (forms and grids) are JSON in `SalesViews`.
 
+**Record existence probe (#745).** `customer` says `GuidIds`: its read parses the id as a GUID and keys it in "D"
+format, so the kernel's key-form probe (provenance sources, the activity log's record filter) finds the record by any
+spelling of the GUID, from one state row, never running the full read.
+
 ## Extension points
 
 - Fills `PersonalDataSlots.Subjects` (`CustomerPersonalData`): a customer is a natural person when marked so, or,

@@ -338,7 +338,7 @@ internal static class OrderOperationsReads
         return [new(company, key), new(ListKeys.Filter(company, partyFilter, party.ToString("D")), key)];
     }
 
-    private static LookupOption SalesReturnOption(SalesReturnState r) => new(r.No, r.No, $"{ListKeys.Date(r.PostingDate)}{(r.ReversedOn is null ? "" : " reversed")}");
+    private static LookupOption SalesReturnOption(SalesReturnState r) => new(r.No, r.No, $"{r.PostingDate.ToString("yyyy-MM-dd", System.Globalization.CultureInfo.InvariantCulture)}{(r.ReversedOn is null ? "" : " reversed")}");
 
     private static Guid? Party(string? text) => Guid.TryParse(text, out var id) ? id : null;
 

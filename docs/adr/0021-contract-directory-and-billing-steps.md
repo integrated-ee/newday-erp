@@ -32,7 +32,7 @@
 
 - The directory stream is a write hot-spot: every contract create in a company appends to it (concurrent creates
   rerun one another), and it keeps ended contracts, so a run reads them too. An index of active contracts by next due
-  date is follow-up #304.
+  date is follow-up #742 (split out of #304).
 - No kernel change and no migration. A daily run reads every contract of the company and its ledger; fine for
   thousands of contracts, an index of next due dates is a follow-up if needed.
 - Tests: `tests/NewDay.Modules.Contracts.Tests` (C1–C40).

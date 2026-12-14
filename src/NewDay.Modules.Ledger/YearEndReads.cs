@@ -60,6 +60,8 @@ internal static class YearEndReads
         builder
             .RecordRead(RecordReadDefinition.For<FiscalYearView>(Entity, LedgerStreams.YearEndCategory, ReadAsync) with
             {
+                // The record is the fiscal year's (its finance row), shown at its year-end stream, closed or not (#745).
+                Locate = async (scope, id, ct) => await FiscalYearAsync(scope, id, ct).ConfigureAwait(false) is { } year ? LedgerStreams.YearEnd(scope.Company, year.Start) : null,
                 TitleField = "start",
                 StatusField = "status",
                 History = true,
@@ -105,11 +107,17 @@ internal static class YearEndReads
         return ListPaging.Page(scope, rows, request);
     }
 
+    /// <summary>The fiscal year a record id (its first day, <c>yyyy-MM-dd</c>) names; null when the company has none starting then.</summary>
+    private static async Task<FiscalYearState?> FiscalYearAsync(ReadScope scope, string id, CancellationToken cancellationToken) =>
+        DateOnly.TryParseExact(id, "yyyy-MM-dd", CultureInfo.InvariantCulture, DateTimeStyles.None, out var start)
+        && (await scope.State.GetStateAsync(scope.Tenant, FinanceStreams.FiscalYear(scope.Company, start.Year), cancellationToken).ConfigureAwait(false))?.State is FiscalYearState year
+        && year.Start == start
+            ? year
+            : null;
+
     private static async Task<RecordSnapshot?> ReadAsync(ReadScope scope, string id, CancellationToken cancellationToken)
     {
-        if (!DateOnly.TryParseExact(id, "yyyy-MM-dd", CultureInfo.InvariantCulture, DateTimeStyles.None, out var start)
-            || (await scope.State.GetStateAsync(scope.Tenant, FinanceStreams.FiscalYear(scope.Company, start.Year), cancellationToken).ConfigureAwait(false))?.State is not FiscalYearState year
-            || year.Start != start)
+        if (await FiscalYearAsync(scope, id, cancellationToken).ConfigureAwait(false) is not { } year)
         {
             return null;
         }

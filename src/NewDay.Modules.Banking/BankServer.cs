@@ -234,7 +234,7 @@ public static class BankServer
                     $"No bank account of the company has the IBAN {statement.Iban}.",
                     "iban",
                     "bank-account-exists",
-                    new SuggestedCommand(ContractNameAttribute.Of(typeof(CreateBankAccount))!, $"Create a bank account with IBAN {statement.Iban}, then upload the file again."))], StatementHash(statement)));
+                    new SuggestedCommand(ContractNameAttribute.Of(typeof(CreateBankAccount))!, BankRules.CreateAccountReason(statement.Iban, "then upload the file again.")))], StatementHash(statement)));
                 continue;
             }
 
@@ -375,7 +375,10 @@ public static class BankServer
     private static IResult Unreadable(string why) =>
         ContractEndpoints.Refusal(StatusCodes.Status400BadRequest, new TypedError(BankFileErrors.Unreadable, why, "file", "bank-file-readable"));
 
-    /// <summary>The uploaded file's name as a short label (untrusted: kept for display only).</summary>
+    /// <summary>
+    /// The uploaded file's name as a short label (untrusted: kept for display only), with a U+0000 the sender put in it
+    /// shown as U+FFFD, which the provenance can keep (#201).
+    /// </summary>
     private static string? Label(string? fileName) =>
-        string.IsNullOrWhiteSpace(fileName) ? null : fileName.Length > 200 ? fileName[..200] : fileName;
+        string.IsNullOrWhiteSpace(fileName) ? null : ProvenanceText.WithoutNul(fileName.Length > 200 ? fileName[..200] : fileName);
 }

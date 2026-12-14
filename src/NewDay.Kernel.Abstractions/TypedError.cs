@@ -54,6 +54,14 @@ public sealed partial record TypedError
     public string? Rule { get; }
 
     /// <summary>A command that could resolve the error, or null.</summary>
+    /// <remarks>
+    /// Agent-visible (spec currencies §8.7, AR3): a live error's suggestion is the command and reason the raising module
+    /// builds. The reason may quote an identifier read from a parsed file (e.g. a statement's IBAN, checked to be one
+    /// before it is quoted), which the same answer also shows elsewhere; a partner plugin's reason is passed through as
+    /// the plugin gives it. A schedule's run record stored before #741 keeps its suggestion in
+    /// <see cref="ScheduleRunError.Suggestion"/>, which is <see cref="UntrustedTextAttribute">untrusted</see> instead.
+    /// </remarks>
+    [AgentVisible("built by the raising module; its reason may quote an identifier from a parsed file that the same answer also shows")]
     public SuggestedCommand? Suggestion { get; }
 
     /// <summary>The error's values by name as invariant text, sorted by name; null when it names none.</summary>
@@ -264,6 +272,16 @@ public static class KernelErrorCodes
     [NextStep("en", "Run it again with a reason: say why in the Reason field.")]
     [NextStep("et", "Käivita uuesti koos põhjusega: kirjuta väljale Põhjus, miks seda teed.")]
     public const string ReasonRequired = "kernel.reason-required";
+
+    /// <summary>
+    /// The reason member of a command marked <see cref="RequiresReasonAttribute"/> holds text the rules of
+    /// <c>provenance.reason</c> do not take: over 1000 characters (rule <c>max-length</c>) or not plain text, a U+0000
+    /// included (rule <c>plain-text</c>). Refused in execute and simulate before the step's hooks, at the member's field,
+    /// as the member becomes the audit's reason (#201). The same code as the envelope's and a schedule's refusal.
+    /// </summary>
+    [Text("en", "The reason must be plain text of at most 1000 characters.")]
+    [Text("et", "Põhjus peab olema lihttekst ja kuni 1000 märki pikk.")]
+    public const string ReasonInvalid = "provenance.invalid-reason";
 
     /// <summary>
     /// A later step of an add-only plan (<see cref="CommandPlan.AddOnly"/>) would change data that existed when the plan

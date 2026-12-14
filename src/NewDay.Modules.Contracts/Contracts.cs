@@ -1,3 +1,4 @@
+using System.Text.Json.Serialization;
 using NewDay.Kernel;
 using NewDay.Modules.Finance;
 using NewDay.Modules.Sales;
@@ -140,12 +141,20 @@ public sealed record IndexContractPrices(
 
 /// <summary>
 /// Bills every contract period due on or before the billing date that was never invoiced (spec C6–C18): one
-/// <c>sales.post-invoice</c> per period, as follow-up steps of the same plan, at most 50 per run. With nothing due it
-/// is accepted and changes nothing. Runs on a schedule with the billing date set to the occurrence's date.
+/// <c>sales.post-invoice</c> per period, as follow-up steps of the same plan, at most 50 per run, taken round by round
+/// (every contract's oldest due period first, spec §9 decision 5). With nothing due it is accepted and changes nothing.
+/// Runs on a schedule with the billing date set to the occurrence's date; there the input pre-checks a run over all
+/// contracts and lists the refused ones in <paramref name="Refused"/>, which the run leaves out and records (spec §9).
 /// </summary>
 /// <param name="CommandId">The idempotency key.</param>
 /// <param name="BillingDate">The date the invoices post on; periods due on or before it are billed.</param>
 /// <param name="ContractCode">Bill only this contract; null for every contract of the company.</param>
+/// <param name="Refused">
+/// The contracts the scheduled input's pre-check found refused (spec §9, #304): the run leaves them out and records each
+/// with <c>contract.billing-refused</c>. Server-filled: in no generated contract, and accepted only on a kernel-derived
+/// command id without a contract code. Left out of the canonical JSON while null, so a command without it keeps its
+/// fingerprint.
+/// </param>
 [ContractName("contract.run-billing")]
 [Keywords("en", "billing run", "invoice contracts", "bill subscriptions")]
 [Keywords("et", "arveldus", "lepingute arveldamine", "püsiarvete koostamine")]
@@ -154,7 +163,8 @@ public sealed record IndexContractPrices(
 public sealed record RunContractBilling(
     Guid CommandId,
     [Label("en", "Billing date"), Label("et", "Arvelduskuupäev")] DateOnly BillingDate,
-    [Label("en", "Contract"), Label("et", "Leping"), Reference(ContractReadNames.Contract)] string? ContractCode = null) : Command(CommandId);
+    [Label("en", "Contract"), Label("et", "Leping"), Reference(ContractReadNames.Contract)] string? ContractCode = null,
+    [ServerFilled, Label("en", "Refused contracts"), Label("et", "Keeldutud lepingud")][property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] IReadOnlyList<ContractRefusal>? Refused = null) : Command(CommandId);
 
 /// <summary>
 /// Bills one period of a contract now (spec C24–C26): a period not invoiced yet, also before it is due, or a period
@@ -197,15 +207,21 @@ public sealed record ContractPeriodInvoiced(string Code, DateOnly PeriodStart, D
 [Label("et", "Lepingu perioodile kreeditarve tehtud")]
 public sealed record ContractPeriodCredited(string Code, DateOnly PeriodStart, string InvoiceNo, string CreditMemoNo) : Event;
 
-/// <summary>A billing run billed something (stream <see cref="ContractStreams.Run"/> of its billing date).</summary>
+/// <summary>A billing run billed or refused something (stream <see cref="ContractStreams.Run"/> of its billing date).</summary>
 /// <param name="BillingDate">The run's billing date.</param>
 /// <param name="ContractCode">The one contract the run was for, or null for all.</param>
 /// <param name="Invoiced">How many periods it invoiced.</param>
-/// <param name="Remaining">How many due periods it left for the next run (more than 50 were due).</param>
+/// <param name="Remaining">How many due periods of contracts it did not refuse it left for the next run (more than 50 were due).</param>
+/// <param name="Refused">How many refusals of contracts it recorded (spec §9, #304); null when none, and then left out of the JSON.</param>
 [ContractName("contract.billing-run-completed")]
 [Label("en", "Contract billing run completed")]
 [Label("et", "Lepingute arveldus tehtud")]
-public sealed record ContractBillingRunCompleted(DateOnly BillingDate, string? ContractCode, int Invoiced, int Remaining) : Event;
+public sealed record ContractBillingRunCompleted(
+    DateOnly BillingDate,
+    string? ContractCode,
+    int Invoiced,
+    int Remaining,
+    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] int? Refused = null) : Event;
 
 /// <summary>A contract as saved (the record's state; <paramref name="Version"/> is the record version).</summary>
 /// <param name="Code">The contract code.</param>
@@ -248,7 +264,8 @@ public sealed record ContractBilledPeriod(DateOnly PeriodStart, DateOnly PeriodE
 /// <summary>The billing ledger of a contract (stream <see cref="ContractStreams.Billing"/>): every period invoice, in the order invoiced.</summary>
 /// <param name="Code">The contract.</param>
 /// <param name="Periods">The invoices of periods, oldest first; a period billed again after a credit appears twice.</param>
-public sealed record ContractBillingState(string Code, IReadOnlyList<ContractBilledPeriod> Periods);
+/// <param name="Refusal">The open refusal of the contract's billing (spec §9, #304), or null.</param>
+public sealed record ContractBillingState(string Code, IReadOnlyList<ContractBilledPeriod> Periods, ContractOpenRefusal? Refusal = null);
 
 /// <summary>A billing period: its first and last day.</summary>
 /// <param name="Start">The first day.</param>

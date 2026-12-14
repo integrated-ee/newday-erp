@@ -188,12 +188,13 @@ aged report). Nothing is revalued.
   | `bank-proposals` | `bank-proposal.list` | *Bank proposals to confirm* / *Kinnitamata pangaettepanekud* | list `bank-proposal.list` |
   | `inbox` | `inbox.items?status=new` | *New in the inbox* / *Uued sisendkaustas* | list `inbox.items`, `status=new` |
   | `e-invoices` | `e-invoice.inbound-list?status=received` | *Received e-invoices* / *Saabunud elektroonilised arved* (the label names no country format: core is country-neutral, decision on #194) | list `e-invoice.inbound-list`, `status=received` |
+  | `follow-ups` | `follow-up.list?ownerId=$me`: the reader's own open follow-ups; `$me` is the query's own filter value, resolved to the reader; 0 while the sales assistant is off ([sales-assistant](sales-assistant.md) decision 18, #582) | *Follow-ups* / *Järelkontaktid* | list `follow-up.list`, `ownerId=$me` |
   | `pack-updates` | the company's country packs whose automatic update is unread, or whose status is *Needs confirmation* or *Automatic update refused*; listed only when finance is installed and the caller is permitted `countrypack.apply` (auto-pack-updates §7, #505) | *Country pack updates* / *Riigipaketi uuendused* | page `system-modules` |
 
   The `bank-entries` and `bank-proposals` counts come from the company's `bank.account-uncleared` row (the open
   entries per bank account and how many of them have a standing proposal; ADR 0030): the same counts as the two lists
   (`bank-entries` = open − proposed, `bank-proposals` = proposed), read without paging through entries, which HK61's
-  bound needs. The `inbox` and `e-invoices` counts read at most 101 rows of their list (one page). Every count is shown
+  bound needs. The `inbox`, `e-invoices` and `follow-ups` counts read at most 101 rows of their list (one page). Every count is shown
   the same way: `Count` is exact up to 100; with more, `Count` is 100 and `More` is true (the web shows *100+*).
 
 ### Links

@@ -242,6 +242,15 @@ need no scope; the agent tool `planning_plan` is a declared route whose operatio
 Planning P3: `planning.propose` covers `planning.save-proposals` and `planning.discard-proposals`; `planning.approve`
 covers `planning.accept-proposals` (the handler also requires a person). The set list and record need no scope.
 
+## Sales assistant scopes (#582)
+
+The scope catalog has `crm.manage` (label "Sales manager" / "Müügijuht"): `sales-account.*`, `follow-up.record` and
+the read-side operation `follow-up.manage-all` (see and act on every salesperson's follow-ups). `crm.write` also covers
+the feedback commands `follow-up.complete`, `follow-up.snooze`, `follow-up.dismiss` and `follow-up.reopen`, and the
+operation `follow-up.preview` of the route `POST /follow-ups/preview`; `setup.admin` covers `follow-up.set-settings`.
+The seeded Bookkeeping set holds the same patterns (`sales-account.*`, `follow-up.record`, `follow-up.manage-all`,
+the four feedback commands and `follow-up.preview`), since `crm.*` does not cover them ([sales-assistant](../../specs/sales-assistant.md), decision 4).
+
 ## Annual report scopes (#89)
 
 `reporting.admin` also covers `annual-report.set-mapping` and `annual-report.set-comparatives` (spec
@@ -393,6 +402,16 @@ TEMPORARY. The app role owns no table, so it cannot disable the append-only trig
 module workers' event subscribers (`PostgresKernel.Subscriber`) wait for the schema instead of migrating it
 ([migration off](../../specs/migration-off.md), #643).
 
+**Transaction counter after a restore** (#430). `NewDayHost.MaxTransactionCatchUpKey` (`Database:MaxTransactionCatchUp`),
+read by `NewDayHost.MaxTransactionCatchUp(configuration)`: unset or empty means `KernelSchema.DefaultMaxTransactionCatchUp`
+(50 million); anything but a whole number from 0 to `KernelSchema.MaxTransactionCatchUpCeiling` (one billion) throws
+`InvalidOperationException` naming the setting. `CreateBuilder` reads it once, next to `Database:MigrateOnStartup`, so a
+bad value stops the server while it is built. The server passes it to the kernel as
+`PostgresKernelOptions.MaxTransactionCatchUp` (migration on startup), and
+`NewDay.Server migrate` to `NewDayDatabase.MigrateAsync(owner, appRole, keysConnectionString, maxTransactionCatchUp)`,
+which passes it to `KernelSchema.MigrateAsync` (negative or over the ceiling throws `ArgumentOutOfRangeException`
+before connecting; the older overloads use the default). What the kernel does with it is in [Kernel](Kernel.md).
+
 The job also migrates the personal-data key store (#666): `MigrateAsync(owner, appRole, keysConnectionString)` (the
 two-argument form uses `{owner database}_keys` on the owner's server). It takes over a key database, its `public`
 schema or `personal_data_key` that the app role owns (from servers before #666: `GRANT <app> TO current_user`,
@@ -498,3 +517,12 @@ runs in every company (its system command is not gated).
 
 `IdentitySchedulePrincipals` builds its tenant scope (no company) with `ReadScope.Collation` set to the invariant
 collation, explicitly ([list-usability-2 section 7](../../specs/list-usability-2.md)).
+
+## Schedule queue items (#740)
+
+Spec [currencies §8](../../specs/slice-2/currencies.md) decision 8. `NewDayHost` registers one `ScheduleQueueSource`
+(`IQueueSource`, with `ErrorTexts.For(catalog)`) next to the `ScheduleWorker`, on hosts with a database only (without
+one no schedule runs and nothing is refused), and only when the module catalogue holds the list index
+`schedule.open-refusals`, which SchedulerModule declares: a host without that module answers `GET /queue` and
+`get_queue` with the other sources' items (spec §8.9). `GET /queue` and MCP `get_queue` then list a `schedule:{code}` item for
+each schedule whose latest occurrence was refused while its refusal is open ([Contracts](Contracts.md)).

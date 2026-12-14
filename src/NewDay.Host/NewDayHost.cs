@@ -75,6 +75,8 @@ public static partial class NewDayHost
             // Locally the kernel migrates its tables on first use; a deployment migrates beforehand as the owner
             // role (NewDayDatabase.MigrateAsync) and runs with Database:MigrateOnStartup off.
             var migrate = MigratesOnStartup(builder.Configuration);
+            // Read now, so a bad value stops the start here rather than at the kernel's first use (#430).
+            var maxTransactionCatchUp = MaxTransactionCatchUp(builder.Configuration);
             // Personal data (#51): the subjects' keys live outside the tenant database (PersonalData:KeysConnectionString, by
             // default the database {tenant}_keys on the same server); erasure needs an erasure log, a folder backed up apart
             // from the database (PersonalData:ErasureLogDirectory); without one the kernel refuses to erase.
@@ -102,6 +104,7 @@ public static partial class NewDayHost
                 {
                     Time = services.GetRequiredService<TimeProvider>(),
                     MigrateOnFirstUse = migrate,
+                    MaxTransactionCatchUp = maxTransactionCatchUp,
                     RecordSinks = [.. services.GetServices<IRecordCommitSink>()],
                     PersonalDataKeys = keys,
                     ErasureLog = erasureLog,
@@ -120,6 +123,13 @@ public static partial class NewDayHost
 
             // Runs due schedule occurrences as their principals (#38); stateless, so every replica may run one.
             builder.Services.AddHostedService<ScheduleWorker>();
+
+            // A schedule whose latest occurrence was refused is a queue item (spec currencies §8 decision 8, #740), on hosts
+            // where SchedulerModule is installed: it declares the list index the source pages (§8.9).
+            if (catalog.ListIndexes.ContainsKey(ScheduleReadNames.OpenRefusals))
+            {
+                builder.Services.AddSingleton<IQueueSource>(_ => new ScheduleQueueSource(ErrorTexts.For(catalog)));
+            }
         }
 
         // Browsers may call the API and the token service from the listed web app origins (bearer tokens, no cookies).
@@ -174,6 +184,33 @@ public static partial class NewDayHost
     // Not "newday-web": that is identity's own policy (origins of the web client's redirect URIs, ADR 0008
     // item 11). This one adds explicitly configured origins, for the API too, and works without identity.
     private const string CorsPolicy = "newday-configured-origins";
+
+    /// <summary>
+    /// Configuration key of the most empty transactions the kernel's migration (<c>NewDay.Server migrate</c>, and the
+    /// server's own on startup) may run to move the database server's transaction counter past the transaction ids
+    /// stored in the kernel's tables, as after a restore onto another server (#430). Default
+    /// <see cref="KernelSchema.DefaultMaxTransactionCatchUp"/>; 0 never moves the counter; at most
+    /// <see cref="KernelSchema.MaxTransactionCatchUpCeiling"/>.
+    /// </summary>
+    public const string MaxTransactionCatchUpKey = "Database:MaxTransactionCatchUp";
+
+    /// <summary>The value of <see cref="MaxTransactionCatchUpKey"/>, or <see cref="KernelSchema.DefaultMaxTransactionCatchUp"/> when it is not set.</summary>
+    /// <param name="configuration">The host's or the migration job's configuration.</param>
+    /// <exception cref="InvalidOperationException">The setting is not a whole number from 0 to <see cref="KernelSchema.MaxTransactionCatchUpCeiling"/>.</exception>
+    public static long MaxTransactionCatchUp(IConfiguration configuration)
+    {
+        ArgumentNullException.ThrowIfNull(configuration);
+        if (configuration[MaxTransactionCatchUpKey] is not { Length: > 0 } text)
+        {
+            return KernelSchema.DefaultMaxTransactionCatchUp;
+        }
+
+        return long.TryParse(text, System.Globalization.NumberStyles.None, System.Globalization.CultureInfo.InvariantCulture, out var value)
+            && value <= KernelSchema.MaxTransactionCatchUpCeiling
+            ? value
+            : throw new InvalidOperationException(
+                $"{MaxTransactionCatchUpKey} must be a whole number of empty transactions from 0 to {KernelSchema.MaxTransactionCatchUpCeiling.ToString(System.Globalization.CultureInfo.InvariantCulture)}, not '{text}'.");
+    }
 
     /// <summary>
     /// <c>Database:MigrateOnStartup</c>: whether the server creates or upgrades tables itself (default true). Modules with

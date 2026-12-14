@@ -2,7 +2,7 @@
   "openapi": "3.1.0",
   "info": {
     "title": "New Day ERP",
-    "version": "sha256:09fa5b5e32ec876a",
+    "version": "sha256:463955f7110546cb",
     "description": "Every state change is a typed command. Each command can be simulated before it is executed; both return the same result shape."
   },
   "paths": {
@@ -16030,6 +16030,1112 @@
           }
         },
         "x-requires-reason": true
+      }
+    },
+    "/commands/follow-up.complete": {
+      "post": {
+        "operationId": "follow_up_complete",
+        "summary": "Done",
+        "description": "Done. Executes and commits the command.",
+        "tags": [
+          "sales-assistant"
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/follow-up.complete"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Executed (or the stored result of an earlier execution with the same commandId).",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/CommandResult"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "The input is not valid JSON or does not match the schema (contract.invalid-payload), or names an unknown command in a plan.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Not signed in (auth.unauthenticated).",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "The caller may not use the command.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "No such command (contract.unknown-command).",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Refused: the result carries the typed errors; nothing was committed.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/CommandResult"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "No kernel is configured (contract.kernel-unavailable).",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/commands/follow-up.complete/simulate": {
+      "post": {
+        "operationId": "follow_up_complete_simulate",
+        "summary": "Done (simulate)",
+        "description": "Simulates the command: the same result an execution would give now. Nothing is written; numbers are previewed, not consumed.",
+        "tags": [
+          "sales-assistant"
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/follow-up.complete"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Simulated; nothing was written.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/CommandResult"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "The input is not valid JSON or does not match the schema (contract.invalid-payload), or names an unknown command in a plan.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Not signed in (auth.unauthenticated).",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "The caller may not use the command.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "No such command (contract.unknown-command).",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Refused: the result carries the typed errors; nothing was committed.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/CommandResult"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "No kernel is configured (contract.kernel-unavailable).",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/commands/follow-up.dismiss": {
+      "post": {
+        "operationId": "follow_up_dismiss",
+        "summary": "Not relevant",
+        "description": "Not relevant. Executes and commits the command.",
+        "tags": [
+          "sales-assistant"
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/follow-up.dismiss"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Executed (or the stored result of an earlier execution with the same commandId).",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/CommandResult"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "The input is not valid JSON or does not match the schema (contract.invalid-payload), or names an unknown command in a plan.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Not signed in (auth.unauthenticated).",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "The caller may not use the command.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "No such command (contract.unknown-command).",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Refused: the result carries the typed errors; nothing was committed.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/CommandResult"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "No kernel is configured (contract.kernel-unavailable).",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/commands/follow-up.dismiss/simulate": {
+      "post": {
+        "operationId": "follow_up_dismiss_simulate",
+        "summary": "Not relevant (simulate)",
+        "description": "Simulates the command: the same result an execution would give now. Nothing is written; numbers are previewed, not consumed.",
+        "tags": [
+          "sales-assistant"
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/follow-up.dismiss"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Simulated; nothing was written.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/CommandResult"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "The input is not valid JSON or does not match the schema (contract.invalid-payload), or names an unknown command in a plan.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Not signed in (auth.unauthenticated).",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "The caller may not use the command.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "No such command (contract.unknown-command).",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Refused: the result carries the typed errors; nothing was committed.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/CommandResult"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "No kernel is configured (contract.kernel-unavailable).",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/commands/follow-up.record": {
+      "post": {
+        "operationId": "follow_up_record",
+        "summary": "Record follow-ups",
+        "description": "Record follow-ups. Executes and commits the command.",
+        "tags": [
+          "sales-assistant"
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/follow-up.record"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Executed (or the stored result of an earlier execution with the same commandId).",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/CommandResult"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "The input is not valid JSON or does not match the schema (contract.invalid-payload), or names an unknown command in a plan.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Not signed in (auth.unauthenticated).",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "The caller may not use the command.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "No such command (contract.unknown-command).",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Refused: the result carries the typed errors; nothing was committed.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/CommandResult"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "No kernel is configured (contract.kernel-unavailable).",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/commands/follow-up.record/simulate": {
+      "post": {
+        "operationId": "follow_up_record_simulate",
+        "summary": "Record follow-ups (simulate)",
+        "description": "Simulates the command: the same result an execution would give now. Nothing is written; numbers are previewed, not consumed.",
+        "tags": [
+          "sales-assistant"
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/follow-up.record"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Simulated; nothing was written.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/CommandResult"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "The input is not valid JSON or does not match the schema (contract.invalid-payload), or names an unknown command in a plan.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Not signed in (auth.unauthenticated).",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "The caller may not use the command.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "No such command (contract.unknown-command).",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Refused: the result carries the typed errors; nothing was committed.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/CommandResult"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "No kernel is configured (contract.kernel-unavailable).",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/commands/follow-up.reopen": {
+      "post": {
+        "operationId": "follow_up_reopen",
+        "summary": "Reopen",
+        "description": "Reopen. Executes and commits the command.",
+        "tags": [
+          "sales-assistant"
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/follow-up.reopen"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Executed (or the stored result of an earlier execution with the same commandId).",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/CommandResult"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "The input is not valid JSON or does not match the schema (contract.invalid-payload), or names an unknown command in a plan.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Not signed in (auth.unauthenticated).",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "The caller may not use the command.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "No such command (contract.unknown-command).",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Refused: the result carries the typed errors; nothing was committed.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/CommandResult"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "No kernel is configured (contract.kernel-unavailable).",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/commands/follow-up.reopen/simulate": {
+      "post": {
+        "operationId": "follow_up_reopen_simulate",
+        "summary": "Reopen (simulate)",
+        "description": "Simulates the command: the same result an execution would give now. Nothing is written; numbers are previewed, not consumed.",
+        "tags": [
+          "sales-assistant"
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/follow-up.reopen"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Simulated; nothing was written.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/CommandResult"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "The input is not valid JSON or does not match the schema (contract.invalid-payload), or names an unknown command in a plan.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Not signed in (auth.unauthenticated).",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "The caller may not use the command.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "No such command (contract.unknown-command).",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Refused: the result carries the typed errors; nothing was committed.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/CommandResult"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "No kernel is configured (contract.kernel-unavailable).",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/commands/follow-up.set-settings": {
+      "post": {
+        "operationId": "follow_up_set_settings",
+        "summary": "Sales assistant settings",
+        "description": "Sales assistant settings. Executes and commits the command. A reason is required: give provenance.reason.",
+        "tags": [
+          "sales-assistant"
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/follow-up.set-settings"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Executed (or the stored result of an earlier execution with the same commandId).",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/CommandResult"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "The input is not valid JSON or does not match the schema (contract.invalid-payload), or names an unknown command in a plan.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Not signed in (auth.unauthenticated).",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "The caller may not use the command.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "No such command (contract.unknown-command).",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Refused: the result carries the typed errors; nothing was committed.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/CommandResult"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "No kernel is configured (contract.kernel-unavailable).",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          }
+        },
+        "x-requires-reason": true
+      }
+    },
+    "/commands/follow-up.set-settings/simulate": {
+      "post": {
+        "operationId": "follow_up_set_settings_simulate",
+        "summary": "Sales assistant settings (simulate)",
+        "description": "Simulates the command: the same result an execution would give now. Nothing is written; numbers are previewed, not consumed.",
+        "tags": [
+          "sales-assistant"
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/follow-up.set-settings"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Simulated; nothing was written.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/CommandResult"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "The input is not valid JSON or does not match the schema (contract.invalid-payload), or names an unknown command in a plan.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Not signed in (auth.unauthenticated).",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "The caller may not use the command.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "No such command (contract.unknown-command).",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Refused: the result carries the typed errors; nothing was committed.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/CommandResult"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "No kernel is configured (contract.kernel-unavailable).",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          }
+        },
+        "x-requires-reason": true
+      }
+    },
+    "/commands/follow-up.snooze": {
+      "post": {
+        "operationId": "follow_up_snooze",
+        "summary": "Snooze",
+        "description": "Snooze. Executes and commits the command.",
+        "tags": [
+          "sales-assistant"
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/follow-up.snooze"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Executed (or the stored result of an earlier execution with the same commandId).",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/CommandResult"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "The input is not valid JSON or does not match the schema (contract.invalid-payload), or names an unknown command in a plan.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Not signed in (auth.unauthenticated).",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "The caller may not use the command.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "No such command (contract.unknown-command).",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Refused: the result carries the typed errors; nothing was committed.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/CommandResult"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "No kernel is configured (contract.kernel-unavailable).",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/commands/follow-up.snooze/simulate": {
+      "post": {
+        "operationId": "follow_up_snooze_simulate",
+        "summary": "Snooze (simulate)",
+        "description": "Simulates the command: the same result an execution would give now. Nothing is written; numbers are previewed, not consumed.",
+        "tags": [
+          "sales-assistant"
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/follow-up.snooze"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Simulated; nothing was written.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/CommandResult"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "The input is not valid JSON or does not match the schema (contract.invalid-payload), or names an unknown command in a plan.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Not signed in (auth.unauthenticated).",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "The caller may not use the command.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "No such command (contract.unknown-command).",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Refused: the result carries the typed errors; nothing was committed.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/CommandResult"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "No kernel is configured (contract.kernel-unavailable).",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          }
+        }
       }
     },
     "/commands/identity.assign-role": {
@@ -37806,6 +38912,190 @@
         }
       }
     },
+    "/commands/sales-account.set": {
+      "post": {
+        "operationId": "sales_account_set",
+        "summary": "Set salesperson",
+        "description": "Set salesperson. Executes and commits the command.",
+        "tags": [
+          "sales-assistant"
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/sales-account.set"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Executed (or the stored result of an earlier execution with the same commandId).",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/CommandResult"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "The input is not valid JSON or does not match the schema (contract.invalid-payload), or names an unknown command in a plan.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Not signed in (auth.unauthenticated).",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "The caller may not use the command.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "No such command (contract.unknown-command).",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Refused: the result carries the typed errors; nothing was committed.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/CommandResult"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "No kernel is configured (contract.kernel-unavailable).",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/commands/sales-account.set/simulate": {
+      "post": {
+        "operationId": "sales_account_set_simulate",
+        "summary": "Set salesperson (simulate)",
+        "description": "Simulates the command: the same result an execution would give now. Nothing is written; numbers are previewed, not consumed.",
+        "tags": [
+          "sales-assistant"
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/sales-account.set"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Simulated; nothing was written.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/CommandResult"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "The input is not valid JSON or does not match the schema (contract.invalid-payload), or names an unknown command in a plan.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Not signed in (auth.unauthenticated).",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "The caller may not use the command.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "No such command (contract.unknown-command).",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Refused: the result carries the typed errors; nothing was committed.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/CommandResult"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "No kernel is configured (contract.kernel-unavailable).",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/commands/sales.accept-quote": {
       "post": {
         "operationId": "sales_accept_quote",
@@ -50847,7 +52137,7 @@
             "name": "filters",
             "in": "query",
             "required": false,
-            "description": "The lookup's filters by name as query parameters, each once, e.g. ?partyId=… on open-item; GET /contracts lists each lookup's filters. Filters per lookup: open-item: partyId, partyOf; bin: locationCode; lot: itemNo; purchase-order-line: orderNo; purchase-receipt-to-invoice: vendorId; purchase-receipt-line-to-invoice: receiptNo; purchase-return-to-credit: vendorId; purchase-return-line-to-credit: returnShipmentNo; sales-order-line: orderNo; sales-shipment-to-invoice: customerId; sales-shipment-line-to-invoice: shipmentNo; production-component-line: orderNo; production-operation: orderNo; production-output-line: orderNo; production-component-lot: orderNo, componentLineNo; bom-version: itemNo, status, alternative; routing-version: itemNo, status.",
+            "description": "The lookup's filters by name as query parameters, each once, e.g. ?partyId=… on open-item; GET /contracts lists each lookup's filters. Filters per lookup: follow-up.target-contact: targetId; open-item: partyId, partyOf; bin: locationCode; lot: itemNo; purchase-order-line: orderNo; purchase-receipt-to-invoice: vendorId; purchase-receipt-line-to-invoice: receiptNo; purchase-return-to-credit: vendorId; purchase-return-line-to-credit: returnShipmentNo; sales-order-line: orderNo; sales-shipment-to-invoice: customerId; sales-shipment-line-to-invoice: shipmentNo; production-component-line: orderNo; production-operation: orderNo; production-output-line: orderNo; production-component-lot: orderNo, componentLineNo; bom-version: itemNo, status, alternative; routing-version: itemNo, status.",
             "style": "form",
             "explode": true,
             "schema": {
@@ -51197,6 +52487,90 @@
           },
           "401": {
             "description": "Not signed in.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/follow-ups/preview": {
+      "post": {
+        "operationId": "preview_follow_ups",
+        "summary": "Preview follow-ups",
+        "description": "The signals follow-up.record would be given for a day (asOf, default today) with the stored settings or unsaved ones, each marked open, refresh or unchanged, and the open follow-ups it would resolve. Works while the sales assistant is off. Writes nothing. A salesperson sees only their own signals; follow-up.manage-all sees every one.",
+        "tags": [
+          "sales-assistant"
+        ],
+        "x-operation": "follow-up.preview",
+        "x-scope": "crm.write",
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/FollowUpPreviewRequest"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "The signals and the follow-ups that would resolve.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/FollowUpPreviewResult"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "The request is refused (follow-up.settings-invalid, follow-up.activity-not-ready, or a company decision rule's kernel.rule-provider-missing, kernel.rule-provider-failed, kernel.rule-result-invalid, kernel.rule-reads-exceeded).",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Not signed in (auth.unauthenticated).",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "The caller has no membership (auth.no-membership) or no role in the company (auth.not-permitted).",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "The read would exceed the row cap (read.too-many-rows).",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "No kernel is configured on this server (read.not-available).",
             "content": {
               "application/json": {
                 "schema": {
@@ -54042,6 +55416,17 @@
                         "x-labels": {
                           "en": "Closing"
                         }
+                      },
+                      "kind": {
+                        "title": "Kind",
+                        "type": [
+                          "string",
+                          "null"
+                        ],
+                        "default": null,
+                        "x-labels": {
+                          "en": "Kind"
+                        }
                       }
                     },
                     "required": [
@@ -56261,6 +57646,17 @@
                   "default": false,
                   "x-labels": {
                     "en": "Closing"
+                  }
+                },
+                "kind": {
+                  "title": "Kind",
+                  "type": [
+                    "string",
+                    "null"
+                  ],
+                  "default": null,
+                  "x-labels": {
+                    "en": "Kind"
                   }
                 }
               },
@@ -65296,6 +66692,929 @@
         "x-hints": {
           "en": "Turns on a preview feature for the whole organisation.",
           "et": "Lülitab eelvaate funktsiooni sisse kogu organisatsioonile."
+        }
+      },
+      "follow-up.complete": {
+        "title": "Done",
+        "x-contract": "follow-up.complete",
+        "x-module": "sales-assistant",
+        "type": "object",
+        "properties": {
+          "followUpIds": {
+            "title": "Follow-ups",
+            "type": "array",
+            "items": {
+              "type": "string",
+              "format": "uuid"
+            },
+            "x-labels": {
+              "en": "Follow-ups",
+              "et": "Järelkontaktid"
+            }
+          },
+          "interactionId": {
+            "title": "Interaction",
+            "type": "string",
+            "format": "uuid",
+            "x-labels": {
+              "en": "Interaction",
+              "et": "Suhtlus"
+            }
+          },
+          "commandId": {
+            "title": "Command id",
+            "description": "Idempotency key: a new UUID for each intent, reused unchanged when the same command is retried.",
+            "type": "string",
+            "format": "uuid",
+            "x-labels": {
+              "en": "Command id"
+            },
+            "x-hints": {
+              "en": "Idempotency key: a new UUID for each intent, reused unchanged when the same command is retried."
+            }
+          },
+          "provenance": {
+            "$ref": "#/components/schemas/Provenance"
+          }
+        },
+        "required": [
+          "followUpIds",
+          "interactionId",
+          "commandId"
+        ],
+        "additionalProperties": false,
+        "x-labels": {
+          "en": "Done",
+          "et": "Tehtud"
+        }
+      },
+      "follow-up.dismiss": {
+        "title": "Not relevant",
+        "x-contract": "follow-up.dismiss",
+        "x-module": "sales-assistant",
+        "type": "object",
+        "properties": {
+          "followUpId": {
+            "title": "Follow-up",
+            "type": "string",
+            "format": "uuid",
+            "x-labels": {
+              "en": "Follow-up",
+              "et": "Järelkontakt"
+            }
+          },
+          "reason": {
+            "title": "Reason",
+            "enum": [
+              "not-interested",
+              "seasonal",
+              "wrong-contact",
+              "no-longer-customer",
+              "already-handled",
+              "other"
+            ],
+            "x-labels": {
+              "en": "Reason",
+              "et": "Põhjus"
+            }
+          },
+          "commandId": {
+            "title": "Command id",
+            "description": "Idempotency key: a new UUID for each intent, reused unchanged when the same command is retried.",
+            "type": "string",
+            "format": "uuid",
+            "x-labels": {
+              "en": "Command id"
+            },
+            "x-hints": {
+              "en": "Idempotency key: a new UUID for each intent, reused unchanged when the same command is retried."
+            }
+          },
+          "provenance": {
+            "$ref": "#/components/schemas/Provenance"
+          }
+        },
+        "required": [
+          "followUpId",
+          "reason",
+          "commandId"
+        ],
+        "additionalProperties": false,
+        "x-labels": {
+          "en": "Not relevant",
+          "et": "Pole asjakohane"
+        }
+      },
+      "follow-up.record": {
+        "title": "Record follow-ups",
+        "x-contract": "follow-up.record",
+        "x-module": "sales-assistant",
+        "type": "object",
+        "properties": {
+          "asOf": {
+            "title": "As of",
+            "type": "string",
+            "format": "date",
+            "x-labels": {
+              "en": "As of",
+              "et": "Seisuga"
+            }
+          },
+          "signals": {
+            "title": "Signals",
+            "type": "array",
+            "items": {
+              "type": "object",
+              "properties": {
+                "target": {
+                  "title": "Target",
+                  "type": "object",
+                  "properties": {
+                    "kind": {
+                      "title": "Kind",
+                      "enum": [
+                        "customer",
+                        "contact"
+                      ],
+                      "x-labels": {
+                        "en": "Kind"
+                      }
+                    },
+                    "id": {
+                      "title": "Id",
+                      "type": "string",
+                      "format": "uuid",
+                      "x-labels": {
+                        "en": "Id"
+                      }
+                    }
+                  },
+                  "required": [
+                    "kind",
+                    "id"
+                  ],
+                  "additionalProperties": false,
+                  "x-labels": {
+                    "en": "Target"
+                  }
+                },
+                "kind": {
+                  "title": "Kind",
+                  "enum": [
+                    "quote-follow-up",
+                    "quote-expiring",
+                    "opportunity-overdue",
+                    "opportunity-idle",
+                    "order-rhythm",
+                    "turnover-drop",
+                    "product-group-lost",
+                    "key-customer-no-meeting",
+                    "seasonal"
+                  ],
+                  "x-labels": {
+                    "en": "Kind"
+                  }
+                },
+                "subjectId": {
+                  "title": "Subject id",
+                  "type": [
+                    "string",
+                    "null"
+                  ],
+                  "format": "uuid",
+                  "x-labels": {
+                    "en": "Subject id"
+                  }
+                },
+                "subjectKey": {
+                  "title": "Subject key",
+                  "type": [
+                    "string",
+                    "null"
+                  ],
+                  "x-labels": {
+                    "en": "Subject key"
+                  }
+                },
+                "ownerId": {
+                  "title": "Owner id",
+                  "type": [
+                    "string",
+                    "null"
+                  ],
+                  "x-labels": {
+                    "en": "Owner id"
+                  }
+                },
+                "score": {
+                  "title": "Score",
+                  "type": "integer",
+                  "x-labels": {
+                    "en": "Score"
+                  }
+                },
+                "facts": {
+                  "title": "Facts",
+                  "type": "object",
+                  "properties": {
+                    "quoteId": {
+                      "title": "Quote id",
+                      "type": [
+                        "string",
+                        "null"
+                      ],
+                      "format": "uuid",
+                      "default": null,
+                      "x-labels": {
+                        "en": "Quote id"
+                      }
+                    },
+                    "quoteNo": {
+                      "title": "Quote no",
+                      "type": [
+                        "string",
+                        "null"
+                      ],
+                      "default": null,
+                      "x-labels": {
+                        "en": "Quote no"
+                      }
+                    },
+                    "quoteDate": {
+                      "title": "Quote date",
+                      "type": [
+                        "string",
+                        "null"
+                      ],
+                      "format": "date",
+                      "default": null,
+                      "x-labels": {
+                        "en": "Quote date"
+                      }
+                    },
+                    "validUntil": {
+                      "title": "Valid until",
+                      "type": [
+                        "string",
+                        "null"
+                      ],
+                      "format": "date",
+                      "default": null,
+                      "x-labels": {
+                        "en": "Valid until"
+                      }
+                    },
+                    "lastContactOn": {
+                      "title": "Last contact on",
+                      "type": [
+                        "string",
+                        "null"
+                      ],
+                      "format": "date",
+                      "default": null,
+                      "x-labels": {
+                        "en": "Last contact on"
+                      }
+                    },
+                    "opportunityId": {
+                      "title": "Opportunity id",
+                      "type": [
+                        "string",
+                        "null"
+                      ],
+                      "format": "uuid",
+                      "default": null,
+                      "x-labels": {
+                        "en": "Opportunity id"
+                      }
+                    },
+                    "expectedCloseDate": {
+                      "title": "Expected close date",
+                      "type": [
+                        "string",
+                        "null"
+                      ],
+                      "format": "date",
+                      "default": null,
+                      "x-labels": {
+                        "en": "Expected close date"
+                      }
+                    },
+                    "createdOn": {
+                      "title": "Created on",
+                      "type": [
+                        "string",
+                        "null"
+                      ],
+                      "format": "date",
+                      "default": null,
+                      "x-labels": {
+                        "en": "Created on"
+                      }
+                    },
+                    "lastOrderOn": {
+                      "title": "Last order on",
+                      "type": [
+                        "string",
+                        "null"
+                      ],
+                      "format": "date",
+                      "default": null,
+                      "x-labels": {
+                        "en": "Last order on"
+                      }
+                    },
+                    "usualIntervalDays": {
+                      "title": "Usual interval days",
+                      "type": [
+                        "integer",
+                        "null"
+                      ],
+                      "default": null,
+                      "x-labels": {
+                        "en": "Usual interval days"
+                      }
+                    },
+                    "basis": {
+                      "title": "Basis",
+                      "enum": [
+                        "auto",
+                        "orders",
+                        "invoices",
+                        null
+                      ],
+                      "default": null,
+                      "type": [
+                        "string",
+                        "null"
+                      ],
+                      "x-labels": {
+                        "en": "Basis"
+                      }
+                    },
+                    "quarterStart": {
+                      "title": "Quarter start",
+                      "type": [
+                        "string",
+                        "null"
+                      ],
+                      "format": "date",
+                      "default": null,
+                      "x-labels": {
+                        "en": "Quarter start"
+                      }
+                    },
+                    "netNow": {
+                      "title": "Net now",
+                      "type": [
+                        "number",
+                        "null"
+                      ],
+                      "default": null,
+                      "x-labels": {
+                        "en": "Net now"
+                      }
+                    },
+                    "netYearBefore": {
+                      "title": "Net year before",
+                      "type": [
+                        "number",
+                        "null"
+                      ],
+                      "default": null,
+                      "x-labels": {
+                        "en": "Net year before"
+                      }
+                    },
+                    "dropPercent": {
+                      "title": "Drop percent",
+                      "type": [
+                        "number",
+                        "null"
+                      ],
+                      "default": null,
+                      "x-labels": {
+                        "en": "Drop percent"
+                      }
+                    },
+                    "productGroup": {
+                      "title": "Product group",
+                      "type": [
+                        "string",
+                        "null"
+                      ],
+                      "default": null,
+                      "x-labels": {
+                        "en": "Product group"
+                      }
+                    },
+                    "lastInvoicedOn": {
+                      "title": "Last invoiced on",
+                      "type": [
+                        "string",
+                        "null"
+                      ],
+                      "format": "date",
+                      "default": null,
+                      "x-labels": {
+                        "en": "Last invoiced on"
+                      }
+                    },
+                    "reminderCode": {
+                      "title": "Reminder code",
+                      "type": [
+                        "string",
+                        "null"
+                      ],
+                      "default": null,
+                      "x-labels": {
+                        "en": "Reminder code"
+                      }
+                    },
+                    "dueOn": {
+                      "title": "Due on",
+                      "type": [
+                        "string",
+                        "null"
+                      ],
+                      "format": "date",
+                      "default": null,
+                      "x-labels": {
+                        "en": "Due on"
+                      }
+                    }
+                  },
+                  "additionalProperties": false,
+                  "x-labels": {
+                    "en": "Facts"
+                  }
+                }
+              },
+              "required": [
+                "target",
+                "kind",
+                "subjectId",
+                "subjectKey",
+                "ownerId",
+                "score",
+                "facts"
+              ],
+              "additionalProperties": false
+            },
+            "x-labels": {
+              "en": "Signals",
+              "et": "Signaalid"
+            }
+          },
+          "source": {
+            "title": "Source",
+            "type": "string",
+            "x-labels": {
+              "en": "Source",
+              "et": "Allikas"
+            }
+          },
+          "externalRef": {
+            "title": "External reference",
+            "type": [
+              "string",
+              "null"
+            ],
+            "default": null,
+            "x-labels": {
+              "en": "External reference",
+              "et": "Väline viide"
+            }
+          },
+          "commandId": {
+            "title": "Command id",
+            "description": "Idempotency key: a new UUID for each intent, reused unchanged when the same command is retried.",
+            "type": "string",
+            "format": "uuid",
+            "x-labels": {
+              "en": "Command id"
+            },
+            "x-hints": {
+              "en": "Idempotency key: a new UUID for each intent, reused unchanged when the same command is retried."
+            }
+          },
+          "provenance": {
+            "$ref": "#/components/schemas/Provenance"
+          }
+        },
+        "required": [
+          "asOf",
+          "signals",
+          "commandId",
+          "source"
+        ],
+        "additionalProperties": false,
+        "x-labels": {
+          "en": "Record follow-ups",
+          "et": "Salvesta järelkontaktid"
+        }
+      },
+      "follow-up.reopen": {
+        "title": "Reopen",
+        "x-contract": "follow-up.reopen",
+        "x-module": "sales-assistant",
+        "type": "object",
+        "properties": {
+          "followUpId": {
+            "title": "Follow-up",
+            "type": "string",
+            "format": "uuid",
+            "x-labels": {
+              "en": "Follow-up",
+              "et": "Järelkontakt"
+            }
+          },
+          "commandId": {
+            "title": "Command id",
+            "description": "Idempotency key: a new UUID for each intent, reused unchanged when the same command is retried.",
+            "type": "string",
+            "format": "uuid",
+            "x-labels": {
+              "en": "Command id"
+            },
+            "x-hints": {
+              "en": "Idempotency key: a new UUID for each intent, reused unchanged when the same command is retried."
+            }
+          },
+          "provenance": {
+            "$ref": "#/components/schemas/Provenance"
+          }
+        },
+        "required": [
+          "followUpId",
+          "commandId"
+        ],
+        "additionalProperties": false,
+        "x-labels": {
+          "en": "Reopen",
+          "et": "Ava uuesti"
+        }
+      },
+      "follow-up.set-settings": {
+        "title": "Sales assistant settings",
+        "x-contract": "follow-up.set-settings",
+        "x-module": "sales-assistant",
+        "type": "object",
+        "properties": {
+          "settings": {
+            "title": "Settings",
+            "type": "object",
+            "properties": {
+              "enabled": {
+                "title": "Enabled",
+                "type": "boolean",
+                "x-labels": {
+                  "en": "Enabled"
+                }
+              },
+              "recordSource": {
+                "title": "Record source",
+                "type": "string",
+                "x-labels": {
+                  "en": "Record source"
+                }
+              },
+              "rhythmBasis": {
+                "title": "Rhythm basis",
+                "enum": [
+                  "auto",
+                  "orders",
+                  "invoices"
+                ],
+                "x-labels": {
+                  "en": "Rhythm basis"
+                }
+              },
+              "rhythmMinDates": {
+                "title": "Rhythm min dates",
+                "type": "integer",
+                "x-labels": {
+                  "en": "Rhythm min dates"
+                }
+              },
+              "rhythmFactor": {
+                "title": "Rhythm factor",
+                "type": "number",
+                "x-labels": {
+                  "en": "Rhythm factor"
+                }
+              },
+              "rhythmMinDays": {
+                "title": "Rhythm min days",
+                "type": "integer",
+                "x-labels": {
+                  "en": "Rhythm min days"
+                }
+              },
+              "orderRhythm": {
+                "title": "Order rhythm",
+                "type": "boolean",
+                "x-labels": {
+                  "en": "Order rhythm"
+                }
+              },
+              "quoteFollowUp": {
+                "title": "Quote follow up",
+                "type": "boolean",
+                "x-labels": {
+                  "en": "Quote follow up"
+                }
+              },
+              "quoteFollowUpDays": {
+                "title": "Quote follow up days",
+                "type": "integer",
+                "x-labels": {
+                  "en": "Quote follow up days"
+                }
+              },
+              "quoteExpiring": {
+                "title": "Quote expiring",
+                "type": "boolean",
+                "x-labels": {
+                  "en": "Quote expiring"
+                }
+              },
+              "quoteExpiringDays": {
+                "title": "Quote expiring days",
+                "type": "integer",
+                "x-labels": {
+                  "en": "Quote expiring days"
+                }
+              },
+              "opportunityOverdue": {
+                "title": "Opportunity overdue",
+                "type": "boolean",
+                "x-labels": {
+                  "en": "Opportunity overdue"
+                }
+              },
+              "opportunityIdle": {
+                "title": "Opportunity idle",
+                "type": "boolean",
+                "x-labels": {
+                  "en": "Opportunity idle"
+                }
+              },
+              "opportunityIdleDays": {
+                "title": "Opportunity idle days",
+                "type": "integer",
+                "x-labels": {
+                  "en": "Opportunity idle days"
+                }
+              },
+              "turnoverDrop": {
+                "title": "Turnover drop",
+                "type": "boolean",
+                "x-labels": {
+                  "en": "Turnover drop"
+                }
+              },
+              "turnoverDropPercent": {
+                "title": "Turnover drop percent",
+                "type": "integer",
+                "x-labels": {
+                  "en": "Turnover drop percent"
+                }
+              },
+              "turnoverMinPrevious": {
+                "title": "Turnover min previous",
+                "type": "number",
+                "x-labels": {
+                  "en": "Turnover min previous"
+                }
+              },
+              "productGroupLost": {
+                "title": "Product group lost",
+                "type": "boolean",
+                "x-labels": {
+                  "en": "Product group lost"
+                }
+              },
+              "keyCustomerNoMeeting": {
+                "title": "Key customer no meeting",
+                "type": "boolean",
+                "x-labels": {
+                  "en": "Key customer no meeting"
+                }
+              },
+              "keyCustomerMeetingDays": {
+                "title": "Key customer meeting days",
+                "type": "integer",
+                "x-labels": {
+                  "en": "Key customer meeting days"
+                }
+              },
+              "keyCustomerTopN": {
+                "title": "Key customer top n",
+                "type": [
+                  "integer",
+                  "null"
+                ],
+                "x-labels": {
+                  "en": "Key customer top n"
+                }
+              },
+              "overdueSuppressDays": {
+                "title": "Overdue suppress days",
+                "type": "integer",
+                "x-labels": {
+                  "en": "Overdue suppress days"
+                }
+              },
+              "doneCooldownDays": {
+                "title": "Done cooldown days",
+                "type": "integer",
+                "x-labels": {
+                  "en": "Done cooldown days"
+                }
+              },
+              "dismissDays": {
+                "title": "Dismiss days",
+                "type": "integer",
+                "x-labels": {
+                  "en": "Dismiss days"
+                }
+              },
+              "seasonal": {
+                "title": "Seasonal",
+                "type": "array",
+                "items": {
+                  "type": "object",
+                  "properties": {
+                    "code": {
+                      "title": "Code",
+                      "type": "string",
+                      "x-labels": {
+                        "en": "Code"
+                      }
+                    },
+                    "name": {
+                      "title": "Name",
+                      "type": "string",
+                      "x-labels": {
+                        "en": "Name"
+                      }
+                    },
+                    "month": {
+                      "title": "Month",
+                      "type": "integer",
+                      "x-labels": {
+                        "en": "Month"
+                      }
+                    },
+                    "day": {
+                      "title": "Day",
+                      "type": "integer",
+                      "x-labels": {
+                        "en": "Day"
+                      }
+                    },
+                    "leadDays": {
+                      "title": "Lead days",
+                      "type": "integer",
+                      "x-labels": {
+                        "en": "Lead days"
+                      }
+                    },
+                    "keyCustomersOnly": {
+                      "title": "Key customers only",
+                      "type": "boolean",
+                      "x-labels": {
+                        "en": "Key customers only"
+                      }
+                    }
+                  },
+                  "required": [
+                    "code",
+                    "name",
+                    "month",
+                    "day",
+                    "leadDays",
+                    "keyCustomersOnly"
+                  ],
+                  "additionalProperties": false
+                },
+                "x-labels": {
+                  "en": "Seasonal"
+                }
+              }
+            },
+            "required": [
+              "enabled",
+              "recordSource",
+              "rhythmBasis",
+              "rhythmMinDates",
+              "rhythmFactor",
+              "rhythmMinDays",
+              "orderRhythm",
+              "quoteFollowUp",
+              "quoteFollowUpDays",
+              "quoteExpiring",
+              "quoteExpiringDays",
+              "opportunityOverdue",
+              "opportunityIdle",
+              "opportunityIdleDays",
+              "turnoverDrop",
+              "turnoverDropPercent",
+              "turnoverMinPrevious",
+              "productGroupLost",
+              "keyCustomerNoMeeting",
+              "keyCustomerMeetingDays",
+              "keyCustomerTopN",
+              "overdueSuppressDays",
+              "doneCooldownDays",
+              "dismissDays",
+              "seasonal"
+            ],
+            "additionalProperties": false,
+            "x-labels": {
+              "en": "Settings",
+              "et": "Seaded"
+            }
+          },
+          "commandId": {
+            "title": "Command id",
+            "description": "Idempotency key: a new UUID for each intent, reused unchanged when the same command is retried.",
+            "type": "string",
+            "format": "uuid",
+            "x-labels": {
+              "en": "Command id"
+            },
+            "x-hints": {
+              "en": "Idempotency key: a new UUID for each intent, reused unchanged when the same command is retried."
+            }
+          },
+          "provenance": {
+            "$ref": "#/components/schemas/Provenance"
+          }
+        },
+        "required": [
+          "settings",
+          "commandId"
+        ],
+        "additionalProperties": false,
+        "x-labels": {
+          "en": "Sales assistant settings",
+          "et": "Müügiabi seaded"
+        }
+      },
+      "follow-up.snooze": {
+        "title": "Snooze",
+        "x-contract": "follow-up.snooze",
+        "x-module": "sales-assistant",
+        "type": "object",
+        "properties": {
+          "followUpIds": {
+            "title": "Follow-ups",
+            "type": "array",
+            "items": {
+              "type": "string",
+              "format": "uuid"
+            },
+            "x-labels": {
+              "en": "Follow-ups",
+              "et": "Järelkontaktid"
+            }
+          },
+          "until": {
+            "title": "Until",
+            "type": "string",
+            "format": "date",
+            "x-labels": {
+              "en": "Until",
+              "et": "Kuni"
+            }
+          },
+          "commandId": {
+            "title": "Command id",
+            "description": "Idempotency key: a new UUID for each intent, reused unchanged when the same command is retried.",
+            "type": "string",
+            "format": "uuid",
+            "x-labels": {
+              "en": "Command id"
+            },
+            "x-hints": {
+              "en": "Idempotency key: a new UUID for each intent, reused unchanged when the same command is retried."
+            }
+          },
+          "provenance": {
+            "$ref": "#/components/schemas/Provenance"
+          }
+        },
+        "required": [
+          "followUpIds",
+          "until",
+          "commandId"
+        ],
+        "additionalProperties": false,
+        "x-labels": {
+          "en": "Snooze",
+          "et": "Lükka edasi"
         }
       },
       "identity.assign-role": {
@@ -78079,6 +80398,80 @@
           "et": "Valib, kes vastab ettevõtte otsustusreeglile: sisseehitatud reegel või paigaldatud pakkuja."
         }
       },
+      "sales-account.set": {
+        "title": "Set salesperson",
+        "x-contract": "sales-account.set",
+        "x-module": "sales-assistant",
+        "type": "object",
+        "properties": {
+          "customerId": {
+            "title": "Customer",
+            "type": "string",
+            "format": "uuid",
+            "x-labels": {
+              "en": "Customer",
+              "et": "Klient"
+            }
+          },
+          "ownerId": {
+            "title": "Salesperson",
+            "type": [
+              "string",
+              "null"
+            ],
+            "default": null,
+            "x-labels": {
+              "en": "Salesperson",
+              "et": "Müügiesindaja"
+            }
+          },
+          "key": {
+            "title": "Key customer",
+            "type": [
+              "boolean",
+              "null"
+            ],
+            "default": null,
+            "x-labels": {
+              "en": "Key customer",
+              "et": "Võtmeklient"
+            }
+          },
+          "clearOwner": {
+            "title": "Clear salesperson",
+            "type": "boolean",
+            "default": false,
+            "x-labels": {
+              "en": "Clear salesperson",
+              "et": "Eemalda müügiesindaja"
+            }
+          },
+          "commandId": {
+            "title": "Command id",
+            "description": "Idempotency key: a new UUID for each intent, reused unchanged when the same command is retried.",
+            "type": "string",
+            "format": "uuid",
+            "x-labels": {
+              "en": "Command id"
+            },
+            "x-hints": {
+              "en": "Idempotency key: a new UUID for each intent, reused unchanged when the same command is retried."
+            }
+          },
+          "provenance": {
+            "$ref": "#/components/schemas/Provenance"
+          }
+        },
+        "required": [
+          "customerId",
+          "commandId"
+        ],
+        "additionalProperties": false,
+        "x-labels": {
+          "en": "Set salesperson",
+          "et": "Määra müügiesindaja"
+        }
+      },
       "sales.accept-quote": {
         "title": "Accept quote",
         "x-contract": "sales.accept-quote",
@@ -86102,6 +88495,738 @@
           "en": "Person only. Reopens a closed fiscal year: its last period opens again and its closing entry is reversed on the same date.",
           "et": "Ainult inimene. Avab suletud majandusaasta uuesti: selle viimane periood avatakse ja sulgemiskanne tühistatakse sama kuupäevaga."
         }
+      },
+      "FollowUpPreviewRequest": {
+        "type": "object",
+        "properties": {
+          "asOf": {
+            "title": "As of",
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "date",
+            "x-labels": {
+              "en": "As of"
+            }
+          },
+          "settings": {
+            "title": "Settings",
+            "type": [
+              "object",
+              "null"
+            ],
+            "properties": {
+              "enabled": {
+                "title": "Enabled",
+                "type": "boolean",
+                "x-labels": {
+                  "en": "Enabled"
+                }
+              },
+              "recordSource": {
+                "title": "Record source",
+                "type": "string",
+                "x-labels": {
+                  "en": "Record source"
+                }
+              },
+              "rhythmBasis": {
+                "title": "Rhythm basis",
+                "enum": [
+                  "auto",
+                  "orders",
+                  "invoices"
+                ],
+                "x-labels": {
+                  "en": "Rhythm basis"
+                }
+              },
+              "rhythmMinDates": {
+                "title": "Rhythm min dates",
+                "type": "integer",
+                "x-labels": {
+                  "en": "Rhythm min dates"
+                }
+              },
+              "rhythmFactor": {
+                "title": "Rhythm factor",
+                "type": "number",
+                "x-labels": {
+                  "en": "Rhythm factor"
+                }
+              },
+              "rhythmMinDays": {
+                "title": "Rhythm min days",
+                "type": "integer",
+                "x-labels": {
+                  "en": "Rhythm min days"
+                }
+              },
+              "orderRhythm": {
+                "title": "Order rhythm",
+                "type": "boolean",
+                "x-labels": {
+                  "en": "Order rhythm"
+                }
+              },
+              "quoteFollowUp": {
+                "title": "Quote follow up",
+                "type": "boolean",
+                "x-labels": {
+                  "en": "Quote follow up"
+                }
+              },
+              "quoteFollowUpDays": {
+                "title": "Quote follow up days",
+                "type": "integer",
+                "x-labels": {
+                  "en": "Quote follow up days"
+                }
+              },
+              "quoteExpiring": {
+                "title": "Quote expiring",
+                "type": "boolean",
+                "x-labels": {
+                  "en": "Quote expiring"
+                }
+              },
+              "quoteExpiringDays": {
+                "title": "Quote expiring days",
+                "type": "integer",
+                "x-labels": {
+                  "en": "Quote expiring days"
+                }
+              },
+              "opportunityOverdue": {
+                "title": "Opportunity overdue",
+                "type": "boolean",
+                "x-labels": {
+                  "en": "Opportunity overdue"
+                }
+              },
+              "opportunityIdle": {
+                "title": "Opportunity idle",
+                "type": "boolean",
+                "x-labels": {
+                  "en": "Opportunity idle"
+                }
+              },
+              "opportunityIdleDays": {
+                "title": "Opportunity idle days",
+                "type": "integer",
+                "x-labels": {
+                  "en": "Opportunity idle days"
+                }
+              },
+              "turnoverDrop": {
+                "title": "Turnover drop",
+                "type": "boolean",
+                "x-labels": {
+                  "en": "Turnover drop"
+                }
+              },
+              "turnoverDropPercent": {
+                "title": "Turnover drop percent",
+                "type": "integer",
+                "x-labels": {
+                  "en": "Turnover drop percent"
+                }
+              },
+              "turnoverMinPrevious": {
+                "title": "Turnover min previous",
+                "type": "number",
+                "x-labels": {
+                  "en": "Turnover min previous"
+                }
+              },
+              "productGroupLost": {
+                "title": "Product group lost",
+                "type": "boolean",
+                "x-labels": {
+                  "en": "Product group lost"
+                }
+              },
+              "keyCustomerNoMeeting": {
+                "title": "Key customer no meeting",
+                "type": "boolean",
+                "x-labels": {
+                  "en": "Key customer no meeting"
+                }
+              },
+              "keyCustomerMeetingDays": {
+                "title": "Key customer meeting days",
+                "type": "integer",
+                "x-labels": {
+                  "en": "Key customer meeting days"
+                }
+              },
+              "keyCustomerTopN": {
+                "title": "Key customer top n",
+                "type": [
+                  "integer",
+                  "null"
+                ],
+                "x-labels": {
+                  "en": "Key customer top n"
+                }
+              },
+              "overdueSuppressDays": {
+                "title": "Overdue suppress days",
+                "type": "integer",
+                "x-labels": {
+                  "en": "Overdue suppress days"
+                }
+              },
+              "doneCooldownDays": {
+                "title": "Done cooldown days",
+                "type": "integer",
+                "x-labels": {
+                  "en": "Done cooldown days"
+                }
+              },
+              "dismissDays": {
+                "title": "Dismiss days",
+                "type": "integer",
+                "x-labels": {
+                  "en": "Dismiss days"
+                }
+              },
+              "seasonal": {
+                "title": "Seasonal",
+                "type": "array",
+                "items": {
+                  "type": "object",
+                  "properties": {
+                    "code": {
+                      "title": "Code",
+                      "type": "string",
+                      "x-labels": {
+                        "en": "Code"
+                      }
+                    },
+                    "name": {
+                      "title": "Name",
+                      "type": "string",
+                      "x-labels": {
+                        "en": "Name"
+                      }
+                    },
+                    "month": {
+                      "title": "Month",
+                      "type": "integer",
+                      "x-labels": {
+                        "en": "Month"
+                      }
+                    },
+                    "day": {
+                      "title": "Day",
+                      "type": "integer",
+                      "x-labels": {
+                        "en": "Day"
+                      }
+                    },
+                    "leadDays": {
+                      "title": "Lead days",
+                      "type": "integer",
+                      "x-labels": {
+                        "en": "Lead days"
+                      }
+                    },
+                    "keyCustomersOnly": {
+                      "title": "Key customers only",
+                      "type": "boolean",
+                      "x-labels": {
+                        "en": "Key customers only"
+                      }
+                    }
+                  },
+                  "required": [
+                    "code",
+                    "name",
+                    "month",
+                    "day",
+                    "leadDays",
+                    "keyCustomersOnly"
+                  ],
+                  "additionalProperties": false
+                },
+                "x-labels": {
+                  "en": "Seasonal"
+                }
+              }
+            },
+            "required": [
+              "enabled",
+              "recordSource",
+              "rhythmBasis",
+              "rhythmMinDates",
+              "rhythmFactor",
+              "rhythmMinDays",
+              "orderRhythm",
+              "quoteFollowUp",
+              "quoteFollowUpDays",
+              "quoteExpiring",
+              "quoteExpiringDays",
+              "opportunityOverdue",
+              "opportunityIdle",
+              "opportunityIdleDays",
+              "turnoverDrop",
+              "turnoverDropPercent",
+              "turnoverMinPrevious",
+              "productGroupLost",
+              "keyCustomerNoMeeting",
+              "keyCustomerMeetingDays",
+              "keyCustomerTopN",
+              "overdueSuppressDays",
+              "doneCooldownDays",
+              "dismissDays",
+              "seasonal"
+            ],
+            "additionalProperties": false,
+            "x-labels": {
+              "en": "Settings"
+            }
+          }
+        },
+        "required": [
+          "asOf",
+          "settings"
+        ],
+        "additionalProperties": false
+      },
+      "FollowUpPreviewResult": {
+        "type": "object",
+        "properties": {
+          "asOf": {
+            "title": "As of",
+            "type": "string",
+            "format": "date",
+            "x-labels": {
+              "en": "As of"
+            }
+          },
+          "signals": {
+            "title": "Signals",
+            "type": "array",
+            "items": {
+              "type": "object",
+              "properties": {
+                "signal": {
+                  "title": "Signal",
+                  "type": "object",
+                  "properties": {
+                    "target": {
+                      "title": "Target",
+                      "type": "object",
+                      "properties": {
+                        "kind": {
+                          "title": "Kind",
+                          "enum": [
+                            "customer",
+                            "contact"
+                          ],
+                          "x-labels": {
+                            "en": "Kind"
+                          }
+                        },
+                        "id": {
+                          "title": "Id",
+                          "type": "string",
+                          "format": "uuid",
+                          "x-labels": {
+                            "en": "Id"
+                          }
+                        }
+                      },
+                      "required": [
+                        "kind",
+                        "id"
+                      ],
+                      "additionalProperties": false,
+                      "x-labels": {
+                        "en": "Target"
+                      }
+                    },
+                    "kind": {
+                      "title": "Kind",
+                      "enum": [
+                        "quote-follow-up",
+                        "quote-expiring",
+                        "opportunity-overdue",
+                        "opportunity-idle",
+                        "order-rhythm",
+                        "turnover-drop",
+                        "product-group-lost",
+                        "key-customer-no-meeting",
+                        "seasonal"
+                      ],
+                      "x-labels": {
+                        "en": "Kind"
+                      }
+                    },
+                    "subjectId": {
+                      "title": "Subject id",
+                      "type": [
+                        "string",
+                        "null"
+                      ],
+                      "format": "uuid",
+                      "x-labels": {
+                        "en": "Subject id"
+                      }
+                    },
+                    "subjectKey": {
+                      "title": "Subject key",
+                      "type": [
+                        "string",
+                        "null"
+                      ],
+                      "x-labels": {
+                        "en": "Subject key"
+                      }
+                    },
+                    "ownerId": {
+                      "title": "Owner id",
+                      "type": [
+                        "string",
+                        "null"
+                      ],
+                      "x-labels": {
+                        "en": "Owner id"
+                      }
+                    },
+                    "score": {
+                      "title": "Score",
+                      "type": "integer",
+                      "x-labels": {
+                        "en": "Score"
+                      }
+                    },
+                    "facts": {
+                      "title": "Facts",
+                      "type": "object",
+                      "properties": {
+                        "quoteId": {
+                          "title": "Quote id",
+                          "type": [
+                            "string",
+                            "null"
+                          ],
+                          "format": "uuid",
+                          "default": null,
+                          "x-labels": {
+                            "en": "Quote id"
+                          }
+                        },
+                        "quoteNo": {
+                          "title": "Quote no",
+                          "type": [
+                            "string",
+                            "null"
+                          ],
+                          "default": null,
+                          "x-labels": {
+                            "en": "Quote no"
+                          }
+                        },
+                        "quoteDate": {
+                          "title": "Quote date",
+                          "type": [
+                            "string",
+                            "null"
+                          ],
+                          "format": "date",
+                          "default": null,
+                          "x-labels": {
+                            "en": "Quote date"
+                          }
+                        },
+                        "validUntil": {
+                          "title": "Valid until",
+                          "type": [
+                            "string",
+                            "null"
+                          ],
+                          "format": "date",
+                          "default": null,
+                          "x-labels": {
+                            "en": "Valid until"
+                          }
+                        },
+                        "lastContactOn": {
+                          "title": "Last contact on",
+                          "type": [
+                            "string",
+                            "null"
+                          ],
+                          "format": "date",
+                          "default": null,
+                          "x-labels": {
+                            "en": "Last contact on"
+                          }
+                        },
+                        "opportunityId": {
+                          "title": "Opportunity id",
+                          "type": [
+                            "string",
+                            "null"
+                          ],
+                          "format": "uuid",
+                          "default": null,
+                          "x-labels": {
+                            "en": "Opportunity id"
+                          }
+                        },
+                        "expectedCloseDate": {
+                          "title": "Expected close date",
+                          "type": [
+                            "string",
+                            "null"
+                          ],
+                          "format": "date",
+                          "default": null,
+                          "x-labels": {
+                            "en": "Expected close date"
+                          }
+                        },
+                        "createdOn": {
+                          "title": "Created on",
+                          "type": [
+                            "string",
+                            "null"
+                          ],
+                          "format": "date",
+                          "default": null,
+                          "x-labels": {
+                            "en": "Created on"
+                          }
+                        },
+                        "lastOrderOn": {
+                          "title": "Last order on",
+                          "type": [
+                            "string",
+                            "null"
+                          ],
+                          "format": "date",
+                          "default": null,
+                          "x-labels": {
+                            "en": "Last order on"
+                          }
+                        },
+                        "usualIntervalDays": {
+                          "title": "Usual interval days",
+                          "type": [
+                            "integer",
+                            "null"
+                          ],
+                          "default": null,
+                          "x-labels": {
+                            "en": "Usual interval days"
+                          }
+                        },
+                        "basis": {
+                          "title": "Basis",
+                          "enum": [
+                            "auto",
+                            "orders",
+                            "invoices",
+                            null
+                          ],
+                          "default": null,
+                          "type": [
+                            "string",
+                            "null"
+                          ],
+                          "x-labels": {
+                            "en": "Basis"
+                          }
+                        },
+                        "quarterStart": {
+                          "title": "Quarter start",
+                          "type": [
+                            "string",
+                            "null"
+                          ],
+                          "format": "date",
+                          "default": null,
+                          "x-labels": {
+                            "en": "Quarter start"
+                          }
+                        },
+                        "netNow": {
+                          "title": "Net now",
+                          "type": [
+                            "number",
+                            "null"
+                          ],
+                          "default": null,
+                          "x-labels": {
+                            "en": "Net now"
+                          }
+                        },
+                        "netYearBefore": {
+                          "title": "Net year before",
+                          "type": [
+                            "number",
+                            "null"
+                          ],
+                          "default": null,
+                          "x-labels": {
+                            "en": "Net year before"
+                          }
+                        },
+                        "dropPercent": {
+                          "title": "Drop percent",
+                          "type": [
+                            "number",
+                            "null"
+                          ],
+                          "default": null,
+                          "x-labels": {
+                            "en": "Drop percent"
+                          }
+                        },
+                        "productGroup": {
+                          "title": "Product group",
+                          "type": [
+                            "string",
+                            "null"
+                          ],
+                          "default": null,
+                          "x-labels": {
+                            "en": "Product group"
+                          }
+                        },
+                        "lastInvoicedOn": {
+                          "title": "Last invoiced on",
+                          "type": [
+                            "string",
+                            "null"
+                          ],
+                          "format": "date",
+                          "default": null,
+                          "x-labels": {
+                            "en": "Last invoiced on"
+                          }
+                        },
+                        "reminderCode": {
+                          "title": "Reminder code",
+                          "type": [
+                            "string",
+                            "null"
+                          ],
+                          "default": null,
+                          "x-labels": {
+                            "en": "Reminder code"
+                          }
+                        },
+                        "dueOn": {
+                          "title": "Due on",
+                          "type": [
+                            "string",
+                            "null"
+                          ],
+                          "format": "date",
+                          "default": null,
+                          "x-labels": {
+                            "en": "Due on"
+                          }
+                        }
+                      },
+                      "additionalProperties": false,
+                      "x-labels": {
+                        "en": "Facts"
+                      },
+                      "required": [
+                        "quoteId",
+                        "quoteNo",
+                        "quoteDate",
+                        "validUntil",
+                        "lastContactOn",
+                        "opportunityId",
+                        "expectedCloseDate",
+                        "createdOn",
+                        "lastOrderOn",
+                        "usualIntervalDays",
+                        "basis",
+                        "quarterStart",
+                        "netNow",
+                        "netYearBefore",
+                        "dropPercent",
+                        "productGroup",
+                        "lastInvoicedOn",
+                        "reminderCode",
+                        "dueOn"
+                      ]
+                    }
+                  },
+                  "required": [
+                    "target",
+                    "kind",
+                    "subjectId",
+                    "subjectKey",
+                    "ownerId",
+                    "score",
+                    "facts"
+                  ],
+                  "additionalProperties": false,
+                  "x-labels": {
+                    "en": "Signal"
+                  }
+                },
+                "action": {
+                  "title": "Action",
+                  "enum": [
+                    "open",
+                    "refresh",
+                    "unchanged"
+                  ],
+                  "x-labels": {
+                    "en": "Action"
+                  }
+                },
+                "followUpId": {
+                  "title": "Follow up id",
+                  "type": [
+                    "string",
+                    "null"
+                  ],
+                  "format": "uuid",
+                  "x-labels": {
+                    "en": "Follow up id"
+                  }
+                }
+              },
+              "required": [
+                "signal",
+                "action",
+                "followUpId"
+              ],
+              "additionalProperties": false
+            },
+            "x-labels": {
+              "en": "Signals"
+            }
+          },
+          "wouldResolve": {
+            "title": "Would resolve",
+            "type": "array",
+            "items": {
+              "type": "string",
+              "format": "uuid"
+            },
+            "x-labels": {
+              "en": "Would resolve"
+            }
+          }
+        },
+        "required": [
+          "asOf",
+          "signals",
+          "wouldResolve"
+        ],
+        "additionalProperties": false
       },
       "TaxPeriodSummary": {
         "type": "object",
@@ -97218,6 +100343,1095 @@
         "additionalProperties": false,
         "x-labels": {
           "en": "Due date result"
+        }
+      },
+      "follow-up.signals-request": {
+        "title": "Follow up signals request",
+        "x-contract": "follow-up.signals-request",
+        "x-module": "sales-assistant",
+        "type": "object",
+        "properties": {
+          "company": {
+            "title": "Company",
+            "type": "object",
+            "properties": {
+              "value": {
+                "title": "Value",
+                "type": "string",
+                "format": "uuid",
+                "x-labels": {
+                  "en": "Value"
+                }
+              }
+            },
+            "additionalProperties": false,
+            "x-labels": {
+              "en": "Company"
+            }
+          },
+          "asOf": {
+            "title": "As of",
+            "type": "string",
+            "format": "date",
+            "x-labels": {
+              "en": "As of"
+            }
+          },
+          "target": {
+            "title": "Target",
+            "type": "object",
+            "properties": {
+              "kind": {
+                "title": "Kind",
+                "enum": [
+                  "customer",
+                  "contact"
+                ],
+                "x-labels": {
+                  "en": "Kind"
+                }
+              },
+              "id": {
+                "title": "Id",
+                "type": "string",
+                "format": "uuid",
+                "x-labels": {
+                  "en": "Id"
+                }
+              }
+            },
+            "required": [
+              "kind",
+              "id"
+            ],
+            "additionalProperties": false,
+            "x-labels": {
+              "en": "Target"
+            }
+          },
+          "key": {
+            "title": "Key",
+            "type": "boolean",
+            "x-labels": {
+              "en": "Key"
+            }
+          },
+          "accountOwnerId": {
+            "title": "Account owner id",
+            "type": [
+              "string",
+              "null"
+            ],
+            "x-labels": {
+              "en": "Account owner id"
+            }
+          },
+          "settings": {
+            "title": "Settings",
+            "type": "object",
+            "properties": {
+              "enabled": {
+                "title": "Enabled",
+                "type": "boolean",
+                "x-labels": {
+                  "en": "Enabled"
+                }
+              },
+              "recordSource": {
+                "title": "Record source",
+                "type": "string",
+                "x-labels": {
+                  "en": "Record source"
+                }
+              },
+              "rhythmBasis": {
+                "title": "Rhythm basis",
+                "enum": [
+                  "auto",
+                  "orders",
+                  "invoices"
+                ],
+                "x-labels": {
+                  "en": "Rhythm basis"
+                }
+              },
+              "rhythmMinDates": {
+                "title": "Rhythm min dates",
+                "type": "integer",
+                "x-labels": {
+                  "en": "Rhythm min dates"
+                }
+              },
+              "rhythmFactor": {
+                "title": "Rhythm factor",
+                "type": "number",
+                "x-labels": {
+                  "en": "Rhythm factor"
+                }
+              },
+              "rhythmMinDays": {
+                "title": "Rhythm min days",
+                "type": "integer",
+                "x-labels": {
+                  "en": "Rhythm min days"
+                }
+              },
+              "orderRhythm": {
+                "title": "Order rhythm",
+                "type": "boolean",
+                "x-labels": {
+                  "en": "Order rhythm"
+                }
+              },
+              "quoteFollowUp": {
+                "title": "Quote follow up",
+                "type": "boolean",
+                "x-labels": {
+                  "en": "Quote follow up"
+                }
+              },
+              "quoteFollowUpDays": {
+                "title": "Quote follow up days",
+                "type": "integer",
+                "x-labels": {
+                  "en": "Quote follow up days"
+                }
+              },
+              "quoteExpiring": {
+                "title": "Quote expiring",
+                "type": "boolean",
+                "x-labels": {
+                  "en": "Quote expiring"
+                }
+              },
+              "quoteExpiringDays": {
+                "title": "Quote expiring days",
+                "type": "integer",
+                "x-labels": {
+                  "en": "Quote expiring days"
+                }
+              },
+              "opportunityOverdue": {
+                "title": "Opportunity overdue",
+                "type": "boolean",
+                "x-labels": {
+                  "en": "Opportunity overdue"
+                }
+              },
+              "opportunityIdle": {
+                "title": "Opportunity idle",
+                "type": "boolean",
+                "x-labels": {
+                  "en": "Opportunity idle"
+                }
+              },
+              "opportunityIdleDays": {
+                "title": "Opportunity idle days",
+                "type": "integer",
+                "x-labels": {
+                  "en": "Opportunity idle days"
+                }
+              },
+              "turnoverDrop": {
+                "title": "Turnover drop",
+                "type": "boolean",
+                "x-labels": {
+                  "en": "Turnover drop"
+                }
+              },
+              "turnoverDropPercent": {
+                "title": "Turnover drop percent",
+                "type": "integer",
+                "x-labels": {
+                  "en": "Turnover drop percent"
+                }
+              },
+              "turnoverMinPrevious": {
+                "title": "Turnover min previous",
+                "type": "number",
+                "x-labels": {
+                  "en": "Turnover min previous"
+                }
+              },
+              "productGroupLost": {
+                "title": "Product group lost",
+                "type": "boolean",
+                "x-labels": {
+                  "en": "Product group lost"
+                }
+              },
+              "keyCustomerNoMeeting": {
+                "title": "Key customer no meeting",
+                "type": "boolean",
+                "x-labels": {
+                  "en": "Key customer no meeting"
+                }
+              },
+              "keyCustomerMeetingDays": {
+                "title": "Key customer meeting days",
+                "type": "integer",
+                "x-labels": {
+                  "en": "Key customer meeting days"
+                }
+              },
+              "keyCustomerTopN": {
+                "title": "Key customer top n",
+                "type": [
+                  "integer",
+                  "null"
+                ],
+                "x-labels": {
+                  "en": "Key customer top n"
+                }
+              },
+              "overdueSuppressDays": {
+                "title": "Overdue suppress days",
+                "type": "integer",
+                "x-labels": {
+                  "en": "Overdue suppress days"
+                }
+              },
+              "doneCooldownDays": {
+                "title": "Done cooldown days",
+                "type": "integer",
+                "x-labels": {
+                  "en": "Done cooldown days"
+                }
+              },
+              "dismissDays": {
+                "title": "Dismiss days",
+                "type": "integer",
+                "x-labels": {
+                  "en": "Dismiss days"
+                }
+              },
+              "seasonal": {
+                "title": "Seasonal",
+                "type": "array",
+                "items": {
+                  "type": "object",
+                  "properties": {
+                    "code": {
+                      "title": "Code",
+                      "type": "string",
+                      "x-labels": {
+                        "en": "Code"
+                      }
+                    },
+                    "name": {
+                      "title": "Name",
+                      "type": "string",
+                      "x-labels": {
+                        "en": "Name"
+                      }
+                    },
+                    "month": {
+                      "title": "Month",
+                      "type": "integer",
+                      "x-labels": {
+                        "en": "Month"
+                      }
+                    },
+                    "day": {
+                      "title": "Day",
+                      "type": "integer",
+                      "x-labels": {
+                        "en": "Day"
+                      }
+                    },
+                    "leadDays": {
+                      "title": "Lead days",
+                      "type": "integer",
+                      "x-labels": {
+                        "en": "Lead days"
+                      }
+                    },
+                    "keyCustomersOnly": {
+                      "title": "Key customers only",
+                      "type": "boolean",
+                      "x-labels": {
+                        "en": "Key customers only"
+                      }
+                    }
+                  },
+                  "required": [
+                    "code",
+                    "name",
+                    "month",
+                    "day",
+                    "leadDays",
+                    "keyCustomersOnly"
+                  ],
+                  "additionalProperties": false
+                },
+                "x-labels": {
+                  "en": "Seasonal"
+                }
+              }
+            },
+            "required": [
+              "enabled",
+              "recordSource",
+              "rhythmBasis",
+              "rhythmMinDates",
+              "rhythmFactor",
+              "rhythmMinDays",
+              "orderRhythm",
+              "quoteFollowUp",
+              "quoteFollowUpDays",
+              "quoteExpiring",
+              "quoteExpiringDays",
+              "opportunityOverdue",
+              "opportunityIdle",
+              "opportunityIdleDays",
+              "turnoverDrop",
+              "turnoverDropPercent",
+              "turnoverMinPrevious",
+              "productGroupLost",
+              "keyCustomerNoMeeting",
+              "keyCustomerMeetingDays",
+              "keyCustomerTopN",
+              "overdueSuppressDays",
+              "doneCooldownDays",
+              "dismissDays",
+              "seasonal"
+            ],
+            "additionalProperties": false,
+            "x-labels": {
+              "en": "Settings"
+            }
+          },
+          "history": {
+            "title": "History",
+            "type": "object",
+            "properties": {
+              "orderDates": {
+                "title": "Order dates",
+                "type": "array",
+                "items": {
+                  "type": "string",
+                  "format": "date"
+                },
+                "x-labels": {
+                  "en": "Order dates"
+                }
+              },
+              "invoiceDates": {
+                "title": "Invoice dates",
+                "type": "array",
+                "items": {
+                  "type": "string",
+                  "format": "date"
+                },
+                "x-labels": {
+                  "en": "Invoice dates"
+                }
+              },
+              "quarters": {
+                "title": "Quarters",
+                "type": "array",
+                "items": {
+                  "type": "object",
+                  "properties": {
+                    "quarterStart": {
+                      "title": "Quarter start",
+                      "type": "string",
+                      "format": "date",
+                      "x-labels": {
+                        "en": "Quarter start"
+                      }
+                    },
+                    "net": {
+                      "title": "Net",
+                      "type": "number",
+                      "x-labels": {
+                        "en": "Net"
+                      }
+                    }
+                  },
+                  "required": [
+                    "quarterStart",
+                    "net"
+                  ],
+                  "additionalProperties": false
+                },
+                "x-labels": {
+                  "en": "Quarters"
+                }
+              },
+              "productGroups": {
+                "title": "Product groups",
+                "type": "array",
+                "items": {
+                  "type": "object",
+                  "properties": {
+                    "productGroup": {
+                      "title": "Product group",
+                      "type": "string",
+                      "x-labels": {
+                        "en": "Product group"
+                      }
+                    },
+                    "quarterStart": {
+                      "title": "Quarter start",
+                      "type": "string",
+                      "format": "date",
+                      "x-labels": {
+                        "en": "Quarter start"
+                      }
+                    },
+                    "net": {
+                      "title": "Net",
+                      "type": "number",
+                      "x-labels": {
+                        "en": "Net"
+                      }
+                    },
+                    "lastInvoicedOn": {
+                      "title": "Last invoiced on",
+                      "type": "string",
+                      "format": "date",
+                      "x-labels": {
+                        "en": "Last invoiced on"
+                      }
+                    }
+                  },
+                  "required": [
+                    "productGroup",
+                    "quarterStart",
+                    "net",
+                    "lastInvoicedOn"
+                  ],
+                  "additionalProperties": false
+                },
+                "x-labels": {
+                  "en": "Product groups"
+                }
+              },
+              "lastContactOn": {
+                "title": "Last contact on",
+                "type": [
+                  "string",
+                  "null"
+                ],
+                "format": "date",
+                "x-labels": {
+                  "en": "Last contact on"
+                }
+              },
+              "lastMeetingOn": {
+                "title": "Last meeting on",
+                "type": [
+                  "string",
+                  "null"
+                ],
+                "format": "date",
+                "x-labels": {
+                  "en": "Last meeting on"
+                }
+              }
+            },
+            "required": [
+              "orderDates",
+              "invoiceDates",
+              "quarters",
+              "productGroups",
+              "lastContactOn",
+              "lastMeetingOn"
+            ],
+            "additionalProperties": false,
+            "x-labels": {
+              "en": "History"
+            }
+          },
+          "quotes": {
+            "title": "Quotes",
+            "type": "array",
+            "items": {
+              "type": "object",
+              "properties": {
+                "quoteId": {
+                  "title": "Quote id",
+                  "type": "string",
+                  "format": "uuid",
+                  "x-labels": {
+                    "en": "Quote id"
+                  }
+                },
+                "quoteNo": {
+                  "title": "Quote no",
+                  "type": "string",
+                  "x-labels": {
+                    "en": "Quote no"
+                  }
+                },
+                "quoteDate": {
+                  "title": "Quote date",
+                  "type": "string",
+                  "format": "date",
+                  "x-labels": {
+                    "en": "Quote date"
+                  }
+                },
+                "validUntil": {
+                  "title": "Valid until",
+                  "type": "string",
+                  "format": "date",
+                  "x-labels": {
+                    "en": "Valid until"
+                  }
+                },
+                "opportunityOwnerId": {
+                  "title": "Opportunity owner id",
+                  "type": [
+                    "string",
+                    "null"
+                  ],
+                  "x-labels": {
+                    "en": "Opportunity owner id"
+                  }
+                },
+                "lastContactOn": {
+                  "title": "Last contact on",
+                  "type": [
+                    "string",
+                    "null"
+                  ],
+                  "format": "date",
+                  "x-labels": {
+                    "en": "Last contact on"
+                  }
+                }
+              },
+              "required": [
+                "quoteId",
+                "quoteNo",
+                "quoteDate",
+                "validUntil",
+                "opportunityOwnerId",
+                "lastContactOn"
+              ],
+              "additionalProperties": false
+            },
+            "x-labels": {
+              "en": "Quotes"
+            }
+          },
+          "opportunities": {
+            "title": "Opportunities",
+            "type": "array",
+            "items": {
+              "type": "object",
+              "properties": {
+                "opportunityId": {
+                  "title": "Opportunity id",
+                  "type": "string",
+                  "format": "uuid",
+                  "x-labels": {
+                    "en": "Opportunity id"
+                  }
+                },
+                "ownerId": {
+                  "title": "Owner id",
+                  "type": "string",
+                  "x-labels": {
+                    "en": "Owner id"
+                  }
+                },
+                "expectedCloseDate": {
+                  "title": "Expected close date",
+                  "type": "string",
+                  "format": "date",
+                  "x-labels": {
+                    "en": "Expected close date"
+                  }
+                },
+                "createdOn": {
+                  "title": "Created on",
+                  "type": "string",
+                  "format": "date",
+                  "x-labels": {
+                    "en": "Created on"
+                  }
+                },
+                "lastContactOn": {
+                  "title": "Last contact on",
+                  "type": [
+                    "string",
+                    "null"
+                  ],
+                  "format": "date",
+                  "x-labels": {
+                    "en": "Last contact on"
+                  }
+                }
+              },
+              "required": [
+                "opportunityId",
+                "ownerId",
+                "expectedCloseDate",
+                "createdOn",
+                "lastContactOn"
+              ],
+              "additionalProperties": false
+            },
+            "x-labels": {
+              "en": "Opportunities"
+            }
+          },
+          "feedback": {
+            "title": "Feedback",
+            "type": "array",
+            "items": {
+              "type": "object",
+              "properties": {
+                "kind": {
+                  "title": "Kind",
+                  "enum": [
+                    "quote-follow-up",
+                    "quote-expiring",
+                    "opportunity-overdue",
+                    "opportunity-idle",
+                    "order-rhythm",
+                    "turnover-drop",
+                    "product-group-lost",
+                    "key-customer-no-meeting",
+                    "seasonal"
+                  ],
+                  "x-labels": {
+                    "en": "Kind"
+                  }
+                },
+                "subjectId": {
+                  "title": "Subject id",
+                  "type": [
+                    "string",
+                    "null"
+                  ],
+                  "format": "uuid",
+                  "x-labels": {
+                    "en": "Subject id"
+                  }
+                },
+                "subjectKey": {
+                  "title": "Subject key",
+                  "type": [
+                    "string",
+                    "null"
+                  ],
+                  "x-labels": {
+                    "en": "Subject key"
+                  }
+                },
+                "reason": {
+                  "title": "Reason",
+                  "enum": [
+                    "done",
+                    "not-relevant",
+                    "condition-gone"
+                  ],
+                  "x-labels": {
+                    "en": "Reason"
+                  }
+                },
+                "closedOn": {
+                  "title": "Closed on",
+                  "type": "string",
+                  "format": "date",
+                  "x-labels": {
+                    "en": "Closed on"
+                  }
+                }
+              },
+              "required": [
+                "kind",
+                "subjectId",
+                "subjectKey",
+                "reason",
+                "closedOn"
+              ],
+              "additionalProperties": false
+            },
+            "x-labels": {
+              "en": "Feedback"
+            }
+          }
+        },
+        "required": [
+          "company",
+          "asOf",
+          "target",
+          "key",
+          "accountOwnerId",
+          "settings",
+          "history",
+          "quotes",
+          "opportunities",
+          "feedback"
+        ],
+        "additionalProperties": false,
+        "x-labels": {
+          "en": "Follow up signals request"
+        }
+      },
+      "follow-up.signals-result": {
+        "title": "Follow up signals result",
+        "x-contract": "follow-up.signals-result",
+        "x-module": "sales-assistant",
+        "type": "object",
+        "properties": {
+          "signals": {
+            "title": "Signals",
+            "type": "array",
+            "items": {
+              "type": "object",
+              "properties": {
+                "target": {
+                  "title": "Target",
+                  "type": "object",
+                  "properties": {
+                    "kind": {
+                      "title": "Kind",
+                      "enum": [
+                        "customer",
+                        "contact"
+                      ],
+                      "x-labels": {
+                        "en": "Kind"
+                      }
+                    },
+                    "id": {
+                      "title": "Id",
+                      "type": "string",
+                      "format": "uuid",
+                      "x-labels": {
+                        "en": "Id"
+                      }
+                    }
+                  },
+                  "required": [
+                    "kind",
+                    "id"
+                  ],
+                  "additionalProperties": false,
+                  "x-labels": {
+                    "en": "Target"
+                  }
+                },
+                "kind": {
+                  "title": "Kind",
+                  "enum": [
+                    "quote-follow-up",
+                    "quote-expiring",
+                    "opportunity-overdue",
+                    "opportunity-idle",
+                    "order-rhythm",
+                    "turnover-drop",
+                    "product-group-lost",
+                    "key-customer-no-meeting",
+                    "seasonal"
+                  ],
+                  "x-labels": {
+                    "en": "Kind"
+                  }
+                },
+                "subjectId": {
+                  "title": "Subject id",
+                  "type": [
+                    "string",
+                    "null"
+                  ],
+                  "format": "uuid",
+                  "x-labels": {
+                    "en": "Subject id"
+                  }
+                },
+                "subjectKey": {
+                  "title": "Subject key",
+                  "type": [
+                    "string",
+                    "null"
+                  ],
+                  "x-labels": {
+                    "en": "Subject key"
+                  }
+                },
+                "ownerId": {
+                  "title": "Owner id",
+                  "type": [
+                    "string",
+                    "null"
+                  ],
+                  "x-labels": {
+                    "en": "Owner id"
+                  }
+                },
+                "score": {
+                  "title": "Score",
+                  "type": "integer",
+                  "x-labels": {
+                    "en": "Score"
+                  }
+                },
+                "facts": {
+                  "title": "Facts",
+                  "type": "object",
+                  "properties": {
+                    "quoteId": {
+                      "title": "Quote id",
+                      "type": [
+                        "string",
+                        "null"
+                      ],
+                      "format": "uuid",
+                      "default": null,
+                      "x-labels": {
+                        "en": "Quote id"
+                      }
+                    },
+                    "quoteNo": {
+                      "title": "Quote no",
+                      "type": [
+                        "string",
+                        "null"
+                      ],
+                      "default": null,
+                      "x-labels": {
+                        "en": "Quote no"
+                      }
+                    },
+                    "quoteDate": {
+                      "title": "Quote date",
+                      "type": [
+                        "string",
+                        "null"
+                      ],
+                      "format": "date",
+                      "default": null,
+                      "x-labels": {
+                        "en": "Quote date"
+                      }
+                    },
+                    "validUntil": {
+                      "title": "Valid until",
+                      "type": [
+                        "string",
+                        "null"
+                      ],
+                      "format": "date",
+                      "default": null,
+                      "x-labels": {
+                        "en": "Valid until"
+                      }
+                    },
+                    "lastContactOn": {
+                      "title": "Last contact on",
+                      "type": [
+                        "string",
+                        "null"
+                      ],
+                      "format": "date",
+                      "default": null,
+                      "x-labels": {
+                        "en": "Last contact on"
+                      }
+                    },
+                    "opportunityId": {
+                      "title": "Opportunity id",
+                      "type": [
+                        "string",
+                        "null"
+                      ],
+                      "format": "uuid",
+                      "default": null,
+                      "x-labels": {
+                        "en": "Opportunity id"
+                      }
+                    },
+                    "expectedCloseDate": {
+                      "title": "Expected close date",
+                      "type": [
+                        "string",
+                        "null"
+                      ],
+                      "format": "date",
+                      "default": null,
+                      "x-labels": {
+                        "en": "Expected close date"
+                      }
+                    },
+                    "createdOn": {
+                      "title": "Created on",
+                      "type": [
+                        "string",
+                        "null"
+                      ],
+                      "format": "date",
+                      "default": null,
+                      "x-labels": {
+                        "en": "Created on"
+                      }
+                    },
+                    "lastOrderOn": {
+                      "title": "Last order on",
+                      "type": [
+                        "string",
+                        "null"
+                      ],
+                      "format": "date",
+                      "default": null,
+                      "x-labels": {
+                        "en": "Last order on"
+                      }
+                    },
+                    "usualIntervalDays": {
+                      "title": "Usual interval days",
+                      "type": [
+                        "integer",
+                        "null"
+                      ],
+                      "default": null,
+                      "x-labels": {
+                        "en": "Usual interval days"
+                      }
+                    },
+                    "basis": {
+                      "title": "Basis",
+                      "enum": [
+                        "auto",
+                        "orders",
+                        "invoices",
+                        null
+                      ],
+                      "default": null,
+                      "type": [
+                        "string",
+                        "null"
+                      ],
+                      "x-labels": {
+                        "en": "Basis"
+                      }
+                    },
+                    "quarterStart": {
+                      "title": "Quarter start",
+                      "type": [
+                        "string",
+                        "null"
+                      ],
+                      "format": "date",
+                      "default": null,
+                      "x-labels": {
+                        "en": "Quarter start"
+                      }
+                    },
+                    "netNow": {
+                      "title": "Net now",
+                      "type": [
+                        "number",
+                        "null"
+                      ],
+                      "default": null,
+                      "x-labels": {
+                        "en": "Net now"
+                      }
+                    },
+                    "netYearBefore": {
+                      "title": "Net year before",
+                      "type": [
+                        "number",
+                        "null"
+                      ],
+                      "default": null,
+                      "x-labels": {
+                        "en": "Net year before"
+                      }
+                    },
+                    "dropPercent": {
+                      "title": "Drop percent",
+                      "type": [
+                        "number",
+                        "null"
+                      ],
+                      "default": null,
+                      "x-labels": {
+                        "en": "Drop percent"
+                      }
+                    },
+                    "productGroup": {
+                      "title": "Product group",
+                      "type": [
+                        "string",
+                        "null"
+                      ],
+                      "default": null,
+                      "x-labels": {
+                        "en": "Product group"
+                      }
+                    },
+                    "lastInvoicedOn": {
+                      "title": "Last invoiced on",
+                      "type": [
+                        "string",
+                        "null"
+                      ],
+                      "format": "date",
+                      "default": null,
+                      "x-labels": {
+                        "en": "Last invoiced on"
+                      }
+                    },
+                    "reminderCode": {
+                      "title": "Reminder code",
+                      "type": [
+                        "string",
+                        "null"
+                      ],
+                      "default": null,
+                      "x-labels": {
+                        "en": "Reminder code"
+                      }
+                    },
+                    "dueOn": {
+                      "title": "Due on",
+                      "type": [
+                        "string",
+                        "null"
+                      ],
+                      "format": "date",
+                      "default": null,
+                      "x-labels": {
+                        "en": "Due on"
+                      }
+                    }
+                  },
+                  "additionalProperties": false,
+                  "x-labels": {
+                    "en": "Facts"
+                  }
+                }
+              },
+              "required": [
+                "target",
+                "kind",
+                "subjectId",
+                "subjectKey",
+                "ownerId",
+                "score",
+                "facts"
+              ],
+              "additionalProperties": false
+            },
+            "x-labels": {
+              "en": "Signals"
+            }
+          }
+        },
+        "required": [
+          "signals"
+        ],
+        "additionalProperties": false,
+        "x-labels": {
+          "en": "Follow up signals result"
         }
       },
       "projects.invoice-line-text-request": {

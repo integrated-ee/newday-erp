@@ -1,20 +1,15 @@
 using System.Globalization;
 using NewDay.Kernel;
 using NewDay.Modules.Finance;
-using NewDay.Modules.Payments;
 
 namespace NewDay.Modules.Ledger;
 
 /// <summary>
 /// The document numbers of one synchronous projection row (the journals of one template and date or of all templates in a month, the revaluations
-/// of one date, the foreign-currency items of one currency and month), in commit order.
+/// of one date), in commit order.
 /// </summary>
 /// <param name="Nos">The numbers.</param>
 internal sealed record LedgerNumbers(IReadOnlyList<string> Nos);
-
-/// <summary>The currencies a company created (row <see cref="LedgerIndexes.Currencies"/>), in creation order.</summary>
-/// <param name="Codes">The currency codes.</param>
-internal sealed record LedgerCurrencies(IReadOnlyList<string> Codes);
 
 /// <summary>The accounts one posting group or tax category names as control accounts.</summary>
 /// <param name="Code">The posting group or tax category code.</param>
@@ -40,7 +35,8 @@ internal sealed record RevaluationAccounts(string? GainsAccount, string? LossesA
 /// <summary>
 /// The ledger module's projections: the journal and revaluation states, and the synchronous rows its handlers decide
 /// on, because a handler reads streams by key and cannot list a category (control accounts, a template's postings of a
-/// date, a date's revaluations, the foreign-currency items of a month). Every key starts with the company id.
+/// date, a date's revaluations; the open items and item activity of <see cref="LedgerItemRows"/>). Every key starts with
+/// the company id.
 /// </summary>
 internal static class LedgerIndexes
 {
@@ -52,12 +48,6 @@ internal static class LedgerIndexes
 
     /// <summary>Revaluations posted for a date: <c>{company}:{yyyy-MM-dd}</c>.</summary>
     public const string RevaluationDateCategory = "ledger.revaluation-date";
-
-    /// <summary>Invoices and credit memos opened per currency and posting month: <c>{company}:{currency}:{yyyy-MM}</c>.</summary>
-    public const string CurrencyItemsCategory = "ledger.currency-items";
-
-    /// <summary>The currencies a company created: <c>{company}</c>.</summary>
-    public const string CurrenciesCategory = "ledger.currencies";
 
     /// <summary>The accounts a revaluation posted its gains and losses to (a record per revaluation): <c>{company}:{no}</c>.</summary>
     public const string RevaluationAccountsCategory = "ledger.revaluation-accounts";
@@ -94,7 +84,7 @@ internal static class LedgerIndexes
     ];
 
     public static IModuleBuilder Register(IModuleBuilder builder) =>
-        builder
+        LedgerItemRows.Register(builder)
             .Projection<JournalState>(LedgerStreams.JournalCategory, Journal)
             .Projection<RevaluationState>(LedgerStreams.RevaluationCategory, Revaluation)
             .Record<RecurringJournalState>(LedgerStreams.RecurringJournalCategory)
@@ -113,14 +103,6 @@ internal static class LedgerIndexes
                 RevaluationDateCategory,
                 (stream, e) => CompanyOf(stream) is { } company ? RevaluationDateKey(company, e.PostingDate) : null,
                 (row, e) => Append(row, e.No))
-            .SyncProjection<OpenItemOpened, LedgerNumbers>(
-                CurrencyItemsCategory,
-                (stream, e) => e.Role != OpenItemRole.Payment && CompanyOf(stream) is { } company ? CurrencyItemsKey(company, e.Currency, e.PostingDate) : null,
-                (row, e) => Append(row, e.DocumentNo))
-            .SyncProjection<CurrencyCreated, LedgerCurrencies>(
-                CurrenciesCategory,
-                (stream, _) => CompanyOf(stream),
-                (row, e) => row is not null && row.Codes.Contains(e.Code, StringComparer.Ordinal) ? row : new LedgerCurrencies([.. row?.Codes ?? [], e.Code]))
             .SyncProjection<CustomerPostingGroupCreated, AccountUses>(CustomerGroupsCreated, (s, _) => CompanyOf(s), (row, e) => Use(row, e.Code, e.ReceivablesAccount))
             .SyncProjection<CustomerPostingGroupUpdated, AccountUses>(CustomerGroupsUpdated, (s, _) => CompanyOf(s), (row, e) => Use(row, e.Code, e.ReceivablesAccount))
             .SyncProjection<VendorPostingGroupCreated, AccountUses>(VendorGroupsCreated, (s, _) => CompanyOf(s), (row, e) => Use(row, e.Code, e.PayablesAccount))
@@ -155,11 +137,6 @@ internal static class LedgerIndexes
     public static StreamId RevaluationDate(CompanyId company, DateOnly date) =>
         StreamId.For(RevaluationDateCategory, RevaluationDateKey(company.Value.ToString("D"), date));
 
-    public static StreamId CurrencyItems(CompanyId company, string currency, DateOnly month) =>
-        StreamId.For(CurrencyItemsCategory, CurrencyItemsKey(company.Value.ToString("D"), currency, month));
-
-    public static StreamId Currencies(CompanyId company) => StreamId.For(CurrenciesCategory, company.Value.ToString("D"));
-
     public static StreamId RevaluationAccountsOf(CompanyId company, string no) =>
         StreamId.For(RevaluationAccountsCategory, company.Value.ToString("D") + ":" + Uri.EscapeDataString(no));
 
@@ -179,9 +156,6 @@ internal static class LedgerIndexes
         company + ":" + Uri.EscapeDataString(code) + ":" + Day(date);
 
     private static string RevaluationDateKey(string company, DateOnly date) => company + ":" + Day(date);
-
-    private static string CurrencyItemsKey(string company, string currency, DateOnly date) =>
-        company + ":" + Uri.EscapeDataString(currency) + ":" + date.ToString("yyyy-MM", CultureInfo.InvariantCulture);
 
     private static string MonthKey(string company, DateOnly date) => company + ":" + date.ToString("yyyy-MM", CultureInfo.InvariantCulture);
 

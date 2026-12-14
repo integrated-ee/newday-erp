@@ -30,6 +30,8 @@ const manufacturingPage = (name: 'ShopFloorPage' | 'PlanningBoardPage') =>
   lazy(() => import('./manufacturing/pages').then((m) => ({ default: m[name] })));
 const ShopFloorPage = manufacturingPage('ShopFloorPage');
 const PlanningBoardPage = manufacturingPage('PlanningBoardPage');
+// CRM → Follow-ups, the sales assistant's list (spec sales-assistant SA83, #582).
+const FollowUpsPage = lazy(() => import('./crm/pages').then((m) => ({ default: m.FollowUpsPage })));
 
 function Loading({ children }: { children: ReactNode }) {
   return <Suspense fallback={null}>{children}</Suspense>;
@@ -87,6 +89,8 @@ function routes(apiBaseUrl: string) {
         {/* Manufacturing → Shop floor terminal and Planning board (spec shop-floor-planning-board #154). */}
         <Route path="manufacturing/shop-floor" element={<Loading><ShopFloorPage /></Loading>} />
         <Route path="manufacturing/planning-board" element={<Loading><PlanningBoardPage /></Loading>} />
+        {/* CRM → Follow-ups (spec sales-assistant SA83). */}
+        <Route path="crm/follow-ups" element={<Loading><FollowUpsPage /></Loading>} />
         <Route path="catalog" element={<WidgetCatalogPage />} />
         <Route path="*" element={<NotFoundPage />} />
       </Route>

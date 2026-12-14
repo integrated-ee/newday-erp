@@ -28,12 +28,14 @@ public sealed partial class ShippedWarningsTests
         "vendor.duplicate-vat-number",
         "payment.bank-rate-deviates",
         "count.approver-is-counter",
+        "follow-up.muted-ignored", // sales-assistant SA50: feedback mutes a signal; the count of ignored ones, never which
         "planning.proposal-skipped", // planning P3: a proposal without a vendor, or drawing only on one, is not saved
         "vat.annex-identifier-missing",
         "vat.bank-posting-without-vendor-document",
         "vat.before-first-period", // erratum 27: vat.file-return and vat.amend-return carry it
         "vat.first-period-hides-periods",
         "kernel.reason-required",
+        "contract.period-not-billed", // contracts §9 (#304): a scheduled billing run left a refused contract out
     ];
 
     private static HashSet<string> Listed() => new(ShippedWarnings.All.Select(r => r.Code), StringComparer.Ordinal);

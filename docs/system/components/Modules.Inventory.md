@@ -66,6 +66,9 @@ version 2) and lookup, on-hand (per company, item and location), position (per c
 stock ledger (one entry per movement line, per company, item, location, item+location and document; key date, series
 number, a "follows" flag, version, line; newest first, so a document's later lines come first and a transfer-in sorts
 before its transfer-out; index version 2). Raising an index version rebuilds it on the next start.
+The lot lookup's display keys join item and lot with `ListKeys.Join` (#752), so a lot number holding a control
+character (a GS1 group separator U+001D, a tab) is keyed with a space (`L␝01` → `L 01`) and the receipt commits; the
+keys' dates and document numbers carry the kernel's fixed-format marks ([Kernel.Abstractions](Kernel.Abstractions.md#fixed-format-key-segments-752)).
 
 ## Commands
 
@@ -514,6 +517,11 @@ setup, cost versions and standard costs; on-hand, position and ledger say `creat
 `stock.document` and `stock.kind` to every line with a stock reference; `CostLineExplainer` adds to a `CA` line the
 batch (`cost.batch`) and each movement with a nonzero adjustment, its provisional and actual cost and takes
 (`cost.movement`).
+
+**Record existence probe (#745).** `stock-lot` declares `RecordReadDefinition.Locate`: it finds the lot row the way the
+read does (`FindLotAsync`, shared by both: the id `{item}:{lot}` as sent, then unescaped), so a provenance source or the
+activity log's record filter that names a lot reads that one row, never the full read. The other inventory records use
+the kernel's key-form probe (their ids are codes or numbers in the key form).
 
 ## Extension points
 

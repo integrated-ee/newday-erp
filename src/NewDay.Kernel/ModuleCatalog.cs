@@ -283,7 +283,10 @@ public sealed partial class ModuleCatalog
         return placements;
     }
 
-    /// <summary>A company collation that notes a key holding NUL or <see cref="ListKeys.Separator"/>, which no key may.</summary>
+    /// <summary>
+    /// A company collation that notes a key holding a C0 control character: NUL, <see cref="ListKeys.Separator"/> or
+    /// <see cref="ListKeys.FixedMark"/> (personal-data decision 13, review M3), which no collation key may.
+    /// </summary>
     private sealed class GuardedCollation(TextCollation inner) : TextCollation(inner.Name, inner.Version)
     {
         public bool Broken { get; set; }
@@ -291,7 +294,7 @@ public sealed partial class ModuleCatalog
         public override string SortKey(string? text)
         {
             var key = inner.SortKey(text) ?? "";
-            if (key.Contains('\0', StringComparison.Ordinal) || key.Contains(ListKeys.Separator, StringComparison.Ordinal))
+            if (key.Any(c => c < ' '))
             {
                 Broken = true;
             }
@@ -393,10 +396,11 @@ public sealed partial class ModuleCatalog
         var placements = Entries(stream, state, collations, out var brokenCollation);
         if (brokenCollation is not null)
         {
-            // A collation key with the separator would merge with the next key part, and one with NUL cannot be stored.
+            // A collation key with the separator would merge with the next key part, one with NUL cannot be stored, and one with
+            // the fixed mark (U+0003) could write a closed run of a person's digits that the personal-data check masks.
             return new TypedError(
                 KernelErrorCodes.InvalidIndexKey,
-                $"List index '{brokenCollation}' would list {stream} under a collation key holding NUL or the key separator (U+0001); the company's collation is broken.",
+                $"List index '{brokenCollation}' would list {stream} under a collation key holding a control character (NUL, the key separator U+0001 or the fixed mark U+0003); the company's collation is broken.",
                 rule: "index-key-valid");
         }
 
