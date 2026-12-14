@@ -6,7 +6,7 @@ namespace NewDay.Kernel.Postgres.Tests;
 
 /// <summary>
 /// docs/specs/slice-2/payments.md §6 "The entry says what kind it is" (#277, ADR 0044) on PostgreSQL only: kernel migration
-/// 19 adds <c>journal_entry.kind text NULL</c> with no default and no backfill (Y75: rows posted before read back with kind
+/// 20 adds <c>journal_entry.kind text NULL</c> with no default and no backfill (Y75: rows posted before read back with kind
 /// null, and no row is rewritten), and its <c>CHECK</c> refuses a malformed kind written straight into the table (Y73,
 /// decision 2). Written like YE95 (ClosingEntryPostgresTests): rows seeded with the insert of the schema before, then the
 /// kernel migrates. Each test has its own database.
@@ -163,7 +163,7 @@ public sealed class JournalEntryKindPostgresTests(PostgresServer server)
     {
         // [SCENARIO] Y75 / decision 5: entries committed before this change have no kind and never get one. Seeded with
         // schema 18's insert: a payment-shaped entry PR-1 and its exchange-shaped entry (same command, entries 1 and 2), a
-        // closing entry and an entry of another company. Starting the kernel migrates to 19 (or later): journal_entry.kind
+        // closing entry and an entry of another company. Starting the kernel migrates to 20 (or later): journal_entry.kind
         // exists (text, nullable, no default), NULL on every old row; no row was updated and the table was not rewritten
         // (same xmin per row, same relfilenode); the kernel reads every old entry back with kind null and everything else
         // as seeded.
