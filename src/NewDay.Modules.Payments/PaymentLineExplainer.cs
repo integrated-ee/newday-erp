@@ -8,13 +8,66 @@ namespace NewDay.Modules.Payments;
 /// <c>docs/specs/explain-palette-et.md</c> E9–E12, #241): both lines of a payment's entry name the payment, its
 /// direction and amount, the control line also the party and the items the command applied it to, and in another
 /// currency every line the currency and rate; every line of a payment's reversal names the reversed payment, and every
-/// line of an unapplied settlement's reversing exchange entry the settlement. Pure: reads the posting command's events.
+/// line of an unapplied settlement's reversed entry the settlement. Pure: reads the posting command's events.
+/// <para>
+/// Which entry it is comes from the entry's kind (docs/specs/slice-2/payments.md §6 decision 4, ADR 0044): a
+/// <see cref="PaymentEntryKinds.Payment"/> entry gets the facts of the <see cref="PaymentRecorded"/> or
+/// <see cref="PaymentReversed"/> with its document number, an exchange difference or write-off entry <c>reversal.of</c> the
+/// settlement of the command's <see cref="SettlementUnapplied"/>, and an entry of any other kind nothing, whatever its
+/// lines. An entry without a kind (committed before kinds, or another module's) keeps the rules of decision 5.
+/// </para>
 /// </summary>
 internal sealed class PaymentLineExplainer : ILineExplainer
 {
     public IEnumerable<ExplainFact> Explain(LineExplainContext context)
     {
         ArgumentNullException.ThrowIfNull(context);
+        var entry = context.Entry.Entry;
+        return entry.Kind switch
+        {
+            null => Unmarked(context),
+            PaymentEntryKinds.Payment => Payment(context),
+            PaymentEntryKinds.ExchangeDifference or PaymentEntryKinds.WriteOff => SettlementReversal(context),
+            _ => [],
+        };
+    }
+
+    /// <summary>A <see cref="PaymentEntryKinds.Payment"/> entry: the recorded or reversed payment with the entry's number.</summary>
+    private static List<ExplainFact> Payment(LineExplainContext context)
+    {
+        var entry = context.Entry.Entry;
+        foreach (var recorded in context.Events)
+        {
+            switch (recorded.Event)
+            {
+                case PaymentRecorded p when p.No == entry.DocumentNo:
+                    return PaymentFacts(context, p);
+                case PaymentReversed r when r.No == entry.DocumentNo:
+                    return [Reversal(r.No, PaymentStreams.Payment(context.Audit.Company, r.No))];
+            }
+        }
+
+        return [];
+    }
+
+    /// <summary>
+    /// An exchange difference or write-off entry: when its command unapplied a settlement (a command unapplies at most
+    /// one), the entry is that settlement's, reversed. An applied settlement's entry is <see cref="SettlementLineExplainer"/>'s.
+    /// </summary>
+    private static IEnumerable<ExplainFact> SettlementReversal(LineExplainContext context) =>
+        context.Events.Select(e => e.Event).OfType<SettlementUnapplied>().FirstOrDefault() is { } u
+            ? [SettlementReversalFact(context.Audit.Company, u)]
+            : [];
+
+    /// <summary>
+    /// An entry without a kind (decision 5): a payment's entry by its shape (<see cref="IsPaymentEntry"/>), a payment's
+    /// reversal by its document number (only <c>payment.reverse</c> emits <see cref="PaymentReversed"/>, and it posts
+    /// nothing else), every line of <c>settlement.unapply</c> (it posts only the settlement's reversed entries), and in any
+    /// other command with <see cref="SettlementUnapplied"/> (a credit memo reversal) only an entry of the reversed exchange
+    /// shape (<see cref="IsReversedExchangeEntry"/>).
+    /// </summary>
+    private static List<ExplainFact> Unmarked(LineExplainContext context)
+    {
         var company = context.Audit.Company;
         var entry = context.Entry.Entry;
         foreach (var recorded in context.Events)
@@ -24,11 +77,10 @@ internal sealed class PaymentLineExplainer : ILineExplainer
                 case PaymentRecorded p when p.No == entry.DocumentNo && IsPaymentEntry(entry, p):
                     return PaymentFacts(context, p);
                 case PaymentReversed r when r.No == entry.DocumentNo:
-                    // The command posts one entry: the payment's, reversed.
                     return [Reversal(r.No, PaymentStreams.Payment(company, r.No))];
-                case SettlementUnapplied u:
-                    // The command posts the settlement's entries (exchange difference, write-off), reversed.
-                    return [Reversal(u.SettlementId.ToString("D"), PaymentStreams.Settlement(company, u.SettlementId))];
+                case SettlementUnapplied u when string.Equals(context.Audit.CommandName, PaymentRules.Name<UnapplySettlement>(), StringComparison.Ordinal)
+                                                || IsReversedExchangeEntry(entry, u, context.Events):
+                    return [SettlementReversalFact(company, u)];
             }
         }
 
@@ -70,6 +122,30 @@ internal sealed class PaymentLineExplainer : ILineExplainer
         entry.Lines.Count == 2
         && entry.Lines.Any(l => l.Account == payment.BankAccount && l.Party is null)
         && entry.Lines.Any(l => l.Account == payment.ControlAccount && l.Party == payment.Party);
+
+    /// <summary>
+    /// The reversed exchange shape the events of a command that unapplied <paramref name="unapplied"/> give (decision 5):
+    /// two lines, the first with a party and the second without; the first line's amount is the sum of the base amounts
+    /// of that settlement's <see cref="OpenItemUnsettled"/> events in the command, and the second line's minus that sum. A
+    /// sum of 0 realised no difference, so there is no exchange entry to have reversed.
+    /// </summary>
+    private static bool IsReversedExchangeEntry(JournalEntry entry, SettlementUnapplied unapplied, IReadOnlyList<RecordedEvent> events)
+    {
+        if (entry.Lines.Count != 2 || entry.Lines[0].Party is null || entry.Lines[1].Party is not null)
+        {
+            return false;
+        }
+
+        var sum = events
+            .Select(e => e.Event)
+            .OfType<OpenItemUnsettled>()
+            .Where(u => u.SettlementId == unapplied.SettlementId)
+            .Sum(u => u.AmountAccounting);
+        return sum != 0m && entry.Lines[0].Amount.Amount == sum && entry.Lines[1].Amount.Amount == -sum;
+    }
+
+    private static ExplainFact SettlementReversalFact(CompanyId company, SettlementUnapplied unapplied) =>
+        Reversal(unapplied.SettlementId.ToString("D"), PaymentStreams.Settlement(company, unapplied.SettlementId));
 
     private static ExplainFact Fact(string code, string value, StreamId source) => new(code, CodeTexts.Of(typeof(PaymentLineFacts), code), value, source);
 
