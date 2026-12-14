@@ -456,7 +456,7 @@ internal static partial class InventoryReads
         }
 
         var company = ListKeys.Company(stream);
-        return [.. ListKeys.Lookup(company, lot.ItemNo + ListKeys.Separator + lot.Lot, LotOption(lot)), .. ListKeys.Lookup(ItemPartition(company, lot.ItemNo), lot.Lot, LotOption(lot))];
+        return [.. ListKeys.Lookup(company, ListKeys.Join(lot.ItemNo, lot.Lot), LotOption(lot)), .. ListKeys.Lookup(ItemPartition(company, lot.ItemNo), ListKeys.Join(lot.Lot), LotOption(lot))];
     }
 
     private static IReadOnlyList<ListIndexEntry> DocumentEntries(StreamId stream, StockDocumentState d)
@@ -1053,7 +1053,7 @@ internal static partial class InventoryReads
                 text,
                 limit,
                 r => LotOption((StockLotState)r.State),
-                r => byItem ? ((StockLotState)r.State).Lot : ((StockLotState)r.State).ItemNo + ListKeys.Separator + ((StockLotState)r.State).Lot,
+                r => byItem ? ListKeys.Join(((StockLotState)r.State).Lot) : ListKeys.Join(((StockLotState)r.State).ItemNo, ((StockLotState)r.State).Lot),
                 ct).ConfigureAwait(false))
             .Select(r => r.Option)];
 }
