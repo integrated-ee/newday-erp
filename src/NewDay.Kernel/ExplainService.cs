@@ -239,21 +239,31 @@ public sealed class ExplainService : IExplainService, IRecordHistory
 
         var auditById = ByCommand(audits);
         var eventsById = events.GroupBy(e => e.CommandId).ToDictionary(g => g.Key, g => (IReadOnlyList<RecordedEvent>)[.. g]);
-        var names = request.NameAccounts
+        var accountNames = request.NameAccounts
             ? await AccountNamesAsync(context, page.SelectMany(x => x.Lines.Select(i => x.Entry.Entry.Lines[i].Account)), cancellationToken).ConfigureAwait(false)
             : null;
+        var names = accountNames?.Fold;
+
+        // Only a posting that appended no events needs its plan: one with events is cut off at its own last event.
+        var quietPlans = names is null
+            ? []
+            : audits.Where(a => !eventsById.ContainsKey(a.CommandId)).Select(a => a.PlanId).Distinct().ToArray();
+        var plans = quietPlans.Length == 0
+            ? new Dictionary<Guid, PlanLogPositions>()
+            : await _history.FindPlanLogPositionsAsync(context.Tenant, quietPlans, accountNames!.Value.Streams, cancellationToken).ConfigureAwait(false);
         var explained = page.Select(x =>
         {
             var audit = auditById.GetValueOrDefault(x.Entry.CommandId)
                 ?? throw new InvalidOperationException(
                     $"Journal entry {x.Entry.Sequence} has no audit record for command {x.Entry.CommandId}; every committed command must have one.");
             var commandEvents = eventsById.GetValueOrDefault(x.Entry.CommandId) ?? [];
+            var cutoff = names is null ? default : NameCutoff(audit, commandEvents, plans);
             var lines = x.Lines
                 .Select(i => new ExplainedLine(
                     i,
                     x.Entry.Entry.Lines[i],
                     Facts(x.Entry, i, audit, commandEvents),
-                    names?.At(x.Entry.Entry.Lines[i].Account, NameCutoff(audit, commandEvents)),
+                    names?.At(x.Entry.Entry.Lines[i].Account, cutoff),
                     x.Entry.Entry.Closing))
                 .ToArray();
             return new ExplainedEntry(
@@ -389,8 +399,11 @@ public sealed class ExplainService : IExplainService, IRecordHistory
         return new RecordHistory(request.Record, version, changes);
     }
 
-    /// <summary>The account streams of a page's accounts, read in one batch; null when no module names accounts.</summary>
-    private async Task<AccountNameFold?> AccountNamesAsync(CommandContext context, IEnumerable<string> accounts, CancellationToken cancellationToken)
+    /// <summary>
+    /// The account streams of a page's accounts, read in one batch, as a fold and the streams it covers; null when no
+    /// module names accounts.
+    /// </summary>
+    private async Task<(AccountNameFold Fold, StreamId[] Streams)?> AccountNamesAsync(CommandContext context, IEnumerable<string> accounts, CancellationToken cancellationToken)
     {
         if (_catalog.AccountNames is not { } source)
         {
@@ -401,15 +414,35 @@ public sealed class ExplainService : IExplainService, IRecordHistory
         var events = streams.Count == 0
             ? []
             : await _history.ReadStreamsAsync(context.Tenant, streams.Keys, cancellationToken).ConfigureAwait(false);
-        return new AccountNameFold(_catalog, source, AccountNameFold.Histories(streams, events));
+        return (new AccountNameFold(_catalog, source, AccountNameFold.Histories(streams, events)), [.. streams.Keys]);
     }
 
     /// <summary>
-    /// The cut-off of a posting's account names (ADR 0013): the posting command's last event in the log, which takes in
-    /// a rename earlier in the same plan; for a posting that appended no events, its commit time.
+    /// The cut-off of a posting's account names (ADR 0013, spec kernel-ids-audit §3, #270): its step's, as the command
+    /// result and a retry have it (<see cref="AccountNameCutoff.ForStep"/>), the same for every target. A posting with
+    /// events is cut off at its last event, which takes in a rename earlier in its plan (a plan appends its steps' events
+    /// in step order, so that is also the last event of its step or an earlier one); one without at an earlier step's
+    /// last event or what was committed before its plan, never at a later step's rename or a later plan's at the same
+    /// instant. A history that cannot place the plan (a test double without
+    /// <see cref="IKernelHistory.FindPlanLogPositionsAsync"/>, or the PostgreSQL kernel asked under another tenant than
+    /// the plan's) gets the cut-off of a plan of this step alone: its commit time.
     /// </summary>
-    private static AccountNameCutoff NameCutoff(AuditRecord audit, IReadOnlyList<RecordedEvent> postingEvents) =>
-        postingEvents.Count > 0 ? new(postingEvents.Max(e => e.Position), default) : new(null, audit.CommittedAt);
+    private static AccountNameCutoff NameCutoff(
+        AuditRecord audit, IReadOnlyList<RecordedEvent> postingEvents, IReadOnlyDictionary<Guid, PlanLogPositions> plans)
+    {
+        if (postingEvents.Count == 0
+            && plans.GetValueOrDefault(audit.PlanId) is { } plan
+            && plan.StepOf(audit.CommandId) is var step and >= 0)
+        {
+            return AccountNameCutoff.ForStep(plan, step);
+        }
+
+        var alone = new PlanLogPositions(
+            [new PlanStepPositions(audit.CommandId, postingEvents.Count == 0 ? null : postingEvents.Min(e => e.Position), postingEvents.Count == 0 ? null : postingEvents.Max(e => e.Position))],
+            null,
+            audit.CommittedAt);
+        return AccountNameCutoff.ForStep(alone, 0);
+    }
 
     private static (EntryQuery Query, int? Line) Plan(ExplainTarget? target)
     {
