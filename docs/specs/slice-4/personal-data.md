@@ -344,13 +344,16 @@ moment holds a given four-digit code in about one entry in 600, at random.
     - `Number(no)`: the text before the trailing digits with each run of ASCII digits in it closed, then the
       separator, then the padded digits closed: `SI-150` → `SI-␁␃0000000000000000150␃`, `2026/150` →
       `␃2026␃/␁␃0000000000000000150␃`, `ABC` → `ABC␁␃0000000000000000000␃`.
-    - **Lookup keys (review B1; round 2 MA1, MA4, minor 3).** `SearchKeys` (and so `Lookup` and `PersonalLookup`)
+    - **Lookup keys (review B1; round 2 MA1, MA4, minor 3; implementation review M2).** `SearchKeys` (and so `Lookup` and `PersonalLookup`)
       closes every run of ASCII digits in the id key, as `Number`'s text part does: the folded id `SI-10115` is the key
       `SI-␃10115␃`. An id in GUID form (`ToString("D")`, 36 characters) is left unmarked, so the check still blanks it
       as a GUID (MA1: marked, `…0000␃EE␃100001` is no GUID, and its hex would be searched for windows such as `EE10`
-      of a VAT number `EE100000001`). In a word key of the label or detail, a digit run is closed only when the same
-      run is also a run of the id's key (a detail repeating the document number, `10115 · …` of SI-10115); every other
-      run stays unmarked and is searched (MA4: a phone shown in a detail is still refused). Word starts are found on
+      of a VAT number `EE100000001`). A word key of the label or detail closes its digit runs only when **every** run
+      in that word is also a run of the id's key (a detail repeating the document number, `10115 Tallinn` of
+      SI-10115). A word with any other run stays all-open, unmarked, and is checked in full, so it is never masked
+      (MA4: a phone shown in a detail is still refused; implementation review M2: a word that mixes the id's run with
+      others, `2026-11-05` of PO-11 or `SO-5 2026-11-05` of SH-5, is keyed as typed, so `2026-11` and `SO-5 2026`
+      still find them, as LV93 promises). Word starts are found on
       the text without marks, as today; the marks are added after. The three-character cut of `PersonalLookup` counts
       characters other than the mark, and the run it cuts stays open: `10115 Tallinn` of SI-10115 → `␃101`, and also a
       run that ends exactly at the third character loses its closing mark (`123 Main` of X-123 → `␃123`, never
@@ -359,9 +362,11 @@ moment holds a given four-digit code in about one entry in 600, at random.
       compare it with unmarked row fields. A new helper `ListKeys.LookupPrefix(text)` first trims and folds (as
       `SearchText`), then closes every digit run but the one that ends the text, which stays open: `SI-101` →
       `SI-␃101`, `  si-10115 ` → `SI-␃10115`, `10115 x` → `␃10115␃ X`, blank → empty. Each is a prefix of the key it
-      finds. Only the prefix reads of `LookupCoreAsync` use it (`ListIndexReads.cs:802`, `Prefix = Cut(…)`, and `:825`,
-      the personal fallback's first three characters, counted without marks as the cut counts them); the
-      in-memory `Matches` and `SearchMatches` answer as before. A lookup over no personal data finds PO-150 by `PO-1`
+      finds. A lookup reads the word keys under both `LookupPrefix` (the closed words) and, when it differs,
+      `SearchText` (the words left as typed), and merges what it finds; the personal fallback reads the first three
+      characters of each, counted without marks as the cut counts them. `LookupPrefix` is for reads only: it ends in
+      an open run, so a key built from it could close that run around digits written after it. Only
+      `ListIndexReads.cs` calls it (a PD97 lint). The in-memory `Matches` and `SearchMatches` answer as before. A lookup over no personal data finds PO-150 by `PO-1`
       (`PO-␃1` is a prefix of `PO-␃150␃`).
     - `CheckListIndex` masks, in every sort key and partition, each closed run: `␃`, then only ASCII digits and
       hyphens (`[0-9-]*`), then `␃`. An unclosed mark, or one followed by any other character before the next mark,
@@ -374,7 +379,10 @@ moment holds a given four-digit code in about one entry in 600, at random.
     - `CheckListIndex` also searches the key with only GUIDs blanked (before the marks are masked) for every sealed text
       that itself holds the mark, so a person's text written into a key by hand cannot pass as a closed run (review M5).
       For the lettered search it blanks GUIDs again after deleting the marks (belt and braces for MA1: a GUID a module
-      passed through a marking helper is still blanked).
+      passed through a marking helper is still blanked). When the masked key still holds a mark (an open run, or a
+      closing mark whose opening one a module wrote by hand or with `LookupPrefix`), the check also searches the raw
+      key (GUIDs blanked, nothing masked) for every letterless sealed text, so `LookupPrefix("SI-101") + phone +
+      Date(d)`, whose `␃101{phone}␃` is a closed run, is refused (implementation review minor 1).
     - So that only the helpers write the mark, `ListKeys` replaces every C0 control character (U+0000 to U+001F) in a
       text it is given with a space (today only NUL and the separator), in `Text`, `Id`, `Filter`, `PersonalText`,
       `SearchKeys`, `SearchText`, `LookupPrefix`, `Lookup`, `PersonalLookup`, `Join` and the text part of `Number`. The collated overloads
@@ -421,12 +429,20 @@ moment holds a given four-digit code in about one entry in 600, at random.
       of every indexed category while commits wait on a share lock on `stream`, a few seconds at `live`'s size (review
       m1). The as-of reads that build a cursor from a key helper (`OpenAmounts.PostedAfterAsync`,
       `BankAccountFigures.LatestStatementAsync`) agree with the stored keys again only after the rebuild; PD99 proves
-      they do.
+      they do. **The key helpers are for list index keys only** (implementation review M1): `FormatVersion` rebuilds
+      list indexes, not read models, whose rows are rebuilt only when the model's own version rises. A read model that
+      keys its rows with a key helper must raise its model version when the format changes; better, it does not use
+      them. The inbound e-invoice order model (`EInvoicingReads.cs:362`) goes back to `UtcTicks.ToString("D19")`, as
+      its descending key already is, so its rows keep their keys and need no rebuild; PD100 checks its keys hold no
+      mark.
     - **Cursors (review m2).** A scan cursor holds a sort key. Its prefix moves from `s1.` to `s2.`
       (`ListIndexReads.BoundPrefix`), so a scan cursor made before the change is refused as invalid paging (LU27)
       instead of continuing from a key the rebuilt index no longer holds. A plain page cursor is not bound; one made
       before the deploy and used after it continues from the wrong place once (an empty or short next page); cursors
-      are not stored, so this lasts one click.
+      are not stored, so this lasts one click. The same holds, and is accepted as a known limit, for the other cursor
+      formats that carry a sort key built by the helpers (implementation review minor 3): `m2.` (`ListPaging`), `i1.`
+      (`ListIndexCursor`), `t1.` (lot trace), `p1.` (planning) and `k1.` (`ReadSurface`). None is bound to the key
+      format; each continues once from the wrong place after the deploy.
 14. **Sentinel sweep: the guard for what the mark hides.** The run-time check cannot see a sealed text a module passes
     through `Number`, `Date`, `DateDescending`, `Moment` or a lookup key. A test proves no shipped module does, as GS3
     does for the search terms of #753. A demo company of every shipped module in which every sealed member of the
@@ -489,6 +505,13 @@ moment holds a given four-digit code in about one entry in 600, at random.
   marks is follow-up #758, not this change.
 - The text part of a document number keeps its letters searched: a number series prefix that holds a sealed text with
   a letter is refused as before (PD93).
+- A lookup word that mixes the id's digits with others stays unmarked (decision 13, implementation review M2), so a
+  party whose letterless sealed text equals the id's run in such a word is refused there (`10115 · 55550101` of
+  SI-10115 to a customer with postal code 10115). A wrong refusal is possible; nothing leaks.
+- The lot list's cursor rebuilds the lot's stream key for its tie-break from the sort key (`LotReads.cs:173`), which
+  holds the lot as `Join` cleaned it. For a lot that holds a control character (`L␝01`, keyed `L 01`) that stream key
+  is not the lot's, so a page that ends on it may repeat or skip a row with the same sort key on the next page. Lots
+  with control characters are rare (a scanned GS1 code); accepted (implementation review minor 4).
 
 **The implementation PR also updates** `docs/system/components/Kernel.Abstractions.md` (`ListKeys`: the mark, closed
 runs, `FormatVersion`, `Join` cleaning, C0 cleaning, marked lookup keys and `LookupPrefix`) and
@@ -505,14 +528,14 @@ ledger text check, `BuiltFrom` with the key format, the collation refusal) (revi
 | PD90 | Postal code `0150`; SI-1 posted; credit memo series at 149 | `sales.post-credit-memo` of SI-1 draws SC-150 and commits, both kernels |
 | PD91 | Vendor with postal code `0150`; purchase order series at 149; purchase invoice series at 149 | PO-150 commits (order states hold no sealed text, so the check does not run; a guard). PI-150 (the invoice holds the vendor's snapshot) commits |
 | PD92 | Toy module: person P with phone `0150`, `2026`, the seven digits of `DateDescending(5 Nov 2026)`, or five digits taken from the ticks of `Moment(5 Nov 2026 10:00 UTC)`; P listed at `Number("P-150")`, `Date(5 Nov 2026)`, `DateDescending(…)`, `Moment(…)` respectively; also at `Join(Date(d), Number("P-150"))` with phone `2026` and address `0150` | Registered and listed, both kernels. No shipped Moment-keyed index (CRM interactions, inbox items, received e-invoices) holds a sealed text today, so this case is kernel-level |
-| PD93 | Toy module: P listed at a key built by hand, `P-␁0000000000000000150` with phone `0150` (no mark); at `Join(Date(d), Text(name))` (name with letters); at `Number("Mari Maasikas 150")`; at `Date(d) + "55550101"` with phone `55550101` (digits straight after a closed run); at `P␁` + phone where the phone is `␃55550101␃` (a sealed text holding the mark, written by hand) | Each refused `personal-data.in-list-index`, nothing stored, both kernels: only closed runs the helpers write are masked, never a letter, never digits outside them, never a sealed text that holds the mark |
+| PD93 | Toy module: P listed at a key built by hand, `P-␁0000000000000000150` with phone `0150` (no mark); at `Join(Date(d), Text(name))` (name with letters); at `Number("Mari Maasikas 150")`; at `Date(d) + "55550101"` with phone `55550101` (digits straight after a closed run); at `P␁` + phone where the phone is `␃55550101␃` (a sealed text holding the mark, written by hand); at `LookupPrefix("SI-101") + phone + Date(d)` with phone `55550101` | Each refused `personal-data.in-list-index`, nothing stored, both kernels: only closed runs the helpers write are masked, never a letter, never digits outside them, never a sealed text that holds the mark |
 | PD94 | Toy module: P with address `1500` | `pd-test.post-sale` S-1500 (entry text `S-1500`) commits; `pd-test.post-sale-named` (the text names P) is still refused `personal-data.in-ledger-text` (PD10), both kernels |
 | PD95 | `ListKeys.Text`, `Id`, `PersonalText`, `Filter`, `SearchKeys`, `Lookup`, `PersonalLookup` and `Number` of a text holding U+0002, U+0003 and U+001F; the collated `Text` and `PersonalText` with the Estonian collation; `Join` of the helpers' output, of a part holding U+0002, U+001D or a tab, an unclosed mark or a mark around a letter; a stock receipt of lots `L␝01` and `L⇥02`; a company collation whose key starts with `␃1␃` | No result holds a C0 control character of its input (the separator and the helpers' own closed runs aside); `Join` keeps the helpers' output and puts a space for anything else, never throwing; the receipt commits and its lots are keyed `L 01` and `L 02`; the collation's key is refused `kernel.invalid-index-key` and nothing is stored |
 | PD96 | Decision 14's seeded world, every shipped module | No list index entry holds a letterless sentinel (marks deleted, or as `Number` writes it) or four characters of a lettered one; no journal text holds a letterless sentinel; the seed reaches at least the invoice, credit memo, customer, vendor and contact lists; every listed category holding personal data is seeded or allowed with a reason; the negative control is found |
-| PD97 | Every product source file (a lint) | The mark (`\u0003`, `\x03`, `(char)3`, `(char)0x03`, the character, `FixedMark`) appears only in `ListKeys`, `PersonalDataKernel` and `ModuleCatalog` |
-| PD98 | The helpers; invoice SI-10115, purchase invoice PI-10115 and the open item of SI-10115, each of a party with postal code `10115`; PO-150; a customer whose id is `…-0000ee100001` with VAT number `EE100000001`; toy lookups over a person whose detail repeats the option's number `P-10115` (phone `10115`) or shows the phone `55550101` (option `P-1`) | `Date`, `Number`, `DateDescending` and `Moment` write closed runs (`␃2026-11-05␃`, `SI-␁␃…150␃`); `SearchKeys` holds `SI-␃10115␃`, leaves a GUID id unmarked, closes a detail run only when the id holds it; `PersonalLookup` cuts `10115 …` to `␃101` and `123 …` to `␃123`; `SearchText("SI-101")` is `SI-101` and `LookupPrefix("SI-101")` `SI-␃101`; `Matches` and `SearchMatches` answer as before (`SI-101` and `1000` still find). The documents post; the sales invoice, purchase invoice and open item lookups find them by `SI-101`/`PI-101`, `si-10115`/`pi-10115` and the whole number, and the invoice list's search by `SI-101` and `1011`; the purchase order lookup finds PO-150 by `PO-1`; the customer is created; the toy person is listed in the first case and refused `personal-data.in-list-index` in the second; all on both kernels |
+| PD97 | Every product source file (a lint) | The mark (`\u0003`, `\x03`, `(char)3`, `(char)0x03`, the character, `FixedMark`) appears only in `ListKeys`, `PersonalDataKernel` and `ModuleCatalog`; `LookupPrefix` is called only in `ListIndexReads.cs` |
+| PD98 | The helpers; invoice SI-10115, purchase invoice PI-10115 and the open item of SI-10115, each of a party with postal code `10115`; PO-150; PO-11 ordered 5 Nov (detail `… 2026-11-05`) and shipment SH-5 of SO-5 posted 5 Nov (detail `SO-5 2026-11-05`); a customer whose id is `…-0000ee100001` with VAT number `EE100000001`; toy lookups over a person whose detail repeats the option's number `P-10115` (phone `10115`) or shows the phone `55550101` (option `P-1`) | `Date`, `Number`, `DateDescending` and `Moment` write closed runs (`␃2026-11-05␃`, `SI-␁␃…150␃`); `SearchKeys` holds `SI-␃10115␃`, leaves a GUID id unmarked, closes a word's runs only when the id holds every one of them (`2026-11-05` of PO-11 and `SO-5 2026-11-05` of SH-5 stay as typed); `PersonalLookup` cuts `10115 …` to `␃101` and `123 …` to `␃123`; `SearchText("SI-101")` is `SI-101` and `LookupPrefix("SI-101")` `SI-␃101`; `Matches` and `SearchMatches` answer as before (`SI-101` and `1000` still find). The documents post; the sales invoice, purchase invoice and open item lookups find them by `SI-101`/`PI-101`, `si-10115`/`pi-10115` and the whole number, and the invoice list's search by `SI-101` and `1011`; the purchase order lookup finds PO-150 by `PO-1` and PO-11 by `2026-11`; the shipment lookup finds SH-5 by `SO-5 2026`; the customer is created; the toy person is listed in the first case and refused `personal-data.in-list-index` in the second; all on both kernels |
 | PD99 | PostgreSQL: a database with invoices of 5 and 12 Nov and statement S1 (1-30 Nov), its `list_index.category` values stripped of `\|keys:…` and its stored keys and partitions of the marks (the old format); the kernel restarts on it. Also a scan cursor of the invoice list with its prefix set back to `s1.` | Every index records `\|keys:`, and a third start leaves every `built_at` as the second set it; the statement and open item keys carry the mark again; the latest statement as of 30 Nov is S1 and as of 29 Nov none; open items posted after 4 Nov are two, after 5 Nov one, after 12 Nov none. The new scan cursor starts `s2.`, and the `s1.` one is refused as invalid paging |
-| PD100 | Decision 14's seeded world: every query (with no filter) and every lookup (empty search); the purchase order lookup of PO-150 | No row string or option id, label or detail holds a C0 control character other than the separator (which `Join`-built row ids hold by design); PO-150's option shows `2026-11-01` |
+| PD100 | Decision 14's seeded world: every query (with no filter) and every lookup (empty search); the purchase order lookup of PO-150; the inbound e-invoice order model after one e-invoice is received | No row string or option id, label or detail holds a C0 control character other than the separator (which `Join`-built row ids hold by design); PO-150's option shows `2026-11-01`; no key of the order model holds a C0 character but the separator, and its ascending key holds the receipt's ticks as 19 plain digits |
 
 ## Approved tests changed
 
