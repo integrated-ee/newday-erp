@@ -194,10 +194,8 @@ public interface IModuleBuilder
     /// <param name="eventTypes">The event types folded; at least one, each once, each an <see cref="Event"/>.</param>
     /// <param name="keys">A pure function from the event with its stream's states to the keys of the rows it changes; empty when it changes none.</param>
     /// <param name="apply">The pure fold of one row: its key, the row (null before its first fold) and the input to the next row (null removes it).</param>
-    /// <remarks>#318 compile stub: the default throws until the kernel implements it.</remarks>
     IModuleBuilder SyncProjectionByKeys<TState>(string category, IReadOnlyCollection<Type> eventTypes, Func<SyncFoldInput, IReadOnlyList<string>> keys, Func<string, TState?, SyncFoldInput, TState?> apply)
-        where TState : class =>
-        throw new NotImplementedException("#318: the state-aware keyed synchronous projection overload is not implemented yet.");
+        where TState : class;
 
     /// <summary>
     /// Registers a synchronous projection folded from the saved versions of a record category (ADR 0023 item 6), e.g.

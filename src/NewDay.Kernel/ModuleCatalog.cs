@@ -702,7 +702,7 @@ public sealed partial class ModuleCatalog
         var rows = new List<(StreamId, Func<object?, object?>)>();
         foreach (var registration in registrations)
         {
-            foreach (var key in registration.Keys(stream, @event).Distinct(StringComparer.Ordinal))
+            foreach (var key in registration.Keys(input).Distinct(StringComparer.Ordinal))
             {
                 rows.Add((StreamId.For(registration.Category, key), state => registration.Apply(key, state, input)));
             }
@@ -764,10 +764,17 @@ public sealed partial class ModuleCatalog
         return rows;
     }
 
-    /// <summary>The synchronous projection rows an event changes (their keys depend on the stream and the event only).</summary>
+    /// <summary>
+    /// The synchronous projection rows an event changes. A row of a state-aware keyed projection (the
+    /// <see cref="SyncFoldInput"/> overload of <c>IModuleBuilder.SyncProjectionByKeys</c>, docs/specs/slice-4/period-close.md
+    /// decision 20) is keyed by the stream's states before and after the event, so a caller that knows them passes them;
+    /// without them such a projection sees null states.
+    /// </summary>
     /// <param name="stream">The stream the event is appended to.</param>
     /// <param name="event">The event.</param>
-    public IEnumerable<StreamId> SyncProjectionRowsOf(StreamId stream, Event @event)
+    /// <param name="before">The stream's state before the event (null for its first event, or when not known).</param>
+    /// <param name="after">The stream's state after the event, as its projection folds it (null when not known).</param>
+    public IEnumerable<StreamId> SyncProjectionRowsOf(StreamId stream, Event @event, object? before = null, object? after = null)
     {
         ArgumentNullException.ThrowIfNull(@event);
         if (!_syncProjectionsByEvent.TryGetValue(@event.GetType(), out var registrations))
@@ -775,10 +782,11 @@ public sealed partial class ModuleCatalog
             return [];
         }
 
+        var input = new SyncFoldInput(stream, @event, before, after);
         var rows = new List<StreamId>();
         foreach (var registration in registrations)
         {
-            foreach (var key in registration.Keys(stream, @event).Distinct(StringComparer.Ordinal))
+            foreach (var key in registration.Keys(input).Distinct(StringComparer.Ordinal))
             {
                 rows.Add(StreamId.For(registration.Category, key));
             }
@@ -1321,7 +1329,7 @@ public sealed partial class ModuleCatalog
     /// A synchronous projection: the rows (keys) an event changes (ADR 0018) and the fold of one row, given its key and
     /// the event with its stream's states before and after it (ADR 0017).
     /// </summary>
-    private sealed record SyncProjectionRegistration(string Module, string Category, Type StateType, Func<StreamId, Event, IReadOnlyList<string>> Keys, Func<string, object?, SyncFoldInput, object?> Apply)
+    private sealed record SyncProjectionRegistration(string Module, string Category, Type StateType, Func<SyncFoldInput, IReadOnlyList<string>> Keys, Func<string, object?, SyncFoldInput, object?> Apply)
     {
         /// <summary>True when the kernel keeps every version of every row (ADR 0036).</summary>
         public bool KeepVersions { get; init; }
@@ -1528,7 +1536,7 @@ public sealed partial class ModuleCatalog
             {
                 // A synchronous projection category no event folds: its rows are written only by the kernel (when a
                 // record's first version commits), protected from handlers, and built for an existing database like one.
-                catalog._syncProjections[category] = new SyncProjectionRegistration(moduleName, category, typeof(RecordKeys), (_, _) => [], (_, s, _) => s);
+                catalog._syncProjections[category] = new SyncProjectionRegistration(moduleName, category, typeof(RecordKeys), _ => [], (_, s, _) => s);
                 Add(catalog._directoriesByRecord, recordCategory, new RecordDirectoryRegistration(category, recordCategory, group));
             }
 
@@ -1576,7 +1584,7 @@ public sealed partial class ModuleCatalog
             }
 
             var registration = new SyncProjectionRegistration(
-                moduleName, category, typeof(TState), (stream, e) => keys(stream, (TEvent)e) ?? [], (k, s, input) => apply(k, (TState?)s, (TEvent)input.Event));
+                moduleName, category, typeof(TState), input => keys(input.Stream, (TEvent)input.Event) ?? [], (k, s, input) => apply(k, (TState?)s, (TEvent)input.Event));
             catalog._syncProjections[category] = registration;
             Add(catalog._syncProjectionsByEvent, typeof(TEvent), registration);
             catalog.HookEvent(moduleName, $"synchronous projection '{category}'", typeof(TEvent));
@@ -1598,7 +1606,7 @@ public sealed partial class ModuleCatalog
                 return this;
             }
 
-            catalog._syncProjections[category] = new SyncProjectionRegistration(moduleName, category, typeof(TState), (_, _) => [], (_, s, _) => s);
+            catalog._syncProjections[category] = new SyncProjectionRegistration(moduleName, category, typeof(TState), _ => [], (_, s, _) => s);
             Add(
                 catalog._recordProjectionsByRecord,
                 recordCategory,
@@ -1630,7 +1638,7 @@ public sealed partial class ModuleCatalog
             }
 
             var registration = new SyncProjectionRegistration(
-                moduleName, category, typeof(TState), (stream, e) => key(stream, e) is { } one ? [one] : [], (_, s, input) => apply((TState?)s, input));
+                moduleName, category, typeof(TState), input => key(input.Stream, input.Event) is { } one ? [one] : [], (_, s, input) => apply((TState?)s, input));
             catalog._syncProjections[category] = registration;
             foreach (var type in eventTypes)
             {
@@ -1659,10 +1667,40 @@ public sealed partial class ModuleCatalog
             }
 
             var registration = new SyncProjectionRegistration(
-                moduleName, category, typeof(TState), (stream, e) => keys(stream, e) ?? [], (k, s, input) => apply(k, (TState?)s, input.Event))
+                moduleName, category, typeof(TState), input => keys(input.Stream, input.Event) ?? [], (k, s, input) => apply(k, (TState?)s, input.Event))
             {
                 KeepVersions = keepVersions,
             };
+            catalog._syncProjections[category] = registration;
+            foreach (var type in eventTypes)
+            {
+                Add(catalog._syncProjectionsByEvent, type, registration);
+                catalog.HookEvent(moduleName, $"synchronous projection '{category}'", type);
+            }
+
+            return this;
+        }
+
+        public IModuleBuilder SyncProjectionByKeys<TState>(string category, IReadOnlyCollection<Type> eventTypes, Func<SyncFoldInput, IReadOnlyList<string>> keys, Func<string, TState?, SyncFoldInput, TState?> apply)
+            where TState : class
+        {
+            ArgumentNullException.ThrowIfNull(eventTypes);
+            ArgumentNullException.ThrowIfNull(keys);
+            ArgumentNullException.ThrowIfNull(apply);
+            if (eventTypes.Count == 0 || eventTypes.Any(t => t is null || !typeof(Event).IsAssignableFrom(t) || t.IsAbstract) || eventTypes.Distinct().Count() != eventTypes.Count)
+            {
+                catalog._problems.Add($"Synchronous projection '{category}' must name at least one concrete event type, each once.");
+                return this;
+            }
+
+            if (!catalog.ClaimCategory(category, moduleName))
+            {
+                return this;
+            }
+
+            // The keys see the appended stream's states before and after the event (period-close decision 20, #318), so
+            // one event can take an item out of one row and put it into another although it names neither.
+            var registration = new SyncProjectionRegistration(moduleName, category, typeof(TState), input => keys(input) ?? [], (k, s, input) => apply(k, (TState?)s, input));
             catalog._syncProjections[category] = registration;
             foreach (var type in eventTypes)
             {

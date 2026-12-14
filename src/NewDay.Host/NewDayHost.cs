@@ -109,6 +109,7 @@ public static partial class NewDayHost
                     PersonalDataKeys = keys,
                     ErasureLog = erasureLog,
                     MaxSteps = builder.Configuration.GetValue(KernelMaxStepsKey, CommandPlan.DefaultMaxSteps),
+                    MaxPlanFootprint = builder.Configuration.GetValue(KernelMaxPlanFootprintKey, CommandPlan.DefaultMaxPlanFootprint),
                     Logger = services.GetRequiredService<ILoggerFactory>().CreateLogger<PostgresKernel>(),
                 }));
             builder.Services.AddHostedService<NewDay.Host.PersonalData.PersonalDataMaintenanceWorker>();
@@ -179,7 +180,6 @@ public static partial class NewDayHost
     /// Configuration key of the kernel's plan footprint limit (docs/specs/slice-4/period-close.md decision 17, #318): the
     /// most distinct names one plan may touch. Default <see cref="CommandPlan.DefaultMaxPlanFootprint"/>.
     /// </summary>
-    /// <remarks>#318 compile stub: the key exists; the host does not read it yet.</remarks>
     public const string KernelMaxPlanFootprintKey = "Kernel:MaxPlanFootprint";
 
     /// <summary>Configuration key of the erasure log folder (spec personal-data decision 7); without one erasure is refused.</summary>

@@ -71,7 +71,8 @@ public sealed partial class PostgresKernel : IKernel, IPlanLimits, IKernelHistor
         Catalog = catalog ?? throw new ArgumentNullException(nameof(catalog));
         _options = options ?? new PostgresKernelOptions();
         ArgumentOutOfRangeException.ThrowIfLessThan(_options.MaxAttempts, 1);
-        _runner = new PlanRunner(catalog, _options.MaxSteps, _options.Time, hasErasureLog: _options.ErasureLog is not null);
+        ArgumentOutOfRangeException.ThrowIfLessThan(_options.MaxPlanFootprint, 1);
+        _runner = new PlanRunner(catalog, _options.MaxSteps, _options.Time, hasErasureLog: _options.ErasureLog is not null, maxPlanFootprint: _options.MaxPlanFootprint);
         _personal = new PersonalDataProtector(dataSource, _options.PersonalDataKeys ?? defaultKeys ?? PersonalDataProtector.DefaultKeys(dataSource, _options.MigrateOnFirstUse));
         _events = new EventStore(catalog, _personal);
         _hot = new HotStreamTracker(_options.HotStreamWindow, _options.Time);
@@ -80,6 +81,9 @@ public sealed partial class PostgresKernel : IKernel, IPlanLimits, IKernelHistor
 
     /// <summary>The most steps one plan may take (<see cref="PostgresKernelOptions.MaxSteps"/>).</summary>
     public int MaxSteps => _options.MaxSteps;
+
+    /// <summary>The most distinct names one plan may touch (<see cref="PostgresKernelOptions.MaxPlanFootprint"/>, period-close decision 17).</summary>
+    public int MaxPlanFootprint => _options.MaxPlanFootprint;
 
     /// <summary>The installed modules.</summary>
     public ModuleCatalog Catalog { get; }
@@ -236,9 +240,10 @@ public sealed partial class PostgresKernel : IKernel, IPlanLimits, IKernelHistor
                 Interlocked.Increment(ref _reruns);
             }
 
+            var locking = new LockProgress();
             try
             {
-                var attempted = await TryCommitAsync(connection, context, plan, keys, attempt, lockFirst, cancellationToken).ConfigureAwait(false);
+                var attempted = await TryCommitAsync(connection, context, plan, keys, attempt, lockFirst, locking, cancellationToken).ConfigureAwait(false);
                 if (attempted.Result is { } result)
                 {
                     return result;
@@ -249,6 +254,14 @@ public sealed partial class PostgresKernel : IKernel, IPlanLimits, IKernelHistor
             catch (PostgresException e) when (e.SqlState is PostgresErrorCodes.SerializationFailure or PostgresErrorCodes.DeadlockDetected)
             {
                 lockFirst = null;
+            }
+            catch (PostgresException e) when (e.SqlState == PostgresErrorCodes.OutOfMemory
+                && (locking.Taking || (e.Hint?.Contains("max_locks_per_transaction", StringComparison.Ordinal) ?? false)))
+            {
+                // The shared lock table is full (period-close decision 18, #318): the transaction was rolled back when it was
+                // disposed; the plan is refused, not stored, so a retry with the same ids runs it again.
+                LogLocksExhausted(_options.Logger, plan.PlanId, locking.Locks, e);
+                return LocksExhausted(plan, locking.Locks);
             }
         }
 
@@ -1593,7 +1606,7 @@ public sealed partial class PostgresKernel : IKernel, IPlanLimits, IKernelHistor
     /// result, or no result and the locks to take first on the next attempt (null: start from phase 1).
     /// </summary>
     private async Task<Attempt> TryCommitAsync(
-        NpgsqlConnection connection, CommandContext context, CommandPlan plan, Keys keys, int attempt, LockSet? lockFirst, CancellationToken cancellationToken)
+        NpgsqlConnection connection, CommandContext context, CommandPlan plan, Keys keys, int attempt, LockSet? lockFirst, LockProgress locking, CancellationToken cancellationToken)
     {
         PlanOutcome? decided = null;
         var hot = false;
@@ -1603,6 +1616,13 @@ public sealed partial class PostgresKernel : IKernel, IPlanLimits, IKernelHistor
         if (lockFirst is null)
         {
             decided = await DecideOnSnapshotAsync(connection, context, plan, keyring, ExecutionMode.Execute, cancellationToken).ConfigureAwait(false);
+
+            // A plan over the footprint limit is answered from phase 1 and takes no lock, also when it touches a hot stream
+            // (period-close decision 17): the refusal does not depend on other transactions.
+            if (TooLarge(decided))
+            {
+                return new Attempt(await RefusedAsync(connection, context, plan, keys, decided, cancellationToken).ConfigureAwait(false), null);
+            }
 
             // Lock-first for hot streams: a plan that touches a stream which conflicted recently decides
             // on the locked view, its acceptance or its refusal (a refusal on a stale snapshot is likely
@@ -1631,7 +1651,9 @@ public sealed partial class PostgresKernel : IKernel, IPlanLimits, IKernelHistor
         var held = lockFirst ?? LockSet.For(decided!, context);
 
         await using var transaction = await connection.BeginTransactionAsync(IsolationLevel.ReadCommitted, cancellationToken).ConfigureAwait(false);
+        locking.Start(held.Count);
         var view = await LockAndReadAsync(connection, transaction, context, held, decided, keyring, cancellationToken).ConfigureAwait(false);
+        locking.Taking = false;
 
         // Phase 2 proper: the decision stands if nothing it read has changed. Otherwise decide again on
         // the locked view; that decision (an acceptance or a refusal) is valid as it stands if the
@@ -1682,6 +1704,13 @@ public sealed partial class PostgresKernel : IKernel, IPlanLimits, IKernelHistor
 
             var previous = decided;
             decided = await DecideAsync(context, plan, view, keyring, ExecutionMode.Execute, cancellationToken).ConfigureAwait(false);
+            if (TooLarge(decided))
+            {
+                // Re-decided over the limit (decision 17): refused and rolled back without taking more locks.
+                await transaction.RollbackAsync(cancellationToken).ConfigureAwait(false);
+                return new Attempt(await RefusedAsync(connection, context, plan, keys, decided, cancellationToken).ConfigureAwait(false), null);
+            }
+
             if (previous is not null && !SamePolicy(previous, decided))
             {
                 // The policy now decides the plan differently (a rule changed, an approval was stored): what the plan
@@ -1696,7 +1725,10 @@ public sealed partial class PostgresKernel : IKernel, IPlanLimits, IKernelHistor
                 break;
             }
 
-            if (!await TryLockAsync(connection, transaction, missing, cancellationToken).ConfigureAwait(false))
+            locking.Start(held.Union(missing).Count);
+            var gotLocks = await TryLockAsync(connection, transaction, missing, cancellationToken).ConfigureAwait(false);
+            locking.Taking = false;
+            if (!gotLocks)
             {
                 await transaction.RollbackAsync(cancellationToken).ConfigureAwait(false);
                 return new Attempt(null, held.Union(missing));
@@ -2723,6 +2755,46 @@ public sealed partial class PostgresKernel : IKernel, IPlanLimits, IKernelHistor
     }
 
     private sealed record Attempt(ExecutionResult? Result, LockSet? RetryWithLocks);
+
+    /// <summary>Whether an attempt is taking its advisory locks now, and how many the plan needs (period-close decision 18).</summary>
+    private sealed class LockProgress
+    {
+        public bool Taking { get; set; }
+
+        public int Locks { get; private set; }
+
+        public void Start(int locks)
+        {
+            Locks = locks;
+            Taking = true;
+        }
+    }
+
+    /// <summary>True when the plan was refused for its footprint (period-close decision 17).</summary>
+    private static bool TooLarge(PlanOutcome decided) =>
+        !decided.Succeeded && decided.Steps.Count > 0 && decided.Steps[^1].Errors.Any(e => e.Code == KernelErrorCodes.PlanTooLarge);
+
+    /// <summary>
+    /// The refusal of a plan whose advisory locks did not fit the shared lock table (period-close decision 18): field null,
+    /// rule <c>lock-table-full</c>, no suggestion, args <c>command</c> (the first step's) and <c>locks</c>. Not stored.
+    /// </summary>
+    private ExecutionResult LocksExhausted(CommandPlan plan, int locks)
+    {
+        var first = plan.Commands[0];
+        var name = Catalog.CommandNameOf(first) ?? first.GetType().Name;
+        var error = new TypedError(
+            KernelErrorCodes.LocksExhausted,
+            $"The database could not lock everything {name} needs at this moment. Nothing was saved.",
+            rule: "lock-table-full",
+            args: ErrorArgs.Of(("command", name), ("locks", locks.ToString(CultureInfo.InvariantCulture))));
+        return new PlanOutcome([new StepResult(first, [], [], [], [error], [])], [], new Dictionary<string, NumberSeriesAdvance>())
+            .ToResult(plan.PlanId, ExecutionMode.Execute, committed: false);
+    }
+
+    private static readonly Action<ILogger, Guid, int, Exception?> LogLocksExhausted = LoggerMessage.Define<Guid, int>(
+        LogLevel.Warning,
+        new EventId(3, "LocksExhausted"),
+        "Plan {PlanId} was refused kernel.locks-exhausted: the shared lock table could not hold its {Locks} advisory locks");
 
     /// <summary>An audit read as stored: the stream in its text form (a <see cref="StreamId"/> does not read back from JSON).</summary>
     /// <remarks>Records stored before #252 have no <c>planStep</c> and read back with null.</remarks>

@@ -133,7 +133,7 @@ public sealed class WasmPluginHost : IDisposable
 
     /// <summary>
     /// Calls exported function <paramref name="function"/> on a fresh WebAssembly instance.
-    /// Pass-through kernel exceptions (<see cref="StreamNotLoadedException"/>, <see cref="OperationCanceledException"/>
+    /// Pass-through kernel exceptions (<see cref="StreamNotLoadedException"/>, <see cref="PlanFootprintExceededException"/>, <see cref="OperationCanceledException"/>
     /// thrown from <paramref name="reads"/>) are rethrown in managed code after the native call finishes; all other
     /// plugin or host errors return as a typed <see cref="WasmCallResult"/>.
     /// </summary>
@@ -492,7 +492,8 @@ public sealed class WasmPluginHost : IDisposable
     {
         if (plugin.GetCallHostContext<CallContext>() is { } call)
         {
-            if (ex is StreamNotLoadedException or OperationCanceledException)
+            // The plan footprint abort passes through like a stream not loaded (period-close decision 17, #318).
+            if (ex is StreamNotLoadedException or PlanFootprintExceededException or OperationCanceledException)
             {
                 call.PassThroughException ??= ex;
             }

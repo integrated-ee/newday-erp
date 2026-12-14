@@ -19,7 +19,6 @@ public sealed class PostgresKernelOptions
     /// The most distinct names one plan may touch (docs/specs/slice-4/period-close.md decision 17, #318); a plan over it
     /// is refused <see cref="KernelErrorCodes.PlanTooLarge"/> from phase 1, taking no advisory lock.
     /// </summary>
-    /// <remarks>#318 compile stub: the option exists; the kernel does not enforce it yet.</remarks>
     public int MaxPlanFootprint { get; init; } = CommandPlan.DefaultMaxPlanFootprint;
 
     /// <summary>

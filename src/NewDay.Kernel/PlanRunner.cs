@@ -17,7 +17,7 @@ public sealed class PlanRunner
     private readonly int _maxSteps;
     private readonly TimeProvider _time;
     private readonly bool _hasErasureLog;
-
+    private readonly int _maxPlanFootprint;
 
     /// <summary>Creates a runner.</summary>
     /// <param name="catalog">The installed modules.</param>
@@ -32,13 +32,14 @@ public sealed class PlanRunner
     /// </param>
     /// <param name="maxPlanFootprint">
     /// The most distinct names a plan may touch (docs/specs/slice-4/period-close.md decision 17, #318); a plan over it is
-    /// refused <see cref="KernelErrorCodes.PlanTooLarge"/>. #318 compile stub: accepted, not enforced yet.
+    /// refused <see cref="KernelErrorCodes.PlanTooLarge"/> at the step where it first goes over, in simulate as in execute.
     /// </param>
     public PlanRunner(ModuleCatalog catalog, int maxSteps = CommandPlan.DefaultMaxSteps, TimeProvider? time = null, bool hasErasureLog = false, int maxPlanFootprint = CommandPlan.DefaultMaxPlanFootprint)
     {
-        _ = maxPlanFootprint;
         _catalog = catalog ?? throw new ArgumentNullException(nameof(catalog));
         ArgumentOutOfRangeException.ThrowIfLessThan(maxSteps, 1);
+        ArgumentOutOfRangeException.ThrowIfLessThan(maxPlanFootprint, 1);
+        _maxPlanFootprint = maxPlanFootprint;
         _maxSteps = maxSteps;
         _time = time ?? TimeProvider.System;
         _hasErasureLog = hasErasureLog;
@@ -75,7 +76,35 @@ public sealed class PlanRunner
         var utc = _time.GetUtcNow().ToUniversalTime();
         var now = new DateTimeOffset(utc.Ticks - (utc.Ticks % 10), TimeSpan.Zero);
         var outcome = PlanPolicy.Apply(_catalog, context, plan, state, now, _maxSteps, wanted => Decide(context, plan, state, numbers, mode, checkMarked: agentWithoutReason is null, wanted));
+
+        // What the policy adds after the steps (its reads, the approval request and notice) counts too (decision 17): a
+        // plan the policy takes over the limit is refused the same way, at its last step.
+        if (outcome.Succeeded && outcome.Steps.Count > 0 && PlanFootprint.Names(outcome, context.Company).Count > _maxPlanFootprint)
+        {
+            var last = outcome.Steps[^1];
+            outcome = new PlanOutcome([.. outcome.Steps.Take(outcome.Steps.Count - 1), Refused(last.Command, [], PlanTooLarge(last.Command))], [], new Dictionary<string, NumberSeriesAdvance>())
+            {
+                Origins = outcome.Origins,
+                Lineage = outcome.Lineage,
+            };
+        }
+
         return agentWithoutReason is null ? outcome : WithFirstStepWarning(outcome, agentWithoutReason);
+    }
+
+    /// <summary>
+    /// The refusal of a step that takes its plan over the footprint limit (docs/specs/slice-4/period-close.md decision 17):
+    /// field null, rule <c>plan-footprint</c>, no suggestion, args <c>command</c> and <c>limit</c>.
+    /// </summary>
+    private TypedError PlanTooLarge(Command command)
+    {
+        var name = _catalog.CommandNameOf(command) ?? command.GetType().Name;
+        var limit = _maxPlanFootprint.ToString(CultureInfo.InvariantCulture);
+        return new TypedError(
+            KernelErrorCodes.PlanTooLarge,
+            $"{name} needs more than {limit} records at once, the most one plan may touch. Nothing was saved.",
+            rule: "plan-footprint",
+            args: ErrorArgs.Of(("command", name), ("limit", limit)));
     }
 
     /// <summary>The outcome with <paramref name="warning"/> added to the first step it shows (and the first step it commits).</summary>
@@ -108,6 +137,9 @@ public sealed class PlanRunner
         // never input to a decision (design rule 7), so handlers and hooks do not see it.
         context = context.Provenance is null ? context : context with { Provenance = null };
         var overlay = new OverlayStateView(state, _catalog);
+
+        // One footprint counter for the whole plan (decision 17), shared by every read context below.
+        var footprint = new PlanFootprint(_maxPlanFootprint, context.Company);
         var drawn = new Dictionary<string, long>(StringComparer.Ordinal);
         var queue = new List<Command>(plan.Commands);
         var seenIds = new HashSet<Guid>();
@@ -177,369 +209,396 @@ public sealed class PlanRunner
         for (var i = 0; i < queue.Count; i++)
         {
             var command = queue[i];
-            var placement = placements.GetValueOrDefault(command) ?? Placement.Submitted;
-            if (!EndRuns(placement.Approvals))
+            var stepIndex = steps.Count;
+            try
             {
+                var placement = placements.GetValueOrDefault(command) ?? Placement.Submitted;
+                if (!EndRuns(placement.Approvals))
+                {
+                    completed = false;
+                    break;
+                }
+
+                var root = placement.Root < 0 ? steps.Count : placement.Root;
+                var approvalId = placement.Approvals.Count > 0 ? placement.Approvals[^1] : (Guid?)null;
+                foreach (var comparison in comparisons.Where(c => placement.Approvals.Contains(c.ApprovalId)))
+                {
+                    comparison.Started = true;
+                }
+
+                lineage.Add(new StepLineage(command, root, placement.FollowUp, approvalId));
+                completed = false;
+                if (steps.Count >= _maxSteps || !seenIds.Add(command.CommandId))
+                {
+                    var why = steps.Count >= _maxSteps
+                        ? string.Create(CultureInfo.InvariantCulture, $"The plan exceeded {_maxSteps} steps; a sync reactor may loop.")
+                        : "Two steps of the plan share a command id.";
+                    steps.Add(Refused(command, [], new TypedError(KernelErrorCodes.InvalidPlan, why)));
+                    break;
+                }
+
+                if (placement.FollowUp && PlanPolicy.GovernanceName(_catalog, command) is { } governance)
+                {
+                    // A governance command is never a follow-up (spec reactor-follow-up-policy decision 2): refused before any
+                    // hook, and before the step-up rule, so a reactor never approves, rejects or changes the policy.
+                    steps.Add(Refused(command, [], new TypedError(
+                        KernelErrorCodes.GovernanceNotFollowUp,
+                        $"{governance} runs only when a person asks for it, never as a command that another command adds.",
+                        rule: "governance-not-follow-up",
+                        args: ErrorArgs.Of(("command", governance)))));
+                    break;
+                }
+
+                if (i > 0 && AddOnlyPlanAttribute.IsOn(command.GetType()))
+                {
+                    // A follow-up a reactor added: an [AddOnlyPlan] command runs only as the plan's first step.
+                    steps.Add(Refused(command, [], AddOnlyPlanRequired(command, i)));
+                    break;
+                }
+
+                var origin = approved.GetValueOrDefault(command);
+                var stepContext = origin?.Run ?? context;
+                if (StepUp(origin?.Approver ?? context, command, placement.FollowUp, now) is { } stepUp)
+                {
+                    steps.Add(Refused(command, [], stepUp));
+                    break;
+                }
+
+                // A marked command's reason member becomes the audit's reason (PV46), so it follows the rules of provenance.reason
+                // (#201): refused in execute and simulate alike, before the hooks, as no run could keep it. Every step, follow-ups
+                // and approval runs included.
+                if (ReasonRules.MemberReasonProblem(command) is { } invalidReason)
+                {
+                    steps.Add(Refused(command, [], invalidReason));
+                    break;
+                }
+
+                // A marked command needs a reason (spec provenance-and-activity-log section 3), checked per step before its
+                // hooks. Not for a sync reactor's follow-up (module code decided it, open question 5) nor for a command an
+                // approval runs (its request was checked when it was made).
+                var missingReason = checkMarked && origin is null && !placement.FollowUp
+                    ? ReasonRules.MarkedWithoutReason(reasonContext, command, _catalog.CommandType, _catalog.PartnerRequiresReason)
+                    : null;
+                if (missingReason is not null && mode == ExecutionMode.Execute)
+                {
+                    steps.Add(Refused(command, [], missingReason));
+                    break;
+                }
+
+                // A command only a person commits in some cases (IPersonCommitRule, numbering-rules decision 26), checked for
+                // the step's run context: the plan's, or the requester's for a command an approval runs, never the approver's.
+                // Unlike the reason rule it holds for approval runs and sync-reactor follow-ups too. Execute refuses the step
+                // before any hook; simulate runs it as for a person and appends the error to its warnings.
+                var needsPerson = PersonCommitRequired(stepContext, command);
+                if (needsPerson is not null && mode == ExecutionMode.Execute)
+                {
+                    steps.Add(Refused(command, [], needsPerson));
+                    break;
+                }
+
+                // A follow-up of an approval's run is compared, as decided, with the next follow-up the approval stores, before
+                // its hooks run (decision 8).
+                var comparing = placement.FollowUp && approvalId is { } runOf
+                    ? comparisons.LastOrDefault(c => c.ApprovalId == runOf && !c.Finished)
+                    : null;
+                (string Command, string Change)? difference = null;
+                Func<Command, TypedError?>? compare = comparing is null
+                    ? null
+                    : decided =>
+                    {
+                        difference = comparing.Match(_catalog, decided);
+                        return difference is { } d ? FollowUpsChanged(d.Command, d.Change) : null;
+                    };
+
+                // A schedule keeps the reason it was saved with, so each occurrence is audited with it (review M3 of #368).
+                // A schedule an approval runs keeps the approval's stored reason.
+                var run = ReasonRules.WithScheduleReason(origin?.Origin.Context ?? reasonContext, command) is { } withReason ? withReason : command;
+                var step = RunStep(stepContext, run, overlay, numbers, drawn, today, RequiresRecentSignInAttribute.IsRecent(origin?.Approver ?? context, now), footprint, compare);
+                if (difference is { } changed)
+                {
+                    RefuseApproval(comparing!, changed.Command, changed.Change);
+                    break;
+                }
+
+                if (missingReason is not null)
+                {
+                    step = step with { Warnings = [.. step.Warnings, missingReason] };
+                }
+
+                // The reason member is checked again on the command as decided, should a defaulter have changed it (#201).
+                if (step.Succeeded && !ReferenceEquals(step.Command, run) && ReasonRules.MemberReasonProblem(step.Command) is { } decidedInvalidReason)
+                {
+                    steps.Add(Refused(command, [], decidedInvalidReason));
+                    break;
+                }
+
+                // The rule is checked again on the command as decided: a defaulter or a decision rule may have changed it
+                // (review minor 2). Nothing changes a define today; this keeps a later defaulter from making an agent's plain
+                // define a member after the check.
+                if (needsPerson is null && step.Succeeded && !ReferenceEquals(step.Command, run)
+                    && PersonCommitRequired(stepContext, step.Command) is { } decidedNeedsPerson)
+                {
+                    if (mode == ExecutionMode.Execute)
+                    {
+                        steps.Add(Refused(command, [], decidedNeedsPerson));
+                        break;
+                    }
+
+                    needsPerson = decidedNeedsPerson;
+                }
+
+                if (needsPerson is not null)
+                {
+                    step = step with { Warnings = [.. step.Warnings, needsPerson] };
+                }
+
+                if (!step.Succeeded)
+                {
+                    steps.Add(step);
+                    break;
+                }
+
+                if (plan.AddOnly && i > 0 && AddOnlyViolation(step, overlay) is { } violation)
+                {
+                    // After the step's decision (contributors and defaulters included), before anything of it is folded.
+                    steps.Add(Refused(step.Command, step.Reads, violation));
+                    break;
+                }
+
+                // Spec personal-data decisions 3 and 6: a step that seals for or posts to a subject reads the subject's
+                // stream (so an erasure committed meanwhile conflicts), and is refused when the subject is erased or a ledger
+                // text would hold personal data.
+                var subjectReads = new RecordingReadContext(stepContext, overlay, _catalog) { HasErasureLog = _hasErasureLog, Footprint = footprint };
+                var personal = PersonalDataRules.CheckStep(step, subjectReads);
+                var newReads = subjectReads.Reads.Where(r => !step.Reads.Any(s => s is VersionRead && s.Stream == r.Stream)).ToArray();
+                if (newReads.Length > 0)
+                {
+                    step = step with { Reads = [.. step.Reads, .. newReads] };
+                }
+
+                if (personal is not null)
+                {
+                    steps.Add(Refused(step.Command, step.Reads, personal));
+                    break;
+                }
+
+                // Spec policy-order-totals decisions 3 and 8: the policy facts of a wanted judged command, or of a command an
+                // approval runs whose facts it stores, derived from the decided command on the overlay as its handler saw it,
+                // before the step's own events are folded. The reads join the step's.
+                FactsOutcome? facts = null;
+                if (approvalId is null)
+                {
+                    if (wanted.Count > 0 && _catalog.CommandNameOf(step.Command) is { } judgedName && wanted.Contains(judgedName)
+                        && _catalog.PolicyFacts(step.Command.GetType()) is { Count: > 0 } declarations)
+                    {
+                        facts = DeriveFacts(stepContext, step.Command, overlay, declarations, null, footprint);
+                    }
+                }
+                else if (storedFacts.TryGetValue(approvalId.Value, out var held) && held.Facts.Any(f => f.CommandId == step.Command.CommandId))
+                {
+                    facts = DeriveFacts(stepContext, step.Command, overlay, _catalog.PolicyFacts(step.Command.GetType()), [.. held.Facts.Where(f => f.CommandId == step.Command.CommandId)], footprint);
+                }
+
+                if (facts is { Reads.Count: > 0 })
+                {
+                    var factReads = facts.Reads.Where(r => r is VersionRead ? !step.Reads.Any(s => s is VersionRead && s.Stream == r.Stream) : !step.Reads.Contains(r)).ToArray();
+                    if (factReads.Length > 0)
+                    {
+                        step = step with { Reads = [.. step.Reads, .. factReads] };
+                    }
+                }
+
+                // A stream written without being read still depends on its committed version: record it,
+                // so two plans appending to the same stream concurrently conflict in phase 2. The same goes
+                // for records saved. Synchronous projection rows the events change are not recorded: the
+                // store locks them exclusively and folds the events into the row as committed, so a blind
+                // fold (a counter, a total) never conflicts; a decision that read the row has a version read.
+                var writeReads = step.Events
+                    .Select(e => e.Stream)
+                    .Concat(step.Records.Select(r => r.Record))
+                    .Distinct()
+                    .Where(stream => !step.Reads.OfType<VersionRead>().Any(r => r.Stream == stream))
+                    .Select(stream => (RecordedRead)new VersionRead(stream, overlay.BaseVersion(stream), overlay.Load(stream).Version, overlay.LastStep(stream)))
+                    .ToArray();
+
+                var eventRows = new List<StreamId>();
+                foreach (var emitted in step.Events)
+                {
+                    overlay.Append(emitted.Stream, emitted.Event, command.CommandId, steps.Count, eventRows);
+                }
+
+                // Later steps' ledger balance reads include this step's entries (docs/specs/year-end-close.md decision 18).
+                overlay.Post(step.JournalEntries);
+
+                var recordRows = new List<StreamId>();
+                if (step.Records.Count > 0)
+                {
+                    // The step carries the writes as decided; saving gives each its version.
+                    step = step with { Records = step.Records.Select(r => overlay.Save(r.Record, r.State, command.CommandId, steps.Count, recordRows)).Select(p => new SavedRecord(p.Record, p.Version, p.State)).ToArray() };
+                }
+
+                // The step's writes count once it has decided (decision 17): its streams, records and the rows they fold, and
+                // the period calendar when it posts. A step whose writes take the plan over the limit is refused.
+                if (!footprint.TryWrite(step.Events.Select(e => e.Stream)
+                    .Concat(step.Records.Select(r => r.Record))
+                    .Concat(eventRows)
+                    .Concat(recordRows)
+                    .Concat(step.JournalEntries.Count > 0 ? [Periods.Calendar(context.Company)] : [])))
+                {
+                    steps.Add(Refused(command, [], PlanTooLarge(command)));
+                    break;
+                }
+
+                if (InvalidListIndexEntry(step, eventRows, overlay) is { } invalid)
+                {
+                    // The commit would store the state's list index entries; one that cannot be stored refuses the step,
+                    // in simulate as in execute, so nothing of the plan is written (docs/specs/paged-read-models.md L8).
+                    steps.Add(Refused(step.Command, step.Reads, invalid));
+                    break;
+                }
+
+                if (facts?.Failure is { } factsFailure)
+                {
+                    // A derivation that throws refuses the step (kernel.policy-facts-failed, or a rule's own refusal).
+                    steps.Add(Refused(step.Command, [.. step.Reads, .. writeReads], factsFailure));
+                    break;
+                }
+
+                if (facts?.Changed is { } changedFact)
+                {
+                    // The facts an approval stores no longer hold: its approve step is refused, nothing of it runs.
+                    RefuseApprove(storedFacts[approvalId!.Value].Step, FactsChanged(_catalog.CommandNameOf(step.Command) ?? step.Command.GetType().Name, changedFact));
+                    break;
+                }
+
+                if (step.JournalEntries.Count > 0 && _catalog.AccountNames is not null)
+                {
+                    // Names as the plan stands now, earlier steps included, so simulate names a line as execute does (ADR 0013).
+                    step = step with { AccountNames = _catalog.NameAccounts(context.Company, step.JournalEntries.SelectMany(e => e.Lines).Select(l => l.Account), overlay) };
+                }
+
+                var reactorReads = new RecordingReadContext(stepContext, overlay, _catalog) { HasErasureLog = _hasErasureLog, Footprint = footprint };
+                List<Command> reactions;
+                TypedError? reactorRefusal = null;
+                try
+                {
+                    reactions = step.Events
+                        .SelectMany(e => (e.Event is PartnerEvent pe
+                            ? _catalog.PartnerSyncReactors(pe.EventType)
+                            : _catalog.SyncReactors(e.Event.GetType())).SelectMany(react => react(e.Event, reactorReads)))
+                        .ToList();
+                }
+                catch (MissingProviderException e)
+                {
+                    reactions = [];
+                    reactorRefusal = new TypedError(KernelErrorCodes.NoProvider, e.Message, rule: "provider-installed");
+                }
+                catch (RuleRefusedException e)
+                {
+                    // A decision rule asked by a sync reactor refused (docs/specs/invoice-line-person-names.md decision 8, M1):
+                    // the triggering step is refused with the rule's error and keeps the reactor's reads with its own, so a
+                    // conflict on any of them decides the plan again. Other exceptions from reactors escape as before.
+                    reactions = [];
+                    reactorRefusal = e.Error;
+                }
+                catch (HookRefusedException e)
+                {
+                    // A sandboxed sync reactor (e.g. Wasm plugin, #35) failed with a typed error.
+                    reactions = [];
+                    reactorRefusal = e.Error;
+                }
+
+                if (reactorRefusal is not null)
+                {
+                    steps.Add(Refused(step.Command, [.. step.Reads, .. writeReads, .. reactorReads.Reads], reactorRefusal));
+                    break;
+                }
+
+                if (facts?.Entries is { } entries && approvalId is null)
+                {
+                    // Only a step that ran has facts; one its sync reactor refused has none (POTE11).
+                    lineage[^1] = lineage[^1] with { Facts = entries };
+                }
+
+                steps.Add(writeReads.Length + reactorReads.Reads.Count == 0 ? step : step with { Reads = [.. step.Reads, .. writeReads, .. reactorReads.Reads] });
+
+                // A follow-up's reason member, or the nearest one up its chain, is what its marked follow-ups are audited with
+                // when the plan's context gives none (spec reactor-follow-up-policy decision 11; YE50, YEE26 at every depth).
+                var chainReason = origin is null ? ReasonRules.MemberReason(step.Command) ?? placement.ChainReason : null;
+                foreach (var reaction in reactions)
+                {
+                    placements[reaction] = new Placement(root, FollowUp: true, placement.Approvals, chainReason);
+                }
+
+                if (chainReason is not null)
+                {
+                    // A follow-up that needs a reason of its own is audited with the context's reason when it has one (it wins,
+                    // PV46), else its own reason member (the audit trail reads it), else the nearest one up its chain.
+                    var provenance = reasonContext.Provenance;
+                    var stepReason = provenance?.Reason is { } contextReason && !string.IsNullOrWhiteSpace(contextReason) ? contextReason : chainReason;
+                    foreach (var reaction in reactions.Where(r => ReasonRules.IsMarked(r.GetType()) && ReasonRules.MemberReason(r) is null))
+                    {
+                        origins[reaction.CommandId] = new StepOrigin(
+                            reasonContext with { Provenance = new Provenance(stepReason, provenance?.Sources) { Vouched = provenance?.Vouched ?? false } },
+                            []);
+                    }
+                }
+
+                if (origin is not null)
+                {
+                    // A follow-up of an approved command is part of it: same actor, same approver.
+                    foreach (var reaction in reactions)
+                    {
+                        approved[reaction] = origin;
+                        origins[reaction.CommandId] = origin.Origin with { Submitted = null };
+                    }
+                }
+
+                queue.InsertRange(i + 1, reactions);
+                if (step.Command is ApproveApproval approve)
+                {
+                    // The approval runs exactly the stored commands, with their ids, right after it in this plan.
+                    var (stored, storedFollowUps, problem, storedFactsOf) = StoredCommands(context, approve.ApprovalId, overlay);
+                    if (problem is not null)
+                    {
+                        steps[^1] = Refused(step.Command, step.Reads, problem);
+                        break;
+                    }
+
+                    IReadOnlyList<Guid> runs = [.. placement.Approvals, approve.ApprovalId];
+                    foreach (var (storedCommand, storedStep) in stored)
+                    {
+                        approved[storedCommand] = storedStep;
+                        origins[storedCommand.CommandId] = storedStep.Origin;
+                        placements[storedCommand] = new Placement(-1, FollowUp: false, runs, null);
+                    }
+
+                    if (storedFollowUps is not null)
+                    {
+                        // An approval stored before follow-ups were recorded runs its follow-ups as derived now.
+                        comparisons.Add(new FollowUpComparison(approve.ApprovalId, storedFollowUps, steps.Count - 1));
+                    }
+
+                    if (storedFactsOf is { Count: > 0 })
+                    {
+                        // An approval stored before facts were recorded, or with none, compares none (POT34, POT35).
+                        storedFacts[approve.ApprovalId] = (steps.Count - 1, storedFactsOf);
+                    }
+
+                    queue.InsertRange(i + 1 + reactions.Count, stored.Select(s => s.Command));
+                }
+
+                completed = true;
+            }
+            catch (PlanFootprintExceededException)
+            {
+                // A read would have taken the plan over its footprint limit and was not served (decision 17): the step is
+                // refused with no reads, the plan stops there and nothing of it is written.
+                steps.RemoveRange(stepIndex, steps.Count - stepIndex);
+                steps.Add(Refused(command, [], PlanTooLarge(command)));
                 completed = false;
                 break;
             }
-
-            var root = placement.Root < 0 ? steps.Count : placement.Root;
-            var approvalId = placement.Approvals.Count > 0 ? placement.Approvals[^1] : (Guid?)null;
-            foreach (var comparison in comparisons.Where(c => placement.Approvals.Contains(c.ApprovalId)))
-            {
-                comparison.Started = true;
-            }
-
-            lineage.Add(new StepLineage(command, root, placement.FollowUp, approvalId));
-            completed = false;
-            if (steps.Count >= _maxSteps || !seenIds.Add(command.CommandId))
-            {
-                var why = steps.Count >= _maxSteps
-                    ? string.Create(CultureInfo.InvariantCulture, $"The plan exceeded {_maxSteps} steps; a sync reactor may loop.")
-                    : "Two steps of the plan share a command id.";
-                steps.Add(Refused(command, [], new TypedError(KernelErrorCodes.InvalidPlan, why)));
-                break;
-            }
-
-            if (placement.FollowUp && PlanPolicy.GovernanceName(_catalog, command) is { } governance)
-            {
-                // A governance command is never a follow-up (spec reactor-follow-up-policy decision 2): refused before any
-                // hook, and before the step-up rule, so a reactor never approves, rejects or changes the policy.
-                steps.Add(Refused(command, [], new TypedError(
-                    KernelErrorCodes.GovernanceNotFollowUp,
-                    $"{governance} runs only when a person asks for it, never as a command that another command adds.",
-                    rule: "governance-not-follow-up",
-                    args: ErrorArgs.Of(("command", governance)))));
-                break;
-            }
-
-            if (i > 0 && AddOnlyPlanAttribute.IsOn(command.GetType()))
-            {
-                // A follow-up a reactor added: an [AddOnlyPlan] command runs only as the plan's first step.
-                steps.Add(Refused(command, [], AddOnlyPlanRequired(command, i)));
-                break;
-            }
-
-            var origin = approved.GetValueOrDefault(command);
-            var stepContext = origin?.Run ?? context;
-            if (StepUp(origin?.Approver ?? context, command, placement.FollowUp, now) is { } stepUp)
-            {
-                steps.Add(Refused(command, [], stepUp));
-                break;
-            }
-
-            // A marked command's reason member becomes the audit's reason (PV46), so it follows the rules of provenance.reason
-            // (#201): refused in execute and simulate alike, before the hooks, as no run could keep it. Every step, follow-ups
-            // and approval runs included.
-            if (ReasonRules.MemberReasonProblem(command) is { } invalidReason)
-            {
-                steps.Add(Refused(command, [], invalidReason));
-                break;
-            }
-
-            // A marked command needs a reason (spec provenance-and-activity-log section 3), checked per step before its
-            // hooks. Not for a sync reactor's follow-up (module code decided it, open question 5) nor for a command an
-            // approval runs (its request was checked when it was made).
-            var missingReason = checkMarked && origin is null && !placement.FollowUp
-                ? ReasonRules.MarkedWithoutReason(reasonContext, command, _catalog.CommandType, _catalog.PartnerRequiresReason)
-                : null;
-            if (missingReason is not null && mode == ExecutionMode.Execute)
-            {
-                steps.Add(Refused(command, [], missingReason));
-                break;
-            }
-
-            // A command only a person commits in some cases (IPersonCommitRule, numbering-rules decision 26), checked for
-            // the step's run context: the plan's, or the requester's for a command an approval runs, never the approver's.
-            // Unlike the reason rule it holds for approval runs and sync-reactor follow-ups too. Execute refuses the step
-            // before any hook; simulate runs it as for a person and appends the error to its warnings.
-            var needsPerson = PersonCommitRequired(stepContext, command);
-            if (needsPerson is not null && mode == ExecutionMode.Execute)
-            {
-                steps.Add(Refused(command, [], needsPerson));
-                break;
-            }
-
-            // A follow-up of an approval's run is compared, as decided, with the next follow-up the approval stores, before
-            // its hooks run (decision 8).
-            var comparing = placement.FollowUp && approvalId is { } runOf
-                ? comparisons.LastOrDefault(c => c.ApprovalId == runOf && !c.Finished)
-                : null;
-            (string Command, string Change)? difference = null;
-            Func<Command, TypedError?>? compare = comparing is null
-                ? null
-                : decided =>
-                {
-                    difference = comparing.Match(_catalog, decided);
-                    return difference is { } d ? FollowUpsChanged(d.Command, d.Change) : null;
-                };
-
-            // A schedule keeps the reason it was saved with, so each occurrence is audited with it (review M3 of #368).
-            // A schedule an approval runs keeps the approval's stored reason.
-            var run = ReasonRules.WithScheduleReason(origin?.Origin.Context ?? reasonContext, command) is { } withReason ? withReason : command;
-            var step = RunStep(stepContext, run, overlay, numbers, drawn, today, RequiresRecentSignInAttribute.IsRecent(origin?.Approver ?? context, now), compare);
-            if (difference is { } changed)
-            {
-                RefuseApproval(comparing!, changed.Command, changed.Change);
-                break;
-            }
-
-            if (missingReason is not null)
-            {
-                step = step with { Warnings = [.. step.Warnings, missingReason] };
-            }
-
-            // The reason member is checked again on the command as decided, should a defaulter have changed it (#201).
-            if (step.Succeeded && !ReferenceEquals(step.Command, run) && ReasonRules.MemberReasonProblem(step.Command) is { } decidedInvalidReason)
-            {
-                steps.Add(Refused(command, [], decidedInvalidReason));
-                break;
-            }
-
-            // The rule is checked again on the command as decided: a defaulter or a decision rule may have changed it
-            // (review minor 2). Nothing changes a define today; this keeps a later defaulter from making an agent's plain
-            // define a member after the check.
-            if (needsPerson is null && step.Succeeded && !ReferenceEquals(step.Command, run)
-                && PersonCommitRequired(stepContext, step.Command) is { } decidedNeedsPerson)
-            {
-                if (mode == ExecutionMode.Execute)
-                {
-                    steps.Add(Refused(command, [], decidedNeedsPerson));
-                    break;
-                }
-
-                needsPerson = decidedNeedsPerson;
-            }
-
-            if (needsPerson is not null)
-            {
-                step = step with { Warnings = [.. step.Warnings, needsPerson] };
-            }
-
-            if (!step.Succeeded)
-            {
-                steps.Add(step);
-                break;
-            }
-
-            if (plan.AddOnly && i > 0 && AddOnlyViolation(step, overlay) is { } violation)
-            {
-                // After the step's decision (contributors and defaulters included), before anything of it is folded.
-                steps.Add(Refused(step.Command, step.Reads, violation));
-                break;
-            }
-
-            // Spec personal-data decisions 3 and 6: a step that seals for or posts to a subject reads the subject's
-            // stream (so an erasure committed meanwhile conflicts), and is refused when the subject is erased or a ledger
-            // text would hold personal data.
-            var subjectReads = new RecordingReadContext(stepContext, overlay, _catalog) { HasErasureLog = _hasErasureLog };
-            var personal = PersonalDataRules.CheckStep(step, subjectReads);
-            var newReads = subjectReads.Reads.Where(r => !step.Reads.Any(s => s is VersionRead && s.Stream == r.Stream)).ToArray();
-            if (newReads.Length > 0)
-            {
-                step = step with { Reads = [.. step.Reads, .. newReads] };
-            }
-
-            if (personal is not null)
-            {
-                steps.Add(Refused(step.Command, step.Reads, personal));
-                break;
-            }
-
-            // Spec policy-order-totals decisions 3 and 8: the policy facts of a wanted judged command, or of a command an
-            // approval runs whose facts it stores, derived from the decided command on the overlay as its handler saw it,
-            // before the step's own events are folded. The reads join the step's.
-            FactsOutcome? facts = null;
-            if (approvalId is null)
-            {
-                if (wanted.Count > 0 && _catalog.CommandNameOf(step.Command) is { } judgedName && wanted.Contains(judgedName)
-                    && _catalog.PolicyFacts(step.Command.GetType()) is { Count: > 0 } declarations)
-                {
-                    facts = DeriveFacts(stepContext, step.Command, overlay, declarations, null);
-                }
-            }
-            else if (storedFacts.TryGetValue(approvalId.Value, out var held) && held.Facts.Any(f => f.CommandId == step.Command.CommandId))
-            {
-                facts = DeriveFacts(stepContext, step.Command, overlay, _catalog.PolicyFacts(step.Command.GetType()), [.. held.Facts.Where(f => f.CommandId == step.Command.CommandId)]);
-            }
-
-            if (facts is { Reads.Count: > 0 })
-            {
-                var factReads = facts.Reads.Where(r => r is VersionRead ? !step.Reads.Any(s => s is VersionRead && s.Stream == r.Stream) : !step.Reads.Contains(r)).ToArray();
-                if (factReads.Length > 0)
-                {
-                    step = step with { Reads = [.. step.Reads, .. factReads] };
-                }
-            }
-
-            // A stream written without being read still depends on its committed version: record it,
-            // so two plans appending to the same stream concurrently conflict in phase 2. The same goes
-            // for records saved. Synchronous projection rows the events change are not recorded: the
-            // store locks them exclusively and folds the events into the row as committed, so a blind
-            // fold (a counter, a total) never conflicts; a decision that read the row has a version read.
-            var writeReads = step.Events
-                .Select(e => e.Stream)
-                .Concat(step.Records.Select(r => r.Record))
-                .Distinct()
-                .Where(stream => !step.Reads.OfType<VersionRead>().Any(r => r.Stream == stream))
-                .Select(stream => (RecordedRead)new VersionRead(stream, overlay.BaseVersion(stream), overlay.Load(stream).Version, overlay.LastStep(stream)))
-                .ToArray();
-
-            foreach (var emitted in step.Events)
-            {
-                overlay.Append(emitted.Stream, emitted.Event, command.CommandId, steps.Count);
-            }
-
-            // Later steps' ledger balance reads include this step's entries (docs/specs/year-end-close.md decision 18).
-            overlay.Post(step.JournalEntries);
-
-            if (step.Records.Count > 0)
-            {
-                // The step carries the writes as decided; saving gives each its version.
-                step = step with { Records = step.Records.Select(r => overlay.Save(r.Record, r.State, command.CommandId, steps.Count)).Select(p => new SavedRecord(p.Record, p.Version, p.State)).ToArray() };
-            }
-
-            if (InvalidListIndexEntry(step, overlay) is { } invalid)
-            {
-                // The commit would store the state's list index entries; one that cannot be stored refuses the step,
-                // in simulate as in execute, so nothing of the plan is written (docs/specs/paged-read-models.md L8).
-                steps.Add(Refused(step.Command, step.Reads, invalid));
-                break;
-            }
-
-            if (facts?.Failure is { } factsFailure)
-            {
-                // A derivation that throws refuses the step (kernel.policy-facts-failed, or a rule's own refusal).
-                steps.Add(Refused(step.Command, [.. step.Reads, .. writeReads], factsFailure));
-                break;
-            }
-
-            if (facts?.Changed is { } changedFact)
-            {
-                // The facts an approval stores no longer hold: its approve step is refused, nothing of it runs.
-                RefuseApprove(storedFacts[approvalId!.Value].Step, FactsChanged(_catalog.CommandNameOf(step.Command) ?? step.Command.GetType().Name, changedFact));
-                break;
-            }
-
-            if (step.JournalEntries.Count > 0 && _catalog.AccountNames is not null)
-            {
-                // Names as the plan stands now, earlier steps included, so simulate names a line as execute does (ADR 0013).
-                step = step with { AccountNames = _catalog.NameAccounts(context.Company, step.JournalEntries.SelectMany(e => e.Lines).Select(l => l.Account), overlay) };
-            }
-
-            var reactorReads = new RecordingReadContext(stepContext, overlay, _catalog) { HasErasureLog = _hasErasureLog };
-            List<Command> reactions;
-            TypedError? reactorRefusal = null;
-            try
-            {
-                reactions = step.Events
-                    .SelectMany(e => (e.Event is PartnerEvent pe
-                        ? _catalog.PartnerSyncReactors(pe.EventType)
-                        : _catalog.SyncReactors(e.Event.GetType())).SelectMany(react => react(e.Event, reactorReads)))
-                    .ToList();
-            }
-            catch (MissingProviderException e)
-            {
-                reactions = [];
-                reactorRefusal = new TypedError(KernelErrorCodes.NoProvider, e.Message, rule: "provider-installed");
-            }
-            catch (RuleRefusedException e)
-            {
-                // A decision rule asked by a sync reactor refused (docs/specs/invoice-line-person-names.md decision 8, M1):
-                // the triggering step is refused with the rule's error and keeps the reactor's reads with its own, so a
-                // conflict on any of them decides the plan again. Other exceptions from reactors escape as before.
-                reactions = [];
-                reactorRefusal = e.Error;
-            }
-            catch (HookRefusedException e)
-            {
-                // A sandboxed sync reactor (e.g. Wasm plugin, #35) failed with a typed error.
-                reactions = [];
-                reactorRefusal = e.Error;
-            }
-
-            if (reactorRefusal is not null)
-            {
-                steps.Add(Refused(step.Command, [.. step.Reads, .. writeReads, .. reactorReads.Reads], reactorRefusal));
-                break;
-            }
-
-            if (facts?.Entries is { } entries && approvalId is null)
-            {
-                // Only a step that ran has facts; one its sync reactor refused has none (POTE11).
-                lineage[^1] = lineage[^1] with { Facts = entries };
-            }
-
-            steps.Add(writeReads.Length + reactorReads.Reads.Count == 0 ? step : step with { Reads = [.. step.Reads, .. writeReads, .. reactorReads.Reads] });
-
-            // A follow-up's reason member, or the nearest one up its chain, is what its marked follow-ups are audited with
-            // when the plan's context gives none (spec reactor-follow-up-policy decision 11; YE50, YEE26 at every depth).
-            var chainReason = origin is null ? ReasonRules.MemberReason(step.Command) ?? placement.ChainReason : null;
-            foreach (var reaction in reactions)
-            {
-                placements[reaction] = new Placement(root, FollowUp: true, placement.Approvals, chainReason);
-            }
-
-            if (chainReason is not null)
-            {
-                // A follow-up that needs a reason of its own is audited with the context's reason when it has one (it wins,
-                // PV46), else its own reason member (the audit trail reads it), else the nearest one up its chain.
-                var provenance = reasonContext.Provenance;
-                var stepReason = provenance?.Reason is { } contextReason && !string.IsNullOrWhiteSpace(contextReason) ? contextReason : chainReason;
-                foreach (var reaction in reactions.Where(r => ReasonRules.IsMarked(r.GetType()) && ReasonRules.MemberReason(r) is null))
-                {
-                    origins[reaction.CommandId] = new StepOrigin(
-                        reasonContext with { Provenance = new Provenance(stepReason, provenance?.Sources) { Vouched = provenance?.Vouched ?? false } },
-                        []);
-                }
-            }
-
-            if (origin is not null)
-            {
-                // A follow-up of an approved command is part of it: same actor, same approver.
-                foreach (var reaction in reactions)
-                {
-                    approved[reaction] = origin;
-                    origins[reaction.CommandId] = origin.Origin with { Submitted = null };
-                }
-            }
-
-            queue.InsertRange(i + 1, reactions);
-            if (step.Command is ApproveApproval approve)
-            {
-                // The approval runs exactly the stored commands, with their ids, right after it in this plan.
-                var (stored, storedFollowUps, problem, storedFactsOf) = StoredCommands(context, approve.ApprovalId, overlay);
-                if (problem is not null)
-                {
-                    steps[^1] = Refused(step.Command, step.Reads, problem);
-                    break;
-                }
-
-                IReadOnlyList<Guid> runs = [.. placement.Approvals, approve.ApprovalId];
-                foreach (var (storedCommand, storedStep) in stored)
-                {
-                    approved[storedCommand] = storedStep;
-                    origins[storedCommand.CommandId] = storedStep.Origin;
-                    placements[storedCommand] = new Placement(-1, FollowUp: false, runs, null);
-                }
-
-                if (storedFollowUps is not null)
-                {
-                    // An approval stored before follow-ups were recorded runs its follow-ups as derived now.
-                    comparisons.Add(new FollowUpComparison(approve.ApprovalId, storedFollowUps, steps.Count - 1));
-                }
-
-                if (storedFactsOf is { Count: > 0 })
-                {
-                    // An approval stored before facts were recorded, or with none, compares none (POT34, POT35).
-                    storedFacts[approve.ApprovalId] = (steps.Count - 1, storedFactsOf);
-                }
-
-                queue.InsertRange(i + 1 + reactions.Count, stored.Select(s => s.Command));
-            }
-
-            completed = true;
         }
 
         if (completed && !EndRuns([]))
@@ -592,9 +651,9 @@ public sealed class PlanRunner
     /// Pure: each derivation reads only through its read context. A rule slot asked inside a derivation refuses as it does
     /// inside a handler; <see cref="StreamNotLoadedException"/> and cancellation escape (rule-bindings decision 11).
     /// </summary>
-    private FactsOutcome DeriveFacts(CommandContext context, Command command, IStateView state, IReadOnlyList<RegisteredPolicyFacts> declarations, IReadOnlyList<PolicyFactsEntry>? stored)
+    private FactsOutcome DeriveFacts(CommandContext context, Command command, IStateView state, IReadOnlyList<RegisteredPolicyFacts> declarations, IReadOnlyList<PolicyFactsEntry>? stored, PlanFootprint footprint)
     {
-        var reads = new RecordingReadContext(context, state, _catalog) { HasErasureLog = _hasErasureLog };
+        var reads = new RecordingReadContext(context, state, _catalog) { HasErasureLog = _hasErasureLog, Footprint = footprint };
         var name = _catalog.CommandNameOf(command) ?? command.GetType().Name;
         var entries = new List<PolicyFactsEntry>();
         IEnumerable<(RegisteredPolicyFacts? Declaration, PolicyFactsEntry? Stored)> work = stored is null
@@ -625,7 +684,7 @@ public sealed class PlanRunner
             {
                 return new FactsOutcome(null, new TypedError(KernelErrorCodes.NoProvider, e.Message, rule: "provider-installed"), null, reads.Reads);
             }
-            catch (Exception e) when (e is not (StreamNotLoadedException or OperationCanceledException or OutOfMemoryException))
+            catch (Exception e) when (e is not (StreamNotLoadedException or PlanFootprintExceededException or OperationCanceledException or OutOfMemoryException))
             {
                 // The exception goes to the trace only, never into the refusal (as RuleEngine, RB43).
                 System.Diagnostics.Activity.Current?.AddException(e);
@@ -923,11 +982,15 @@ public sealed class PlanRunner
     private static StepResult Refused(Command command, IReadOnlyList<RecordedRead> reads, params TypedError[] errors) =>
         new(command, [], [], [], errors, reads);
 
-    /// <summary>The refusal of the first state the step changed whose list index entries are invalid; null when none is.</summary>
-    private TypedError? InvalidListIndexEntry(StepResult step, OverlayStateView overlay)
+    /// <summary>
+    /// The refusal of the first state the step changed whose list index entries are invalid; null when none is. The rows are
+    /// those the step's events folded (<paramref name="eventRows"/>, keyed with the streams' states, decision 20).
+    /// </summary>
+    private TypedError? InvalidListIndexEntry(StepResult step, IReadOnlyList<StreamId> eventRows, OverlayStateView overlay)
     {
         var changed = step.Events
-            .SelectMany(e => _catalog.SyncProjectionRowsOf(e.Stream, e.Event).Prepend(e.Stream))
+            .Select(e => e.Stream)
+            .Concat(eventRows)
             .Concat(step.Records.Select(r => r.Record))
             .Where(s => _catalog.HasListIndexes(s.Category))
             .Distinct();
@@ -983,9 +1046,9 @@ public sealed class PlanRunner
     }
 
     private StepResult RunStep(
-        CommandContext context, Command original, IStateView state, INumberSeriesView numbers, Dictionary<string, long> drawn, DateOnly today, bool recentSignIn, Func<Command, TypedError?>? compare = null)
+        CommandContext context, Command original, IStateView state, INumberSeriesView numbers, Dictionary<string, long> drawn, DateOnly today, bool recentSignIn, PlanFootprint footprint, Func<Command, TypedError?>? compare = null)
     {
-        var reads = new RecordingReadContext(context, state, _catalog, recentSignIn) { HasErasureLog = _hasErasureLog };
+        var reads = new RecordingReadContext(context, state, _catalog, recentSignIn) { HasErasureLog = _hasErasureLog, Footprint = footprint };
         var type = original.GetType();
         var partnerName = original is PartnerCommand partnerCmd ? partnerCmd.ContractName : null;
         var found = partnerName is not null
@@ -1125,7 +1188,7 @@ public sealed class PlanRunner
                 }
             }
 
-            var problems = CheckDecision(decision, handler.Module, handlerEvents, handlerRecords, eventModules, recordModules);
+            var problems = CheckDecision(decision, handler.Module, handlerEvents, handlerRecords, eventModules, recordModules, state);
             if (problems.Length == 0)
             {
                 problems = CheckClosing(type, handler.ContractName, decision.JournalEntries);
@@ -1241,9 +1304,14 @@ public sealed class PlanRunner
         int handlerEvents,
         int handlerRecords,
         List<string> eventModules,
-        List<string> recordModules)
+        List<string> recordModules,
+        IStateView state)
     {
         var errors = new List<TypedError>();
+
+        // The appended streams' states as the decision's events fold them, so a projection keyed by the states before and
+        // after an event (decision 20) is checked with the keys the commit gives it.
+        var folded = new Dictionary<StreamId, object?>();
         for (var i = 0; i < decision.Events.Count; i++)
         {
             var emitted = decision.Events[i];
@@ -1307,7 +1375,10 @@ public sealed class PlanRunner
             {
                 try
                 {
-                    _ = _catalog.SyncProjectionRowsOf(emitted.Stream, emitted.Event).ToArray();
+                    var before = folded.TryGetValue(emitted.Stream, out var seen) ? seen : state.Load(emitted.Stream).State;
+                    var after = _catalog.Apply(emitted.Stream, before, emitted.Event);
+                    folded[emitted.Stream] = after;
+                    _ = _catalog.SyncProjectionRowsOf(emitted.Stream, emitted.Event, before, after).ToArray();
                 }
                 catch (ArgumentException e)
                 {

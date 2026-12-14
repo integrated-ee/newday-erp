@@ -33,6 +33,13 @@ public sealed class RecordingReadContext : IReadContext
     /// </summary>
     public bool HasErasureLog { get; init; }
 
+    /// <summary>
+    /// The plan's footprint counter (docs/specs/slice-4/period-close.md decision 17, #318), shared by every read context the
+    /// runner creates for one plan; null outside a plan (no limit). A read that would take the plan over its limit is not
+    /// served: it throws <see cref="PlanFootprintExceededException"/>.
+    /// </summary>
+    internal PlanFootprint? Footprint { get; init; }
+
     /// <inheritdoc />
     public bool RecentSignIn { get; }
 
@@ -164,6 +171,7 @@ public sealed class RecordingReadContext : IReadContext
         var overlay = _view as OverlayStateView;
         var ledger = (overlay?.Inner ?? _view) as ILedgerBalanceView
             ?? throw new NotSupportedException("This kernel's state view reads no ledger balances.");
+        Footprint?.Read(Periods.Calendar(Context.Company));
         var committed = ledger.LedgerBalances(Context.Company, from, to, closingEntries);
         var rows = overlay is { JournalEntries.Count: > 0 }
             ? LedgerBalanceSums.Sum(committed.Rows, overlay.JournalEntries, from, to, closingEntries)
@@ -177,6 +185,7 @@ public sealed class RecordingReadContext : IReadContext
     {
         if (!_reads.OfType<NumberRead>().Any(r => r.Series == series))
         {
+            Footprint?.Series(series);
             _reads.Add(new NumberRead(series, lastSequence));
         }
     }
@@ -236,6 +245,8 @@ public sealed class RecordingReadContext : IReadContext
             throw new InvalidOperationException($"Stream category '{stream.Category}' holds {stateType.Name}, not {typeof(TState).Name}.");
         }
 
+        // The footprint counts the name before the stream is loaded, so the read that goes over is never served.
+        Footprint?.Read(stream);
         return _view.Load(stream);
     }
 }

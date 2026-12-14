@@ -113,7 +113,8 @@ public sealed class OverlayStateView : IStateView
     /// <param name="event">The event; its type must be registered.</param>
     /// <param name="commandId">The command that produced it.</param>
     /// <param name="step">The plan step (from 0) that produced it, for <see cref="LastStep"/>; null when not in a plan.</param>
-    public PendingEvent Append(StreamId stream, Event @event, Guid commandId, int? step = null)
+    /// <param name="rows">When given, receives the synchronous projection rows the event keyed (with the stream's states, decision 20).</param>
+    public PendingEvent Append(StreamId stream, Event @event, Guid commandId, int? step = null, ICollection<StreamId>? rows = null)
     {
         ArgumentNullException.ThrowIfNull(@event);
         var name = _catalog.EventNameOf(@event)
@@ -127,6 +128,7 @@ public sealed class OverlayStateView : IStateView
         MarkStep(stream, step);
         foreach (var (row, apply) in _catalog.SyncProjectionsOf(stream, @event, current.State, next.State))
         {
+            rows?.Add(row);
             var before = Load(row);
             if (_base.TryAdd(row, before))
             {
@@ -159,7 +161,8 @@ public sealed class OverlayStateView : IStateView
     /// <param name="state">The new state; not null.</param>
     /// <param name="commandId">The command that saved it.</param>
     /// <param name="step">The plan step (from 0) that saved it, for <see cref="LastStep"/>; null when not in a plan.</param>
-    public PendingRecord Save(StreamId record, object state, Guid commandId, int? step = null)
+    /// <param name="rows">When given, receives the record directory and record projection rows the save changed.</param>
+    public PendingRecord Save(StreamId record, object state, Guid commandId, int? step = null, ICollection<StreamId>? rows = null)
     {
         ArgumentNullException.ThrowIfNull(state);
         if (!_catalog.IsRecord(record.Category))
@@ -180,6 +183,7 @@ public sealed class OverlayStateView : IStateView
             // A new record: the directories that list its category list its key (ADR 0022).
             foreach (var row in _catalog.RecordDirectoryRowsOf(record))
             {
+                rows?.Add(row);
                 var before = Load(row);
                 if (_base.TryAdd(row, before))
                 {
@@ -194,6 +198,7 @@ public sealed class OverlayStateView : IStateView
         // Rows folded from record saves (ADR 0023): visible to the plan's later steps, committed with the record.
         foreach (var (row, apply) in _catalog.RecordProjectionsOf(record, current.State, state))
         {
+            rows?.Add(row);
             var before = Load(row);
             if (_base.TryAdd(row, before))
             {

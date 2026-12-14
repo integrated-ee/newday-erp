@@ -271,6 +271,12 @@ None.
 - A plan takes at most `CommandPlan.DefaultMaxSteps` (250, reactor follow-ups included; 100 before ADR 0032) steps by
   default. A kernel that knows its own limit implements `IPlanLimits.MaxSteps`, which the UI metadata states as
   `limits.planMaxSteps` so a client never copies the number (spec operations-web OW58, OW59).
+- A plan touches at most `CommandPlan.DefaultMaxPlanFootprint` (5,000) distinct names by default (streams read or
+  written, records, synchronous rows, number series, the period calendar; #318, spec period-close decision 17); a
+  kernel reports its own as `IPlanLimits.MaxPlanFootprint` (not in the UI metadata). Over it a plan is refused
+  `kernel.plan-too-large`; a full database lock table gives `kernel.locks-exhausted` (decision 18). Both codes are in
+  `KernelErrorCodes` with en/et texts. `PlanFootprintExceededException` (`Rules.cs`, with `Limit`) is how the kernel
+  stops a read past the limit; rule providers, policy facts and the Wasm host let it through (see Kernel.md).
 - `CommandPlan.AddOnly` and `[AddOnlyPlan]` (#505): the kernel refuses `kernel.add-only-violation`,
   `kernel.add-only-plan-required` and `kernel.add-only-plan-invalid` (`TypedError`, en/et texts); see Kernel.md.
   `AppliedCountryPack` carries `Auto` (`AppliedPackAutoUpdate`: from and to version, `PackAddition`s, held keys,
@@ -288,6 +294,12 @@ Tests: `tests/NewDay.Kernel.Tests/PrimitiveTests.cs`, `DecisionWarningTests.cs`,
 `IModuleBuilder.SyncProjectionByKeys<TState>(category, eventTypes, keys, apply, keepVersions = false)` registers a
 synchronous projection that folds several event types, each event changing the rows of the keys it gives. With
 `keepVersions` the kernel keeps every version of every row, so `LoadVersion` answers for them as for records (ADR 0036).
+
+Since #318 (spec [period close](../../specs/slice-4/period-close.md) decision 20) an overload takes a key function
+and a fold of `SyncFoldInput` (the stream, the event, and the stream's state before and after it): the keys may depend
+on the state, so an event can move an item between rows, and an event that changes nothing a row stores gives no key
+and writes no row. Same guarantees as the other synchronous projections (commit-time fold, read set, identical
+replay); no `keepVersions`.
 
 ## Cost objects on journal lines (#151)
 
