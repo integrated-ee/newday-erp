@@ -521,6 +521,14 @@ ledger text check, `BuiltFrom` with the key format, the collation refusal) (revi
 `DateDescending` is 7 characters; with the closed run it is 9 (a mark, seven digits, a mark). Its order assertions
 stay.
 
+#752 (decision 13, built-from): `tests/NewDay.Kernel.Postgres.Tests/Postgres/CollationRebuildTests.cs`
+`M1_a_new_collation_version_or_a_pack_installed_or_removed_rebuilds_the_collated_index_on_the_next_start` (#327)
+asserts the stored `list_index.category`; every expected value gains the key-format suffix `|keys:2`. Its rebuild
+assertions stay.
+
+#752 (PD95): `tests/NewDay.Kernel.Tests/ListKeysFixedMarkTests.cs` (a test of this increment) allows a trailing open run
+in `PersonalLookup`'s cut key, which decision 13 requires (`␃015` from `␃0150␃`).
+
 
 Decision 12 (aa) changes the call shape of `FindSubjectsAsync` (the company is added). These tests are not on `main`
 yet (earlier commits of this branch); each changes only the call, its assertions stay:

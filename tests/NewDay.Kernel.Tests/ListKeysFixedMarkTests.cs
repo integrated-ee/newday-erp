@@ -19,6 +19,10 @@ public sealed partial class ListKeysFixedMarkTests
     [GeneratedRegex("\u0003[0-9-]*\u0003", RegexOptions.CultureInvariant)]
     private static partial Regex Run();
 
+    /// <summary>An open marked run at the end of a key: what PersonalLookup's cut leaves.</summary>
+    [GeneratedRegex("\u0003[0-9-]*$", RegexOptions.CultureInvariant)]
+    private static partial Regex OpenRunAtEnd();
+
     /// <summary><c>ListKeys.LookupPrefix(text)</c> (decision 13, round 2 MA2), new with #752.</summary>
     private static string LookupPrefix(string text) => ListKeys.LookupPrefix(text);
 
@@ -27,7 +31,9 @@ public sealed partial class ListKeysFixedMarkTests
     /// <summary>The key holds no C0 control character but the separator (and, when allowed, closed marked runs).</summary>
     private static void AssertNoControl(string key, string what, bool runsAllowed = false)
     {
-        var rest = runsAllowed ? Run().Replace(key, "") : key;
+        // A run cut by PersonalLookup's three-character key stays open (decision 13, round 2 minor 3), so a trailing
+        // open run is allowed too.
+        var rest = runsAllowed ? OpenRunAtEnd().Replace(Run().Replace(key, ""), "") : key;
         Assert.False(rest.Any(c => c < ' ' && c != ListKeys.Separator), $"{what} keeps a C0 control character: {Hex(key)}");
     }
 
