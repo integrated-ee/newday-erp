@@ -502,39 +502,74 @@ moves to PC95, with an absolute bound.
 
 ### Erratum after #301 (14 Dec 2026)
 
-#301 (month-end §6, decisions 21–28, scenarios G30–G58) was approved and merged after this section. It already makes
-`revaluation.post` and the revaluation blockers read only the items that can be open at E, with its own rows:
-`ledger.open-items` and `ledger.item-activity`, which replace `ledger.currency-items` and `ledger.currencies`. It also
-decides that an item posted before the first period is revalued like any other (G56, decision 27). So #301 is the
-ledger half of #318, and §8 of this section is replaced:
+#301 (month-end §6, decisions 21–28, scenarios G56–G66) was approved and merged after this section. It already makes
+`revaluation.post` and the revaluation blockers read only the foreign-currency items that are open now or that have an
+event dated from month(E) on, through its own rows `ledger.open-items` and `ledger.item-activity`. These replace
+`ledger.currency-items` and `ledger.currencies`. It also decides that an item posted before the first period is
+revalued like any other (G56, decision 27). So #301 is the ledger half of #318, and this section changes as follows.
+References to decision 20's ledger rows anywhere in this section are void.
 
 1. **§8 and decision 20's ledger rows are withdrawn.** There are no `ledger.fx-open`, `ledger.fx-closed` or
-   `ledger.fx-closed-months` rows. Revaluation candidates are #301's. Decision 20's keyed synchronous projection
-   (`SyncProjectionByKeys`, a row chosen by the state's key when the event names none) stays: §7's rows use it.
-2. **PC84 and PC85** keep their behaviour (what RV-1 lists, the remaining amount as of E, and that the close commits).
-   Their row assertions are #301's (G30–G33, G57). **PC86 and PC87** are covered by #301's scenarios and its
-   property. **PC88** applies to #301's row types, which hold no personal-data member. **PC83** checks only §7's
-   `projects.*` rows.
+   `ledger.fx-closed-months` rows. Revaluation candidates are #301's.
+   - Decision 20's new overload of `SyncProjectionByKeys` stays, the one whose key function takes `SyncFoldInput`
+     (the states before and after). §7's rows use it.
+2. **What still holds, and where it is covered:**
+   - **PC84** keeps what RV-1 lists, that SI-2's open item is not read, that no `ledger.currency-items` row is read,
+     and that the close commits. It no longer says that no EUR row is read: every open row is read, and it holds EUR
+     entries too.
+   - **PC85** keeps its behaviour. The row assertions of PC84 and PC85 are covered by #301's scenarios:
+     - G59: the rows, including an unapplication putting an item back in its open row;
+     - G57 (first case), G62 and G63: what is not read;
+     - G33 and G57 (second case): an item settled after E is still revalued.
+   - **PC86 and PC87** are covered by #301's scenarios and its property.
+   - **PC88** applies to #301's row types, which hold no personal-data member.
+   - **PC93** keeps its result: the revaluation half finds SI-1 through its open row's `Months` entry and that month's
+     activity row.
+   - **PC83** checks only §7's `projects.*` rows, and its givens are PC78's and PC81's.
 3. **PC96 is withdrawn.** G56 governs: an item posted before the first period is revalued.
-4. **PC89's bound counts November's own activity apart from history.** #301 reads every item with activity in
-   month(E) (one stream each) and that month's activity rows. Big B's 50 invoices paid on 20 Nov are November
-   activity, not history, and S has none. The bound is: B's locks at commit ≤ S's + a + 64, where a is the number of
-   B's items with activity in November that S does not have (50; 200 in the performance run). The 64 then covers the
-   November rows of §7's indexes and #301's activity rows. PC95's bound likewise gains one lock per item with
-   November activity (none in that reproduction).
+4. **PC89's bound counts November's own settlements apart from history.**
+   - Let a be the number of foreign-currency items that are not open now, were posted on or before E, and have an
+     event dated from month(E) on. The test takes a from its givens rather than measuring it: B has 50 (200 in the
+     performance run), S has 0.
+   - #301 reads each such item once, as it reads each open item. The bound becomes: B's locks at commit ≤ S's + a + 64.
+     The 64 then covers the November rows of §7's indexes and #301's activity rows.
+   - PC95's bound likewise gains one lock per item that is not open now and has an event from month(E) on (none in that
+     reproduction: its 2,000 invoices are open and already counted once each).
+5. **The cost model and the Known limits follow #301.**
+   - A foreign-currency item with an event dated from month(E) on costs one read, open or not. Under decision 20, an
+     item settled in month(E) on or before E would have cost only its row.
+   - The ledger part of a close therefore reads:
+     - the 16 open rows;
+     - the activity rows of the months from month(E) on (at most 16 per month);
+     - one stream per item open now or with an event from month(E) on.
+   - The Known limits' figures change accordingly:
+     - the "1 per foreign-currency item open now or closed after the period end" becomes the line above;
+     - "32 row reads per currency" becomes 16 open rows for all currencies plus up to 16 activity rows per month;
+     - the base currency's `fx-open` rows and "the fx-closed rows of every month since" no longer exist;
+     - the settlement bucket writes are #301's, not a #318 cost;
+     - the limit is reached by open items plus the items with activity in month(E), not by 4,900 open items alone.
+   - Decision 17's measurement is with decision 19 and #301 in place.
+   - The implementation PR leaves `Modules.Ledger.md` unchanged.
+6. **No schema migration (decision 21).** The kernel folds a registered synchronous category that `sync_projection`
+   does not yet list before the first command (`PostgresKernel`'s pending build, as #301 decision 26 relies on). So the
+   new `projects.*` categories need no migration and take no schema number. PC83's restarted database is one whose
+   rows are missing or marked for a refold.
 
 Clarifications from writing the tests (no change of intent):
 
-5. **The kernel's own reads count.** Each step's read of `company-archive/{company}` (#699) is a name like any other,
-   so PC71's and PC72's footprints include it (PC72's plan has footprint 15, not 14). Tests measure the kernel's own
-   names rather than assuming none.
-6. **PC81** varies billing plans, not billing methods: `project.update` keeps the billing method a project was
-   created with, so decision 19's "changed to time and materials" case cannot arise and is not tested.
-7. **PC92 (ii)** uses the existing Wasm fixture `validate_deposit` on a plan of 25 deposits into 25 accounts, since
-   `TestHooksWasm` cannot read 25 given names and there is no Rust toolchain to build a new fixture.
-8. **PC74's host check** runs on the PostgreSQL kernel with simulate only: the host builds only that kernel.
-9. **§9's givens** also have USD at 0.92 from 1 Oct, since they post and pay USD invoices in October.
-10. **Months in §7's row keys** are `yyyy-MM` strings.
+7. **The kernel's own read counts.**
+   - When the gate checks the archive (a company is set, the actor is not System, and the command is not allowed in an
+     archived company), the plan reads `company-archive/{company}` (#699). That is one name for the whole plan.
+   - PC71 and PC72 therefore take n = limit minus the kernel's own names, and PC72's plan has footprint 15, not 14.
+8. **PC81** varies billing plans, not billing methods. `project.update` keeps the billing method a project was created
+   with, so decision 19's "changed to time and materials" case cannot arise.
+9. **PC92 (ii)** uses the existing Wasm fixture `validate_deposit` on a plan of 25 deposits into 25 accounts:
+   `TestHooksWasm` cannot read 25 given names, and there is no Rust toolchain to build a new fixture.
+   - The read that takes the plan over the limit is the Wasm host read of step 20's account, because validators run
+     before the handler. The test checks that the refused step is step 20.
+10. **PC74's host check** runs on the PostgreSQL kernel with simulate only, since the host builds only that kernel.
+11. **§9's givens** also have USD at 0.92 from 1 Oct, since they post and pay USD invoices in October.
+12. **Months in §7's row keys** are `yyyy-MM` strings.
 
 ## Known limits (follow-up issue)
 
