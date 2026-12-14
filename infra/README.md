@@ -516,15 +516,19 @@ would refuse removing the rule again): the work runs as a job inside the environ
    there. One transaction each, so a failure leaves that database as it was. Do not load the backup's
    `globals.sql` (its roles are the source's), and do not load data only: the kernel's triggers would
    stamp new transaction ids on old events.
-6. **Move the transaction counter past the source's**, before anything is posted. Events, journal
-   entries and the subscribers' cursors keep the source server's transaction ids, and a cursor lets
-   through only events with a higher one (#430): on a server whose counter is lower, new events would
-   never reach the subscribers. `SELECT pg_current_xact_id()` on live must exceed the highest `tx_id` in
-   `event`, `journal_entry`, `read_model` and `subscriber_position`. Each call of
-   `pg_current_xact_id()` in a transaction of its own uses up one id:
-   `DO $$ BEGIN WHILE pg_current_xact_id() < '<number>'::xid8 LOOP COMMIT; END LOOP; END $$;`. Run it
-   alone: it fails inside `BEGIN`, with `psql -1`, or with other statements in the same `-c`. On 10 Dec
-   the counter was already ahead (9610 against 8369) and was moved to 10001 all the same.
+6. **The transaction counter needs no step by hand any more** (#430). Events, journal entries and the
+   subscribers' cursors keep the source server's transaction ids, and a cursor lets through only events
+   with a higher one: on a server whose counter is lower, new events would never reach the subscribers.
+   The `migrate` job of step 7 moves the counter past the highest stored `tx_id` before anything else
+   writes, up to `Database:MaxTransactionCatchUp` empty transactions (default 50 million, at most one
+   billion); further behind it fails and changes nothing, and its message says what to do
+   ([backup runbook](../docs/runbooks/local-backup.md#the-transaction-counter-after-a-restore-430)). Each
+   id costs about 40-50 bytes of WAL (about 2 GB for 50 million) and the server runs roughly 200,000 a
+   second on a laptop, slower on a burstable server; the job's `replicaTimeout` is 600 s, so for a large
+   gap raise it for that run or advance the counter by hand first, as the runbook shows. An interrupted
+   run keeps what it did, and running the job again converges. Do not start the server before the job
+   has run. On 10 Dec, before this was automatic, the counter was already ahead (9610 against 8369) and
+   was moved to 10001 by hand all the same.
 7. **Run the `migrate` job, then `dbinit`**, as `release.sh` does: the restore drops the app role's
    rights in the schemas it recreates, and these two give them back.
 8. **Copy the blob folder** to the root of the `blobs` share (`az storage file upload-batch`), all of
