@@ -197,7 +197,9 @@ public abstract class RecordProbeScenarios(IKernelFactory factory, PropertyBudge
             }
 
             var record = Record(kernel, ProbeToyModule.Entity);
-            var asked = @case.Saved.Select(s => s.Id).Concat(@case.Others).Distinct(StringComparer.Ordinal).ToArray();
+            var asked = @case.Saved.Select(s => s.Id).Concat(@case.Others)
+                .SelectMany(a => new[] { a, a.ToUpperInvariant(), a.ToLowerInvariant() })
+                .Distinct(StringComparer.Ordinal).ToArray();
             foreach (var (scope, other) in new[] { (Scope(kernel, CompanyA), companyB), (Scope(kernel, companyB), CompanyA) })
             {
                 foreach (var id in asked.Concat(asked.Select(a => other.Value.ToString("D") + ":" + a)))
@@ -216,12 +218,95 @@ public abstract class RecordProbeScenarios(IKernelFactory factory, PropertyBudge
 
     private sealed record ProbeCase((string Id, bool InB, bool Archived)[] Saved, string[] Others);
 
-    private static readonly Gen<string> IdGen = Gen.String[Gen.Char["Aa1-/ %:.é_+"], 1, 6].Where(s => !string.IsNullOrWhiteSpace(s));
+    /// <summary>Short ids with reserved characters, or (review M1) a GUID in lower, upper or "N" spelling: probe-thing keys it as sent.</summary>
+    private static readonly Gen<string> IdGen = Gen.Frequency(
+        (3, Gen.String[Gen.Char["Aa1-/ %:.é_+"], 1, 6].Where(s => !string.IsNullOrWhiteSpace(s))),
+        (1, Gen.Select(Gen.Guid, Gen.Int[0, 2], (g, spelling) => spelling switch { 0 => g.ToString("D"), 1 => g.ToString("D").ToUpperInvariant(), _ => g.ToString("N") })));
 
     private static readonly Gen<ProbeCase> ProbeCaseGen = Gen.Select(
         Gen.Select(IdGen, Gen.Bool, Gen.Bool).Array[0, 5],
         IdGen.Array[0, 3],
         (saved, others) => new ProbeCase(saved.DistinctBy(s => (s.Item1, s.Item2)).ToArray(), others));
+
+    // ---- review M1: GUID normalisation only for types that say their ids are GUIDs ----------------------
+
+    [Fact]
+    public async Task A_free_form_guid_shaped_id_asked_in_another_spelling_is_not_located_as_its_read_finds_nothing()
+    {
+        // [SCENARIO] #745 review M1: probe-free keys ids as sent (like planning-proposal-set, partner records) and does not
+        // say GuidIds. A record saved as a lower-case GUID is found by that id; asked in upper case or in "N" format the
+        // read finds nothing, and neither may the probe (no GUID normalisation). The read never runs while probing.
+        var (kernel, toy) = await StartAsync();
+        await using var _ = kernel;
+        var guid = Guid.NewGuid();
+        var lower = guid.ToString("D");
+        await kernel.GivenAsync(new SaveProbeFree(Id(), lower, "Free"));
+        var record = Record(kernel, ProbeToyModule.FreeEntity);
+        var scope = Scope(kernel, CompanyA);
+        Assert.False(record.GuidIds);
+
+        var asLinked = await record.LocateAsync(scope, lower, Ct);
+        var upper = await record.LocateAsync(scope, lower.ToUpperInvariant(), Ct);
+        var compact = await record.LocateAsync(scope, guid.ToString("N"), Ct);
+        Assert.Equal(0, toy.ReadCalls);
+
+        toy.ReadThrows = false;
+        Assert.Null(await record.Read(scope, lower.ToUpperInvariant(), Ct));
+        Assert.Null(await record.Read(scope, guid.ToString("N"), Ct));
+        Assert.Equal(ProbeToyModule.Free(CompanyA, lower), asLinked);
+        Assert.Null(upper);
+        Assert.Null(compact);
+    }
+
+    [Fact]
+    public async Task A_type_that_says_its_ids_are_guids_is_located_by_any_spelling_its_read_takes()
+    {
+        // [SCENARIO] #745 review M1: probe-guid says GuidIds; its read parses the id, so upper case, "N" and braces all find
+        // the record at its "D"-format stream, and so does the probe, without the read.
+        var (kernel, toy) = await StartAsync();
+        await using var _ = kernel;
+        var guid = Guid.NewGuid();
+        await kernel.GivenAsync(new SaveProbeGuid(Id(), guid, "Guid"));
+        var record = Record(kernel, ProbeToyModule.GuidEntity);
+        var scope = Scope(kernel, CompanyA);
+        Assert.True(record.GuidIds);
+        string[] spellings = [guid.ToString("D"), guid.ToString("D").ToUpperInvariant(), guid.ToString("N"), guid.ToString("B")];
+
+        var located = new List<StreamId?>();
+        foreach (var spelling in spellings)
+        {
+            located.Add(await record.LocateAsync(scope, spelling, Ct));
+        }
+
+        Assert.Equal(0, toy.ReadCalls);
+        toy.ReadThrows = false;
+        foreach (var spelling in spellings)
+        {
+            Assert.Equal(ProbeToyModule.GuidRecord(CompanyA, guid), (await record.Read(scope, spelling, Ct))?.Stream);
+        }
+
+        Assert.All(located, l => Assert.Equal(ProbeToyModule.GuidRecord(CompanyA, guid), l));
+        Assert.Null(await record.LocateAsync(scope, Guid.NewGuid().ToString("D").ToUpperInvariant(), Ct));
+    }
+
+    [Fact]
+    public async Task The_activity_log_by_a_free_form_record_in_another_spelling_is_empty()
+    {
+        // [SCENARIO] #745 review M1 through the activity filter: record=probe-free/{GUID in upper case} names no record of
+        // this company (its read finds none), so the page is empty; the id as saved lists its command.
+        var (kernel, toy) = await StartAsync();
+        await using var _ = kernel;
+        var lower = Guid.NewGuid().ToString("D");
+        var save = new SaveProbeFree(Id(), lower, "Free");
+        await kernel.GivenAsync(save);
+
+        var asSaved = await ActivityAsync(kernel, CompanyA, ProbeToyModule.FreeEntity + "/" + lower);
+        var upper = await ActivityPageAsync(kernel, CompanyA, ProbeToyModule.FreeEntity + "/" + lower.ToUpperInvariant());
+
+        Assert.Equal([save.CommandId.ToString("D")], asSaved.Select(r => r.Id));
+        Assert.Empty(upper.Rows);
+        Assert.Equal(0, toy.ReadCalls);
+    }
 
     // ---- the activity log's record filter ------------------------------------------------------------
 

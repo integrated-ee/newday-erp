@@ -180,6 +180,26 @@ public sealed class ProvenanceSourceProbeTests
     }
 
     [Fact]
+    public async Task A_guid_shaped_free_form_id_cited_in_upper_case_is_refused_as_its_read_finds_nothing()
+    {
+        // [SCENARIO] #745 review M1: probe-thing keys ids as sent and does not say GuidIds (like planning-proposal-set). A
+        // record saved under a lower-case GUID is a source by that id; the upper-case spelling names no record (the read
+        // finds none), so it is refused as before: the probe does not normalise GUIDs for such a type.
+        var lower = Guid.NewGuid().ToString("D");
+        var world = Given((CompanyA, new SaveSourceThing(Id(), lower, "Free-form")));
+
+        var (accepted, acceptedErrors) = await ReadAsync(world, CompanyA, (SourceProbeModule.Entity, lower));
+        var (refused, refusedErrors) = await ReadAsync(world, CompanyA, (SourceProbeModule.Entity, lower.ToUpperInvariant()));
+
+        Assert.Empty(acceptedErrors);
+        Assert.NotNull(accepted);
+        Assert.Null(refused);
+        var error = Assert.Single(refusedErrors);
+        Assert.Equal(("provenance.unknown-source", "provenance.sources[0].id"), (error.Code, error.Field));
+        Assert.Equal(0, world.Toy.ReadCalls);
+    }
+
+    [Fact]
     public async Task A_number_with_reserved_characters_is_found_by_the_number_as_its_read_finds_it()
     {
         // [SCENARIO] #745: the stream key holds the number escaped; the source names the number itself.

@@ -4,7 +4,8 @@ namespace NewDay.Kernel.Postgres.Tests;
 // can prove that an existence check (a provenance source, the activity log's record filter) answers from the state row
 // alone. "probe-thing" keeps its ids in the stream key form ({company}:{id escaped as a URI data string}), as the real
 // document and master-data records do; "probe-alias" keys its records by the upper-cased code, so its ids are not the
-// key form and it declares its own RecordReadDefinition.Locate.
+// key form and it declares its own RecordReadDefinition.Locate. "probe-free" keys free-form (GUID-shaped) ids as sent;
+// "probe-guid" keys a GUID in "D" format, takes any spelling of it and says so with GuidIds (#745 review M1).
 
 [ContractName("probe-toy.save")]
 public sealed record SaveProbeThing(Guid CommandId, string Id, string Name) : Command(CommandId);
@@ -14,6 +15,28 @@ public sealed record ArchiveProbeThing(Guid CommandId, string Id) : Command(Comm
 
 [ContractName("probe-toy.save-alias")]
 public sealed record SaveProbeAlias(Guid CommandId, string Code, string Name) : Command(CommandId);
+
+/// <summary>#745 review M1: a record whose id is free-form text keyed as sent, here GUID-shaped (like a proposal set's).</summary>
+[ContractName("probe-toy.save-free")]
+public sealed record SaveProbeFree(Guid CommandId, string Id, string Name) : Command(CommandId);
+
+/// <summary>#745 review M1: a record keyed by a GUID whose read takes any spelling of it (like a customer).</summary>
+[ContractName("probe-toy.save-guid")]
+public sealed record SaveProbeGuid(Guid CommandId, Guid Id, string Name) : Command(CommandId);
+
+[ContractName("probe-toy.free-saved")]
+public sealed record ProbeFreeSaved(string Id, string Name) : Event;
+
+[ContractName("probe-toy.guid-saved")]
+public sealed record ProbeGuidSaved(Guid Id, string Name) : Event;
+
+public sealed record ProbeFree(string Id, string Name);
+
+public sealed record ProbeGuid(Guid Id, string Name);
+
+public sealed record ProbeFreeView(string Id, string Name);
+
+public sealed record ProbeGuidView(Guid Id, string Name);
 
 [ContractName("probe-toy.saved")]
 public sealed record ProbeThingSaved(string Id, string Name) : Event;
@@ -48,6 +71,14 @@ public sealed class ProbeToyModule : IModule
 
     public const string AliasEntity = "probe-alias";
 
+    public const string FreeCategory = "probe-toy.free";
+
+    public const string GuidCategory = "probe-toy.guid";
+
+    public const string FreeEntity = "probe-free";
+
+    public const string GuidEntity = "probe-guid";
+
     public const string NotFound = "probe-toy.not-found";
 
     private int _reads;
@@ -69,10 +100,24 @@ public sealed class ProbeToyModule : IModule
 
     public static StreamId Alias(CompanyId company, string code) => StreamId.For(AliasCategory, company.Value.ToString("D") + ":" + code.ToUpperInvariant());
 
+    /// <summary>A free-form record: the id as sent, never normalised.</summary>
+    public static StreamId Free(CompanyId company, string id) => StreamId.For(FreeCategory, company.Value.ToString("D") + ":" + id);
+
+    /// <summary>A GUID record: the GUID in "D" format.</summary>
+    public static StreamId GuidRecord(CompanyId company, Guid id) => StreamId.For(GuidCategory, company.Value.ToString("D") + ":" + id.ToString("D"));
+
     public void Register(IModuleBuilder builder) => builder
         .Event<ProbeThingSaved>()
         .Event<ProbeThingArchived>()
         .Event<ProbeAliasSaved>()
+        .Event<ProbeFreeSaved>()
+        .Event<ProbeGuidSaved>()
+        .Projection<ProbeFree>(FreeCategory, (state, e) => e is ProbeFreeSaved s ? new ProbeFree(s.Id, s.Name) : state)
+        .Projection<ProbeGuid>(GuidCategory, (state, e) => e is ProbeGuidSaved s ? new ProbeGuid(s.Id, s.Name) : state)
+        .Handle<SaveProbeFree>((c, reads) => Decision.Emit(Free(reads.Context.Company, c.Id), new ProbeFreeSaved(c.Id, c.Name)))
+        .Handle<SaveProbeGuid>((c, reads) => Decision.Emit(GuidRecord(reads.Context.Company, c.Id), new ProbeGuidSaved(c.Id, c.Name)))
+        .RecordRead(RecordReadDefinition.For<ProbeFreeView>(FreeEntity, FreeCategory, ReadFreeAsync) with { TitleField = "name" })
+        .RecordRead(RecordReadDefinition.For<ProbeGuidView>(GuidEntity, GuidCategory, ReadGuidAsync) with { TitleField = "name", GuidIds = true })
         .Projection<ProbeThing>(Category, (state, e) => e switch
         {
             ProbeThingSaved s => new ProbeThing(s.Id, s.Name, state?.Archived ?? false),
@@ -103,6 +148,34 @@ public sealed class ProbeToyModule : IModule
         var stream = Alias(scope.Company, id);
         return await scope.State.GetStateAsync(scope.Tenant, stream, cancellationToken).ConfigureAwait(false) is { State: ProbeAlias alias } row
             ? new RecordSnapshot(stream, row.Version, new ProbeAliasView(alias.Code, alias.Name))
+            : null;
+    }
+
+    private async Task<RecordSnapshot?> ReadFreeAsync(ReadScope scope, string id, CancellationToken cancellationToken)
+    {
+        Ran();
+        if (string.IsNullOrWhiteSpace(id) || id.Contains('/', StringComparison.Ordinal))
+        {
+            return null;
+        }
+
+        var stream = Free(scope.Company, id);
+        return await scope.State.GetStateAsync(scope.Tenant, stream, cancellationToken).ConfigureAwait(false) is { State: ProbeFree free } row
+            ? new RecordSnapshot(stream, row.Version, new ProbeFreeView(free.Id, free.Name))
+            : null;
+    }
+
+    private async Task<RecordSnapshot?> ReadGuidAsync(ReadScope scope, string id, CancellationToken cancellationToken)
+    {
+        Ran();
+        if (!Guid.TryParse(id, out var guid))
+        {
+            return null;
+        }
+
+        var stream = GuidRecord(scope.Company, guid);
+        return await scope.State.GetStateAsync(scope.Tenant, stream, cancellationToken).ConfigureAwait(false) is { State: ProbeGuid record } row
+            ? new RecordSnapshot(stream, row.Version, new ProbeGuidView(record.Id, record.Name))
             : null;
     }
 

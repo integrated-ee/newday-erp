@@ -7,8 +7,8 @@ namespace NewDay.DemoData.Tests;
 /// <summary>
 /// #745 "keep observable behaviour identical" over every real record type: in each generated company (projects,
 /// trading, manufacturing), for every record of every installed record type, and for spellings of its id a caller may
-/// send (as linked, upper and lower case, URI-escaped, in the stream key form of this company and of another, and an id
-/// that does not exist), the record registry's existence probe (<see cref="RecordReadDefinition.LocateAsync"/>) names
+/// send (as linked, upper and lower case, a GUID-shaped id also in "N" format, URI-escaped, in the stream key form of
+/// this company and of another, and an id that does not exist), the record registry's existence probe (<see cref="RecordReadDefinition.LocateAsync"/>) names
 /// exactly the stream the full read's snapshot names, or null where the read finds nothing. The probe runs on a scope
 /// with only the state store: read models, explain and committed reads throw, so a probe that runs the full read (or
 /// any of its slots) fails here; a probe of a type that declares no Locate reads at most two single state rows (the
@@ -109,7 +109,10 @@ internal static class RecordProbeConformance
             other.Value.ToString("D") + ":" + id,
             id + "-404",
         ];
-        return all.Distinct(StringComparer.Ordinal);
+
+        // Review M1: every GUID-shaped id is also asked in upper case (above) and in "N" format, whatever the type says
+        // about GuidIds: a type that keys free-form ids as sent must not find them, one whose read parses GUIDs must.
+        return (Guid.TryParse(id, out var guid) ? all.Append(guid.ToString("N")) : all).Distinct(StringComparer.Ordinal);
     }
 
     private static T Throwing<T>()

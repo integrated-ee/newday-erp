@@ -462,6 +462,15 @@ public sealed record RecordReadDefinition
     public Func<ReadScope, string, CancellationToken, Task<StreamId?>>? Locate { get; init; }
 
     /// <summary>
+    /// True when the type's read takes any spelling of a GUID id (it parses the id and keys the record by the GUID in "D"
+    /// format), so the key-form probe tries the GUID in "D" format too (#745 review M1). False (the default): the probe
+    /// never normalises a GUID-shaped id; a read that keys free-form ids as sent (e.g. <c>planning-proposal-set</c>, partner
+    /// records) finds an upper-case spelling of a lower-case id nowhere, and neither does the probe.
+    /// </summary>
+    /// <remarks>Test-author stub: not wired into the probe yet; the implementer may rename it.</remarks>
+    public bool GuidIds { get; init; }
+
+    /// <summary>
     /// Whether one record of the scope's company exists and which stream it is, read from its state row only (#745): what a
     /// provenance source or the activity log's record filter needs, without the work a full <see cref="Read"/> may do
     /// (committed reads, provider slots). Same answer as <c>Read(scope, id)?.Stream</c>; another company's or tenant's
