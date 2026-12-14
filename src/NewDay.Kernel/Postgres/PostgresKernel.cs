@@ -1001,6 +1001,16 @@ public sealed partial class PostgresKernel : IKernel, IPlanLimits, IKernelHistor
     }
 
     /// <inheritdoc />
+    public async Task<IReadOnlyDictionary<Guid, PlanLogPositions>> FindPlanLogPositionsAsync(TenantId tenant, IReadOnlyCollection<Guid> planIds, CancellationToken cancellationToken = default)
+    {
+        ArgumentNullException.ThrowIfNull(planIds);
+        await EnsureMigratedAsync(cancellationToken).ConfigureAwait(false);
+        await using var connection = await _db.OpenConnectionAsync(cancellationToken).ConfigureAwait(false);
+        return (await PlanLogPositionsAsync(connection, tenant, [.. planIds.Distinct()], cancellationToken).ConfigureAwait(false))
+            .ToDictionary(p => p.Key, p => p.Value.Positions);
+    }
+
+    /// <inheritdoc />
     /// <remarks>A database holds one tenant, so <paramref name="tenant"/> does not filter.</remarks>
     public async Task<IReadOnlyList<RecordedEvent>> FindEventsAsync(TenantId tenant, IReadOnlyCollection<Guid> commandIds, CancellationToken cancellationToken = default)
     {
@@ -2429,27 +2439,7 @@ public sealed partial class PostgresKernel : IKernel, IPlanLimits, IKernelHistor
             return result;
         }
 
-        var planIds = posting.Select(s => s.PlanId).Distinct().ToArray();
-        var found = await Sql.QueryAsync(
-            connection,
-            null,
-            [
-                Sql.Command("SELECT command_id, plan_id, step_no FROM command_log WHERE plan_id = ANY($1)", planIds),
-                Sql.Command("SELECT plan_id, company, committed_at FROM plan_log WHERE plan_id = ANY($1)", planIds),
-            ],
-            cancellationToken).ConfigureAwait(false);
-        var planSteps = found[0].Select(r => (CommandId: (Guid)r[0]!, PlanId: (Guid)r[1]!, StepNo: (int)r[2]!)).ToArray();
-        var plans = found[1].ToDictionary(r => (Guid)r[0]!, r => (Company: new CompanyId((Guid)r[1]!), CommittedAt: new DateTimeOffset(DateTime.SpecifyKind((DateTime)r[2]!, DateTimeKind.Utc))));
-        var positions = (await _events.ReadByCommandsAsync(connection, [.. planSteps.Select(s => s.CommandId)], cancellationToken).ConfigureAwait(false))
-            .ToLookup(e => e.CommandId, e => e.Position);
-
-        // Per plan, the positions of each step's events, in step order.
-        var stepEvents = planSteps
-            .GroupBy(s => s.PlanId)
-            .ToDictionary(
-                g => g.Key,
-                g => (IReadOnlyList<IReadOnlyCollection<long>>)g.OrderBy(s => s.StepNo).Select(s => (IReadOnlyCollection<long>)positions[s.CommandId].ToArray()).ToArray());
-
+        var plans = await PlanLogPositionsAsync(connection, null, [.. posting.Select(s => s.PlanId).Distinct()], cancellationToken).ConfigureAwait(false);
         foreach (var company in posting.GroupBy(s => plans[s.PlanId].Company))
         {
             var streams = AccountNameFold.Streams(source, company.Key, company.SelectMany(s => accountsOf(s.CommandId)));
@@ -2457,10 +2447,83 @@ public sealed partial class PostgresKernel : IKernel, IPlanLimits, IKernelHistor
             var fold = new AccountNameFold(Catalog, source, AccountNameFold.Histories(streams, events));
             foreach (var step in company)
             {
-                var stepIndex = planSteps.Count(s => s.PlanId == step.PlanId && s.StepNo < step.StepNo);
-                var cutoff = AccountNameCutoff.ForStep(stepEvents[step.PlanId], stepIndex, plans[step.PlanId].CommittedAt);
-                result[step.CommandId] = fold.Name(accountsOf(step.CommandId), cutoff);
+                var plan = plans[step.PlanId].Positions;
+                result[step.CommandId] = fold.Name(accountsOf(step.CommandId), AccountNameCutoff.ForStep(plan, plan.StepOf(step.CommandId)));
             }
+        }
+
+        return result;
+    }
+
+    /// <summary>
+    /// Where committed plans sit in the event log (spec kernel-ids-audit §3, #270), with each plan's company: the
+    /// positions of each step's events (positions only, no payloads), and for a plan that appended none, the last event
+    /// before it. The plan's transaction places such a plan: the last event of an earlier transaction in delivery order
+    /// (<c>tx_id</c>, then position, as subscribers read the log), found through the <c>event_delivery</c> index from the
+    /// transaction of one of the plan's journal entries. A plan without events that posted nothing has no transaction to
+    /// place it by and gets none (<see cref="AccountNameCutoff.ForStep"/> then falls back to its commit time).
+    /// </summary>
+    /// <param name="connection">The connection.</param>
+    /// <param name="tenant">Only the plans of this tenant (<c>plan_log.tenant</c>); null for any (a stored result's own plans).</param>
+    /// <param name="planIds">The plans.</param>
+    /// <param name="cancellationToken">Cancels the reads.</param>
+    private static async Task<Dictionary<Guid, (CompanyId Company, PlanLogPositions Positions)>> PlanLogPositionsAsync(
+        NpgsqlConnection connection, TenantId? tenant, Guid[] planIds, CancellationToken cancellationToken)
+    {
+        var result = new Dictionary<Guid, (CompanyId, PlanLogPositions)>();
+        if (planIds.Length == 0)
+        {
+            return result;
+        }
+
+        var found = await Sql.QueryAsync(
+            connection,
+            null,
+            [
+                Sql.Command("SELECT command_id, plan_id, step_no FROM command_log WHERE plan_id = ANY($1) ORDER BY plan_id, step_no", planIds),
+                Sql.Command("SELECT plan_id, company, committed_at FROM plan_log WHERE plan_id = ANY($1) AND ($2::uuid IS NULL OR tenant = $2)", planIds, tenant?.Value),
+                Sql.Command(
+                    "SELECT e.command_id, e.position FROM command_log c JOIN event e ON e.command_id = c.command_id WHERE c.plan_id = ANY($1) ORDER BY e.position",
+                    planIds),
+            ],
+            cancellationToken).ConfigureAwait(false);
+        var positions = found[2].ToLookup(r => (Guid)r[0]!, r => (long)r[1]!);
+        var steps = found[0]
+            .GroupBy(r => (Guid)r[1]!)
+            .ToDictionary(g => g.Key, g => g.Select(r => new PlanStepPositions((Guid)r[0]!, [.. positions[(Guid)r[0]!]])).ToArray());
+        var quiet = steps.Where(p => p.Value.All(s => s.Events.Count == 0)).Select(p => p.Key).ToArray();
+        var before = new Dictionary<Guid, long>();
+        if (quiet.Length > 0)
+        {
+            var rows = (await Sql.QueryAsync(
+                connection,
+                null,
+                [
+                    Sql.Command(
+                        """
+                        SELECT p.plan_id,
+                               (SELECT e.position FROM event e WHERE e.tx_id < j.tx_id ORDER BY e.tx_id DESC, e.position DESC LIMIT 1)
+                        FROM unnest($1::uuid[]) AS p(plan_id)
+                        CROSS JOIN LATERAL (
+                            SELECT n.tx_id FROM command_log c JOIN journal_entry n ON n.command_id = c.command_id
+                            WHERE c.plan_id = p.plan_id LIMIT 1) j
+                        """,
+                        quiet),
+                ],
+                cancellationToken).ConfigureAwait(false))[0];
+            foreach (var row in rows)
+            {
+                before[(Guid)row[0]!] = row[1] is long position ? position : 0;
+            }
+        }
+
+        foreach (var row in found[1])
+        {
+            var planId = (Guid)row[0]!;
+            var committedAt = new DateTimeOffset(DateTime.SpecifyKind((DateTime)row[2]!, DateTimeKind.Utc));
+            result[planId] = (
+                new CompanyId((Guid)row[1]!),
+                new PlanLogPositions(steps.GetValueOrDefault(planId) ?? [], before.TryGetValue(planId, out var last) ? last : null, committedAt));
         }
 
         return result;

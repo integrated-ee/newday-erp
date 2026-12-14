@@ -264,11 +264,23 @@ consume them; no module reacts to them.
 ## Read side
 
 - **`IKernelHistory`** (`KernelHistory.cs`): entries, audit records, events by command (index
-  `event_command_position`), record versions, journal line pages and totals. Implemented by both kernels.
+  `event_command_position`), record versions, journal line pages and totals, and where committed plans sit in the
+  event log (`FindPlanLogPositionsAsync` → `PlanLogPositions`: each step's event positions and, for a plan that
+  appended none, the position of the last event before it; #270). Implemented by both kernels: the in-memory kernel
+  records it as a plan commits; PostgreSQL reads `command_log` and the events' positions (no payloads) and places a
+  plan without events by its journal entries' transaction, taking the last event of an earlier transaction in
+  delivery order (`tx_id`, then position) through the `event_delivery` index, filtered by `plan_log.tenant`. The
+  interface default (a test double's) knows no plans.
 - **`ExplainService`**: `IExplainService` (explain a balance, entry, line or document: entries, lines with facts from
   `ILineExplainer`s, which get the catalog's `DescribeSlot` on their context for rule provider titles (#549), the
   command trace with actor, provenance and read set) and `IRecordHistory` (a record's versions
-  as field changes). Account names come from `AccountNameFold`, as the account stood when the entry was posted.
+  as field changes). Account names come from `AccountNameFold`, as the account stood when the entry was posted:
+  every target (entry, line, balance, document) cuts a posting's names off with `AccountNameCutoff.ForStep`, the
+  rule a retried command's stored result uses on PostgreSQL, so explain, the result and a retry name a line alike
+  (spec [kernel-ids-audit §3](../../specs/kernel-ids-audit.md), K20–K22, #259, #270). The cut-off is a log position,
+  never a time, whenever the log can place the plan: the last event of the posting's step or an earlier step of its
+  plan; else the last event before the plan's first event; else, for a plan that appended no events, the last event
+  committed before it. Only a plan the log cannot place (a test double's history) falls back to its commit time.
   `BalanceTarget.Stock` narrows a balance to one stock reference; `StockBalancesAsync` sums an account by stock
   reference from the journal lines' `stock_item` / `stock_location` columns (migration adds them to `journal_line`;
   `KernelJson` round-trips `JournalLine.Stock`), spec inventory, #140. `BalanceTarget.CostObject` (and

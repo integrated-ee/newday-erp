@@ -242,18 +242,22 @@ public sealed class ExplainService : IExplainService, IRecordHistory
         var names = request.NameAccounts
             ? await AccountNamesAsync(context, page.SelectMany(x => x.Lines.Select(i => x.Entry.Entry.Lines[i].Account)), cancellationToken).ConfigureAwait(false)
             : null;
+        var plans = names is null || audits.Count == 0
+            ? new Dictionary<Guid, PlanLogPositions>()
+            : await _history.FindPlanLogPositionsAsync(context.Tenant, [.. audits.Select(a => a.PlanId).Distinct()], cancellationToken).ConfigureAwait(false);
         var explained = page.Select(x =>
         {
             var audit = auditById.GetValueOrDefault(x.Entry.CommandId)
                 ?? throw new InvalidOperationException(
                     $"Journal entry {x.Entry.Sequence} has no audit record for command {x.Entry.CommandId}; every committed command must have one.");
             var commandEvents = eventsById.GetValueOrDefault(x.Entry.CommandId) ?? [];
+            var cutoff = names is null ? default : NameCutoff(audit, commandEvents, plans);
             var lines = x.Lines
                 .Select(i => new ExplainedLine(
                     i,
                     x.Entry.Entry.Lines[i],
                     Facts(x.Entry, i, audit, commandEvents),
-                    names?.At(x.Entry.Entry.Lines[i].Account, NameCutoff(audit, commandEvents)),
+                    names?.At(x.Entry.Entry.Lines[i].Account, cutoff),
                     x.Entry.Entry.Closing))
                 .ToArray();
             return new ExplainedEntry(
@@ -405,11 +409,24 @@ public sealed class ExplainService : IExplainService, IRecordHistory
     }
 
     /// <summary>
-    /// The cut-off of a posting's account names (ADR 0013): the posting command's last event in the log, which takes in
-    /// a rename earlier in the same plan; for a posting that appended no events, its commit time.
+    /// The cut-off of a posting's account names (ADR 0013, spec kernel-ids-audit §3, #270): its step's, as the command
+    /// result and a retry have it (<see cref="AccountNameCutoff.ForStep"/>), the same for every target. A posting with
+    /// events is cut off at its last event, which takes in a rename earlier in its plan; one without at an earlier step's
+    /// last event or the last event before its plan, never at a later step's rename or a later plan's at the same instant.
+    /// A history that cannot place the plan (a test double without <see cref="IKernelHistory.FindPlanLogPositionsAsync"/>)
+    /// gets the cut-off of a plan of this step alone: its own last event, or its commit time when it appended none.
     /// </summary>
-    private static AccountNameCutoff NameCutoff(AuditRecord audit, IReadOnlyList<RecordedEvent> postingEvents) =>
-        postingEvents.Count > 0 ? new(postingEvents.Max(e => e.Position), default) : new(null, audit.CommittedAt);
+    private static AccountNameCutoff NameCutoff(
+        AuditRecord audit, IReadOnlyList<RecordedEvent> postingEvents, IReadOnlyDictionary<Guid, PlanLogPositions> plans)
+    {
+        if (plans.GetValueOrDefault(audit.PlanId) is { } plan && plan.StepOf(audit.CommandId) is var step and >= 0)
+        {
+            return AccountNameCutoff.ForStep(plan, step);
+        }
+
+        var alone = new PlanLogPositions([new PlanStepPositions(audit.CommandId, [.. postingEvents.Select(e => e.Position)])], null, audit.CommittedAt);
+        return AccountNameCutoff.ForStep(alone, 0);
+    }
 
     private static (EntryQuery Query, int? Line) Plan(ExplainTarget? target)
     {

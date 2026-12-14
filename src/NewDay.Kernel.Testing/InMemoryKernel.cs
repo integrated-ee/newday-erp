@@ -36,6 +36,8 @@ public sealed class InMemoryKernel : IKernel, IPlanLimits, IStateView, INumberSe
     private readonly Dictionary<(TenantId Tenant, CompanyId Company), Dictionary<string, (decimal Referenced, decimal Unreferenced)>> _costObjectBalances = [];
     private readonly Dictionary<Guid, (string Fingerprint, string Masked, ExecutionResult Result, TenantId Tenant, CompanyId Company)> _committedPlans = [];
     private readonly Dictionary<Guid, (string Fingerprint, string Masked, IReadOnlyList<StepResult> Steps)> _committedCommands = [];
+    // Where each committed plan sits in the log (spec kernel-ids-audit §3, #270), recorded as it commits.
+    private readonly Dictionary<Guid, (TenantId Tenant, PlanLogPositions Positions)> _planPositions = [];
     // Spec personal-data: the commands of the steps that named each subject (their journal entries are its books), the
     // tenant whose keys seal each subject, and the tenants whose erasure log has its header.
     private readonly Dictionary<PersonalDataSubject, HashSet<Guid>> _namedBy = [];
@@ -797,6 +799,31 @@ public sealed class InMemoryKernel : IKernel, IPlanLimits, IStateView, INumberSe
     }
 
     /// <inheritdoc />
+    public Task<IReadOnlyDictionary<Guid, PlanLogPositions>> FindPlanLogPositionsAsync(TenantId tenant, IReadOnlyCollection<Guid> planIds, CancellationToken cancellationToken = default)
+    {
+        ArgumentNullException.ThrowIfNull(planIds);
+        lock (_gate)
+        {
+            IReadOnlyDictionary<Guid, PlanLogPositions> found = planIds
+                .Distinct()
+                .Where(id => _planPositions.TryGetValue(id, out var plan) && plan.Tenant == tenant)
+                .ToDictionary(id => id, id => _planPositions[id].Positions);
+            return Task.FromResult(found);
+        }
+    }
+
+    /// <summary>
+    /// Where a plan that just committed sits in the log: its steps' events are the ones appended after
+    /// <paramref name="logBefore"/> events; commits are serial here, so the last event before it is the one at that count.
+    /// </summary>
+    private PlanLogPositions PlanPositions(IReadOnlyList<StepResult> steps, int logBefore, DateTimeOffset now)
+    {
+        var appended = _log.Skip(logBefore).ToLookup(e => e.CommandId, e => e.Position);
+        var positions = steps.Select(s => new PlanStepPositions(s.Command.CommandId, [.. appended[s.Command.CommandId].Order()])).ToArray();
+        return new PlanLogPositions(positions, positions.Any(s => s.Events.Count > 0) ? null : logBefore == 0 ? 0 : _log[logBefore - 1].Position, now);
+    }
+
+    /// <inheritdoc />
     public Task<IReadOnlyList<RecordedEvent>> FindEventsAsync(TenantId tenant, IReadOnlyCollection<Guid> commandIds, CancellationToken cancellationToken = default)
     {
         // The in-memory kernel holds one event log; streams are not partitioned by tenant.
@@ -1017,6 +1044,12 @@ public sealed class InMemoryKernel : IKernel, IPlanLimits, IStateView, INumberSe
                 {
                     copy._committedCommands[id] = command;
                 }
+
+                // The replayed log keeps the order, and so the positions, of this one.
+                foreach (var (id, plan) in _planPositions)
+                {
+                    copy._planPositions[id] = plan;
+                }
             }
         }
 
@@ -1172,7 +1205,9 @@ public sealed class InMemoryKernel : IKernel, IPlanLimits, IStateView, INumberSe
                 }
 
                 PrepareCommit(context, outcome.Steps, outcome.Projections.Select(p => p.State));
+                var logBefore = _log.Count;
                 Commit(outcome.Events, outcome.Steps, now, (context.Tenant, context.Company));
+                _planPositions[committing.PlanId] = (context.Tenant, PlanPositions(outcome.Steps, logBefore, now));
                 foreach (var saved in outcome.Records)
                 {
                     var current = _streams.GetValueOrDefault(saved.Record);

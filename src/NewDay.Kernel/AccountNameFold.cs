@@ -10,24 +10,31 @@ namespace NewDay.Kernel;
 internal readonly record struct AccountNameCutoff(long? Position, DateTimeOffset At)
 {
     /// <summary>
-    /// The cut-off of step <paramref name="step"/> of a committed plan (spec kernel-ids-audit §3): the position of the
-    /// last event appended by this step or an earlier step of the plan; when none of those appended events, the last
-    /// event before the plan's first event; when the plan appended none, everything committed by the plan's commit.
+    /// The cut-off of step <paramref name="step"/> of a committed plan (spec kernel-ids-audit §3, #270), always a log
+    /// position when the log can place the plan: the position of the last event appended by this step or an earlier
+    /// step of the plan; when none of those appended events, the last event before the plan's first event; when the plan
+    /// appended none, the last event committed before the plan (<see cref="PlanLogPositions.Before"/>). Only when the
+    /// kernel cannot tell that (a plan without events that posted nothing either) does it fall back to everything
+    /// committed by the plan's commit time. The command result of a retry (PostgreSQL) and explain both use it.
     /// </summary>
-    /// <param name="stepEvents">The positions of the events each step of the plan appended, by step (from 0).</param>
+    /// <param name="plan">Where the plan sits in the log.</param>
     /// <param name="step">The step, from 0.</param>
-    /// <param name="committedAt">When the plan committed.</param>
-    public static AccountNameCutoff ForStep(IReadOnlyList<IReadOnlyCollection<long>> stepEvents, int step, DateTimeOffset committedAt)
+    public static AccountNameCutoff ForStep(PlanLogPositions plan, int step)
     {
-        ArgumentNullException.ThrowIfNull(stepEvents);
-        var upToStep = stepEvents.Take(step + 1).SelectMany(p => p).ToArray();
+        ArgumentNullException.ThrowIfNull(plan);
+        var upToStep = plan.Steps.Take(step + 1).SelectMany(s => s.Events).ToArray();
         if (upToStep.Length > 0)
         {
             return new(upToStep.Max(), default);
         }
 
-        var all = stepEvents.SelectMany(p => p).ToArray();
-        return all.Length > 0 ? new(all.Min() - 1, default) : new(null, committedAt);
+        var all = plan.Steps.SelectMany(s => s.Events).ToArray();
+        if (all.Length > 0)
+        {
+            return new(all.Min() - 1, default);
+        }
+
+        return plan.Before is { } before ? new(before, default) : new(null, plan.CommittedAt);
     }
 
     /// <summary>True when <paramref name="recorded"/> is at or before the cut-off.</summary>

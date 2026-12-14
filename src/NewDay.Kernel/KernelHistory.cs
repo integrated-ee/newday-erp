@@ -267,6 +267,20 @@ public interface IKernelHistory : IStreamLog
     Task<IReadOnlyList<RecordedEvent>> FindEventsAsync(TenantId tenant, IReadOnlyCollection<Guid> commandIds, CancellationToken cancellationToken = default);
 
     /// <summary>
+    /// Where committed plans sit in the event log (spec docs/specs/kernel-ids-audit.md §3, #270): per plan, the log
+    /// positions of the events each step appended and, for a plan that appended none, the position of the last event
+    /// before it. Explain cuts a posting's account names off with them as the command result does
+    /// (<c>AccountNameCutoff.ForStep</c>). Positions only, never event payloads; a plan not found is left out. Both
+    /// kernels implement it; the default (a test double's) finds none, and explain then cuts a posting's names off at
+    /// its own last event, or its commit time when it appended none.
+    /// </summary>
+    /// <param name="tenant">The tenant.</param>
+    /// <param name="planIds">The plan ids (<see cref="AuditRecord.PlanId"/>).</param>
+    /// <param name="cancellationToken">Cancels the call.</param>
+    Task<IReadOnlyDictionary<Guid, PlanLogPositions>> FindPlanLogPositionsAsync(TenantId tenant, IReadOnlyCollection<Guid> planIds, CancellationToken cancellationToken = default) =>
+        Task.FromResult<IReadOnlyDictionary<Guid, PlanLogPositions>>(new Dictionary<Guid, PlanLogPositions>());
+
+    /// <summary>
     /// For each query, the stream of one event its command appended on a stream of one of <paramref name="categories"/>:
     /// the one whose key is the query's <see cref="RecordStreamQuery.PreferredKey"/> when the command appended one there,
     /// else the first in log order (docs/specs/general-journal-ui.md §4: the record of the document that posted an
@@ -676,6 +690,39 @@ public static class KernelRebuild
         return [.. rows];
     }
 }
+
+/// <summary>
+/// Where a committed plan sits in the event log (<see cref="IKernelHistory.FindPlanLogPositionsAsync"/>, spec
+/// docs/specs/kernel-ids-audit.md §3): enough to cut a posting step's account names off at a log position.
+/// </summary>
+/// <param name="Steps">The plan's steps in step order (follow-up commands included), each with its events' positions.</param>
+/// <param name="Before">
+/// For a plan that appended no events, the position of the last event committed before it (0 when there is none); null
+/// when the plan appended events (their positions place it) or the kernel cannot tell.
+/// </param>
+/// <param name="CommittedAt">When the plan committed (UTC).</param>
+public sealed record PlanLogPositions(IReadOnlyList<PlanStepPositions> Steps, long? Before, DateTimeOffset CommittedAt)
+{
+    /// <summary>The index of the step that committed <paramref name="commandId"/>, from 0; -1 when it is not a step of the plan.</summary>
+    /// <param name="commandId">The command id.</param>
+    public int StepOf(Guid commandId)
+    {
+        for (var i = 0; i < Steps.Count; i++)
+        {
+            if (Steps[i].CommandId == commandId)
+            {
+                return i;
+            }
+        }
+
+        return -1;
+    }
+}
+
+/// <summary>One step of a committed plan and the log positions of the events it appended, ascending.</summary>
+/// <param name="CommandId">The step's command id.</param>
+/// <param name="Events">The positions of its events; empty when it appended none.</param>
+public sealed record PlanStepPositions(Guid CommandId, IReadOnlyList<long> Events);
 
 /// <summary>Totals of the entries that match an <see cref="EntryQuery"/>.</summary>
 /// <param name="EntryCount">How many entries match.</param>
