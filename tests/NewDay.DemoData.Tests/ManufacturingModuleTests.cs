@@ -14,7 +14,11 @@ public sealed class ManufacturingModuleTests
     /// <c>generate --target memory --scenario trading-company@1 --scale small</c> (Trading.SmallRun) on main before any D3
     /// change and paste its plan fingerprint here. Until then DD119's baseline test fails on purpose.
     /// </summary>
-    private static string? TradingPlanBaseline => "a8a5137d3b5f432146f29963c2b6853cfef50fe853264563bb1c9db42b8b0e8a";
+    // Re-pinned after #58 (#717, main ad2860a8): it added an optional PostingGroup to resource.create and ResourceState; KernelJson writes it as
+    // "postingGroup":null, so the plan hash of every resource.create and the state hash of every resource move. Ledger
+    // unchanged; with that null member left out of the JSON, ad2860a8 gives the old values exactly (#746, not #736/#327).
+    // Was a8a5137d3b5f432146f29963c2b6853cfef50fe853264563bb1c9db42b8b0e8a.
+    private static string? TradingPlanBaseline => "8079c24096f1cd978366479f19463c1ad022f9c1e122e34b055897cb6aa7c10a";
 
     [Fact]
     public void DD119_the_catalog_lists_manufacturing_company_1_with_manufacturing_1_after_trading_1()

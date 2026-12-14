@@ -103,7 +103,7 @@ internal static class WriteOffs
     /// control account minus the written-off base amount, naming the party (with the item-currency amount as source
     /// amount when the items are in a foreign currency), then the write-off account plus it (left out when it is 0.00,
     /// spec open question 12). Line texts: the reason of <c>settlement.write-off</c>, otherwise
-    /// <c>{settlement's document} {item}</c>.
+    /// <c>{settlement's document} {item}</c>. Kind <see cref="PaymentEntryKinds.WriteOff"/>.
     /// </summary>
     /// <param name="settlement">A settlement with write-offs.</param>
     /// <param name="accounting">The base currency.</param>
@@ -128,7 +128,7 @@ internal static class WriteOffs
             }
         }
 
-        return new JournalEntry(settlement.PostingDate, lines, settlement.DocumentNo);
+        return new JournalEntry(settlement.PostingDate, lines, settlement.DocumentNo, kind: PaymentEntryKinds.WriteOff);
     }
 
     /// <summary>The handler of <see cref="WriteOffOpenItem"/>: a settlement of one line, the item's remainder, written off.</summary>

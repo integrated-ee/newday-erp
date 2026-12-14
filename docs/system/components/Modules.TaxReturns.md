@@ -242,6 +242,13 @@ while a date exists (DF29a). A reversal that still has no date stays pending; th
   keywords with `ViewKeywords`.
 - Record reads `tax-period` and `tax-return-start` (above).
 
+**Record existence probe (#745).** `tax-return-start` is the one record type whose existence probe may run its full read
+(`RecordReadDefinition.LocatedByRead` with a state-row probe first). A return whose first period was recorded is located
+from its state row alone. A return the company's localization defines but nobody changed (a company created before first
+periods were recorded) has no row; for it the probe runs the read, which asks committed reads and the definitions slot,
+so citing it as a provenance source costs that read, as before, and is accepted. A read that fails or throws means "not
+located" (an unknown code is refused as before). `tax-period` uses the kernel's key-form probe.
+
 ## Extension points
 
 Declared extension points (shown on the System and modules page): `tax-returns.vat-return`,
