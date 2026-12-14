@@ -479,9 +479,9 @@ internal static class OrderReads
 
     // --- options and entries -----------------------------------------------------------------------------------------
 
-    private static LookupOption OrderOption(PurchaseOrderState o) => new(o.No, o.No, $"{Wire(o.Status)} {ListKeys.Date(o.OrderDate)}");
+    private static LookupOption OrderOption(PurchaseOrderState o) => new(o.No, o.No, $"{Wire(o.Status)} {o.OrderDate.ToString("yyyy-MM-dd", CultureInfo.InvariantCulture)}");
 
-    private static LookupOption ReceiptOption(PurchaseReceiptState r) => new(r.No, r.No, $"{r.OrderNo} {ListKeys.Date(r.PostingDate)}");
+    private static LookupOption ReceiptOption(PurchaseReceiptState r) => new(r.No, r.No, $"{r.OrderNo} {r.PostingDate.ToString("yyyy-MM-dd", CultureInfo.InvariantCulture)}");
 
     private static string VendorPartition(string company, Guid vendor) => ListKeys.Filter(company, "vendor", vendor.ToString("D"));
 
@@ -576,7 +576,7 @@ internal static class OrderReads
         ];
     }
 
-    private static LookupOption ReturnOption(PurchaseReturnState r) => new(r.No, r.No, $"{ListKeys.Date(r.PostingDate)}{(r.ReversedOn is null ? "" : " reversed")}");
+    private static LookupOption ReturnOption(PurchaseReturnState r) => new(r.No, r.No, $"{r.PostingDate.ToString("yyyy-MM-dd", CultureInfo.InvariantCulture)}{(r.ReversedOn is null ? "" : " reversed")}");
 
     private static IEnumerable<PurchaseReturnLineState> NotCredited(PurchaseReturnState r) =>
         r.ReversedOn is null ? r.Lines.Where(l => l.NotCreditedQuantity > 0m) : [];

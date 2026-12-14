@@ -89,7 +89,8 @@ public sealed class ListKeysReviewTests
         var early = ListKeys.Join(ListKeys.DateDescending(DateOnly.MinValue), ListKeys.Text("A"));
 
         Assert.Equal([late, sameA, sameZ, early], new[] { early, sameZ, late, sameA }.Order(ListIndexOrder.Comparer));
-        Assert.Equal(7, ListKeys.DateDescending(DateOnly.MaxValue).Length);
-        Assert.Equal(7, ListKeys.DateDescending(DateOnly.MinValue).Length);
+        // personal-data #752 decision 13: seven digits between two marks.
+        Assert.Equal(9, ListKeys.DateDescending(DateOnly.MaxValue).Length);
+        Assert.Equal(9, ListKeys.DateDescending(DateOnly.MinValue).Length);
     }
 }

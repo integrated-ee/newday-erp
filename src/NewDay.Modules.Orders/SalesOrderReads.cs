@@ -383,9 +383,9 @@ internal static class SalesOrderReads
 
     // --- options and entries -----------------------------------------------------------------------------------------
 
-    private static LookupOption OrderOption(SalesOrderState o) => new(o.No, o.No, $"{OrderReads.Wire(o.Status)} {ListKeys.Date(o.OrderDate)}");
+    private static LookupOption OrderOption(SalesOrderState o) => new(o.No, o.No, $"{OrderReads.Wire(o.Status)} {o.OrderDate.ToString("yyyy-MM-dd", CultureInfo.InvariantCulture)}");
 
-    private static LookupOption ShipmentOption(SalesShipmentState s) => new(s.No, s.No, $"{s.OrderNo} {ListKeys.Date(s.PostingDate)}");
+    private static LookupOption ShipmentOption(SalesShipmentState s) => new(s.No, s.No, $"{s.OrderNo} {s.PostingDate.ToString("yyyy-MM-dd", CultureInfo.InvariantCulture)}");
 
     private static string CustomerPartition(string company, Guid customer) => ListKeys.Filter(company, "customer", customer.ToString("D"));
 

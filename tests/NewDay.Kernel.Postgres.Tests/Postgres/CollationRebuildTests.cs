@@ -14,6 +14,9 @@ namespace NewDay.Kernel.Postgres.Tests;
 public sealed class CollationRebuildTests(PostgresServer server)
 {
     private const string Items = "collated.item";
+
+    /// <summary>The key-format suffix every index's built-from carries since #752 (personal-data decision 13).</summary>
+    private const string Keys = "|keys:2";
     private const string Countries = "collated.country";
     private const string ByName = "collated.items-by-name";
 
@@ -109,7 +112,7 @@ public sealed class CollationRebuildTests(PostgresServer server)
             }
 
             Assert.Equal(["ALPHA", "BETA"], await KeysAsync(before));
-            Assert.Equal(Items, await ScalarAsync(connectionString, $"SELECT category FROM list_index WHERE name = '{ByName}'"));
+            Assert.Equal(Items + Keys, await ScalarAsync(connectionString, $"SELECT category FROM list_index WHERE name = '{ByName}'"));
         }
 
         foreach (var pack in new int?[] { 1, 2, null, 2 })
@@ -120,7 +123,7 @@ public sealed class CollationRebuildTests(PostgresServer server)
             Assert.Equal(expected, await KeysAsync(kernel));
             Assert.Equal(pack is { } v ? [$"{v}ALPHA", $"{v}BETA"] : ["ALPHA", "BETA"], expected);
             Assert.Equal(
-                pack is null ? Items : Items + "|collation:" + kernel.Catalog.CollationFingerprint,
+                (pack is null ? Items : Items + "|collation:" + kernel.Catalog.CollationFingerprint) + Keys,
                 await ScalarAsync(connectionString, $"SELECT category FROM list_index WHERE name = '{ByName}'"));
         }
     }

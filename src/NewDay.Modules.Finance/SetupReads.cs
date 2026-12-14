@@ -508,7 +508,7 @@ internal static class SetupReads
     }
 
     private static AccountingPeriodRow PeriodRow(AccountingPeriod p) => new(
-        ListKeys.Date(p.Start),
+        p.Start.ToString("yyyy-MM-dd", CultureInfo.InvariantCulture),
         p.Start,
         p.End,
         PeriodStatusCode(p.Status),

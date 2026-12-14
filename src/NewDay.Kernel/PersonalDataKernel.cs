@@ -212,10 +212,13 @@ internal static partial class PersonalDataRules
             return null;
         }
 
+        // Texts without a letter (a postal code, a registration code) are not compared with ledger texts either (decision 15,
+        // #752): a journal text is made of document numbers, dates and amounts, and one equal to such a text is a coincidence.
+        var worded = values.Where(v => v.Any(char.IsLetter)).ToList();
         foreach (var entry in step.JournalEntries)
         {
             var ledgerTexts = entry.Lines.Select(l => l.Description).Append(entry.Description).OfType<string>();
-            if (ledgerTexts.Any(text => values.Any(v => PersonalDataText.ContainsWords(text, v))))
+            if (ledgerTexts.Any(text => worded.Any(v => PersonalDataText.ContainsWords(text, v))))
             {
                 return new TypedError(
                     PersonalDataErrorCodes.InLedgerText,
@@ -227,7 +230,6 @@ internal static partial class PersonalDataRules
         // A warning is stored in plaintext with the commit and outlives an erasure, so it names parties and people by kind,
         // id and number only; this is the runtime backstop (spec command-warnings orchestrator decision 1). Texts without a
         // letter (a postal code, a phone number) are not compared: amounts, numbers and dates in args would match by chance.
-        var worded = values.Where(v => v.Any(char.IsLetter)).ToList();
         if (worded.Count > 0 && step.Warnings.Any(w => (worded.Any(v => PersonalDataText.ContainsWords(w.Message, v)) || (w.Args?.Values.Any(a => worded.Any(v => PersonalDataText.ContainsWords(a, v))) ?? false))))
         {
             return new TypedError(
@@ -242,7 +244,8 @@ internal static partial class PersonalDataRules
     /// <summary>
     /// The refusal of a list-index placement that holds more than <see cref="PersonalDataSortKey.PrefixLength"/>
     /// characters of a personal text of the state, case-insensitively; null when none does. A piece is checked when it
-    /// has a letter; a text without letters (a phone number) is checked whole.
+    /// has a letter; a text without letters (a phone number) is checked whole, outside the closed runs the key helpers
+    /// write (<see cref="ListKeys.FixedMark"/>, decision 13).
     /// </summary>
     public static TypedError? CheckListIndex(StreamId stream, object? state, IReadOnlyList<ListIndexPlacement> placements) =>
         CheckListIndex(stream, state, placements, NoNames, NoCodes);
@@ -275,22 +278,30 @@ internal static partial class PersonalDataRules
             return null;
         }
 
-        // A piece is a window of PrefixLength + 1 characters with a letter; a text without letters (a phone number) is
-        // checked whole.
+        // A piece is a window of PrefixLength + 1 characters with a letter, of the text with the marks deleted; a text without
+        // letters (a phone number) is checked whole. A text that itself holds the mark is also looked for as it is (decision
+        // 13, review M5): written into a key by hand, it could pass as a closed run.
         const int Window = PersonalDataSortKey.PrefixLength + 1;
         var pieces = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
         var wholes = new List<string>();
+        var marked = new List<string>();
         foreach (var text in texts)
         {
+            if (text.Contains(ListKeys.FixedMark, StringComparison.Ordinal))
+            {
+                marked.Add(text);
+            }
+
             if (!text.Any(char.IsLetter))
             {
                 wholes.Add(text);
                 continue;
             }
 
-            for (var i = 0; i + Window <= text.Length; i++)
+            var unmarked = Unmarked(text);
+            for (var i = 0; i + Window <= unmarked.Length; i++)
             {
-                var piece = text.Substring(i, Window);
+                var piece = unmarked.Substring(i, Window);
                 if (piece.Any(char.IsLetter))
                 {
                     pieces.Add(piece);
@@ -298,25 +309,36 @@ internal static partial class PersonalDataRules
             }
         }
 
-        // Ids in keys (Guids, whose hex can spell a piece by chance) are not personal data. What each placement leaves to
-        // search: its sort key and its partition with the declared labels and codes masked (docs/specs/list-usability-2.md
-        // section 4: a person named "Posting" is not in "|sort:postingDate", nor one named "Open" in "|status:open").
-        var masked = new Dictionary<string, string>(StringComparer.Ordinal);
-        var searched = new List<(ListIndexPlacement Placement, string Text)>(placements.Count * 2);
+        // Ids in keys (Guids, whose hex can spell a piece by chance) are not personal data, nor the closed runs the key helpers
+        // write (document numbers, dates, moments; decision 13). What each placement leaves to search: its sort key and its
+        // partition with the declared labels and codes masked (docs/specs/list-usability-2.md section 4: a person named
+        // "Posting" is not in "|sort:postingDate", nor one named "Open" in "|status:open"), in three forms (Searched).
+        var masked = new Dictionary<string, Searched>(StringComparer.Ordinal);
+        var searched = new List<(ListIndexPlacement Placement, Searched Text)>(placements.Count * 2);
         foreach (var placement in placements)
         {
             if (!masked.TryGetValue(placement.Partition, out var partition))
             {
-                masked[placement.Partition] = partition = MaskPartition(placement.Partition, labels, codes);
+                var raw = GuidText().Replace(placement.Partition, " ");
+                masked[placement.Partition] = partition = new Searched(
+                    raw,
+                    MaskPartition(ClosedRun().Replace(raw, " "), labels, codes),
+                    MaskPartition(Unmarked(raw), labels, codes));
             }
 
-            searched.Add((placement, GuidText().Replace(placement.SortKey, " ")));
+            var key = GuidText().Replace(placement.SortKey, " ");
+            searched.Add((placement, key.Contains(ListKeys.FixedMark, StringComparison.Ordinal)
+                ? new Searched(key, ClosedRun().Replace(key, " "), GuidText().Replace(Unmarked(key), " "))
+                : new Searched(key, key, key)));
             searched.Add((placement, partition));
         }
 
         foreach (var (placement, text) in searched)
         {
-            if (Holds(text, pieces, Window) || wholes.Any(w => text.Contains(w, StringComparison.OrdinalIgnoreCase)))
+            if (Holds(text.Unmarked, pieces, Window)
+                || wholes.Any(w => text.Masked.Contains(w, StringComparison.OrdinalIgnoreCase))
+                || (text.Masked.Contains(ListKeys.FixedMark, StringComparison.Ordinal) && wholes.Any(w => text.Raw.Contains(w, StringComparison.OrdinalIgnoreCase)))
+                || marked.Any(m => text.Raw.Contains(m, StringComparison.OrdinalIgnoreCase)))
             {
                 return new TypedError(
                     PersonalDataErrorCodes.InListIndex,
@@ -327,6 +349,19 @@ internal static partial class PersonalDataRules
 
         return null;
     }
+
+    /// <summary>
+    /// A key or partition as the check searches it (decision 13): <paramref name="Raw"/> with only GUIDs blanked (for a
+    /// sealed text holding the mark), <paramref name="Masked"/> with the closed runs masked too (for texts without a letter),
+    /// and <paramref name="Unmarked"/> with the marks deleted and GUIDs blanked again (for the pieces with a letter, so a
+    /// mark cannot split a window, review m3). A partition's declared labels and codes are masked in the last two. When
+    /// <paramref name="Masked"/> still holds a mark (an open run, or a closing mark whose opening one was not a helper's
+    /// closed run), texts without a letter are also looked for in <paramref name="Raw"/> (implementation review minor 1).
+    /// </summary>
+    private sealed record Searched(string Raw, string Masked, string Unmarked);
+
+    /// <summary>The text without <see cref="ListKeys.FixedMark"/>.</summary>
+    private static string Unmarked(string text) => text.Replace(ListKeys.FixedMark.ToString(), "", StringComparison.Ordinal);
 
     /// <summary>True when one of the text's windows of <paramref name="window"/> characters is a piece (a set lookup per window).</summary>
     private static bool Holds(string text, HashSet<string> pieces, int window)
@@ -384,6 +419,10 @@ internal static partial class PersonalDataRules
 
     [System.Text.RegularExpressions.GeneratedRegex(@"\|(?<name>[a-z][A-Za-z-]*):(?<value>[^|]*)", System.Text.RegularExpressions.RegexOptions.CultureInvariant)]
     private static partial System.Text.RegularExpressions.Regex FilterLabel();
+
+    /// <summary>A closed run the key helpers write: the mark, only ASCII digits and hyphens, the mark (decision 13).</summary>
+    [System.Text.RegularExpressions.GeneratedRegex("\u0003[0-9-]*\u0003", System.Text.RegularExpressions.RegexOptions.CultureInvariant)]
+    private static partial System.Text.RegularExpressions.Regex ClosedRun();
 
     [System.Text.RegularExpressions.GeneratedRegex("[0-9A-Fa-f]{8}-[0-9A-Fa-f]{4}-[0-9A-Fa-f]{4}-[0-9A-Fa-f]{4}-[0-9A-Fa-f]{12}", System.Text.RegularExpressions.RegexOptions.CultureInvariant)]
     private static partial System.Text.RegularExpressions.Regex GuidText();

@@ -421,8 +421,8 @@ filter every pass the system starts on its own uses).
 Spec [list-usability-2 section 7](../../specs/list-usability-2.md); index rebuilds per [ADR 0015](../../adr/0015-list-indexes.md) item 4.
 
 - **`TextCollation`**: a named, pure function from a text to a sort key whose code point order (`ListIndexOrder`,
-  PostgreSQL `COLLATE "C"`) is a language's alphabetical order, case ignored; a key never holds NUL or
-  `ListKeys.Separator`. The core ships only `TextCollation.Invariant` (name `invariant`), whose key is exactly
+  PostgreSQL `COLLATE "C"`) is a language's alphabetical order, case ignored; a key never holds a C0 control
+  character (NUL, `ListKeys.Separator`, `ListKeys.FixedMark`; #752). The core ships only `TextCollation.Invariant` (name `invariant`), whose key is exactly
   `ListKeys.Text` (upper-cased invariant, ordinal), so a company without a language collation keeps today's order. The
   core names no language.
 - **Slot `company.collation`** (`TextCollations.Company`, chained, request `CompanyCollationRequest(Company)`, initial
@@ -444,11 +444,48 @@ Review of #327 ([list-usability-2 section 7](../../specs/list-usability-2.md)): 
 `ITextCollationSource` (a provider names the collations it may answer), which the kernel fingerprints so collated indexes
 are rebuilt when a collation changes. The slot's documentation says a provider and its collation are pure in-process
 code (no WebAssembly provider), read only data that never changes for a company (its country: the reads are not part
-of a command's read set or locks), and never put NUL or `ListKeys.Separator` in a key. `ListKeys.PersonalText(text,
+of a command's read set or locks), and never put a C0 control character (NUL, `ListKeys.Separator`, the mark) in a key. `ListKeys.PersonalText(text,
 collation)` composes the text (NFC) before it cuts the three-character prefix, so a decomposed name has the composed
 name's key. In-memory cursors (`ListPaging`) are bound to the scope's collation when it is not the invariant one, so a
 cursor of another order is refused instead of skipping or repeating rows. `ListKeys.Matches` and `SearchMatches` fold
 the query once and each field once.
+
+## Fixed-format key segments (#752)
+
+Spec [personal-data "Added for #752"](../../specs/slice-4/personal-data.md) (decision 13, PD92-PD100); how the kernel
+uses the marks: [Kernel](Kernel.md#fixed-format-key-segments-and-the-personal-data-checks-752).
+
+- **`ListKeys.FixedMark`** (U+0003) closes each run of digits a helper writes that is not personal data, a *closed run*
+  `␃digits␃`: `Date` → `␃2026-11-05␃`, `DateDescending` → `␃` seven digits `␃`, `Moment` → `␃` 19 digits `␃`, `Number`
+  → the text part with each digit run closed, the separator, the padded digits closed (`SI-150` →
+  `SI-␁␃0000000000000000150␃`, `2026/150` → `␃2026␃/␁␃…150␃`). The mark sorts above `Separator` and the character
+  `RangeEnd` appends and below every printable character, so a helper's keys keep their order and date ranges
+  `[Date(from), RangeEnd(Date(to)))` still hold exactly their keys. The helpers are for keys only: a row, an id or a
+  lookup option's text shows a date as plain ISO (`yyyy-MM-dd`).
+- **`ListKeys.FormatVersion`** (2; 1 before #752) is the key format, part of what the PostgreSQL kernel records an
+  index as built from, so a change rebuilds every index once.
+- **C0 cleaning.** `Text`, `Id`, `Filter`, `PersonalText`, `SearchKeys`, `SearchText`, `SearchFold`, `LookupPrefix`,
+  `Lookup`, `PersonalLookup` and the text part of `Number` replace every C0 control character of their input with a
+  space (before: NUL and the separator); the collated `Text(text, collation)` and `PersonalText(text, collation)` clean
+  the text before the collation keys it. **`Join`** keeps each part's separators and closed runs (`␃`, digits and
+  hyphens, `␃`) and replaces any other control character and any stray mark with a space; it never throws (a GS1 lot
+  `L␝01` is keyed `L 01`). Inventory's lot lookup now joins its display keys with `Join`.
+- **Lookup keys.** `SearchKeys` (and so `Lookup` and `PersonalLookup`) closes every digit run of the id key
+  (`SI-␃10115␃`); an id in GUID form (`D`, 36 characters) stays unmarked. A word key of the label or detail closes its
+  runs only when the id's key holds every run in it (`10115 Tallinn` of SI-10115); a word with any other run (a phone
+  shown in a detail, or `SO-5 2026-11-05` of SH-5, which mixes the id's run with a date's) stays as typed, so a search
+  across both runs finds it and the personal-data check searches it in full. `PersonalLookup` cuts word keys at three characters other than the mark
+  and leaves the run it cuts open (`␃101`, `␃123`).
+- **`ListKeys.LookupPrefix(text)`**: trimmed and folded as `SearchText`, every digit run closed but the one that ends
+  the text (`SI-101` → `SI-␃101`, a prefix of `SI-␃10115␃`). `ListIndexReads.LookupCoreAsync` reads the word keys under
+  it and, when it differs, under the unmarked `SearchText` too (a run in a label or detail that the id does not hold is
+  stored unmarked); the personal fallback reads both three-character prefixes. `SearchText`, `Matches` and
+  `SearchMatches` are unchanged. `LookupPrefix` is for reads only: it ends in an open run, so a key built from it could
+  close that run around digits written after it (only `ListIndexReads.cs` calls it, a PD97 lint).
+- **The helpers are for list index keys only.** `FormatVersion` rebuilds list indexes, not read models; the inbound
+  e-invoice order model keys its rows with plain `UtcTicks` digits again (#752 implementation review M1).
+- **Scan cursors** of `ListIndexReads.PageAsync` start `s2.` (`s1.` before): a cursor made before the key format
+  changed is refused as invalid paging (LU27) instead of continuing from a key the rebuilt index no longer holds.
 
 ## Refused schedule occurrences stored as codes (#741, #740)
 
