@@ -88,6 +88,9 @@ public static class ShippedWarnings
         // Planning P3 (spec planning "Proposal sets and acceptance"): a vendorless proposal, or one drawing only on one, is not saved.
         new("planning.proposal-skipped", [A("id", WarningArgKind.Code), A("reason", WarningArgKind.Enum, "no-vendor", "depends-on-skipped")]),
 
+        // Contracts §9 (#304): a scheduled billing run left a refused contract out.
+        new("contract.period-not-billed", [A("contract", WarningArgKind.Code), A("periodStart", WarningArgKind.Date), A("error", WarningArgKind.Code)]),
+
         // A simulation's warning only (an execution refuses); its args are the refusal's: none.
         new(KernelErrorCodes.ReasonRequired, []),
     ];

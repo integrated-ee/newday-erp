@@ -47,13 +47,17 @@ public sealed class ContractSurfaceTests
         Assert.Contains("contract.period-invoiced", events);
         Assert.Contains("contract.period-credited", events);
         Assert.Contains("contract.billing-run-completed", events);
+
+        // Amended by §9 (#304): the module also records a refused contract and a cleared refusal.
+        Assert.Contains("contract.billing-refused", events);
+        Assert.Contains("contract.billing-refusal-cleared", events);
     }
 
     [Fact]
     public void C37_every_command_and_event_has_exactly_one_non_blank_title_per_language()
     {
         var types = ModuleCommands().Select(c => c.Type)
-            .Concat([typeof(ContractPeriodInvoiced), typeof(ContractPeriodCredited), typeof(ContractBillingRunCompleted)]);
+            .Concat([typeof(ContractPeriodInvoiced), typeof(ContractPeriodCredited), typeof(ContractBillingRunCompleted), typeof(ContractBillingRefused), typeof(ContractBillingRefusalCleared)]);
 
         Assert.Empty(types.SelectMany(t => Problems(t.Name, t.GetCustomAttributes<LabelAttribute>(inherit: false))).ToArray());
     }
@@ -99,6 +103,9 @@ public sealed class ContractSurfaceTests
         var code = Assert.Single(run.Fields, f => f.Path == "contractCode");
         Assert.False(code.Required);
         Assert.Equal(ContractReadNames.Contract, code.Reference);
+
+        // Amended by §9 (#304): the shipped contract is unchanged; the server-filled refused is in no generated contract.
+        Assert.DoesNotContain(run.Fields, f => f.Path.StartsWith("refused", StringComparison.Ordinal));
     }
 
     [Fact]

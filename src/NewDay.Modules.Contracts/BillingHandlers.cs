@@ -22,8 +22,37 @@ internal static class BillingHandlers
     /// <summary>The en dash between the period's dates in an invoice line's text (spec model).</summary>
     private const string Dash = " – ";
 
+    /// <summary>The most entries of <see cref="RunContractBilling.Refused"/>: the input's walk stops at 50 refusals (spec §9 decision 1.5).</summary>
+    internal const int MaxRefused = 50;
+
+    /// <summary>The command whose period rules a run's billing date must meet: the invoices it posts.</summary>
+    private static readonly string PostInvoice = ContractNameAttribute.Of(typeof(PostSalesInvoice))!;
+
+    /// <summary>A contract with due periods never invoiced, oldest first.</summary>
+    private sealed record DueContract(ContractState Contract, List<(ContractPeriod Period, DateOnly Due)> Periods);
+
+    /// <summary>The walk order of spec §9 decision 1.2: the due date of the contract's oldest due period, then contract code.</summary>
+    private sealed class WalkOrder : IComparer<DueContract>
+    {
+        public static readonly WalkOrder Instance = new();
+
+        public int Compare(DueContract? x, DueContract? y)
+        {
+            ArgumentNullException.ThrowIfNull(x);
+            ArgumentNullException.ThrowIfNull(y);
+            var byDue = x.Periods[0].Due.CompareTo(y.Periods[0].Due);
+            return byDue != 0 ? byDue : string.CompareOrdinal(x.Contract.Code, y.Contract.Code);
+        }
+    }
+
     public static Decision RunBilling(RunContractBilling c, IReadContext reads)
     {
+        var listed = c.Refused is { Count: > 0 } refused ? refused : null;
+        if (listed is not null && RefusedListError(c, listed) is { } invalid)
+        {
+            return Decision.Refuse(invalid);
+        }
+
         var company = reads.Context.Company;
         IReadOnlyList<string> codes;
         if (c.ContractCode is { } only)
@@ -40,28 +69,18 @@ internal static class BillingHandlers
             codes = reads.Get<ContractDirectoryState>(ContractStreamsInternal.Directory(company))?.Codes ?? [];
         }
 
-        var due = new List<(ContractState Contract, ContractPeriod Period, DateOnly Due)>();
-        foreach (var code in codes)
+        var due = new List<DueContract>();
+        foreach (var code in codes.Distinct(StringComparer.Ordinal))
         {
             if (ContractRules.Contract(code, reads) is not { } contract)
             {
                 continue;
             }
 
-            // Runs bill only periods never invoiced: a credited period waits for contract.bill-period (open question 9).
-            var invoiced = ContractRules.EverInvoicedStarts(ContractRules.Billing(code, reads));
-            foreach (var (_, period) in ContractPeriods.All(contract.StartDate, contract.Interval, contract.EndDate))
+            var periods = ContractRules.DuePeriods(contract, ContractRules.Billing(code, reads), c.BillingDate);
+            if (periods.Count > 0)
             {
-                var dueOn = ContractPeriods.Due(period, contract.Timing);
-                if (dueOn > c.BillingDate)
-                {
-                    break;
-                }
-
-                if (period.Start >= ContractRules.FirstBilled(contract) && !invoiced.Contains(period.Start))
-                {
-                    due.Add((contract, period, dueOn));
-                }
+                due.Add(new DueContract(contract, periods));
             }
         }
 
@@ -70,12 +89,29 @@ internal static class BillingHandlers
             return Decision.None;
         }
 
-        var billed = due
-            .OrderBy(d => d.Due)
-            .ThenBy(d => d.Contract.Code, StringComparer.Ordinal)
-            .ThenBy(d => d.Period.Start)
-            .Take(ContractsModule.MaxPeriodsPerRun)
-            .ToArray();
+        // The billing date's period is checked once, by the run, before anything else (spec §9 decision 6): no contract is
+        // recorded as refused when the date cannot be posted on.
+        var verdict = reads.Use<PeriodCalendar, PeriodVerdict>(Periods.Calendar(company), calendar => PeriodCalendar.Check(calendar, c.BillingDate, PostInvoice));
+        if (!verdict.Allowed)
+        {
+            return Decision.Refuse(OnBillingDate(PeriodRefusals.Of(c.BillingDate, verdict, reads.PeriodOpenerCommand)));
+        }
+
+        var listedCodes = new HashSet<string>(listed?.Select(r => r.Code) ?? [], StringComparer.Ordinal);
+        var refusedDue = due.Where(d => listedCodes.Contains(d.Contract.Code)).OrderBy(d => d, WalkOrder.Instance).ToArray();
+        var candidates = due.Where(d => !listedCodes.Contains(d.Contract.Code)).ToArray();
+
+        // With 50 entries the input's walk stopped at its 50th refusal, before it reached every contract: only contracts
+        // before the last listed one in the walk order passed its simulation (spec §9 decision 2).
+        var eligible = candidates;
+        if (listed is { Count: MaxRefused })
+        {
+            eligible = refusedDue.Length == 0
+                ? []
+                : [.. candidates.Where(d => WalkOrder.Instance.Compare(d, refusedDue[^1]) < 0)];
+        }
+
+        var billed = Select(eligible);
         var decision = Decision.None;
         foreach (var (contract, period, _) in billed)
         {
@@ -84,10 +120,94 @@ internal static class BillingHandlers
             decision = decision.AndEmit(ContractStreamsInternal.Request(company, salesCommandId), Request(contract, period, salesCommandId, c.BillingDate, reads));
         }
 
+        // Each listed contract with a due period is recorded as refused for its oldest one, with a warning (decision 3).
+        foreach (var refusedContract in refusedDue)
+        {
+            var code = refusedContract.Contract.Code;
+            var period = refusedContract.Periods[0].Period;
+            var errors = listed!.First(r => r.Code == code).Errors;
+            decision = decision
+                .AndEmit(ContractStreams.Billing(company, code), new ContractBillingRefused(code, period.Start, period.End, c.BillingDate, [.. errors]))
+                .AndWarn(new TypedError(
+                    ContractErrors.PeriodNotBilled,
+                    $"Contract {code} was not billed for the period from {ContractRules.Day(period.Start)}: {errors[0].Code}.",
+                    args: ErrorArgs.Of(("contract", code), ("periodStart", ContractRules.Day(period.Start)), ("error", errors[0].Code))));
+        }
+
+        if (billed.Length == 0 && refusedDue.Length == 0)
+        {
+            return Decision.None;
+        }
+
         return decision.AndEmit(
             ContractStreams.Run(company, c.BillingDate),
-            new ContractBillingRunCompleted(c.BillingDate, c.ContractCode, billed.Length, due.Count - billed.Length));
+            new ContractBillingRunCompleted(
+                c.BillingDate,
+                c.ContractCode,
+                billed.Length,
+                candidates.Sum(d => d.Periods.Count) - billed.Length,
+                refusedDue.Length == 0 ? null : refusedDue.Length));
     }
+
+    /// <summary>
+    /// The periods a run bills (spec §9 decision 5): round by round, every contract's oldest due period, then every
+    /// contract's second oldest, and so on, each round by due date, then contract code, until 50; billed in today's order
+    /// (due date, contract code, period start).
+    /// </summary>
+    private static (ContractState Contract, ContractPeriod Period, DateOnly Due)[] Select(IReadOnlyList<DueContract> contracts)
+    {
+        var selected = new List<(ContractState Contract, ContractPeriod Period, DateOnly Due)>();
+        for (var round = 0; selected.Count < ContractsModule.MaxPeriodsPerRun; round++)
+        {
+            var inRound = contracts
+                .Where(d => d.Periods.Count > round)
+                .Select(d => (d.Contract, d.Periods[round].Period, d.Periods[round].Due))
+                .OrderBy(p => p.Due)
+                .ThenBy(p => p.Contract.Code, StringComparer.Ordinal)
+                .ToArray();
+            if (inRound.Length == 0)
+            {
+                break;
+            }
+
+            selected.AddRange(inRound.Take(ContractsModule.MaxPeriodsPerRun - selected.Count));
+        }
+
+        return [.. selected.OrderBy(p => p.Due).ThenBy(p => p.Contract.Code, StringComparer.Ordinal).ThenBy(p => p.Period.Start)];
+    }
+
+    /// <summary>
+    /// Why a <c>refused</c> list is not accepted (spec §9 decision 4), or null: only a kernel-derived command id (the
+    /// scheduler's step ids) without a contract code may carry one, with at most 50 entries, one per code, each with errors.
+    /// </summary>
+    private static TypedError? RefusedListError(RunContractBilling c, IReadOnlyList<ContractRefusal> listed)
+    {
+        if (!DerivedIds.IsReserved(c.CommandId) || c.ContractCode is not null)
+        {
+            return new TypedError(
+                ContractErrors.RefusedListSchedulerOnly,
+                c.ContractCode is null
+                    ? "Only the scheduler can list contracts to leave out of a billing run."
+                    : "A billing run for one contract cannot list contracts to leave out.",
+                "refused",
+                "refused-list-from-scheduler");
+        }
+
+        var valid = listed.Count <= MaxRefused
+            && listed.All(r => r is not null && ContractRules.IsCode(r.Code) && r.Errors is { Count: > 0 } && r.Errors.All(e => e is not null && !string.IsNullOrWhiteSpace(e.Code)))
+            && listed.Select(r => r.Code).Distinct(StringComparer.Ordinal).Count() == listed.Count;
+        return valid
+            ? null
+            : new TypedError(
+                ContractErrors.RefusedListSchedulerOnly,
+                FormattableString.Invariant($"The list of refused contracts must have at most {MaxRefused} entries, one per contract, each with its errors."),
+                "refused",
+                "refused-list-invalid");
+    }
+
+    /// <summary>The period refusal of the run's own check, on <c>billingDate</c> instead of <c>postingDate</c>.</summary>
+    private static TypedError OnBillingDate(TypedError error) =>
+        new(error.Code, error.Message, "billingDate", error.Rule, error.Suggestion, error.Args);
 
     public static Decision BillPeriod(BillContractPeriod c, IReadContext reads)
     {
@@ -139,16 +259,33 @@ internal static class BillingHandlers
         _ => state,
     };
 
-    /// <summary>The billing ledger fold.</summary>
+    /// <summary>
+    /// The billing ledger fold. An open refusal (spec §9 decision 7) opens with <see cref="ContractBillingRefused"/>; a later
+    /// refusal of the same period keeps it open with the earliest and the largest billing date and the latest errors; the
+    /// period's invoice or <see cref="ContractBillingRefusalCleared"/> closes it.
+    /// </summary>
     public static ContractBillingState? ApplyBilling(ContractBillingState? state, Event e) => e switch
     {
         ContractPeriodInvoiced invoiced => new ContractBillingState(
             invoiced.Code,
-            [.. state?.Periods ?? [], new ContractBilledPeriod(invoiced.PeriodStart, invoiced.PeriodEnd, invoiced.InvoiceNo, invoiced.Net)]),
+            [.. state?.Periods ?? [], new ContractBilledPeriod(invoiced.PeriodStart, invoiced.PeriodEnd, invoiced.InvoiceNo, invoiced.Net)],
+            state?.Refusal is { } open && open.PeriodStart == invoiced.PeriodStart ? null : state?.Refusal),
         ContractPeriodCredited credited when state is not null => state with
         {
             Periods = [.. state.Periods.Select(p => p.InvoiceNo == credited.InvoiceNo ? p with { CreditMemoNo = credited.CreditMemoNo } : p)],
         },
+        ContractBillingRefused refused => (state ?? new ContractBillingState(refused.Code, [])) with
+        {
+            Refusal = state?.Refusal is { } open && open.PeriodStart == refused.PeriodStart
+                ? open with
+                {
+                    FirstBillingDate = refused.BillingDate < open.FirstBillingDate ? refused.BillingDate : open.FirstBillingDate,
+                    LatestBillingDate = refused.BillingDate > open.LatestBillingDate ? refused.BillingDate : open.LatestBillingDate,
+                    Errors = refused.Errors,
+                }
+                : new ContractOpenRefusal(refused.PeriodStart, refused.PeriodEnd, refused.BillingDate, refused.BillingDate, refused.Errors),
+        },
+        ContractBillingRefusalCleared cleared when state?.Refusal is { } open && open.PeriodStart == cleared.PeriodStart => state with { Refusal = null },
         _ => state,
     };
 

@@ -95,6 +95,7 @@ internal static class PurchaseReads
                 (stream, s) => Reversible(s) ? ListKeys.PersonalLookup(ListKeys.Company(stream), ListKeys.Number(s.CreditMemo.No), CreditMemoOption(s)) : [])
             .RecordRead(RecordReadDefinition.For<VendorView>(PurchaseReadNames.Vendor, PurchaseStreams.VendorCategory, ReadVendorAsync) with
             {
+                GuidIds = true, // The read parses the id as a GUID and keys it in "D" format (#745).
                 TitleField = "name",
                 History = true,
                 Attachments = true,

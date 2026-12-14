@@ -8,12 +8,59 @@ namespace NewDay.Modules.Payments;
 /// fx-payments-write-off WO12): the settlement, the written-off part of the item the line belongs to, the base amount
 /// written off and the reason when one was given. Pure: reads the settlement among the events of the command that
 /// posted the entry. Lines of other entries get nothing.
+/// <para>
+/// Which entry it is comes from the entry's kind (docs/specs/slice-2/payments.md §6 decision 4, ADR 0044): an entry of
+/// kind <see cref="PaymentEntryKinds.ExchangeDifference"/> or <see cref="PaymentEntryKinds.WriteOff"/> gets the facts of
+/// the <see cref="SettlementApplied"/> with its document number (a command applies at most one settlement), without
+/// checking its lines; an entry of any other kind gets nothing. An entry without a kind (committed before kinds, or
+/// another module's) is found by its shape (decision 5).
+/// </para>
 /// </summary>
 internal sealed class SettlementLineExplainer : ILineExplainer
 {
     public IEnumerable<ExplainFact> Explain(LineExplainContext context)
     {
         ArgumentNullException.ThrowIfNull(context);
+        var entry = context.Entry.Entry;
+        return entry.Kind switch
+        {
+            null => Unmarked(context),
+            PaymentEntryKinds.ExchangeDifference => Applied(context) is { } exchange ? ExchangeFacts(context, exchange) : [],
+            PaymentEntryKinds.WriteOff => Applied(context) is { } settlement ? MarkedWriteOff(context, settlement) : [],
+            _ => [],
+        };
+    }
+
+    /// <summary>
+    /// The settlement the command applied with the entry's document number, or null. A command applies at most one
+    /// settlement; should two share the number, the entry cannot be told apart and gets nothing rather than the wrong
+    /// settlement's facts.
+    /// </summary>
+    private static SettlementApplied? Applied(LineExplainContext context)
+    {
+        var matching = context.Events
+            .Select(e => e.Event)
+            .OfType<SettlementApplied>()
+            .Where(s => string.Equals(s.DocumentNo, context.Entry.Entry.DocumentNo, StringComparison.Ordinal))
+            .Take(2)
+            .ToArray();
+        return matching.Length == 1 ? matching[0] : null;
+    }
+
+    /// <summary>
+    /// A write-off entry's line: the write-off it belongs to by the layout of <see cref="WriteOffs.Entry"/> (for each
+    /// write-off its control line, then its write-off account line unless its base amount is 0). Every line gets the
+    /// facts, the control line included; a line past the layout gets none.
+    /// </summary>
+    private static List<ExplainFact> MarkedWriteOff(LineExplainContext context, SettlementApplied settlement)
+    {
+        var owners = (settlement.WriteOffs ?? []).SelectMany(w => w.AmountAccounting == 0m ? new[] { w } : [w, w]).ToArray();
+        return context.LineIndex < owners.Length ? WriteOffFacts(context, settlement, owners[context.LineIndex]) : [];
+    }
+
+    /// <summary>An entry without a kind (decision 5): today's shape rules, <see cref="IsExchangeEntry"/> and <see cref="WriteOffOfLines"/>.</summary>
+    private static List<ExplainFact> Unmarked(LineExplainContext context)
+    {
         var entry = context.Entry.Entry;
         var settlements = context.Events.Select(e => e.Event).OfType<SettlementApplied>().ToArray();
         if (settlements.FirstOrDefault(s => s.GainLossAccount is not null && IsExchangeEntry(entry, s)) is { } exchange)

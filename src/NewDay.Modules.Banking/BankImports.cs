@@ -345,6 +345,7 @@ internal static class BankImportHandlers
         var self = new Dictionary<string, string> { ["proposalId"] = "$self" };
         return builder.RecordRead(RecordReadDefinition.For<BankImportProposalView>(BankImportReadNames.Proposal, BankStreams.ImportProposalCategory, ReadAsync) with
         {
+            GuidIds = true, // The read parses the id as a GUID and keys it in "D" format (#745).
             TitleField = "title",
             StatusField = "status",
             History = true,

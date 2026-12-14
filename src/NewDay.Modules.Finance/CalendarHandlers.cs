@@ -10,7 +10,11 @@ namespace NewDay.Modules.Finance;
 /// </summary>
 internal static class CalendarHandlers
 {
-    /// <summary>The year the holiday set check asks the slot about; a provider answers its set for any year or for none.</summary>
+    /// <summary>
+    /// The year the holiday set check asks the slot about: a set is known when a provider answers it for this year. A
+    /// provider may answer null for a year it has no data for (spec services open question 24), so a set answered only
+    /// for other years is refused here, and a read that needs a later year shows its figure as unavailable.
+    /// </summary>
     private const int ProbeYear = 2000;
 
     public static Decision Create(CreateCalendar c, IReadContext reads)

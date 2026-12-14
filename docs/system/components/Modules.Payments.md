@@ -9,7 +9,7 @@
 > two modules: `payments` (`PaymentsModule`) and `payments.purchasing` (`PurchasePaymentsModule`, the purchasing
 > wiring, installed only with purchasing).
 
-**Specs:** [payments (Slice 2, Y1–Y83)](../../specs/slice-2/payments.md),
+**Specs:** [payments (Slice 2, Y1–Y84)](../../specs/slice-2/payments.md),
 [FX payments and write-offs (FX, WO)](../../specs/fx-payments-write-off.md), [refunds (RF)](../../specs/refunds.md),
 [standalone credit memos (SCM30–SCM36)](../../specs/standalone-credit-memos.md),
 [home key figures](../../specs/home-key-figures.md), [paged read models (L30–L40)](../../specs/paged-read-models.md),
@@ -249,6 +249,34 @@ Explain: `PaymentLineExplainer` (payment entry: `payment.no`, `payment.direction
 (exchange entry: `settlement.id`, one `settlement.item` per line, `settlement.realized`; write-off entry:
 `settlement.id`, `settlement.item`, `settlement.written-off`, `settlement.reason`).
 
+**Entry kinds (#277, [§6 "The entry says what kind it is"](../../specs/slice-2/payments.md),
+[ADR 0044](../../adr/0044-journal-entry-kind.md)).** Payments marks every entry it posts with a `JournalEntry.Kind`
+(`PaymentEntryKinds`), also inside sales' and purchases' credit memo commands; a reversal keeps the kind:
+
+| Entry | Kind | Built by |
+| --- | --- | --- |
+| The payment's own entry (received, made, both refunds) | `payments.payment` | `PaymentHandlers.PaymentEntry` |
+| A settlement's realised exchange difference | `payments.exchange-difference` | `Settlements.ExchangeEntry` |
+| A settlement's write-off | `payments.write-off` | `WriteOffs.Entry` |
+
+When an entry has a kind, the kind alone decides which facts its lines get, and the line shape is not checked. The
+event is the one in the same command with the entry's document number: `payments.payment` with `PaymentRecorded`
+gets the payment's facts (E9, E10) and with `PaymentReversed` `reversal.of` the payment (E11);
+`payments.exchange-difference` with `SettlementApplied` gets Y71's facts and `payments.write-off` WO12's on every line
+(control line included, mapped to the write-offs by `WriteOffs.Entry`'s layout); either of them with
+`SettlementUnapplied` gets `reversal.of` the settlement (E12), the one whose `payments.item-unsettled` events in the
+command include the entry's document. Any other kind gets no payments facts. A command applies or unapplies at most
+one settlement; should two match an entry, it gets no settlement facts rather than the wrong ones. So a settlement
+entry whose lines equal a payment's (the bank account is also the realised gain, loss or write-off account) gets only
+the settlement's facts, and its party line no longer shows the party name (ADR 0024).
+
+An entry without a kind (committed before #277, or another module's) keeps the shape rules: `IsPaymentEntry`,
+`IsExchangeEntry`, `WriteOffOfLines`; a payment's reversal by its document number; every line of `settlement.unapply`
+(the audit record's command name); and in any other command with `SettlementUnapplied` (a credit memo reversal) only an
+entry of the reversed exchange shape: two lines, the first with a party and the amount the sum of that settlement's
+`payments.item-unsettled` base amounts in the command, the second without a party and minus that sum. So a credit
+memo's own reversing entry no longer gets `reversal.of` (Y84).
+
 ## Extension points
 
 | Slot / point | Declared by | Default | Filled by |
@@ -284,10 +312,12 @@ reactor in the same plan as the pack.
 | Gapless payment numbers and racing settlements on PostgreSQL | `PaymentsPostgresTests`, `RefundPostgresTests` (write-offs on PostgreSQL: `FxWriteOffPostgresTests`) |
 | RF check digits catch substitutions and swaps | `ReferenceSchemeTests`, `PaymentReferenceTests` |
 
-Scenarios: Y1–Y83 (`OpenItemTests`, `RecordPaymentTests`, `SettlementTests`, `ExchangeDifferenceTests`,
+Scenarios: Y1–Y84 (`OpenItemTests`, `RecordPaymentTests`, `SettlementTests`, `ExchangeDifferenceTests`,
 `PaymentReferenceTests`, `ReferenceSchemeTests`, `PaymentsSurfaceTests`), FX1–FX31 (`ForeignCurrencyPaymentTests`,
 `FxWriteOffSurfaceTests`), WO1–WO27 (`WriteOffTests`, `PaymentToleranceTests`, `WriteOffReviewTests`), RF1–RF55 (`VendorRefundTests`,
-`CustomerRefundTests`, `RefundDirectionTests`, `RefundSurfaceTests`), SCM30–SCM36 (`StandaloneCreditMemoItemTests`).
+`CustomerRefundTests`, `RefundDirectionTests`, `RefundSurfaceTests`), SCM30–SCM36 (`StandaloneCreditMemoItemTests`);
+entry kinds Y73–Y79 (`PaymentEntryKindTests`, `PaymentEntryKindPropertyTests`, `PaymentEntryKindPostgresTests`, the
+host's `PaymentEntryKindExplainSurfaceTests`) and Y84 (`Modules.Orders.Tests/O3/PaymentEntryKindCreditMemoReversalTests`).
 The open-amounts row is guarded by `Modules.Reporting.Tests/KeyFiguresProjectionGuardTests`.
 
 ## Known limits and follow-ups
@@ -304,6 +334,9 @@ From the specs' "not in this change" sections:
 - Write-off reasons are stored in plaintext as `[UnattributedPersonalData]` (ADR 0024 known limits).
 - No `settlement.apply-credit-memo` form view; the generated form is used.
 - Agents that apply payments automatically: release 8.
+- Entries without a kind (#277): when the bank account is also a realised gain, loss or write-off account, an old
+  settlement entry still gets the payment's facts too; a credit memo's own two-line reversing entry whose amount equals
+  the unsettled sum still gets `reversal.of`; a reversed write-off inside an old credit memo reversal gets none.
 
 ## Language-aware party names and accent-insensitive lookups (#327)
 

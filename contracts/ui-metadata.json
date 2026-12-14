@@ -1,5 +1,5 @@
 {
-  "version": "sha256:0a6588bcc0dc8c40",
+  "version": "sha256:bcd6c65b597bea8d",
   "languages": [
     "en",
     "et"
@@ -60196,6 +60196,182 @@
       }
     },
     {
+      "name": "contract.billing-refusal-cleared",
+      "module": "contracts",
+      "labels": {
+        "en": "Contract billing problem cleared",
+        "et": "Lepingu arveldamise probleem kõrvaldatud"
+      },
+      "hints": {},
+      "schema": {
+        "title": "Contract billing problem cleared",
+        "x-contract": "contract.billing-refusal-cleared",
+        "x-module": "contracts",
+        "type": "object",
+        "properties": {
+          "code": {
+            "title": "Code",
+            "type": "string",
+            "x-labels": {
+              "en": "Code"
+            }
+          },
+          "periodStart": {
+            "title": "Period start",
+            "type": "string",
+            "format": "date",
+            "x-labels": {
+              "en": "Period start"
+            }
+          }
+        },
+        "required": [
+          "code",
+          "periodStart"
+        ],
+        "additionalProperties": false,
+        "x-labels": {
+          "en": "Contract billing problem cleared",
+          "et": "Lepingu arveldamise probleem kõrvaldatud"
+        }
+      }
+    },
+    {
+      "name": "contract.billing-refused",
+      "module": "contracts",
+      "labels": {
+        "en": "Contract billing refused",
+        "et": "Lepingu arveldamisest keelduti"
+      },
+      "hints": {},
+      "schema": {
+        "title": "Contract billing refused",
+        "x-contract": "contract.billing-refused",
+        "x-module": "contracts",
+        "type": "object",
+        "properties": {
+          "code": {
+            "title": "Code",
+            "type": "string",
+            "x-labels": {
+              "en": "Code"
+            }
+          },
+          "periodStart": {
+            "title": "Period start",
+            "type": "string",
+            "format": "date",
+            "x-labels": {
+              "en": "Period start"
+            }
+          },
+          "periodEnd": {
+            "title": "Period end",
+            "type": "string",
+            "format": "date",
+            "x-labels": {
+              "en": "Period end"
+            }
+          },
+          "billingDate": {
+            "title": "Billing date",
+            "type": "string",
+            "format": "date",
+            "x-labels": {
+              "en": "Billing date"
+            }
+          },
+          "errors": {
+            "title": "Errors",
+            "type": "array",
+            "items": {
+              "type": "object",
+              "properties": {
+                "code": {
+                  "title": "Code",
+                  "type": "string",
+                  "x-labels": {
+                    "en": "Code",
+                    "et": "Kood"
+                  }
+                },
+                "field": {
+                  "title": "Field",
+                  "type": [
+                    "string",
+                    "null"
+                  ],
+                  "x-labels": {
+                    "en": "Field",
+                    "et": "Väli"
+                  }
+                },
+                "rule": {
+                  "title": "Rule",
+                  "type": [
+                    "string",
+                    "null"
+                  ],
+                  "x-labels": {
+                    "en": "Rule",
+                    "et": "Reegel"
+                  }
+                },
+                "args": {
+                  "title": "Arguments",
+                  "type": [
+                    "object",
+                    "null"
+                  ],
+                  "additionalProperties": {
+                    "type": "string"
+                  },
+                  "x-labels": {
+                    "en": "Arguments",
+                    "et": "Argumendid"
+                  }
+                },
+                "suggestedCommand": {
+                  "title": "Suggested command",
+                  "type": [
+                    "string",
+                    "null"
+                  ],
+                  "x-labels": {
+                    "en": "Suggested command",
+                    "et": "Soovitatud käsk"
+                  }
+                }
+              },
+              "required": [
+                "code",
+                "field",
+                "rule",
+                "args",
+                "suggestedCommand"
+              ],
+              "additionalProperties": false
+            },
+            "x-labels": {
+              "en": "Errors"
+            }
+          }
+        },
+        "required": [
+          "code",
+          "periodStart",
+          "periodEnd",
+          "billingDate",
+          "errors"
+        ],
+        "additionalProperties": false,
+        "x-labels": {
+          "en": "Contract billing refused",
+          "et": "Lepingu arveldamisest keelduti"
+        }
+      }
+    },
+    {
       "name": "contract.billing-requested",
       "module": "contracts",
       "labels": {
@@ -60529,6 +60705,17 @@
             "type": "integer",
             "x-labels": {
               "en": "Remaining"
+            }
+          },
+          "refused": {
+            "title": "Refused",
+            "type": [
+              "integer",
+              "null"
+            ],
+            "default": null,
+            "x-labels": {
+              "en": "Refused"
             }
           }
         },
@@ -119816,6 +120003,106 @@
           "reference": {
             "entity": "resource-posting-group"
           }
+        },
+        {
+          "name": "capacity",
+          "type": "lines",
+          "required": false,
+          "label": {
+            "en": "Capacity",
+            "et": "Tööaja maht"
+          },
+          "fields": [
+            {
+              "name": "from",
+              "type": "date",
+              "required": true,
+              "label": {
+                "en": "From",
+                "et": "Alates"
+              }
+            },
+            {
+              "name": "to",
+              "type": "date",
+              "required": true,
+              "label": {
+                "en": "To",
+                "et": "Kuni"
+              }
+            },
+            {
+              "name": "workingDays",
+              "type": "integer",
+              "required": true,
+              "label": {
+                "en": "Working days",
+                "et": "Tööpäevad"
+              }
+            },
+            {
+              "name": "publicHolidays",
+              "type": "integer",
+              "required": true,
+              "label": {
+                "en": "Public holidays",
+                "et": "Riigipühad"
+              }
+            },
+            {
+              "name": "companyDaysOff",
+              "type": "integer",
+              "required": true,
+              "label": {
+                "en": "Company days off",
+                "et": "Ettevõtte vabad päevad"
+              }
+            },
+            {
+              "name": "hours",
+              "type": "decimal",
+              "required": true,
+              "label": {
+                "en": "Hours",
+                "et": "Tunnid"
+              },
+              "scale": 2
+            }
+          ]
+        },
+        {
+          "name": "holidaySet",
+          "type": "text",
+          "required": false,
+          "label": {
+            "en": "Holiday set",
+            "et": "Pühade komplekt"
+          }
+        },
+        {
+          "name": "capacityProblem",
+          "type": "enum",
+          "required": false,
+          "label": {
+            "en": "Capacity not shown",
+            "et": "Tööaja maht puudub"
+          },
+          "options": [
+            {
+              "value": "calendar-not-found",
+              "label": {
+                "en": "Calendar not found",
+                "et": "Kalendrit ei leitud"
+              }
+            },
+            {
+              "value": "holidays-unavailable",
+              "label": {
+                "en": "Public holidays not available",
+                "et": "Riigipühad pole saadaval"
+              }
+            }
+          ]
         }
       ],
       "related": [],
@@ -122560,6 +122847,15 @@
               }
             }
           ]
+        },
+        {
+          "name": "billingProblem",
+          "type": "text",
+          "required": false,
+          "label": {
+            "en": "Billing problem",
+            "et": "Arveldamise probleem"
+          }
         }
       ],
       "related": [],
@@ -133278,10 +133574,26 @@
           "et": "See periood on enne lepingu esimest arveldatavat perioodi."
         }
       },
+      "contract.period-not-billed": {
+        "message": {
+          "en": "Contract {contract} was not billed for the period from {periodStart:date}.",
+          "et": "Lepingut {contract} ei arveldatud perioodi eest alates {periodStart:date}."
+        },
+        "nextStep": {
+          "en": "Fix what the error names; the next billing run bills the period.",
+          "et": "Paranda vea põhjus; järgmine arveldus arveldab perioodi."
+        }
+      },
       "contract.period-not-found": {
         "message": {
           "en": "The contract has no billing period starting on this date.",
           "et": "Lepingul pole sel kuupäeval algavat arveldusperioodi."
+        }
+      },
+      "contract.refused-list-scheduler-only": {
+        "message": {
+          "en": "Only the scheduler can list contracts to leave out of a billing run.",
+          "et": "Arveldusest välja jäetavaid lepinguid saab loetleda ainult ajastaja."
         }
       },
       "contract.run-billing-once-per-schedule": {

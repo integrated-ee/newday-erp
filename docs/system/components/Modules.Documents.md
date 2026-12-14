@@ -147,6 +147,10 @@ Queries and views: `attachment.list` (filter by record), `email.list`, query and
 `inbox-item`. `EmailQueueSource` (an `IQueueSource`) puts messages "not sent yet" after 30 minutes into the work
 queue.
 
+**Record existence probe (#745).** `inbox-item` says `GuidIds`: its read parses the id as a GUID and keys it in "D"
+format, so the kernel's key-form probe (provenance sources, the activity log's record filter) finds the record by any
+spelling of the GUID, from one state row, never running the full read.
+
 ## Extension points
 
 | Slot / hook | Role |

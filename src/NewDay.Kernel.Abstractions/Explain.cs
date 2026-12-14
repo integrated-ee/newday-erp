@@ -500,6 +500,7 @@ public sealed record Explanation(
 /// <param name="Lines">The entry's lines that make up the explained number (every primary-ledger line for an entry or document target; the one line for a line target).</param>
 /// <param name="Command">The command that posted it, with actor, time and evidence.</param>
 /// <param name="Closing">Whether the entry is a closing entry (<see cref="JournalEntry.Closing"/>; docs/specs/year-end-close.md YE84, erratum YEE6).</param>
+/// <param name="Kind">The entry's kind (<see cref="JournalEntry.Kind"/>, ADR 0044), or null.</param>
 public sealed record ExplainedEntry(
     long Sequence,
     DateOnly PostingDate,
@@ -508,7 +509,8 @@ public sealed record ExplainedEntry(
     decimal Amount,
     IReadOnlyList<ExplainedLine> Lines,
     CommandTrace Command,
-    bool Closing = false);
+    bool Closing = false,
+    string? Kind = null);
 
 /// <summary>A journal line in an explanation, with the facts modules contributed about it.</summary>
 /// <param name="Index">The line's index within its entry, from 0.</param>
