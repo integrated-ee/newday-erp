@@ -224,6 +224,15 @@ public sealed class PlanRunner
                 break;
             }
 
+            // A marked command's reason member becomes the audit's reason (PV46), so it follows the rules of provenance.reason
+            // (#201): refused in execute and simulate alike, before the hooks, as no run could keep it. Every step, follow-ups
+            // and approval runs included.
+            if (ReasonRules.MemberReasonProblem(command) is { } invalidReason)
+            {
+                steps.Add(Refused(command, [], invalidReason));
+                break;
+            }
+
             // A marked command needs a reason (spec provenance-and-activity-log section 3), checked per step before its
             // hooks. Not for a sync reactor's follow-up (module code decided it, open question 5) nor for a command an
             // approval runs (its request was checked when it was made).
@@ -274,6 +283,13 @@ public sealed class PlanRunner
             if (missingReason is not null)
             {
                 step = step with { Warnings = [.. step.Warnings, missingReason] };
+            }
+
+            // The reason member is checked again on the command as decided, should a defaulter have changed it (#201).
+            if (step.Succeeded && !ReferenceEquals(step.Command, run) && ReasonRules.MemberReasonProblem(step.Command) is { } decidedInvalidReason)
+            {
+                steps.Add(Refused(command, [], decidedInvalidReason));
+                break;
             }
 
             // The rule is checked again on the command as decided: a defaulter or a decision rule may have changed it

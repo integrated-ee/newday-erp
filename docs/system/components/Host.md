@@ -242,6 +242,15 @@ need no scope; the agent tool `planning_plan` is a declared route whose operatio
 Planning P3: `planning.propose` covers `planning.save-proposals` and `planning.discard-proposals`; `planning.approve`
 covers `planning.accept-proposals` (the handler also requires a person). The set list and record need no scope.
 
+## Sales assistant scopes (#582)
+
+The scope catalog has `crm.manage` (label "Sales manager" / "Müügijuht"): `sales-account.*`, `follow-up.record` and
+the read-side operation `follow-up.manage-all` (see and act on every salesperson's follow-ups). `crm.write` also covers
+the feedback commands `follow-up.complete`, `follow-up.snooze`, `follow-up.dismiss` and `follow-up.reopen`, and the
+operation `follow-up.preview` of the route `POST /follow-ups/preview`; `setup.admin` covers `follow-up.set-settings`.
+The seeded Bookkeeping set holds the same patterns (`sales-account.*`, `follow-up.record`, `follow-up.manage-all`,
+the four feedback commands and `follow-up.preview`), since `crm.*` does not cover them ([sales-assistant](../../specs/sales-assistant.md), decision 4).
+
 ## Annual report scopes (#89)
 
 `reporting.admin` also covers `annual-report.set-mapping` and `annual-report.set-comparatives` (spec

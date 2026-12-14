@@ -1,0 +1,17 @@
+<Project Sdk="Microsoft.NET.Sdk">
+
+  <PropertyGroup>
+    <Description>Sales assistant module (docs/specs/sales-assistant.md, #582): who to contact today and why. Follow-up signals from the books (quotes, opportunities, ordering rhythm, turnover, product groups, key customers, seasonal reminders) recorded as a stored list, with feedback by stated rules. Country-neutral; never posts to the ledger.</Description>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <FrameworkReference Include="Microsoft.AspNetCore.App" />
+    <ProjectReference Include="..\NewDay.Kernel.Abstractions\NewDay.Kernel.Abstractions.csproj" />
+    <ProjectReference Include="..\NewDay.Modules.Finance\NewDay.Modules.Finance.csproj" />
+    <ProjectReference Include="..\NewDay.Modules.Sales\NewDay.Modules.Sales.csproj" />
+    <ProjectReference Include="..\NewDay.Modules.Crm\NewDay.Modules.Crm.csproj" />
+    <ProjectReference Include="..\NewDay.Modules.Orders\NewDay.Modules.Orders.csproj" />
+    <ProjectReference Include="..\NewDay.Modules.Payments\NewDay.Modules.Payments.csproj" />
+  </ItemGroup>
+
+</Project>

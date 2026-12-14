@@ -58,6 +58,9 @@ public static class ProvenanceEnvelope
     /// <summary>The most characters of a source id.</summary>
     public const int MaxIdLength = 200;
 
+    /// <summary>The rule of the refusal of a source id with U+0000 (code <c>contract.invalid-payload</c>, #201).</summary>
+    public const string NulRule = "no-nul";
+
     /// <summary>What every MCP command tool's description adds: an agent always says why.</summary>
     internal const string AgentNote = " Give provenance.reason with every call: why you run the command (an agent's call without a reason is refused); name the records and inputs it is based on in provenance.sources.";
 
@@ -377,6 +380,14 @@ public static class ProvenanceEnvelope
         if (id.Length is 0 or > MaxIdLength || string.IsNullOrWhiteSpace(id))
         {
             return Invalid(string.Create(CultureInfo.InvariantCulture, $"{at}.id must be 1 to {MaxIdLength} characters."), $"{at}.id");
+        }
+
+        // PostgreSQL text cannot hold U+0000 (#201): refused from the id's form, before a source is built or looked up, for
+        // every kind (the demo kind is never looked up). The message never quotes the id. A label or content hash never
+        // travels from a caller: they are refused above as members a source does not take (PV8).
+        if (ProvenanceText.HasNul(id))
+        {
+            return new TypedError(ContractErrorCodes.InvalidPayload, $"{at}.id cannot hold the NUL character (U+0000).", $"{at}.id", NulRule);
         }
 
         source = (kind, id);

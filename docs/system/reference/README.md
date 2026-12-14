@@ -33,6 +33,7 @@ Every command and event the REST API, MCP tools and the web client see, from `co
 | [reporting](reporting.md) | 3 | 0 |
 | [rule-binding](rule-binding.md) | 1 | 0 |
 | [sales](sales.md) | 12 | 7 |
+| [sales-assistant](sales-assistant.md) | 7 | 7 |
 | [schedule](schedule.md) | 4 | 0 |
 | [schema](schema.md) | 3 | 0 |
 | [tax-returns](tax-returns.md) | 3 | 9 |

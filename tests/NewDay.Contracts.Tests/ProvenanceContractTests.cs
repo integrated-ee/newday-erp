@@ -42,6 +42,7 @@ public sealed class ProvenanceContractTests
         "e-invoice.set-up",
         "feature.disable",
         "feature.enable",
+        "follow-up.set-settings", // sales-assistant (#582): settings, [RequiresReason] (SA12)
         "inventory.set-late-cost-rule", // manufacturing M3 (#516), MF190, erratum E31
         "item.change-costing-method", // manufacturing M2 (#151), erratum E13
         "item.reverse-costing-method-change",

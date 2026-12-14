@@ -244,6 +244,7 @@ export const APP_PAGES: Readonly<Record<string, string>> = Object.freeze({
   'system-modules': '/setup/system',
   'shop-floor': '/manufacturing/shop-floor',
   'planning-board': '/manufacturing/planning-board',
+  'follow-ups': '/crm/follow-ups',
 });
 
 /** The address of an app page, or undefined when the web app has no page of that name. */

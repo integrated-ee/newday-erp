@@ -274,6 +274,16 @@ public static class KernelErrorCodes
     public const string ReasonRequired = "kernel.reason-required";
 
     /// <summary>
+    /// The reason member of a command marked <see cref="RequiresReasonAttribute"/> holds text the rules of
+    /// <c>provenance.reason</c> do not take: over 1000 characters (rule <c>max-length</c>) or not plain text, a U+0000
+    /// included (rule <c>plain-text</c>). Refused in execute and simulate before the step's hooks, at the member's field,
+    /// as the member becomes the audit's reason (#201). The same code as the envelope's and a schedule's refusal.
+    /// </summary>
+    [Text("en", "The reason must be plain text of at most 1000 characters.")]
+    [Text("et", "Põhjus peab olema lihttekst ja kuni 1000 märki pikk.")]
+    public const string ReasonInvalid = "provenance.invalid-reason";
+
+    /// <summary>
     /// A later step of an add-only plan (<see cref="CommandPlan.AddOnly"/>) would change data that existed when the plan
     /// started (an event or record into a stream whose version was above 0), post a journal entry or draw a number (spec
     /// docs/specs/auto-pack-updates.md section 5). Field: the step's command contract name; rule <c>add-only</c>; arg

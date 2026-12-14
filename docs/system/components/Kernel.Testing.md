@@ -27,7 +27,8 @@
 - **`ShippedWarnings`** (#324): the table of every warning code the shipped modules emit with each arg's
   `WarningArgKind` (spec command-warnings section 8): warnings name parties by kind, id and number only, never by name.
   Planning P3 adds `planning.proposal-skipped` (`id` a code, `reason` `no-vendor` or `depends-on-skipped`). Contracts §9
-  (#304) adds `contract.period-not-billed` (`contract` a code, `periodStart` a date, `error` a code).
+  (#304) adds `contract.period-not-billed` (`contract` a code, `periodStart` a date, `error` a code); the sales
+  assistant (#582, SA50) adds `follow-up.muted-ignored` (`count`, an amount: how many signals feedback muted).
 - **`WarningFixtureModule`** (`warnfx`, #324): a self-contained module for warning tests: accounts
   `warn-account/{no}`, `warnfx.open-account` and `warnfx.deposit` (warns above 1 000 and 10 000, may draw a receipt of
   series `WR` and ask a sync-reactor follow-up with a derived id), shared by the kernel, PostgreSQL and host tests.
@@ -120,6 +121,14 @@ Testcontainers PostgreSQL 17 server (#462):
   own server settings (the `pg_stat_statements` servers of the read-cost tests) start through `StartServerAsync` and
   honour `NEWDAY_SKIP_POSTGRES_TESTS` (`SkipRequested`, `Unavailable()`) too. The Docker daemon must be local, as
   everywhere in this project.
+- **1 GB of shared memory.** Every container `StartServerAsync` starts has a 1 GB `/dev/shm` (`SharedMemoryBytes`;
+  Docker's default is 64 MB), #780. Since PostgreSQL 15 the cumulative statistics live in dynamic shared memory: an
+  entry per table and index of every database, in an area that grows by segments of doubling size and never shrinks.
+  Test databases are not dropped, so the shared server holds some 50 kB of statistics per test database. At about 1,200 databases
+  (`NewDay.Kernel.Postgres.Tests` at ~1,780 tests) the area held 62 MB and its next 32 MB segment did not fit; new
+  connections failed with 53100 "could not resize shared memory segment ... No space left on device". 1 GB holds about
+  sixteen times as many databases (headroom, not a bound: dropping each fixture's databases on dispose would bound
+  it, #782); tmpfs uses only the pages PostgreSQL writes. `PostgresSharedMemoryTests` checks the size.
 
 With `NEWDAY_SKIP_POSTGRES_TESTS=1` no container is started and every use throws xUnit's dynamic-skip token, so fast
 local CI (`tools/local-ci.sh --fast`) skips the database tests when a change touches no PostgreSQL code.
