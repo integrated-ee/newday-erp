@@ -267,17 +267,31 @@ public interface IKernelHistory : IStreamLog
     Task<IReadOnlyList<RecordedEvent>> FindEventsAsync(TenantId tenant, IReadOnlyCollection<Guid> commandIds, CancellationToken cancellationToken = default);
 
     /// <summary>
-    /// Where committed plans sit in the event log (spec docs/specs/kernel-ids-audit.md §3, #270): per plan, the log
-    /// positions of the events each step appended and, for a plan that appended none, the position of the last event
-    /// before it. Explain cuts a posting's account names off with them as the command result does
-    /// (<c>AccountNameCutoff.ForStep</c>). Positions only, never event payloads; a plan not found is left out. Both
-    /// kernels implement it; the default (a test double's) finds none, and explain then cuts a posting's names off at
-    /// its own last event, or its commit time when it appended none.
+    /// Where committed plans sit in the event log (spec docs/specs/kernel-ids-audit.md §3, #270), so explain cuts a
+    /// posting's account names off as the command result and a retry do (<c>AccountNameCutoff.ForStep</c>): per plan,
+    /// the first and last log position of each step's events and, for a plan that appended none, what was committed
+    /// before it: the position of the last event (<see cref="PlanLogPositions.Before"/>) and, for each of
+    /// <paramref name="streams"/>, the stream's version (<see cref="PlanLogPositions.StreamsBefore"/>). Positions and
+    /// versions only, never event payloads; a plan that is not found, or is another tenant's, is left out.
+    /// <para>
+    /// The in-memory kernel commits one plan at a time, so its positions are exact. The PostgreSQL kernel places a plan
+    /// without events by the transaction of its journal entries, in the order subscribers read the log (<c>tx_id</c>,
+    /// then position): an event of an earlier transaction is before the plan, and a stream's version before it is the
+    /// last version an earlier transaction appended. That is exact when commits do not overlap. Known limit: a
+    /// transaction with a lower <c>tx_id</c> that was still in flight when the plan committed counts as before it
+    /// (ADR 0013 item 4).
+    /// </para>
+    /// <para>
+    /// Every kernel history declares it (an architecture test checks); this default, a test double's, finds none, and
+    /// explain then cuts a posting's names off at its own last event, or its commit time when it appended none.
+    /// </para>
     /// </summary>
     /// <param name="tenant">The tenant.</param>
     /// <param name="planIds">The plan ids (<see cref="AuditRecord.PlanId"/>).</param>
+    /// <param name="streams">The streams whose versions before a plan without events are wanted; null or empty for none.</param>
     /// <param name="cancellationToken">Cancels the call.</param>
-    Task<IReadOnlyDictionary<Guid, PlanLogPositions>> FindPlanLogPositionsAsync(TenantId tenant, IReadOnlyCollection<Guid> planIds, CancellationToken cancellationToken = default) =>
+    Task<IReadOnlyDictionary<Guid, PlanLogPositions>> FindPlanLogPositionsAsync(
+        TenantId tenant, IReadOnlyCollection<Guid> planIds, IReadOnlyCollection<StreamId>? streams = null, CancellationToken cancellationToken = default) =>
         Task.FromResult<IReadOnlyDictionary<Guid, PlanLogPositions>>(new Dictionary<Guid, PlanLogPositions>());
 
     /// <summary>
@@ -693,7 +707,7 @@ public static class KernelRebuild
 
 /// <summary>
 /// Where a committed plan sits in the event log (<see cref="IKernelHistory.FindPlanLogPositionsAsync"/>, spec
-/// docs/specs/kernel-ids-audit.md §3): enough to cut a posting step's account names off at a log position.
+/// docs/specs/kernel-ids-audit.md §3): enough to cut a posting step's account names off at a place in the log.
 /// </summary>
 /// <param name="Steps">The plan's steps in step order (follow-up commands included), each with its events' positions.</param>
 /// <param name="Before">
@@ -701,7 +715,13 @@ public static class KernelRebuild
 /// when the plan appended events (their positions place it) or the kernel cannot tell.
 /// </param>
 /// <param name="CommittedAt">When the plan committed (UTC).</param>
-public sealed record PlanLogPositions(IReadOnlyList<PlanStepPositions> Steps, long? Before, DateTimeOffset CommittedAt)
+/// <param name="StreamsBefore">
+/// For a plan that appended no events, on a kernel whose log orders commits by transaction (PostgreSQL), each requested
+/// stream's version as the transactions before the plan left it (0 when none appended to it); null otherwise, and then
+/// <paramref name="Before"/> places the plan.
+/// </param>
+public sealed record PlanLogPositions(
+    IReadOnlyList<PlanStepPositions> Steps, long? Before, DateTimeOffset CommittedAt, IReadOnlyDictionary<StreamId, long>? StreamsBefore = null)
 {
     /// <summary>The index of the step that committed <paramref name="commandId"/>, from 0; -1 when it is not a step of the plan.</summary>
     /// <param name="commandId">The command id.</param>
@@ -719,10 +739,11 @@ public sealed record PlanLogPositions(IReadOnlyList<PlanStepPositions> Steps, lo
     }
 }
 
-/// <summary>One step of a committed plan and the log positions of the events it appended, ascending.</summary>
+/// <summary>One step of a committed plan and where its events are in the log.</summary>
 /// <param name="CommandId">The step's command id.</param>
-/// <param name="Events">The positions of its events; empty when it appended none.</param>
-public sealed record PlanStepPositions(Guid CommandId, IReadOnlyList<long> Events);
+/// <param name="First">The position of its first event; null when it appended none.</param>
+/// <param name="Last">The position of its last event; null when it appended none.</param>
+public sealed record PlanStepPositions(Guid CommandId, long? First, long? Last);
 
 /// <summary>Totals of the entries that match an <see cref="EntryQuery"/>.</summary>
 /// <param name="EntryCount">How many entries match.</param>

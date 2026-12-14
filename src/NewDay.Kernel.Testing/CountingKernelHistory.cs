@@ -134,8 +134,9 @@ public sealed class CountingKernelHistory(IKernelHistory inner) : IKernelHistory
         inner.FindEventsAsync(tenant, commandIds, cancellationToken);
 
     /// <inheritdoc />
-    public Task<IReadOnlyDictionary<Guid, PlanLogPositions>> FindPlanLogPositionsAsync(TenantId tenant, IReadOnlyCollection<Guid> planIds, CancellationToken cancellationToken = default) =>
-        inner.FindPlanLogPositionsAsync(tenant, planIds, cancellationToken);
+    public Task<IReadOnlyDictionary<Guid, PlanLogPositions>> FindPlanLogPositionsAsync(
+        TenantId tenant, IReadOnlyCollection<Guid> planIds, IReadOnlyCollection<StreamId>? streams = null, CancellationToken cancellationToken = default) =>
+        inner.FindPlanLogPositionsAsync(tenant, planIds, streams, cancellationToken);
 
     /// <inheritdoc />
     public Task<IReadOnlyList<RecordedEvent>> ReadStreamAsync(TenantId tenant, StreamId stream, CancellationToken cancellationToken = default) =>

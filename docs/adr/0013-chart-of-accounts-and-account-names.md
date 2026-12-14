@@ -27,17 +27,28 @@ followed as written.
    caching each name per account and cut-off. Callers that need only an amount (`ReadScope.BalanceAsync`, the
    default balance and account-line reads) set `ExplainRequest.NameAccounts = false` (not on the wire) and no
    account stream is read. That takes in a rename earlier in the same plan (same transaction,
-   lower positions) and leaves out every later rename (A14). A posting that appended no events falls back to the
-   account's events committed no later than the posting's audit time; **known limit** (review m5): that fallback
-   orders by commit time, which cannot separate two commands of one transaction. A rename committed concurrently with a
-   posting it did not conflict with is ordered by event position (sequence order), which is what the posting saw
-   or could have seen. This works because accounts are event-sourced in finance; an account kept as a versioned
-   record would need the same fold over its record versions. **Retried commands (#259).** The fold is one shared
-   helper (`AccountNameFold`, `AccountNameCutoff`). The PostgreSQL kernel uses it to rebuild a retried command's
-   `StepResult.AccountNames`, with the plan-wide cut-off of spec kernel-ids-audit §3: the last event of this step or
-   an earlier step of its plan; with none, the last event before the plan's first event; with no plan events, the
-   plan's commit time. That cut-off fixes the known limit above for retries; explain still uses the posting's own
-   events and the commit-time fallback.
+   lower positions) and leaves out every later rename (A14). A rename committed concurrently with a posting it did
+   not conflict with is ordered by event position (sequence order), which is what the posting saw or could have
+   seen. This works because accounts are event-sourced in finance; an account kept as a versioned record would need
+   the same fold over its record versions. **Retried commands (#259) and explain (#270).** The fold is one shared
+   helper (`AccountNameFold`, `AccountNameCutoff`), and explain and a retried command's `StepResult.AccountNames`
+   (rebuilt from the logs on PostgreSQL) use the same cut-off, `AccountNameCutoff.ForStep`, for every explain target
+   (entry, line, balance, document), with the plan-wide rule of spec kernel-ids-audit §3: the last event of this step
+   or an earlier step of its plan; with none, the last event before the plan's first event; with no plan events, what
+   was committed before the plan. The plans come from `IKernelHistory.FindPlanLogPositionsAsync`; explain asks only
+   for the plans of postings that appended no events (a posting with events is cut off at its own last event).
+   *Before a plan without events.* In memory plans commit one at a time, so it is the last log position at the
+   plan's commit. PostgreSQL has no commit order of its own for a plan that appended nothing, so it places the plan by
+   the transaction of its journal entries, in the order subscribers read the log (`tx_id`, then position): each
+   account stream is folded up to the last version an earlier transaction appended (`PlanLogPositions.StreamsBefore`),
+   and `Before` (the last event of an earlier transaction) places any other stream. **Known limit** (review m5, as
+   narrowed by #270): that is exact when commits do not overlap; a transaction with a lower `tx_id` that was still in
+   flight when the plan committed counts as before it, though the posting could not have seen it. Storing the names at
+   commit would remove it (a follow-up issue). The commit-time fallback, which cannot separate two commands committed
+   at the same instant, remains only where the plan cannot be placed: a test double's history (the interface default
+   finds no plan; an architecture test keeps every product implementation declaring it), explain on PostgreSQL under
+   another tenant than the plan's (`plan_log.tenant` filter; only in a shared Development database), and a plan with
+   neither events nor journal entries, which names no accounts.
 5. **Balances in one grouped read; journal lines newest first.** `IExplainService.AccountBalancesAsync` (one
    `GROUP BY account` query on PostgreSQL, `IKernelHistory.SummarizeAccountBalancesAsync`) gives a page of the
    chart its balances (A3). `IExplainService.AccountLinesAsync` pages an account's lines by entry sequence

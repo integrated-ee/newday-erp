@@ -265,22 +265,33 @@ consume them; no module reacts to them.
 
 - **`IKernelHistory`** (`KernelHistory.cs`): entries, audit records, events by command (index
   `event_command_position`), record versions, journal line pages and totals, and where committed plans sit in the
-  event log (`FindPlanLogPositionsAsync` → `PlanLogPositions`: each step's event positions and, for a plan that
-  appended none, the position of the last event before it; #270). Implemented by both kernels: the in-memory kernel
-  records it as a plan commits; PostgreSQL reads `command_log` and the events' positions (no payloads) and places a
-  plan without events by its journal entries' transaction, taking the last event of an earlier transaction in
-  delivery order (`tx_id`, then position) through the `event_delivery` index, filtered by `plan_log.tenant`. The
-  interface default (a test double's) knows no plans.
+  event log (`FindPlanLogPositionsAsync` → `PlanLogPositions`: each step's first and last event position and, for a
+  plan that appended none, what was committed before it: `Before`, the last event's position, and on PostgreSQL
+  `StreamsBefore`, each requested stream's version; #270). Implemented by both kernels: the in-memory kernel commits
+  one plan at a time and records it as a plan commits (exact). PostgreSQL reads `command_log` and the events'
+  positions (no payloads), filtered by `plan_log.tenant`, and places a plan without events by the transaction of its
+  journal entries, in the order subscribers read the log (`tx_id`, then position): `Before` is the last event of an
+  earlier transaction (`event_delivery` index), `StreamsBefore` each stream's last version an earlier transaction
+  appended (backward scan of the stream's version index). That is exact when commits do not overlap; known limit: a
+  transaction with a lower `tx_id` still in flight when the plan committed counts as before it. The interface default
+  (a test double's) knows no plans; `KernelHistoryImplementationTests` checks that every `IKernelHistory` in the
+  product's assemblies declares the method itself.
 - **`ExplainService`**: `IExplainService` (explain a balance, entry, line or document: entries, lines with facts from
   `ILineExplainer`s, which get the catalog's `DescribeSlot` on their context for rule provider titles (#549), the
   command trace with actor, provenance and read set) and `IRecordHistory` (a record's versions
   as field changes). Account names come from `AccountNameFold`, as the account stood when the entry was posted:
   every target (entry, line, balance, document) cuts a posting's names off with `AccountNameCutoff.ForStep`, the
   rule a retried command's stored result uses on PostgreSQL, so explain, the result and a retry name a line alike
-  (spec [kernel-ids-audit §3](../../specs/kernel-ids-audit.md), K20–K22, #259, #270). The cut-off is a log position,
-  never a time, whenever the log can place the plan: the last event of the posting's step or an earlier step of its
-  plan; else the last event before the plan's first event; else, for a plan that appended no events, the last event
-  committed before it. Only a plan the log cannot place (a test double's history) falls back to its commit time.
+  (spec [kernel-ids-audit §3](../../specs/kernel-ids-audit.md), K20–K22, #259, #270;
+  [ADR 0013](../../adr/0013-chart-of-accounts-and-account-names.md) item 4). The cut-off is a place in the log, never
+  a time, whenever the log can place the plan: the posting's own last event when it appended events (explain reads no
+  plan for it; a plan appends its steps' events in step order); else the last event of an earlier step of its plan;
+  else the last event before the plan's first event; else, for a plan that appended no events, what was committed
+  before it (in memory the last position; on PostgreSQL each account stream's version before it in transaction
+  order). Exact when commits do not overlap (see the known limit above). It falls back to the commit time of the
+  posting alone when the plan cannot be placed: a test double's history, explain on PostgreSQL under another tenant
+  than the plan's (the tenant filter; possible only in a shared Development database), or a plan without events that
+  has no journal entries either.
   `BalanceTarget.Stock` narrows a balance to one stock reference; `StockBalancesAsync` sums an account by stock
   reference from the journal lines' `stock_item` / `stock_location` columns (migration adds them to `journal_line`;
   `KernelJson` round-trips `JournalLine.Stock`), spec inventory, #140. `BalanceTarget.CostObject` (and

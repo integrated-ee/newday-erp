@@ -799,7 +799,12 @@ public sealed class InMemoryKernel : IKernel, IPlanLimits, IStateView, INumberSe
     }
 
     /// <inheritdoc />
-    public Task<IReadOnlyDictionary<Guid, PlanLogPositions>> FindPlanLogPositionsAsync(TenantId tenant, IReadOnlyCollection<Guid> planIds, CancellationToken cancellationToken = default)
+    /// <remarks>
+    /// Plans commit one at a time here, so <see cref="PlanLogPositions.Before"/> places a plan without events exactly and
+    /// <paramref name="streams"/> are not needed (<see cref="PlanLogPositions.StreamsBefore"/> stays null).
+    /// </remarks>
+    public Task<IReadOnlyDictionary<Guid, PlanLogPositions>> FindPlanLogPositionsAsync(
+        TenantId tenant, IReadOnlyCollection<Guid> planIds, IReadOnlyCollection<StreamId>? streams = null, CancellationToken cancellationToken = default)
     {
         ArgumentNullException.ThrowIfNull(planIds);
         lock (_gate)
@@ -819,8 +824,12 @@ public sealed class InMemoryKernel : IKernel, IPlanLimits, IStateView, INumberSe
     private PlanLogPositions PlanPositions(IReadOnlyList<StepResult> steps, int logBefore, DateTimeOffset now)
     {
         var appended = _log.Skip(logBefore).ToLookup(e => e.CommandId, e => e.Position);
-        var positions = steps.Select(s => new PlanStepPositions(s.Command.CommandId, [.. appended[s.Command.CommandId].Order()])).ToArray();
-        return new PlanLogPositions(positions, positions.Any(s => s.Events.Count > 0) ? null : logBefore == 0 ? 0 : _log[logBefore - 1].Position, now);
+        var positions = steps
+            .Select(s => appended[s.Command.CommandId].ToArray() is { Length: > 0 } own
+                ? new PlanStepPositions(s.Command.CommandId, own.Min(), own.Max())
+                : new PlanStepPositions(s.Command.CommandId, null, null))
+            .ToArray();
+        return new PlanLogPositions(positions, positions.Any(s => s.Last is not null) ? null : logBefore == 0 ? 0 : _log[logBefore - 1].Position, now);
     }
 
     /// <inheritdoc />

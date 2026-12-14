@@ -41,7 +41,7 @@ record versions, synchronous projection rows, list index entries, asynchronous r
 each commit, so a test reads them at once), the balance projection and per-account cost-object balances (#538, kept in `AddToBalances` and copied by `Replay()`), committed plans and commands with their
 fingerprints, where each committed plan sits in the event log (its steps' event positions and, for a plan without
 events, the last position before it, recorded as it commits and copied by `Replay()`; `FindPlanLogPositionsAsync`,
-#270), audit records, and personal-data references. Personal-data keys and the erasure log are in memory too
+#270; exact, since plans commit one at a time, so `StreamsBefore` stays null), audit records, and personal-data references. Personal-data keys and the erasure log are in memory too
 (`InMemoryPersonalDataKeyStore`, `InMemoryPersonalDataErasureLog`; share one log between kernels to model a restore).
 
 Test-only setters: `Seed(stream, events)` appends events without a command, `SeedRecord(record, state)` seeds a versioned record state (for migration tests, #552), `DefineNumberSeries(definition,
