@@ -49,6 +49,7 @@ public sealed record StockBalanceOutcome(StockRef Stock, decimal Amount);
 /// <param name="Lines">The lines that make up the explained number.</param>
 /// <param name="Command">The command that posted it.</param>
 /// <param name="Closing">True when the entry is a closing entry (docs/specs/year-end-close.md).</param>
+/// <param name="Kind">The entry's kind as the posting module named it, e.g. <c>payments.payment</c> (ADR 0044), or null.</param>
 public sealed record ExplainedEntryOutcome(
     long Sequence,
     DateOnly PostingDate,
@@ -57,7 +58,8 @@ public sealed record ExplainedEntryOutcome(
     decimal Amount,
     IReadOnlyList<ExplainedLineOutcome> Lines,
     CommandTraceOutcome Command,
-    bool Closing = false);
+    bool Closing = false,
+    string? Kind = null);
 
 /// <summary>A journal line in an explanation, with the facts modules stated about it.</summary>
 /// <param name="Index">The line's index in its entry, from 0.</param>
@@ -292,7 +294,8 @@ internal static partial class ExplainWire
             entry.Amount,
             entry.Lines.Select(From).ToArray(),
             From(entry.Command, freeText),
-            entry.Closing);
+            entry.Closing,
+            entry.Kind);
 
     private static ExplainedLineOutcome From(ExplainedLine line) =>
         new(

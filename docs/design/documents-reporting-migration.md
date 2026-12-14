@@ -123,9 +123,12 @@ The KMD logic stays in the localization module; this framework renders it.
 
 - **Filing:** the e-Business Register accepts annual report data as an uploaded XBRL file ([RIK](https://www.rik.ee/en/e-business-register/annual-report)), due within six months of the financial year end. Only the Estonian version is signed and submitted.
 - **Taxonomy:** et-gaap is published at [xbrl.eesti.ee](https://xbrl.eesti.ee/), built on XBRL 2.1 and Dimensions 1.0. The newest package is et-gaap-2026, effective 1 January 2026. Legal basis: Minister of Finance regulation no. 99 of 13 December 2017, amended in 2025 ([Riigi Teataja](https://www.riigiteataja.ee/akt/111032025007)).
-- **Scope:** release 1 generates the primary statements and the numeric notes we can compute. Narrative parts are completed in the portal.
+- **Scope:** release 1 generates the primary statements (balance sheet and income statement). Numeric notes and the cash flow statement come in release 2 (Villem, 14 Dec 2026, #89 Q3). Narrative parts are completed in the portal.
+- **Coverage:** checked when the report is read, only for accounts with amounts in the year; an unmapped account with an amount blocks the file. No queue item is raised for a new account; a reactor on `account.created` can add one later (Villem, 14 Dec 2026, #89 Q11).
+- **Comparatives:** the prior year's figures are entered per statement line (typically from last year's filed report). A comparative-balance import, when built, can fill the same record (Villem, 14 Dec 2026, #89 Q12).
+- **Taxonomy package:** the et-gaap package may be committed and shipped; it is listed in the third-party notices with its source and terms as published (Villem, 14 Dec 2026, #89 Q1).
 - **Mapping as data:** keyed by taxonomy version, element QName and context dimensions; the source is a report row or an account selector, plus a sign. A new taxonomy year is a new mapping dataset in the localization module, not code.
-- **Validation:** Arelle (Apache 2.0, certified validating processor, [repo](https://github.com/Arelle/Arelle)) runs as a sidecar against the taxonomy before download.
+- **Validation:** the product checks the file's structure in-process before download. Arelle (Apache 2.0, certified validating processor, [repo](https://github.com/Arelle/Arelle)) validates generated files against the taxonomy in tests only; a run-time sidecar is added only if RIK refuses files that pass our tests (Villem, 14 Dec 2026, #89 Q4).
 - **Submission:** download the file, then upload it in the portal. We found no documented filing API.
 
 **Excel export.** ClosedXML (MIT, [repo](https://github.com/ClosedXML/ClosedXML)) writes formatted reports with real numbers, euro formats, frozen headers and explain links. Very large G/L detail uses the Open XML SDK (MIT, [repo](https://github.com/dotnet/Open-XML-SDK)) or CSV. EPPlus is excluded, because commercial use requires a paid licence.
@@ -234,7 +237,7 @@ The test passes when every account matches to the cent and KMD boxes match the f
 - [x] **PDF/A-3b** with no XML embedded in the PDF; the e-arve XML embeds the PDF instead.
 - [x] **Fluid** over Scriban for templates.
 - [x] **Projection grain** includes `dimension_set_id`, not only the four global dimensions.
-- [x] **XBRL scope** in release 1: primary statements and numeric notes, uploaded by hand. Ask RIK whether a filing interface exists.
+- [x] **XBRL scope** in release 1: primary statements, uploaded by hand; numeric notes and cash flow in release 2 (14 Dec 2026). Ask RIK whether a filing interface exists.
 - [x] **Number series** continue from Directo's last numbers.
 - [x] **Cutover approach:** provisional opening position, then a true-up about ten days later.
 - [x] **Directo access:** keep read-only access at least until the first annual report after cutover; verify open-amount fields, object levels, PDF access and Excel exports with an API key.
