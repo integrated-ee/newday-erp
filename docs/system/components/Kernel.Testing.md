@@ -128,7 +128,7 @@ Testcontainers PostgreSQL 17 server (#462):
   (`NewDay.Kernel.Postgres.Tests` at ~1,780 tests) the area held 62 MB and its next 32 MB segment did not fit; new
   connections failed with 53100 "could not resize shared memory segment ... No space left on device". 1 GB holds about
   sixteen times as many databases (headroom, not a bound: dropping each fixture's databases on dispose would bound
-  it, #782); tmpfs uses only the pages PostgreSQL writes. `PostgresFixtureTests` checks the size.
+  it, #782); tmpfs uses only the pages PostgreSQL writes. `PostgresSharedMemoryTests` checks the size.
 
 With `NEWDAY_SKIP_POSTGRES_TESTS=1` no container is started and every use throws xUnit's dynamic-skip token, so fast
 local CI (`tools/local-ci.sh --fast`) skips the database tests when a change touches no PostgreSQL code.
