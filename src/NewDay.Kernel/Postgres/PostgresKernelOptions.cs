@@ -18,7 +18,7 @@ public sealed class PostgresKernelOptions
     /// <summary>
     /// When true (the default, for local development and tests), the kernel creates or upgrades its
     /// tables on first use with its own connection. Turn it off where the application role must not
-    /// own the tables: run <see cref="KernelSchema.MigrateAsync"/> with an owner role at deployment.
+    /// own the tables: run <see cref="KernelSchema.MigrateAsync(Npgsql.NpgsqlDataSource, CancellationToken)"/> with an owner role at deployment.
     /// </summary>
     public bool MigrateOnFirstUse { get; init; } = true;
 

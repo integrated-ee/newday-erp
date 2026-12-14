@@ -1,0 +1,50 @@
+namespace NewDay.Kernel.Postgres;
+
+/// <summary>
+/// Migration refused to move the server's transaction counter past the highest transaction id stored in the kernel's
+/// tables, because more transactions would be needed than the limit allows (#430). Migration changed nothing. The
+/// message names the gap and the manual step (run empty transactions until <c>pg_current_xact_id()</c> passes
+/// <see cref="HighestStoredTxId"/>, or migrate with a higher limit); <see cref="Gap"/> and <see cref="HighestStoredTxId"/>
+/// appear in it as plain invariant-culture digits.
+/// </summary>
+public sealed class TransactionCounterBehindException : InvalidOperationException
+{
+    /// <summary>Creates the exception with a default message.</summary>
+    public TransactionCounterBehindException()
+    {
+    }
+
+    /// <summary>Creates the exception with a message.</summary>
+    /// <param name="message">The message.</param>
+    public TransactionCounterBehindException(string message)
+        : base(message)
+    {
+    }
+
+    /// <summary>Creates the exception with a message and its cause.</summary>
+    /// <param name="message">The message.</param>
+    /// <param name="innerException">The cause.</param>
+    public TransactionCounterBehindException(string message, Exception innerException)
+        : base(message, innerException)
+    {
+    }
+
+    /// <summary>Creates the exception with the values migration found; the message names the gap and the manual step.</summary>
+    /// <param name="highestStoredTxId">The highest transaction id stored in any kernel table, events and cursors included.</param>
+    /// <param name="nextTxId">The server's next transaction id when migration checked (<c>pg_snapshot_xmax(pg_current_snapshot())</c>).</param>
+    /// <param name="maxTransactionCatchUp">The limit that was exceeded.</param>
+    public TransactionCounterBehindException(ulong highestStoredTxId, ulong nextTxId, long maxTransactionCatchUp) =>
+        throw new NotImplementedException("#430");
+
+    /// <summary>The highest transaction id stored in any kernel table, events and cursors included.</summary>
+    public ulong HighestStoredTxId { get; }
+
+    /// <summary>The server's next transaction id when migration checked.</summary>
+    public ulong NextTxId { get; }
+
+    /// <summary>The transactions needed for the counter to pass <see cref="HighestStoredTxId"/>: <c>HighestStoredTxId - NextTxId + 1</c>.</summary>
+    public long Gap { get; }
+
+    /// <summary>The limit that was exceeded.</summary>
+    public long MaxTransactionCatchUp { get; }
+}

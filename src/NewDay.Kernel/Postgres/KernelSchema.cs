@@ -3,7 +3,7 @@ using Npgsql;
 namespace NewDay.Kernel.Postgres;
 
 /// <summary>
-/// The kernel's tables in a tenant database, created and upgraded by <see cref="MigrateAsync"/>.
+/// The kernel's tables in a tenant database, created and upgraded by <see cref="MigrateAsync(NpgsqlDataSource, CancellationToken)"/>.
 /// Only the kernel writes them (design rule 1).
 /// <list type="table">
 /// <item><term><c>event</c></term><description>The event store and transactional outbox: <c>position</c> (bigserial),
@@ -53,7 +53,7 @@ public static class KernelSchema
     /// <summary>The constraint name reported when a line is added to an entry that is already posted or checked (SQLSTATE 23001).</summary>
     public const string ClosedEntryConstraint = "journal_entry_closed";
 
-    /// <summary>The schema version <see cref="MigrateAsync"/> brings a database to (the number of migrations).</summary>
+    /// <summary>The schema version <see cref="MigrateAsync(NpgsqlDataSource, CancellationToken)"/> brings a database to (the number of migrations).</summary>
     /// <remarks><c>account_cost_object_balance</c> (#538) is the last migration; merged after another one, only this number moves.</remarks>
     public const int CurrentVersion = 18;
 
@@ -583,7 +583,7 @@ public static class KernelSchema
     /// <summary>
     /// Creates or upgrades the kernel's tables up to <paramref name="toVersion"/> only (never down): what a database
     /// written by an earlier release holds, so upgrade tests can start from it (spec docs/specs/balance-projection.md,
-    /// BP32). Otherwise as <see cref="MigrateAsync"/>.
+    /// BP32). Otherwise as <see cref="MigrateAsync(NpgsqlDataSource, CancellationToken)"/>.
     /// </summary>
     /// <param name="dataSource">The tenant database.</param>
     /// <param name="toVersion">The version to stop at, 1 to <see cref="CurrentVersion"/>.</param>
@@ -605,6 +605,25 @@ public static class KernelSchema
     /// <exception cref="InvalidOperationException">The database has a newer schema than this kernel knows.</exception>
     public static Task MigrateAsync(NpgsqlDataSource dataSource, CancellationToken cancellationToken = default) =>
         MigrateCoreAsync(dataSource, Migrations.Length, cancellationToken);
+
+    /// <summary>
+    /// The most empty transactions migration runs to move the server's transaction counter past the highest
+    /// transaction id stored in the kernel's tables (#430): 50 million.
+    /// </summary>
+    public const long DefaultMaxTransactionCatchUp = 50_000_000;
+
+    /// <summary>
+    /// As <see cref="MigrateAsync(NpgsqlDataSource, CancellationToken)"/>, with the most empty transactions it may run
+    /// to move the server's transaction counter past the highest transaction id stored in the kernel's tables (#430:
+    /// after <c>pg_restore</c> into a fresh cluster the counter may be behind the restored ids and cursors). When the
+    /// counter is already ahead it runs none.
+    /// </summary>
+    /// <param name="dataSource">The tenant database; to create or upgrade, a role that may own the kernel's tables.</param>
+    /// <param name="maxTransactionCatchUp">The most transactions to run; <see cref="DefaultMaxTransactionCatchUp"/> by default.</param>
+    /// <param name="cancellationToken">Cancels the call.</param>
+    /// <exception cref="TransactionCounterBehindException">The counter is further behind than <paramref name="maxTransactionCatchUp"/>; nothing was changed.</exception>
+    public static Task MigrateAsync(NpgsqlDataSource dataSource, long maxTransactionCatchUp, CancellationToken cancellationToken = default) =>
+        throw new NotImplementedException("#430: move the transaction counter past the stored transaction ids.");
 
     /// <summary>Creates or upgrades the kernel's tables up to <paramref name="target"/>.</summary>
     private static async Task MigrateCoreAsync(NpgsqlDataSource dataSource, int target, CancellationToken cancellationToken)

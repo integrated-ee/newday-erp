@@ -55,7 +55,7 @@ public sealed partial class PostgresKernel : IKernel, IPlanLimits, IKernelHistor
 
     /// <summary>
     /// Creates a kernel over a tenant database. The first call migrates the schema unless
-    /// <see cref="PostgresKernelOptions.MigrateOnFirstUse"/> is off; then run <see cref="KernelSchema.MigrateAsync"/> first.
+    /// <see cref="PostgresKernelOptions.MigrateOnFirstUse"/> is off; then run <see cref="KernelSchema.MigrateAsync(Npgsql.NpgsqlDataSource, CancellationToken)"/> first.
     /// </summary>
     /// <param name="dataSource">The tenant database; not disposed by the kernel.</param>
     /// <param name="catalog">The installed modules.</param>
