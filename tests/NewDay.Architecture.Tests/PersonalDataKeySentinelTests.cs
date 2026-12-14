@@ -220,6 +220,21 @@ public sealed partial class PersonalDataKeySentinelTests
         Assert.True(offenders.Length == 0, "Sources outside ListKeys that write the fixed mark: " + string.Join(", ", offenders));
     }
 
+    [Fact]
+    public void PD97_only_ListIndexReads_calls_LookupPrefix()
+    {
+        // [SCENARIO] PD97 (implementation review minor 1), a lint: LookupPrefix ends in an open run, so it is for the lookup
+        // prefix reads only; a key built from it could close that run around digits written after it.
+        var offenders = Directory.GetFiles(Path.Combine(Repo.Root, "src"), "*.cs", SearchOption.AllDirectories)
+            .Where(f => !f.Replace('\\', '/').EndsWith("src/NewDay.Kernel.Abstractions/ListIndexReads.cs", StringComparison.Ordinal))
+            .Where(f => f.Replace('\\', '/').Contains("/obj/", StringComparison.Ordinal) is false && f.Replace('\\', '/').Contains("/bin/", StringComparison.Ordinal) is false)
+            .Where(f => File.ReadAllText(f).Contains("LookupPrefix", StringComparison.Ordinal))
+            .Select(f => Path.GetRelativePath(Repo.Root, f))
+            .ToArray();
+
+        Assert.True(offenders.Length == 0, "Sources outside ListIndexReads that call LookupPrefix: " + string.Join(", ", offenders));
+    }
+
     /// <summary>The text with GUIDs blanked and the marks deleted (review m3: deleted, not masked, so no piece is split).</summary>
     private static string Unmarked(string text) => Guid36().Replace(text, " ").Replace("\u0003", "", StringComparison.Ordinal);
 

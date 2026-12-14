@@ -5,9 +5,10 @@ namespace NewDay.Kernel.Tests;
 /// <summary>
 /// docs/specs/slice-4/personal-data.md "Added for #752" (decision 13), no Docker. PD95: only the key helpers write the
 /// reserved mark (U+0003, <c>ListKeys.FixedMark</c>), so every text a helper is given loses its C0 control characters, and
-/// <c>Join</c> refuses a part holding one that is not the separator or a closed marked run. PD98: the helpers write closed
-/// runs (<c>␃digits␃</c>); lookup id and word keys mark their digit runs as <c>Number</c>'s text part does, and the search
-/// text marks the query the same way with its last run open, so a prefix read still finds a number by its first digits.
+/// <c>Join</c> puts a space for one that is not the separator or part of a closed marked run. PD98: the helpers write closed
+/// runs (<c>␃digits␃</c>); a lookup id key marks its digit runs as <c>Number</c>'s text part does, a word key only when the
+/// id holds every run in it, and <c>LookupPrefix</c> marks the query the same way with its last run open, so a prefix read
+/// still finds a number by its first digits; <c>SearchText</c> stays unmarked.
 /// </summary>
 public sealed partial class ListKeysFixedMarkTests
 {
@@ -28,12 +29,14 @@ public sealed partial class ListKeysFixedMarkTests
 
     private static string Hex(string key) => string.Join(",", key.Select(c => ((int)c).ToString("X4", System.Globalization.CultureInfo.InvariantCulture)));
 
-    /// <summary>The key holds no C0 control character but the separator (and, when allowed, closed marked runs).</summary>
-    private static void AssertNoControl(string key, string what, bool runsAllowed = false)
+    /// <summary>
+    /// The key holds no C0 control character but the separator (and, when allowed, closed marked runs; and, only for
+    /// <c>PersonalLookup</c>'s cut word keys, one open run at the end, decision 13 round 2 minor 3).
+    /// </summary>
+    private static void AssertNoControl(string key, string what, bool runsAllowed = false, bool openRunAllowed = false)
     {
-        // A run cut by PersonalLookup's three-character key stays open (decision 13, round 2 minor 3), so a trailing
-        // open run is allowed too.
-        var rest = runsAllowed ? OpenRunAtEnd().Replace(Run().Replace(key, ""), "") : key;
+        var rest = runsAllowed ? Run().Replace(key, "") : key;
+        rest = openRunAllowed ? OpenRunAtEnd().Replace(rest, "") : rest;
         Assert.False(rest.Any(c => c < ' ' && c != ListKeys.Separator), $"{what} keeps a C0 control character: {Hex(key)}");
     }
 
@@ -60,10 +63,16 @@ public sealed partial class ListKeysFixedMarkTests
             AssertNoControl(key, "SearchKeys", runsAllowed: true);
         }
 
-        foreach (var entry in ListKeys.Lookup("c", ListKeys.Text(Controls), option).Concat(ListKeys.PersonalLookup("c", ListKeys.Text(Controls), option)))
+        foreach (var entry in ListKeys.Lookup("c", ListKeys.Text(Controls), option))
         {
             AssertNoControl(entry.Partition, "Lookup partition", runsAllowed: true);
             AssertNoControl(entry.SortKey, "Lookup key", runsAllowed: true);
+        }
+
+        foreach (var entry in ListKeys.PersonalLookup("c", ListKeys.Text(Controls), option))
+        {
+            AssertNoControl(entry.Partition, "PersonalLookup partition", runsAllowed: true);
+            AssertNoControl(entry.SortKey, "PersonalLookup key", runsAllowed: true, openRunAllowed: true);
         }
     }
 
@@ -151,12 +160,30 @@ public sealed partial class ListKeysFixedMarkTests
     [Fact]
     public void PD98_a_label_or_detail_run_is_marked_only_when_the_id_holds_it()
     {
-        // [SCENARIO] PD98 (round 2 MA4): the detail repeats the number's digits (marked, as in the id) and holds a phone
-        // (unmarked, so the check still searches it).
-        var keys = ListKeys.SearchKeys(new LookupOption("SI-10115", "SI-10115", "10115 · 55550101"));
-        Assert.Contains("\u000310115\u0003 · 55550101", keys);
+        // [SCENARIO] PD98 (round 2 MA4): the label repeats the number (marked, as in the id); the detail's phone is not the
+        // id's (unmarked, so the check still searches it).
+        var keys = ListKeys.SearchKeys(new LookupOption("SI-10115", "SI-10115", "Kask 55550101"));
+        Assert.Contains("\u000310115\u0003", keys);
         Assert.Contains("55550101", keys);
         Assert.DoesNotContain(keys, k => k.Contains("\u000355550101", StringComparison.Ordinal));
+    }
+
+    [Fact]
+    public void PD98_a_word_whose_runs_are_not_all_the_ids_stays_unmarked()
+    {
+        // [SCENARIO] PD98 (implementation review M2): a word key closes its runs only when every run in it is held by the
+        // id; a word with the id's run and another stays unmarked, so a search across both still reads it as typed, and
+        // the check searches it in full.
+        var po = ListKeys.SearchKeys(new LookupOption("PO-11", "PO-11", "open 2026-11-05"));
+        Assert.Contains("2026-11-05", po);
+        Assert.DoesNotContain(po, k => k.StartsWith("\u00032026", StringComparison.Ordinal) || k.StartsWith("2026-\u0003", StringComparison.Ordinal));
+
+        var sh = ListKeys.SearchKeys(new LookupOption("SH-5", "SH-5", "SO-5 2026-11-05"));
+        Assert.Contains("SO-5 2026-11-05", sh);
+        Assert.Contains("SH-\u00035\u0003", sh);
+
+        var si = ListKeys.SearchKeys(new LookupOption("SI-10115", "SI-10115", "10115 · 55550101"));
+        Assert.Contains("10115 · 55550101", si);
     }
 
     [Fact]

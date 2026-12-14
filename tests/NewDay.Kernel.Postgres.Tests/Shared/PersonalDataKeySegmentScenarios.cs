@@ -158,6 +158,18 @@ public abstract class PersonalDataKeySegmentScenarios(IPdReviewKernelFactory fac
     }
 
     [Fact]
+    public async Task PD93_a_phone_between_a_lookup_prefix_and_a_date_is_still_refused()
+    {
+        // [SCENARIO] PD93 (implementation review minor 1): LookupPrefix("SI-101") ends in an open run; a phone and a date
+        // written after it with + make ␃10155550101␃, a closed run the mask would hide. The masked key still holds a mark
+        // (the date's closing one), so the check also searches the raw key for letterless texts and refuses it.
+        var (result, kernel, person) = await RegisterAsync(p => ListKeys.LookupPrefix("SI-101") + p.Phone + ListKeys.Date(Day), PdData.PName, "55550101");
+        await using var _ = kernel;
+
+        await AssertRefusedAsync(result, kernel, person);
+    }
+
+    [Fact]
     public async Task PD93_a_sealed_text_holding_the_mark_written_into_a_key_by_hand_is_refused()
     {
         // [SCENARIO] PD93 (review M5): a person's phone holds U+0003 around its digits; a key built by hand from it holds a
