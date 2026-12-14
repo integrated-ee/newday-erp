@@ -17,7 +17,7 @@ Issue #277 asked for an explicit marker on the posted event.
   `ExplainedEntry`, `JournalEntryOutcome` and `ExplainedEntryOutcome`.
 - *Form.* Null means no kind. Any other value must match `^[a-z][a-z0-9-]*(\.[a-z][a-z0-9-]*)+$` and be at most 64
   characters. The constructor throws `ArgumentException` otherwise.
-- *Storage (kernel migration 19).* The migration adds `journal_entry.kind text NULL`, with the `CHECK`
+- *Storage (kernel migration 20).* The migration adds `journal_entry.kind text NULL`, with the `CHECK`
   `kind IS NULL OR (kind ~ '…' AND length(kind) <= 64)`, using the same pattern. There is no default and no backfill,
   so every existing row stays NULL. The table is append-only, and posted history is not rewritten.
 - *Explain.* When an entry has a kind, the kind decides which facts the entry can get. Entries without a kind (older
@@ -37,7 +37,7 @@ Issue #277 asked for an explicit marker on the posted event.
 
 **Consequences.** One nullable column. Simulate sees the kind, because it is on the entry while the entry is decided.
 The generated contracts gain an optional `kind` on the two outcome records. No event schema changes. Other modules
-can adopt kinds for their own explainers later. The servers must be migrated to schema 19 before the new binary
+can adopt kinds for their own explainers later. The servers must be migrated to schema 20 before the new binary
 serves.
 
 **Known limits.**

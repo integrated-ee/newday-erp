@@ -14,11 +14,11 @@ namespace NewDay.Kernel.Postgres.Tests;
 [Collection(PostgresCollectionDefinition.Name)]
 public sealed class JournalEntryKindPostgresTests(PostgresServer server)
 {
-    /// <summary>The kernel schema before migration 19 (the kind): the migration test must cross it whatever migrations follow.</summary>
-    private const int BeforeKind = 18;
+    /// <summary>The kernel schema before migration 20 (the kind): the migration test must cross it whatever migrations follow.</summary>
+    private const int BeforeKind = 19;
 
     /// <summary>The first schema version with <c>journal_entry.kind</c>.</summary>
-    private const int KindVersion = 19;
+    private const int KindVersion = 20;
 
     /// <summary>The PostgreSQL error code of a failed CHECK constraint.</summary>
     private const string CheckViolation = "23514";
@@ -197,7 +197,7 @@ public sealed class JournalEntryKindPostgresTests(PostgresServer server)
 
         await using var kernel = await PostgresKernel.CreateAsync(db, Modules, null, Ct);
 
-        Assert.True(await ScalarAsync<int>(db, "SELECT max(version) FROM kernel_schema_version") >= KindVersion, "The kernel must migrate the database to schema 19 or later.");
+        Assert.True(await ScalarAsync<int>(db, "SELECT max(version) FROM kernel_schema_version") >= KindVersion, "The kernel must migrate the database to schema 20 or later.");
         Assert.Equal(("text", "YES", (string?)null), await ColumnAsync(db, "journal_entry", "kind"));
         Assert.Equal(0L, await ScalarAsync<long>(db, "SELECT count(*) FROM journal_entry WHERE kind IS NOT NULL"));
         Assert.Equal(versionsBefore, await EntryVersionsAsync(db));

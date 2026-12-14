@@ -232,7 +232,7 @@ entries say what kind they are.
      write-off, its control line, then its write-off account line unless its base amount is 0.
    - **Other kinds.** An entry with a kind not in this table gets no payments facts.
 5. **An entry without a kind is an old payments entry, or any other module's entry.** Entries committed before this
-   change have no kind and never get one. The kernel migration (schema 19) adds the nullable column and writes no row:
+   change have no kind and never get one. The kernel migration (schema 20) adds the nullable column and writes no row:
    the table is append-only, and filling the column would rewrite posted history (design rule 4). No event changes,
    so nothing is upcast. For an entry without a kind:
    - **`PaymentRecorded`, `SettlementApplied`.** Today's shape rules: `IsPaymentEntry`, `IsExchangeEntry` and the
@@ -269,7 +269,7 @@ entries say what kind they are.
    - **Web app.** It does not show the kind in this change.
 7. **System documentation, in the same PR:**
    - `docs/system/components/Kernel.Abstractions.md`: `JournalEntry.Kind`, beside *Closing entries*;
-   - `Kernel.md`: schema 19, the column and its `CHECK`;
+   - `Kernel.md`: schema 20, the column and its `CHECK`;
    - `Contracts.md`: the two outcome records;
    - `Modules.Payments.md`: the three kinds and the explain rules;
    - `Kernel.Testing.md`: the in-memory kernel keeps the kind.
