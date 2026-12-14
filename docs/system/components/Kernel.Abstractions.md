@@ -137,6 +137,35 @@ Definitions the read surface and the web app are generated from (`ReadSurface.cs
   opens (the record of the column's reference or `[Link]`; spec operations-web, OW17). `RecordAction` may carry
   `Each` (`RecordActionEach(query, filters, rowPrefill, asked)`): the web reads the list query with the filters
   (`$self` = the record's id) and runs one plan with a step per row, its command prefilled from the row (OW55).
+- **Record existence probe (#745).** `RecordReadDefinition.LocateAsync(scope, id)` answers whether one record of the
+  scope's company exists and which stream it is, reading state rows of `scope.State` for `scope.Tenant` only and, except
+  for the one type below, never running `Read` (which may ask committed reads, provider slots, read models or explain): it
+  returns what `Read(scope, id)?.Stream` would. A type that declares no `Locate` gets the key-form probe: the state row of
+  `{company}:{key}` in `Category` for the id as sent, then its URI-escaped form, at most two single-row reads, a form
+  holding '/' skipped, no scan. A GUID-shaped id is never normalised unless the type says `GuidIds = true` (its read
+  parses the id as a GUID and keys it in "D" format); then any spelling the read takes (upper case, "N", braces) is probed
+  once, in "D" form. Types that say `GuidIds`: `customer`, `vendor`, `contact`, `opportunity`, `interaction`,
+  `sales-quote`, `resource`, `project-entry`, `bank-entry`, `payment-file`, `bank-import-proposal`, `inbox-item` and
+  `inbound-e-invoice`; free-form ids keyed as sent (`planning-proposal-set`, partner WebAssembly records, keyed
+  `{company}:{id}`) do not. The key-form probe matches a read that keys by the id, by the id escaped, or by the id
+  unescaped and escaped again, for the id as `RecordLink.Of` gives it and its escaped spelling. A type whose read maps ids
+  otherwise declares `Locate`, usually with `RecordReadDefinition.LocateRows(candidates, exists)` (the state row of each
+  candidate stream in the read's order, the first whose state exists and is accepted). A type whose key does not start
+  with `{company}:` must declare one. Types that declare `Locate`: `stock-lot` (raw, then unescaped `{item}:{lot}`, shared
+  with the read), `bom` (alternative 1 by one row read, else the first alternative of the item from a bounded scan, as the
+  read orders them), `production-order` and `production-posting` (raw, then unescaped), `accounting-period` (a row of the
+  company's period calendar, a stream outside its category), `fiscal-year` (the fiscal year's finance row, shown at its
+  year-end stream), `project-billing-settings` (one record per company keyed by the company alone: every id),
+  `tax-treatment-mapping` (`eu` and `non-eu` only) and `company-bank-account` and `bank-statement` (key parts escaped as
+  sent, never unescaped first). The one exception to "never runs the read" is `definition.LocatedByRead(first)`: it runs
+  the state-row probe `first` and, when that locates nothing, the full read, a read that throws meaning "not located"
+  (null). Only `tax-return-start` uses it: a return whose first period was recorded is located from its state row; a
+  return its localization defines but nobody changed (a company created before first periods were recorded) has no row,
+  and its read answers it through committed reads and the definitions slot. The probe is what provenance sources and the
+  activity log's record filter use (Contracts, Kernel). The conformance test over the three demo companies
+  (`NewDay.DemoData.Tests` `RecordProbeConformance`) compares probe and read for the record types that have state rows
+  under `{company}:` in their own category, for several spellings of each id; types keyed otherwise (`accounting-period`,
+  `project-billing-settings`) rely on their declared `Locate`, covered by review and their reads' shared helpers.
 - `IStateStore` (states, list index pages, last numbers), `ReadScope` (with `Committed`, the kernel's
   `ICommittedReads` for a read that asks a provider slot; the read endpoints set it), `RecordSnapshot` (with optional `Streams` for multi-stream records, #528), `QueryRequest`/`QueryPage` (with optional `Summary`, #538), `BalanceTarget.WithoutCostObject` and `AccountCostObjectBalance` / `IExplainService.AccountCostObjectBalancesAsync`, refusals
   `QueryRefusedException` and `ReadLimitExceededException`.
@@ -269,6 +298,22 @@ Spec: [year-end close](../../specs/year-end-close.md), increment A.
 - `IReadContext.LedgerBalances(from, to, closingEntries)` gives a handler the non-zero net per (account, global slots)
   of the primary ledger, sorted, as `LedgerBalanceRows`, recorded as `LedgerBalanceRead` with a canonical text and its
   SHA-256 for the audit trail. Read contexts that do not read balances throw `NotSupportedException`.
+
+## The kind of an entry (#277, ADR 0044)
+
+Spec: [payments §6, "The entry says what kind it is"](../../specs/slice-2/payments.md); decision record
+[ADR 0044](../../adr/0044-journal-entry-kind.md).
+
+- `JournalEntry.Kind` is an optional code the posting module owns (for example `payments.payment`), the constructor's
+  last optional parameter after `closing`. The kernel stores it, returns it on every read and gives it no meaning.
+  `Reverse` keeps it, as it keeps `Closing`; `JournalEntryBuilder.Kind(code)` sets it.
+- **Form.** Only null means "no kind". Anything else must match `^[a-z][a-z0-9-]*(\.[a-z][a-z0-9-]*)+$` (ASCII, no
+  trailing newline) and be at most 64 characters; the constructor (and so `JournalEntryBuilder.Build`) throws
+  `ArgumentException` otherwise, after the balance check. An empty or whitespace kind is malformed.
+- `ExplainedEntry.Kind` carries it on explain. `JournalLine`, `JournalLineRow`, `ExplainedLine` and `PeriodBalance` do
+  not.
+- **Known limit.** The kernel does not check that the first segment names the module that built the entry: a module
+  can post entries inside another module's command (payments in a credit memo command).
 
 ## Decision rules and rule bindings (#549, ADR 0041)
 

@@ -53,6 +53,7 @@ internal static class InboxReads
             .Query(QueryDefinition.For<InboxItemRow>(InboxReadNames.ItemsQuery, InboxReadNames.ItemEntity, ItemsAsync))
             .RecordRead(RecordReadDefinition.For<InboxItemView>(InboxReadNames.ItemEntity, InboxStreams.ItemCategory, ReadItemAsync) with
             {
+                GuidIds = true, // The read parses the id as a GUID and keys it in "D" format (#745).
                 TitleField = "fileName",
                 StatusField = "status",
                 Actions =

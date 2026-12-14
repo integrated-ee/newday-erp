@@ -96,7 +96,11 @@ and no configuration key changes the clock. The demo company seed now asks the h
   until the job has run, #666). The job also migrates the personal-data key store: `Migrate:KeysConnectionString` is
   the owner's connection to the key database (the server's `PersonalData:KeysConnectionString` is the app role's);
   empty means `{database}_keys` on the owner's server. It refuses, before changing anything, a key connection whose
-  user is `Database:AppRole`, that names no user, or that names the tenant database itself.
+  user is `Database:AppRole`, that names no user, or that names the tenant database itself. `Database:MaxTransactionCatchUp`
+  (default 50 million; a whole number from 0 to one billion, anything else stops the job before it connects) limits how many
+  empty transactions the kernel's migration may run to move the database server's transaction counter past the
+  restored transaction ids after a restore onto another server (#430, see [Kernel](Kernel.md)); further behind, the job
+  fails with `TransactionCounterBehindException` and changes nothing.
 - **Docker** (`src/NewDay.Server/Dockerfile`, build context the repository root): .NET 10 SDK publish, then the
   `aspnet:10.0` runtime image as the non-root `app` user on port 8080. `dotnet NewDay.Server.dll migrate` runs the
   migrations from the same image. Each module's agent skill is in the output as `skills/<project name>/skill.md`
