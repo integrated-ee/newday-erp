@@ -1,3 +1,4 @@
+using System.Globalization;
 using Npgsql;
 
 namespace NewDay.Kernel.Postgres;
@@ -593,18 +594,22 @@ public static class KernelSchema
     {
         ArgumentOutOfRangeException.ThrowIfLessThan(toVersion, 1);
         ArgumentOutOfRangeException.ThrowIfGreaterThan(toVersion, Migrations.Length);
-        return MigrateCoreAsync(dataSource, toVersion, cancellationToken);
+        return MigrateCoreAsync(dataSource, toVersion, DefaultMaxTransactionCatchUp, cancellationToken);
     }
 
     /// <summary>
     /// Creates or upgrades the kernel's tables. Safe to call concurrently and repeatedly; when the
-    /// schema is current it runs no DDL, so a role that may not create tables can call it.
+    /// schema is current it runs no DDL, so a role that may not create tables can call it. First, also when the schema
+    /// is current, it moves the server's transaction counter past the transaction ids stored in the kernel's tables
+    /// (#430), running at most <see cref="DefaultMaxTransactionCatchUp"/> empty transactions; see
+    /// <see cref="MigrateAsync(NpgsqlDataSource, long, CancellationToken)"/>.
     /// </summary>
     /// <param name="dataSource">The tenant database; to create or upgrade, a role that may own the kernel's tables.</param>
     /// <param name="cancellationToken">Cancels the call.</param>
     /// <exception cref="InvalidOperationException">The database has a newer schema than this kernel knows.</exception>
+    /// <exception cref="TransactionCounterBehindException">The counter is further behind than <see cref="DefaultMaxTransactionCatchUp"/>; nothing was changed.</exception>
     public static Task MigrateAsync(NpgsqlDataSource dataSource, CancellationToken cancellationToken = default) =>
-        MigrateCoreAsync(dataSource, Migrations.Length, cancellationToken);
+        MigrateCoreAsync(dataSource, Migrations.Length, DefaultMaxTransactionCatchUp, cancellationToken);
 
     /// <summary>
     /// The most empty transactions migration runs to move the server's transaction counter past the highest
@@ -622,17 +627,31 @@ public static class KernelSchema
     /// <param name="maxTransactionCatchUp">The most transactions to run; <see cref="DefaultMaxTransactionCatchUp"/> by default.</param>
     /// <param name="cancellationToken">Cancels the call.</param>
     /// <exception cref="TransactionCounterBehindException">The counter is further behind than <paramref name="maxTransactionCatchUp"/>; nothing was changed.</exception>
-    public static Task MigrateAsync(NpgsqlDataSource dataSource, long maxTransactionCatchUp, CancellationToken cancellationToken = default) =>
-        throw new NotImplementedException("#430: move the transaction counter past the stored transaction ids.");
+    /// <exception cref="ArgumentOutOfRangeException"><paramref name="maxTransactionCatchUp"/> is negative.</exception>
+    public static Task MigrateAsync(NpgsqlDataSource dataSource, long maxTransactionCatchUp, CancellationToken cancellationToken = default)
+    {
+        ArgumentOutOfRangeException.ThrowIfNegative(maxTransactionCatchUp);
+        return MigrateCoreAsync(dataSource, Migrations.Length, maxTransactionCatchUp, cancellationToken);
+    }
 
-    /// <summary>Creates or upgrades the kernel's tables up to <paramref name="target"/>.</summary>
-    private static async Task MigrateCoreAsync(NpgsqlDataSource dataSource, int target, CancellationToken cancellationToken)
+    /// <summary>
+    /// Moves the transaction counter past the stored transaction ids (#430), then creates or upgrades the kernel's tables
+    /// up to <paramref name="target"/>.
+    /// </summary>
+    private static async Task MigrateCoreAsync(NpgsqlDataSource dataSource, int target, long maxTransactionCatchUp, CancellationToken cancellationToken)
     {
         ArgumentNullException.ThrowIfNull(dataSource);
         await using var connection = await dataSource.OpenConnectionAsync(cancellationToken).ConfigureAwait(false);
-        if (await VersionAsync(connection, null, cancellationToken).ConfigureAwait(false) is { } installed && installed >= target)
+        var installed = await VersionAsync(connection, null, cancellationToken).ConfigureAwait(false);
+        if (installed is { } known)
         {
-            EnsureKnown(installed);
+            EnsureKnown(known);
+        }
+
+        // Before anything else writes, and also when the schema is current: a restored database has a current schema.
+        await CatchUpTransactionCounterAsync(connection, maxTransactionCatchUp, cancellationToken).ConfigureAwait(false);
+        if (installed >= target)
+        {
             return;
         }
 
@@ -702,6 +721,93 @@ public static class KernelSchema
     {
         ArgumentNullException.ThrowIfNull(connection);
         return VersionAsync(connection, null, cancellationToken);
+    }
+
+    /// <summary>
+    /// The highest transaction id stored in the kernel's tables (every visible table with an <c>xid8</c> column
+    /// <c>tx_id</c>: <c>event</c>, <c>journal_entry</c>, <c>subscriber_position</c>, <c>read_model</c>, …) and the
+    /// server's next transaction id, read in one snapshot; null when no such table holds a row. Assigns no transaction id.
+    /// </summary>
+    private static async Task<(ulong Highest, ulong Next)?> StoredAndNextTxIdAsync(NpgsqlConnection connection, CancellationToken cancellationToken)
+    {
+        var tables = new List<string>();
+        await using (var list = Sql.Statement(connection, null, """
+            SELECT format('%I.%I', n.nspname, c.relname)
+            FROM pg_attribute a
+            JOIN pg_class c ON c.oid = a.attrelid
+            JOIN pg_namespace n ON n.oid = c.relnamespace
+            WHERE a.attname = 'tx_id' AND a.atttypid = 'xid8'::regtype AND NOT a.attisdropped
+              AND c.relkind IN ('r', 'p') AND NOT c.relispartition AND pg_table_is_visible(c.oid)
+            ORDER BY 1
+            """))
+        await using (var reader = await list.ExecuteReaderAsync(cancellationToken).ConfigureAwait(false))
+        {
+            while (await reader.ReadAsync(cancellationToken).ConfigureAwait(false))
+            {
+                tables.Add(reader.GetString(0));
+            }
+        }
+
+        if (tables.Count == 0)
+        {
+            return null;
+        }
+
+        // Each is an index scan (event: event_delivery) or one pass over a table; the names are quoted by format(%I).
+        var highest = string.Join(", ", tables.Select(t => $"(SELECT tx_id FROM {t} ORDER BY tx_id DESC LIMIT 1)"));
+        await using var read = Sql.Statement(connection, null,
+            $"SELECT (GREATEST({highest}))::text, pg_snapshot_xmax(pg_current_snapshot())::text");
+        await using var row = await read.ExecuteReaderAsync(cancellationToken).ConfigureAwait(false);
+        await row.ReadAsync(cancellationToken).ConfigureAwait(false);
+        return row.IsDBNull(0)
+            ? null
+            : (ulong.Parse(row.GetString(0), CultureInfo.InvariantCulture), ulong.Parse(row.GetString(1), CultureInfo.InvariantCulture));
+    }
+
+    /// <summary>
+    /// #430: subscriber and read-model cursors hold raw transaction ids and delivery orders by <c>(tx_id, position)</c>, so
+    /// after <c>pg_restore</c> into a server whose counter is behind the restored ids new events would sort before the
+    /// cursors and never be delivered. When the server's next transaction id is not past the highest stored one, runs
+    /// empty transactions (one <c>DO</c> loop, a <c>COMMIT</c> per id) until it is; refuses with
+    /// <see cref="TransactionCounterBehindException"/>, changing nothing, when that takes more than
+    /// <paramref name="maxTransactionCatchUp"/>. When the counter is ahead (the normal case) it only reads. Concurrent
+    /// runs need no lock: each loop stops as soon as its own transaction's id reaches the target, so together they run
+    /// at most one transaction past it each.
+    /// </summary>
+    private static async Task CatchUpTransactionCounterAsync(NpgsqlConnection connection, long maxTransactionCatchUp, CancellationToken cancellationToken)
+    {
+        if (await StoredAndNextTxIdAsync(connection, cancellationToken).ConfigureAwait(false) is not { } found || found.Next > found.Highest)
+        {
+            return;
+        }
+
+        var (highest, next) = found;
+
+        var gap = highest - next + 1;
+        if (gap > (ulong)maxTransactionCatchUp)
+        {
+            throw new TransactionCounterBehindException(highest, next, maxTransactionCatchUp);
+        }
+
+        // Empty transactions write nothing but their commit record; synchronous commit is not needed for them (the next
+        // synchronous commit flushes them, and a crash before it only means the next migration runs them again).
+        await Sql.ExecuteAsync(connection, null,
+            "SELECT set_config('synchronous_commit', 'off', false), set_config('statement_timeout', '0', false)", cancellationToken).ConfigureAwait(false);
+        try
+        {
+            var target = highest.ToString(CultureInfo.InvariantCulture);
+            await using var burn = Sql.Statement(connection, null,
+                $"DO $$ BEGIN WHILE pg_current_xact_id() < '{target}'::xid8 LOOP COMMIT; END LOOP; END $$");
+            burn.CommandTimeout = 0;
+            await burn.ExecuteNonQueryAsync(cancellationToken).ConfigureAwait(false);
+        }
+        finally
+        {
+            if (connection.State == System.Data.ConnectionState.Open)
+            {
+                await Sql.ExecuteAsync(connection, null, "RESET synchronous_commit; RESET statement_timeout", CancellationToken.None).ConfigureAwait(false);
+            }
+        }
     }
 
     /// <summary>The installed schema version, or null when the kernel's tables do not exist yet.</summary>

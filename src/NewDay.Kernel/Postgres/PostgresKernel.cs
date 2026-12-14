@@ -144,7 +144,7 @@ public sealed partial class PostgresKernel : IKernel, IPlanLimits, IKernelHistor
             // With MigrateOnFirstUse off nothing is created: the schema must be current (docs/specs/migration-off.md, #666).
             if (kernel._options.MigrateOnFirstUse)
             {
-                await KernelSchema.MigrateAsync(dataSource, cancellationToken).ConfigureAwait(false);
+                await KernelSchema.MigrateAsync(dataSource, kernel._options.MaxTransactionCatchUp, cancellationToken).ConfigureAwait(false);
             }
             else
             {
@@ -1132,7 +1132,7 @@ public sealed partial class PostgresKernel : IKernel, IPlanLimits, IKernelHistor
             {
                 if (_options.MigrateOnFirstUse)
                 {
-                    await KernelSchema.MigrateAsync(_db, cancellationToken).ConfigureAwait(false);
+                    await KernelSchema.MigrateAsync(_db, _options.MaxTransactionCatchUp, cancellationToken).ConfigureAwait(false);
                 }
                 else
                 {

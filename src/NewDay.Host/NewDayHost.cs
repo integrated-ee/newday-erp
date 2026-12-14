@@ -102,6 +102,7 @@ public static partial class NewDayHost
                 {
                     Time = services.GetRequiredService<TimeProvider>(),
                     MigrateOnFirstUse = migrate,
+                    MaxTransactionCatchUp = MaxTransactionCatchUp(builder.Configuration),
                     RecordSinks = [.. services.GetServices<IRecordCommitSink>()],
                     PersonalDataKeys = keys,
                     ErasureLog = erasureLog,
@@ -174,6 +175,30 @@ public static partial class NewDayHost
     // Not "newday-web": that is identity's own policy (origins of the web client's redirect URIs, ADR 0008
     // item 11). This one adds explicitly configured origins, for the API too, and works without identity.
     private const string CorsPolicy = "newday-configured-origins";
+
+    /// <summary>
+    /// Configuration key of the most empty transactions the kernel's migration (<c>NewDay.Server migrate</c>, and the
+    /// server's own on startup) may run to move the database server's transaction counter past the transaction ids
+    /// stored in the kernel's tables, as after a restore onto another server (#430). Default
+    /// <see cref="KernelSchema.DefaultMaxTransactionCatchUp"/>; 0 never moves the counter.
+    /// </summary>
+    public const string MaxTransactionCatchUpKey = "Database:MaxTransactionCatchUp";
+
+    /// <summary>The value of <see cref="MaxTransactionCatchUpKey"/>, or <see cref="KernelSchema.DefaultMaxTransactionCatchUp"/> when it is not set.</summary>
+    /// <param name="configuration">The host's or the migration job's configuration.</param>
+    /// <exception cref="InvalidOperationException">The setting is not a whole number of zero or more.</exception>
+    public static long MaxTransactionCatchUp(IConfiguration configuration)
+    {
+        ArgumentNullException.ThrowIfNull(configuration);
+        if (configuration[MaxTransactionCatchUpKey] is not { Length: > 0 } text)
+        {
+            return KernelSchema.DefaultMaxTransactionCatchUp;
+        }
+
+        return long.TryParse(text, System.Globalization.NumberStyles.None, System.Globalization.CultureInfo.InvariantCulture, out var value)
+            ? value
+            : throw new InvalidOperationException($"{MaxTransactionCatchUpKey} must be a whole number of zero or more (empty transactions), not '{text}'.");
+    }
 
     /// <summary>
     /// <c>Database:MigrateOnStartup</c>: whether the server creates or upgrades tables itself (default true). Modules with

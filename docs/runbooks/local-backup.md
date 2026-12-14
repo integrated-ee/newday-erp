@@ -68,8 +68,40 @@ All matched. A copy with one changed balance failed the drill, as it should.
 5. Restore:
    - `globals.sql`, then each dump into a database of the same name, with `pg_restore -d <db> --exit-on-error`;
    - `blobs.tar.gz` into `src/NewDay.Server/.data/`.
-6. Start the stack.
+6. Start the stack. Its migration moves the server's transaction counter if it has to (below).
 7. Compare the trial balance with the report you trust (see personal data for the erasure log).
+
+## The transaction counter after a restore (#430)
+
+Events, journal entries and the subscribers' and read models' cursors keep the transaction ids of the server that wrote
+them, and a cursor lets through only events with a higher id. On a new server, or a recreated volume, the counter
+starts low, so without a fix new events would never reach the subscribers and read models.
+
+**This is automatic.** The kernel's migration (the stack's own on start, or `NewDay.Server migrate` in a deployment)
+compares the highest `tx_id` stored in the kernel's tables with the server's next transaction id, before anything else
+is written. When the counter is behind, it runs empty transactions until it is one past the highest stored id. When it
+is ahead, the normal case, it only reads. Run the migration before anything posts on the restored database: a server
+with `Database:MigrateOnStartup` off does not move the counter until the `migrate` job has run.
+
+**The limit.** It runs at most `Database:MaxTransactionCatchUp` empty transactions (default 50,000,000, minutes rather than hours;
+0 never moves the counter). Further behind, it refuses with `TransactionCounterBehindException` and changes nothing.
+The message gives the highest stored id and the gap. Then either:
+- raise `Database:MaxTransactionCatchUp` to at least the gap and migrate again; or
+- advance the counter by hand, as the owner, with the highest stored id from the message, and migrate again:
+
+  ```sql
+  DO $$ BEGIN WHILE pg_current_xact_id() < '<highest stored id>'::xid8 LOOP COMMIT; END LOOP; END $$;
+  ```
+
+  Run it on its own: it fails inside `BEGIN`, with `psql -1`, or with other statements in the same `psql -c`.
+
+A gap that large means the dump came from a server that has run far more transactions than this one, for example
+hundreds of millions. Moving the counter that far takes long and needs autovacuum to keep up, which is why it is not
+done without asking.
+
+The drill (`tools/restore-local.sh`) only compares the checks and never starts the kernel, so it has no counter step.
+The kernel's tests restore a dump onto a fresh server behind it and check that new events reach subscribers and read
+models (`RestoreTransactionCounterTests`).
 
 ## Personal data (#51)
 

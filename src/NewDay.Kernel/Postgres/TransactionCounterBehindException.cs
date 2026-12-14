@@ -1,3 +1,5 @@
+using System.Globalization;
+
 namespace NewDay.Kernel.Postgres;
 
 /// <summary>
@@ -33,8 +35,14 @@ public sealed class TransactionCounterBehindException : InvalidOperationExceptio
     /// <param name="highestStoredTxId">The highest transaction id stored in any kernel table, events and cursors included.</param>
     /// <param name="nextTxId">The server's next transaction id when migration checked (<c>pg_snapshot_xmax(pg_current_snapshot())</c>).</param>
     /// <param name="maxTransactionCatchUp">The limit that was exceeded.</param>
-    public TransactionCounterBehindException(ulong highestStoredTxId, ulong nextTxId, long maxTransactionCatchUp) =>
-        throw new NotImplementedException("#430");
+    public TransactionCounterBehindException(ulong highestStoredTxId, ulong nextTxId, long maxTransactionCatchUp)
+        : base(Describe(highestStoredTxId, nextTxId, maxTransactionCatchUp))
+    {
+        HighestStoredTxId = highestStoredTxId;
+        NextTxId = nextTxId;
+        Gap = GapOf(highestStoredTxId, nextTxId);
+        MaxTransactionCatchUp = maxTransactionCatchUp;
+    }
 
     /// <summary>The highest transaction id stored in any kernel table, events and cursors included.</summary>
     public ulong HighestStoredTxId { get; }
@@ -47,4 +55,21 @@ public sealed class TransactionCounterBehindException : InvalidOperationExceptio
 
     /// <summary>The limit that was exceeded.</summary>
     public long MaxTransactionCatchUp { get; }
+
+    private static long GapOf(ulong highestStoredTxId, ulong nextTxId) =>
+        highestStoredTxId >= nextTxId ? (long)Math.Min(highestStoredTxId - nextTxId + 1, long.MaxValue) : 0;
+
+    private static string Describe(ulong highestStoredTxId, ulong nextTxId, long maxTransactionCatchUp)
+    {
+        var highest = highestStoredTxId.ToString(CultureInfo.InvariantCulture);
+        var gap = GapOf(highestStoredTxId, nextTxId).ToString(CultureInfo.InvariantCulture);
+        return
+            $"The database server's transaction counter is behind the books (as after a restore onto another server): the highest transaction id " +
+            $"stored in the kernel's tables is {highest}, the server's next id is {nextTxId.ToString(CultureInfo.InvariantCulture)}, so {gap} empty " +
+            $"transactions are needed to move the counter past it, more than the limit of {maxTransactionCatchUp.ToString(CultureInfo.InvariantCulture)}. " +
+            "Nothing was changed; until the counter is past it, new events would never reach subscribers and read models. Either raise the limit " +
+            $"(the setting Database:MaxTransactionCatchUp, or PostgresKernelOptions.MaxTransactionCatchUp) to at least {gap} and migrate again, " +
+            $"or advance the counter by hand as in docs/runbooks/local-backup.md: " +
+            $"DO $$ BEGIN WHILE pg_current_xact_id() < '{highest}'::xid8 LOOP COMMIT; END LOOP; END $$;";
+    }
 }

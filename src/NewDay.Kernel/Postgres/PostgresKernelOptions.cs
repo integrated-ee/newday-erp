@@ -23,6 +23,14 @@ public sealed class PostgresKernelOptions
     public bool MigrateOnFirstUse { get; init; } = true;
 
     /// <summary>
+    /// The most empty transactions migration on first use may run to move the server's transaction counter past the
+    /// highest transaction id stored in the kernel's tables, as after a restore onto another server (#430); further behind,
+    /// it refuses with <see cref="TransactionCounterBehindException"/> and changes nothing. 0 never moves the counter (and
+    /// refuses only when it is behind). Default <see cref="KernelSchema.DefaultMaxTransactionCatchUp"/>; must not be negative.
+    /// </summary>
+    public long MaxTransactionCatchUp { get; init; } = KernelSchema.DefaultMaxTransactionCatchUp;
+
+    /// <summary>
     /// How plans that touch a hot stream run. The default, <see cref="HotStreamMode.LockFirst"/>, was
     /// decided from the costing spike (#19, #194 item 12): optimistic two-phase reruns cascade on hot
     /// rows under stalls, lock-first contains them.

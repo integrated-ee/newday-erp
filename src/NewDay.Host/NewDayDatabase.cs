@@ -69,9 +69,26 @@ public static partial class NewDayDatabase
     /// The owner may not create the missing key database (CREATEDB) or grant on it, or the server refused to give an
     /// object the app role owns in the key database to the owner.
     /// </exception>
-    public static async Task MigrateAsync(NpgsqlDataSource owner, DatabaseAppRole? appRole, string? keysConnectionString, CancellationToken cancellationToken = default)
+    public static Task MigrateAsync(NpgsqlDataSource owner, DatabaseAppRole? appRole, string? keysConnectionString, CancellationToken cancellationToken = default) =>
+        MigrateAsync(owner, appRole, keysConnectionString, KernelSchema.DefaultMaxTransactionCatchUp, cancellationToken);
+
+    /// <summary>
+    /// As <see cref="MigrateAsync(NpgsqlDataSource, DatabaseAppRole?, string?, CancellationToken)"/>, with the most empty
+    /// transactions the kernel's migration may run to move the server's transaction counter past the transaction ids
+    /// stored in its tables, as after a restore onto another server (<see cref="KernelSchema.MigrateAsync(NpgsqlDataSource, long, CancellationToken)"/>,
+    /// #430; the setting <see cref="NewDayHost.MaxTransactionCatchUpKey"/>).
+    /// </summary>
+    /// <param name="owner">The database as the role that owns (or will own) the tables.</param>
+    /// <param name="appRole">The role the server runs as; null skips the role, the takeover and the grants.</param>
+    /// <param name="keysConnectionString">The key database as the owner; null or empty for <c>{owner database}_keys</c> on the owner's server.</param>
+    /// <param name="maxTransactionCatchUp">The most empty transactions to run; not negative.</param>
+    /// <param name="cancellationToken">Cancels the call.</param>
+    /// <exception cref="TransactionCounterBehindException">The counter is further behind than <paramref name="maxTransactionCatchUp"/>; nothing was changed.</exception>
+    public static async Task MigrateAsync(
+        NpgsqlDataSource owner, DatabaseAppRole? appRole, string? keysConnectionString, long maxTransactionCatchUp, CancellationToken cancellationToken = default)
     {
         ArgumentNullException.ThrowIfNull(owner);
+        ArgumentOutOfRangeException.ThrowIfNegative(maxTransactionCatchUp);
         if (appRole is not null)
         {
             if (appRole.Name is null || !RoleName().IsMatch(appRole.Name))
@@ -98,7 +115,7 @@ public static partial class NewDayDatabase
         }
 
         var keys = keysConnectionString is { Length: > 0 } ? keysConnectionString : DefaultKeysConnectionString(owner);
-        await KernelSchema.MigrateAsync(owner, cancellationToken).ConfigureAwait(false);
+        await KernelSchema.MigrateAsync(owner, maxTransactionCatchUp, cancellationToken).ConfigureAwait(false);
         await MigrateIdentityAsync(owner, cancellationToken).ConfigureAwait(false);
         await EInvoicePollLeaseSchema.MigrateAsync(owner, cancellationToken).ConfigureAwait(false);
         await GrantAsync(owner, appRole, keys, cancellationToken).ConfigureAwait(false);
