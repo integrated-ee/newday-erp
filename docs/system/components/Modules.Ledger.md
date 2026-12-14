@@ -233,6 +233,10 @@ Views: `journal.general` (entry form with a `journal-lines` preview), `journal.l
 `journal.update-recurring`, `journal.post-recurring`, `journal.recurring-list`. Revaluations have no record or list
 (spec general-journal-ui "Not in this change"). Account balances and the G/L detail are kernel reads, not this module's.
 
+**Record existence probe (#745).** `fiscal-year` declares `RecordReadDefinition.Locate`: the fiscal year's finance row
+(`FiscalYearAsync`, shared with the read) decides, and the stream is the year's year-end stream whether or not it was
+closed, as the read names it. Journals and recurring journals use the kernel's key-form probe.
+
 ## Extension points
 
 - **Declares** `ledger.pack-setup` (`LedgerSlots.PackSetup`, chained, starts at null): the ledger setup a country pack

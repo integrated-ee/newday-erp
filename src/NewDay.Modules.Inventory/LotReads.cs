@@ -27,6 +27,8 @@ internal static class LotReads
         .Query(QueryDefinition.For<StockLotRow>(InventoryM2ReadNames.Lots, InventoryM2ReadNames.Lot, LotsAsync).WithOpenField("lotId"))
         .RecordRead(RecordReadDefinition.For<StockLotView>(InventoryM2ReadNames.Lot, InventoryStreams.LotCategory, ReadLotAsync) with
         {
+            // The id is {itemNo}:{lot} with the lot as sent (the key escapes it), raw first, then unescaped (#745).
+            Locate = async (scope, id, ct) => (await FindLotAsync(scope, id, ct).ConfigureAwait(false))?.Row.Stream,
             TitleField = "lot",
             History = true,
             Actions =
@@ -41,13 +43,12 @@ internal static class LotReads
         });
 
     /// <summary>
-    /// The <c>stock-lot</c> record: id <c>{itemNo}:{lot}</c> split at the first ':' (item numbers never contain one); the
-    /// lot's attributes, remaining length and quantity per location; <c>hasAttributes</c> when the item has lot attributes.
+    /// The lot row a <c>stock-lot</c> id names, with its item number; null when there is none. Tries the raw route id first
+    /// so a lot literally containing '%' (e.g. A%20B) is not double-unescaped (#535); falls back to unescaping only when the
+    /// host left an encoded character such as %2F in the segment. The record read and its probe (#745) both find lots here.
     /// </summary>
-    private static async Task<RecordSnapshot?> ReadLotAsync(ReadScope scope, string id, CancellationToken ct)
+    private static async Task<(string ItemNo, StateRow Row)?> FindLotAsync(ReadScope scope, string id, CancellationToken ct)
     {
-        // Try the raw route id first so a lot literally containing '%' (e.g. A%20B) is not double-unescaped (#535);
-        // fall back to unescaping only when the host left an encoded character such as %2F in the segment.
         async Task<(string ItemNo, StateRow Row)?> FindAsync(string candidate)
         {
             var colon = candidate.IndexOf(':', StringComparison.Ordinal);
@@ -72,7 +73,16 @@ internal static class LotReads
             }
         }
 
-        if (found is not { ItemNo: var itemNo, Row: { State: StockLotState lot } row })
+        return found;
+    }
+
+    /// <summary>
+    /// The <c>stock-lot</c> record: id <c>{itemNo}:{lot}</c> split at the first ':' (item numbers never contain one); the
+    /// lot's attributes, remaining length and quantity per location; <c>hasAttributes</c> when the item has lot attributes.
+    /// </summary>
+    private static async Task<RecordSnapshot?> ReadLotAsync(ReadScope scope, string id, CancellationToken ct)
+    {
+        if (await FindLotAsync(scope, id, ct).ConfigureAwait(false) is not { ItemNo: var itemNo, Row: { State: StockLotState lot } row })
         {
             return null;
         }
