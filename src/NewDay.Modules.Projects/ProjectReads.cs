@@ -76,6 +76,7 @@ internal static class ProjectReads
             })
             .RecordRead(RecordReadDefinition.For<ResourceView>(ProjectReadNames.Resource, ProjectStreams.ResourceCategory, ReadResourceAsync) with
             {
+                GuidIds = true, // The read parses the id as a GUID and keys it in "D" format (#745).
                 TitleField = "name",
                 History = true,
                 Actions =
@@ -89,6 +90,7 @@ internal static class ProjectReads
             })
             .RecordRead(RecordReadDefinition.For<ProjectEntryView>(ProjectReadNames.Entry, ProjectStreams.EntryCategory, ReadEntryAsync) with
             {
+                GuidIds = true, // The read parses the id as a GUID and keys it in "D" format (#745).
                 TitleField = "description",
                 StatusField = "status",
                 History = true,
@@ -132,6 +134,8 @@ internal static class ProjectReads
             })
             .RecordRead(RecordReadDefinition.For<ProjectBillingSettingsView>(ProjectReadNames.BillingSettingsRecord, ProjectStreams.BillingSettingsCategory, ReadBillingSettingsAsync) with
             {
+                // One record per company, keyed by the company alone: any id names it, set or not, as the read answers (#745).
+                Locate = (scope, _, _) => Task.FromResult<StreamId?>(ProjectStreams.BillingSettings(scope.Company)),
                 TitleField = "personOnInvoiceLines",
                 History = true,
                 Actions =
