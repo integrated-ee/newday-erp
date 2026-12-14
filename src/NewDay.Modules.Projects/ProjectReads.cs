@@ -312,6 +312,7 @@ internal static class ProjectReads
         }
 
         var today = ProjectRules.PriceOn(resource, scope.Today);
+        var capacity = await ResourceCapacity.ReadAsync(scope, resource, cancellationToken).ConfigureAwait(false);
         return new RecordSnapshot(stream, row.Version, new ResourceView(
             resource.ResourceId.ToString("D"),
             resource.Name,
@@ -322,7 +323,10 @@ internal static class ProjectReads
             today.UnitPrice,
             [.. resource.Prices.Select(p => new ResourcePriceView(p.ValidFrom, p.UnitCost, p.UnitPrice))],
             resource.RoleCode,
-            resource.PostingGroup));
+            resource.PostingGroup,
+            capacity.Rows,
+            capacity.HolidaySet,
+            capacity.Problem));
     }
 
     private static async Task<RecordSnapshot?> ReadEntryAsync(ReadScope scope, string id, CancellationToken cancellationToken)
