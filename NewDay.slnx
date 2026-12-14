@@ -25,6 +25,7 @@
     <Project Path="src/NewDay.Modules.Purchasing/NewDay.Modules.Purchasing.csproj" />
     <Project Path="src/NewDay.Modules.Reporting/NewDay.Modules.Reporting.csproj" />
     <Project Path="src/NewDay.Modules.Sales/NewDay.Modules.Sales.csproj" />
+    <Project Path="src/NewDay.Modules.SalesAssistant/NewDay.Modules.SalesAssistant.csproj" />
     <Project Path="src/NewDay.Modules.TaxReturns/NewDay.Modules.TaxReturns.csproj" />
     <Project Path="src/NewDay.Server/NewDay.Server.csproj" />
     <Project Path="src/NewDay.ServiceDefaults/NewDay.ServiceDefaults.csproj" />
@@ -56,6 +57,7 @@
     <Project Path="tests/NewDay.Modules.Purchasing.Tests/NewDay.Modules.Purchasing.Tests.csproj" />
     <Project Path="tests/NewDay.Modules.Reporting.Tests/NewDay.Modules.Reporting.Tests.csproj" />
     <Project Path="tests/NewDay.Modules.Sales.Tests/NewDay.Modules.Sales.Tests.csproj" />
+    <Project Path="tests/NewDay.Modules.SalesAssistant.Tests/NewDay.Modules.SalesAssistant.Tests.csproj" />
     <Project Path="tests/NewDay.Modules.TaxReturns.Tests/NewDay.Modules.TaxReturns.Tests.csproj" />
   </Folder>
   <Folder Name="/tools/">

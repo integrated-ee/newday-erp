@@ -9,6 +9,7 @@ using NewDay.Modules.EInvoicing;
 using NewDay.Modules.Finance;
 using NewDay.Modules.Ledger;
 using NewDay.Modules.Planning;
+using NewDay.Modules.SalesAssistant;
 
 namespace NewDay.Server;
 
@@ -75,6 +76,9 @@ public static class ServerApp
         // Scheduled proposal sets (spec planning P3, erratum PE40): the plan of the step's scope read on the occurrence's
         // date over committed state, with the company's decision rules; no I/O beyond the kernel.
         builder.Services.AddSingleton<IScheduledInput>(services => new PlanningProposalsInput(request => PlanningReadScope(services, request)));
+        // The daily follow-up list (spec sales-assistant decision 12): the signals of the occurrence's date over committed
+        // state and read models, with the company's binding of follow-up.signals; the same read scope as the plan's.
+        builder.Services.AddSingleton<IScheduledInput>(services => new FollowUpRecordInput(request => PlanningReadScope(services, request)));
 
         var app = builder.Build();
         app.MapNewDay();
@@ -82,7 +86,8 @@ public static class ServerApp
     }
 
     /// <summary>
-    /// The read scope of a scheduled occurrence's company for <see cref="PlanningProposalsInput"/>: the kernel's committed
+    /// The read scope of a scheduled occurrence's company for <see cref="PlanningProposalsInput"/> and
+    /// <see cref="FollowUpRecordInput"/>: the kernel's committed
     /// state, its read models and history, the company's decision rules, and the occurrence's date as today.
     /// </summary>
     private static ReadScope PlanningReadScope(IServiceProvider services, ScheduledInputRequest request)
