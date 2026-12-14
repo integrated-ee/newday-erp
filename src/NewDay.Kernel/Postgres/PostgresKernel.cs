@@ -55,7 +55,7 @@ public sealed partial class PostgresKernel : IKernel, IPlanLimits, IKernelHistor
 
     /// <summary>
     /// Creates a kernel over a tenant database. The first call migrates the schema unless
-    /// <see cref="PostgresKernelOptions.MigrateOnFirstUse"/> is off; then run <see cref="KernelSchema.MigrateAsync"/> first.
+    /// <see cref="PostgresKernelOptions.MigrateOnFirstUse"/> is off; then run <see cref="KernelSchema.MigrateAsync(Npgsql.NpgsqlDataSource, CancellationToken)"/> first.
     /// </summary>
     /// <param name="dataSource">The tenant database; not disposed by the kernel.</param>
     /// <param name="catalog">The installed modules.</param>
@@ -144,7 +144,7 @@ public sealed partial class PostgresKernel : IKernel, IPlanLimits, IKernelHistor
             // With MigrateOnFirstUse off nothing is created: the schema must be current (docs/specs/migration-off.md, #666).
             if (kernel._options.MigrateOnFirstUse)
             {
-                await KernelSchema.MigrateAsync(dataSource, cancellationToken).ConfigureAwait(false);
+                await KernelSchema.MigrateAsync(dataSource, kernel._options.MaxTransactionCatchUp, cancellationToken).ConfigureAwait(false);
             }
             else
             {
@@ -1167,7 +1167,7 @@ public sealed partial class PostgresKernel : IKernel, IPlanLimits, IKernelHistor
             {
                 if (_options.MigrateOnFirstUse)
                 {
-                    await KernelSchema.MigrateAsync(_db, cancellationToken).ConfigureAwait(false);
+                    await KernelSchema.MigrateAsync(_db, _options.MaxTransactionCatchUp, cancellationToken).ConfigureAwait(false);
                 }
                 else
                 {
