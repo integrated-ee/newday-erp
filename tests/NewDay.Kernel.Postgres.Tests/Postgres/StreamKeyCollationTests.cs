@@ -11,8 +11,8 @@ namespace NewDay.Kernel.Postgres.Tests;
 /// and orders by <c>key COLLATE "C"</c>; with the column in the database's default collation PostgreSQL could not use the
 /// primary key (category, key) for that range or order and sorted the whole category on every page. A list index page
 /// joins its entries' "C" keys to <c>stream</c>, which could not probe the primary key either. Each test has its own
-/// database; the SQL below is the kernel's (PostgresKernel.ListStatesAsync and ListIndexAsync) with the parameters
-/// written in.
+/// database; the plans are of the kernel's own statements (<see cref="PostgresKernel.ListStatesStatement"/> and
+/// <see cref="PostgresKernel.ListIndexStatement"/>) with their parameters bound.
 /// </summary>
 [Collection(PostgresCollectionDefinition.Name)]
 public sealed class StreamKeyCollationTests(PostgresServer server)
@@ -34,25 +34,27 @@ public sealed class StreamKeyCollationTests(PostgresServer server)
 
     private static string Key(int i) => Company + ":" + i.ToString("D5", CultureInfo.InvariantCulture);
 
-    private static string Literal(string text) => "'" + text.Replace("'", "''", StringComparison.Ordinal) + "'";
+    /// <summary>The kernel's paged category scan (<see cref="PostgresKernel.ListStatesStatement"/>) with its parameters.</summary>
+    private static (string Sql, object?[] Arguments) PagedScan(string category, string prefix, string after, int limit) =>
+        (PostgresKernel.ListStatesStatement, [category, prefix, after, limit]);
 
-    /// <summary>PostgresKernel.ListStatesAsync's statement.</summary>
-    private static string PagedScan(string category, string prefix, string after, int limit) => $"""
-        SELECT key, version, state::text FROM stream
-        WHERE category = {Literal(category)} AND starts_with(key, {Literal(prefix)}) AND key COLLATE "C" > {Literal(after)} AND state IS NOT NULL AND state <> 'null'::jsonb
-        ORDER BY key COLLATE "C"
-        LIMIT {limit.ToString(CultureInfo.InvariantCulture)}
-        """;
+    /// <summary>
+    /// EXPLAIN (ANALYZE, BUFFERS, FORMAT JSON) of a kernel statement with its parameters bound as the kernel binds them
+    /// (positional, unprepared: the planner sees the values); the plan's root object (with "Plan").
+    /// </summary>
+    private static async Task<JsonElement> ExplainAsync(string db, (string Sql, object?[] Arguments) statement)
+    {
+        await using var connection = new NpgsqlConnection(db);
+        await connection.OpenAsync(Ct);
+        await using var command = new NpgsqlCommand("EXPLAIN (ANALYZE, BUFFERS, FORMAT JSON) " + statement.Sql, connection);
+        foreach (var argument in statement.Arguments)
+        {
+            command.Parameters.Add(new NpgsqlParameter { Value = argument ?? DBNull.Value });
+        }
 
-    /// <summary>PostgresKernel.ListIndexAsync's statement for an ascending page after a cursor.</summary>
-    private static string ListIndexPage(string index, string partition, string afterSortKey, string afterKey, int limit) => $"""
-        SELECT e.sort_key, e.key, s.version, s.state::text
-        FROM list_index_entry e JOIN stream s ON s.category = e.category AND s.key = e.key
-        WHERE e.index_name = {Literal(index)} AND e.partition = {Literal(partition)}
-          AND (e.sort_key, e.key) > ({Literal(afterSortKey)}::text COLLATE "C", {Literal(afterKey)}::text COLLATE "C")
-        ORDER BY e.sort_key ASC, e.key ASC
-        LIMIT {limit.ToString(CultureInfo.InvariantCulture)}
-        """;
+        using var document = JsonDocument.Parse((string)(await command.ExecuteScalarAsync(Ct))!);
+        return document.RootElement[0].Clone();
+    }
 
     private static async Task ExecuteAsync(string db, string sql, params object[] arguments)
     {
@@ -161,7 +163,13 @@ public sealed class StreamKeyCollationTests(PostgresServer server)
         {
             await using var connection = new NpgsqlConnection(db);
             await connection.OpenAsync(Ct);
-            await using var command = new NpgsqlCommand(PagedScan(category, prefix, after, limit), connection);
+            var (sql, arguments) = PagedScan(category, prefix, after, limit);
+            await using var command = new NpgsqlCommand(sql, connection);
+            foreach (var argument in arguments)
+            {
+                command.Parameters.Add(new NpgsqlParameter { Value = argument });
+            }
+
             await using var reader = await command.ExecuteReaderAsync(Ct);
             var page = new List<string>();
             while (await reader.ReadAsync(Ct))
@@ -205,7 +213,7 @@ public sealed class StreamKeyCollationTests(PostgresServer server)
         // key that reads about one page of entries, not the category.
         var db = await CategoryBooksAsync();
 
-        var plan = await EventIndexes.ExplainAsync(db, PagedScan(Category, "", "", PageSize));
+        var plan = await ExplainAsync(db, PagedScan(Category, "", "", PageSize));
 
         AssertNoSort(plan, "The first page");
         AssertPrimaryKeyRange(plan, "The first page", PageSize);
@@ -218,17 +226,20 @@ public sealed class StreamKeyCollationTests(PostgresServer server)
         // ("{company}:") and the cursor of the page before, also reads the primary key from the cursor on, without a Sort.
         var db = await CategoryBooksAsync();
 
-        var plan = await EventIndexes.ExplainAsync(db, PagedScan(Category, Company + ":", Key(1500), PageSize));
+        var plan = await ExplainAsync(db, PagedScan(Category, Company + ":", Key(1500), PageSize));
 
         AssertNoSort(plan, "A page after a cursor");
         AssertPrimaryKeyRange(plan, "A page after a cursor", PageSize);
     }
 
-    [Fact]
-    public async Task S4_a_list_index_page_probes_stream_by_category_and_key_for_each_entry()
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task S4_a_list_index_page_probes_stream_by_category_and_key_for_each_entry(bool descending)
     {
         // [SCENARIO] #426: a list index page joins its entries (key "C") to stream on (category, key). With both keys in "C"
-        // the join probes stream's primary key once per entry of the page: no scan of the whole stream table, no Sort.
+        // the join probes stream's primary key once per entry of the page: no scan of the whole stream table, no Sort;
+        // ascending, and descending (newest first) from the same cursor.
         var db = await CategoryBooksAsync();
         await ExecuteAsync(
             db,
@@ -242,7 +253,8 @@ public sealed class StreamKeyCollationTests(PostgresServer server)
             CategorySize);
         await EventIndexes.ScalarAsync(db, "VACUUM ANALYZE list_index_entry");
 
-        var plan = await EventIndexes.ExplainAsync(db, ListIndexPage("toy.customers-by-name", "all", "name-01500", Key(1500), 50));
+        var read = new ListIndexRead("toy.customers-by-name", "all", 50) { After = new ListIndexCursor("name-01500", Key(1500)), Descending = descending };
+        var plan = await ExplainAsync(db, PostgresKernel.ListIndexStatement(read));
 
         AssertNoSort(plan, "A list index page");
         AssertPrimaryKeyRange(plan, "A list index page", 50);
@@ -334,6 +346,9 @@ public sealed class StreamKeyCollationTests(PostgresServer server)
             await KernelSchema.MigrateToAsync(dataSource, CollationVersion, Ct);
         }
 
+        // These two relfilenode checks document PostgreSQL 17's behaviour (a collation change of a text column keeps the
+        // heap and rebuilds its indexes), on which the upgrade's cost note relies; they may need updating when
+        // PostgresFixture.Image moves to another major version.
         Assert.Equal(heapBefore, await EventIndexes.ScalarAsync(db, "SELECT relfilenode FROM pg_class WHERE oid = to_regclass('stream')"));
         Assert.NotEqual(indexBefore, await EventIndexes.ScalarAsync(db, "SELECT relfilenode FROM pg_class WHERE oid = to_regclass('stream_pkey')"));
         Assert.Equal(500L, (long)(await EventIndexes.ScalarAsync(db, "SELECT count(*) FROM stream"))!);

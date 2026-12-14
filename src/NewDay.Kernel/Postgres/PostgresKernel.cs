@@ -294,9 +294,42 @@ public sealed partial class PostgresKernel : IKernel, IPlanLimits, IKernelHistor
         ArgumentOutOfRangeException.ThrowIfLessThan(read.Limit, 1, nameof(read));
         var category = Catalog.ListIndexes.GetValueOrDefault(read.Index) ?? throw new InvalidOperationException($"No list index is named '{read.Index}'.");
         await EnsureMigratedAsync(cancellationToken).ConfigureAwait(false);
+        var (sql, arguments) = ListIndexStatement(read);
+        var page = new List<(string SortKey, StreamId Stream, long Version, string? Json)>();
+        await using (var connection = await _db.OpenConnectionAsync(cancellationToken).ConfigureAwait(false))
+        await using (var command = Sql.Statement(connection, null, sql, arguments))
+        await using (var reader = await command.ExecuteReaderAsync(cancellationToken).ConfigureAwait(false))
+        {
+            while (await reader.ReadAsync(cancellationToken).ConfigureAwait(false))
+            {
+                page.Add((reader.GetString(0), new StreamId(category, reader.GetString(1)), reader.GetInt64(2), reader.IsDBNull(3) ? null : reader.GetString(3)));
+            }
+        }
 
-        // One range of the primary key (index_name, partition, sort_key, key): the cursor and the prefix bound it, so a
-        // page reads its own rows whatever the size of the partition (L4, L10).
+        // The page's keys in one round trip (spec personal-data PD63), then its states opened.
+        var keyring = _personal.Keyring();
+        await keyring.FetchForAsync(page.Select(p => (p.Json, Catalog.StateType(category))), cancellationToken).ConfigureAwait(false);
+        var rows = new List<ListIndexRow>(page.Count);
+        foreach (var (sortKey, stream, version, json) in page)
+        {
+            if (PgStateView.State(keyring, Catalog, stream, json) is { } state)
+            {
+                rows.Add(new ListIndexRow(sortKey, new StateRow(stream, version, state)));
+            }
+        }
+
+        return rows;
+    }
+
+    /// <summary>
+    /// The statement of a list index page and its parameters: one range of the primary key (index_name, partition,
+    /// sort_key, key), bounded by the cursor and the prefix, so a page reads its own rows whatever the size of the
+    /// partition (L4, L10); each entry probes stream's primary key (category, key), both keys "C" since schema 19 (#426).
+    /// </summary>
+    /// <param name="read">The page to read.</param>
+    internal static (string Sql, object?[] Arguments) ListIndexStatement(ListIndexRead read)
+    {
+        ArgumentNullException.ThrowIfNull(read);
         var arguments = new List<object?> { read.Index, read.Partition };
         var where = new List<string> { "e.index_name = $1", "e.partition = $2" };
         var direction = read.Descending ? "DESC" : "ASC";
@@ -325,31 +358,21 @@ public sealed partial class PostgresKernel : IKernel, IPlanLimits, IKernelHistor
             ORDER BY e.sort_key {direction}, e.key {direction}
             LIMIT ${arguments.Count}
             """);
-        var page = new List<(string SortKey, StreamId Stream, long Version, string? Json)>();
-        await using (var connection = await _db.OpenConnectionAsync(cancellationToken).ConfigureAwait(false))
-        await using (var command = Sql.Statement(connection, null, sql, [.. arguments]))
-        await using (var reader = await command.ExecuteReaderAsync(cancellationToken).ConfigureAwait(false))
-        {
-            while (await reader.ReadAsync(cancellationToken).ConfigureAwait(false))
-            {
-                page.Add((reader.GetString(0), new StreamId(category, reader.GetString(1)), reader.GetInt64(2), reader.IsDBNull(3) ? null : reader.GetString(3)));
-            }
-        }
-
-        // The page's keys in one round trip (spec personal-data PD63), then its states opened.
-        var keyring = _personal.Keyring();
-        await keyring.FetchForAsync(page.Select(p => (p.Json, Catalog.StateType(category))), cancellationToken).ConfigureAwait(false);
-        var rows = new List<ListIndexRow>(page.Count);
-        foreach (var (sortKey, stream, version, json) in page)
-        {
-            if (PgStateView.State(keyring, Catalog, stream, json) is { } state)
-            {
-                rows.Add(new ListIndexRow(sortKey, new StateRow(stream, version, state)));
-            }
-        }
-
-        return rows;
+        return (sql, [.. arguments]);
     }
+
+    /// <summary>
+    /// The statement of a page of a category (<see cref="ListStatesAsync"/>): $1 category, $2 key prefix, $3 the key
+    /// after which the page starts ("" for the first), $4 limit. stream.key is "C" (schema 19, #426), so the page is one
+    /// range of the primary key (category, key); the prefix bounds it too. The explicit COLLATE "C" names the order the
+    /// cursor relies on; it equals the column's.
+    /// </summary>
+    internal const string ListStatesStatement = """
+        SELECT key, version, state::text FROM stream
+        WHERE category = $1 AND starts_with(key, $2) AND key COLLATE "C" > $3 AND state IS NOT NULL AND state <> 'null'::jsonb
+        ORDER BY key COLLATE "C"
+        LIMIT $4
+        """;
 
     /// <inheritdoc />
     public async Task<IReadOnlyList<StateRow>> ListStatesAsync(TenantId tenant, string category, string keyPrefix, string? after, int limit, CancellationToken cancellationToken = default)
@@ -359,18 +382,10 @@ public sealed partial class PostgresKernel : IKernel, IPlanLimits, IKernelHistor
         ArgumentOutOfRangeException.ThrowIfLessThan(limit, 1);
         await EnsureMigratedAsync(cancellationToken).ConfigureAwait(false);
         await using var connection = await _db.OpenConnectionAsync(cancellationToken).ConfigureAwait(false);
-
-        // stream.key is "C" (schema 19, #426), so the page is one range of the primary key (category, key); the prefix
-        // bounds it too. The explicit COLLATE "C" names the order the cursor relies on; it equals the column's.
         await using var command = Sql.Statement(
             connection,
             null,
-            """
-            SELECT key, version, state::text FROM stream
-            WHERE category = $1 AND starts_with(key, $2) AND key COLLATE "C" > $3 AND state IS NOT NULL AND state <> 'null'::jsonb
-            ORDER BY key COLLATE "C"
-            LIMIT $4
-            """,
+            ListStatesStatement,
             category,
             keyPrefix,
             after ?? "",
