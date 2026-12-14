@@ -359,6 +359,9 @@ public sealed partial class PostgresKernel : IKernel, IPlanLimits, IKernelHistor
         ArgumentOutOfRangeException.ThrowIfLessThan(limit, 1);
         await EnsureMigratedAsync(cancellationToken).ConfigureAwait(false);
         await using var connection = await _db.OpenConnectionAsync(cancellationToken).ConfigureAwait(false);
+
+        // stream.key is "C" (schema 19, #426), so the page is one range of the primary key (category, key); the prefix
+        // bounds it too. The explicit COLLATE "C" names the order the cursor relies on; it equals the column's.
         await using var command = Sql.Statement(
             connection,
             null,
