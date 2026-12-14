@@ -39,12 +39,12 @@ public class PostgresFixture : IAsyncDisposable
     /// <summary>
     /// Size of the container's <c>/dev/shm</c>, where PostgreSQL keeps its dynamic shared memory (Docker's default is
     /// 64 MB). Since PostgreSQL 15 the cumulative statistics live there: an entry per table and index of every database,
-    /// in an area that grows by segments of doubling size (1, 1, 2, 2, 4, 4 ... MB) and never shrinks. The shared server
+    /// in an area that grows by segments of doubling size and never shrinks. The shared server
     /// keeps every test's database until the process ends, some 50 kB of statistics each, so a test assembly of about
     /// 1,200 databases needed a 32 MB segment beyond the 62 MB it held, and connections failed with "could not resize
-    /// shared memory segment ... No space left on device" (53100, #780). Test databases are not dropped: a test has no
-    /// end hook into the fixture, and its kernels' pools may still be connected. 1 GB takes about sixteen times as many;
-    /// tmpfs holds only the pages PostgreSQL writes, so the limit costs nothing until it is used.
+    /// shared memory segment ... No space left on device" (53100, #780). 1 GB is headroom, about sixteen times as many
+    /// databases, not a bound: dropping each fixture's databases on dispose (forced, as pools may still be connected)
+    /// would bound it, #782. tmpfs holds only the pages PostgreSQL writes, so the limit costs nothing until it is used.
     /// </summary>
     public const long SharedMemoryBytes = 1L << 30;
 
