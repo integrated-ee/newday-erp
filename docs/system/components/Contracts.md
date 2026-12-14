@@ -149,7 +149,10 @@ public `GET /openapi/v1.json`:
 (a command of a disabled feature → 403 `feature.not-enabled`, unknown → 404 `contract.unknown-command`);
 `ICommandAccessPolicy.Check` (403); body must be JSON (415 for another media type, 400 for invalid JSON); split the
 `provenance` envelope (reason and up to a limit of sources, each a declared source kind that must exist in the company:
-`provenance.*` errors); `CommandReader.Read` with strict JSON (numbers as numbers, exact member names, no duplicates,
+`provenance.*` errors; a record source is checked with the record type's existence probe,
+`RecordReadDefinition.LocateAsync`, which reads its state row only and never the full record read (#745; the one
+exception is `tax-return-start` without a recorded first period, see TaxReturns), so citing a record costs no committed
+read or provider call, and a record whose read would throw is accepted when its state row exists; another company's record, by id or in its stream key form, is refused like a missing one); `CommandReader.Read` with strict JSON (numbers as numbers, exact member names, no duplicates,
 enum names; server-filled members refused) → 400 `contract.invalid-payload` naming the field; refuse UUID version 8 ids
 (`kernel.reserved-id`); approver ceiling; copy the token's scopes into the context and refuse plan steps outside them;
 call `IKernel`. A plan of one `ICreatesCompany` command runs in the new company's context. Results: 200 with

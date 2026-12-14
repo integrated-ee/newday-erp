@@ -146,7 +146,7 @@ internal static class ActivityReads
         return id.Length == 0 ? null : read.Entity + "/" + id;
     }
 
-    /// <summary>The stream of <c>{entity}/{id}</c> in the scope's company, as its record read finds it; null when there is none.</summary>
+    /// <summary>The stream of <c>{entity}/{id}</c> in the scope's company, as its record type's probe locates it (#745); null when there is none.</summary>
     /// <exception cref="QueryRefusedException">Not <c>{entity}/{id}</c> of a record type.</exception>
     private static async Task<StreamId?> RecordStreamAsync(ModuleCatalog? catalog, ReadScope scope, string named, CancellationToken cancellationToken)
     {
@@ -161,8 +161,8 @@ internal static class ActivityReads
                 "query-filter-value"));
         }
 
-        var snapshot = await read.Read(scope, named[(slash + 1)..], cancellationToken).ConfigureAwait(false);
-        return snapshot?.Stream;
+        // The existence probe reads the record's state row only, never the full read (#745).
+        return await read.LocateAsync(scope, named[(slash + 1)..], cancellationToken).ConfigureAwait(false);
     }
 
     private static DateTimeOffset StartOf(DateOnly day, TimeZoneInfo? zone)
