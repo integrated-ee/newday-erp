@@ -15,8 +15,10 @@
 
 | Event | Label (en / et) | Members |
 |---|---|---|
+| `contract.billing-refusal-cleared` | Contract billing problem cleared / Lepingu arveldamise probleem kõrvaldatud | `code`, `periodStart` |
+| `contract.billing-refused` | Contract billing refused / Lepingu arveldamisest keelduti | `code`, `periodStart`, `periodEnd`, `billingDate`, `errors` |
 | `contract.billing-requested` | Contract period billing requested / Lepingu perioodi arveldamine taotletud | `code`, `periodStart`, `periodEnd`, `salesCommandId`, `customerId`, `billingDate`, `currency`, `reference`, `lines` |
-| `contract.billing-run-completed` | Contract billing run completed / Lepingute arveldus tehtud | `billingDate`, `contractCode`, `invoiced`, `remaining` |
+| `contract.billing-run-completed` | Contract billing run completed / Lepingute arveldus tehtud | `billingDate`, `contractCode`, `invoiced`, `remaining`, `refused`? |
 | `contract.created` | Contract created / Leping loodud | `code`, `customerId` |
 | `contract.period-credited` | Contract period credited / Lepingu perioodile kreeditarve tehtud | `code`, `periodStart`, `invoiceNo`, `creditMemoNo` |
 | `contract.period-invoiced` | Contract period invoiced / Lepingu periood arveldatud | `code`, `periodStart`, `periodEnd`, `invoiceNo`, `net`, `currency` |

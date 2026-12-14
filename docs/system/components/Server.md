@@ -69,7 +69,7 @@ The server fills the provider slots that need concrete, environment-dependent im
 | `ITaxFilingChannel` | `LocalEmtaFilingChannel` | In Development and Testing, or with `TaxFiling:UseLocalAuthority=true`. Otherwise none, so a filing is recorded as failed with `channel-unavailable`. |
 | `IScheduledInput` for the rate import | `ExchangeRateImportInput` over `Distribution.ExchangeRateSources` | `ExchangeRates:Ecb:Url` set → `EcbExchangeRateSource` (daily feed plus `eurofxref-hist-90d.xml`, HTTP client with 30 s timeout and a size cap). Else in Development or with `ExchangeRates:UseFixed=true` → fixed local rates recorded with source `fixed`, never `ECB`. Else start-up fails. Checked at start-up, so a bad URL stops the server. |
 | `IScheduledInput` | `RecurringJournalInput` | always |
-| `IScheduledInput` | `ContractBillingInput` | always; the billing date is the occurrence's date (C32) |
+| `IScheduledInput` | `ContractBillingInput` | always, registered with a kernel factory (the host's `IKernel`, resolved at the first pre-check); the billing date is the occurrence's date (C32), and a run over all contracts is pre-checked by simulation and `refused` filled (contracts §9) |
 | `IScheduledInput` | `PlanningProposalsInput` | always; reads `planning.proposals` over a `ReadScope` of the occurrence's company (committed state, read models, history, the company's decision rules, today = the occurrence's date), planning P3 / PE40 |
 
 Modules in hook order (`Distribution.Modules()`): Finance, Sales, CRM, Purchasing, TaxReturns, Payments,
