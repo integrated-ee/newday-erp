@@ -27,9 +27,9 @@ followed as written.
    caching each name per account and cut-off. Callers that need only an amount (`ReadScope.BalanceAsync`, the
    default balance and account-line reads) set `ExplainRequest.NameAccounts = false` (not on the wire) and no
    account stream is read. That takes in a rename earlier in the same plan (same transaction,
-   lower positions) and leaves out every later rename (A14). A rename committed concurrently with a posting it did
-   not conflict with is ordered by event position (sequence order), which is what the posting saw or could have
-   seen. This works because accounts are event-sourced in finance; an account kept as a versioned record would need
+   lower positions) and leaves out every later rename (A14). For a posting whose plan appended events, a rename
+   committed concurrently with it that it did not conflict with is ordered by event position (sequence order), which
+   is what the posting saw or could have seen; a plan without events is placed by transaction order (below). This works because accounts are event-sourced in finance; an account kept as a versioned record would need
    the same fold over its record versions. **Retried commands (#259) and explain (#270).** The fold is one shared
    helper (`AccountNameFold`, `AccountNameCutoff`), and explain and a retried command's `StepResult.AccountNames`
    (rebuilt from the logs on PostgreSQL) use the same cut-off, `AccountNameCutoff.ForStep`, for every explain target
@@ -41,10 +41,12 @@ followed as written.
    plan's commit. PostgreSQL has no commit order of its own for a plan that appended nothing, so it places the plan by
    the transaction of its journal entries, in the order subscribers read the log (`tx_id`, then position): each
    account stream is folded up to the last version an earlier transaction appended (`PlanLogPositions.StreamsBefore`),
-   and `Before` (the last event of an earlier transaction) places any other stream. **Known limit** (review m5, as
-   narrowed by #270): that is exact when commits do not overlap; a transaction with a lower `tx_id` that was still in
-   flight when the plan committed counts as before it, though the posting could not have seen it. Storing the names at
-   commit would remove it (a follow-up issue). The commit-time fallback, which cannot separate two commands committed
+   and `Before` (the last event of an earlier transaction) places any other stream; called without streams, it gives
+   position order only. The stream locks make `tx_id` order equal version order within a stream. **Known limit**
+   (review m5, as narrowed by #270): that is exact when commits do not overlap; a rename of an account the posting did
+   not read, by a transaction with a lower `tx_id` that committed after the posting decided (or was still in flight at
+   its commit), counts as before it. The reference is the first result's names, taken from the decision snapshot.
+   Storing a posting step's account names at commit would remove it (#767). The commit-time fallback, which cannot separate two commands committed
    at the same instant, remains only where the plan cannot be placed: a test double's history (the interface default
    finds no plan; an architecture test keeps every product implementation declaring it), explain on PostgreSQL under
    another tenant than the plan's (`plan_log.tenant` filter; only in a shared Development database), and a plan with

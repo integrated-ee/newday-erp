@@ -39,7 +39,7 @@
 journal, number series per company (or a test-setup series shared by every company when `company` is null), the
 record versions, synchronous projection rows, list index entries, asynchronous read model rows (folded right after
 each commit, so a test reads them at once), the balance projection and per-account cost-object balances (#538, kept in `AddToBalances` and copied by `Replay()`), committed plans and commands with their
-fingerprints, where each committed plan sits in the event log (its steps' event positions and, for a plan without
+fingerprints, where each committed plan sits in the event log (the first and last position of each step's events and, for a plan without
 events, the last position before it, recorded as it commits and copied by `Replay()`; `FindPlanLogPositionsAsync`,
 #270; exact, since plans commit one at a time, so `StreamsBefore` stays null), audit records, and personal-data references. Personal-data keys and the erasure log are in memory too
 (`InMemoryPersonalDataKeyStore`, `InMemoryPersonalDataErasureLog`; share one log between kernels to model a restore).

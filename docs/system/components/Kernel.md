@@ -272,8 +272,12 @@ consume them; no module reacts to them.
   positions (no payloads), filtered by `plan_log.tenant`, and places a plan without events by the transaction of its
   journal entries, in the order subscribers read the log (`tx_id`, then position): `Before` is the last event of an
   earlier transaction (`event_delivery` index), `StreamsBefore` each stream's last version an earlier transaction
-  appended (backward scan of the stream's version index). That is exact when commits do not overlap; known limit: a
-  transaction with a lower `tx_id` still in flight when the plan committed counts as before it. The interface default
+  appended (backward scan of the stream's version index; one statement over the plans × streams). Exact when commits
+  do not overlap; known limit (ADR 0013 item 4, follow-up #767): a rename of an account the posting did not read, by
+  a transaction with a lower `tx_id` that committed after the posting decided (or was still in flight at its commit),
+  counts as before it; the reference is the first result's names, taken from the decision snapshot. `Before` does not
+  cut off a stream listed in `StreamsBefore`; called without streams, PostgreSQL gives position order only. The
+  interface default
   (a test double's) knows no plans; `KernelHistoryImplementationTests` checks that every `IKernelHistory` in the
   product's assemblies declares the method itself.
 - **`ExplainService`**: `IExplainService` (explain a balance, entry, line or document: entries, lines with facts from

@@ -2477,8 +2477,10 @@ public sealed partial class PostgresKernel : IKernel, IPlanLimits, IKernelHistor
     /// (<c>tx_id</c>, then position), from the transaction of one of its journal entries: <see cref="PlanLogPositions.Before"/>
     /// is the last event of an earlier transaction (through the <c>event_delivery</c> index), and
     /// <see cref="PlanLogPositions.StreamsBefore"/> each wanted stream's last version an earlier transaction appended (a
-    /// backward scan of the stream's <c>(category, key, version)</c> index). Exact when commits do not overlap; a
-    /// transaction with a lower <c>tx_id</c> still in flight when the plan committed counts as before it. A plan without
+    /// backward scan of the stream's <c>(category, key, version)</c> index). Exact when commits do not overlap; known
+    /// limit (ADR 0013 item 4, #767): a rename of an account the posting did not read, by a transaction with a lower
+    /// <c>tx_id</c> that committed after the posting decided (or was still in flight at its commit), counts as before
+    /// it. A plan without
     /// events that posted nothing has no transaction to place it by and gets neither
     /// (<see cref="AccountNameCutoff.ForStep"/> then falls back to its commit time).
     /// </summary>
@@ -2536,20 +2538,21 @@ public sealed partial class PostgresKernel : IKernel, IPlanLimits, IKernelHistor
                     """,
                     quiet),
             };
-            var asked = quiet.Select(id => (PlanId: id, Streams: streamsOf(id, companies[id]))).Where(q => q.Streams.Length > 0).ToArray();
-            foreach (var (planId, streams) in asked)
+            // Every (plan, stream) pair in one statement, however many plans a page holds.
+            var asked = quiet.SelectMany(id => streamsOf(id, companies[id]).Distinct().Select(stream => (PlanId: id, Stream: stream))).ToArray();
+            if (asked.Length > 0)
             {
                 statements.Add(Sql.Command(
                     $"""
-                    SELECT w.c, w.k,
+                    SELECT p.plan_id, w.c, w.k,
                            (SELECT e.version FROM event e WHERE e.category = w.c AND e.key = w.k AND e.tx_id < j.tx_id ORDER BY e.version DESC LIMIT 1)
-                    FROM (SELECT $1::uuid AS plan_id) AS p
+                    FROM unnest($1::uuid[], $2::text[], $3::text[]) AS w(plan_id, c, k)
+                    CROSS JOIN LATERAL (SELECT w.plan_id) AS p
                     {Transaction}
-                    CROSS JOIN unnest($2::text[], $3::text[]) AS w(c, k)
                     """,
-                    planId,
-                    streams.Select(s => s.Category).ToArray(),
-                    streams.Select(s => s.Key).ToArray()));
+                    asked.Select(a => a.PlanId).ToArray(),
+                    asked.Select(a => a.Stream.Category).ToArray(),
+                    asked.Select(a => a.Stream.Key).ToArray()));
             }
 
             var rows = await Sql.QueryAsync(connection, null, statements, cancellationToken).ConfigureAwait(false);
@@ -2558,11 +2561,11 @@ public sealed partial class PostgresKernel : IKernel, IPlanLimits, IKernelHistor
                 before[(Guid)row[0]!] = row[1] is long position ? position : 0;
             }
 
-            for (var i = 0; i < asked.Length; i++)
+            if (asked.Length > 0)
             {
-                if (rows[i + 1].Count > 0)
+                foreach (var plan in rows[1].GroupBy(r => (Guid)r[0]!))
                 {
-                    streamsBefore[asked[i].PlanId] = rows[i + 1].ToDictionary(r => new StreamId((string)r[0]!, (string)r[1]!), r => r[2] is long version ? version : 0);
+                    streamsBefore[plan.Key] = plan.ToDictionary(r => new StreamId((string)r[1]!, (string)r[2]!), r => r[3] is long version ? version : 0);
                 }
             }
         }

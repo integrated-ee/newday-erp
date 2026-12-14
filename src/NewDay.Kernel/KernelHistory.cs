@@ -277,9 +277,10 @@ public interface IKernelHistory : IStreamLog
     /// The in-memory kernel commits one plan at a time, so its positions are exact. The PostgreSQL kernel places a plan
     /// without events by the transaction of its journal entries, in the order subscribers read the log (<c>tx_id</c>,
     /// then position): an event of an earlier transaction is before the plan, and a stream's version before it is the
-    /// last version an earlier transaction appended. That is exact when commits do not overlap. Known limit: a
-    /// transaction with a lower <c>tx_id</c> that was still in flight when the plan committed counts as before it
-    /// (ADR 0013 item 4).
+    /// last version an earlier transaction appended. That is exact when commits do not overlap. Known limit (ADR 0013
+    /// item 4, follow-up #767): a rename of an account the posting did not read, by a transaction with a lower
+    /// <c>tx_id</c> that committed after the posting decided (or was still in flight at its commit), counts as before
+    /// it; the reference is the first result's names, taken from the decision snapshot.
     /// </para>
     /// <para>
     /// Every kernel history declares it (an architecture test checks); this default, a test double's, finds none, and
@@ -712,7 +713,9 @@ public static class KernelRebuild
 /// <param name="Steps">The plan's steps in step order (follow-up commands included), each with its events' positions.</param>
 /// <param name="Before">
 /// For a plan that appended no events, the position of the last event committed before it (0 when there is none); null
-/// when the plan appended events (their positions place it) or the kernel cannot tell.
+/// when the plan appended events (their positions place it) or the kernel cannot tell. On PostgreSQL it is the last event
+/// of an earlier transaction, and it does not cut off the names of a stream listed in <paramref name="StreamsBefore"/>:
+/// only of streams that were not asked for, so a caller that passes no streams gets position order only.
 /// </param>
 /// <param name="CommittedAt">When the plan committed (UTC).</param>
 /// <param name="StreamsBefore">
