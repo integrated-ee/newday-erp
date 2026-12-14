@@ -417,9 +417,9 @@ public sealed class PaymentEntryKindTests
 
         Assert.True(simulated.Succeeded, Json(simulated.Errors));
         Assert.Equal((journalBefore, logBefore), (kernel.Journal.Count, kernel.Log.Count));
-        Assert.Equal([PaymentKind, ExchangeKind], simulated.JournalEntries.Select(e => e.Kind).Order(StringComparer.Ordinal).ToArray());
+        Assert.Equal([ExchangeKind, PaymentKind], simulated.JournalEntries.Select(e => e.Kind).Order(StringComparer.Ordinal).ToArray());
         var simulatedWire = Assert.Single(CommandResult.From(simulated, kernel.Catalog, TestContexts.Default).Steps).JournalEntries;
-        Assert.Equal([PaymentKind, ExchangeKind], simulatedWire.Select(e => e.Kind).Order(StringComparer.Ordinal).ToArray());
+        Assert.Equal([ExchangeKind, PaymentKind], simulatedWire.Select(e => e.Kind).Order(StringComparer.Ordinal).ToArray());
 
         var executed = Run(kernel, command);
         var executedWire = Assert.Single(CommandResult.From(executed, kernel.Catalog, TestContexts.Default).Steps).JournalEntries;
