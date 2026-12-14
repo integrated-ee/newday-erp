@@ -105,12 +105,33 @@ internal sealed class ScheduleHandlers(ModuleCatalog catalog)
             awaiting = [.. awaiting.Where(a => a.PlanId != resolved)];
             if (state is not null && r.Occurrence < state.LastOccurrence)
             {
+                // Late-resolved: changes neither the streak nor the stamp (spec currencies §8 decision 6).
                 return state with { Recorded = state.Recorded + 1, Awaiting = Awaiting(awaiting) };
             }
         }
 
-        return new ScheduleRunState(r.Code, r.Through ?? r.Occurrence, r.Outcome, r.PlanId, r.Errors, (state?.Recorded ?? 0) + 1, Awaiting(awaiting));
+        return new ScheduleRunState(r.Code, r.Through ?? r.Occurrence, r.Outcome, r.PlanId, r.Errors, (state?.Recorded ?? 0) + 1, Awaiting(awaiting), r.ScheduleVersion, RefusedSince(state, r));
     }
+
+    /// <summary>
+    /// The first refused occurrence of the open streak after <paramref name="r"/> (spec currencies §8 decision 6). A
+    /// refusal continues the streak only when its stamp equals the stamp of the streak's refusals; a Missed record keeps
+    /// it at that stamp, and with another stamp (the schedule was saved since) ends it. A rejected approval, Succeeded,
+    /// Skipped and AwaitingApproval end it. A record stored before #740 has no stamp and opens no streak, so a replay folds
+    /// the state the old kernel stored (decision 2); its queue item is created at its occurrence.
+    /// </summary>
+    private static DateTimeOffset? RefusedSince(ScheduleRunState? state, ScheduleRunRecorded r) => r.Outcome switch
+    {
+        _ when r.ScheduleVersion is null => null,
+        ScheduleRunOutcome.Refused when IsRejection(r.Errors) => null,
+        ScheduleRunOutcome.Refused => state is { RefusedSince: { } since } && state.LastScheduleVersion == r.ScheduleVersion ? since : r.Occurrence,
+        ScheduleRunOutcome.Missed => state is { RefusedSince: { } kept } && state.LastScheduleVersion == r.ScheduleVersion ? kept : null,
+        _ => null,
+    };
+
+    /// <summary>True when a Refused record is a rejected approval: a person decided, so it opens no queue item (decision 5).</summary>
+    internal static bool IsRejection(IReadOnlyList<ScheduleRunError> errors) =>
+        errors.Count > 0 && errors[0].Code == ApprovalErrorCodes.Rejected;
 
     /// <summary>The most awaiting plans a run stream remembers.</summary>
     private const int MaxAwaiting = 100;
@@ -231,7 +252,28 @@ internal sealed class ScheduleHandlers(ModuleCatalog catalog)
             return Decision.None;
         }
 
-        var schedule = Schedules.IsValidCode(c.Code) ? reads.Get<ScheduleState>(Schedules.Record(reads.Context.Company, c.Code)) : null;
+        // Only codes are stored (spec currencies §8 decision 1): a record whose error carries a message or a suggestion is
+        // refused, so a later change cannot store messages again by mistake.
+        var errors = c.Errors ?? [];
+        var textual = errors
+            .Select((e, i) => (Error: e, Index: i))
+            .Where(x => x.Error.Message is not null || x.Error.Suggestion is not null)
+            .Select(x => new TypedError(
+                ScheduleErrorCodes.ErrorNotStoredAsCode,
+                "A run record may hold only error codes, not messages.",
+                string.Create(CultureInfo.InvariantCulture, $"errors[{x.Index}]"),
+                "errors-stored-as-codes"))
+            .ToArray();
+        if (textual.Length > 0)
+        {
+            return Decision.Refuse(textual);
+        }
+
+        // The version of the schedule record is stamped on the record; the read is recorded, so a save that races with it
+        // conflicts and the record is decided again (spec currencies §8 decision 5).
+        var (schedule, scheduleVersion) = Schedules.IsValidCode(c.Code)
+            ? reads.GetWithVersion<ScheduleState>(Schedules.Record(reads.Context.Company, c.Code))
+            : (null, 0);
         if (schedule is null)
         {
             return Decision.Refuse(NotFound(c.Code));
@@ -276,7 +318,7 @@ internal sealed class ScheduleHandlers(ModuleCatalog catalog)
                 "occurrences-recorded-once-in-order"));
         }
 
-        return Decision.Emit(runs, new ScheduleRunRecorded(c.Code, occurrence, c.Outcome, c.PlanId, [.. c.Errors ?? []], count, through));
+        return Decision.Emit(runs, new ScheduleRunRecorded(c.Code, occurrence, c.Outcome, c.PlanId, [.. errors], count, through, scheduleVersion));
     }
 
     /// <summary>Refuses <c>record.restore-version</c> of a schedule: restoring would make it run as whoever saved the old version.</summary>

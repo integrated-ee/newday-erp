@@ -33,7 +33,8 @@ simulated: the simulation returns the same events, lines and number preview and 
 - **Resource** (versioned record `projects.resource/{company}:{id}`): a person who records time, with a calendar,
   an optional sign-in user (the link to the employee until employee records exist) and a dated price list:
   the creation row (no date) and rows from `resource.set-price` (unit cost and unit price, base currency, up to 6
-  decimals). The price for a day is the row with the latest valid-from on or before it, else the creation row.
+  decimals). The price for a day is the row with the latest valid-from on or before it, else the creation row. Its
+  record shows its capacity this month and next, computed on read from its calendar (§12).
 - **Project** (versioned record `projects.project/{company}:{code}`): a code (1–20 of `A–Z 0–9 . - _`), name,
   customer, billing method (`TimeAndMaterials`, `FixedPrice`, `Milestones`), the product posting group and tax
   category of its invoice lines, tasks (code, name, billable), budget lines (task, optional resource, description,
@@ -242,6 +243,106 @@ no resource, "Status meetings" 10 × 30.00 / 0.00 (budget cost 2940.00, value 68
 | J79 | WEB-1 version 1 | *Edit*, *Add line* under Budget: DEV, R1, "Code review", 5 × 30.00 / 80.00, submit | Version 2: the three budget lines unchanged and in order, the new line last; budget cost 3090.00 and value 7200.00; tasks, resource prices, dimensions and dates unchanged |
 | J80 | Signed in | Open "Change project" (from *Edit*) | Laid out like "New project": a first section with project, name, start date and end date, then the grids under the headings "Tasks", "Budget", "Billing plan" and "Prices and dimensions" ("Ülesanded", "Eelarve", "Arveldusplaan", "Hinnad ja dimensioonid"), the create form's section titles. Expected version is not shown but is sent. A form view for `project.update` shipped by the projects module (views as data, open question 19) |
 
+## 12. Capacity on the resource record (#297)
+
+J66 asks the resource record for its capacity this month and next month in hours. Open question 15 deferred it
+because a record read could not ask the holiday slot. Record reads can now ask slots over committed state
+(`ReadScope.Committed`), so the record computes its capacity on every read (open question 21). J1–J80 keep their
+outcomes; these rows are what J66's "capacity this month and next month in hours" means.
+
+- **The two months.** *This month* is the calendar month containing the read's today (`ReadScope.Today`: the host
+  clock's instant in the company's time zone, or the UTC date for a company without a zone; company-time-zone Z18–Z20,
+  Z26). *Next month* is the month after it; December's next month is January of the next year. The record's "unit cost
+  today" already uses the same today.
+- **Capacity of a month** is the resource's calendar's hours per working day × the month's working days. A working day
+  is a working weekday of the calendar that is neither a public holiday of the calendar's holiday set nor one of the
+  calendar's non-working days. This is exactly `WorkingCalendars.WorkingHours` over the month (J4, J10). A calendar
+  has one number of hours for every working day; there are no hours per weekday.
+- **Public holidays** come from the calendar's holiday set (data on the calendar, J1–J5). They are asked of the slot
+  `finance.public-holidays` for each year the two months touch (one year, or two when this month is December). Set
+  `EE` is answered by `Localization.EE` (`EstonianHolidays`, J3). The holidays come from the set the calendar names,
+  not from the pack the company applied: the core never names a set, a company with staff in two countries keeps a
+  calendar per country, and the slot answers a set whether or not the company applied that pack.
+- **The rule lives once, in Finance.** Finance gains `WorkingCalendars.TryHolidays(CalendarState calendar, DateOnly
+  from, DateOnly to, IReadContext reads)`: the public holiday dates of the calendar's set from `from` to `to`, asked of
+  the slot year by year; empty for a calendar without a set; **null when the slot answers null for any of those
+  years**. The read calls `TryHolidays` and then `WorkingCalendars.WorkingHours` (and `WorkingDays`) with its answer;
+  the projects module does not reimplement working days. `WorkingCalendars.Holidays` (which reads an unanswered year
+  as no holidays) stays as it is for handlers (open question 24).
+- **Not subtracted:** absences, vacations and sick leave (there are no such records yet; *Not in this slice*), time
+  already recorded or planned, and working days shortened before holidays (TLS §53(1); the pack has no data for them,
+  open question 24). Capacity is what the calendar makes available (open question 23).
+- **On the record** (`GET /records/resource/{id}`, MCP `get_record`). `ResourceView` gains three optional trailing
+  parameters after `PostingGroup`: `IReadOnlyList<ResourceCapacityView> Capacity`, `string? HolidaySet` and
+  `ResourceCapacityProblem? CapacityProblem`.
+  - `capacity` ("Capacity" / "Tööaja maht"): two rows, this month first, of
+    `ResourceCapacityView(DateOnly From, DateOnly To, int WorkingDays, int PublicHolidays, int CompanyDaysOff, decimal Hours)`:
+    - `from` and `to` ("From" / "Alates", "To" / "Kuni"): the month's first and last day;
+    - `workingDays` ("Working days" / "Tööpäevad");
+    - `publicHolidays` ("Public holidays" / "Riigipühad"): the set's public holidays that fall on a working weekday of
+      the calendar, that is, the working days the holidays take away. A holiday on a weekend, or on a weekday the
+      calendar does not work, counts 0;
+    - `companyDaysOff` ("Company days off" / "Ettevõtte vabad päevad"): the calendar's own non-working days that fall
+      on a working weekday that is not a public holiday;
+    - `hours` ("Hours" / "Tunnid", scale 2) = hours per day × `workingDays`.
+
+    So the working weekdays of the month = `workingDays` + `publicHolidays` + `companyDaysOff`. When there is a
+    problem, `capacity` is an empty list, never null.
+  - `holidaySet` ("Holiday set" / "Pühade komplekt"): the calendar's set, or null. It tells a reader whether public
+    holidays were subtracted at all.
+  - `capacityProblem` ("Capacity not shown" / "Tööaja maht puudub"): null, or
+    `enum ResourceCapacityProblem { CalendarNotFound, HolidaysUnavailable }`, serialised `calendar-not-found`
+    ("Calendar not found" / "Kalendrit ei leitud") and `holidays-unavailable` ("Public holidays not available" /
+    "Riigipühad pole saadaval"), with en and et labels on each member. The record never shows a capacity without the
+    holidays its calendar asks for (open question 24).
+- **How the read works, in order.**
+  1. The resource comes from `scope.State`, as today. No resource → the record is not found, as today.
+  2. When committed reads are available (`ReadScope.Committed`, else the state store or the host's services when they
+     are the kernel, as the other reads that ask slots do), the calendar record and its holidays (`TryHolidays`) are
+     read inside one `ICommittedReads.ReadCommittedAsync`, so the calendar and the holiday answer come from the same
+     snapshot (the resource itself was read before, outside it).
+  3. Without committed reads, the calendar comes from `scope.State`. Missing → `calendar-not-found`; with a holiday
+     set → `holidays-unavailable` (the slot cannot be asked); without a set → capacity, which needs no slot.
+  4. With committed reads: a missing calendar → `calendar-not-found`; `TryHolidays` null → `holidays-unavailable`;
+     otherwise the two rows.
+  5. If the holiday provider or the committed read throws (anything but `OperationCanceledException`, which is
+     rethrown), the read logs a warning naming the resource's calendar (and its holiday set when the calendar was
+     read) and answers 200 with `holidays-unavailable`, as a failing zone provider never fails a read (Z26) (J93).
+     `holidaySet` is the calendar's set when the calendar was read, else null.
+
+  The read writes nothing. The resource list, the lookups and every other record are unchanged.
+- **No new decision rule** (#549, ADR 0041). Capacity is not a business decision rule: the company's choices
+  (working weekdays, hours per day, holiday set, non-working days) are calendar data it changes with `calendar.update`,
+  and the arithmetic is a fixed definition. So there is no slot to bind and no command input to replace (open
+  question 27).
+- **Web.** The generic record view shows the `capacity` list as it shows Prices, from the generated metadata. There is
+  no hand-written UI and no web test.
+
+Given for J81–J93: company EE (Estonian pack, zone `Europe/Tallinn`), calendar STANDARD and R1 as in the test data.
+The read's today is 13 Dec 2026 unless a row says otherwise. Calendars: PART4 "Part-time" (Mon–Fri, 4 h, set `EE`),
+PART3 "Three days" (Mon, Tue, Wed, 8 h, set `EE`) and NOSET "No holidays" (Mon–Fri, 8 h, no set). Resources: R3 on
+PART4, R4 on PART3, R5 on NOSET. The holidays are those `EstonianHolidays` answers (J3). For 2026: 1 Jan, 24 Feb,
+3 Apr, 5 Apr, 1 May, 24 May (Sun), 23 Jun, 24 Jun, 20 Aug, 24 Dec (Thu), 25 Dec (Fri) and 26 Dec (Sat). For 2027:
+1 Jan (Fri), 24 Feb (Wed), 26 Mar (Fri, Good Friday), 28 Mar (Sun, Easter Sunday), 1 May (Sat), 16 May (Sun,
+Pentecost), 23 Jun (Wed), 24 Jun (Thu), 20 Aug (Fri), 24 Dec (Fri), 25 Dec (Sat) and 26 Dec (Sun). A capacity row is
+written {from, to, workingDays, publicHolidays, companyDaysOff, hours}.
+
+| # | Given | When | Then |
+| --- | --- | --- | --- |
+| J81 | R1 on STANDARD | Open its record (`GET /records/resource/{R1's id}`) | `capacity` [{2026-12-01, 2026-12-31, 21, 2, 0, 168.00}, {2027-01-01, 2027-01-31, 20, 1, 0, 160.00}]; `holidaySet` `EE`; `capacityProblem` null. The rest is as J66 (prices, calendar STANDARD, unit cost and unit price today, History), and the record version is unchanged. A blocked R1 shows the same capacity |
+| J82 | R1 | Open the record with today 20 Jan 2027; 10 Mar 2027; 15 Jun 2027 | January {2027-01-01, 2027-01-31, 20, 1, 0, 160.00} and February {2027-02-01, 2027-02-28, 19, 1, 0, 152.00} (24 Feb is a Wednesday); March {2027-03-01, 2027-03-31, 22, 1, 0, 176.00} (Good Friday 26 Mar; Easter Sunday is a Sunday) and April {2027-04-01, 2027-04-30, 22, 0, 0, 176.00}; June {2027-06-01, 2027-06-30, 20, 2, 0, 160.00} (23 and 24 Jun) and July {2027-07-01, 2027-07-31, 22, 0, 0, 176.00} |
+| J83 | R1 | Holidays on a weekend: open the record with today 15 Apr 2027; then with today 13 Dec 2026 | May 2027 is {2027-05-01, 2027-05-31, 21, 0, 0, 168.00}: 1 May is a Saturday and Pentecost (16 May) a Sunday, so they take nothing away and May equals NOSET's May. December 2026 has `publicHolidays` 2, not 3, because 26 Dec is a Saturday. No substitute day off is added: the pack answers the days and none of them moves |
+| J84 | STANDARD with non-working days [31 Dec 2026]; then [24 Dec 2026]; then [27 Dec 2026] | Open R1's record each time | December {…, 20, 2, 1, 160.00} (J4); then {…, 21, 2, 0, 168.00}, because a day that is both a public holiday and a non-working day counts once, as a public holiday; then {…, 21, 2, 0, 168.00}, because 27 Dec is a Sunday |
+| J85 | R3 on PART4; R4 on PART3; a Mon–Fri 7.5 h calendar with set `EE` | Open R3's record; R4's with today 20 Jan 2027; the third's | R3: December {…, 21, 2, 0, 84.00}, January {…, 20, 1, 0, 80.00}. R4: January {2027-01-01, 2027-01-31, 12, 0, 0, 96.00} (1 Jan is a Friday, not a PART3 day), February {2027-02-01, 2027-02-28, 11, 1, 0, 88.00} (24 Feb is a Wednesday). The 7.5 h calendar: December 157.50 |
+| J86 | J81 | On 13 Dec, `calendar.update` STANDARD hours per day 6 (version 2), then open R1; then `calendar.update` non-working days [28 Dec 2026] (version 3), open; then `resource.update` R1 calendar PART4, open; then `calendar.update` PART4 holiday set null, open | December {…, 21, 2, 0, 126.00} and January {…, 20, 1, 0, 120.00}: both whole months at 6 h, not 8 h up to 12 Dec. R1's record version stays 1. Then December {…, 20, 2, 1, 120.00} (28 Dec is a Monday). Then R1 is version 2 with December 84.00 and January 80.00. Then December {…, 23, 0, 0, 92.00}, January {…, 21, 0, 0, 84.00} and `holidaySet` null. Each change shows on the next read: nothing is rebuilt or cached |
+| J87 | R5 on NOSET (as a company without a holiday provider would see it) | Open R5's record | December {…, 23, 0, 0, 184.00}, January {…, 21, 0, 0, 168.00}; `holidaySet` null; `capacityProblem` null. The calendar has no public holidays, so this is that calendar's capacity (J4's 184 h). On a host with no localization module, `calendar.create` with a set is refused `calendar.holiday-set-unknown` (J2), so every calendar is like NOSET. A company that did not apply the Estonian pack, on a host where `Localization.EE` is installed, may still name set `EE` and gets J81 |
+| J88 | A test module answers set `T1` for every year up to 2026 and null after; calendar T1CAL (Mon–Fri, 8 h, set `T1`); R6 on it | Open R6's record with today 13 Nov 2026; with today 13 Dec 2026 | 13 Nov: both months (November and December 2026) are shown. 13 Dec: January 2027's holidays are not available, so `capacity` [] and `capacityProblem` `holidays-unavailable`; `holidaySet` `T1`; prices and calendar are shown and the read answers 200. The same holds for a calendar naming `EE` read on a host where `Localization.EE` is no longer installed, and for a read scope without committed reads when the calendar has a set. A calendar without a set needs no slot and is always shown |
+| J89 | R1's state names calendar GONE, which has no record (seeded state; no command produces it: calendars cannot be deleted and `resource.create` and `resource.update` check the calendar, J7) | Open R1's record | 200; prices and the other fields as J66; `capacity` []; `capacityProblem` `calendar-not-found`; `holidaySet` null |
+| J90 | R1; host clock 2026-12-31 22:30 UTC (already 1 Jan 2027 00:30 in Tallinn); a second company without a zone (as Z19) with the same STANDARD calendar and a resource on it | Open R1's record; open the second company's resource at the same instant; then `company.set-time-zone` `Europe/Tallinn` on the second company and read its resource again | R1 (Tallinn): January {…, 20, 1, 0, 160.00} and February {…, 19, 1, 0, 152.00}. The second company (UTC date 31 Dec): December 168.00 and January 160.00. After setting its zone: January and February, because the read uses the zone at the time of the read (Z20) |
+| J91 | Claude over MCP with a token that reads resources | `get_record` resource R1 (as J81); "How many hours does Mari have next month?" | The same values as REST: `capacity`, `holidaySet` and `capacityProblem`, none redacted (numbers, dates and company codes). The generated UI metadata and contracts list the three fields and the row's members with en and et labels, and CI fails if `contracts/` drifts. No new command, query or MCP tool. The agent answers 160 h in January 2027, with public holidays subtracted and absences not. Working days shortened before holidays (TLS §53(1)) are not subtracted either, so the figure is exact for what the pack answers and no more (open question 24) |
+| J92 | J81 | Open the record twice at the same today; inspect the resource record's actions and the contract types | The same rows both times. A read writes nothing: no event, record version or audit record. The `resource.update` and `resource.set-price` record actions keep exactly their current prefill maps (`resourceId` `$self`, `name`, `calendarCode`, `roleCode`, `postingGroup`, `expectedVersion` `$version`; and `resourceId` `$self`, `validFrom` `$today`). No command record and no state type (`ResourceState`, `CalendarState`, every `projects.*` state) has a capacity field, so no posting, costing or numbering can depend on it |
+| J93 | R1 on STANDARD; a test module on `finance.public-holidays` that throws for set `EE`; separately, committed reads that throw | Open R1's record | 200; prices and the other fields as J66; `capacity` []; `capacityProblem` `holidays-unavailable`; `holidaySet` `EE`; one warning logged naming the calendar STANDARD and the set `EE`. With throwing committed reads the same, except `holidaySet` null when the calendar was not read. A cancelled read is cancelled, not answered |
+
 ## Invariants (property-tested)
 
 - Every entry sums to zero; replay rebuilds identical state; every committed entry has one audit record; simulate
@@ -259,6 +360,15 @@ no resource, "Status meetings" 10 × 30.00 / 0.00 (budget cost 2940.00, value 68
   entries; billing up to a date bills exactly those dated on or before it (or refuses `project.nothing-to-bill` when
   there are none); WIP as of a date after every invoice and credit memo equals their value; the row rebuilt from the
   log equals the row kept commit by commit.
+- **Capacity is the calendar's working hours (#297):** for any calendar (working weekdays, hours per day, holiday
+  set, non-working days) and any today in years the slot answers, each of the record's two capacity rows has `hours` =
+  `WorkingCalendars.WorkingHours` over its month with the set's holidays = hours per day × `workingDays`, and
+  `workingDays` + `publicHolidays` + `companyDaysOff` = the month's working weekdays. Two reads of the same state at
+  the same today give the same rows.
+- **The month window (#297):** for any today (the generator stays at years ≤ 9998, so next month always exists), row 1
+  runs from the first to the last day of today's month, and row 2 starts the day after row 1 ends and runs to the last
+  day of that month: December into January of the next year, February with 28 or 29 days, and 30- and 31-day months
+  all hold.
 - Retrying a committed command returns its stored result and writes nothing; the "already" checks (already
   invoiced, nothing to bill, already completed, not submitted) never refuse the retry of the command that caused them.
 
@@ -328,9 +438,12 @@ no resource, "Status meetings" 10 × 30.00 / 0.00 (budget cost 2940.00, value 68
 14. **New error codes**: `project.plan-line-code-invalid` (`billingPlan[i].code`, a plan line code that is not a code)
     and `project.invoice-mismatch` (a defect guard: the posted invoice's net differs from the value billed; nothing is
     marked). An empty `entryIds` list on `project.invoice-time-and-expenses` is `project-entry.entries-required`.
-15. **Capacity on the resource record** (J66) is deferred (logged for Villem on #194 item 77) and not shown yet: record reads cannot ask the holiday slot, and capacity
-    without the public holidays would be wrong. J10's capacity is `WorkingCalendars.WorkingHours` for handlers and
-    agents; showing it on the record needs read access to provider slots (follow-up).
+15. **Capacity on the resource record** (J66; #297). First deferred (#194 item 77) because record reads could not ask
+    the holiday slot, and capacity without the public holidays would be wrong. That reason no longer holds: every record
+    read now has committed reads over the module catalog (`ReadScope.Committed`, `ICommittedReads`, seller-master-data
+    decision 14), which the inventory setup warnings, the stock ledger's document links and planning's rate calendars
+    already use to ask slots. The record now shows it, computed on read (§12, J81–J93, open questions 21–27). J10 is
+    unchanged.
 16. **Entry indexes (#286, test author, 1 Dec; choice by the orchestrator: per project plus per entry).** The
     per-project full index `projects.entries` is retired. Billing (up to a date) and WIP read the project's *unbilled*
     row `projects.unbilled/{company}:{code}` (`ProjectUnbilledEntries`: approved, billable, uninvoiced entries as
@@ -382,3 +495,59 @@ no resource, "Status meetings" 10 × 30.00 / 0.00 (budget cost 2940.00, value 68
 20. **Other Edit actions with line lists.** `contract.update` (*Change* on a contract) has the same gap: it prefills
     only `code`, `description` and `expectedVersion` while the command takes `lines`, `endDate`, `reference` and
     `billFrom`. Recommendation: a follow-up issue with its own rows in the contracts spec; not in #352.
+21. **Capacity is computed on read, not kept in a read model (#297, orchestrator, 13 Dec).** Two ways were weighed:
+    the record read asks the holiday slot over committed reads, or a read model keeps working hours per resource and
+    month. Computing on read is chosen, for five reasons.
+    - *Determinism.* The figure is a pure function of four things: the resource's and the calendar's versions, the
+      installed pack's holiday answer and the read's today. The same inputs give the same rows. The figure is shown,
+      never decided on (J92); design rule 2 covers posting, costing, numbering and close. A read model would have to
+      call the slot inside a fold. Holidays are pack code, not events, so a projection rebuilt after a pack update
+      could differ from the one folded before it, which breaks "replaying events rebuilds identical state".
+    - *The read's today.* "This month" moves with the clock. A projection has no clock (design rule 2). It would have
+      to hold every month of every resource, or a timed job would have to write rows outside a command (design
+      rule 1). On read, `ReadScope.Today` is simply used.
+    - *The company time zone.* `ReadScope.Today` is already the date in the company's zone, read per request
+      (Z18–Z20, Z39). A read model keyed by month would fix a zone, and a change of zone would need a rebuild.
+    - *Changes show at once.* A calendar update, a resource moved to another calendar (J86), a pack update with new
+      holiday data and a change of zone (J90) all show on the next read. A read model would have to pass a calendar
+      change on to every resource on that calendar and every month, and would miss pack updates until rebuilt.
+    - *Cost.* Two months are at most 62 day checks, one calendar read and one or two slot asks per record read, so
+      there is nothing to precompute. Capacity for many resources over long ranges (a list or a planning board) may
+      need a read model later. That is a separate decision (open question 26).
+22. **A committed read, not a rule session (#297).** `ReadScope.Rules` opens sessions for *decision rules*: slots
+    whose requests implement `IRuleRequest` and that a company binds to a provider (rule-bindings §3).
+    `finance.public-holidays` is a chained slot for country data. It is not a decision rule and should not become
+    one, because slots that encode law are never bindable (rule-bindings decision 14). The read asks it through
+    `ICommittedReads`, which runs the same providers in the same order as a handler's `reads.Provide`, as the
+    inventory setup warnings do. No kernel change is needed.
+23. **Absences are not subtracted (#297).** None exist yet (employee records, absences and vacations are *Not in this
+    slice*). When they come, they get a figure of their own next to capacity, for example "available", so `capacity`
+    keeps its meaning and J81–J93 stay true. Absences can be health data (sick leave), so that figure needs its own
+    privacy review before agents see it. Working days shortened before holidays are not subtracted either (open
+    question 24).
+24. **No capacity rather than a wrong one (#297).** The calendar may name a set for which the slot answers null in a
+    year the two months touch. Then the record shows no capacity and `holidays-unavailable` (J88), because capacity
+    without the holidays would be wrong (open question 15). A missing calendar gives `calendar-not-found` (J89).
+    A provider or committed read that throws gives `holidays-unavailable` too, with a logged warning (J93). Either
+    way the record itself still opens. The read uses the new `WorkingCalendars.TryHolidays`, which returns null for an
+    unanswered year; handlers keep `WorkingCalendars.Holidays`, which treats an unanswered set as having no holidays.
+    No handler uses capacity today. One that does should refuse in the same case (follow-up, not #297).
+    - *Null for a year without data.* The slot's documentation will say that a provider may answer null for a year it
+      has no data for, not only for a set it does not know. The implementation updates the slot's doc comment in
+      `Calendars.cs` (the `PublicHolidays` declaration) and the comment on `CalendarHandlers.ProbeYear`, which today
+      says a provider answers its set for every year or for none.
+    - *Exact for what the pack answers, and no more.* Working days shortened before holidays (TLS §53(1)) are not
+      subtracted: the pack answers holiday dates only. So the figure is exact for what the pack answers; for an
+      Estonian calendar it is a few hours high in the months with such days (J91). Known follow-up: a pack slot that
+      answers shortened hours per date, which `WorkingHours` would then subtract.
+25. **Whole months, at the calendar as it is now (#297).** A calendar (J5) and a resource's choice of calendar (J9)
+    have no valid-from date. A change in mid-month therefore applies to the whole of both months on the next read
+    (J86). The History of the calendar and of the resource show when it changed. Calendars with dated versions would
+    be a follow-up, if capacity should be split at the date of a change.
+26. **Only the record, and only two months (#297).** #297 does not cover capacity on the resource list, a capacity
+    query over any range (for agents or a planning board) or capacity per project. An agent reads the two months from
+    the record (J91). A range query is a follow-up with its own rows.
+27. **Capacity adds no decision rule (#297; #549, ADR 0041).** Every business decision rule names a slot and a
+    built-in default. Capacity is not one: what the company chooses (working weekdays, hours per day, holiday set,
+    non-working days) is calendar data it changes with `calendar.update`, and the arithmetic is a fixed definition
+    (`WorkingHours`). The holiday set's answer is country data (open question 22). So there is nothing to bind.

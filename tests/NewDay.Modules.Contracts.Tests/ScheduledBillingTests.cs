@@ -154,7 +154,9 @@ public sealed class ScheduledBillingTests
         var refused = Assert.Single(await kit.TickAsync(runner, At0600Tallinn(1).AddSeconds(30)));
 
         Assert.Equal(ScheduleRunOutcome.Refused, refused.Outcome);
-        Assert.Contains(refused.Errors, e => e.Code == PeriodErrorCodes.Closed);
+
+        // Amended by §9.6 (#304): from the run's own check, on billingDate (not a sales.post-invoice step's postingDate).
+        Assert.Contains(refused.Errors, e => e.Code == PeriodErrorCodes.Closed && e.Field == "billingDate");
         Assert.Equal(0L, LastInvoiceNo(kit.Kernel));
         Assert.Null(Billing(kit.Kernel, Ct1));
 
@@ -180,6 +182,7 @@ public sealed class ScheduledBillingTests
         Assert.Empty(result.Errors);
         var command = Assert.IsType<RunContractBilling>(result.Command);
         Assert.Equal((stepId, Nov(1), (string?)Ct1), (command.CommandId, command.BillingDate, command.ContractCode));
+        Assert.Null(command.Refused); // Amended by §9 (#304): a run for one contract is not pre-checked.
         Assert.True(result.Preceding is null || result.Preceding.Count == 0);
     }
 
@@ -194,6 +197,7 @@ public sealed class ScheduledBillingTests
 
         Assert.Equal(Nov(1), command.BillingDate);
         Assert.Null(command.ContractCode);
+        Assert.Null(command.Refused); // Amended by §9 (#304): new ContractBillingInput() without a kernel never pre-checks.
     }
 
     [Fact]

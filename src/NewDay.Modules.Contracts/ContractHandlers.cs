@@ -143,7 +143,22 @@ internal static class ContractHandlers
             && next.Reference == state.Reference
             && next.BillFrom == state.BillFrom
             && ContractRules.SameLines(next.Lines, state.Lines);
-        return same ? Decision.None : Decision.Save(ContractStreams.Contract(reads.Context.Company, state.Code), next with { Version = state.Version + 1 });
+        if (same)
+        {
+            return Decision.None;
+        }
+
+        var company = reads.Context.Company;
+        var decision = Decision.Save(ContractStreams.Contract(company, state.Code), next with { Version = state.Version + 1 });
+
+        // An open billing refusal whose period is no longer the first period to bill is stale (spec §9 decision 7, C64).
+        var billing = ContractRules.Billing(state.Code, reads);
+        if (billing?.Refusal is { } open && ContractRules.FirstToBill(next, billing)?.Start != open.PeriodStart)
+        {
+            decision = decision.AndEmit(ContractStreams.Billing(company, state.Code), new ContractBillingRefusalCleared(state.Code, open.PeriodStart));
+        }
+
+        return decision;
     }
 
     public static Decision IndexPrices(IndexContractPrices c, IReadContext reads)

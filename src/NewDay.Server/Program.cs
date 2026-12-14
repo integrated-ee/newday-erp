@@ -7,7 +7,8 @@ using Npgsql;
 // update the role the server runs as, Database:AppRole and Secrets:db-app-password. The personal-data key store is
 // migrated too: Migrate:KeysConnectionString is the owner's connection to the key database (the job's own key, never the
 // server's PersonalData:KeysConnectionString, which signs in as the app role); empty means {database}_keys on the owner's
-// server (docs/specs/migration-off.md decision 7).
+// server (docs/specs/migration-off.md decision 7). Database:MaxTransactionCatchUp limits how far the kernel's migration
+// moves the database server's transaction counter after a restore onto another server (#430).
 if (args is ["migrate", ..])
 {
     var configuration = new ConfigurationBuilder()
@@ -34,6 +35,7 @@ if (args is ["migrate", ..])
             "migrate refuses: Migrate:KeysConnectionString signs in as Database:AppRole. It must be the owner's connection to the key database (the server's PersonalData:KeysConnectionString is the app role's).");
     }
 
+    var maxTransactionCatchUp = NewDayHost.MaxTransactionCatchUp(configuration);
     await using var owner = NpgsqlDataSource.Create(connectionString);
 
     // The database may have just been started (office-hours schedule): wait up to about three minutes for it.
@@ -52,7 +54,7 @@ if (args is ["migrate", ..])
         }
     }
 
-    await NewDayDatabase.MigrateAsync(owner, appRole, keysConnectionString).ConfigureAwait(false);
+    await NewDayDatabase.MigrateAsync(owner, appRole, keysConnectionString, maxTransactionCatchUp).ConfigureAwait(false);
     Console.WriteLine(appRole is null ? "Migrated." : $"Migrated; role {appRole.Name} is up to date.");
     return;
 }

@@ -211,6 +211,46 @@ internal static partial class ContractRules
     /// <summary>The first day billed: the bill-from date, else the start date.</summary>
     public static DateOnly FirstBilled(ContractState contract) => contract.BillFrom ?? contract.StartDate;
 
+    /// <summary>
+    /// The periods a billing run on <paramref name="billingDate"/> may bill (spec C6–C18): due on or before it, from the
+    /// first period to bill, within the end date, and never invoiced (a credited period waits for
+    /// <c>contract.bill-period</c>, open question 9). Oldest first, each with its due date.
+    /// </summary>
+    public static List<(ContractPeriod Period, DateOnly Due)> DuePeriods(ContractState contract, ContractBillingState? billing, DateOnly billingDate)
+    {
+        var invoiced = EverInvoicedStarts(billing);
+        var first = FirstBilled(contract);
+        var due = new List<(ContractPeriod Period, DateOnly Due)>();
+        foreach (var (_, period) in ContractPeriods.All(contract.StartDate, contract.Interval, contract.EndDate))
+        {
+            var dueOn = ContractPeriods.Due(period, contract.Timing);
+            if (dueOn > billingDate)
+            {
+                break;
+            }
+
+            if (period.Start >= first && !invoiced.Contains(period.Start))
+            {
+                due.Add((period, dueOn));
+            }
+        }
+
+        return due;
+    }
+
+    /// <summary>
+    /// The contract's first period to bill (spec §9 decision 7): its oldest period from the first day billed, within the
+    /// end date, that was never invoiced; null when there is none.
+    /// </summary>
+    public static ContractPeriod? FirstToBill(ContractState contract, ContractBillingState? billing)
+    {
+        var invoiced = EverInvoicedStarts(billing);
+        var first = FirstBilled(contract);
+        return ContractPeriods.All(contract.StartDate, contract.Interval, contract.EndDate)
+            .Select(p => p.Period)
+            .FirstOrDefault(p => p.Start >= first && !invoiced.Contains(p.Start));
+    }
+
     /// <summary>True when two lines are the same (dimensions compared by value).</summary>
     public static bool SameLines(IReadOnlyList<ContractLine> a, IReadOnlyList<ContractLine> b) =>
         a.Count == b.Count && a.Zip(b).All(p =>

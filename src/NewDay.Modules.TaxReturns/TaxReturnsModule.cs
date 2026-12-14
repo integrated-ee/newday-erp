@@ -134,12 +134,20 @@ public sealed class TaxReturnsModule : IHostedModule
                 StatusField = "status",
                 History = true,
             })
-            .RecordRead(RecordReadDefinition.For<TaxReturnStartView>(TaxReturnReadNames.Start, TaxReturnStreams.StartCategory, ReadStartAsync) with
+            // A hybrid probe (#745, review M2), the one record type whose probe may run its read: a return whose first period
+            // was recorded is located from its state row; a return the company's localization defines but nobody changed (a
+            // company created before first periods were recorded) has no row, so the probe falls back to the full read, which
+            // asks committed reads and the definitions slot. A read that fails or throws means "not located".
+            .RecordRead((RecordReadDefinition.For<TaxReturnStartView>(TaxReturnReadNames.Start, TaxReturnStreams.StartCategory, ReadStartAsync) with
             {
                 TitleField = "id",
                 History = true,
-            });
+            }).LocatedByRead(RecordReadDefinition.LocateRows((scope, id) => IsReturnCode(id) ? [TaxReturnStreams.Start(scope.Company, id)] : [])));
     }
+
+    /// <summary>True when <paramref name="id"/> is a return code: 1 to 20 of <c>A-Z</c>, <c>0-9</c> and '-'.</summary>
+    private static bool IsReturnCode(string? id) =>
+        id is { Length: >= 1 and <= 20 } && id.All(ch => ch is (>= 'A' and <= 'Z') or (>= '0' and <= '9') or '-');
 
     /// <summary>
     /// The first period record <c>{returnCode}</c> of the scope's company (spec vat-returns-history decision 13): the
@@ -147,7 +155,7 @@ public sealed class TaxReturnsModule : IHostedModule
     /// </summary>
     private static async Task<RecordSnapshot?> ReadStartAsync(ReadScope scope, string id, CancellationToken cancellationToken)
     {
-        if (id is not { Length: >= 1 and <= 20 } code || !code.All(ch => ch is (>= 'A' and <= 'Z') or (>= '0' and <= '9') or '-'))
+        if (!IsReturnCode(id))
         {
             return null;
         }
@@ -159,16 +167,16 @@ public sealed class TaxReturnsModule : IHostedModule
         var company = scope.Company;
         var start = await committed.ReadCommittedAsync(
             new CommandContext(scope.Tenant, company, new Actor("tax-returns.read", ActorKind.System)),
-            reads => TaxReturnStarts.Resolve(reads, company, code),
+            reads => TaxReturnStarts.Resolve(reads, company, id),
             cancellationToken).ConfigureAwait(false);
         if (start.Set is null)
         {
             return null;
         }
 
-        var stream = TaxReturnStreams.Start(company, code);
+        var stream = TaxReturnStreams.Start(company, id);
         var row = await scope.State.GetStateAsync(scope.Tenant, stream, cancellationToken).ConfigureAwait(false);
-        return new RecordSnapshot(stream, row?.Version ?? 0, new TaxReturnStartView(code, code, start.FirstPeriod, start.Source, start.Changes));
+        return new RecordSnapshot(stream, row?.Version ?? 0, new TaxReturnStartView(id, id, start.FirstPeriod, start.Source, start.Changes));
     }
 
     /// <summary>The tax period record <c>{returnCode}:{yyyy-MM-dd}</c> of the scope's company; null when the period has no filing.</summary>

@@ -755,7 +755,7 @@ public sealed partial class ContractSet
     }
 
     /// <summary>The assemblies whose constants may declare error and fact codes: the kernel's, the surfaces' and every installed module's.</summary>
-    private static IEnumerable<System.Reflection.Assembly> CodeAssemblies(ModuleCatalog catalog) =>
+    internal static IEnumerable<System.Reflection.Assembly> CodeAssemblies(ModuleCatalog catalog) =>
         new[] { typeof(TypedError).Assembly, typeof(ModuleCatalog).Assembly, typeof(ContractSet).Assembly }
             .Concat(catalog.ModuleAssemblies)
             .Concat(catalog.Commands.Keys.Concat(catalog.Events.Keys).Select(t => t.Assembly))

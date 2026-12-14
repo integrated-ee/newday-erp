@@ -261,7 +261,7 @@ internal static class BankImportHandlers
                     "bank-account-exists",
                     new SuggestedCommand(
                         BankRules.Name<CreateBankAccount>(),
-                        $"Create a bank account with IBAN {iban}, then import the file through the bank statement import (POST /bank/statements).")));
+                        BankRules.CreateAccountReason(iban, "then import the file through the bank statement import (POST /bank/statements)."))));
                 continue;
             }
 
@@ -345,6 +345,7 @@ internal static class BankImportHandlers
         var self = new Dictionary<string, string> { ["proposalId"] = "$self" };
         return builder.RecordRead(RecordReadDefinition.For<BankImportProposalView>(BankImportReadNames.Proposal, BankStreams.ImportProposalCategory, ReadAsync) with
         {
+            GuidIds = true, // The read parses the id as a GUID and keys it in "D" format (#745).
             TitleField = "title",
             StatusField = "status",
             History = true,
