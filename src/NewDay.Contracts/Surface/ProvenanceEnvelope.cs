@@ -394,7 +394,7 @@ public static class ProvenanceEnvelope
         return null;
     }
 
-    /// <summary>True when the scope's company holds the source: a record its record read returns, or an input of a module's kind.</summary>
+    /// <summary>True when the scope's company holds the source: a record its record type's probe locates (#745), or an input of a module's kind.</summary>
     private static async Task<bool> ExistsAsync(SourceReference source, ReadScope scope, ModuleCatalog catalog, CancellationToken cancellationToken)
     {
         if (catalog.RecordReads.FirstOrDefault(r => r.Entity == source.Kind) is { } record)
@@ -412,11 +412,13 @@ public static class ProvenanceEnvelope
                 id = source.Id[(colon + 1)..];
             }
 
+            // The record registry's existence probe reads the record's state row only (#745), never the full read (which may
+            // ask committed reads or provider slots): a record with a state row is a source even when its read would fail.
             try
             {
-                return await record.Read(scope, id, cancellationToken).ConfigureAwait(false) is not null;
+                return await record.LocateAsync(scope, id, cancellationToken).ConfigureAwait(false) is not null;
             }
-#pragma warning disable CA1031 // Any failure of a record read means the source cannot be shown to exist: refused, never a 500.
+#pragma warning disable CA1031 // Any failure of the probe means the source cannot be shown to exist: refused, never a 500.
             catch (Exception e) when (e is not OperationCanceledException)
 #pragma warning restore CA1031
             {

@@ -142,4 +142,23 @@ public static class ContractErrors
     [NextStep("en", "Leave the lines out to credit the whole invoice.")]
     [NextStep("et", "Jäta read välja, et krediteerida kogu arve.")]
     public const string PartialCreditNotAllowed = "contract.partial-credit-not-allowed";
+
+    /// <summary>
+    /// A <c>contract.run-billing</c> lists refused contracts but is not the scheduler's (a client id, or together with a
+    /// contract code: rule <c>refused-list-from-scheduler</c>), or the list is invalid (two entries for one code, an entry
+    /// without errors, more than 50 entries: rule <c>refused-list-invalid</c>). Spec contracts §9 decision 4, #304.
+    /// </summary>
+    [Text("en", "Only the scheduler can list contracts to leave out of a billing run.")]
+    [Text("et", "Arveldusest välja jäetavaid lepinguid saab loetleda ainult ajastaja.")]
+    public const string RefusedListSchedulerOnly = "contract.refused-list-scheduler-only";
+
+    /// <summary>
+    /// Warning of a scheduled billing run: it left a refused contract out and recorded <c>contract.billing-refused</c>
+    /// (spec contracts §9 decision 3, #304). Args: <c>contract</c>, <c>periodStart</c>, <c>error</c> (the first error's code).
+    /// </summary>
+    [Text("en", "Contract {contract} was not billed for the period from {periodStart:date}.")]
+    [Text("et", "Lepingut {contract} ei arveldatud perioodi eest alates {periodStart:date}.")]
+    [NextStep("en", "Fix what the error names; the next billing run bills the period.")]
+    [NextStep("et", "Paranda vea põhjus; järgmine arveldus arveldab perioodi.")]
+    public const string PeriodNotBilled = "contract.period-not-billed";
 }

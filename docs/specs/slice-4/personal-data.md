@@ -365,6 +365,10 @@ yet (earlier commits of this branch); each changes only the call, its assertions
   `[UnattributedPersonalData]`. The address flag's stream key holds the address itself; erasure does not reach it (a
   keyed index, later). (ADR 0024 also lists the party number index of #248; decision 12 (w) keeps natural persons'
   numbers out of it, PD76, PD77.)
+- Messages of schedule occurrences refused before #741 (currencies §8 decision 13) stay in plaintext in five places:
+  the `schedule.run-recorded` event, the audit record of its `schedule.record-run`, that command's `command_log` row,
+  the run row and the run state. They are `[UnattributedPersonalData]` and `[UntrustedText]` (hidden from agents), not
+  `[PersonalData]`: erasure does not reach them and export does not list them. Records stored since hold codes only.
 - The local file erasure log can be left with a torn last line by a crash during an append (the next start refuses it;
   the operator truncates the partial tail), and its header rename is not followed by a directory fsync (a crash right
   after a tenant's first commit can lose the header; start refuses until the log is restored).

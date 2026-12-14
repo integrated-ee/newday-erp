@@ -69,8 +69,9 @@ public static class ServerApp
         }
 
         builder.Services.AddSingleton<IScheduledInput, RecurringJournalInput>();
-        // Scheduled contract billing (spec contracts C32): the billing date is the occurrence's date; no I/O.
-        builder.Services.AddSingleton<IScheduledInput>(new ContractBillingInput());
+        // Scheduled contract billing (spec contracts C32, §9): the billing date is the occurrence's date; a run over all
+        // contracts is pre-checked by simulation through the kernel, so a refused contract is left out and recorded.
+        builder.Services.AddSingleton<IScheduledInput>(services => new ContractBillingInput(() => services.GetRequiredService<IKernel>()));
         // Scheduled proposal sets (spec planning P3, erratum PE40): the plan of the step's scope read on the occurrence's
         // date over committed state, with the company's decision rules; no I/O beyond the kernel.
         builder.Services.AddSingleton<IScheduledInput>(services => new PlanningProposalsInput(request => PlanningReadScope(services, request)));

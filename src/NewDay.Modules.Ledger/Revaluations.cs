@@ -1,3 +1,4 @@
+using System.Globalization;
 using NewDay.Kernel;
 using NewDay.Modules.Finance;
 using NewDay.Modules.Payments;
@@ -160,25 +161,20 @@ internal static class Revaluations
     }
 
     /// <summary>
-    /// What <c>revaluation.post</c> on <paramref name="date"/> would revalue now: every open invoice and credit memo in a
-    /// foreign currency with a usable rate whose difference is not zero, in line order (currency, then document number),
-    /// and the currencies with open items but no usable rate (with the rate lookup's error). The close blocker (spec
-    /// period-close decision 13) compares a holding revaluation with exactly this, so the blocker and its fix cannot
-    /// disagree.
+    /// What <c>revaluation.post</c> on <paramref name="date"/> would revalue now: every invoice and credit memo in a foreign
+    /// currency open on the date (spec month-end §4) with a usable rate whose difference is not zero, in line order
+    /// (currency, then document number), and the currencies with such items but no usable rate (with the rate lookup's
+    /// error), in ordinal order. The close blocker (spec period-close decision 13, month-end decision 28) compares a
+    /// holding revaluation with exactly this, so the blocker and its fix cannot disagree.
     /// </summary>
     internal static (IReadOnlyList<RevaluedItem> Items, IReadOnlyList<(string Currency, TypedError Error)> Missing) Compute(
         CompanyId company, Currency accounting, DateOnly date, string field, IReadContext reads)
     {
         var missing = new List<(string, TypedError)>();
         var items = new List<RevaluedItem>();
-        foreach (var currency in ForeignCurrencies(company, accounting, reads))
+        foreach (var open in OpenItemsOn(company, accounting.Code, date, reads).GroupBy(i => i.Currency, StringComparer.Ordinal))
         {
-            var open = OpenItemsOn(company, currency, date, reads);
-            if (open.Count == 0)
-            {
-                continue;
-            }
-
+            var currency = open.Key;
             var rate = ExchangeRates.Lookup(company, currency, date, field, reads);
             if (rate.Error is { } rateError)
             {
@@ -186,13 +182,13 @@ internal static class Revaluations
                 continue;
             }
 
-            foreach (var (item, remaining, remainingAccounting) in open)
+            foreach (var item in open)
             {
-                var revalued = decimal.Round(remaining * rate.Rate, accounting.Decimals, MidpointRounding.AwayFromZero);
-                var difference = revalued - remainingAccounting;
+                var revalued = decimal.Round(item.Remaining * rate.Rate, accounting.Decimals, MidpointRounding.AwayFromZero);
+                var difference = revalued - item.RemainingAccounting;
                 if (difference != 0m)
                 {
-                    items.Add(new RevaluedItem(item.DocumentNo, item.Party, item.Account, item.Currency, remaining, remainingAccounting, rate.Rate, revalued, difference));
+                    items.Add(new RevaluedItem(item.DocumentNo, item.Party, item.Account, currency, item.Remaining, item.RemainingAccounting, rate.Rate, revalued, difference));
                 }
             }
         }
@@ -201,49 +197,138 @@ internal static class Revaluations
         return (items, missing);
     }
 
-    /// <summary>The currencies the company created other than its base currency (a row the ledger keeps).</summary>
-    private static IEnumerable<string> ForeignCurrencies(CompanyId company, Currency accounting, IReadContext reads) =>
-        (reads.Get<LedgerCurrencies>(LedgerIndexes.Currencies(company))?.Codes ?? [])
-            .Where(code => !string.Equals(code, accounting.Code, StringComparison.Ordinal))
-            .Order(StringComparer.Ordinal);
-
     /// <summary>
-    /// The invoices and credit memos in <paramref name="currency"/> open on <paramref name="date"/>, with what was open
-    /// of them on that date: posted on or before it, not reversed on or before it, minus the settlements dated on or
-    /// before it that were not unapplied on or before it. Read month by month from the first accounting period on.
+    /// The invoices and credit memos in a currency other than <paramref name="baseCurrency"/> open on
+    /// <paramref name="date"/>, with what was open of them on that date (spec month-end §4's rule: posted on or before it,
+    /// not reversed on or before it, minus the settlements dated on or before it that were not unapplied on or before it),
+    /// by currency then document number (ordinal). Only the items still open and those with an event from the date's
+    /// month on can be open on it (spec §6 decision 24), so it reads the 16 open rows, the activity rows of the
+    /// months they select, and those items; each as a value of only what it uses (decision 25).
     /// </summary>
-    private static List<(OpenItemOpened Item, decimal Remaining, decimal RemainingAccounting)> OpenItemsOn(CompanyId company, string currency, DateOnly date, IReadContext reads)
+    private static IEnumerable<ItemOnDate> OpenItemsOn(CompanyId company, string baseCurrency, DateOnly date, IReadContext reads)
     {
-        var open = new List<(OpenItemOpened, decimal, decimal)>();
-        var first = reads.Use<PeriodCalendar, DateOnly?>(Periods.Calendar(company), cal => cal is { Periods.Count: > 0 } ? cal.Periods[0].Start : null);
-        if (first is not { } start)
+        var candidates = new SortedSet<(string Currency, string DocumentNo)>(Comparer<(string Currency, string DocumentNo)>.Create(
+            (a, b) => string.CompareOrdinal(a.Currency, b.Currency) is var byCurrency and not 0 ? byCurrency : string.CompareOrdinal(a.DocumentNo, b.DocumentNo)));
+        for (var bucket = 0; bucket < LedgerItemRows.Buckets; bucket++)
         {
-            return open;
-        }
-
-        for (var month = new DateOnly(start.Year, start.Month, 1); month <= date; month = month.AddMonths(1))
-        {
-            foreach (var no in reads.Get<LedgerNumbers>(LedgerIndexes.CurrencyItems(company, currency, month))?.Nos ?? [])
+            var open = Selection.Parse(reads.Use<LedgerOpenItems, string>(
+                LedgerItemRows.OpenItems(company, bucket),
+                row => Selection.OfOpenRow(row, baseCurrency, date)));
+            candidates.UnionWith(open.Entries);
+            foreach (var month in open.Months.GroupBy(m => m.Month).OrderBy(g => g.Key))
             {
-                if (reads.Get<OpenItemState>(PaymentStreams.OpenItem(company, no)) is not { } state
-                    || state.Item.Role == OpenItemRole.Payment
-                    || state.Item.PostingDate > date
-                    || state.ReversedOn <= date)
-                {
-                    continue;
-                }
-
-                var held = state.Settlements.Where(s => s.PostingDate <= date && !(s.UnappliedOn <= date)).ToArray();
-                var remaining = state.Item.Amount - held.Sum(s => s.Amount);
-                var remainingAccounting = state.Item.AmountAccounting - held.Sum(s => s.AmountAccounting);
-                if (remaining != 0m)
-                {
-                    open.Add((state.Item, remaining, remainingAccounting));
-                }
+                string[] currencies = [.. month.Select(m => m.Currency).Distinct(StringComparer.Ordinal).Order(StringComparer.Ordinal)];
+                var activity = Selection.Parse(reads.Use<LedgerItemActivity, string>(
+                    LedgerItemRows.ItemActivity(company, bucket, month.Key),
+                    row => Selection.OfActivityRow(row, currencies, date)));
+                candidates.UnionWith(activity.Entries);
             }
         }
 
-        return open;
+        foreach (var (_, no) in candidates)
+        {
+            var item = reads.Use<OpenItemState, ItemOnDate?>(PaymentStreams.OpenItem(company, no), state => state is null ? null : ItemOnDate.Of(state, date));
+            if (item is { Role: not OpenItemRole.Payment, Reversed: false } && item.PostingDate <= date && item.Remaining != 0m
+                && !string.Equals(item.Currency, baseCurrency, StringComparison.Ordinal))
+            {
+                yield return item;
+            }
+        }
+    }
+
+    /// <summary>
+    /// What a revaluation on a date uses of an item (spec month-end §6 decision 25): a record without collections, so the
+    /// kernel compares it as a value and a change the revaluation does not use (a settlement after the date) does not
+    /// rerun it.
+    /// </summary>
+    /// <param name="DocumentNo">The item's document number.</param>
+    /// <param name="Role">Invoice, credit memo or payment.</param>
+    /// <param name="Party">The party.</param>
+    /// <param name="Account">The control account.</param>
+    /// <param name="Currency">The item's currency.</param>
+    /// <param name="PostingDate">The item's posting date.</param>
+    /// <param name="Reversed">Whether it was reversed on or before the date.</param>
+    /// <param name="Remaining">The amount open on the date, in the item's currency.</param>
+    /// <param name="RemainingAccounting">The amount open on the date, in the base currency at the item's own rates.</param>
+    internal sealed record ItemOnDate(
+        string DocumentNo, OpenItemRole Role, PartyRef Party, string Account, string Currency, DateOnly PostingDate, bool Reversed, decimal Remaining, decimal RemainingAccounting)
+    {
+        public static ItemOnDate Of(OpenItemState state, DateOnly date)
+        {
+            var held = state.Settlements.Where(s => s.PostingDate <= date && !(s.UnappliedOn <= date)).ToArray();
+            return new ItemOnDate(
+                state.Item.DocumentNo,
+                state.Item.Role,
+                state.Item.Party,
+                state.Item.Account,
+                state.Item.Currency,
+                state.Item.PostingDate,
+                state.ReversedOn <= date,
+                state.Item.Amount - held.Sum(s => s.Amount),
+                state.Item.AmountAccounting - held.Sum(s => s.AmountAccounting));
+        }
+    }
+
+    /// <summary>
+    /// The canonical selection a revaluation on a date reads of an open or activity row (spec month-end §6 decision 25): a
+    /// string, as <c>IReadContext.Use</c> compares only values without collections. Entries are
+    /// <c>Currency|yyyy-MM-dd|DocumentNo</c> joined by <c>;</c> in ordinal document-number order; an open row adds
+    /// <c>#</c> and its months as <c>Currency|yyyy-MM</c> joined by <c>;</c> by currency then month. The separators
+    /// <c>| ; #</c> and <c>%</c> are percent-escaped inside a code or number, so any number reads back as written.
+    /// </summary>
+    private static class Selection
+    {
+        /// <summary>The entries in another currency posted on or before the date, and the months in another currency from the date's month on whose earliest posting is on or before it.</summary>
+        public static string OfOpenRow(LedgerOpenItems? row, string baseCurrency, DateOnly date)
+        {
+            var from = LedgerItemRows.FirstOfMonth(date);
+            var entries = (row?.Entries ?? [])
+                .Where(e => !string.Equals(e.Currency, baseCurrency, StringComparison.Ordinal) && e.PostingDate <= date);
+            var months = (row?.Months ?? [])
+                .Where(m => !string.Equals(m.Currency, baseCurrency, StringComparison.Ordinal) && m.Month >= from && m.EarliestPosting <= date)
+                .OrderBy(m => m.Currency, StringComparer.Ordinal)
+                .ThenBy(m => m.Month)
+                .Select(m => Escape(m.Currency) + "|" + m.Month.ToString("yyyy-MM", CultureInfo.InvariantCulture));
+            return Entries(entries) + "#" + string.Join(';', months);
+        }
+
+        /// <summary>The entries in one of <paramref name="currencies"/> posted on or before the date.</summary>
+        public static string OfActivityRow(LedgerItemActivity? row, string[] currencies, DateOnly date) =>
+            Entries((row?.Entries ?? []).Where(e => currencies.Contains(e.Currency, StringComparer.Ordinal) && e.PostingDate <= date));
+
+        /// <summary>The entries (currency, document number) and months (currency, first day) a selection lists.</summary>
+        public static (IReadOnlyList<(string Currency, string DocumentNo)> Entries, IReadOnlyList<(string Currency, DateOnly Month)> Months) Parse(string selection)
+        {
+            var hash = selection.IndexOf('#', StringComparison.Ordinal);
+            var entries = Split(hash < 0 ? selection : selection[..hash])
+                .Select(e => e.Split('|'))
+                .Select(p => (Unescape(p[0]), Unescape(p[2])))
+                .ToList();
+            var months = Split(hash < 0 ? string.Empty : selection[(hash + 1)..])
+                .Select(m => m.Split('|'))
+                .Select(p => (Unescape(p[0]), DateOnly.ParseExact(p[1] + "-01", "yyyy-MM-dd", CultureInfo.InvariantCulture)))
+                .ToList();
+            return (entries, months);
+        }
+
+        private static string Entries(IEnumerable<LedgerItemEntry> entries) =>
+            string.Join(';', entries
+                .OrderBy(e => e.DocumentNo, StringComparer.Ordinal)
+                .Select(e => Escape(e.Currency) + "|" + e.PostingDate.ToString("yyyy-MM-dd", CultureInfo.InvariantCulture) + "|" + Escape(e.DocumentNo)));
+
+        private static string[] Split(string list) => list.Length == 0 ? [] : list.Split(';');
+
+        private static string Escape(string value) =>
+            value.Replace("%", "%25", StringComparison.Ordinal)
+                .Replace("|", "%7C", StringComparison.Ordinal)
+                .Replace(";", "%3B", StringComparison.Ordinal)
+                .Replace("#", "%23", StringComparison.Ordinal);
+
+        private static string Unescape(string value) =>
+            value.Replace("%23", "#", StringComparison.Ordinal)
+                .Replace("%3B", ";", StringComparison.Ordinal)
+                .Replace("%7C", "|", StringComparison.Ordinal)
+                .Replace("%25", "%", StringComparison.Ordinal);
     }
 
     /// <summary>The currencies of the items with their precision (a value read of each currency).</summary>

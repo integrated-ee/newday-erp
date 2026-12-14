@@ -128,6 +128,10 @@ written by the invoice contributor above, in the `sales.post-invoice` step.
 Views: forms `contact.create`, `crm.opportunity`, `crm.interaction`, `sales.quote`; grids `contact.list` and
 `crm.opportunity-list` (section CRM), `sales.quote-list` (section Sales).
 
+**Record existence probe (#745).** `contact`, `opportunity`, `interaction` and `sales-quote` say `GuidIds`: their reads
+parse the id as a GUID and key it in "D" format, so the kernel's key-form probe (provenance sources, the activity log's
+record filter) finds the record by any spelling of the GUID, from one state row, never running the full read.
+
 ## Extension points
 
 - **Fills:** `PersonalDataSlots.Subjects` (`person-data.subjects`, chained) with `ContactPersonalData`: for subject

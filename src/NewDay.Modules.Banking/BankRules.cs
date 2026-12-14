@@ -15,6 +15,20 @@ internal static class BankRules
     public static (string Name, string BaseCurrency, int Decimals)? Company(IReadContext reads) =>
         reads.Use<CompanyState, (string, string, int)?>(FinanceStreams.Company(reads.Context.Company), s => s is null ? null : (s.Name, s.BaseCurrency, s.BaseCurrencyDecimals));
 
+    /// <summary>
+    /// The reason of the suggestion to create a bank account for a statement's IBAN: it quotes the IBAN only when it is one
+    /// (check digits correct), so the agent-visible suggestion never carries other text from the file (#740 review).
+    /// </summary>
+    /// <param name="iban">The statement's IBAN as read from the file.</param>
+    /// <param name="then">What to do after creating the account, ending with a full stop.</param>
+    public static string CreateAccountReason(string? iban, string then)
+    {
+        var compact = BankIdentifiers.Compact(iban);
+        return BankIdentifiers.IsIban(compact)
+            ? $"Create a bank account with IBAN {compact}, {then}"
+            : $"Create a bank account with the statement's IBAN, {then}";
+    }
+
     /// <summary>The refusal for a command whose company does not exist (finance's code).</summary>
     public static TypedError CompanyNotFound() => new(
         FinanceErrors.CompanyNotFound,

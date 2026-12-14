@@ -114,6 +114,10 @@ Nothing here posts to the ledger. A purchase invoice that books an inbound e-inv
 | `e-invoice.outbound-list` | query | Outbound e-invoices of the company (in-memory filter over at most 5000 states). |
 | Sales record extensions | `sales-invoice`, `sales-credit-memo` | Related list "E-invoice" and a "Send e-invoice" action (for a credit memo only when it credits an invoice). |
 
+**Record existence probe (#745).** `inbound-e-invoice` says `GuidIds`: its read parses the id as a GUID and keys it in
+"D" format, so the kernel's key-form probe (provenance sources, the activity log's record filter) finds the record by
+any spelling of the GUID, from one state row, never running the full read.
+
 ## Extension points
 
 Declared extension point `e-invoicing.format` (for the System and modules page). Provider slots, all chained:
