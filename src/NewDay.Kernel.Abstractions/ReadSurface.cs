@@ -448,6 +448,29 @@ public sealed record RecordReadDefinition
     /// <summary>Reads one record of the scope's company by id; null when there is none there.</summary>
     public Func<ReadScope, string, CancellationToken, Task<RecordSnapshot?>> Read { get; }
 
+    /// <summary>
+    /// Finds the stream of one record of the scope's company by id from state rows alone, never running
+    /// <see cref="Read"/> (#745): the stream <c>Read(scope, id)?.Stream</c> names, or null when the read finds no record.
+    /// Null (the default): the record's id is its stream key without the company prefix, as <see cref="RecordLink.Of"/>
+    /// maps a stream back to an id; the probe reads the state row of each such key under the scope's company prefix in
+    /// <see cref="Category"/> (the id itself, or the id escaped as a URI data string), and scans nothing. A type whose read
+    /// maps ids otherwise (normalises them, unescapes them, or composes several streams) declares its own.
+    /// </summary>
+    public Func<ReadScope, string, CancellationToken, Task<StreamId?>>? Locate { get; init; }
+
+    /// <summary>
+    /// Whether one record of the scope's company exists and which stream it is, read from its state row only (#745): what a
+    /// provenance source or the activity log's record filter needs, without the work a full <see cref="Read"/> may do
+    /// (committed reads, provider slots). Same answer as <c>Read(scope, id)?.Stream</c>; another company's or tenant's
+    /// record is not found.
+    /// </summary>
+    /// <param name="scope">The caller's company read scope.</param>
+    /// <param name="id">The record's id, as <see cref="Read"/> takes it.</param>
+    /// <param name="cancellationToken">Cancels the call.</param>
+    /// <returns>The record's stream, or null when the scope's company has no such record.</returns>
+    public Task<StreamId?> LocateAsync(ReadScope scope, string id, CancellationToken cancellationToken = default) =>
+        throw new NotImplementedException("#745: the record existence probe is not implemented yet.");
+
     /// <summary>The field shown as the title (camelCase name).</summary>
     public string TitleField { get; init; } = "name";
 
