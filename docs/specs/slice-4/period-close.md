@@ -166,7 +166,7 @@ Givens: tax returns K1 — Demo OÜ (EE) with the returns TEST (monthly) and KMD
 ## Added for #318 (the close reads only what can still block; a plan footprint limit)
 
 **Status.** Draft by the #318 spec author, 14 Dec 2026, from the orchestrator's decisions after an architect review;
-revised the same day after the `code-reviewer` spec review (B1, M1–M5, minors 1–13). Waits for `villem-approved` like
+revised the same day after the `code-reviewer` spec review (B1, M1–M5, minors 1–13) and its re-review. Waits for `villem-approved` like
 the rest of this spec.
 
 **The bug.** `period.close` crashes on a big company. Reproduced on the PostgreSQL kernel with every shipped module, on
@@ -231,11 +231,17 @@ The decisions continue the numbering of "Open questions (decided)" at the end of
       by the two new error codes (`kernel.plan-too-large`, decision 18's `kernel.locks-exhausted`) and their texts;
       the implementation PR regenerates them.
     - **The default is 5,000** (`CommandPlan.DefaultMaxPlanFootprint`). Before fixing it, the implementer measures the
-      largest footprint of any plan in the existing test suites (both kernels), and on the demo company (the generated
-      24-month company) of `period.close`, `revaluation.post`, the year-end close and the cost adjustment. The
-      migration tool's largest plans are measured only if they can be replayed locally, never against production. The
-      figures go in the PR and in `docs/system/components/Kernel.md`. The default must stay at least twice the largest
-      measured footprint. If twice the maximum is above 5,000, the implementer stops and the issue gets
+      largest footprint of:
+      - every plan in the test suites on `main` before #318 (both kernels), excluding the `Category=Performance` tests;
+      - on the demo company (the generated 24-month company): `period.close`, `revaluation.post`, the year-end close and
+        the cost adjustment;
+      - the migration tool's largest plans, only if they can be replayed locally, never against production.
+
+      It is measured with decisions 19 and 20 in place (the close and the revaluation as they read after #318). The
+      tests added by #318 are not part of the measurement: the limit tests (PC70–PC76, PC91, PC92) set their own limit,
+      and the performance scenarios are bounded on their own (PC95 is expected near 2,600 names; its absolute lock
+      bound covers it, not the twice-the-maximum rule). The figures go in the PR and in
+      `docs/system/components/Kernel.md`. The default must stay at least twice the largest measured footprint. If twice the maximum is above 5,000, the implementer stops and the issue gets
       `needs-villem` with the figures; no test is changed to fit under the default. The default is never raised above
       7,800, the number of locks a default server's lock table is sized for (64 per transaction × its 122 backend
       slots).
@@ -278,16 +284,21 @@ The decisions continue the numbering of "Open questions (decided)" at the end of
       dates only, in ordinal order of the code, never a name or an amount. The implementer may rename the categories
       and logs it on #194.
       - `projects.wip-open/{company}:{bucket}`: per project of the bucket, `UnbilledEntries` (a count) and `WipPosted`
-        (a flag). Every event that changes whether an entry is unbilled adds `IsUnbilled(After) − IsUnbilled(Before)`
-        of that entry to its project's count (`IsUnbilled` is the test the `projects.unbilled` fold applies), so the
-        count always equals the number of entries in the project's `projects.unbilled` row. `WipPosted` is "posted WIP
-        is not 0", taken from the project ledger's state after each event that changes the ledger. A project is listed
+        (a flag). The events that write it are the approval of a billable entry, an entry's reversal, an entry invoiced
+        or credited, and a WIP posting that changes the flag; a rejection never does (a rejected entry was never
+        unbilled). Each entry event adds `IsUnbilled(After) − IsUnbilled(Before)` of that entry to its project's count
+        (`IsUnbilled` is the test the `projects.unbilled` fold applies), so the count always equals the number of
+        entries in the project's `projects.unbilled` row. `WipPosted` is "posted WIP is not 0", taken from the project
+        ledger's state after the WIP posting. A project is listed
         while its count is not 0 or its flag is set, and leaves the row when both are clear. This gives (a) and (b).
       - `projects.invoiced-month/{company}:{yyyy-MM}:{bucket}`: per project of the bucket with an invoice posted in that
         month, the latest posting date of its invoices in that month. Never shrinks: a credit memo does not remove a
         project. This gives (c): only entries dated after E are candidates.
       - `projects.invoiced-months/{company}:{bucket}`: the months for which an `invoiced-month` row of the bucket
-        exists. Never shrinks.
+        exists. Never shrinks. Its key is emitted on a project's first invoice in a month, which the project ledger's
+        state before the event shows (no invoice of that project posted in that month yet). The kernel then rewrites
+        the row and bumps its version even when its content does not change (another project of the bucket already
+        listed the month), so such an invoice takes an exclusive lock on the bucket's index row.
       - `projects.billing-plans/{company}:{bucket}`, a record projection (ADR 0023) of the project records: for each
         fixed-price or milestone project of the bucket, the codes of its billing plan lines in its current version. A
         project changed to time and materials, or whose plan becomes empty, leaves the row.
@@ -298,9 +309,13 @@ The decisions continue the numbering of "Open questions (decided)" at the end of
         basis 14695981039346656037, prime 1099511628211, as `LockSet`), modulo 16, written as two digits `00` to `15`.
         Stable across processes and versions; never `string.GetHashCode`. Changing the hash or the bucket count is a
         refold.
-      - **No key without a change.** A key function returns no key for an event that changes neither a row's
+      - **State-aware keys.** `wip-open`, `invoiced-month`, `invoiced-months` and `plan-invoiced` are registered with
+        decision 20's state-aware key overload (the key function sees the states before and after the event).
+      - **No key without a change.** For the content rows (`wip-open`, `invoiced-month`, `plan-invoiced`, and decision
+        20's `fx-open` and `fx-closed`) a key function returns no key for an event that changes neither a row's
         membership nor anything the row stores (a count, a flag, a latest date, a code list), so such an event writes
-        no row and takes no lock on one.
+        no row and takes no lock on one. The month index rows follow their own rule (above and in decision 20): a row
+        that is keyed is always rewritten and its version bumped, even when its content stays the same.
     - **The provider.** `WipCloseBlockers` reads the company's posting setup and accounting currency as today, then the
       16 `wip-open` rows, the 16 `invoiced-months` rows and, for each bucket, the `invoiced-month` rows of the months it
       lists from month(E) on, and the 16 `billing-plans` and 16 `plan-invoiced` rows. The candidates are the projects
@@ -321,10 +336,11 @@ The decisions continue the numbering of "Open questions (decided)" at the end of
     - **Concurrency.** Every row the candidates come from is in the close's read set, and a change that makes a project
       a candidate writes one of them (an approval writes `wip-open`, a new fixed-price project writes
       `billing-plans`, an invoice writes `invoiced-month`). So a close decided before such a change commits reruns
-      (K4), as in PC9 and PC37. The cost on the write side: an entry approval, rejection, reversal, invoice or credit
-      memo now also takes an exclusive lock on one of 16 `wip-open` rows per company, and a project invoice on one of
-      16 `invoiced-month` rows of its month (and the bucket's `invoiced-months` row), so two such commands on projects
-      of the same bucket serialise on that row.
+      (K4), as in PC9 and PC37. The cost on the write side: the approval of a billable entry, an entry's reversal, an
+      invoice or credit memo of entries, and a WIP posting that changes the flag now also take an exclusive lock on
+      one of 16 `wip-open` rows per company, and a project invoice on one of 16 `invoiced-month` rows of its month
+      (and, on the project's first invoice in that month, the bucket's `invoiced-months` row), so two such commands
+      on projects of the same bucket serialise on that row.
 20. **Revaluation reads only items open at E.**
     - **Which items can be open at E.** Today `Revaluations.OpenItemsOn` reads every invoice and credit memo of the
       currency ever posted, month by month from the first period, through the append-only `ledger.currency-items`. An
@@ -341,17 +357,22 @@ The decisions continue the numbering of "Open questions (decided)" at the end of
         date)`, the latest date being the latest of the item's settlement posting dates, unapplication dates and
         reversal date, and the month that date's month. An item with none of these dates (never open) is in no row.
       - `ledger.fx-closed-months/{company}:{currency}:{bucket}`: the months for which an `fx-closed` row of the bucket
-        exists. Never shrinks.
+        exists. Never shrinks. Its key is emitted whenever an item enters an `fx-closed` month row; the row is then
+        rewritten and its version bumped even when the month was already listed.
 
       An event that changes an item's open state or its latest date moves it, in the same fold, out of its old row and
-      into its new one; an event that changes neither gives no key (decision 19, no key without a change). Items in
+      into its new one; an event that changes neither gives no key for `fx-open` or `fx-closed` (decision 19, no key
+      without a change). Items in
       the base currency are listed too, as in `ledger.currency-items` (the fold does not know the base currency);
       revaluation never reads their rows.
     - **The read.** `OpenItemsOn` reads, per foreign currency, the 16 `fx-open` rows, the 16 `fx-closed-months` rows
       and, for each bucket, the `fx-closed` rows of the months it lists from month(E) on; the candidates are the items
       in `fx-open` and those in `fx-closed` with a latest date after E. Then it reads each candidate's open item and
       applies today's as-of test unchanged (posted on or before E, not reversed on or before E, remaining as of E not
-      0). Reading the months from the index also covers dates outside the calendar (decision 19). `Compute` is
+      0). It also keeps today's calendar filter, so the result equals the full scan exactly: a company without a
+      period calendar has no items to revalue, and an item posted before the first day of the month in which the
+      calendar's first period starts is skipped (today's month loop starts there). Reading the months from the index
+      also covers settlement dates outside the calendar (decision 19). `Compute` is
       unchanged, so this applies to `revaluation.post` and to both revaluation blockers (`revaluation.not-posted`,
       `revaluation.rate-missing`) alike. `ledger.currency-items` is no longer read; it is removed when nothing else
       reads it.
@@ -360,8 +381,12 @@ The decisions continue the numbering of "Open questions (decided)" at the end of
       overload whose key function receives the `SyncFoldInput` (stream, event, the stream's state before and after the
       event) and returns zero or more row keys, and whose fold receives the key and the input; so one event can take an
       item out of one row and into another. Same guarantees as the other synchronous projections: written in the commit
-      transaction, in the read set of whoever reads the row, rebuilt identically by replay. It gets an ADR, the next free
-      number in `docs/adr` (0044 at the time of writing), written with the implementation.
+      transaction, in the read set of whoever reads the row, rebuilt identically by replay. Decision 19's `wip-open`,
+      `invoiced-month`, `invoiced-months` and `plan-invoiced` use the same overload. The call sites that today assume a
+      row key follows from the stream and the event alone pass the states before and after the event too:
+      `ModuleCatalog.SyncProjectionRowsOf`, as `PlanRunner` calls it for the list index check (PlanRunner.cs:909) and
+      `KernelHistory` for its folds (KernelHistory.cs:611). It gets an ADR, the next free number in `docs/adr` (0044 at
+      the time of writing), written with the implementation, which covers those call sites.
     - **Cost.** Per created foreign currency 32 rows (16 `fx-open`, 16 `fx-closed-months`), even with no items, plus
       the `fx-closed` rows that exist from month(E) on (at most 16 per month), and one stream per candidate. Items
       settled before month(E) are never read, and those settled in month(E) on or before E cost only their row.
@@ -411,7 +436,7 @@ Givens: a toy module with `toy.read-many` (reads `toy.s/1` … `toy.s/n` and app
 | PC74 | No option set; an in-memory host (or simulate only) with `Kernel:MaxPlanFootprint` 7,000 | Read `IPlanLimits.MaxPlanFootprint`; `toy.read-many` n = 6,000 and n = 7,000 | 5,000 without the option and 7,000 on the host; on the host n = 6,000 succeeds and n = 7,000 is refused with `limit` 7,000 |
 | PC75 | PostgreSQL, limit 20; servers with `max_locks_per_transaction` 64 and 1,000; also with `toy.s/1` hot (lock-first) | `toy.read-many` n = 20 | The same refusal on every server; the `BetweenPhases` and `BeforeCommit` hooks never run for it, and no advisory lock is held for it while the call runs (the `pg_locks` sampler, or a lock counter, sees none); the next command commits normally |
 | PC76 | PostgreSQL server of its own whose shared lock table is smaller than the plan needs (for example `max_locks_per_transaction` 10 and `max_connections` 20, with the test's connection pool sized to fit 20); default limit; control: a plain transaction taking 3,000 advisory locks on that server fails with 53200 | `toy.read-many` n = 3,000 (under the limit) | Refused `kernel.locks-exhausted` (field null, rule `lock-table-full`, args `command` `toy.read-many`, `locks` the plan's lock count); nothing written; nothing thrown; executing it again with the same ids runs again (gets the same refusal); a small command then commits |
-| PC92 | Limit 20; (i) a toy decision rule (rule binding) whose provider reads `toy.s/1…25`, bound to a toy command; (ii) a toy Wasm validator on a toy command whose host reads go to `toy.s/1…25` | Execute and simulate each toy command | Both refused `kernel.plan-too-large` (rule `plan-footprint`, `limit` 20, `command` the step's contract name), never `kernel.rule-provider-failed`, `kernel.policy-facts-failed` or `plugin.host-function-failed`; nothing written |
+| PC92 | Limit 20; (i) a toy decision rule (rule binding) whose provider reads `toy.s/1…25`, bound to a toy command; (ii) a Wasm validator test fixture (the existing `TestHooksWasm` if it can make 25 host reads of given names, otherwise a new one) on a toy command, reading `toy.s/1…25` | Execute and simulate each toy command | Both refused `kernel.plan-too-large` (rule `plan-footprint`, `limit` 20, `command` the step's contract name), never `kernel.rule-provider-failed`, `kernel.policy-facts-failed` or `plugin.host-function-failed`; nothing written |
 
 ### 7. Projects: only candidates are read
 
@@ -440,6 +465,7 @@ Givens: §2's (month-end §4: SI-1 to C 124.00 USD and PI-1 from V 1000.00 USD, 
 | PC85 | §2's givens; SI-1 paid in full by a payment dated 10 Dec (December open) | `revaluation.post` 30 Nov | Lists SI-1 (remaining 124.00 as of 30 Nov) and PI-1, as the full scan: SI-1 is in `fx-closed` USD 2026-12 as (SI-1, 10 Dec) and so a candidate. After the settlement is unapplied on 12 Dec, SI-1 is in `fx-open` again and no longer in `fx-closed` |
 | PC86 | PC60, PC61, PC62 and PC63 givens | As those scenarios | Unchanged results: a settlement or credit memo dated in November recorded after RV-1 still makes it stale. SI-1 settled by 30 Nov is in `fx-closed` USD 2026-11 with a date not after E, so it is no longer a candidate, and RV-1 lists an item the computation no longer gives |
 | PC87 | Property, in memory: random USD and EUR invoices and credit memos, payments, applications of payments and credit memos, unapplications, payment reversals, credit memo reversals and USD rate corrections, all dated September to December | After each sequence, `Compute` for every day of September to December | The candidate-based `Compute` equals the full scan's (items, figures and missing currencies), so `revaluation.post` and the revaluation blockers do too |
+| PC96 | Company K without a period calendar, with the ledger setup and USD rates: SI-9 (100.00 USD) posted 5 Nov 2025 at 0.92 to C, never paid; USD 0.95 on 30 Nov 2026 | Simulate `revaluation.post` 30 Nov 2026 before the calendar exists; create the calendar of 2026 (its months); simulate `revaluation.post` 30 Nov 2026 again | Both give what the full scan gives today: before the calendar `revaluation.nothing-to-revalue` (no calendar, no items), and after it SI-9 is not revalued, because it was posted before the month of the calendar's first period. SI-9 is still in `fx-open` USD |
 | PC88 | `PersonalDataInventory` and PC84's rows | — | The `fx-open`, `fx-closed` and `fx-closed-months` row types hold no personal-data member; no row holds C's or V's name |
 
 ### 9. Scale guard on PostgreSQL (the #318 test)
@@ -484,6 +510,10 @@ moves to PC95, with an absolute bound.
     invoices and one per invoice (`WipHandlers.Wip`): closing a month late, after much of it was invoiced, costs
     entries, not projects.
   - Every created foreign currency costs 32 row reads (`fx-open`, `fx-closed-months`), even with no items.
+  - The base currency's `fx-open` rows hold every open base-currency invoice and credit memo (the fold cannot know the
+    base currency), so they grow with all open EUR items, and every EUR invoice and every settlement that closes one
+    rewrites one of their 16 rows (and the matching `fx-closed` and `fx-closed-months` rows). Revaluation never reads
+    them; the cost is on the write side.
   - Inventory's cost blocker reads about 3 streams per item and location ever; manufacturing's pending directory, and
     the open sets that banking and e-invoicing read, grow with each period's volume; recurring journals read the
     template postings of two periods (follow-ups).
