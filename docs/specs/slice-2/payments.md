@@ -158,6 +158,77 @@ USD with rate 0.92 from 1 Nov. SI-1 in USD: 1 × 100.00 + 24 % = 124.00 USD, 114
 | Y71 | Y50 | `explain` the 3510 line | Facts: `settlement.id` (source: the settlement), one `settlement.item` per item (`PR-1: -124.00 USD, -117.80 EUR`, `SI-1: 124.00 USD, 114.08 EUR`; source: the item), `settlement.realized` `3.72` |
 | Y72 | Y11 | `explain` C's balance on 1200 | 0.00 from the entries SI-1 and PR-1, each with its command and actor |
 
+### The entry says what it is (#277)
+
+*Amendment, 14 Dec 2026 (#277, from the review of #272).* A payment command can post up to three entries with the
+payment's number: the payment's own, a settlement's realised exchange difference and a settlement's write-off. Explain
+tells them apart by their lines. `PaymentLineExplainer.IsPaymentEntry` takes any two-line entry with the bank account
+(no party) and the control account (the party) as the payment's. When the bank account is also the realised gain or
+loss account (`payment-setup.set` allows that: those accounts need direct posting only) or a write-off account, a
+settlement entry has the same lines. Its lines then get the payment's facts as well as the settlement's. Now the
+entries are marked.
+
+**Decisions.**
+
+1. **The marker is on the journal entry: a new kernel member `JournalEntry.Role`.** It is an optional code that the
+   posting module owns, lowercase and dotted (`payments.payment`). The kernel stores it with the entry and gives it no
+   meaning. It is modelled on the one kernel concept that already marks an entry, `JournalEntry.Closing`
+   (year-end-close decision 5). Like `Closing`, it is the constructor's last optional parameter (after `closing`),
+   `Reverse` keeps it, `journal_entry` stores it, and `JournalEntryOutcome` and `ExplainedEntry` carry it.
+   `JournalEntryBuilder` gets `Role(code)`. The two other places a marker could go both fail:
+   - *A member on the event* (`PaymentRecorded`) cannot name an entry. An entry gets its sequence only at commit, and
+     an explainer sees one entry and the command's events, not where that entry sits among the command's entries. The
+     member would have to be a position, which the kernel would first have to expose. It would also depend on posting
+     order: a contributor's entry or a reordered handler would move it without anyone noticing.
+   - *The posting copied into the event* (`PaymentRecorded` carrying its entry) duplicates the ledger in the event
+     store. Explain would still match by content, and content can be identical: a payment made of 100.00 and a
+     write-off of 100.00 on a vendor item, both on the same two accounts, have the same lines.
+
+   The role is on the entry while it is being decided, so simulate and the party texts of uncommitted steps
+   (`PartyLineNames`, ADR 0024) see the same role that commit stores. The kernel checks only the role's form: two or
+   more dot-separated segments of lowercase letters, digits and hyphens, each starting with a letter, at most 64
+   characters. Anything else throws `ArgumentException` when the entry is built, because it is a bug in the posting
+   rule. The kernel does not check the prefix. Payments also posts entries inside other modules' commands (a credit
+   memo's settlement), so the command's module does not tell who built the entry.
+2. **Payments marks every kind of entry it posts.** The payment's own entry is `payments.payment`
+   (`PaymentHandlers.PaymentEntry`: received, made and both refunds). A settlement's realised exchange difference is
+   `payments.exchange-difference` (`Settlements.ExchangeEntry`). A settlement's write-off is `payments.write-off`
+   (`WriteOffs.Entry`). This holds wherever they are posted, also inside sales' and purchases' credit memo commands.
+   Reversals keep the role, as they keep `Closing`, because a reversal is still that kind of entry. The reversing
+   command's events (`payments.payment-reversed`, `payments.settlement-unapplied`) say that it is a reversal, as E11
+   and E12 already read them. No other module's entries get a role in this change.
+3. **When an entry has a role, explain uses only the role.** `PaymentLineExplainer` gives the payment's facts (E9,
+   E10) only to an entry with role `payments.payment` and the payment's number, posted by the command that recorded
+   the payment. `SettlementLineExplainer` gives Y71's facts only to `payments.exchange-difference` and the write-off
+   facts (fx-payments-write-off WO12) only to `payments.write-off`. The shape of the lines is not checked for an entry
+   that has a role.
+4. **Old entries keep the shape rule.** Entries committed before this change have no role, and they never get one.
+   The kernel migration adds a nullable `role` column to `journal_entry` and writes no row: the table is append-only,
+   and filling the column would rewrite posted history (design rule 4). No event changes, so nothing is upcast. For an
+   entry without a role, explain falls back to today's rules: `IsPaymentEntry`, `SettlementLineExplainer`'s
+   `IsExchangeEntry` and its write-off line match. On those entries the coinciding-accounts case stays ambiguous, as
+   it is today.
+5. **Contracts.** No event gains a member, so the schemas of `payments.payment-recorded`, `payments.settlement-applied`
+   and every other event stay the same, with no new schema version and no upcaster. Three records gain one optional,
+   nullable member each:
+   - `JournalEntry.Role`;
+   - `JournalEntryOutcome.Role`: simulate and execute results, over REST and MCP;
+   - `ExplainedEntry.Role`: `POST /explain` and the MCP `explain` tool.
+
+   The generated contracts (`contracts/openapi.json`, `contracts/mcp-tools.json`, `web/src/api/generated/openapi.ts`)
+   and `docs/system/reference/` are regenerated in the same PR, never edited by hand. The web app does not show the
+   role in this change.
+
+| # | Given | When | Then |
+| --- | --- | --- | --- |
+| Y73 | Y50 committed; WO2 committed (write-off setup of fx-payments-write-off); PR-1 of Y10 reversed (Y47) | Read the entries back (Postgres and the in-memory kernel); build a `JournalEntry` with role `Payments`, `payments`, `payments..payment` or 65 characters | Role `payments.payment` on Y50's payment entry PR-1, `payments.exchange-difference` on its exchange entry, `payments.write-off` on WO2's write-off entry, and `payments.payment` on Y47's reversing entry. The roles read back exactly as posted. Sales invoice SI-1's entry has no role (null). Each malformed role throws `ArgumentException` when the entry is built |
+| Y74 | Y50's givens, but `payment-setup.set` with realised gains account 1020 (the bank account) | Received 124.00 USD on 20 Nov to bank 1020, applying SI-1; explain every line of both PR-1 entries | Payment entry (role `payments.payment`): 1020 +117.80, 1200 −117.80 (party C). Its lines get the payment's facts only: E9's `payment.no` PR-1, `payment.direction` received and `payment.amount` 124.00, plus E6's USD currency and rate; the 1200 line also gets `party.name` and `payment.applied-to` SI-1. No `settlement.*` fact. Exchange entry (role `payments.exchange-difference`): 1200 +3.72 (party C, source 0.00 USD), 1020 −3.72. Its lines get Y71's facts only (`settlement.id`, `settlement.item` PR-1 and SI-1, `settlement.realized` 3.72) and no `payment.*` fact. Before this change the exchange entry's lines also got the payment's facts. The same with `payment.record-made` V, PI-1 in USD at a loss, and realised losses account 1020 |
+| Y75 | Entries without a role, as committed before this change: Y11's payment entry PR-1, and Y50's payment and exchange entries | Explain their lines | Exactly what E9 and Y71 say today, found by the shape rules. The kernel's migration test seeds the rows with the previous schema's insert and then migrates: the rows read back with role null, and no row is changed. The explainers' unit tests give them a `PostedEntry` whose entry has no role. In the Y74 layout without roles, the exchange entry's lines still get both sets of facts (the known limit, decision 4) |
+| Y76 | Y74 committed | `settlement.unapply` the settlement on 21 Nov; then `payment.reverse` PR-1 on 21 Nov | The reversing exchange entry has role `payments.exchange-difference`, and each line gets only `reversal.of` = the settlement id (E12). The reversing payment entry has role `payments.payment`, and each line gets only `reversal.of` PR-1 (E11), with no `payment.no` and no `settlement.*` facts. Reversing a payment whose entry has no role (Y75) posts a reversal with role `payments.payment` (the entry is rebuilt from the event), and its explain is E11 |
+| Y77 | Y74's givens | Simulate Y74, then execute it | The simulation shows the two entries with `role` `payments.payment` and `payments.exchange-difference`, the same lines and the same line texts (ADR 0024) as the execution returns and the kernel stores. The simulation writes nothing. A retry with the same command id is a duplicate and posts no third entry |
+| Y78 | The host with the demo company; Y74 committed | The MCP `explain` tool (`kind: line`) and `POST /explain` (REST), as the same accountant, on the payment entry's 1020 line and on the exchange entry's 1020 line | Both surfaces return Y74's facts, in the same order, with equal code, label, value and source on every fact. Each `ExplainedEntry` carries its `role`. The payment line has no `settlement.*` fact and the exchange line has no `payment.*` fact (API/MCP parity as E35) |
+| Y79 | E14's random sequences, also over companies whose realised gains, realised losses or write-off accounts equal the bank account | Explain every line | Every entry the payments module posts has one of the three roles, and every other entry has none. `payment.*` facts appear only on `payments.payment` entries of the recording command; `settlement.id` appears only on `payments.exchange-difference` and `payments.write-off` entries. No line gets both |
+
 ## 7. Screens and MCP
 
 | # | Given | When | Then |
