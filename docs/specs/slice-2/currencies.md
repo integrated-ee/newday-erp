@@ -713,3 +713,5 @@ Each needs `villem-approved` with this section.
 - **Old records open no streak (decisions 2 and 6).** A record stored before #740 has no stamp, so it neither starts nor continues a streak and the fold keeps `RefusedSince` null: replay and `RebuildProjectionsAsync` then give the state the old kernel stored (X78 (b)), and its item is created at `LastOccurrence` (decision 6's fallback).
 - **The index (decision 8).** `schedule.open-refusals` is partitioned by `ListKeys.Company(company)`.
 - **`storedErrors` is not a column.** `ScheduleRunRow.StoredErrors` carries `[Hidden]`; run rows have no record view of their own, so it only keeps the field off list columns.
+- **X79.** It covers `get_history` and `activity.list`; "explain of the old `schedule.record-run` audit record" is dropped, since MCP explain targets cannot reach audit records. For `activity.list` it suffices that no message or reason text appears.
+- **Registration (decision 8).** `NewDayHost` registers `ScheduleQueueSource` only on hosts with a database, next to the `ScheduleWorker`.

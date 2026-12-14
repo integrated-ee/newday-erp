@@ -2,40 +2,91 @@ using NewDay.Kernel;
 
 namespace NewDay.Contracts;
 
-// STUB (#740, #741, docs/specs/slice-2/currencies.md §8.2): public signatures only, so the tests compile and fail.
-
-/// <summary>
-/// A code's English catalogue text filled from args (spec currencies §8 decision 9): the same catalogue the UI
-/// metadata's <c>messages</c> are built from. <c>{name}</c> and <c>{name:kind}</c> take the arg's raw invariant value; an
-/// optional part <c>[…]</c> is shown only when it has all its args; a missing arg fills as empty text; a code without a
-/// text gives the code itself.
-/// </summary>
-public sealed class ErrorTexts
-{
-    private ErrorTexts()
-    {
-    }
-
-    /// <summary>The texts of the codes the catalog's modules declare.</summary>
-    /// <param name="catalog">The installed modules.</param>
-    public static ErrorTexts For(ModuleCatalog catalog) => throw new NotImplementedException("#741: ErrorTexts.For");
-
-    /// <summary>The English text of <paramref name="code"/> filled from <paramref name="args"/>; the code itself when it has no text.</summary>
-    /// <param name="code">The error code.</param>
-    /// <param name="args">The args by name, or null.</param>
-    public string Fill(string code, IReadOnlyDictionary<string, string>? args) => throw new NotImplementedException("#741: ErrorTexts.Fill");
-}
-
 /// <summary>
 /// The home queue's schedule items (spec currencies §8 decisions 5–8, #740): one item <c>schedule:{code}</c> per
-/// schedule whose latest occurrence was refused while it is open. Reads only.
+/// schedule whose latest occurrence was refused while it is open. It pages the list index
+/// <see cref="ScheduleReadNames.OpenRefusals"/> for the scope's company (at most <see cref="MaxRows"/> entries) and reads
+/// each listed schedule's record: the item is open while the schedule is enabled and its record version equals the stamp
+/// of the run state (<see cref="ScheduleRunState.LastScheduleVersion"/>), or the state has no stamp (a record stored before
+/// #740). The title is built from the catalogue (<see cref="ErrorTexts"/>), never from a stored message. Reads only.
 /// </summary>
 /// <param name="texts">The catalogue texts the titles are built from.</param>
 public sealed class ScheduleQueueSource(ErrorTexts texts) : IQueueSource
 {
+    /// <summary>The most index entries a read pages, as the schedule list reads at most this many schedules.</summary>
+    public const int MaxRows = 5000;
+
+    private const int PageSize = 500;
+
+    private static readonly QueueActor Scheduler = new("system", "Scheduler");
+
+    private static readonly string UpdateCommand = ContractNameAttribute.Of(typeof(UpdateSchedule))!;
+
     private readonly ErrorTexts _texts = texts ?? throw new ArgumentNullException(nameof(texts));
 
     /// <inheritdoc />
-    public Task<IReadOnlyList<QueueItemResponse>> ItemsAsync(ReadScope scope, CancellationToken cancellationToken = default) =>
-        throw new NotImplementedException("#740: ScheduleQueueSource.ItemsAsync" + (_texts is null ? "" : ""));
+    public async Task<IReadOnlyList<QueueItemResponse>> ItemsAsync(ReadScope scope, CancellationToken cancellationToken = default)
+    {
+        ArgumentNullException.ThrowIfNull(scope);
+        if (scope.Company.Value == Guid.Empty)
+        {
+            return [];
+        }
+
+        var items = new List<QueueItemResponse>();
+        var read = new ListIndexRead(ScheduleReadNames.OpenRefusals, ListKeys.Company(scope.Company), PageSize) { Descending = true };
+        for (var seen = 0; seen < MaxRows;)
+        {
+            read = read with { Limit = Math.Min(PageSize, MaxRows - seen) };
+            var page = await scope.State.ListIndexAsync(scope.Tenant, read, cancellationToken).ConfigureAwait(false);
+            foreach (var row in page)
+            {
+                if (row.Row.State is ScheduleRunState state && await ItemAsync(scope, state, cancellationToken).ConfigureAwait(false) is { } item)
+                {
+                    items.Add(item);
+                }
+            }
+
+            seen += page.Count;
+            if (page.Count < read.Limit)
+            {
+                break;
+            }
+
+            read = read with { After = page[^1].Cursor };
+        }
+
+        return items;
+    }
+
+    /// <summary>The item of a listed run state while its refusal is open (decision 5), else null.</summary>
+    private async Task<QueueItemResponse?> ItemAsync(ReadScope scope, ScheduleRunState state, CancellationToken cancellationToken)
+    {
+        if (state.LastOutcome != ScheduleRunOutcome.Refused
+            || (state.LastErrors.Count > 0 && state.LastErrors[0].Code == ApprovalErrorCodes.Rejected)
+            || !Schedules.IsValidCode(state.Code))
+        {
+            return null;
+        }
+
+        // The schedule's side is read, not folded: enabled, and not saved since the refusal was recorded.
+        if (await scope.State.GetStateAsync(scope.Tenant, Schedules.Record(scope.Company, state.Code), cancellationToken).ConfigureAwait(false) is not { State: ScheduleState schedule } record
+            || !schedule.Enabled
+            || (state.LastScheduleVersion is { } stamp && stamp != record.Version))
+        {
+            return null;
+        }
+
+        var first = state.LastErrors.Count > 0 ? state.LastErrors[0].Stored : null;
+        var title = first is null
+            ? $"Schedule {schedule.Name} did not run."
+            : $"Schedule {schedule.Name} did not run: {_texts.Fill(first.Code, first.Args)}";
+        return new QueueItemResponse(
+            "schedule:" + state.Code,
+            title,
+            first?.SuggestedCommand ?? UpdateCommand,
+            Scheduler,
+            state.RefusedSince ?? state.LastOccurrence,
+            "waiting");
+    }
 }
