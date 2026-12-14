@@ -51,13 +51,25 @@ internal sealed class PaymentLineExplainer : ILineExplainer
     }
 
     /// <summary>
-    /// An exchange difference or write-off entry: when its command unapplied a settlement (a command unapplies at most
-    /// one), the entry is that settlement's, reversed. An applied settlement's entry is <see cref="SettlementLineExplainer"/>'s.
+    /// An exchange difference or write-off entry: when its command unapplied a settlement, the entry is that settlement's,
+    /// reversed. <see cref="SettlementUnapplied"/> carries no document number, so the settlement is the one whose
+    /// <see cref="OpenItemUnsettled"/> events in the command include the entry's document (a settlement lists its own
+    /// document among its items, and a reversal keeps the number). A command unapplies at most one settlement; should
+    /// more than one match, the entry gets nothing rather than the wrong settlement. An applied settlement's entry is
+    /// <see cref="SettlementLineExplainer"/>'s.
     /// </summary>
-    private static IEnumerable<ExplainFact> SettlementReversal(LineExplainContext context) =>
-        context.Events.Select(e => e.Event).OfType<SettlementUnapplied>().FirstOrDefault() is { } u
-            ? [SettlementReversalFact(context.Audit.Company, u)]
-            : [];
+    private static List<ExplainFact> SettlementReversal(LineExplainContext context)
+    {
+        var entry = context.Entry.Entry;
+        var unsettled = context.Events.Select(e => e.Event).OfType<OpenItemUnsettled>().ToArray();
+        var matching = context.Events
+            .Select(e => e.Event)
+            .OfType<SettlementUnapplied>()
+            .Where(u => unsettled.Any(i => i.SettlementId == u.SettlementId && string.Equals(i.DocumentNo, entry.DocumentNo, StringComparison.Ordinal)))
+            .Take(2)
+            .ToArray();
+        return matching.Length == 1 ? [SettlementReversalFact(context.Audit.Company, matching[0])] : [];
+    }
 
     /// <summary>
     /// An entry without a kind (decision 5): a payment's entry by its shape (<see cref="IsPaymentEntry"/>), a payment's
@@ -127,7 +139,9 @@ internal sealed class PaymentLineExplainer : ILineExplainer
     /// The reversed exchange shape the events of a command that unapplied <paramref name="unapplied"/> give (decision 5):
     /// two lines, the first with a party and the second without; the first line's amount is the sum of the base amounts
     /// of that settlement's <see cref="OpenItemUnsettled"/> events in the command, and the second line's minus that sum. A
-    /// sum of 0 realised no difference, so there is no exchange entry to have reversed.
+    /// sum of 0 realised no difference, so there is no exchange entry to have reversed. The rule assumes the settlement
+    /// has no write-offs (a written-off part would be in the sum but not in the exchange entry); that holds for its only
+    /// caller, the on-posting settlement of a credit memo undone by the memo's reversal.
     /// </summary>
     private static bool IsReversedExchangeEntry(JournalEntry entry, SettlementUnapplied unapplied, IReadOnlyList<RecordedEvent> events)
     {

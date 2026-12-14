@@ -31,12 +31,21 @@ internal sealed class SettlementLineExplainer : ILineExplainer
         };
     }
 
-    /// <summary>The settlement the command applied with the entry's document number, or null.</summary>
-    private static SettlementApplied? Applied(LineExplainContext context) =>
-        context.Events
+    /// <summary>
+    /// The settlement the command applied with the entry's document number, or null. A command applies at most one
+    /// settlement; should two share the number, the entry cannot be told apart and gets nothing rather than the wrong
+    /// settlement's facts.
+    /// </summary>
+    private static SettlementApplied? Applied(LineExplainContext context)
+    {
+        var matching = context.Events
             .Select(e => e.Event)
             .OfType<SettlementApplied>()
-            .FirstOrDefault(s => string.Equals(s.DocumentNo, context.Entry.Entry.DocumentNo, StringComparison.Ordinal));
+            .Where(s => string.Equals(s.DocumentNo, context.Entry.Entry.DocumentNo, StringComparison.Ordinal))
+            .Take(2)
+            .ToArray();
+        return matching.Length == 1 ? matching[0] : null;
+    }
 
     /// <summary>
     /// A write-off entry's line: the write-off it belongs to by the layout of <see cref="WriteOffs.Entry"/> (for each

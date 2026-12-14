@@ -262,9 +262,10 @@ entries say what kind they are.
      - `ExplainedEntryOutcome` (`ExplainWire.cs`), in `POST /explain` and the MCP `explain` tool.
    - **What does not carry the kind:** `JournalLine`, `JournalLineRow`, `AccountLine`, `GlDetailPage`,
      `ExplainedLine`, `ExplainedLineOutcome`, `PeriodBalance`, and anything exported from them.
-   - **Generated files.** `contracts/openapi.json`, `contracts/mcp-tools.json`, `web/src/api/generated/openapi.ts`
-     and `docs/system/reference/` are regenerated in the same PR, never edited by hand. `contracts/ui-metadata.json`
-     does not change.
+   - **Generated files.** They are regenerated in the same PR, never edited by hand. `contracts/openapi.json` gains the
+     optional `kind` on both records. `contracts/mcp-tools.json`, `web/src/api/generated/openapi.ts` and
+     `docs/system/reference/` are regenerated and checked; they do not change because neither record appears in them.
+     The content of `contracts/ui-metadata.json` does not change; its `version` fingerprint moves with the contract set.
    - **Web app.** It does not show the kind in this change.
 7. **System documentation, in the same PR:**
    - `docs/system/components/Kernel.Abstractions.md`: `JournalEntry.Kind`, beside *Closing entries*;

@@ -264,7 +264,9 @@ event is the one in the same command with the entry's document number: `payments
 gets the payment's facts (E9, E10) and with `PaymentReversed` `reversal.of` the payment (E11);
 `payments.exchange-difference` with `SettlementApplied` gets Y71's facts and `payments.write-off` WO12's on every line
 (control line included, mapped to the write-offs by `WriteOffs.Entry`'s layout); either of them with
-`SettlementUnapplied` gets `reversal.of` the settlement (E12). Any other kind gets no payments facts. So a settlement
+`SettlementUnapplied` gets `reversal.of` the settlement (E12), the one whose `payments.item-unsettled` events in the
+command include the entry's document. Any other kind gets no payments facts. A command applies or unapplies at most
+one settlement; should two match an entry, it gets no settlement facts rather than the wrong ones. So a settlement
 entry whose lines equal a payment's (the bank account is also the realised gain, loss or write-off account) gets only
 the settlement's facts, and its party line no longer shows the party name (ADR 0024).
 
