@@ -16,8 +16,11 @@ using NewDay.Modules.Finance;
 using NewDay.Modules.Payments;
 using NewDay.Modules.Purchasing;
 using NewDay.Modules.Sales;
+using System.Text.Json.Nodes;
+using NewDay.Host.Tests.Identity;
 using Npgsql;
 using static NewDay.Host.Tests.Identity.ReadSurface;
+using static NewDay.Host.Tests.McpAgentSession;
 
 namespace NewDay.Host.Tests;
 
@@ -38,6 +41,9 @@ public sealed class ScheduleRefusalHostTests(Postgres postgres) : IClassFixture<
     private const string OldMessage = "Customer Mari Maasikas is blocked: no new invoices.";
     private const string OldReason = "Unblock the customer if new invoices are allowed again.";
     private const string OldText = "customer.blocked (customerId): " + OldMessage;
+
+    /// <summary>M: a natural-person customer (no registration or VAT number), zero balance, never billed (X80).</summary>
+    private static readonly Guid M = new("00000000-0000-4000-8000-0000000740a1");
 
     private static readonly DateTimeOffset Occurrence = new(2026, 11, 11, 4, 0, 0, TimeSpan.Zero);
 
@@ -153,6 +159,7 @@ public sealed class ScheduleRefusalHostTests(Postgres postgres) : IClassFixture<
         {
             await GivenAsync(kernel, Demo, EstonianDemoCompany.Plan(Demo, 2026));
             await GivenAsync(kernel, Demo, BillSchedule());
+            await GivenAsync(kernel, Demo, new NewDay.Modules.Sales.CreateCustomer(Guid.NewGuid(), M, MariMaasikas, EstonianPostingGroups.Domestic, VatTreatment: PartyVatTreatment.Domestic));
             var record = new RecordScheduleRun(Guid.NewGuid(), Bill, Occurrence, ScheduleRunOutcome.Refused, Schedules.PlanId(Tenant, Company, Bill, Occurrence), [ScheduleRunError.Of(Blocked)]);
             var result = await kernel.ExecuteAsync(Scheduler, CommandPlan.Of(record), Ct);
             Assert.True(result.Committed, "Test setup: the refusal must be recorded; got " + KernelJson.Canonical(result.Errors));
@@ -251,5 +258,120 @@ public sealed class ScheduleRefusalHostTests(Postgres postgres) : IClassFixture<
         Assert.Equal(1L, state.LastScheduleVersion);
         // The old record has no stamp, so the new refusal (stamp 1) starts a new streak (decision 6).
         Assert.Equal(next.ToString("O", CultureInfo.InvariantCulture), state.RefusedSince?.ToString("O", CultureInfo.InvariantCulture));
+    }
+
+    // ==== B1 (review of #740): a database host without the scheduler =============================================================
+
+    [Fact]
+    public async Task B1_a_database_host_without_the_scheduler_module_answers_the_queue_on_REST_and_MCP()
+    {
+        // The queue source is registered on every database host (decision 8), but only SchedulerModule declares the
+        // schedule.open-refusals index: without it the source must give no items, not fail the whole queue.
+        await using var host = await IdentityTestHost.StartOnDatabaseAsync(
+            await postgres.CreateDatabaseAsync(),
+            modules: DocumentsHost.Modules(),
+            settings: ["Storage:BlobRoot=" + Path.Combine(Path.GetTempPath(), "newday-b1-" + Guid.NewGuid().ToString("N"))]);
+        await GivenAsync(KernelOf(host), Demo, EstonianDemoCompany.Plan(Demo, 2026));
+        Assert.DoesNotContain(host.App.Services.GetRequiredService<ModuleCatalog>().Queries, q => q.Name == ScheduleReadNames.RunList);
+        var web = (await host.SignInWebAsync(DevTenant.Accountant, "openid")).RequireAccessToken();
+        var agent = (await host.SignInMcpAsync(DevTenant.Accountant, "openid")).RequireAccessToken();
+
+        using var rest = await GetAsync(host, ReadPaths.Queue, web, DemoId);
+        var text = await rest.Content.ReadAsStringAsync(Ct);
+        Assert.True(rest.StatusCode == System.Net.HttpStatusCode.OK, $"GET /queue must answer 200; got {(int)rest.StatusCode} {text}");
+        Assert.Empty(Arr(JsonNode.Parse(text)));
+
+        await using var mcp = await ConnectAsync(host, agent, DemoId);
+        var queue = await CallAsync(mcp, "get_queue", []);
+        Assert.False(queue.IsError == true, "get_queue must answer; got " + Text(queue));
+        Assert.Empty(Arr(Structured(queue)["items"]));
+    }
+
+    // ==== X80 on PostgreSQL: the five places ======================================================================================
+
+    /// <summary>The five places of X80: the old event, its audit record, its command_log row, the run state and the run row.</summary>
+    private static async Task<string[]> FivePlacesAsync(string connectionString) =>
+        [
+            .. await TextsAsync(connectionString, $"SELECT data::text FROM event WHERE category = '{Schedules.RunCategory}' AND key = '{RunKey}' ORDER BY position LIMIT 1"),
+            .. await TextsAsync(connectionString, "SELECT command::text FROM audit_record WHERE command_name = 'schedule.record-run' ORDER BY id LIMIT 1"),
+            .. await TextsAsync(connectionString, "SELECT command::text FROM command_log WHERE contract_name = 'schedule.record-run' ORDER BY committed_at, command_id LIMIT 1"),
+            .. await TextsAsync(connectionString, $"SELECT state::text FROM stream WHERE category = '{Schedules.RunCategory}' AND key = '{RunKey}'"),
+            .. await TextsAsync(connectionString, $"SELECT state::text FROM stream WHERE category = 'schedule.run-row' AND key LIKE '{RunKey}:%' ORDER BY key LIMIT 1"),
+        ];
+
+    [Fact]
+    public async Task X80_the_erasure_of_M_leaves_the_five_old_places_in_plaintext_and_the_export_listed_none_of_them()
+    {
+        var connectionString = await OldDatabaseAsync();
+        await using var kernel = await PostgresKernel.CreateAsync(connectionString, Modules(), new PostgresKernelOptions { ErasureLog = new InMemoryPersonalDataErasureLog() }, Ct);
+        var subject = new PersonalDataSubject("customer", M);
+
+        var export = await kernel.ExportPersonalDataAsync(Tenant, [subject], cancellationToken: Ct);
+        Assert.Contains(export.Items, i => i.Value == MariMaasikas);
+        Assert.DoesNotContain(export.Items, i =>
+            i.Value.Contains("blocked", StringComparison.Ordinal)
+            || i.Contract.StartsWith("schedule", StringComparison.Ordinal)
+            || i.Location.Contains(Schedules.RunCategory, StringComparison.Ordinal)
+            || i.Location.Contains("schedule.run-row", StringComparison.Ordinal)
+            || i.Location.Contains(Bill, StringComparison.Ordinal));
+
+        var dpo = new CommandContext(Tenant, Company, new Actor("dpo-1", ActorKind.Person), Provenance: new Provenance("X80: M asked to be forgotten"), Scopes: ["identity.admin"], SignedInAt: DateTimeOffset.UtcNow);
+        var erased = await kernel.ExecuteAsync(dpo, CommandPlan.Of(new ErasePersonalData(Guid.NewGuid(), [new PersonalDataSubjectRef("customer", M)])), Ct);
+
+        Assert.True(erased.Committed && erased.Succeeded, "person-data.erase of M must be accepted: " + KernelJson.Canonical(erased.Errors));
+        Assert.Equal(PersonalDataKeyStatus.Erased, await kernel.PersonalDataKeys.StatusAsync(Tenant, subject, PersonalDataKeyKind.Master, Ct));
+        var places = await FivePlacesAsync(connectionString);
+        Assert.Equal(5, places.Length);
+        Assert.All(places, p => Assert.Contains(MariMaasikas, p, StringComparison.Ordinal));
+
+        // P still reads the name in lastErrors and the run's errors text.
+        Assert.Contains(MariMaasikas, (await ViewAsync(kernel)).LastErrors, StringComparison.Ordinal);
+        Assert.Contains(MariMaasikas, (await RowAsync(kernel)).Errors, StringComparison.Ordinal);
+
+        // The next occurrence is refused, and its stored errors hold none of M's texts.
+        var next = Occurrence.AddDays(1);
+        var record = new RecordScheduleRun(Guid.NewGuid(), Bill, next, ScheduleRunOutcome.Refused, Schedules.PlanId(Tenant, Company, Bill, next), [ScheduleRunError.Of(Blocked)]);
+        var result = await kernel.ExecuteAsync(Scheduler, CommandPlan.Of(record), Ct);
+        Assert.True(result.Committed, KernelJson.Canonical(result.Errors));
+        var newest = await TextsAsync(connectionString, $"SELECT data::text FROM event WHERE category = '{Schedules.RunCategory}' AND key = '{RunKey}' ORDER BY position DESC LIMIT 1");
+        Assert.DoesNotContain(MariMaasikas, Assert.Single(newest), StringComparison.Ordinal);
+        Assert.DoesNotContain(OldReason, newest[0], StringComparison.Ordinal);
+    }
+
+    // ==== X79 on PostgreSQL: the real old audit record read by an agent ==========================================================
+
+    [Fact]
+    public async Task X79_an_agent_reads_the_old_audit_record_through_activity_list_and_get_history_without_its_message_or_reason()
+    {
+        var connectionString = await OldDatabaseAsync();
+        await using var host = await IdentityTestHost.StartOnDatabaseAsync(connectionString, modules: Modules());
+        var web = (await host.SignInWebAsync(DevTenant.Accountant, "openid")).RequireAccessToken();
+        var agent = (await host.SignInMcpAsync(DevTenant.Accountant, "openid")).RequireAccessToken();
+        await using var mcp = await ConnectAsync(host, agent, DemoId);
+        var historyPath = $"/history/{Schedules.RunCategory}/{Uri.EscapeDataString(RunKey)}";
+
+        // Guard: the person reads the old message in the history, so the read reaches the old rows.
+        using (var p = await GetAsync(host, historyPath, web, DemoId))
+        {
+            var text = await p.Content.ReadAsStringAsync(Ct);
+            Assert.True(p.StatusCode == System.Net.HttpStatusCode.OK, $"P's history: {(int)p.StatusCode} {text}");
+            Assert.Contains(MariMaasikas, text, StringComparison.Ordinal);
+        }
+
+        var history = await CallAsync(mcp, "get_history", new JsonObject { ["category"] = Schedules.RunCategory, ["key"] = RunKey });
+        var activity = await CallAsync(mcp, "query", new JsonObject { ["name"] = "activity.list", ["limit"] = 500 });
+        Assert.False(history.IsError == true, "get_history must answer; got " + Text(history));
+        Assert.False(activity.IsError == true, "activity.list must answer; got " + Text(activity));
+
+        var historyText = Structured(history).ToJsonString();
+        var activityRows = Arr(Structured(activity)["items"]).Select(r => Assert.IsType<JsonObject>(r)).ToArray();
+        Assert.Contains("customer.blocked", historyText, StringComparison.Ordinal);
+        Assert.Contains(activityRows, r => (string?)r["command"] == "schedule.record-run");
+        foreach (var (text, what) in new[] { (historyText, "get_history"), (Structured(activity).ToJsonString(), "activity.list"), (Text(history), "get_history text"), (Text(activity), "activity.list text") })
+        {
+            Assert.False(text.Contains(MariMaasikas, StringComparison.Ordinal), $"{what} must not hold the old message's name.");
+            Assert.False(text.Contains(OldMessage, StringComparison.Ordinal), $"{what} must not hold the old message.");
+            Assert.False(text.Contains(OldReason, StringComparison.Ordinal), $"{what} must not hold the old suggestion's reason.");
+        }
     }
 }

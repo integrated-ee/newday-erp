@@ -35,8 +35,12 @@ public sealed class ScheduleQueuePropertyTests
 
     private static readonly Gen<Step> Steps = Gen.Select(Gen.Int[0, 8], Gen.Int[0, Refusals.Length - 1], (kind, refusal) => new Step(kind, refusal));
 
-    /// <summary>The run state as decision 6 folds it. <paramref name="MissedStamps"/> false: a Missed record does not move the stamp a refusal is compared with (open spec question 1).</summary>
-    private sealed class Model(bool missedStamps)
+    /// <summary>
+    /// The run state as decision 6 folds it, with the rule of §8.9: every record but a late-resolved one stamps; a refusal
+    /// continues the streak only under the stamp of the streak's first refusal; a Missed record keeps the streak under that
+    /// stamp and ends it under another.
+    /// </summary>
+    private sealed class Model
     {
         public ScheduleRunOutcome? Last { get; private set; }
 
@@ -46,31 +50,43 @@ public sealed class ScheduleQueuePropertyTests
 
         public DateTimeOffset? Since { get; private set; }
 
+        private long? _streakStamp;
+
         public void Record(ScheduleRunOutcome outcome, IReadOnlyList<ScheduleRunError> errors, DateTimeOffset occurrence, long stamp)
         {
-            var compareWith = Stamp;
             switch (outcome)
             {
                 case ScheduleRunOutcome.Refused when errors[0].Code == ApprovalErrorCodes.Rejected:
                     Since = null;
                     break;
                 case ScheduleRunOutcome.Refused:
-                    var continues = Since is not null && Last is ScheduleRunOutcome.Refused or ScheduleRunOutcome.Missed && compareWith == stamp;
-                    Since = continues ? Since : occurrence;
+                    if (Since is null || _streakStamp != stamp)
+                    {
+                        Since = occurrence;
+                        _streakStamp = stamp;
+                    }
+
                     break;
                 case ScheduleRunOutcome.Missed:
+                    if (_streakStamp != stamp)
+                    {
+                        Since = null;
+                    }
+
                     break;
                 default:
                     Since = null;
                     break;
             }
 
+            if (Since is null)
+            {
+                _streakStamp = null;
+            }
+
             Last = outcome;
             First = errors.Count > 0 ? errors[0] : null;
-            if (outcome != ScheduleRunOutcome.Missed || missedStamps)
-            {
-                Stamp = stamp;
-            }
+            Stamp = stamp;
         }
     }
 
@@ -82,8 +98,7 @@ public sealed class ScheduleQueuePropertyTests
             {
                 var world = Empty();
                 world.Given(As(P), new CreateSchedule(Guid.NewGuid(), Code, "Prop 1", [RateStep()], Hourly));
-                var literal = new Model(missedStamps: true);
-                var other = new Model(missedStamps: false);
+                var model = new Model();
                 var version = 1L;
                 var enabled = true;
                 var name = "Prop 1";
@@ -103,8 +118,7 @@ public sealed class ScheduleQueuePropertyTests
                     }
 
                     latest = at;
-                    literal.Record(outcome, errors, at, version);
-                    other.Record(outcome, errors, at, version);
+                    model.Record(outcome, errors, at, version);
                 }
 
                 foreach (var step in steps)
@@ -157,9 +171,9 @@ public sealed class ScheduleQueuePropertyTests
                     Assert.Equal(version, world.Kernel.Load(Schedules.Record(A, Code)).Version);
                     var items = world.Items().Where(i => i.Id.StartsWith("schedule:", StringComparison.Ordinal)).ToArray();
                     var open = enabled
-                        && literal.Last == ScheduleRunOutcome.Refused
-                        && literal.First?.Code != ApprovalErrorCodes.Rejected
-                        && literal.Stamp == version;
+                        && model.Last == ScheduleRunOutcome.Refused
+                        && model.First?.Code != ApprovalErrorCodes.Rejected
+                        && model.Stamp == version;
                     if (!open)
                     {
                         Assert.Empty(items);
@@ -167,11 +181,11 @@ public sealed class ScheduleQueuePropertyTests
                     }
 
                     var item = Assert.Single(items);
-                    var first = literal.First!;
+                    var first = model.First!;
                     Assert.Equal(
                         ($"schedule:{Code}", $"Schedule {name} did not run: {Texts.Fill(first.Code, first.Args)}", first.SuggestedCommand ?? "schedule.update", new QueueActor("system", "Scheduler"), "waiting"),
                         (item.Id, item.Title, item.Command, item.Actor, item.Status));
-                    Assert.Contains(item.CreatedAt, new[] { literal.Since, other.Since }.OfType<DateTimeOffset>());
+                    Assert.Equal(model.Since, item.CreatedAt);
                 }
             },
             iter: 25,

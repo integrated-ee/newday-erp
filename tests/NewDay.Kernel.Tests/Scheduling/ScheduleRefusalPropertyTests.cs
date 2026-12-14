@@ -11,8 +11,9 @@ namespace NewDay.Kernel.Tests.Scheduling;
 /// from now on holds a message, a suggestion reason or a person's text, and each record's errors are
 /// <see cref="ScheduleRunError.Of"/> of the refusal's errors in order (X89); old records are read as they are, replay
 /// rebuilds identical states and index entries, and the stored error of an old error equals <see cref="StoredError.Of"/>
-/// of the typed error it was written from (X91). The PostgreSQL half of X91 (the bytes of old rows) is in
-/// NewDay.Kernel.Postgres.Tests.
+/// of the typed error it was written from (X91). X89 runs with and without an approval rule, so the approval.rejected path
+/// (a rejection with a note naming a person) is covered too. The PostgreSQL half of X91 (the bytes of old rows, the
+/// rebuild) is in tests/NewDay.Host.Tests/ScheduleRefusalHostTests.cs.
 /// </summary>
 public sealed class ScheduleRefusalPropertyTests
 {
@@ -45,12 +46,25 @@ public sealed class ScheduleRefusalPropertyTests
     private static readonly Gen<Answer> Answers =
         Gen.Select(Gen.Int[0, 2], Errors.Array[1, 3], (kind, errors) => new Answer(kind, kind == 1 ? [errors[0]] : errors));
 
-    private static (SchedulingKit Kit, ScriptedDepositInput Input) HourlyKit()
+    private static (SchedulingKit Kit, ScriptedDepositInput Input) HourlyKit(bool underApproval = false)
     {
         var input = new ScriptedDepositInput();
-        var kit = new SchedulingKit(inputs: [input]).Given(new OpenAccount(Guid.NewGuid(), "A1", "A1"), NewSchedule(recurrence: Hourly));
+        var kit = new SchedulingKit(inputs: [input]).Given(new OpenAccount(Guid.NewGuid(), "A1", "A1"));
+        if (!underApproval)
+        {
+            kit.Given(NewSchedule(recurrence: Hourly));
+            return (kit, input);
+        }
+
+        // The schedule is saved by an agent under a rule that sends its deposits to approval, so a passing occurrence
+        // awaits approval; the property rejects it with a note naming a person (the approval.rejected path).
+        kit.GivenAs(TestContexts.Default with { SignedInAt = kit.Clock.Now }, new UpdatePolicy(Guid.NewGuid(), [new PolicyRule("deposits", ActorKind.Agent, "toy.deposit", AutonomyLevel.ApprovalRequired)]))
+            .GivenAs(TestContexts.AgentForUser with { Actor = new Actor("agent-1", ActorKind.Agent) }, NewSchedule(recurrence: Hourly));
         return (kit, input);
     }
+
+    /// <summary>The rejection's note: free text naming the person, which must never reach the run record.</summary>
+    private static string Note(Answer answer) => $"Rejected: {NamesIn(answer.Errors[0]).First()} asked for it.";
 
     private static void Script(ScriptedDepositInput input, Answer answer)
     {
@@ -85,16 +99,34 @@ public sealed class ScheduleRefusalPropertyTests
     [Fact]
     public void X89_nothing_the_scheduler_stores_holds_a_message_a_reason_or_a_persons_text()
     {
-        Answers.Array[1, 8].Sample(
-            answers =>
+        Gen.Select(Gen.Bool, Answers.Array[1, 8]).Sample(
+            (underApproval, answers) =>
             {
-                var (kit, input) = HourlyKit();
-                var expected = new List<(DateTimeOffset Occurrence, ScheduleRunOutcome Outcome, ScheduleRunError[] Errors)>();
+                var (kit, input) = HourlyKit(underApproval);
+                var expected = new List<(DateTimeOffset Occurrence, ScheduleRunOutcome Outcome, ScheduleRunError[]? Errors)>();
+                var notes = new List<string>();
                 for (var i = 0; i < answers.Length; i++)
                 {
                     Script(input, answers[i]);
                     var occurrence = Monday10.AddHours(i + 1);
                     kit.TickAt(occurrence.AddSeconds(30));
+                    if (underApproval && answers[i].Kind == 2)
+                    {
+                        // Awaiting approval; a person rejects it with a note naming someone; the next tick records Refused.
+                        var note = Note(answers[i]);
+                        notes.Add(note);
+                        kit.Clock.Now = occurrence.AddMinutes(1);
+                        var approval = Approvals.Id(Tenant, Company, Schedules.PlanId(Tenant, Company, Code, occurrence));
+                        var rejected = kit.Kernel.Execute(
+                            TestContexts.Default with { Actor = new Actor("ben", ActorKind.Person), SignedInAt = kit.Clock.Now },
+                            CommandPlan.Of(new RejectApproval(Guid.NewGuid(), approval, RejectionReason.Suspicious, note)));
+                        Assert.True(rejected.Committed, KernelJson.Canonical(rejected.Errors));
+                        kit.TickAt(occurrence.AddMinutes(5));
+                        expected.Add((occurrence, ScheduleRunOutcome.AwaitingApproval, []));
+                        expected.Add((occurrence, ScheduleRunOutcome.Refused, null));
+                        continue;
+                    }
+
                     expected.Add((
                         occurrence,
                         answers[i].Kind switch { 0 => ScheduleRunOutcome.Refused, 1 => ScheduleRunOutcome.Skipped, _ => ScheduleRunOutcome.Succeeded },
@@ -105,12 +137,25 @@ public sealed class ScheduleRefusalPropertyTests
                 Assert.Equal(expected.Select(e => (e.Occurrence, e.Outcome)), runs.Select(r => (r.Occurrence, r.Outcome)));
                 for (var i = 0; i < runs.Count; i++)
                 {
-                    Assert.Equal(expected[i].Errors, runs[i].Errors);
+                    if (expected[i].Errors is { } errors)
+                    {
+                        Assert.Equal(errors, runs[i].Errors);
+                    }
+                    else
+                    {
+                        // approval.rejected: the code and the reason arg only, as a code (X77).
+                        var error = Assert.Single(runs[i].Errors);
+                        Assert.Equal(ApprovalErrorCodes.Rejected, error.Code);
+                        Assert.Equal(new Dictionary<string, string> { ["reason"] = "suspicious" }, error.Args);
+                        Assert.Equal((null, null), (error.Message, error.Suggestion));
+                    }
+
                     Assert.Equal(1L, runs[i].ScheduleVersion);
                 }
 
                 var secrets = answers.SelectMany(a => a.Errors).SelectMany(e => new[] { e.Message, e.Suggestion?.Reason }).OfType<string>()
                     .Concat(answers.SelectMany(a => a.Errors).SelectMany(NamesIn))
+                    .Concat(notes)
                     .Distinct(StringComparer.Ordinal)
                     .ToArray();
                 foreach (var text in StoredTextsAsync(kit).GetAwaiter().GetResult())
@@ -125,7 +170,7 @@ public sealed class ScheduleRefusalPropertyTests
             },
             iter: 40,
             threads: 1,
-            print: a => JsonSerializer.Serialize(a.Select(x => new { x.Kind, Errors = x.Errors.Select(e => e.Code) })));
+            print: t => JsonSerializer.Serialize(new { t.Item1, Answers = t.Item2.Select(x => new { x.Kind, Errors = x.Errors.Select(e => e.Code) }) }));
     }
 
     /// <summary>The sentinel names in an error's texts.</summary>

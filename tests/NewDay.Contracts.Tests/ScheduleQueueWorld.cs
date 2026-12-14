@@ -91,10 +91,13 @@ public sealed class ScheduleQueueWorld
     public static CreateSchedule BillSchedule() => new(Guid.NewGuid(), Bill, BillName, [RateStep()], new Recurrence("0 6 * * *", "Europe/Tallinn"));
 
     /// <summary>An empty world at <see cref="Saved"/>: USD in A and B, no schedule.</summary>
-    public static ScheduleQueueWorld Empty()
+    /// <param name="keys">The personal-data key store (X80 reads key status); null uses the kernel's own.</param>
+    public static ScheduleQueueWorld Empty(InMemoryPersonalDataKeyStore? keys = null)
     {
         var clock = new ManualTime(Saved);
-        var kernel = new InMemoryKernel(ShippedCatalog.Value, clock);
+        var kernel = keys is null
+            ? new InMemoryKernel(ShippedCatalog.Value, clock)
+            : new InMemoryKernel(ShippedCatalog.Value, clock, keys, new InMemoryPersonalDataErasureLog());
         var world = new ScheduleQueueWorld(ShippedCatalog.Value, clock, kernel, new ScriptedRateInput());
         world.Given(As(P), new CreateCompany(Guid.NewGuid(), A.Value, "Company A", "12345678", "EUR", "EE", new DateOnly(2026, 1, 1)));
         world.Given(As(P, B), new CreateCompany(Guid.NewGuid(), B.Value, "Company B", "87654321", "EUR", "EE", new DateOnly(2026, 1, 1)));
@@ -104,9 +107,10 @@ public sealed class ScheduleQueueWorld
     }
 
     /// <summary><see cref="Empty"/> with <c>ecb-rates</c> and <c>bill-ct-m</c> saved by P in A.</summary>
-    public static ScheduleQueueWorld Build()
+    /// <param name="keys">The personal-data key store, as for <see cref="Empty"/>.</param>
+    public static ScheduleQueueWorld Build(InMemoryPersonalDataKeyStore? keys = null)
     {
-        var world = Empty();
+        var world = Empty(keys);
         world.Given(As(P), EcbSchedule(), BillSchedule());
         return world;
     }

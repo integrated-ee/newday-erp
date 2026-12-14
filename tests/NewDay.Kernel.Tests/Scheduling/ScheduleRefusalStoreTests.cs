@@ -415,6 +415,48 @@ public sealed class ScheduleRefusalStoreTests
     }
 
     [Fact]
+    public async Task A_missed_record_under_a_new_stamp_ends_the_streak_and_the_next_refusal_starts_one()
+    {
+        // §8.9 (decision 6): Refused (v1), the schedule is updated (v2), then Missed (v2) and Refused (v2). The Missed record
+        // under another stamp ends the v1 streak, so RefusedSince is the v2 refusal's occurrence, never the v1 one.
+        var (kit, input) = Standard();
+        input.Refuse(Unavailable);
+        kit.TickAt(Nov(10, 16, 0, 30));
+        kit.Clock.Now = Nov(10, 16, 10);
+        Assert.True(Save(kit, Update()).Committed);
+
+        kit.TickAt(Nov(12, 16, 0, 30)); // Wed missed, Thu refused
+
+        var runs = kit.Runs();
+        Assert.Equal(
+            [(ScheduleRunOutcome.Refused, 1L), (ScheduleRunOutcome.Missed, 2L), (ScheduleRunOutcome.Refused, 2L)],
+            runs.Select(r => (r.Outcome, r.ScheduleVersion ?? 0L)));
+        var state = RunState(kit);
+        Assert.Equal((Nov(12, 16), 2L), (state?.RefusedSince, state?.LastScheduleVersion));
+        Assert.Equal([Schedules.Runs(Company, Code)], await OpenRefusalsAsync(kit.Kernel));
+    }
+
+    [Fact]
+    public void A_missed_record_under_a_new_stamp_alone_leaves_no_streak()
+    {
+        // §8.9: the Missed record itself ends the streak (checked with the records the scheduler writes, so the state after
+        // the Missed record can be read before the next refusal).
+        var (kit, input) = Standard();
+        input.Refuse(Unavailable);
+        kit.TickAt(Nov(10, 16, 0, 30));
+        kit.Clock.Now = Nov(10, 16, 10);
+        Assert.True(Save(kit, Update()).Committed);
+
+        kit.Clock.Now = Nov(11, 16, 5);
+        var missed = kit.Kernel.Execute(System, CommandPlan.Of(new RecordScheduleRun(Guid.NewGuid(), Code, Nov(11, 16), ScheduleRunOutcome.Missed, null, [], 1, Nov(11, 16))));
+        Assert.True(missed.Committed, KernelJson.Canonical(missed.Errors));
+
+        var state = RunState(kit);
+        Assert.Equal((ScheduleRunOutcome.Missed, 2L), (state?.LastOutcome, state?.LastScheduleVersion));
+        Assert.Null(state?.RefusedSince);
+    }
+
+    [Fact]
     public async Task X84_a_refusal_after_a_pause_and_resume_starts_a_new_streak_and_the_index_lists_it_while_paused()
     {
         var (kit, input) = Standard();
