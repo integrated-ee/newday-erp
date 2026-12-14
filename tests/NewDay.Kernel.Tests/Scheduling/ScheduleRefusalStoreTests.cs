@@ -538,12 +538,14 @@ public sealed class ScheduleRefusalStoreTests
     }
 
     [Fact]
-    public async Task An_old_refusal_without_a_stamp_starts_a_streak_and_is_listed()
+    public async Task An_old_refusal_without_a_stamp_opens_no_streak_but_is_listed()
     {
+        // Orchestrator correction (14 Dec 2026): an unstamped record opens no streak, so replay of old records
+        // gives the stored state unchanged (X78 b, decision 2); the queue item falls back to LastOccurrence (8.9).
         var (kit, _) = Standard();
         kit.Kernel.Seed(Schedules.Runs(Company, Code), OldRefusal(Nov(11, 4)));
 
-        Assert.Equal(Nov(11, 4), RunState(kit)?.RefusedSince);
+        Assert.Null(RunState(kit)?.RefusedSince);
         Assert.Equal([Schedules.Runs(Company, Code)], await OpenRefusalsAsync(kit.Kernel));
     }
 

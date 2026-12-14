@@ -247,14 +247,16 @@ public sealed class ScheduleQueueSourceTests
     }
 
     [Fact]
-    public void X86_an_update_closes_the_old_records_item()
+    public void X86_an_update_leaves_the_old_records_item_until_the_next_occurrence_decides()
     {
+        // Orchestrator correction (14 Dec 2026): an unstamped record cannot tell a later save from an earlier one,
+        // so an update keeps its item (decisions 5 and 8 known limit); the next occurrence or a pause decides.
         var world = Build();
         world.Kernel.Seed(Schedules.Runs(A, Bill), OldBillRefusal());
 
         world.Given(As(P), new UpdateSchedule(Guid.NewGuid(), Bill, BillName, [RateStep()], new Recurrence("0 6 * * *", "Europe/Tallinn")));
 
-        Assert.Empty(world.Items());
+        Assert.Equal([BillItem(Nov(11, 4))], world.Items());
     }
 
     [Fact]
