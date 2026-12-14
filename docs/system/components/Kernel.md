@@ -293,7 +293,9 @@ consume them; no module reacts to them.
   installed record type is still refused on `record` (`query.invalid-filter`), and a record the company does not have
   gives an empty page.
 - **State store** (`IStateStore`): `GetStateAsync`, `ListStatesAsync`, `ListIndexAsync` (pages of list index entries in
-  sort order), `LastNumberAsync`. Used by the read endpoints.
+  sort order), `LastNumberAsync`. Used by the read endpoints. On PostgreSQL a `ListStatesAsync` page is one range of
+  `stream`'s primary key (category, key) in code point order, and a list index page probes that key once per entry
+  (schema 19, below).
 - **Read models** (`ReadModelProjector`): folds events into `read_model_row` in batches, one transaction per batch with
   the cursor, an advisory lock per model; a higher registered version rebuilds the rows. `CatchUpReadModelStore`
   catches a model up before each read.
@@ -357,7 +359,7 @@ table inside a caller's transaction (the `migrate` job, after its takeover); the
 **PostgreSQL kernel details** (`Postgres/`): `PostgresKernel` (two-phase execution, stored results, reads),
 `PgStateView` (phase-1 snapshot and phase-2 locked view, values cached per view), `LockSet` (advisory lock keys,
 ascending order, shared or exclusive), `EventStore`, `JournalStore` (posting and balance rows), `KernelSchema`
-(17 migrations, the 17th marks `planning.acceptance-orders` for a refold after its row key moved to SHA-256 (#680), the 16th marks every folded synchronous projection category for a refold (`UPDATE sync_projection SET built_at = '-infinity'`, below), the 15th `journal_entry.closing`, the 14th the partial index `journal_line_cost_object` on `(cost_object_kind, cost_object_id)`, the 13th `audit_record.warnings`; the 10th the stock reference columns with their pair check added `NOT VALID` then validated; append-only triggers, the deferred balance constraint trigger `journal_entry_balanced`, forward-only
+(19 migrations, the 19th makes `stream.key` `COLLATE "C"` (#426, below), the 18th `account_cost_object_balance` (#538), the 17th marks `planning.acceptance-orders` for a refold after its row key moved to SHA-256 (#680), the 16th marks every folded synchronous projection category for a refold (`UPDATE sync_projection SET built_at = '-infinity'`, below), the 15th `journal_entry.closing`, the 14th the partial index `journal_line_cost_object` on `(cost_object_kind, cost_object_id)`, the 13th `audit_record.warnings`; the 10th the stock reference columns with their pair check added `NOT VALID` then validated; append-only triggers, the deferred balance constraint trigger `journal_entry_balanced`, forward-only
 number series), `PostgresPersonalDataKeyStore` (keys in a separate database, default `{tenant database}_keys`),
 `PostgresKernelOptions` (`MaxAttempts` 100, `MaxSteps` `CommandPlan.DefaultMaxSteps` (250, ADR 0032), `HotStreams` lock-first, `HotStreamWindow` 10 s,
 `MigrateOnFirstUse`, `Logger` (the host passes its `ILogger<PostgresKernel>`; default none), test hooks between the phases and before commit). `PostgresKernel` implements `IPlanLimits`
@@ -445,6 +447,27 @@ Spec: [kernel-ids-audit](../../specs/kernel-ids-audit.md) section 3a; ADR 0036.
   versions an earlier kernel wrote for a fold from nothing to null and renumber the rest so the highest kept version is
   the rebuilt one (compare with a replay of the log), enable the trigger again (`... ENABLE TRIGGER ...`) and start the
   kernel again or rerun the rebuild. Nothing was written by the refused build, so the database is as before until then.
+
+## Schema 19: stream keys in code point order (#426)
+
+`stream.key` is `COLLATE "C"`, as `read_model_row.key` and `list_index_entry.key` already were. Before, the column had
+the database's default collation (a language order, e.g. `en_US.utf8`), while `ListStatesAsync` filters and orders by
+`key COLLATE "C"` and a list index page joins its "C" keys to `stream`; PostgreSQL could use the primary key
+(category, key) for neither, so a page of a category sorted the whole table (a sequential scan and a top-N sort) and a
+list index page hashed every `stream` row. Now a page is an index range scan of `stream_pkey` that reads about one page
+of entries (a key prefix bounds the range too, which `starts_with` can do only in "C"), and a list index page is a
+nested loop of primary-key probes.
+
+- **Order.** Nothing a reader sees changes order: the paged scan was already "C", keyset cursors stay valid, and
+  equality is byte equality in both collations (a stream's point read and `PgStateView`'s batch read are as before). The
+  explicit `COLLATE "C"` stays in `ListStatesAsync`'s statement and equals the column's. Statements that order `stream`
+  by `key` with no collation, of which the product has none (two tests compare such reads between databases at the same
+  schema), now get "C" order.
+- **Upgrade.** `ALTER TABLE stream ALTER COLUMN key TYPE text COLLATE "C"`, run by the migration role (the tables'
+  owner) like every migration. The heap is not rewritten (same bytes); `stream_pkey` is rebuilt under the ALTER's
+  ACCESS EXCLUSIVE lock: about 0.1 s for 100 000 streams and 1.6 s for 1 000 000 on a laptop.
+- Tests: `StreamKeyCollationTests` (EXPLAIN of both pages on a category of 3 000 streams; an upgrade from 18 keeps every
+  row and the page order; the table keeps its relfilenode).
 
 ## Stored warnings (#324, ADR 0023)
 
