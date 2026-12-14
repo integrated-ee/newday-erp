@@ -327,7 +327,9 @@ internal static partial class PersonalDataRules
             }
 
             var key = GuidText().Replace(placement.SortKey, " ");
-            searched.Add((placement, new Searched(key, ClosedRun().Replace(key, " "), GuidText().Replace(Unmarked(key), " "))));
+            searched.Add((placement, key.Contains(ListKeys.FixedMark, StringComparison.Ordinal)
+                ? new Searched(key, ClosedRun().Replace(key, " "), GuidText().Replace(Unmarked(key), " "))
+                : new Searched(key, key, key)));
             searched.Add((placement, partition));
         }
 
@@ -335,6 +337,7 @@ internal static partial class PersonalDataRules
         {
             if (Holds(text.Unmarked, pieces, Window)
                 || wholes.Any(w => text.Masked.Contains(w, StringComparison.OrdinalIgnoreCase))
+                || (text.Masked.Contains(ListKeys.FixedMark, StringComparison.Ordinal) && wholes.Any(w => text.Raw.Contains(w, StringComparison.OrdinalIgnoreCase)))
                 || marked.Any(m => text.Raw.Contains(m, StringComparison.OrdinalIgnoreCase)))
             {
                 return new TypedError(
@@ -351,7 +354,9 @@ internal static partial class PersonalDataRules
     /// A key or partition as the check searches it (decision 13): <paramref name="Raw"/> with only GUIDs blanked (for a
     /// sealed text holding the mark), <paramref name="Masked"/> with the closed runs masked too (for texts without a letter),
     /// and <paramref name="Unmarked"/> with the marks deleted and GUIDs blanked again (for the pieces with a letter, so a
-    /// mark cannot split a window, review m3). A partition's declared labels and codes are masked in the last two.
+    /// mark cannot split a window, review m3). A partition's declared labels and codes are masked in the last two. When
+    /// <paramref name="Masked"/> still holds a mark (an open run, or a closing mark whose opening one was not a helper's
+    /// closed run), texts without a letter are also looked for in <paramref name="Raw"/> (implementation review minor 1).
     /// </summary>
     private sealed record Searched(string Raw, string Masked, string Unmarked);
 

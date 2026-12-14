@@ -331,8 +331,9 @@ public static class ListKeys
     /// The folded id and the text from each word start of the label and detail, each once: folded as search compares
     /// (<see cref="SearchFold"/>), so a search without the marks is a prefix read (docs/specs/list-usability-2.md LV93).
     /// Every run of digits in the id is closed (<see cref="FixedMark"/>, personal-data decision 13): <c>SI-␃10115␃</c>; an
-    /// id in GUID form is left as it is (the personal-data check blanks it as a GUID). In a word key a run of digits is
-    /// closed only when the id's key holds the same run; every other run stays as it is and is searched.
+    /// id in GUID form is left as it is (the personal-data check blanks it as a GUID). A word key closes its runs only when
+    /// the id's key holds every run in it (<c>10115 TALLINN</c> of SI-10115); a word with any other run (<c>SO-5 2026-11-05</c>
+    /// of SH-5) stays as typed and is searched in full.
     /// </summary>
     /// <param name="option">The option.</param>
     public static IReadOnlyList<string> SearchKeys(LookupOption option)
@@ -348,7 +349,10 @@ public static class ListKeys
             {
                 if (IsWordStart(clean, i))
                 {
-                    Add(idRuns.Count == 0 ? clean[i..] : CloseRuns(clean[i..], idRuns.Contains, lastOpen: false));
+                    // A word closes its runs only when the id holds every one of them; a word with any other run stays as
+                    // typed, so a search across both runs still finds it and the check searches it in full (M2).
+                    var word = clean[i..];
+                    Add(idRuns.Count > 0 && AllRunsIn(word, idRuns) ? CloseRuns(word, static _ => true, lastOpen: false) : word);
                 }
             }
         }
@@ -473,6 +477,36 @@ public static class ListKeys
         return false;
     }
 
+    /// <summary>True when the text has a run of ASCII digits and every one is in <paramref name="runs"/>.</summary>
+    private static bool AllRunsIn(string text, HashSet<string> runs)
+    {
+        var any = false;
+        var i = 0;
+        while (i < text.Length)
+        {
+            if (!char.IsAsciiDigit(text[i]))
+            {
+                i++;
+                continue;
+            }
+
+            var start = i;
+            while (i < text.Length && char.IsAsciiDigit(text[i]))
+            {
+                i++;
+            }
+
+            if (!runs.Contains(text[start..i]))
+            {
+                return false;
+            }
+
+            any = true;
+        }
+
+        return any;
+    }
+
     /// <summary>A run of digits between two <see cref="FixedMark"/>s.</summary>
     private static string Closed(string digits) => FixedMark + digits + FixedMark;
 
@@ -526,7 +560,7 @@ public static class ListKeys
     /// </summary>
     private static string CleanPart(string? part)
     {
-        if (part is null || !part.Any(c => c < ' ' && c != Separator))
+        if (part is null || IsCleanPart(part))
         {
             return part ?? "";
         }
@@ -555,6 +589,42 @@ public static class ListKeys
         }
 
         return clean.ToString();
+    }
+
+    /// <summary>
+    /// True when the part holds no control character but separators and closed runs, so <see cref="CleanPart"/> keeps it as
+    /// it is (the helpers' own output, without a copy).
+    /// </summary>
+    private static bool IsCleanPart(string part)
+    {
+        for (var i = 0; i < part.Length; i++)
+        {
+            var c = part[i];
+            if (c >= ' ' || c == Separator)
+            {
+                continue;
+            }
+
+            if (c != FixedMark)
+            {
+                return false;
+            }
+
+            var end = i + 1;
+            while (end < part.Length && (char.IsAsciiDigit(part[end]) || part[end] == '-'))
+            {
+                end++;
+            }
+
+            if (end == part.Length || part[end] != FixedMark)
+            {
+                return false;
+            }
+
+            i = end;
+        }
+
+        return true;
     }
 
     /// <summary>The text with every C0 control character (U+0000 to U+001F) replaced with a space.</summary>

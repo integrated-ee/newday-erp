@@ -668,7 +668,10 @@ close every run of digits they write between two `ListKeys.FixedMark` (U+0003) c
   a run holding any other character masks nothing, and digits written straight after a closed run are searched. The
   four-character pieces of a text with a letter (taken from the text with its marks deleted) are looked for in the
   unmarked form, so a mark cannot split a window. A sealed text that itself holds the mark is also looked for whole in
-  the raw form (a person's text written into a key by hand cannot pass as a closed run). The refusal is unchanged:
+  the raw form (a person's text written into a key by hand cannot pass as a closed run). When the masked form still
+  holds a mark (an open run, or a closing mark whose opening one a module wrote by hand or with `LookupPrefix`), every
+  letterless sealed text is also looked for in the raw form, so `LookupPrefix("SI-101") + phone + Date(d)` is refused
+  (implementation review minor 1). A key without a mark is searched once as it is. The refusal is unchanged:
   `personal-data.in-list-index`.
 - **`PersonalDataRules.CheckStep`** compares only sealed texts with a letter with the journal entry and line texts
   (`personal-data.in-ledger-text`), as it already did for warnings (decision 15): an invoice number equal to a party's
@@ -685,4 +688,5 @@ close every run of digits they write between two `ListKeys.FixedMark` (U+0003) c
   no C0 character but the separator in any row or lookup option of that world.
 - **Residual risk (decision 15, needs Villem).** A letterless personal text a module or a user writes into a journal
   text (a personal code typed as a bank posting's description) is no longer refused there; a letterless sealed text
-  equal to a run of a lookup option's own document number is masked in that option's keys.
+  equal to a run of a lookup option's own document number is masked in that option's keys (only in a word whose runs
+  are all the id's; a word mixing them is searched in full, so it may be refused wrongly, never leak).

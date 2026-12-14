@@ -417,14 +417,18 @@ uses the marks: [Kernel](Kernel.md#fixed-format-key-segments-and-the-personal-da
   hyphens, `␃`) and replaces any other control character and any stray mark with a space; it never throws (a GS1 lot
   `L␝01` is keyed `L 01`). Inventory's lot lookup now joins its display keys with `Join`.
 - **Lookup keys.** `SearchKeys` (and so `Lookup` and `PersonalLookup`) closes every digit run of the id key
-  (`SI-␃10115␃`); an id in GUID form (`D`, 36 characters) stays unmarked. In a word key of the label or detail a run is
-  closed only when the id's key holds the same run (`10115 · …` of SI-10115); other runs, a phone shown in a detail
-  for example, stay unmarked and are searched. `PersonalLookup` cuts word keys at three characters other than the mark
+  (`SI-␃10115␃`); an id in GUID form (`D`, 36 characters) stays unmarked. A word key of the label or detail closes its
+  runs only when the id's key holds every run in it (`10115 Tallinn` of SI-10115); a word with any other run (a phone
+  shown in a detail, or `SO-5 2026-11-05` of SH-5, which mixes the id's run with a date's) stays as typed, so a search
+  across both runs finds it and the personal-data check searches it in full. `PersonalLookup` cuts word keys at three characters other than the mark
   and leaves the run it cuts open (`␃101`, `␃123`).
 - **`ListKeys.LookupPrefix(text)`**: trimmed and folded as `SearchText`, every digit run closed but the one that ends
   the text (`SI-101` → `SI-␃101`, a prefix of `SI-␃10115␃`). `ListIndexReads.LookupCoreAsync` reads the word keys under
   it and, when it differs, under the unmarked `SearchText` too (a run in a label or detail that the id does not hold is
   stored unmarked); the personal fallback reads both three-character prefixes. `SearchText`, `Matches` and
-  `SearchMatches` are unchanged.
+  `SearchMatches` are unchanged. `LookupPrefix` is for reads only: it ends in an open run, so a key built from it could
+  close that run around digits written after it (only `ListIndexReads.cs` calls it, a PD97 lint).
+- **The helpers are for list index keys only.** `FormatVersion` rebuilds list indexes, not read models; the inbound
+  e-invoice order model keys its rows with plain `UtcTicks` digits again (#752 implementation review M1).
 - **Scan cursors** of `ListIndexReads.PageAsync` start `s2.` (`s1.` before): a cursor made before the key format
   changed is refused as invalid paging (LU27) instead of continuing from a key the rebuilt index no longer holds.
