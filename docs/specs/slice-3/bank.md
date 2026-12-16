@@ -378,7 +378,7 @@ CEL policies for these rules (#32); XSD validation in CI (open question 7).
 ## Erratum for #787 (16 Dec 2026): a line cap, and files split into parts
 
 **Status.** Draft by the #787 spec author, 16 Dec 2026, with the design the orchestrator chose. Revised after the
-`code-reviewer` spec review of e7b32cd0. Needs `villem-approved`. Blocks #318.
+`code-reviewer` spec review of e7b32cd0 and its re-review of 21d32e95. Needs `villem-approved`. Blocks #318.
 
 **Merge order (decided by the orchestrator).** This spec PR goes to main alone. #787's implementation is built on a
 branch from `fix/318-period-close-scale` and lands together with #318, in #318's PR, so the limit and the cap arrive at
@@ -436,11 +436,12 @@ decided on 16 Dec 2026 to keep the limit and split the large plans.
 
     The text states the rule, so an agent that splits gets the parts the upload would make: the same ids and the same
     hashes, so they are caught as duplicates.
-  - **When it is reported.** The cap check sits in the handler's block that runs only when no earlier check failed: the
-    `if (errors.Count == 0)` block of `BankStatementHandlers.Import`, beside the balance check.
-    - It is therefore reported only when no other check failed: none of B16–B17's checks, no blocked bank account. This
-      is exactly as the balance check is today.
-    - It comes together with what that block also reports: unbalanced, duplicate statement id, duplicate content.
+  - **When it is reported.** The cap check is the last check of the handler's block that runs only when no earlier
+    check failed: the `if (errors.Count == 0)` block of `BankStatementHandlers.Import`, after the balance, duplicate
+    statement id and duplicate content checks.
+    - It is reported only when every other check passed: none of B16–B17's checks, no blocked bank account, and none of
+      that block's own errors (unbalanced, duplicate statement id, duplicate content). It is therefore always the only
+      error, and B110's "only `bank-statement.unbalanced`" holds.
     - When it is reported, no per-line read runs. A statement of 1,000 lines with other errors gets those errors and not
       the cap (so IN99 stays as it is).
   - At most C lines, nothing changes (B10–B21).
@@ -501,15 +502,24 @@ decided on 16 Dec 2026 to keep the limit and split the large plans.
     - When the pre-check or the helper refuses, the statement has one result under the file's statement id:
       `bankAccount` the account found, `commandId` null, `committed` false, the errors, the whole statement's
       `contentHash`, no preview. This is the same with `?simulate=true`, because both run before any simulation.
-  - **Continuing.** A part refused `bank-statement.duplicate` or `bank-statement.duplicate-file` is listed with
-    `committed` false, and the upload goes on to the next part: that part is already in the books. Any other refusal of a
-    part, or an error thrown while running it, stops that statement:
-    - the failed part is listed with `committed` false and its errors (a thrown error as the route reports it today);
+  - **Continuing.** A refused part is listed with `committed` false, and the upload goes on to the next part only when
+    that part is already in the books:
+    - refused `bank-statement.duplicate-file`: always (the same content is committed under another id);
+    - refused `bank-statement.duplicate` (by id): only when the committed statement under that part id has the same
+      content hash as the part. The route reads it after the refusal, outside a plan, as the pre-check does: the
+      `contentHash` of that statement's `bank.statement-imported`, against `BankStatementHash.Of` of the part.
+    - A part refused `bank-statement.duplicate` whose committed statement has another hash is a different statement
+      under the same id (a bank that re-issues a statement with more lines, B128). It stops that statement with the
+      duplicate error and its void suggestion, so no line is left out silently.
+
+    Any other refusal of a part, or an error thrown while running it, also stops that statement:
+    - the failed part is listed with `committed` false and its errors (a thrown error as the route reports it today,
+      including a `KernelConflictException` that outlasted the kernel's retries);
     - later parts are not tried and not listed;
     - the upload goes on with the file's next statement. If the request was aborted, it stops entirely.
   - **On a retry.** Decision 20 is kept: every upload gets new command ids, so a retry is a new upload, not a duplicate.
-    The parts already committed are refused `bank-statement.duplicate` (listed, `committed` false), and the upload goes
-    on with the rest. Nothing is imported twice.
+    The parts already committed are refused `bank-statement.duplicate` with the same content hash (listed, `committed`
+    false), and the upload goes on with the rest. Nothing is imported twice.
   - **Long uploads.** A file of 50,000 lines is 100 plans in one request, and holds its upload slot meanwhile.
     - A client or proxy timeout aborts the request; the route then stops between parts. The part in flight commits or
       not, whole.
@@ -528,7 +538,10 @@ decided on 16 Dec 2026 to keep the limit and split the large plans.
   to the end; `BankReads.LastImportedAsync`). With parts, voiding part 3 of BIG and uploading the file again would make
   part 3 (closing 375.00) the "latest" instead of part 10 (1,250.00). **New tie-break:**
   - Of the statements with the latest end date, first take the one imported last, as today.
-  - If it is a part `{X}~{j}`, take instead the non-void part of X with the highest number among those statements.
+  - If it is a part, take instead the non-void part of the same base with the highest number among those statements.
+  - **A part** is a statement whose id has a last `~` followed, to the end of the id, by a positive integer with no
+    leading zero (`[1-9][0-9]*`). Its number is that integer and its **base** is the text before that `~`. So
+    `LHV-BIG-1~10` is part 10 of `LHV-BIG-1`, while `A~0`, `A~01`, `A~` and `A~2b` are not parts.
 
   Statements that are not parts keep today's rule. Both reads look at the newest 20 statements by end date
   (`ListIndexRead` … 20), and parts of one end date sort by id as text (`~10` before `~2`). So the rule is exact for a
@@ -579,7 +592,7 @@ Statement **BIG** of LHV:
 | B114 | LHV; C with 500 open invoices SI-1001…SI-1500 of 10.00 (references r1…r500, valid in the company's scheme); `MaxPlanFootprint` 2,100 | Import a 500-line statement of credits of 10.00 with structured references r1…r500 | One commit; every entry proposes its invoice (rule `reference`). The measured target is about 2,010 |
 | B115 | LHV | Upload a camt.053 of BIG with line 4,010's bank reference changed to `R10` | Line 10 of part 9 (`LHV-BIG-1~9`) is *duplicate* of part 1's line 10, as one plan would give |
 | B116 | LHV | `POST /bank/statements` with BIG's camt.053 | 200 with the file's `contentHash` and ten results, `LHV-BIG-1~1` … `~10`, each `bankAccount` LHV, its derived `commandId`, `committed` true, no errors, its part's hash. Ten statements are listed under LHV; their actor is the person, and the file is the provenance source (B99). LHV's statement balance is 1,250.00 on 30 Nov |
-| B117 | B116's upload, with a test hook of the route between parts that blocks LHV after part 2 commits | The upload goes on | Results: parts 1 and 2 `committed` true; part 3 `committed` false with `bank-account.blocked` (`bankAccount`); parts 4–10 not tried and not listed. After LHV is unblocked, the same file is uploaded again: parts 1 and 2 `bank-statement.duplicate` (`statementId`, `committed` false), and parts 3–10 commit. 5,000 entries in all, none twice. The same when the request is aborted after part 2 commits (the test cancels the request's token from the hook): no answer, parts 1–2 in the books, and the second upload as above |
+| B117 | B116's upload, with a test hook of the route between parts (an internal test seam, not a public option, setting or parameter) that blocks LHV after part 2 commits | The upload goes on | Results: parts 1 and 2 `committed` true; part 3 `committed` false with `bank-account.blocked` (`bankAccount`); parts 4–10 not tried and not listed. After LHV is unblocked, the same file is uploaded again: parts 1 and 2 `bank-statement.duplicate` (`statementId`, `committed` false), and parts 3–10 commit. 5,000 entries in all, none twice. The same when the request is aborted after part 2 commits (the test cancels the request's token from the hook): no answer, parts 1–2 in the books, and the second upload as above |
 | B118 | B116 | Upload the same file again; upload BIG's content under statement id `LHV-BIG-2` | Ten results, each `bank-statement.duplicate` (`statementId`); every part is tried. Ten results `LHV-BIG-2~1` … `~10`, each `bank-statement.duplicate-file` (`statementId`), naming `LHV-BIG-1~j` |
 | B119 | NOV of LHV: id `LHV-NOV`, 1–30 Nov, opening 0.00, 600 lines (new bank references), uploaded: `LHV-NOV~1` (lines 1–500) and `LHV-NOV~2` (lines 501–600) | The bank exports 1 Nov–15 Dec again under id `LHV-NOVDEC`: the same opening, NOV's 600 lines, then 300 December lines; upload it | The pre-check passes (no `LHV-NOVDEC`; the whole hash is new). `LHV-NOVDEC~1` (lines 1–500: the same lines, opening, from date and end date as `LHV-NOV~1`) is refused `bank-statement.duplicate-file`, naming `LHV-NOV~1`, and the upload goes on. `LHV-NOVDEC~2` (lines 501–900, opening = `LHV-NOV~1`'s closing) commits. Its first 100 entries are *duplicate* of `LHV-NOV~2`'s (B15), and its 300 December entries are open |
 | B120 | `LHV-OLD-1`, a 3,000-line statement of LHV imported whole before the cap: seeded with `InMemoryKernel.Seed` as the events that import wrote (`bank.statement-imported` and 3,000 `bank.entry-imported`) | Upload its file; upload its content under id `LHV-OLD-2`; the same with `?simulate=true` | One result under `LHV-OLD-1`: `bank-statement.duplicate` (`statementId`, suggesting `bank-statement.void`), `commandId` null, `committed` false, the whole hash; no part tried. One result under `LHV-OLD-2`: `bank-statement.duplicate-file` (`statementId`), naming `LHV-OLD-1`. Nothing written. With simulate, the same results and no preview |
@@ -589,7 +602,8 @@ Statement **BIG** of LHV:
 | B124 | An inbox item with a camt.053 of two LHV statements, S-A (300 lines) and S-B (300 lines) | The bank inbox worker proposes | `bank-import.propose` is refused `bank-statement.too-many-lines` (`statements`, rule `document-max-lines`, args `max` 500, suggesting the upload). It is recorded on the item (decision 3, IN99); nothing imported. With S-B of 200 lines (500 in total), the proposal and the confirmation are as IN70 and IN71: one commit, footprint ≤ 1,030 (`MaxPlanFootprint` 1,030). IN99 (1,000 lines all outside the period) keeps its 1,000 line errors and no cap error |
 | B125 | A pending proposal of a 600-line file recorded before this release (seeded as its `bank.import-proposed`) | P confirms it | `bank-statement.too-many-lines` (`statements`), suggesting `bank-import.reject` ("Reject the proposal, then upload the file with POST /bank/statements."); nothing written. Rejecting it is accepted, and the upload imports the file in two parts |
 | B126 | — | An agent calls the MCP tool `bank_statement_import` with BIG; the MCP tool `upload_bank_statement` with BIG's camt.053 | The first: B110's refusal, with the splitting rule in the suggestion. The second: B116 |
-| B127 | PostgreSQL 17 of its own | Two `POST /bank/statements` with BIG's camt.053 at the same time | Each part is committed by exactly one of them; the other's result for it is `bank-statement.duplicate`. Both responses list ten results; 5,000 entries in all, none twice; LHV's statement balance 1,250.00 |
+| B127 | PostgreSQL 17 of its own | Two `POST /bank/statements` with BIG's camt.053 at the same time | Each part is committed by exactly one of them; the other's result for it is `bank-statement.duplicate` with the same content hash, and that upload goes on. A part whose run throws `KernelConflictException` after the kernel's retries stops that upload's statement there: that response lists fewer than ten results, the last with the thrown error, and the test accepts it. Uploading the file again then completes it. In the end: 5,000 entries, none twice; LHV's statement balance 1,250.00 |
+| B128 | `LHV-X` of LHV: 1–30 Nov, opening 0.00, 700 lines (new bank references), uploaded: `LHV-X~1` (lines 1–500) and `LHV-X~2` (lines 501–700) | The bank re-issues `LHV-X` with 1,400 lines (1 Nov–31 Dec: the same opening, the same 700 lines first, then 700 more); upload it | The pre-check passes (no statement `LHV-X`; the whole hash is new). `LHV-X~1` (lines 1–500: the same lines, opening and period as before) is refused `bank-statement.duplicate` with the same content hash, and the upload goes on. `LHV-X~2` (lines 501–1,000) is refused `bank-statement.duplicate` (`statementId`, suggesting `bank-statement.void`): the committed `LHV-X~2` has another hash. The statement stops there: two results, `LHV-X~3` not tried and not listed; nothing written. After `LHV-X~2` is voided (B20), the same upload lists `LHV-X~1` duplicate and commits `LHV-X~2` and `LHV-X~3`: 1,400 live entries, none left out, none twice |
 
 ### Existing tests that change
 
@@ -622,7 +636,7 @@ Searched and unchanged:
 - `InternalCommandContractTests` (no new internal command) and the contract snapshot tests other than the regenerated
   files.
 
-Everything else is new (B110–B127). B10–B21, B99, BW60–BW67 and IN70–IN80 are unchanged.
+Everything else is new (B110–B128). B10–B21, B99, BW60–BW67 and IN70–IN80 are unchanged.
 
 ### Generated text and system documentation that change
 
@@ -678,6 +692,10 @@ Everything else is new (B110–B127). B10–B21, B99, BW60–BW67 and IN70–IN8
   - **Rejected.** The content hash leaves the statement id out. So a bank's overlapping re-export under a new id can make
     an early part `duplicate-file` (B119).
   - That would block the later parts for ever.
+- **Going on past every `bank-statement.duplicate`, whatever its content.**
+  - **Rejected.** A bank that re-issues a statement under the same id with more lines (B128) would have its changed
+    parts skipped. Their new lines would be missing from the books, and only a refusal in the results would show it.
+  - The hash comparison continues only past parts that are truly in the books.
 - **Part ids with `/`.**
   - **Rejected.** `/` is escaped to `%2F` in stream keys and record routes, and the statement record read does not
     decode it.
@@ -708,8 +726,11 @@ Everything else is new (B110–B127). B10–B21, B99, BW60–BW67 and IN70–IN8
   - Voiding such a statement of more than about 4,990 lines is refused `kernel.plan-too-large`. That needs the limit
     raised for the void, or the paged design.
 - **Part id collisions.** A bank's own statement id of the form `{id}~{j}` collides with a part id. The later import is
-  refused `bank-statement.duplicate`, never imported silently. As with any duplicate part, the upload lists the refusal and goes on;
-  the colliding part stays out of the books, and the person sees it in the results.
+  refused `bank-statement.duplicate`, never imported silently.
+  - With the same content hash it is the same statement, already in the books, and the upload goes on.
+  - With another hash the upload stops that statement at the colliding part, as in B128: the refusal is listed with its
+    void suggestion, later parts are not tried, and the person sees it in the results. Nothing is skipped silently.
+  - A bank's own id of that form also counts as a part for the same-day balance tie-break.
 - **Expensive parts.** A part of 500 lines whose proposal reads exceed the limit is refused `kernel.plan-too-large` at
   that part, and the upload stops that statement there. This takes more than about 10 distinct names per line, for
   example credit lines whose remittance texts carry many valid reference tokens (up to 20 a line).
