@@ -447,7 +447,9 @@ The items and their Estonian texts are listed in the [spec](../../specs/migratio
 
 **Other configuration**: `Kernel:MaxSteps` (the PostgreSQL kernel's plan limit, `PostgresKernelOptions.MaxSteps`;
 default `CommandPlan.DefaultMaxSteps`; `GET /contracts` shows the running number as `limits.planMaxSteps`, spec
-operations-web OW59; the host also gives the kernel its `ILogger<PostgresKernel>` as `PostgresKernelOptions.Logger`, so the
+operations-web OW59), `Kernel:MaxPlanFootprint` (the most distinct names one plan may touch,
+`PostgresKernelOptions.MaxPlanFootprint`; default `CommandPlan.DefaultMaxPlanFootprint`, 5,000; the kernel reports it
+as `IPlanLimits.MaxPlanFootprint`, not in the UI metadata; spec period-close decision 17, #318; the host also gives the kernel its `ILogger<PostgresKernel>` as `PostgresKernelOptions.Logger`, so the
 first-use projection build and `RebuildProjectionsAsync` log their duration, #627), `Cors:AllowedOrigins` (bearer-token CORS for the API and token service), `Storage:BlobRoot`
 (default `{contentRoot}/.data/blobs`), the `newday` connection string (without it there is no kernel, no identity and
 no workers; the contract surfaces keep development stand-ins that answer only in Development and Testing).

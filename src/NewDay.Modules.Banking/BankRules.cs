@@ -49,6 +49,14 @@ internal static class BankRules
             : null;
     }
 
+    /// <summary>
+    /// The decimals of bank account <paramref name="code"/>'s currency as <c>bank-statement.import</c> judges its amounts:
+    /// <see cref="Decimals"/> of the account's currency, 2 when the company, the account or the currency's precision is
+    /// missing.
+    /// </summary>
+    public static int AccountDecimals(string? code, IReadContext reads) =>
+        Company(reads) is { } company && Account(code, reads) is { } account ? Decimals(account.Currency, company, reads) ?? 2 : 2;
+
     /// <summary>The company bank account with this code, or null (a version read: a change of the account reruns the command).</summary>
     public static BankAccountState? Account(string? code, IReadContext reads) =>
         string.IsNullOrWhiteSpace(code) ? null : reads.Get<BankAccountState>(BankStreams.Account(reads.Context.Company, code));

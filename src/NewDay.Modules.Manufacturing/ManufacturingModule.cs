@@ -32,6 +32,22 @@ public sealed class ManufacturingModule : IHostedModule
         this.options = options;
     }
 
+    /// <summary>
+    /// The module with the given read options and cycle settlement options, set at registration (docs/specs/manufacturing.md
+    /// decision 99, "Test option"). For tests only; the product never sets the cycle settlement options.
+    /// </summary>
+    /// <param name="options">The production reads' options.</param>
+    /// <param name="cycleSettlement">The cycle settlement's test options.</param>
+    public ManufacturingModule(ProductionReadOptions options, CycleSettlementOptions cycleSettlement)
+        : this(options)
+    {
+        ArgumentNullException.ThrowIfNull(cycleSettlement);
+        CycleOptions = cycleSettlement;
+    }
+
+    /// <summary>The cycle settlement's options (#788): the defaults unless a test set them at registration.</summary>
+    internal CycleSettlementOptions CycleOptions { get; } = new();
+
     /// <inheritdoc />
     public string Name => ModuleName;
 
@@ -137,7 +153,7 @@ public sealed class ManufacturingModule : IHostedModule
             .Handle<AdjustProductionCost>(ProductionCosting.Adjust)
             .Handle<SettleFixedOverhead>(FixedOverhead.Settle)
             .Handle<SettleProductionVariances>(ProductionVariances.Settle)
-            .Handle<NewDay.Modules.Inventory.SettleCostCycle>(CycleSettlement.Settle)
+            .Handle<NewDay.Modules.Inventory.SettleCostCycle>((c, reads) => CycleSettlement.Settle(c, reads, CycleOptions))
             .Validate(new ProductionGraph.CycleMethodGuard())
             .Validate(new RestoreGuard())
             .Provide(FinanceSlots.AccountUses, new MasterDataHandlers.AccountUsesProvider())
@@ -155,12 +171,12 @@ public sealed class ManufacturingModule : IHostedModule
             .Rule(ManufacturingSlots.ReserveMaterial, ReserveNoneProvider.Definition, new ReserveNoneProvider())
             .Provide(PeriodSlots.CloseBlockers, new ProductionCloseBlockers())
             .Provide(NewDay.Modules.Inventory.InventorySlots.CycleMembers, new CycleMemberProvider())
-            .Provide(NewDay.Modules.Inventory.InventorySlots.CyclePlans, new CyclePlanProvider())
-            .Provide(PeriodSlots.CloseBlockers, new CycleCloseBlockers())
+            .Provide(NewDay.Modules.Inventory.InventorySlots.CyclePlans, new CyclePlanProvider(CycleOptions))
+            .Provide(PeriodSlots.CloseBlockers, new CycleCloseBlockers(CycleOptions))
             .Explain(new ProductionLineExplainer())
             .Explain(new CycleLineExplainer());
         ManufacturingReads.Register(builder);
-        CycleReads.Register(builder);
+        CycleReads.Register(builder, CycleOptions);
         ProductionReads.Register(builder, options);
         ProductionOrderReads.Register(builder);
         ManufacturingListReads.Register(builder);
@@ -224,6 +240,26 @@ public sealed record ProductionReadOptions
 {
     /// <summary>At most this many explain pages of <see cref="ExplainRequest.MaxEntriesLimit"/> entries per WIP account.</summary>
     public int MaxLedgerPages { get; init; } = 1000;
+}
+
+/// <summary>
+/// The cycle settlement's options (docs/specs/manufacturing.md, #788 amendment, decisions 98 and 99). Tests only: set once at
+/// registration through <see cref="ManufacturingModule(ProductionReadOptions, CycleSettlementOptions)"/>, never a mutable
+/// static; the product never sets them.
+/// </summary>
+public sealed record CycleSettlementOptions
+{
+    /// <summary>
+    /// A fixed page budget in names that replaces the product's max(2,000 − base, 500) (decision 99, "Test option"); null
+    /// (the default) is the product's budget. A page still covers at least one valued line.
+    /// </summary>
+    public int? PageBudget { get; init; }
+
+    /// <summary>
+    /// Build the cycle system with every line's current value read, as before #788 (MF339 compares it with decision 98's
+    /// reads); false (the default) reads values only where they are inputs.
+    /// </summary>
+    public bool ReadAllLineValues { get; init; }
 }
 
 /// <summary>The provider slots of Manufacturing.</summary>

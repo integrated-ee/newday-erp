@@ -7,12 +7,17 @@ namespace NewDay.Modules.Manufacturing;
 /// <summary>
 /// <c>cost.settle-cycle</c> (docs/specs/manufacturing.md, "Cyclic production (M3b)"): solves a cycle's member streams'
 /// periodic unit costs exactly, rounds once in the fixed order and posts the differences from the lines' current values in
-/// a <c>CA</c> entry dated the period's last day, at most 1,000 line changes per run. Pure.
+/// a <c>CA</c> entry dated the period's last day. A run is a page (decision 99, #788): it covers the valued lines whose names
+/// fit in its budget, reads and writes the rows of its own lines only, and the final block (the orders' differences, the
+/// rests, the stream rows and the re-take of the lines after the period) goes on the last page or a page of its own. Pure.
 /// </summary>
 internal static class CycleSettlement
 {
-    /// <summary>The most line changes one run posts (decision 67).</summary>
-    public const int PageSize = 1000;
+    /// <summary>The names a page and its base may touch together (decision 99): a page's budget is max(2,000 − B, 500).</summary>
+    public const int PageFootprint = 2000;
+
+    /// <summary>The least budget of a page (decision 99), whatever its base.</summary>
+    public const int MinPageBudget = 500;
 
     /// <summary>The key prefix of the cost lines a fallback's cost difference adds to an order.</summary>
     public const string DifferenceKeyPrefix = "cyc";
@@ -22,8 +27,11 @@ internal static class CycleSettlement
     /// <summary>The state of a cycle in a period, as the reads, the close blocker and the worker see it.</summary>
     internal sealed record Status(ProductionCycle Cycle, string Period, CycleSystem System, CostCycleState? Settlement, CycleStatus Value, string Fingerprint, CycleBasis Basis);
 
-    public static Decision Settle(SettleCostCycle c, IReadContext reads)
+    public static Decision Settle(SettleCostCycle c, IReadContext context, CycleSettlementOptions options)
     {
+        // Every read goes through the counter, so the base B is the number of distinct names read before the page (decision 99).
+        var counter = new CountingReads(context);
+        IReadContext reads = counter;
         var company = reads.Context.Company;
         var start = CycleMembers.MonthStart(c.Period);
         var period = CycleMembers.Period(start);
@@ -55,13 +63,20 @@ internal static class CycleSettlement
 
         var settlement = reads.Get<CostCycleState>(InventoryM3bStreams.CostCycle(company, cycle.Key, period));
         var fallback = c.UseFixedValues ?? settlement?.Basis == CycleBasis.Fixed;
-        var earlier = Unsettled(company, cycle, start, calendar, reads);
+        var (earlier, posting) = Earlier(company, cycle, start, calendar, reads, all: fallback, options.ReadAllLineValues);
         if (!fallback && earlier is { } before)
         {
             return Decision.Refuse(PreviousUnsettled(before));
         }
 
-        var system = CycleSystem.Build(company, cycle, start, reads);
+        // No page of a period while an earlier one has a page left, also with fixed values (decision 99): its pages move the
+        // lines this period's start values and re-take depend on.
+        if (posting is { } busy)
+        {
+            return Decision.Refuse(PreviousUnsettled(busy));
+        }
+
+        var system = CycleSystem.Build(company, cycle, start, reads, readAll: options.ReadAllLineValues);
         if (system.Pending is { } pending)
         {
             return Decision.Refuse(new TypedError(
@@ -110,9 +125,11 @@ internal static class CycleSettlement
             reason = settlement.FixedReason;
             if (fallback)
             {
-                for (var i = 0; i < system.Streams.Count; i++)
+                // The stream rows are saved only by the final block, so a continuation page solves the same system again for
+                // its floored streams (deterministic: the same fingerprint gives the same floor) and keeps the stored values.
+                foreach (var i in Floor(system, fixedValue).Floored)
                 {
-                    floored[i] = !system.Streams[i].Dropped && c_[i] is { IsZero: true } && reads.Get<CostCycleStreamState>(InventoryM3bStreams.CostCycleStream(company, system.Streams[i].ItemNo, system.Streams[i].LocationCode, period))?.Floored == true;
+                    floored[i] = true;
                 }
             }
         }
@@ -139,20 +156,8 @@ internal static class CycleSettlement
                     : FirstNegative(system, solved) is not null ? CycleFixedReason.Negative
                     : earlier is not null ? CycleFixedReason.Previous
                     : CycleFixedReason.Requested;
-                var floor = new HashSet<int>();
-                while (true)
-                {
-                    var x = Solve(system, fixedValue, floor) ?? throw new InvalidOperationException("The fallback's system is an M-matrix and always has one solution.");
-                    var more = Enumerable.Range(0, system.Streams.Count).Where(i => !floor.Contains(i) && x[i] is { } v && v.Sign < 0).ToArray();
-                    if (more.Length == 0)
-                    {
-                        c_ = x;
-                        break;
-                    }
-
-                    floor.UnionWith(more);
-                }
-
+                var (x, floor) = Floor(system, fixedValue);
+                c_ = x;
                 foreach (var i in floor)
                 {
                     floored[i] = true;
@@ -161,11 +166,32 @@ internal static class CycleSettlement
         }
 
         var plan = Plan(company, system, c_, floored, fixedCents, period, reads);
-        // The changes are planned against the lines' current values, so the lines an earlier page posted plan no change and
-        // the next page starts at the first change left; the cursor counts the line changes posted so far.
-        var cursor = settlement is not null && settlement.Fingerprint == fingerprint ? (int)(settlement.Cursor ?? 0) : 0;
-        var page = plan.Changes.Take(PageSize).ToList();
-        var next = page.Count < plan.Changes.Count ? (long?)(cursor + page.Count) : null;
+
+        // The cursor is the number of valued lines covered so far; one stored before #788 counted changes, never more than
+        // the lines its pages covered, so it is clamped and the lines already at their target post nothing (MF335).
+        var stored = settlement is not null && settlement.Fingerprint == fingerprint ? settlement.Cursor ?? 0 : 0;
+        var cursor = (int)Math.Min(stored, plan.Valued.Count);
+        var budget = options.PageBudget ?? Math.Max(PageFootprint - counter.Count, MinPageBudget);
+        var (to, final) = Page(company, system, plan, cursor, budget, counter);
+
+        // The page reads the current values of its own lines only and posts their changes, target minus current.
+        var changes = new List<Change>();
+        for (var i = cursor; i < to; i++)
+        {
+            var valued = plan.Valued[i];
+            if (valued.Target != valued.Line.Current)
+            {
+                changes.Add(new Change(valued.Stream, valued.Line, null, valued.Target - valued.Line.Current, false));
+            }
+        }
+
+        if (final)
+        {
+            changes.AddRange(plan.Differences);
+            changes.AddRange(plan.Rests);
+        }
+
+        long? next = final ? null : to;
         var solution = system.Streams.Where(s => !s.Dropped && c_[s.Index] is not null)
             .Select(s => new CostCycleSolution(s.ItemNo, s.LocationCode, c_[s.Index]!.Value.ToString(), c_[s.Index]!.Value.Round(6))).ToList();
 
@@ -175,20 +201,127 @@ internal static class CycleSettlement
                 [.. settlement?.Entries ?? [], .. no is null ? Array.Empty<string>() : [no]]);
             var decision = Decision.Save(InventoryM3bStreams.CostCycle(company, cycle.Key, period), state)
                 .AndEmit(CycleSettlementStreams.Log(company, cycle.Key), new CostCycleSettled(cycle.Key, start, cycle.Members, basis, fallback ? reason : null, fingerprint, solution, next, no) { Equations = cursor == 0 ? Equations(system) : [] });
-            // The stream rows (with the rests posted) are saved with the last page, which posts the rests.
-            foreach (var row in next is null ? plan.Rows : [])
+            // The stream rows (with the rests posted and C3's marks) are saved with the final block, which posts the rests.
+            foreach (var row in final ? plan.Rows : [])
             {
                 decision = decision.AndSave(InventoryM3bStreams.CostCycleStream(company, row.ItemNo, row.LocationCode, period), row);
             }
 
-            return Post(company, system, page, next is null, no, end, decision, reads);
+            return Post(company, system, changes, final, no, end, decision, reads);
         }
 
-        return page.Count == 0 && !(next is null && NeedsRetake(company, system, reads))
+        return changes.Count == 0 && !(final && NeedsRetake(company, system, reads))
             ? Finish(null)
             : Decision.WithNumber(
                 InventoryNumberSeries.For(reads, InventoryNumberSeries.CostAdjustmentKind, InventoryNumberSeries.CostAdjustment, ManufacturingRules.Name<SettleCostCycle>(), c.Period, end, null),
                 number => Finish(number.Value));
+    }
+
+    /// <summary>
+    /// The fallback's solution: solves with the fixed values and floors every stream that comes out negative at zero, again
+    /// until none does (decision 55).
+    /// </summary>
+    private static (Rational?[] Solution, HashSet<int> Floored) Floor(CycleSystem system, Func<CycleSystem.OutputInput, Rational?>? fixedValue)
+    {
+        var floor = new HashSet<int>();
+        while (true)
+        {
+            var x = Solve(system, fixedValue, floor) ?? throw new InvalidOperationException("The fallback's system is an M-matrix and always has one solution.");
+            var more = Enumerable.Range(0, system.Streams.Count).Where(i => !floor.Contains(i) && x[i] is { } v && v.Sign < 0).ToArray();
+            if (more.Length == 0)
+            {
+                return (x, floor);
+            }
+
+            floor.UnionWith(more);
+        }
+    }
+
+    /// <summary>
+    /// The page from <paramref name="cursor"/> (decision 99): the valued lines in the rounding order while their names fit
+    /// in <paramref name="budget"/>, at least one while any is left; with the final block when the last valued line is
+    /// covered and its names still fit, or alone when no valued line is left. Counted before any value is read.
+    /// </summary>
+    /// <returns>The end of the lines covered (exclusive) and whether the page carries the final block.</returns>
+    internal static (int To, bool Final) Page(CompanyId company, CycleSystem system, PlanResult plan, int cursor, int budget, CountingReads reads)
+    {
+        var names = new PageNames(company, reads);
+        var to = cursor;
+        while (to < plan.Valued.Count)
+        {
+            var valued = plan.Valued[to];
+            var cost = names.Line(valued.Line);
+            if (to > cursor && names.Count + cost > budget)
+            {
+                return (to, false);
+            }
+
+            names.Add(valued.Line);
+            to++;
+        }
+
+        if (to == cursor)
+        {
+            return (to, true);
+        }
+
+        // The final block's names: the re-taken lines (every costed line after the period) and the orders it notifies.
+        foreach (var stream in system.Streams)
+        {
+            foreach (var later in stream.Later)
+            {
+                names.Add(later);
+            }
+        }
+
+        foreach (var difference in plan.Differences)
+        {
+            names.Order(difference.Order!.OrderNo);
+        }
+
+        return (to, names.Count <= budget);
+    }
+
+    /// <summary>
+    /// The names a page touches besides its base (decision 99), counted exactly and without reading a value: for each line
+    /// its <c>cost-movement</c> and <c>cost-cycle-line</c> rows (2), for a sale its COGS adjustment record (1), and for each
+    /// distinct production order its lines name its notice row (1) plus its inbox when the base does not hold it.
+    /// </summary>
+    internal sealed class PageNames(CompanyId company, CountingReads reads)
+    {
+        private readonly HashSet<string> _orders = new(StringComparer.Ordinal);
+
+        public int Count { get; private set; }
+
+        /// <summary>What adding a line would add.</summary>
+        public int Line(CycleSystem.LineInput line) =>
+            2 + (IsSale(line.Line) ? 1 : 0) + (OrderOf(line.Line) is { } order && !_orders.Contains(order) ? OrderNames(order) : 0);
+
+        public void Add(CycleSystem.LineInput line)
+        {
+            Count += 2 + (IsSale(line.Line) ? 1 : 0);
+            if (OrderOf(line.Line) is { } order)
+            {
+                Order(order);
+            }
+        }
+
+        /// <summary>An order notified: its notice row and, when the base does not hold it, its inbox.</summary>
+        public void Order(string order)
+        {
+            if (!_orders.Contains(order))
+            {
+                Count += OrderNames(order);
+                _orders.Add(order);
+            }
+        }
+
+        private int OrderNames(string order) =>
+            1 + (reads.Holds(InventoryM2Streams.CostInbox(company, InventoryM2Streams.ProductionTarget(order))) ? 0 : 1);
+
+        private static string? OrderOf(StockMovementLine line) => line.CostObject is { Kind: CostObjectKinds.ProductionOrder } reference ? reference.Id : null;
+
+        private static bool IsSale(StockMovementLine line) => line.Valuation == StockValuation.Outbound && line.Party is not null;
     }
 
     /// <summary>The system's equations as text, for explain: the member streams', then the cycle order outputs'.</summary>
@@ -222,7 +355,40 @@ internal static class CycleSettlement
     /// The earliest open period before <paramref name="start"/>, after the last closed one and not before the cycle's
     /// <c>formedOn</c>, with cycle activity whose settlement is missing, stale or has a page left; null when none.
     /// </summary>
-    internal static string? Unsettled(CompanyId company, ProductionCycle cycle, DateOnly start, PeriodCalendar? calendar, IReadContext reads)
+    internal static string? Unsettled(CompanyId company, ProductionCycle cycle, DateOnly start, PeriodCalendar? calendar, IReadContext reads, bool readAll = false) =>
+        Earlier(company, cycle, start, calendar, reads, all: false, readAll).Unsettled;
+
+    /// <summary>
+    /// The open periods before <paramref name="start"/> (as <see cref="Unsettled"/>), oldest first: the first with cycle
+    /// activity whose settlement is missing, stale or has a page left, and the first whose settlement has a page left
+    /// (status <c>posting</c>, decision 99). Without <paramref name="all"/> it stops at the first unsettled one.
+    /// </summary>
+    internal static (string? Unsettled, string? Posting) Earlier(CompanyId company, ProductionCycle cycle, DateOnly start, PeriodCalendar? calendar, IReadContext reads, bool all, bool readAll = false)
+    {
+        string? unsettled = null;
+        foreach (var month in EarlierMonths(cycle, start, calendar))
+        {
+            var status = StatusOf(company, cycle, month, reads, readAll: readAll);
+            if (status.System.Activity && status.Value is not CycleStatus.Settled)
+            {
+                unsettled ??= status.Period;
+                if (status.Value == CycleStatus.Posting)
+                {
+                    return (unsettled, status.Period);
+                }
+
+                if (!all)
+                {
+                    return (unsettled, null);
+                }
+            }
+        }
+
+        return (unsettled, null);
+    }
+
+    /// <summary>The open months before <paramref name="start"/>, after the last closed one and from the cycle's <c>formedOn</c>, oldest first.</summary>
+    private static List<DateOnly> EarlierMonths(ProductionCycle cycle, DateOnly start, PeriodCalendar? calendar)
     {
         var formed = CycleMembers.MonthStart(cycle.FormedOn);
         var months = new List<DateOnly>();
@@ -237,23 +403,15 @@ internal static class CycleSettlement
             months.Add(month);
         }
 
-        foreach (var month in Enumerable.Reverse(months))
-        {
-            var status = StatusOf(company, cycle, month, reads);
-            if (status.System.Activity && status.Value is not CycleStatus.Settled)
-            {
-                return status.Period;
-            }
-        }
-
-        return null;
+        months.Reverse();
+        return months;
     }
 
     /// <summary>A cycle's status in a period: settled, stale, not run, singular, negative, previous or posting.</summary>
-    internal static Status StatusOf(CompanyId company, ProductionCycle cycle, DateOnly start, IReadContext reads, bool checkPrevious = false)
+    internal static Status StatusOf(CompanyId company, ProductionCycle cycle, DateOnly start, IReadContext reads, bool checkPrevious = false, bool readAll = false)
     {
         var period = CycleMembers.Period(start);
-        var system = CycleSystem.Build(company, cycle, start, reads);
+        var system = CycleSystem.Build(company, cycle, start, reads, readAll: readAll);
         var settlement = reads.Get<CostCycleState>(InventoryM3bStreams.CostCycle(company, cycle.Key, period));
         var basis = settlement?.Basis ?? CycleBasis.Solved;
         var fingerprint = system.Fingerprint(basis);
@@ -270,7 +428,7 @@ internal static class CycleSettlement
         {
             value = CycleStatus.NotRun;
             var calendar = reads.Get<PeriodCalendar>(Periods.Calendar(company));
-            if (checkPrevious && (Cycles.HistoryTooLong(cycle, start, calendar) || Unsettled(company, cycle, start, calendar, reads) is not null))
+            if (checkPrevious && (Cycles.HistoryTooLong(cycle, start, calendar) || Unsettled(company, cycle, start, calendar, reads, readAll) is not null))
             {
                 value = CycleStatus.Previous;
             }
@@ -416,9 +574,20 @@ internal static class CycleSettlement
     /// <summary>One change in the rounding order: a member stream line's, a stream's rest, or an order's cost difference.</summary>
     internal sealed record Change(int? Stream, CycleSystem.LineInput? Line, CycleSystem.OrderInput? Order, decimal Delta, bool Rest);
 
-    internal sealed record PlanResult(List<Change> Changes, List<CostCycleStreamState> Rows, Dictionary<(int, long, int), decimal> Targets);
+    /// <summary>A valued line (one with a target, decision 99) of a stream, in the rounding order.</summary>
+    internal sealed record Valued(int Stream, CycleSystem.LineInput Line, decimal Target);
 
-    /// <summary>Rounds once, in the fixed order (outbound lines, then the cycle orders, then each stream's closing), and lists the changes.</summary>
+    /// <summary>
+    /// The plan of a run: the valued lines with their targets in the rounding order (a page reads their current values),
+    /// the cycle orders' differences and the streams' rests (the final block), and the stream rows with C3's marks.
+    /// </summary>
+    internal sealed record PlanResult(List<Valued> Valued, List<Change> Differences, List<Change> Rests, List<CostCycleStreamState> Rows, Dictionary<(int, long, int), decimal> Targets);
+
+    /// <summary>
+    /// Rounds once, in the fixed order (outbound lines, then the cycle orders, then each stream's closing), and lists the
+    /// targets, the differences and the rests. Reads no value of a valued line: targets come from c and the quantities, and
+    /// a line without a target is an input the build read (decision 98).
+    /// </summary>
     internal static PlanResult Plan(CompanyId company, CycleSystem system, Rational?[] c, bool[] floored, Dictionary<CycleSystem.OutputInput, decimal>? fixedCents, string period, IReadContext reads)
     {
         var decimals = system.Decimals;
@@ -544,16 +713,16 @@ internal static class CycleSettlement
         }
 
         // 3. Each stream closes at round(c × Q_close); its rest posts to its inventory adjustment account.
-        var changes = new List<Change>();
+        var valued = new List<Valued>();
         var rests = new List<Change>();
         var rows = new List<CostCycleStreamState>();
         foreach (var stream in system.Streams)
         {
             foreach (var line in stream.Lines.OrderBy(l => l.Date).ThenBy(l => l.Version).ThenBy(l => l.LineNo))
             {
-                if (targets.TryGetValue((stream.Index, line.Version, line.LineNo), out var target) && target != line.Current)
+                if (targets.TryGetValue((stream.Index, line.Version, line.LineNo), out var target))
                 {
-                    changes.Add(new Change(stream.Index, line, null, target - line.Current, false));
+                    valued.Add(new Valued(stream.Index, line, target));
                 }
             }
 
@@ -563,15 +732,10 @@ internal static class CycleSettlement
             }
 
             var value = stream.StartValue + stream.Revaluations;
-            foreach (var line in stream.Lines)
+            foreach (var line in stream.Lines.Where(l => l.Line.Valuation != StockValuation.None))
             {
                 var v = Target(stream.Index, line);
-                value += line.Line.Valuation switch
-                {
-                    StockValuation.Outbound or StockValuation.Fixed => -v,
-                    StockValuation.None => 0m,
-                    _ => v,
-                };
+                value += line.Line.Valuation is StockValuation.Outbound or StockValuation.Fixed ? -v : v;
             }
 
             var closing = floored[stream.Index] ? 0m : (unit * Rational.Of(stream.ClosingQuantity)).Round(decimals);
@@ -583,10 +747,16 @@ internal static class CycleSettlement
                 rests.Add(new Change(stream.Index, null, null, restDelta, true));
             }
 
-            rows.Add(new CostCycleStreamState(stream.ItemNo, stream.LocationCode, period, system.Cycle.Key, unit.ToString(), unit.Round(6), stream.Quantity, stream.StartValue, stream.ClosingQuantity, closing, rest, floored[stream.Index]));
+            rows.Add(new CostCycleStreamState(stream.ItemNo, stream.LocationCode, period, system.Cycle.Key, unit.ToString(), unit.Round(6), stream.Quantity, stream.StartValue, stream.ClosingQuantity, closing, rest, floored[stream.Index])
+            {
+                ScanVersion = stream.ScanVersion,
+                LaterVersions = [.. stream.LaterVersions],
+                ScanNotice = stream.ScanNotice,
+                LaterNotices = [.. stream.LaterNotices],
+            });
         }
 
-        return new PlanResult([.. changes, .. differences, .. rests], rows, targets);
+        return new PlanResult(valued, differences, rests, rows, targets);
     }
 
     // --- posting --------------------------------------------------------------------------------------------------------------
@@ -813,5 +983,65 @@ internal static class CycleSettlement
         }
 
         return forwarded;
+    }
+}
+
+/// <summary>
+/// A read context that counts the distinct names a settlement run has read (decision 99's base B) and passes every read on
+/// to the kernel's context, which records it as usual.
+/// </summary>
+/// <param name="inner">The kernel's read context.</param>
+internal sealed class CountingReads(IReadContext inner) : IReadContext
+{
+    private readonly HashSet<StreamId> _names = [];
+
+    /// <summary>The distinct names read so far.</summary>
+    public int Count => _names.Count;
+
+    public CommandContext Context => inner.Context;
+
+    public string PeriodOpenerCommand => inner.PeriodOpenerCommand;
+
+    public bool RecentSignIn => inner.RecentSignIn;
+
+    /// <summary>True when <paramref name="name"/> was read already.</summary>
+    public bool Holds(StreamId name) => _names.Contains(name);
+
+    public TState? Get<TState>(StreamId stream)
+        where TState : class
+    {
+        _names.Add(stream);
+        return inner.Get<TState>(stream);
+    }
+
+    public (TState? State, long Version) GetWithVersion<TState>(StreamId stream)
+        where TState : class
+    {
+        _names.Add(stream);
+        return inner.GetWithVersion<TState>(stream);
+    }
+
+    public TState? GetVersion<TState>(StreamId record, long version)
+        where TState : class
+    {
+        _names.Add(record);
+        return inner.GetVersion<TState>(record, version);
+    }
+
+    public TValue Use<TState, TValue>(StreamId stream, Func<TState?, TValue> select)
+        where TState : class
+    {
+        _names.Add(stream);
+        return inner.Use(stream, select);
+    }
+
+    public TResult Provide<TRequest, TResult>(ProviderSlot<TRequest, TResult> slot, TRequest request) => inner.Provide(slot, request);
+
+    public SlotDescription? DescribeSlot(string name) => inner.DescribeSlot(name);
+
+    public LedgerBalanceRows LedgerBalances(DateOnly from, DateOnly to, ClosingEntries closingEntries)
+    {
+        _names.Add(Periods.Calendar(Context.Company));
+        return inner.LedgerBalances(from, to, closingEntries);
     }
 }

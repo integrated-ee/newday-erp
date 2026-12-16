@@ -42,7 +42,7 @@ internal static class WipHandlers
                 "wip-as-of-not-before-last"));
         }
 
-        var (wip, previous, held, moved) = Change(project, ledger, setup, c.AsOf, reads);
+        var (wip, previous, held, moved) = Change(project, ledger, setup, c.AsOf, reads, readHeld: true);
         var change = wip - previous;
         var accountsStream = ProjectStreams.WipAccounts(company, project.ProjectCode);
         if (change == 0m && !moved)
@@ -118,12 +118,23 @@ internal static class WipHandlers
     /// it was posted to, and whether the setup moved them. It posts exactly when the WIP changed or the accounts moved; the
     /// close blocker (spec period-close PC30–PC35) asks the same, so the blocker and its fix cannot disagree.
     /// </summary>
+    /// <param name="project">The project.</param>
+    /// <param name="ledger">Its ledger.</param>
+    /// <param name="setup">The company's project posting setup.</param>
+    /// <param name="asOf">The as-of date.</param>
+    /// <param name="reads">The read context.</param>
+    /// <param name="readHeld">
+    /// False to skip the accounts the posted WIP sits on when it is 0 (period-close decision 19, #318): moved accounts need
+    /// posted WIP, so the close does not read them then. <c>project.post-wip</c> passes true and reads them always.
+    /// </param>
     internal static (decimal Wip, decimal Previous, ProjectWipAccountsState? Held, bool Moved) Change(
-        ProjectState project, ProjectLedgerState? ledger, ProjectPostingSetupState setup, DateOnly asOf, IReadContext reads)
+        ProjectState project, ProjectLedgerState? ledger, ProjectPostingSetupState setup, DateOnly asOf, IReadContext reads, bool readHeld)
     {
         var wip = Wip(project, ledger, asOf, reads);
         var previous = ledger?.PostedWip ?? 0m;
-        var held = reads.Get<ProjectWipAccountsState>(ProjectStreams.WipAccounts(reads.Context.Company, project.ProjectCode));
+        var held = readHeld || previous != 0m
+            ? reads.Get<ProjectWipAccountsState>(ProjectStreams.WipAccounts(reads.Context.Company, project.ProjectCode))
+            : null;
         var moved = previous != 0m && held is not null && (held.WipAccount != setup.WipAccount || held.WipRevenueAccount != setup.WipRevenueAccount);
         return (wip, previous, held, moved);
     }

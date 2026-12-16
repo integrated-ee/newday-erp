@@ -357,6 +357,7 @@ public sealed class TaxFilingWorker
             new CommandContext(_tenant, company, Actor),
             new RecordTaxFilingResult(ResultCommandId(_tenant, recorded), filed.ReturnCode, filed.PeriodStart, filed.FilingNo, receipt.Outcome, receipt.Reference, receipt.Problems),
             cancellationToken).ConfigureAwait(false);
+        TransientResultException.ThrowIfTransient(result); // the answer is recorded on the redelivery (period-close decision 18)
         return result.Succeeded ? receipt.Outcome : null;
     }
 

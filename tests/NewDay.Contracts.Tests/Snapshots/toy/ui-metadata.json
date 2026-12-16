@@ -1,5 +1,5 @@
 {
-  "version": "sha256:d7630dcb0db682a5",
+  "version": "sha256:802837c1c0e09216",
   "languages": [
     "en",
     "de",
@@ -1374,10 +1374,30 @@
           "et": "Moodul püüdis salvestada rida vigase võtmega."
         }
       },
+      "kernel.locks-exhausted": {
+        "message": {
+          "en": "The database could not lock everything {command} needs at this moment. Nothing was saved.",
+          "et": "Andmebaas ei saanud praegu lukustada kõike, mida {command} vajab. Midagi ei salvestatud."
+        },
+        "nextStep": {
+          "en": "Try again with the same command id; if it keeps failing, ask an administrator.",
+          "et": "Proovi sama käsutunnusega uuesti; kui see ikka ei õnnestu, pöördu administraatori poole."
+        }
+      },
       "kernel.no-provider": {
         "message": {
           "en": "No installed module provides what this command needs.",
           "et": "Ükski paigaldatud moodul ei paku seda, mida see käsk vajab."
+        }
+      },
+      "kernel.plan-too-large": {
+        "message": {
+          "en": "{command} needs more than {limit} records at once, the most one plan may touch. Nothing was saved.",
+          "et": "{command} vajab korraga rohkem kui {limit} kirjet, rohkem kui üks plaan tohib puudutada. Midagi ei salvestatud."
+        },
+        "nextStep": {
+          "en": "Ask an administrator about the plan footprint limit (Kernel:MaxPlanFootprint).",
+          "et": "Palu administraatoril plaani mahupiirang (Kernel:MaxPlanFootprint) üle vaadata."
         }
       },
       "kernel.policy-facts-failed": {

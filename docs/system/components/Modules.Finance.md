@@ -459,6 +459,13 @@ Scenario tests by area: `CompanyTests`, `CompanyTimeZoneTests` (Z-series), `Comp
 (`CompanyArchive.LeaveArchivedOutAsync`): no additions, no refusal record; the next run after the unarchive brings the
 company up to date (CA41).
 
+## Transient kernel answers (#318)
+
+A `kernel.locks-exhausted` answer ([period close](../../specs/slice-4/period-close.md) decision 18, "as with a conflict") is not a refusal of the command:
+`PackUpdateRunner` counts it as a failed try (as an exception) instead of recording it as the version's refusal
+(`countrypack.record-additions-refusal`), and `NumberSeriesIndexService` throws `TransientResultException` for
+`number-series.index-prefixes`, which its subscriber counts as transient and delivers again.
+
 ## Known limits and follow-ups
 
 - No delete or block of dimensions, dimension values, posting groups, tax categories or currencies; dimensions and

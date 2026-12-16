@@ -126,6 +126,7 @@ public sealed class DocumentRenderWorker
             FromPosting: !isRequest,
             TimeZone: timeZone);
         var result = await _kernel.ExecuteAsync(context, command, cancellationToken).ConfigureAwait(false);
+        TransientResultException.ThrowIfTransient(result);
         if (result.Duplicate || IsAlreadyDone(result))
         {
             return new RenderOutcome(RenderOutcomeKind.AlreadyRendered, documentType, documentNo);
@@ -255,6 +256,7 @@ public sealed class DocumentRenderWorker
     {
         var command = new RecordDocumentRenderFailure(FailureCommandId(recorded), documentType, documentNo, template, error.Code, error.Message, error.Field, error.Rule, fromPosting);
         var result = await _kernel.ExecuteAsync(context, command, cancellationToken).ConfigureAwait(false);
+        TransientResultException.ThrowIfTransient(result);
         if (!result.Duplicate && IsAlreadyDone(result))
         {
             return new RenderOutcome(RenderOutcomeKind.AlreadyRendered, documentType, documentNo);

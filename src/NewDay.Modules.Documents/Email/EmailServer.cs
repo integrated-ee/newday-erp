@@ -123,7 +123,7 @@ internal sealed partial class EmailWorkerService(IServiceProvider services, ILog
         var interval = configuration?.GetValue<TimeSpan?>(EmailHosting.PollIntervalKey) ?? TimeSpan.FromSeconds(2);
         var retries = new EmailRetries(
             configuration?.GetValue<int?>(EmailHosting.MaxAttemptsKey) ?? EmailRetries.DefaultMaxAttempts,
-            e => e is KernelConflictException)
+            e => e is KernelConflictException or TransientResultException)
         { Clock = clock };
         var context = new Loop(kernel, transport, sender, retries, clock, interval);
         try

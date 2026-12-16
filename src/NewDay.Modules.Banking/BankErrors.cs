@@ -120,6 +120,17 @@ public static class BankErrors
     [Text("et", "Rea summa on null või sellel on rohkem komakohti, kui valuuta lubab.")]
     public const string StatementAmountInvalid = "bank-statement.amount-invalid";
 
+    /// <summary>
+    /// A statement imported in one command has more than <see cref="BankStatementParts.MaxLines"/> lines (spec bank.md
+    /// decision 28, #787), or a file handed on from the inbox has more lines in total. The import's suggestion states the
+    /// splitting rule; the upload (<c>POST /bank/statements</c>) splits a file into parts <c>{statement id}~{j}</c>.
+    /// </summary>
+    [Text("en", "Statement has too many lines.")]
+    [Text("et", "Väljavõttel on liiga palju ridu.")]
+    [NextStep("en", "Upload the file on the bank statement upload, which imports it in parts of at most 500 lines.")]
+    [NextStep("et", "Laadi fail üles pangaväljavõtte üleslaadimisega, mis impordib selle kuni 500-realiste osadena.")]
+    public const string StatementTooManyLines = "bank-statement.too-many-lines";
+
     /// <summary>No statement with this id was imported for the bank account.</summary>
     [Text("en", "The statement does not exist.")]
     [Text("et", "Sellist väljavõtet pole.")]

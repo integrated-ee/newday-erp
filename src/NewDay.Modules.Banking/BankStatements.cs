@@ -31,7 +31,9 @@ public sealed record BankStatementLine(
 /// <summary>
 /// Imports one bank statement (spec docs/specs/slice-3/bank.md §2): checks it against the bank account (IBAN,
 /// currency), checks that it balances (opening + lines = closing), refuses a statement id or file already imported for
-/// the account, and turns each line into a bank entry with a proposal (§3). Posts nothing.
+/// the account, and turns each line into a bank entry with a proposal (§3). Posts nothing. One import takes at most 500
+/// lines (bank.md decision 28): a longer statement is refused <c>bank-statement.too-many-lines</c>, whose suggestion
+/// states how to import it in parts, or is uploaded with <c>POST /bank/statements</c>, which splits it.
 /// </summary>
 /// <param name="CommandId">The idempotency key.</param>
 /// <param name="BankAccount">The company bank account's code.</param>

@@ -16,6 +16,12 @@ public sealed class PostgresKernelOptions
     public int MaxSteps { get; init; } = CommandPlan.DefaultMaxSteps;
 
     /// <summary>
+    /// The most distinct names one plan may touch (docs/specs/slice-4/period-close.md decision 17, #318); a plan over it
+    /// is refused <see cref="KernelErrorCodes.PlanTooLarge"/> from phase 1, taking no advisory lock.
+    /// </summary>
+    public int MaxPlanFootprint { get; init; } = CommandPlan.DefaultMaxPlanFootprint;
+
+    /// <summary>
     /// When true (the default, for local development and tests), the kernel creates or upgrades its
     /// tables on first use with its own connection. Turn it off where the application role must not
     /// own the tables: run <see cref="KernelSchema.MigrateAsync(Npgsql.NpgsqlDataSource, CancellationToken)"/> with an owner role at deployment.

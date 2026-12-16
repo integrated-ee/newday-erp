@@ -483,12 +483,51 @@ average items (a standard item cuts every loop through it); its key is the lowes
   result does not depend on member order. Rounding happens once: outbound lines cumulatively per stream, then each
   order (returned outputs cumulatively, then sharing outputs), then the stream's closing value, whose rest goes to the
   adjustment account. Changes are posted against the lines' current values in one `CA` entry dated the month's last
-  day, at most 1,000 line changes per run (the cursor continues; the stream rows and rests are saved with the last
-  page; outbound lines are valued by their cumulative position, so the cents do not depend on page splits). On the last
-  page the member streams' lines dated after the period are taken again once from the period-end pool plus the run's
-  total change, as the costing worker takes them (average rule, a fixed line of its own stream capped at the pool,
-  later revaluation notices in date order; a transfer-out keeps its value), and only the rest stays in the pool (MF226,
-  E76). A change on a sale's line (an outbound line with a party) also writes the `inventory.cogs-adjustment` record
+  day, one entry per page (outbound lines are valued by their cumulative position, so the cents do not depend on page
+  splits). In the final block the member streams' lines dated after the period are taken again once from the
+  period-end pool plus the run's total change, as the costing worker takes them (average rule, a fixed line of its own
+  stream capped at the pool, later revaluation notices in date order; a transfer-out keeps its value), and only the
+  rest stays in the pool (MF226, E76).
+- **Values only where they are inputs** (decision 98, #788, [spec amendment](../../specs/manufacturing.md)). The
+  system is built in two passes: the lines are classified by quantity, valuation and pairing without their values,
+  then `CycleSystem.ReadInputs` reads the current value (`cost-movement` plus `cost-cycle-line` row) of the external and
+  `fixed` external lines (a line valued `none` counts 0 without a read), both lines of a cancelled pair and a dropped
+  stream's outbound lines (the targets sourced from it fall back to them). A line before the period is read only when
+  the stream has no previous `cost-cycle-stream` row; a line after it only by the re-take. `LineInput.Current` is read
+  on first use, so outbound lines, member transfer-ins and follows lines, cycle outputs and charges enter by quantity
+  and target only. The settlement, `cost.cycles`, `cost.cycle`, the close blocker and the worker's period-end pass all
+  build it this way; the fingerprint hashes the same text as before (a line valued `none` as 0), so no settlement
+  committed before goes stale. `CycleSettlementOptions.ReadAllLineValues` (a registration option for tests only, MF339)
+  reads every value as the build before #788 did.
+- **Pages** (decision 99, replaces decision 67's 1,000 changes per run). The valued lines are the lines with a target
+  (outbound lines, member transfer-ins and follows lines, cycle outputs and charges), streams in stream order and each
+  stream's lines by (date, version, line). A run counts its base B, the distinct names it read before its first line
+  (`CountingReads` wraps the kernel's read context), and its budget is max(2,000 − B, 500) names, or
+  `CycleSettlementOptions.PageBudget` when a test set one at registration. `CycleSettlement.Page` covers lines from the
+  cursor while their names fit, counted exactly before any value is read (`PageNames`: 2 per line for its two rows, 1
+  per sale for its COGS record, 1 per distinct production order for its notice plus its inbox when the base does not
+  hold it), at least one line. A page reads the current values of its own lines only and posts target minus current; a
+  page with no change commits the cursor without a `CA` number. The final block (the orders' fallback differences, the
+  rests, the `cost-cycle-stream` rows and the re-take, whose names are its costed later lines' as a page's) goes on the
+  page that covers the last valued line when it still fits, else on a page of its own; with no valued lines it is the
+  first page. The cursor (`CostCycleState.Cursor`, `CostCycleSettled.Cursor`) is the number of valued lines covered,
+  equal to their number while only the final block is left and null after it; a cursor stored before #788 counted
+  changes and is clamped to the number of valued lines (MF335). A run of a period is refused
+  `cost.cycle-previous-unsettled` while an earlier open period's settlement has a page left (status `posting`), also
+  with `useFixedValues: true` (`CycleSettlement.Earlier`). A page refused by the plan footprint limit writes nothing and
+  the next run continues from the same cursor.
+- **Scan marks** (decision 100). Each `cost-cycle-stream` row also stores `ScanVersion` (the highest movement version its
+  run read), `LaterVersions` (the versions up to it with a line dated after the period), `ScanNotice` and `LaterNotices`
+  (the same for the stream's applied cost notices). The next period's build reads only the listed rows and notices and
+  those above the marks; the rows it skips are dated in or before the previous period, so they count as due for the
+  pending check and their values are in that row's closing. Without a previous row, or with one written before #788
+  (marks null), it reads from version 1 and notice 1.
+- **Footprints** (MF331–MF341, measured with the in-memory kernel). MF264's history (2,506 valued lines) settles in
+  three pages of 2,003, 2,004 and 1,155 names with the product's budget (was one run of 5,069), and the December close
+  touches 86 names (was 5,098), reading the line rows of GR-50 only; with twenty issue documents instead of five the
+  close grows by the 15 more movement rows only. MF341 (the same 2,500 issues as single-line documents, a limit
+  scenario) has a base of about 2,540 names, so its budget is the 500 floor: eleven pages of about 3,040 names and a
+  close of 2,581. A change on a sale's line (an outbound line with a party) also writes the `inventory.cogs-adjustment` record
   that `cogs.adjustments` lists, as the costing worker's forwarded shares do (E78). The settlement emits `cost.cycle-settled` (with `Equations`, the text of each stream's and cycle output's
   equation, for explain) on `inventory.cost-cycle-log`, saves `cost-cycle`, `cost-cycle-stream` and
   `inventory.cost-cycle-line` (the cumulative change per stock line), emits Inventory's `cost.applied` with no lines and
@@ -500,7 +539,7 @@ average items (a standard item cuts every loop through it); its key is the lowes
   effects never change it (MF214); a late posting, notice, a resettled earlier month or a basis change does.
 - **Refusals**, in order: `cost.cycle-not-found`, period checks, `cost.cycle-history-too-long` (more than 24 open
   periods of the cycle before this one, args `months`, `period`; E79: older periods are never ignored),
-  `cost.cycle-previous-unsettled` (not for the fallback), `cost.cycle-pending`, `cost.cycle-up-to-date`, then `cost.cycle-singular` or `cost.cycle-negative-cost`.
+  `cost.cycle-previous-unsettled` (for the fallback only while an earlier period has a page left), `cost.cycle-pending`, `cost.cycle-up-to-date`, then `cost.cycle-singular` or `cost.cycle-negative-cost`.
   With `useFixedValues: true` cycle outputs take fixed values (last settled unit cost, else provisional, else
   `cost.cycle-fixed-value-missing`), negative unit costs are floored at zero, an order with no other output sends what
   its pool leaves to the cost difference account, and the reason is `singular`, `negative`, `previous` or `requested`.
@@ -723,6 +762,13 @@ movements and stock. The other records use the kernel's key-form probe.
 [company-archive](../../specs/company-archive.md) CA43: the period-end pass of `ProductionCostingWorker` leaves an archived company out (read in the same committed
 read as its day). Production costing that follows a committed event is not stopped.
 
+## Transient kernel answers (#318)
+
+A `kernel.locks-exhausted` answer ([period close](../../specs/slice-4/period-close.md) decision 18, "as with a conflict") to any of `ProductionCostingWorker`'s commands
+(the production cost batches, `production.settle-variances`, `production.settle-fixed-overhead`) is not a Refused
+outcome: the worker throws `TransientResultException`, and the production costing service counts it as transient (the
+event is delivered again up to `TransientAttempts`; the period-end pass logs it and runs again on its next tick).
+
 ## Known limits and follow-ups
 
 - M4: a cost line shared over several outputs is split per output total first and then by element (MF95), so the
@@ -740,7 +786,16 @@ read as its day). Production costing that follows a committed event is not stopp
   reads F_actual once more and settles again if a posting slipped in between.
 - Changing a cycle member to standard does not recompute the graph: the cycle stays recorded.
 - M3b limits: the cycle reads, the close blocker and the plan provider rebuild each open month's system, so their cost
-  grows with the open history and the stock movement rows (review M2 of #531; follow-up issue); abnormal loss on
+  grows with the open history and the stock movement rows (review M2 of #531; follow-up issue). After #788 a cycle's
+  plans no longer grow with the lines of a period but still with its movement rows (one name per document of a member
+  stream dated in the period or posted since the previous period's mark), its external inbound lines (2 names each),
+  its cycle orders (about 4 each), a period without a previous stream row (the members' whole history: a new cycle over
+  long-history members, the first period after #788 is deployed, a period after one in which a member was dropped) and
+  the re-take in the final block (2 names per costed later line; not paged); follow-up #792. A plan above the limit is refused
+  `kernel.plan-too-large`, never a crash. The re-take keeps a later transfer-out's value, so a transfer between member
+  streams dated after the period is valued differently when the costing worker costs it before the final block than
+  after it (found by MF338; #793). Under the fallback, the fixed values a page reads from P−2's settlement can change
+  between the pages of P when P−2 is settled again in between (pre-existing; #794). Abnormal loss on
   member consumptions is not a linear term; transfers to streams
   outside the cycle are external values; the settlement writes no `production-cost-row` state itself (concurrency with a
   worker batch on a cycle order is caught by the order's notices); the loop read handles purchase receipts of standard

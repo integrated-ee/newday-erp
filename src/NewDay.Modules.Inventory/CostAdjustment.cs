@@ -13,8 +13,12 @@ namespace NewDay.Modules.Inventory;
 /// </summary>
 internal static class CostAdjustment
 {
-    /// <summary>The most movement lines one batch costs; a single larger movement is a batch of its own.</summary>
-    public const int MaxBatchLines = 1000;
+    /// <summary>
+    /// The most movement lines one batch costs, and the most notices one notice run of a stock stream applies
+    /// (docs/specs/manufacturing.md decision 101, #788; was 1,000). A movement is never split: documents have at most 500
+    /// lines, so a 500-line document is a batch of its own.
+    /// </summary>
+    public const int MaxBatchLines = 500;
 
     /// <summary>The most takes one batch forwards a layer's revaluation to (costing part C, "Forwarding is paged").</summary>
     public const int MaxForwardTakes = 1000;

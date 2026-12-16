@@ -181,6 +181,30 @@ public static class KernelErrorCodes
     [Text("et", "Plaan on tühi või liiga pikk.")]
     public const string InvalidPlan = "kernel.invalid-plan";
 
+    /// <summary>
+    /// A plan touches more distinct names (streams read or written, records, synchronous rows, number series, the period
+    /// calendar) than the kernel's plan footprint limit (docs/specs/slice-4/period-close.md decision 17, #318). Field
+    /// null, rule <c>plan-footprint</c>, no suggestion; args <c>limit</c> and <c>command</c> (the refused step's contract
+    /// name). Nothing of the plan is written; the simulation gives the same refusal.
+    /// </summary>
+    [Text("en", "{command} needs more than {limit} records at once, the most one plan may touch. Nothing was saved.")]
+    [Text("et", "{command} vajab korraga rohkem kui {limit} kirjet, rohkem kui üks plaan tohib puudutada. Midagi ei salvestatud.")]
+    [NextStep("en", "Ask an administrator about the plan footprint limit (Kernel:MaxPlanFootprint).")]
+    [NextStep("et", "Palu administraatoril plaani mahupiirang (Kernel:MaxPlanFootprint) üle vaadata.")]
+    public const string PlanTooLarge = "kernel.plan-too-large";
+
+    /// <summary>
+    /// The database's shared lock table could not hold the plan's locks at that moment (SQLSTATE 53200 where the plan's
+    /// advisory locks are taken; docs/specs/slice-4/period-close.md decision 18, #318). Field null, rule
+    /// <c>lock-table-full</c>, no suggestion; args <c>command</c> (the plan's first step's contract name) and <c>locks</c>
+    /// (the locks the plan needed). Nothing was written; not stored as the plan's result, so a retry runs it again.
+    /// </summary>
+    [Text("en", "The database could not lock everything {command} needs at this moment. Nothing was saved.")]
+    [Text("et", "Andmebaas ei saanud praegu lukustada kõike, mida {command} vajab. Midagi ei salvestatud.")]
+    [NextStep("en", "Try again with the same command id; if it keeps failing, ask an administrator.")]
+    [NextStep("et", "Proovi sama käsutunnusega uuesti; kui see ikka ei õnnestu, pöördu administraatori poole.")]
+    public const string LocksExhausted = "kernel.locks-exhausted";
+
     /// <summary>A command needs a provider slot that no installed module fills.</summary>
     [Text("en", "No installed module provides what this command needs.")]
     [Text("et", "Ükski paigaldatud moodul ei paku seda, mida see käsk vajab.")]

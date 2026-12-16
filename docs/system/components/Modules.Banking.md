@@ -11,7 +11,8 @@
 > (inbox hand-on, content store) and the Host (HTTP edge). Country-neutral: file formats come from a localization
 > (`Localization.EU` ships camt.053 and pain.001). Payments, sales and purchasing do not know it.
 
-**Specs:** [slice-3/bank.md](../../specs/slice-3/bank.md) (B1–B99),
+**Specs:** [slice-3/bank.md](../../specs/slice-3/bank.md) (B1–B99; decision 28 and B110–B128, the line cap and
+files split into parts, #787),
 [bank-web.md](../../specs/bank-web.md) (BW1–BW82: postings, reversal, rejecting proposals, lists, upload page, close
 warning), [slice-4/inbox-hand-on.md](../../specs/slice-4/inbox-hand-on.md) §2 (IN70–IN80, pending imports),
 [slice-4/inbound-channels.md](../../specs/slice-4/inbound-channels.md) (IN40, IN45, IN56: statement classifier),
@@ -111,13 +112,35 @@ Master data: no compensating command, versions are kept.
 equal the account's (`bank-statement.iban-mismatch`, `currency-mismatch`); `id-required`; `dates-invalid`; each line
 inside the period (`line-outside-period`), non-zero, at the currency's decimals, below 10^12 (`amount-invalid`); then
 balance (`unbalanced`), statement id not imported and live (`duplicate`), content hash not live under another id
-(`duplicate-file`). Writes `bank.statement-imported` (with credit/debit totals and the computed hash) and one
+(`duplicate-file`), and last the line cap: more than 500 lines (`BankStatementParts.MaxLines`, a module constant, not a
+rule slot) is refused `bank-statement.too-many-lines` (`lines`, rule `document-max-lines`, args `max` 500), suggesting
+`bank-statement.import` with the splitting rule and the statement's own id filled in, or the upload. Being last, it is
+reported only when every other check passed and before any per-line read, so it is always the only error and keeps
+the plan small (#787). Writes `bank.statement-imported` (with credit/debit totals and the computed hash) and one
 `bank.entry-imported` per line. When a statement's IBAN names no company account (statement upload and `bank-import.propose`,
 `bank-account.not-found`), the suggestion to run `bank-account.create` quotes that IBAN only when its check digits are
 correct (`BankRules.CreateAccountReason`), else it says "the statement's IBAN": the suggestion is agent-visible (#740
 review). A line whose bank reference matches a live (open, matched or posted) entry of the
 account, or an earlier line of the same file, gets `DuplicateOf` and no proposal. Posts nothing; importing into a
 closed period is allowed (B19).
+
+**Statements in parts (#787, bank.md decision 28).** `BankStatementParts.Split(statement, decimals)` is pure. It first
+runs the import's checks of the statement's own content (`BankStatementHandlers.CheckContent`: `id-required`,
+`dates-invalid`, `line-outside-period`, `amount-invalid`, then `Unbalanced`), the same code the import runs, under the
+whole statement's line indices; on any error it forms no part. At most 500 lines it returns the statement itself. A
+longer one becomes k = ⌈n / 500⌉ ordinary statements: part j has lines 500(j − 1) + 1 to 500j renumbered from 1, the id
+`{statement id}~{j}` (`PartId`; `~` survives `Uri.EscapeDataString`, so stream keys and record ids round-trip), the
+file's IBAN and currency, opening the previous part's closing (the file's for part 1), closing its opening plus its
+lines; part 1 starts on the file's from date, the last ends on its to date, every other boundary is the part's earliest
+or latest booking date. Each part is imported and de-duplicated as any statement (by its id and its own content hash),
+and voided on its own with `bank-statement.void` (about 504 names for 500 entries). `PartOf(id)` recognises a part id:
+a last `~` followed by `[1-9][0-9]*` to the end.
+
+Measured plan footprints (in-memory kernel, smallest `MaxPlanFootprint` that commits, 16 Dec 2026): a 500-line import
+whose lines read nothing for proposals 1,009 names; a 500-line import where every credit proposes an invoice by its
+structured reference 2,009; the void of a 500-line part 504. Time per 500-line part on the PostgreSQL kernel
+(Testcontainers, PostgreSQL 17, developer laptop): 0.7–1.1 s, so a 5,000-line file uploads in about 8 s and a
+50,000-line file in about 80 s, holding its upload slot meanwhile.
 
 `bank-statement.void` — compensating command. Needs a reason (`reason-required`); refuses `not-found`,
 `already-void`, and statements with matched or posted entries (`has-matched-entries`, suggests unmatch or reverse).
@@ -171,11 +194,18 @@ actor), which replaces the current proposal and clears a rejection. Posts nothin
 
 | Command | Who | Rules | Writes |
 |---|---|---|---|
-| `bank-import.propose` (internal, `[InternalCommand]`) | `BankInboxWorker` (system actor `bank.inbox`) | one proposal per item (`bank-import.exists`), inbox item checks (`InboxHandOn.Check`), `empty`, IBAN names a company account (`bank-account.not-found`), every statement checked exactly as an import, duplicates within the file; errors under `statements[i]` | `bank.import-proposed` + the inbox item's completion, same commit |
-| `bank-import.confirm` | person only (`needs-person`) | `not-found`, `not-pending`, every statement re-checked as an import | `bank.import-confirmed` + all import events |
+| `bank-import.propose` (internal, `[InternalCommand]`) | `BankInboxWorker` (system actor `bank.inbox`) | one proposal per item (`bank-import.exists`), inbox item checks (`InboxHandOn.Check`), `empty`, IBAN names a company account (`bank-account.not-found`), the line cap, every statement checked exactly as an import, duplicates within the file; errors under `statements[i]` | `bank.import-proposed` + the inbox item's completion, same commit |
+| `bank-import.confirm` | person only (`needs-person`) | `not-found`, `not-pending`, the line cap, every statement re-checked as an import | `bank.import-confirmed` + all import events |
 | `bank-import.reject` | any | `not-pending`, `reason-required` | `bank.import-rejected` (compensates propose) |
 
-The whole file imports or nothing.
+The whole file imports or nothing. **Line cap (#787, B124, B125):** when the file has more than 500 lines in total and
+every statement passes the checks that read nothing per line (`BankStatementHandlers.Check` and `Unbalanced`: account,
+blocked, IBAN, currency, id, dates, lines, balance), propose and confirm refuse `bank-statement.too-many-lines` on
+`statements` (rule `document-max-lines`, args `max` 500) with no per-statement import. Propose suggests
+`bank-statement.import` ("Upload the file with POST /bank/statements, which splits it."; it is the handler's own
+error, so `ImportAll`'s dropping of import suggestions does not touch it); confirm, which meets this only for a
+proposal recorded before the cap, suggests `bank-import.reject`. When any of those checks fails, the file is refused
+with today's errors instead (IN99 keeps its 1,000 line errors). At most 500 lines in total, nothing changes.
 
 ### Matching
 
@@ -259,7 +289,7 @@ Queries (navigation section `banking`, "Banking and inbox", `BankViews`):
 
 | Query / view | Shows | Data |
 |---|---|---|
-| `bank-account.list` | accounts with latest statement date and closing balance, G/L balance on that date, difference (base-currency accounts only), uncleared count | all `bank.account` states (cap 1000), statement index, ledger balances, open-entry partition |
+| `bank-account.list` | accounts with latest statement date and closing balance (see the tie-break below), G/L balance on that date, difference (base-currency accounts only), uncleared count | all `bank.account` states (cap 1000), statement index, ledger balances, open-entry partition |
 | `bank-statement.list` | statements by end date with uncleared count | `bank.statement-list` |
 | `bank-entry.list` | entries by booking date or amount; filters status, account, statement, date and amount ranges, search by scan | `bank.entry-list` |
 | `bank-proposal.list` (view `bank-entry.proposals`) | open entries with a standing current proposal, rule (filter gains `custom` and `external`), proposed party name, `proposedBy` (*Built-in rule*, the provider's title, or *External: {source}*) | `bank.proposal-list` |
@@ -277,6 +307,13 @@ reject proposal, post to account, record refund from vendor or to customer, unma
 preview's lines carry `proposedBy`. Provider titles come from the catalog's `SlotDescription.RuleProviderTitles`.
 Counterparty names and IBANs are never index keys (personal data, BW55,
 BW58).
+
+**Statement balance tie-break (#787).** `bank-account.list`, the bank account record (`BankReads.BalancesAsync`) and
+the home key figures (`BankAccountFigures.LatestStatementAsync`) take the account's latest statement that is not void by
+end date, reading the newest 20; among those of that end date, the one imported last (the account's statement order
+row, `BankReads.LastImportedAsync`). If that one is a part (`BankStatementParts.PartOf`), they take instead the part of
+the same base with the highest number among them, so voiding part 3 of a split file and uploading the file again keeps
+the last part's closing. Exact for files of up to 20 parts ending the same day.
 
 **Record existence probe (#745).** `company-bank-account` and `bank-statement` declare `RecordReadDefinition.Locate`
 (`LocateRows`): their keys escape the code (and the statement id) as sent and the reads never unescape the id first,
@@ -313,11 +350,36 @@ the id as a GUID, so the key-form probe finds them by any spelling of it, in "D"
 - **HTTP edge (`BankServer`)**, under the host's signed-in group:
   - `POST /bank/statements` (multipart `file`, ≤ 50 MiB, optional `reason`; `?simulate=true|false`, anything else
     `bank-file.invalid-parameter`). Access as for `bank-statement.import`. Tries every installed statement format, finds
-    each statement's account by IBAN and issues one `bank-statement.import` per statement as the caller, with the file
-    hash as provenance and the sender's file name, cut to 200 characters, as the source's label, with any U+0000 in it
+    each statement's account by IBAN and issues one `bank-statement.import` per statement (per part, below) as the
+    caller, with the file hash as provenance and the sender's file name, cut to 200 characters, as the source's label, with any U+0000 in it
     shown as U+FFFD (`ProvenanceText.WithoutNul`, #201), so a NUL in a file name never fails the import; simulate returns
-    a preview of entries and proposals (BW60). Returns per statement: account,
-    command id, committed, errors, content hash. Declared as `BankRoutes.UploadStatement` (MCP tool
+    a preview of entries and proposals (BW60). Returns per statement (per part tried): statement or part id, account,
+    command id, committed, errors, content hash.
+    **Statements over 500 lines (#787).** In file order, per statement: account by IBAN; for more than 500 lines a
+    pre-check that runs the import's own rules on committed state outside a plan (`ICommittedReads.ReadCommittedAsync`
+    with `BankStatementHandlers.DuplicateOf` and `BankRules.AccountDecimals`), catching a statement imported whole
+    before the cap (its own id live: `bank-statement.duplicate`; its whole content hash live under another id:
+    `duplicate-file`); then `BankStatementParts.Split` with the account currency's decimals as the import reads them. A
+    pre-check or split refusal gives one result under the file's statement id with `commandId` null, the whole
+    statement's hash and no preview, also when simulating. Otherwise the parts are imported one after another, each its
+    own plan, with command ids derived from the tenant, company, the statement's new command id and j
+    (`DerivedIds.For(…, "bank.statement-upload-part", …)`); a statement within the cap keeps one result and one new
+    command id as before. A refused part is listed; the statement goes on only when that part is in the books already:
+    refused `duplicate-file`, or `duplicate` while the committed statement under the part id
+    (`BankStatementHandlers.LiveStatement`, read after the refusal through `ReadCommittedAsync`) has the part's content
+    hash. Any other refusal, or a different hash (a statement re-issued under its id,
+    B128), stops that statement: later parts are not tried or listed, and the file's next statement goes on. A transient
+    exception while running a part (`KernelConflictException` after the kernel's retries, `TransientResultException`,
+    `NpgsqlException`, also wrapped) is logged at Warning and listed as `bank-file.import-failed` on `statementId` ("may
+    not have been written"; upload the file again), and stops that statement (B127), or, when simulating, does not stop
+    the next part. Any other exception is not caught: the request fails with a server error and the committed parts
+    stay. The route checks `RequestAborted` before
+    every part and stops entirely when the request was aborted; the part in flight commits or not, whole. Uploading the
+    same file again finishes a stopped file (the committed parts come back as duplicates). With `?simulate=true` every
+    part is simulated alone against committed state with its own preview, and no refusal stops the next part (BW60a: a
+    bank reference repeated across parts previews as not a duplicate). An internal test seam,
+    `IStatementUploadPartHook` (resolved from the request's services; none registered in production), is called after
+    each part's import or simulation. Declared as `BankRoutes.UploadStatement` (MCP tool
     `upload_bank_statement`, authorized by the `bank-statement.import` command, #578) and mapped with `MapContract`, so
     a caller who may not import is refused before the body is read with exactly the refusal of
     `POST /commands/bank-statement.import`: 403 from the access policy or when the command's feature is off, 404
@@ -341,6 +403,8 @@ the id as a GUID, so the key-form probe finds them by any spelling of it, in "D"
 | Every imported statement balances; a statement id and a content hash import once per account; an entry matches at most one payment and a payment at most one entry; duplicate and void entries never match | `BankPropertyTests.Statements_balance_import_once_and_entries_and_payments_match_one_to_one`; `BankPostgres` races (`Two_imports_of_the_same_statement_racing_import_it_once`, `Two_payments_racing_for_the_same_entry_match_it_once`); `StatementImportTests`, `MatchingTests` (B9–B39) |
 | A payment file never names a vendor account not in effect | `BankPropertyTests.A_payment_file_never_names_a_vendor_account_that_is_not_in_effect_when_it_is_generated`; `PaymentFileTests` (B50–B66) |
 | A payment is in at most one unsent, uncancelled file (also under concurrency) | `BankPostgres.Two_payment_files_racing_for_the_same_payment_take_it_once`; `PaymentFileTests` |
+| A statement is split into parts of at most 500 lines that balance one after the other, together are the statement, keep every line inside its part's period, and are the same every time; an unbalanced statement forms no part | `BankStatementPartsTests` (B111, B112 and the two property tests) |
+| An upload commits each part at most once, also when two uploads of one file race; a part is skipped only when its content is in the books | `BankUploadPartsTests` (B115–B123, B128), `BankUploadFailureTests`, `BankLineCapHostTests.B127_…` (PostgreSQL) |
 | An entry is cleared (matched or posted) at most once at any time | `PostToAccountPropertyTests.An_entry_is_cleared_at_most_once_at_any_time` |
 | A posting followed by its reversal restores the entry and every balance | `PostToAccountPropertyTests.A_posting_followed_by_its_reversal_restores_the_entry_and_every_balance`; `ReversePostingAndProposalTests` (BW20–BW31) |
 | Once every entry is cleared, the bank G/L balance equals the last statement's closing balance | `PostToAccountPropertyTests.Once_every_entry_is_cleared_the_bank_ledger_balance_is_the_last_statements_closing_balance` |

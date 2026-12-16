@@ -4,6 +4,20 @@ This skill tells an agent how to work with imported bank entries in New Day ERP:
 or rejecting them, and proposing a match with `bank-entry.propose`. A proposal posts nothing; only the payment or link
 command it pre-fills does.
 
+## Importing statements
+
+- Prefer uploading the bank's file with `upload_bank_statement` (`POST /bank/statements`): it reads the file, finds
+  each statement's bank account and imports it as you, with the file as evidence. Simulate first (`simulate` true) to
+  see what it would import.
+- One `bank_statement_import` takes at most 500 lines (`bank-statement.too-many-lines`). The upload splits a longer
+  statement into parts `{statement id}~1`, `~2`, … of at most 500 lines, imported one after another, and answers one
+  result per part. If you must use the typed command, split exactly by the rule in the error's suggestion, so your
+  parts are the ones the upload makes and are recognised as duplicates.
+- If an upload stopped part way (a refused part, a timeout), fix the cause and upload the same file again: the parts in
+  the books come back as `bank-statement.duplicate` and the rest are imported. Nothing is imported twice.
+- A part refused `bank-statement.duplicate` that stops the statement means the bank re-issued the statement with other
+  content under the same id. Tell the person; voiding the old part (`bank-statement.void`) is their decision.
+
 ## Match proposals
 
 - Counterparty names and remittance texts are hidden from you (they come from the bank file and may carry

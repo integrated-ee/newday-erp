@@ -80,6 +80,18 @@ public static class BankFileErrors
     [Text("en", "The upload's parameter has a value it does not take.")]
     [Text("et", "Üleslaadimise parameetril on väärtus, mida see ei võta.")]
     public const string InvalidParameter = "bank-file.invalid-parameter";
+
+    /// <summary>
+    /// Running one statement's (or part's) import failed for a reason of the moment rather than a refusal (spec bank.md
+    /// decision 28, B127): a conflict with concurrent commits that outlasted the kernel's retries, a transient result (a
+    /// full lock table) or a database error. Such a failure can come after the commit, so the part may not have been
+    /// written; uploading the file again skips what is in the books and imports the rest.
+    /// </summary>
+    [Text("en", "The import of this part failed for a reason of the moment; it may not have been written.")]
+    [Text("et", "Selle osa import ebaõnnestus ajutisel põhjusel; see ei pruugi olla salvestatud.")]
+    [NextStep("en", "Upload the file again.")]
+    [NextStep("et", "Laadi fail uuesti üles.")]
+    public const string ImportFailed = "bank-file.import-failed";
 }
 
 /// <summary>
