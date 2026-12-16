@@ -120,6 +120,15 @@ public static class BankErrors
     [Text("et", "Rea summa on null või sellel on rohkem komakohti, kui valuuta lubab.")]
     public const string StatementAmountInvalid = "bank-statement.amount-invalid";
 
+    /// <summary>
+    /// A statement imported in one command has more than <see cref="BankStatementParts.MaxLines"/> lines (spec bank.md
+    /// decision 28, #787); also the inbox's refusal of a file of more lines in total. Stub of the #787 tests: the
+    /// implementation owns the final texts and the next step.
+    /// </summary>
+    [Text("en", "Statement has too many lines.")]
+    [Text("et", "Väljavõttel on liiga palju ridu.")]
+    public const string StatementTooManyLines = "bank-statement.too-many-lines";
+
     /// <summary>No statement with this id was imported for the bank account.</summary>
     [Text("en", "The statement does not exist.")]
     [Text("et", "Sellist väljavõtet pole.")]

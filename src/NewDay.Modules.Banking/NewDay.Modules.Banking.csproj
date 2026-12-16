@@ -15,6 +15,11 @@
   </ItemGroup>
 
   <ItemGroup>
+    <!-- The upload's test seam between parts (IStatementUploadPartHook, spec bank.md B117, #787) is internal. -->
+    <InternalsVisibleTo Include="NewDay.Modules.Banking.Tests" />
+  </ItemGroup>
+
+  <ItemGroup>
     <ProjectReference Include="..\NewDay.Host\NewDay.Host.csproj" />
     <ProjectReference Include="..\NewDay.Kernel.Abstractions\NewDay.Kernel.Abstractions.csproj" />
     <ProjectReference Include="..\NewDay.Modules.Finance\NewDay.Modules.Finance.csproj" />

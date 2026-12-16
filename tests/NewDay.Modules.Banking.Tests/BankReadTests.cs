@@ -187,7 +187,18 @@ public sealed class BankReadTests
         // [SCENARIO] BW43: 2 000 entries on 40 dates, 3 of them posted: a page of 100 never reads the category.
         var kernel = WithParties();
         var lines = Enumerable.Range(0, 2000).Select(i => new BankStatementLine(new DateOnly(2026, 11, 1 + (i % 30)), -(1 + (i % 7)) / 100m - 1m, null, "X" + i)).ToArray();
-        Given(kernel, P, Statement("BIG", 100_000.00m, lines));
+        // #787 (bank.md decision 28): one import takes at most 500 lines, so the 2,000-line statement is seeded as the events
+        // its import wrote before the cap, with the same derived ids and fields and no proposals.
+        var big = Statement("BIG", 100_000.00m, lines);
+        kernel.Seed(
+            BankStreams.Statement(Company, Lhv, "BIG"),
+            new BankStatementImported(Lhv, "BIG", LhvIban, Eur, Nov1, Nov30, big.OpeningBalance, big.ClosingBalance, lines.Where(l => l.Amount > 0).Sum(l => l.Amount), -lines.Where(l => l.Amount < 0).Sum(l => l.Amount), lines.Length, BankStatementHash.Of(big)));
+        for (var i = 0; i < lines.Length; i++)
+        {
+            var l = lines[i];
+            kernel.Seed(BankStreams.Entry(Company, EntryId("BIG", i + 1)), new BankEntryImported(EntryId("BIG", i + 1), Lhv, "BIG", i + 1, l.BookingDate, l.ValueDate, l.Amount, Eur, l.BankReference, l.EndToEndId, l.CounterpartyName, l.CounterpartyIban, l.Reference, l.RemittanceText, null, null));
+        }
+
         Given(kernel, P, Post(EntryId("BIG", 1), To(FinancialCosts)), Post(EntryId("BIG", 2), To(FinancialCosts)), Post(EntryId("BIG", 3), To(FinancialCosts)));
 
         var all = await BankReads.AllAsync<BankEntryListRow>(kernel, BankReadNames.EntryList, BankReads.Request(limit: 100), bounded: true);
