@@ -90,7 +90,7 @@ public sealed record CostCycleSolution(string ItemNo, string LocationCode, strin
 /// <param name="FixedReason">With the fixed basis: why.</param>
 /// <param name="Fingerprint">The input fingerprint the settlement was made on.</param>
 /// <param name="Solution">The member streams' unit costs, streams in ordinal (item, location) order; dropped-out streams are absent.</param>
-/// <param name="Cursor">The next line to post when a page is left; null when the settlement is complete.</param>
+/// <param name="Cursor">The number of valued lines the pages covered so far (the 0-based position of the next one in the rounding order, decision 99); equal to the number of valued lines while only the final block is left; null when the settlement is complete.</param>
 /// <param name="DocumentNo">The <c>CA</c> entry of this run, or null when nothing changed.</param>
 [ContractName("cost.cycle-settled")]
 [Label("et", "Tootmistsükkel arveldatud")]
@@ -128,7 +128,7 @@ public sealed record CostCycleEquation(string ItemNo, string LocationCode, strin
 /// <param name="FixedReason">With the fixed basis: why.</param>
 /// <param name="Fingerprint">The input fingerprint.</param>
 /// <param name="Solution">The stored fractions (solved once per fingerprint).</param>
-/// <param name="Cursor">The next line to post; null when no page is left.</param>
+/// <param name="Cursor">The number of valued lines the pages covered so far (the 0-based position of the next one in the rounding order, decision 99); equal to the number of valued lines while only the final block is left; null when no page is left.</param>
 /// <param name="Entries">The <c>CA</c> entries the settlement posted, oldest first.</param>
 public sealed record CostCycleState(
     string CycleKey,

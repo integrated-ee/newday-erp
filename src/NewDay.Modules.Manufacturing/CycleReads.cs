@@ -17,11 +17,11 @@ internal static class CycleReads
     /// <summary>The entity the rows describe.</summary>
     private const string Entity = "production-cycle";
 
-    public static void Register(IModuleBuilder builder) => builder
-        .Query(QueryDefinition.For<CostCycleRow>(InventoryM3bReadNames.Cycles, Entity, CyclesAsync))
-        .Query(QueryDefinition.For<CostCycleSystemRow>(InventoryM3bReadNames.Cycle, Entity, CycleAsync));
+    public static void Register(IModuleBuilder builder, CycleSettlementOptions options) => builder
+        .Query(QueryDefinition.For<CostCycleRow>(InventoryM3bReadNames.Cycles, Entity, (scope, request, ct) => CyclesAsync(scope, request, options.ReadAllLineValues, ct)))
+        .Query(QueryDefinition.For<CostCycleSystemRow>(InventoryM3bReadNames.Cycle, Entity, (scope, request, ct) => CycleAsync(scope, request, options.ReadAllLineValues, ct)));
 
-    private static async Task<QueryPage> CyclesAsync(ReadScope scope, QueryRequest request, CancellationToken ct)
+    private static async Task<QueryPage> CyclesAsync(ReadScope scope, QueryRequest request, bool readAll, CancellationToken ct)
     {
         var start = Month(scope, request);
         var company = scope.Company;
@@ -35,7 +35,7 @@ internal static class CycleReads
                     continue;
                 }
 
-                var status = CycleSettlement.StatusOf(company, cycle, start, reads, checkPrevious: true);
+                var status = CycleSettlement.StatusOf(company, cycle, start, reads, checkPrevious: true, readAll: readAll);
                 if (!status.System.Activity && status.Settlement is null)
                 {
                     continue;
@@ -55,7 +55,7 @@ internal static class CycleReads
         return QueryPaging.Page(rows, r => r.Id, request);
     }
 
-    private static async Task<QueryPage> CycleAsync(ReadScope scope, QueryRequest request, CancellationToken ct)
+    private static async Task<QueryPage> CycleAsync(ReadScope scope, QueryRequest request, bool readAll, CancellationToken ct)
     {
         var start = Month(scope, request);
         var key = request.Filters.TryGetValue("key", out var k) ? k : "";
@@ -64,7 +64,7 @@ internal static class CycleReads
         {
             if (Cycles.Of(company, reads).FirstOrDefault(c => c.Key == key) is { } cycle)
             {
-                return System(company, cycle, start, reads);
+                return System(company, cycle, start, reads, readAll);
             }
 
             return Loop(company, key, start, reads);
@@ -73,9 +73,9 @@ internal static class CycleReads
     }
 
     /// <summary>A cycle's rows: each member stream's equation and solution, then each order's cycle output values.</summary>
-    private static List<CostCycleSystemRow> System(CompanyId company, ProductionCycle cycle, DateOnly start, IReadContext reads)
+    private static List<CostCycleSystemRow> System(CompanyId company, ProductionCycle cycle, DateOnly start, IReadContext reads, bool readAll)
     {
-        var status = CycleSettlement.StatusOf(company, cycle, start, reads);
+        var status = CycleSettlement.StatusOf(company, cycle, start, reads, readAll: readAll);
         var system = status.System;
         var period = status.Period;
         var c = Solution(system, status.Settlement);

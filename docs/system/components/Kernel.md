@@ -887,6 +887,12 @@ Spec [period close §6](../../specs/slice-4/period-close.md) (decisions 17 and 1
   17): the default stays 5,000 and the ceiling 7,800; the plans above the default are split instead, the bank statement
   import by a line cap (#787) and the cost-cycle settlement (and with it the inventory close blocker's read) into pages
   (#788), which land together with #318. The migration tool's plans were not replayed (not available locally).
+  After #788 (measured with the in-memory kernel on MF264's history, the product's page budget): `cost.settle-cycle`
+  settles the 2,500-line cycle in three pages of 2,003, 2,004 and 1,155 names (1,998, 1,999 and 1,150 of them module
+  names; the rest is the page's `CA` entry and number), `period.close` touches 86 names (was 5,098) and a `cost.adjust`
+  batch costs at most 500 lines (was 1,000; about 2,000 names by the spec's count, decision 101). MF341's 2,500
+  single-line documents (a limit scenario) give eleven pages of about 3,040 names and a close of 2,581. The plans that still grow with a cycle's size are listed
+  in Modules.Manufacturing ("Known limits").
 
 ## Synchronous projections keyed on the stream's state (#318)
 

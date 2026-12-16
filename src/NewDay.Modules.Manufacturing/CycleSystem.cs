@@ -169,13 +169,38 @@ internal sealed class CycleSystem
 
         public InventoryPostingSetupState? Setup { get; set; }
 
+        /// <summary>The stream's cost position (in the base): a line after the period at or below it is costed, so the final block re-takes it.</summary>
+        public long Position { get; set; }
+
+        /// <summary>True when the stream has a <c>cost-cycle-stream</c> row for the previous period (its start is that row's closing).</summary>
+        public bool HasPrevious { get; set; }
+
+        /// <summary>C3's mark (decision 100): the highest movement version this build read, the last one existing.</summary>
+        public long ScanVersion { get; set; }
+
+        /// <summary>C3: the versions up to <see cref="ScanVersion"/> of the movement rows with a line dated after the period, ascending.</summary>
+        public List<long> LaterVersions { get; } = [];
+
+        /// <summary>C3: the highest applied notice number this build read.</summary>
+        public long ScanNotice { get; set; }
+
+        /// <summary>C3: the numbers up to <see cref="ScanNotice"/> of the applied notices dated after the period, ascending.</summary>
+        public List<long> LaterNotices { get; } = [];
+
         public bool Dropped => Quantity == 0m;
 
         public string Key => ItemNo + ":" + LocationCode;
     }
 
-    internal sealed class LineInput(StockMovementRow row, StockMovementLine line, int lineNo, DateOnly date, decimal current)
+    /// <summary>
+    /// A line of a member stream. Its current value (its <c>cost-movement</c> row plus its <c>cost-cycle-line</c> row) is
+    /// read only when something asks for it (decision 98, C1): the build reads it for the lines whose value is an input of
+    /// the equations, a settlement page for its own lines and the final block for the lines it re-takes.
+    /// </summary>
+    internal sealed class LineInput(StockMovementRow row, StockMovementLine line, int lineNo, DateOnly date, Func<decimal> current)
     {
+        private decimal? _current;
+
         public StockMovementRow Row { get; } = row;
 
         public StockMovementLine Line { get; } = line;
@@ -186,7 +211,8 @@ internal sealed class CycleSystem
 
         public decimal Quantity => Math.Abs(Line.Quantity);
 
-        public decimal Current { get; } = current;
+        /// <summary>The line's current value, read on first use.</summary>
+        public decimal Current => _current ??= current();
 
         public Role Role { get; set; }
 
@@ -279,7 +305,11 @@ internal sealed class CycleSystem
     /// costed value (a standard receipt at its stated value), or null to keep it; the orders are those the members' lines
     /// name, and every member output of them is a term.
     /// </param>
-    public static CycleSystem Build(CompanyId company, ProductionCycle cycle, DateOnly start, IReadContext reads, Func<StockMovementRow, int, decimal?>? actual = null)
+    /// <param name="readAll">
+    /// Read every line's current value, as the build before #788 did (the test option
+    /// <see cref="CycleSettlementOptions.ReadAllLineValues"/>, MF339); otherwise only the values that are inputs (decision 98).
+    /// </param>
+    public static CycleSystem Build(CompanyId company, ProductionCycle cycle, DateOnly start, IReadContext reads, Func<StockMovementRow, int, decimal?>? actual = null, bool readAll = false)
     {
         var end = start.AddMonths(1).AddDays(-1);
         var system = new CycleSystem(cycle, start, end) { Decimals = ManufacturingRules.AccountingCurrency(reads).Decimals, _actual = actual };
@@ -331,9 +361,48 @@ internal sealed class CycleSystem
         // A resettled earlier period makes this one stale (decision 57), even when its start values come out the same.
         system._previous = reads.Get<CostCycleState>(InventoryM3bStreams.CostCycle(company, cycle.Key, previous))?.Fingerprint;
 
+        // Pass 1 classified the lines without their values; pass 2 reads the values that are inputs (decision 98).
         system.Link();
+        system.ReadInputs(readAll);
         return system;
     }
+
+    /// <summary>
+    /// C1's second pass: the current value of every external and <c>fixed</c> external line (a line valued <c>none</c> has
+    /// none), of both lines of a cancelled pair, and of a dropped stream's outbound lines (their targets fall back to it);
+    /// with <paramref name="readAll"/>, of every line, after the period included. The lines before the period were read
+    /// in the scan when the stream has no previous row.
+    /// </summary>
+    private void ReadInputs(bool readAll)
+    {
+        foreach (var stream in Streams)
+        {
+            foreach (var line in stream.Lines)
+            {
+                if (readAll || IsInput(stream, line))
+                {
+                    _ = line.Current;
+                }
+            }
+
+            foreach (var line in stream.Later.Where(_ => readAll))
+            {
+                _ = line.Current;
+            }
+        }
+    }
+
+    /// <summary>True when a line's current value is an input of the system (decision 98).</summary>
+    internal static bool IsInput(StreamInput stream, LineInput line) => line.Role switch
+    {
+        Role.External => line.Line.Valuation != StockValuation.None,
+        Role.FixedExternal or Role.Cancelled => true,
+        Role.Outbound => stream.Dropped,
+        _ => false,
+    };
+
+    /// <summary>A line's value as an input of the fingerprint and K: 0 for a line valued <c>none</c>, which has no value.</summary>
+    internal static decimal InputValue(LineInput line) => line.Line.Valuation == StockValuation.None ? 0m : line.Current;
 
     private int? StreamOf(string item, string location) => Streams.FirstOrDefault(s => s.ItemNo == item && s.LocationCode == location)?.Index;
 
@@ -342,46 +411,90 @@ internal sealed class CycleSystem
         var item = ManufacturingRules.Item(company, stream.ItemNo, reads);
         stream.Setup = item is null ? null : reads.Get<InventoryPostingSetupState>(InventoryStreams.PostingSetup(company, item.ProductGroup));
         var cost = reads.Get<CostState>(InventoryStreams.Cost(company, stream.ItemNo, stream.LocationCode));
+        stream.Position = cost?.Position ?? 0;
         var settled = reads.Get<CostCycleStreamState>(InventoryM3bStreams.CostCycleStream(company, stream.ItemNo, stream.LocationCode, previous));
+        stream.HasPrevious = settled is not null;
         decimal startQuantity = 0m, startValue = 0m;
         long lastDue = 0;
-        for (var version = 1L; ; version++)
+
+        // C3 (decision 100): with the previous period's marks, only the rows it listed (dated after its end) and those above
+        // its mark; every other row is dated on or before its end, so it is due and its value is in the row's closing.
+        var marked = settled is { ScanVersion: { } scan, LaterVersions: { } listed } ? (Scan: scan, Listed: listed) : ((long Scan, IReadOnlyList<long> Listed)?)null;
+        if (marked is { } m)
+        {
+            var listedSet = m.Listed.ToHashSet();
+            var skipped = m.Scan;
+            while (skipped > 0 && listedSet.Contains(skipped))
+            {
+                skipped--;
+            }
+
+            lastDue = skipped;
+            stream.ScanVersion = m.Scan;
+        }
+
+        foreach (var version in Versions(marked))
         {
             var row = reads.Get<StockMovementRow>(InventoryStreams.Movement(company, stream.ItemNo, stream.LocationCode, version));
             if (row is null)
             {
+                if (marked is { } mk && version <= mk.Scan)
+                {
+                    continue;
+                }
+
                 break;
             }
 
+            stream.ScanVersion = Math.Max(stream.ScanVersion, version);
+            var after = false;
             for (var i = 0; i < row.Lines.Count; i++)
             {
                 var line = row.Lines[i];
                 var date = line.ChargeDate ?? row.PostingDate;
+                var lineNo = i + 1;
+                var at = version;
                 if (date > End)
                 {
-                    if (_actual is null && reads.Get<CostMovementRow>(InventoryStreams.CostMovement(company, stream.ItemNo, stream.LocationCode, version, i + 1)) is not null)
+                    after = true;
+
+                    // A line after the period is costed when its version is at or below the cost position (C2): the final
+                    // block re-takes it, and reads its value only then.
+                    if (_actual is null && version <= stream.Position)
                     {
-                        stream.Later.Add(new LineInput(row, line, i + 1, date, Current(company, stream, version, i + 1, reads)));
+                        stream.Later.Add(new LineInput(row, line, lineNo, date, () => Current(company, stream, at, lineNo, reads)));
                     }
 
                     continue;
                 }
 
-                lastDue = version;
-                var current = Current(company, stream, version, i + 1, reads);
+                lastDue = Math.Max(lastDue, version);
                 if (date < Start)
                 {
-                    var (q, v) = Signed(line, current);
-                    startQuantity += q;
-                    startValue += v;
+                    // Its value counts in the start only without a previous row (decision 98); with one, the start is its closing.
+                    if (settled is null)
+                    {
+                        var (q, v) = Signed(line, Current(company, stream, version, lineNo, reads));
+                        startQuantity += q;
+                        startValue += v;
+                    }
+
                     continue;
                 }
 
                 Activity = true;
-                stream.Lines.Add(new LineInput(row, line, i + 1, date, _actual?.Invoke(row, i + 1) ?? current));
+                var actual = _actual;
+                var stockRow = row;
+                stream.Lines.Add(new LineInput(row, line, lineNo, date, () => actual?.Invoke(stockRow, lineNo) ?? Current(company, stream, at, lineNo, reads)));
+            }
+
+            if (after)
+            {
+                stream.LaterVersions.Add(version);
             }
         }
 
+        stream.LaterVersions.Sort();
         if (cost is null || cost.Position < lastDue)
         {
             Pending ??= (InventoryM2Streams.StockTarget(stream.ItemNo, stream.LocationCode), ContractNameAttribute.Of(typeof(AdjustCost))!);
@@ -395,8 +508,14 @@ internal sealed class CycleSystem
         }
 
         // Notices to the stream (revaluations from other costings): dated before the period they count in its start value,
-        // inside it in its known value K, after it they are replayed by the later re-take.
-        for (var n = 1L; inbox is not null && n <= inbox.Applied; n++)
+        // inside it in its known value K, after it they are replayed by the later re-take. With the previous period's marks,
+        // only the notices it listed and those above its mark (C3).
+        var applied = inbox?.Applied ?? 0;
+        stream.ScanNotice = Math.Max(applied, settled?.ScanNotice ?? 0);
+        IEnumerable<long> numbers = settled is { ScanNotice: { } noticeMark, LaterNotices: { } laterNotices }
+            ? laterNotices.Concat(Range(noticeMark + 1, applied))
+            : Range(1, applied);
+        foreach (var n in numbers)
         {
             if (reads.Get<CostNoticeState>(InventoryM2Streams.CostNotice(company, target, n)) is not { } notice)
             {
@@ -413,12 +532,17 @@ internal sealed class CycleSystem
                 stream.Revaluations += delta;
                 Activity |= delta != 0m;
             }
-            else if (_actual is null)
+            else
             {
-                stream.LaterRevaluations.Add((notice.Date, delta));
+                stream.LaterNotices.Add(n);
+                if (_actual is null)
+                {
+                    stream.LaterRevaluations.Add((notice.Date, delta));
+                }
             }
         }
 
+        stream.LaterNotices.Sort();
         if (settled is not null)
         {
             stream.StartQuantity = settled.ClosingQuantity;
@@ -428,6 +552,30 @@ internal sealed class CycleSystem
         {
             stream.StartQuantity = startQuantity;
             stream.StartValue = startValue;
+        }
+
+        static IEnumerable<long> Versions((long Scan, IReadOnlyList<long> Listed)? marks)
+        {
+            if (marks is { } m)
+            {
+                foreach (var version in m.Listed)
+                {
+                    yield return version;
+                }
+            }
+
+            for (var version = (marks?.Scan ?? 0) + 1; ; version++)
+            {
+                yield return version;
+            }
+        }
+
+        static IEnumerable<long> Range(long from, long to)
+        {
+            for (var n = from; n <= to; n++)
+            {
+                yield return n;
+            }
         }
     }
 
@@ -845,7 +993,7 @@ internal sealed class CycleSystem
                 text.Append('|').Append(line.Version).Append('.').Append(line.LineNo).Append(':').Append(line.Role);
                 if (line.Role is Role.External or Role.FixedExternal)
                 {
-                    text.Append('=').Append(Plain(line.Current));
+                    text.Append('=').Append(Plain(InputValue(line)));
                 }
             }
 

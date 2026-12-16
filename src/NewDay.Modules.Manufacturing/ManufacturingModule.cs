@@ -153,7 +153,7 @@ public sealed class ManufacturingModule : IHostedModule
             .Handle<AdjustProductionCost>(ProductionCosting.Adjust)
             .Handle<SettleFixedOverhead>(FixedOverhead.Settle)
             .Handle<SettleProductionVariances>(ProductionVariances.Settle)
-            .Handle<NewDay.Modules.Inventory.SettleCostCycle>(CycleSettlement.Settle)
+            .Handle<NewDay.Modules.Inventory.SettleCostCycle>((c, reads) => CycleSettlement.Settle(c, reads, CycleOptions))
             .Validate(new ProductionGraph.CycleMethodGuard())
             .Validate(new RestoreGuard())
             .Provide(FinanceSlots.AccountUses, new MasterDataHandlers.AccountUsesProvider())
@@ -171,12 +171,12 @@ public sealed class ManufacturingModule : IHostedModule
             .Rule(ManufacturingSlots.ReserveMaterial, ReserveNoneProvider.Definition, new ReserveNoneProvider())
             .Provide(PeriodSlots.CloseBlockers, new ProductionCloseBlockers())
             .Provide(NewDay.Modules.Inventory.InventorySlots.CycleMembers, new CycleMemberProvider())
-            .Provide(NewDay.Modules.Inventory.InventorySlots.CyclePlans, new CyclePlanProvider())
-            .Provide(PeriodSlots.CloseBlockers, new CycleCloseBlockers())
+            .Provide(NewDay.Modules.Inventory.InventorySlots.CyclePlans, new CyclePlanProvider(CycleOptions))
+            .Provide(PeriodSlots.CloseBlockers, new CycleCloseBlockers(CycleOptions))
             .Explain(new ProductionLineExplainer())
             .Explain(new CycleLineExplainer());
         ManufacturingReads.Register(builder);
-        CycleReads.Register(builder);
+        CycleReads.Register(builder, CycleOptions);
         ProductionReads.Register(builder, options);
         ProductionOrderReads.Register(builder);
         ManufacturingListReads.Register(builder);
