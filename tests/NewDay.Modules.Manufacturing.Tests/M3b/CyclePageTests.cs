@@ -282,6 +282,40 @@ public sealed class CyclePageTests
         return (docs, january);
     }
 
+    /// <summary>Each line's value: as costed (<c>cost-movement</c>) plus the settlement's change (<c>cost-cycle-line</c>).</summary>
+    private static Dictionary<string, decimal> LineValues(InMemoryKernel kernel, IEnumerable<PageKit.StreamLine> lines) =>
+        lines.ToDictionary(
+            l => l.Key.ToString(),
+            l => (kernel.State<CostMovementRow>(InventoryStreams.CostMovement(Company, l.Key.Item, l.Key.Location, l.Key.Version, l.Key.Line))?.Actual ?? 0m)
+                + (kernel.State<CostCycleLineState>(CycleSettlementStreams.Line(Company, l.Key.Item, l.Key.Location, l.Key.Version, l.Key.Line))?.Delta ?? 0m),
+            StringComparer.Ordinal);
+
+    /// <summary>
+    /// MF337's pages: with c = 623/310 some 1 l issues are already at their target 2.00 and post nothing (as MF335 (a)), so a
+    /// page reads both rows of every line it covers but writes the <c>cost-cycle-line</c> row of exactly the lines whose
+    /// value it changes, a subset of them.
+    /// </summary>
+    private static PageRun ChangingPage(ManufacturingHarness h, IReadOnlyList<PageKit.StreamLine> own, PageKit.StreamLine gr50, long? cursor)
+    {
+        var before = LineValues(h.Kernel, own);
+        var run = SettlePage(h, Solvent, Dec26);
+        var after = LineValues(h.Kernel, own);
+        var changed = own.Where(l => before[l.Key.ToString()] != after[l.Key.ToString()]).ToList();
+        Assert.Equal(Keys([.. own, gr50]), LineRowReads(run.Result));
+        Assert.Subset(Keys(own).ToHashSet(StringComparer.Ordinal), LineRowsWritten(run.Result).ToHashSet(StringComparer.Ordinal));
+        Assert.Equal(Keys(changed), LineRowsWritten(run.Result));
+        Assert.Equal((cursor, cursor), (run.Cursor, run.State.Cursor));
+        Assert.Single(run.Result.JournalEntries);
+        Assert.Single(run.Result.Numbers, n => n.Series == CaSeries);
+
+        // The issues of 1 l take round(c × S_i) − round(c × S_(i−1)): 2.00 or 2.01, so some stay at 2.00 and most change.
+        var issues = own.Where(l => l.Kind == StockMovementKind.Issue && Math.Abs(l.Line.Quantity) == 1m).ToList();
+        Assert.All(issues, l => Assert.Contains(Math.Abs(after[l.Key.ToString()]), new[] { 2.00m, 2.01m }));
+        var unchanged = issues.Count(l => Math.Abs(after[l.Key.ToString()]) == 2.00m);
+        Assert.InRange(unchanged, 1, issues.Count / 10);
+        return run;
+    }
+
     private static bool CostPending(InMemoryKernel kernel, string item, string location) =>
         Movement(kernel, item, location, (CostStateOf(kernel, item, location)?.Position ?? 0) + 1) is not null;
 
@@ -298,12 +332,9 @@ public sealed class CyclePageTests
         var (valued, gr50) = Mf264Lines(h.Kernel);
         Assert.Equal((1_937, 1_936, 1_145, 1_202), (PageNames(Range(valued, 0, 967)), PageNames(Range(valued, 967, 1_935)), PageNames(Range(valued, 1_935, 2_506)), PageNames(january)));
 
-        var run1 = SettlePage(h, Solvent, Dec26);
-        AssertPage(run1, Range(valued, 0, 967), Range(valued, 0, 967), gr50, 967);
-        var run2 = SettlePage(h, Solvent, Dec26);
-        AssertPage(run2, Range(valued, 967, 1_935), Range(valued, 967, 1_935), gr50, 1_935);
-        var run3 = SettlePage(h, Solvent, Dec26);
-        AssertPage(run3, Range(valued, 1_935, 2_506), Range(valued, 1_935, 2_506), gr50, 2_506);
+        ChangingPage(h, Range(valued, 0, 967), gr50, 967);
+        ChangingPage(h, Range(valued, 967, 1_935), gr50, 1_935);
+        var run3 = ChangingPage(h, Range(valued, 1_935, 2_506), gr50, 2_506);
         Assert.DoesNotContain(run3.Result.Steps.SelectMany(s => s.Records), r => r.Record == InventoryM3bStreams.CostCycleStream(Company, Solvent, Plant, Dec26));
         Assert.Equal("posting", Arg(CycleBlocker(h.Refuse(new ClosePeriod(Id(), Dec(1)))), "reason"));
 

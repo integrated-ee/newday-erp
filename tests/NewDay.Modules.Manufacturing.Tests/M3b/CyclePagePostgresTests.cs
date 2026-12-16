@@ -155,6 +155,9 @@ public sealed class CyclePagePostgresTests(ManufacturingPostgres postgres) : ICl
         var (pg, database) = await Mf264Async();
         await using var main = pg;
         await OkAsync(main, Settle(Solvent, Dec26));
+
+        // MF331's givens: the workers caught up after run 1 (otherwise run 2 is refused cost.cycle-pending).
+        await DrainAsync(main);
         var afterRun1 = await CycleAsync(main, Dec26);
         Assert.NotNull(afterRun1!.Cursor);
         await using var limited = await KernelAsync(database, maxPlanFootprint: 1_500);

@@ -15,8 +15,8 @@ namespace NewDay.Modules.Manufacturing.Tests;
 /// <summary>
 /// The #788 amendment's properties over generated histories on G-CYC (steps 1–4) with the stream kinds MF338 lists:
 /// member receipts, consumptions, returned outputs, cycle outputs, non-cycle outputs and co-products of cycle orders
-/// (COATING), issues, shipments and their returns, transfers between member streams (SOLVENT/PLANT ⇄ SOLVENT/L1, also
-/// across the month's end), bin moves (SOLVENT/LB, valued none), output reversals that cancel a cycle output of the period,
+/// (COATING), issues, shipments and their returns, transfers between member streams (SOLVENT/PLANT ⇄ SOLVENT/L1, dated in
+/// the period; none dated after it, left out until #793 as the amended MF338 says), bin moves (SOLVENT/LB, valued none), output reversals that cancel a cycle output of the period,
 /// charges, a member with no stock and no inbound in the period (SPENT/L2, dropped), rows dated after the period, and the
 /// fallback with a floored stream (scripted, MF263's history).
 /// <para>
@@ -260,13 +260,16 @@ public sealed class CyclePagePropertyTests
                 return (h, _) => h.Run(StockOut(day, Plant, ILine(Solvent, q, lot.Lot)));
             }
 
-            case 2 when m.Pick(Solvent, L1, op.A) is { } lot:
+            case 2 when m.Pick(Solvent, Plant, op.A) is { } lot:
             {
-                // A transfer across the month's end: in to L1 in December, back to PLANT in January.
-                var q = 1m + (op.B % lot.Quantity);
-                m.Add(Solvent, L1, lot.Lot, -q);
-                m.Add(Solvent, Plant, lot.Lot, q);
-                return (h, _) => h.Run(new PostStockTransfer(Id(), day, L1, Plant, [new StockTransferLine(Solvent, q, Lot: lot.Lot)]));
+                // A sale dated after the period (3 names in the re-take). No transfer between member streams is dated after
+                // the period: the amended MF338 leaves it out until #793 (one the worker costs before the settlement keeps
+                // its value from the pool before settlement; found with seed 6-oiioFhChw1). Transfers across the month's
+                // end stay covered by December's transfers into L1 and LB, whose stock is still there in January.
+                var q = 1m + (op.B % Math.Min(lot.Quantity, 3m));
+                m.Add(Solvent, Plant, lot.Lot, -q);
+                var name = "JS" + T(j);
+                return (h, n) => n[name] = Sell(h, Solvent, q, day, lot.Lot);
             }
 
             default:
@@ -512,7 +515,8 @@ public sealed class CyclePagePropertyTests
     {
         // [SCENARIO] MF338, the fallback with floored streams: MF263's history (December settled at 62/25 and closed; GR-54
         // SOLVENT 1 l × 0.50 on 3 Jan; V4 credits the 18.00 on 8 Jan), January settled with useFixedValues: true. SOLVENT
-        // is floored at 0. In pages of 3 names it equals the one-page settlement.
+        // is floored at 0. With a budget of 3 names it equals the one-page settlement. January has one valued line (GR-54)
+        // and an empty final block, so it settles in one page even at 3 names (a page covers at least one line).
         static ManufacturingHarness Mf263(int budget)
         {
             var h = Harness(budget);
@@ -535,7 +539,7 @@ public sealed class CyclePagePropertyTests
 
         var pages = SettleInPages(h, Jan27, new(), [], false, "MF263 January", useFixedValues: true);
 
-        Assert.True(pages > 1, "Pages of 3 names split January's settlement.");
+        Assert.Equal(1, pages);
         var solvent = CycleStreamOf(h.Kernel, Solvent, Plant, Jan27)!;
         Assert.Equal(("0/1", true), (solvent.UnitCostFraction, solvent.Floored));
         Assert.Equal(Snapshot(reference), Snapshot(h));

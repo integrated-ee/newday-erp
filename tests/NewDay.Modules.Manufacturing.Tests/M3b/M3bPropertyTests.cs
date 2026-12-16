@@ -492,11 +492,16 @@ public sealed class M3bPropertyTests
         h.Run(Settle(Solvent, Jan27));
 
         Assert.Equal(once.Values(), h.Values());
+
+        // The stream rows without C3's scan marks, which differ by construction between the two orders (#788); every
+        // other field equal.
+        static CostCycleStreamState? WithoutMarks(CostCycleStreamState? row) =>
+            row is null ? null : row with { ScanVersion = null, LaterVersions = null, ScanNotice = null, LaterNotices = null };
         foreach (var period in new[] { Dec26, Jan27 })
         {
             foreach (var item in new[] { Solvent, Spent })
             {
-                Assert.Equal(Json(CycleStreamOf(once.Kernel, item, Plant, period)), Json(CycleStreamOf(h.Kernel, item, Plant, period)));
+                Assert.Equal(Json(WithoutMarks(CycleStreamOf(once.Kernel, item, Plant, period))), Json(WithoutMarks(CycleStreamOf(h.Kernel, item, Plant, period))));
             }
         }
 
