@@ -366,7 +366,7 @@ test('U46: number series show the next number', async ({ page }) => {
   await openSection(page, 'Setup');
   await sidebar(page).getByRole('link', { name: 'Number series' }).click();
 
-  const si = page.getByRole('row').filter({ has: page.getByRole('gridcell', { name: 'SI', exact: true }) });
+  const si = page.getByRole('row').filter({ has: page.getByRole('gridcell', { name: 'SI-', exact: true }) });
   await expect(si).toContainText('SI-2');
   await expect(si).toContainText('SI-3');
 });
