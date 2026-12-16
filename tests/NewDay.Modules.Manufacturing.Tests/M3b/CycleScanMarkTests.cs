@@ -172,6 +172,11 @@ public sealed class CycleScanMarkTests
         Assert.True(december.ScanNotice >= Math.Max(inDecember, afterPeriod), $"December's scanNotice {december.ScanNotice} covers the applied notices {inDecember} and {afterPeriod}.");
         Assert.Equal(new[] { afterPeriod }, december.LaterNotices);
 
+        // MF336's givens close December before January (as the movement-row test's history does): January's settlement first
+        // checks the earlier period (decisions 57 and 72), and an open December's status builds December's system, which has
+        // no November row and so reads SOLVENT/PLANT's notices from 1. Once December is closed, only the marks apply.
+        CloseThrough(h, Dec(1));
+
         // January: MF220's MO-55 on GR-51's lot and V4's 18.00 on GR-50 (8 Jan).
         var mo55 = OrderNo(h.Run(CoOrder(Coating, 10m, Jan(5))));
         h.Run(Release(mo55, Jan(5)));
