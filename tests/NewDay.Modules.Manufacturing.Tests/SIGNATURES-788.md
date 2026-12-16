@@ -67,7 +67,7 @@ inbox's notice numbers (`InventoryM2Streams.CostNotice(company, target, n)`).
 | MF334 (a), (b) | `M3b/CyclePagePostgresTests.MF334a_*`, `MF334b_*` (PostgreSQL) |
 | MF334 (c) | `M3b/CycleScanMarkTests.MF334c_*` |
 | MF335 (a), (b) | `M3b/CyclePageTests.MF335_a_cursor_stored_as_changes_*`, `MF335_an_old_cursor_inside_the_rests_*` |
-| MF336 | `M3b/CycleScanMarkTests.MF336_*` (two tests: the marks, rows without marks; the notice marks are asserted only as `scanNotice` set and `laterNotices` empty, no history built with the public commands sends a member stream a cost notice: cycle outputs are valued by the settlement, transfers between members are linear terms, charges revalue the receipt) |
+| MF336 | `M3b/CycleScanMarkTests.MF336_*` (three tests: the version marks, the notice marks (MO-A's SOLVENT co-product output from before the loop, notices dated 4 Dec and 5 Jan), rows without marks) |
 | MF337 | `M3b/CyclePageTests.MF337_*` (budget 1,937) |
 | MF338 | `M3b/CyclePagePropertyTests.MF338_property_*`, `MF338_the_fallback_with_a_floored_stream_settles_in_pages_*`, `MF338_the_fallback_with_a_floored_stream_split_into_two_pages_*`; `M3b/CyclePagePostgresTests.MF338_on_PostgreSQL_*` |
 | MF339 | `M3b/CyclePagePropertyTests.MF339_property_*`, `MF339_the_builds_agree_on_*` |

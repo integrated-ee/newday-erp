@@ -17,6 +17,8 @@ namespace NewDay.Modules.Manufacturing.Tests;
 /// </summary>
 public sealed class CycleScanMarkTests
 {
+    private const string Thinner = "THINNER";
+
     /// <summary>
     /// MF336's history: G-CYC; GR-51 SOLVENT 100 l lot S-3 dated 5 Jan entered before December is settled; the worker's
     /// pass of 1 Jan settles December; November and December closed; then MF220's January (MO-55, V4's 18.00 charge on
@@ -102,6 +104,91 @@ public sealed class CycleScanMarkTests
         Assert.Equal(Sorted(Names(simulated)), Sorted(Names(closed)));
         ReadsFromTheMarks(h, closed, Solvent, solventDec, gr51);
         ReadsFromTheMarks(h, closed, Spent, spentDec, null);
+    }
+
+    /// <summary>The notices of SOLVENT/PLANT's inbox, by number.</summary>
+    private static List<CostNoticeState> SolventNotices(InMemoryKernel k)
+    {
+        var target = InventoryM2Streams.StockTarget(Solvent, Plant);
+        var counter = k.State<CostInboxState>(InventoryM2Streams.CostInbox(Company, target))?.Counter ?? 0;
+        return [.. Enumerable.Range(1, (int)counter).Select(n => k.State<CostNoticeState>(InventoryM2Streams.CostNotice(Company, target, n))).OfType<CostNoticeState>()];
+    }
+
+    /// <summary>The notice numbers of SOLVENT/PLANT's inbox a result read.</summary>
+    private static long[] SolventNoticeReads(ExecutionResult result)
+    {
+        var prefix = $"{Company.Value:D}:{InventoryM2Streams.StockTarget(Solvent, Plant)}:";
+        return [.. result.Steps.SelectMany(s => s.Reads).Select(r => r.Stream)
+            .Where(st => st.Category == InventoryM2Streams.CostNoticeCategory && st.Key.StartsWith(prefix, StringComparison.Ordinal))
+            .Select(st => long.Parse(st.Key[prefix.Length..], System.Globalization.CultureInfo.InvariantCulture))
+            .Distinct().Order()];
+    }
+
+    [Fact]
+    public void MF336_notice_marks_a_notice_dated_after_the_period_is_listed_and_January_reads_it_and_no_other_notice_below_the_mark()
+    {
+        // [SCENARIO] MF336, the notice marks (scanNotice, laterNotices). A member stock stream gets a cost notice only from
+        // an output posted before its item became a member: SOLVENT has no recovery BOM yet; MO-A (THINNER, FIFO, from
+        // WATER, a non-member) outputs SOLVENT 80 l lot S-A at PLANT on 3 Nov as a co-product, not a cycle output. The
+        // recovery BOM valid from 1 Dec then closes the loop (December is the cycle's first month) and G-CYC runs in
+        // December. A late WATER consumption on MO-A dated 4 Dec sends SOLVENT/PLANT a notice dated in December; another
+        // dated 5 Jan, posted (with GR-51) before the worker settles December on 1 Jan, sends one dated after the period.
+        // December's SOLVENT/PLANT row lists the January notice in laterNotices; the January settlement reads it and no
+        // notice numbered at or below December's scanNotice other than the listed ones.
+        var h = CycHarness(
+            new CycGivens(WithSolventBom: false),
+            Item(Thinner, "Thinner", "L", Goods, CostingMethod.Fifo),
+            CoBom(Thinner, V1Code, Oct(1), [Line(Water, 1m)], [new BomOutput(Thinner, 1m), new BomOutput(Solvent, 1m)], new BomAllocation(AllocationMethod.Physical)),
+            Certify(Thinner, V1Code));
+        var waterPo = No(h.Run(Po(V1, Nov(1), Plant, PoLine(Water, 200m, 1.00m))), "PO");
+        h.Run(IssuePo(waterPo));
+        h.Run(Receive(waterPo, Nov(1), RcLine(1, 200m)));
+        var moA = OrderNo(h.Run(CreateOrder(Thinner, 80m, Nov(2))));
+        h.Run(Release(moA, Nov(2)));
+        h.Run(Consume(moA, Nov(2), Comp(1, 80m)));
+        h.Run(OutputLines(moA, Nov(3), OutLine(1, 80m), OutLine(2, 80m, "S-A")));
+        foreach (var command in SolventBom(new CycGivens(SolventBomFrom: Dec(1))))
+        {
+            h.Run(command);
+        }
+
+        var docs = Cyc(h);
+        h.Run(Consume(moA, Dec(4), Comp(1, 5m)));
+        var po = No(h.Run(Po(V1, Jan(5), Plant, PoLine(Solvent, 100m, 2.00m))), "PO");
+        h.Run(IssuePo(po));
+        h.Run(Receive(po, Jan(5), RcLine(1, 100m, "S-3")));
+        h.Run(Consume(moA, Jan(5), Comp(1, 5m)));
+
+        h.Today = Jan(1);
+        h.Quiesce();
+        h.Today = null;
+        var k = h.Kernel;
+        Assert.Null(CycleOf(k, Solvent, Dec26)!.Cursor);
+        var december = CycleStreamOf(k, Solvent, Plant, Dec26)!;
+        var notices = SolventNotices(k);
+        Record("marks " + Json(new { december.ScanNotice, december.LaterNotices }) + " notices " + Json(notices.Select(x => new { x.N, x.Date, x.Source })));
+        var inDecember = Assert.Single(notices, x => x.Date.Year == 2026 && x.Date.Month == 12).N;
+        var afterPeriod = Assert.Single(notices, x => x.Date > Dec(31)).N;
+        Assert.True(december.ScanNotice >= Math.Max(inDecember, afterPeriod), $"December's scanNotice {december.ScanNotice} covers the applied notices {inDecember} and {afterPeriod}.");
+        Assert.Equal(new[] { afterPeriod }, december.LaterNotices);
+
+        // January: MF220's MO-55 on GR-51's lot and V4's 18.00 on GR-50 (8 Jan).
+        var mo55 = OrderNo(h.Run(CoOrder(Coating, 10m, Jan(5))));
+        h.Run(Release(mo55, Jan(5)));
+        h.Run(Consume(mo55, Jan(6), Comp(1, 100m, lot: "S-3")));
+        h.Run(Time(mo55, Jan(6), Op(10, 5m)));
+        h.Run(OutputLines(mo55, Jan(7), OutLine(1, 10m), OutLine(2, 80m, "SP-3")));
+        h.Run(ChargeInvoice(V4, "V4-51", Jan(8), docs.Gr50, 1, 18.00m));
+
+        var january = SettlePage(h, Solvent, Jan27);
+
+        Assert.Null(january.Cursor);
+        var reads = SolventNoticeReads(january.Result);
+        Assert.Contains(afterPeriod, reads);
+        Assert.DoesNotContain(inDecember, reads);
+        Assert.All(reads, r => Assert.True(r > december.ScanNotice || december.LaterNotices!.Contains(r), $"Notice {r} is at or below December's scanNotice {december.ScanNotice} and not listed."));
+        Assert.All(notices.Where(x => x.N > december.ScanNotice), x => Assert.Contains(x.N, reads));
+        EveryEntryBalances(k);
     }
 
     [Fact]
