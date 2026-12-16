@@ -155,7 +155,7 @@ same posting date as the first one. A movement is **never split**. The batch **e
 - the end of the read range;
 - the next movement with another posting date;
 - the movement that would take the batch past **1,000 lines**. A single movement of more lines still forms a batch on
-  its own, and documents have at most 500 lines;
+  its own, and documents have at most 500 lines (*500 lines under `manufacturing.md` decision 101, #788*);
 - a cross-stream `follows` line whose source is not yet costed.
 
 `cost.applied.toVersion` records where the batch really ended. The worker continues from there.
@@ -247,7 +247,8 @@ It reads committed state outside a command, so it takes no locks. It sends comma
   sent. Redelivered and stale events end here.
 - **The range.** `fromVersion` = position + 1. `toVersion` = the newest movement row that exists, read from committed
   state when the batch is formed, never a version taken from an event, and at most `fromVersion` + 999 (a batch never
-  costs more than 1,000 movement lines, so a longer backlog is sent as several batches). If `fromVersion` > `toVersion`, nothing is
+  costs more than 1,000 movement lines, so a longer backlog is sent as several batches; *500 lines and
+  `fromVersion` + 499 under `manufacturing.md` decision 101, #788*). If `fromVersion` > `toVersion`, nothing is
   sent: the worker never sends a range with from > to.
 - It sends `cost.adjust` under the derived id. Then, by result:
 

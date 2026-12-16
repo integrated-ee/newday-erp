@@ -1214,7 +1214,8 @@ this, because it moves cost to P&L (decision 38).
 - **Pages** (review M11, decision 67): a run commits at most 1,000 line changes in one `CA` entry, in the rounding
   order, and records a **cursor**; while the cursor is open the worker sends the command again, which continues from
   the cursor with the stored fractions (not `up-to-date`). A changed fingerprint restarts from the first line,
-  solving again and posting against current values.
+  solving again and posting against current values. *Amended by decisions 98–100 (#788): a page is a window of the
+  lines it values, weighed by the rows it touches, and only the window's values are read.*
 - It writes **`cost-cycle/{company}:{key}:{period}`** (members, basis `solved` or `fixed`, the input fingerprint, the
   fractions, the cursor, the entries) and **`cost-cycle-stream/{company}:{item}:{location}:{period}`** (c_s as an exact
   fraction and as round6, Q_s, start and closing value). It writes each member's `cost/…` state and each cycle order's
@@ -2462,7 +2463,7 @@ from the re-review and verification review of PR #490 (best practice, Villem's d
     `productionConsumptionAccount`, 4400 renamed, PRODUCTS order setup in the pack (MF186). *Reason: the statement must
     foot with the balance sheet. Orchestrator, review M10 (amends 32).* *Amended by decision 73.*
 67. **The cycle settlement solves once and posts in pages of 1,000 lines** with a cursor; the blocker stays `posting`
-    until the cursor completes. *Reason: bounded commits at any history size. Orchestrator, review M11.* *Amended by decision 74: the settlement's own rows and notices do not restart the pages.*
+    until the cursor completes. *Reason: bounded commits at any history size. Orchestrator, review M11.* *Amended by decision 74: the settlement's own rows and notices do not restart the pages.* *Amended by decision 99: pages are bounded by the rows they touch, not by the changes they post.*
 68. **The fallback basis is part of the fingerprint**; the worker reruns with the current basis, and switching back to
     `solved` is explicit. *Reason: a fallback chosen by a person is not undone by a worker. Orchestrator, review
     M12.*
@@ -2574,6 +2575,21 @@ from the re-review and verification review of PR #490 (best practice, Villem's d
     stays refused; the pass skips hard-closed months. *Reason: each month's ledger then matches its own IAS 2.13 cap
     at its end, closed months stay closed, and the order loses its reduction only once. Spreading a negative excess
     put reversed overhead back on the orders. Orchestrator, #623, after two spec reviews.* Amends decision 56 (H).
+98. **The cycle system reads a line's value only where the value is an input** (#788): external inbound lines,
+    revaluations without a stated difference, `fixed` outbound lines of earlier sources, and the lines before the period
+    when the stream has no previous stream row. Every other line enters by quantity, role and pairing. The fingerprint
+    is unchanged. *Reason: the close and every page read the values of all 2,507 lines of MF264 although none of the
+    outbound ones is an input; the fingerprint then stays the one definition of "stale". Orchestrator, #788.*
+99. **A settlement page is a window of the valued lines, weighed by the rows each touches, at most 2,000** (#788); the
+    cursor counts the lines covered; the orders' differences, the rests, the stream rows and the re-take go together on
+    the last page or on a page of their own. *Reason: a cap on the changes a page posts did not cap what it reads, and
+    period-close decision 17 needs every plan at most half its 5,000 limit. Orchestrator, #788.* Amends decision 67.
+100. **Each stream row records where its run's scan of movement rows and notices ended** (#788), and the next period
+    starts from there. *Reason: the close of an active cycle must not read the member streams' movement rows from
+    version 1 every month. Orchestrator, #788.*
+101. **`cost.adjust` batches end at 500 lines** (#788), one document at most. *Reason: 1,000 lines touched 4,006 names,
+    more than half the plan footprint limit. Orchestrator, #788. It changes two approved COST34 tests, so it is
+    Villem's to accept, or to replace by an exception in period-close decision 17.* Amends `costing.md` "The batch".
 
 ## Errata (orchestrator, 4 Dec 2026)
 
@@ -3574,3 +3590,220 @@ journal:
   `UnreferencedDifference`, per-account `ExplainUnreferenced`, and `production.wip-unreferenced-balance` warning with a
   next step to explain the account filtered to lines without a cost object) on `QueryPage.Summary` (REST
   `X-Query-Summary`, MCP `summary`).
+
+## Amendment: cost-cycle pages and the cycle close blocker within the plan footprint (#788)
+
+Orchestrator, 16 Dec 2026. Blocks #318. Decisions 98–101; scenarios MF331–MF340, numbered after MF330; no erratum
+number is used. Decision 101 also amends `costing.md` and changes two approved tests (*Tests changed*).
+
+**The problem.** #318 (`slice-4/period-close.md`, decision 17 and its erratum) refuses a plan that touches more than
+5,000 distinct streams and rows (`kernel.plan-too-large`), and the default must stay at least twice the largest
+footprint our tests measure, so every plan must stay at or under about 2,500. Villem (16 Dec 2026) keeps the limit and
+splits the large plans first. Measured on `main` with MF264's history (G-CYC with GR-50 of 2,600 l and five issue
+documents of 500 lines × 1 l on 10 Dec):
+- `cost.settle-cycle` 5,069 and `period.close` 5,098. Each reads the `inventory.cost-movement` row and the
+  `inventory.cost-cycle-line` row of all 2,507 lines of SOLVENT/PLANT and SPENT/PLANT. Every run builds the whole
+  system and reads every line's current value, although it posts at most 1,000 changes (decision 67); the close
+  blocker `cost.cycle-unsettled` builds the same system again. So the cap on what a page posts does not cap what it
+  reads.
+- `cost.adjust` 4,006: one batch of 1,000 lines, about four names per line. Under the limit, but twice it is not.
+
+**What changes.**
+- The system reads a line's value only where the value is an input of the equations (C1). The close, the reads and
+  the worker's pass then read the values of none of the 2,506 outbound lines and cycle outputs of
+  MF264, only GR-50's. The fingerprint is the same function of the same inputs, so nothing settled today goes stale.
+- A page is a window of the lines the settlement values, weighed by the rows each touches, at most 2,000; it reads and
+  writes the rows of its window only (C2).
+- Each stream row records where its run's scan of movement rows and notices ended, and the next period starts there
+  (C3).
+- `cost.adjust` batches end at 500 lines (C4).
+
+There is no new command, event, read, error code or projection, no contract change and no migration.
+
+**Alternatives rejected.**
+- *Smaller pages alone* (for example 500 changes): every page still built the whole system, so a page of MF264 would
+  still read 5,014 value rows.
+- *A summary row for the close* (a per-stream, per-period "inputs changed" counter folded from postings, cost batches
+  and notices, compared with one stored by the settlement): a second definition of "stale" next to the fingerprint.
+  Folds cannot see cycle membership, so it would be written for every stream of every company. The settlement's own
+  follow-ups move it although the fingerprint does not change (decision 74), so after any follow-up the close either
+  reads the whole system again or blocks for ever behind a run that is `cost.cycle-up-to-date` and writes nothing.
+  The close's subjects are cycles, which are few; what grew was the lines inside one cycle, and C1 removes them.
+- *A per-stream month index of movement versions* (a synchronous projection on every stock posting) instead of C3:
+  exact, but it adds a row write to every posting of every item; C3 gets the same bound from facts the settlement
+  already knows.
+- *Paging the re-take of lines after the period*: the re-take is sequential through the pool and must run once, after
+  all of the period's changes (MF226). Paging it needs a carried pool state that later postings can invalidate. It
+  stays in the final block (C2) and is a known limit.
+
+### C1. Values only where they are inputs (decision 98)
+
+The system (*Cyclic production*, "The system") is built from the same rows as today, with one change. A line's
+**current value**, its `cost-movement` row plus its `cost-cycle-line` row, is read only for:
+- an inbound line dated in the period whose value goes into K_s: a purchase, stock or opening receipt, a count
+  surplus, a transfer-in from a stream that is not a member, a `follows` line of an outbound line of an earlier period,
+  and a revaluation line without a stated difference;
+- a `fixed` outbound line whose source is in an earlier period, and the source of a cancelled pair (an output and its
+  reversal in the period) when that source is such an inbound line, both taken out of K_s;
+- every line dated before the period, but only when the stream has no `cost-cycle-stream` row for the previous period.
+  Its start value is then the stream's value at the period's start, as today.
+
+Every other line enters the system by quantity, role and pairing only: an outbound line, a transfer-in or `follows`
+line from a member, a cycle output, a charge with a stated difference, and a cancelled line whose source is not
+such an inbound line. Its target needs c and quantities, not its current value. A line dated after the period is not
+read, except by the re-take in the final block (C2). The pending check reads the cost states and inboxes as today.
+
+The rule holds wherever the system is built: the settlement, `cost.cycles`, `cost.cycle`, the close blocker and the
+worker's period-end pass.
+
+**The fingerprint does not change.** It hashes the same text as today: each stream's start, Q, K and terms, each
+line's version, number and role, the values of the external lines, each order's pool, the basis and the previous
+fingerprint. A settlement committed before this change keeps its status (MF339).
+
+**Why reading less is safe.** Every writer of a line's value also writes the stream's `cost` state, and every run and
+the blocker read that with `Get`. The writers are `cost.adjust`, the settlement's pages and the re-take. So a commit
+that changes a value a run did not read still conflicts with the run on the cost state and makes it rerun, as today
+(MF226).
+
+### C2. Pages by what they touch (decision 99)
+
+This replaces decision 67's 1,000 line changes per run.
+- **The valued lines** of a run are the lines the settlement gives a target: outbound lines, transfer-ins and `follows`
+  lines from members, cycle outputs and charges. They are taken in the rounding order: streams in stream order, each
+  stream's lines by (date, version, line). External lines are not valued lines.
+- **Weight.** A valued line weighs **3** when it names a production order, because its change sends that order a cost
+  notice, or a party, because a sale's change writes a COGS adjustment record (MF185). Every other valued line weighs
+  **2**: its cost movement row and its cost-cycle-line row.
+- **A page** covers the valued lines from the cursor on, in that order, as long as their weights add up to at most
+  **2,000**. It always covers at least one line.
+  - It reads the current values of its own lines only and posts their changes, target minus current. A line already at
+    its target posts nothing.
+  - Targets are computed for all lines from c and the quantities, as today, so cumulative rounding does not depend on
+    where the pages split (E76).
+  - A page with no change commits the cursor only: no `CA` number and no entry.
+- **The cursor** is the number of valued lines covered so far; today it is the number of changes posted. The derived
+  command id still includes it, so each page has its own id and a redelivered page is a duplicate.
+- **The final block** is posted together and never split: the cycle orders' differences (fallback), the streams' rests,
+  the `cost-cycle-stream` rows and the re-take of the costed lines after the period (MF226), each re-taken line
+  weighed as above.
+  - It goes on the page that covers the last valued line when its re-take still fits in that page's 2,000.
+  - Otherwise it goes on a page of its own after that one. The cursor then equals the number of valued lines and stays
+    open until that page runs, so the close is refused with reason `posting` until then.
+  - The cursor is null after the final block.
+  - Today a page of 1,000 changes can end inside the rests and differences. The stream rows are saved only on the last
+    page, so the next page posts those rests again. The final block removes that gap.
+- **Lines before the cursor are not read again.** Their values change only through an input that changes the
+  fingerprint, which restarts the pages at line 1 against current values (MF264), or through a page of the same
+  settlement.
+- **A cursor stored before this change** counted changes, which is never more than the lines its pages covered. The
+  next run resumes at that position, covers again lines already at their target (they post nothing) and goes on
+  (MF335). No migration.
+- **A page that is refused** writes nothing and leaves the cursor where it was, whatever the reason: the footprint
+  limit, a conflict that reruns it, a period closed meanwhile. The close stays refused with reason `posting`, and the
+  next run continues from the same cursor.
+- **Footprint.** A page touches the base plus at most 2,000. The base is the rows every run reads: the graph,
+  settlement and stream rows, the members' cost states and inboxes, the members' movement rows from C3's mark, the
+  external lines' values, the cycle orders' states and inboxes, the calendar and the series. MF264's base is about 60,
+  so each of its pages stays at or under 2,100, against 5,069 today.
+- **Simulate** runs the same code. Simulating the worker's command at a cursor gives exactly that page's events,
+  entry, cursor and footprint, and writes nothing.
+
+### C3. Scan marks on the stream rows (decision 100)
+
+Each `cost-cycle-stream/{company}:{item}:{location}:{period}` row also stores:
+- `scanVersion`: the highest movement version of the stream that its run read, which was the last one existing then;
+- `laterVersions`: the versions up to `scanVersion` of the movement rows dated after the period's end;
+- `scanNotice` and `laterNotices`: the same for the stream's applied cost notices, by number.
+
+When the previous period's row of a stream has these marks, the system reads only the movement rows in
+`laterVersions` and above `scanVersion`, and the notices in `laterNotices` and above `scanNotice`. Without that row,
+or with one written before this change, it reads from version 1 and notice 1, as today.
+
+**Why this is exact.** Movement rows and notices never change and are numbered in commit order. Every row dated in
+the period or later either existed at the previous period's last run, and is then listed, or came after it, and is
+then above the mark. This holds whether that period is settled, stale or closed.
+
+C1's start value rule does not change: with the previous row, the start is its closing values. The row is an internal
+record, not part of the contracts, and its marks hold numbers only, no personal data.
+
+### C4. `cost.adjust` batches of 500 lines (decision 101)
+
+This amends `costing.md`, "The batch" and "The loop":
+- A batch ends at the movement that would take it past **500** lines (was 1,000).
+- The worker's `toVersion` is at most `fromVersion` + 499.
+- Documents have at most 500 lines, so a movement is still never split and always fits in a batch of its own.
+
+A costed line touches about four names, so MF264's 10 Dec batches touch about 2,000 each, against 4,006. Batch
+boundaries change no value (COST33: the same movements in other batch boundaries change nothing), so running cost
+adjustment twice still changes nothing, and a replay is identical. A history that posts adjustments in several batches
+on one date gets more `CA` entries, one per batch.
+
+**Alternative, if Villem prefers to keep COST34 as approved.** Keep 1,000 lines and let period-close decision 17 name
+`cost.adjust` as the one exception to its twice-the-maximum rule (4,006 is 1.25 times under the limit). Then MF340 is
+dropped and no approved test changes.
+
+### Scenarios
+
+Givens: **MF264's history** (13c). This is G-CYC with GR-50 SOLVENT 2,600 l lot S-1 × 2.00 on 1 Dec, MO-50, MO-51 and
+MO-52 as G-CYC, and five issue documents on 10 Dec, each of 500 lines × 1 l of S-1 at PLANT. November is closed, and
+c_SOLVENT = c_SPENT = 523/260.
+
+Its 2,506 valued lines, in the rounding order:
+- SOLVENT/PLANT: MO-50's consumption (2 Dec, weight 3), S-2 from MO-51 (5 Dec, 3), MO-52's consumption (6 Dec, 3), then
+  the 2,500 issues (10 Dec, 2 each);
+- SPENT/PLANT: SP-1 (3 Dec, 3), MO-51's consumption (4 Dec, 3), SP-2 (7 Dec, 3).
+
+GR-50 is the only external line. "Footprint" is period-close decision 17's count, taken from the plan's recorded reads
+and writes. The implementation PR records the measured figures in `docs/system/components/Kernel.md`, next to #318's.
+
+| # | Given | When | Then |
+| --- | --- | --- | --- |
+| MF331 | MF264's history, the workers caught up | The worker's `cost.settle-cycle` SOLVENT 2026-12 until the cursor is null, each run simulated first | Run 1 covers 998 lines: the three weight-3 lines and issues 1–995 (9 + 1,990 = 1,999; one more would make 2,001); cursor 998. Run 2 covers issues 996–1,995 (2,000); cursor 1,998. Run 3 covers issues 1,996–2,500 and SPENT/PLANT's three lines (1,019) and the final block (no re-take); cursor null. Each run posts one `CA` entry. Each simulation gives the same events, entry, cursor and footprint and writes nothing. Each run's footprint is at most 2,100; of the `inventory.cost-movement` and `inventory.cost-cycle-line` rows, its recorded reads hold those of its own lines and GR-50's only. The values are E76's: the issues total round(c × 2,680) − round(c × 180) = 5028.84, SOLVENT/PLANT closes 0 l at 0.00, three entries. A fourth run is `cost.cycle-up-to-date` |
+| MF332 | MF264's history, but instead of the five issue documents four shipments SH-61 to SH-64 to C1 on 10 Dec, each of 500 lines × 1 l of S-1 (2,006 valued lines) | The worker's runs | c is still 523/260: Q and K do not depend on the outbound lines. Each shipment line weighs 3. Run 1: the three weight-3 lines and shipment lines 1–663 (9 + 1,989 = 1,998); cursor 666. Run 2: shipment lines 664–1,329; cursor 1,332. Run 3: lines 1,330–1,995; cursor 1,998. Run 4: lines 1,996–2,000, SPENT/PLANT's three lines and the final block; cursor null. Four `CA` entries; each run's footprint at most 2,100. The shipments were costed at the pool's 2.00 (4,000.00); settled they total round(c × 2,180) − round(c × 180) = 4385.15 − 362.08 = 4023.07, so the entries move 23.07 from SOLVENT's inventory to COGS with C1, and `cogs.adjustments` lists 2,000 adjustments. SOLVENT/PLANT closes 500 l at round(c × 500) = 1005.77 |
+| MF333 | MF331's runs | `period.close` December after run 1 and after run 3, each simulated first; then the same with GR-50 of 10,100 l and twenty issue documents (10,000 issue lines; c = 2023/1010), settled to the end in eleven runs | After run 1 the close is refused `cost.cycle-unsettled` (reason `posting`); after run 3 it commits. The simulation gives the same outcome and footprint. The close's footprint is at most 150, against 5,098 today. Of the `inventory.cost-movement` and `inventory.cost-cycle-line` rows, its recorded reads hold GR-50's only. With 10,000 issue lines the close's footprint exceeds the 2,500-line close's by the 15 more movement rows only |
+| MF334 | MF331 after run 1 (cursor 998) | (a) Run 2 executed with `Kernel:MaxPlanFootprint` 1,500, then with the default (same command id). (b) PostgreSQL: after run 1, GR-56 SOLVENT 10 l × 2.00 dated 2 Jan and an issue of 1 l dated 3 Jan are posted (SOLVENT/PLANT is empty at 31 Dec); run 2 and the worker's batches for them run concurrently, many rounds; then the remaining runs and the workers | (a) Refused `kernel.plan-too-large` (`command` `cost.settle-cycle`, `limit` 1,500). Nothing is written, the cursor stays 998 and the close is still refused with reason `posting`. With the default the same command commits run 2. (b) One of the two reruns. At the end every value equals a serial run's to the cent: the January issue is re-taken once, in the final block (MF226, E76) |
+| MF335 | MF264's history with a settlement whose cursor is 600 although its pages already put the first 1,000 valued lines at their targets, as a cursor counted by changes before #788 can lag (given as the committed state) | The worker's runs | Run 2 covers lines 601–1,600: lines 601–1,000 post nothing, lines 1,001–1,600 post their changes; cursor 1,600. Run 3 covers lines 1,601–2,506 (903 issues and SPENT/PLANT's three lines, 1,815) and the final block; cursor null. Every value equals MF331's |
+| MF336 | MF220, except that GR-51 (dated 5 Jan) is entered on 30 Dec, before the worker settles December on 1 Jan | December's settlement; the January settlement; `period.close` January. Then the same with December's stream rows written before #788 (no marks, given as those rows) | December's SOLVENT/PLANT row records `scanVersion` (its last movement version on 1 Jan) and `laterVersions` [GR-51's version]; SPENT/PLANT's lists none. The January settlement's and the January close's recorded reads hold GR-51's movement row and the rows above the marks, and no movement row of SOLVENT/PLANT or SPENT/PLANT dated in December. January's values are MF220's: c_S = 109/50, c_SP = 67/30, SPENT/PLANT closes 144 l at 321.60. Without the marks the reads start at version 1 and the values and the fingerprint are the same |
+| MF337 | MF264's history with GR-50 of 3,100 l (c = 623/310; SOLVENT/PLANT closes 500 l at round(c × 500) = 1004.84). Before the settlement, GR-55 SOLVENT 600 l × 2.00 dated 2 Jan and two issue documents dated 3 Jan (500 and 100 lines × 1 l), all costed | The worker's runs | Runs 1 and 2 as MF331. Run 3 covers the last 508 valued lines (1,019), but not the final block: its re-take of 601 lines weighs 1,202, and 1,019 + 1,202 > 2,000. So the cursor is 2,506 and still open, and the close is refused with reason `posting`. Run 4 posts the final block (the rests, the stream rows and the re-take of the 601 January lines from the settled pool) and its footprint is at most 2,100; cursor null. Every value equals the one-page settlement of MF338 |
+| MF338 | Property (in memory, and on PostgreSQL with concurrent workers as MF226): random histories of member postings, returned outputs, issues, shipments, transfers between member streams, reversals, charges and rows dated after the period; the page budget set by a test hook to a random value from 3 to 2,000; between pages, random worker batches and postings dated after the period | Settle until the cursor is null | Every line's value, every entry's total per account, party, cost object and stock reference, every stream row and rest, and every balance equals the settlement of the same final history with an unbounded budget (one page). After every page each member stream's inventory in the ledger equals its pool. A further run is `cost.cycle-up-to-date` |
+| MF339 | Property (in memory): the histories of MF338, settled partly or not at all | Build each period's system with C1's reads and with every line's value read (the build before #788) | The same fingerprint and the same status: `settled`, `stale`, `not-run`, `singular`, `negative`, `previous` or `posting`. The close blocker gives the same errors and args, and `cost.settle-cycle` the same refusals. So a settlement committed before #788 keeps its status |
+| MF340 | (a) COST34's givens: a receipt of F 3,000 × 2.00 and 2,500 one-line issues of F 1 on 10 Nov at SHOP. (b) A receipt of F 1,000 and two issue documents of 500 lines on 10 Nov. (c) MF264's history | The worker runs | (a) Batches 1–500, 501–1,000, 1,001–1,500, 1,501–2,000, 2,001–2,500 and 2,501–2,501, each its own `cost.applied`; every adjustment 0.00, no entries, position 2,501. (b) Batches 1–1, 2–2 and 3–3: one more line would make 501. (c) SOLVENT/PLANT's 10 Dec documents are costed in five batches of one document each; each batch's footprint is at most 2,100 (4,006 today), and every value equals that of 1,000-line batches |
+
+### Tests changed
+
+- **None for C1–C3.** MF264 (both tests in `CycleLateCostTests`) and E76 (`CycleReviewTests`, and the PostgreSQL
+  E76/MF226 test) keep their givens and assertions, and pass as they are:
+  - MF331 has three pages, one entry per run, the cursor open after runs 1 and 2, and up to date after run 3;
+  - pages split elsewhere than at 1,000 changes, which E76 allows;
+  - MF214 and MF225 keep their fingerprints (C1).
+- **C4 changes two approved tests** (needs `villem-approved`):
+  - `BatchTests.COST34_batches_end_at_1000_lines_without_splitting_a_movement` takes MF340 (a)'s six batches;
+  - `BatchTests.COST34_a_movement_that_would_take_the_batch_past_1000_lines_starts_the_next_batch` takes MF340 (b)'s
+    three.
+  - COST34's text in `costing.md` reads "batches of 500 lines". A DemoData test that pins a `CA` number or count of
+    cost adjustments is a C4 change too, if one exists.
+  - With the alternative in C4 nothing here changes and MF340 is dropped.
+- **New tests:** MF331–MF340, in new test classes (`tests/NewDay.Modules.Manufacturing.Tests/M3b/` and the
+  Inventory batch tests). The page budget and the footprint limit are test options, never a change to the product's
+  defaults.
+
+### Known limits (follow-up)
+
+After this amendment a cycle's plans no longer grow with the outbound lines of a period, nor with the lines after it in
+the close. They still grow with:
+- **External inbound lines in the period**: 2 names each, in every run and in the close. About 1,200 receipts of
+  members in one period of one cycle reach 2,500.
+- **Cycle orders of the period**: about 4 names each (production cost state, the next production movement row, the
+  inbox, a notice), in every run and in the close.
+- **A period whose previous period has no stream row**: the cycle's first period, a period after one without cycle
+  activity, or the first open period after #788 is deployed. Such a run reads the members' whole history: one name per
+  movement row and notice, two per line before the period.
+- **The re-take in the final block**: 2 or 3 names per costed line of a member stream dated after the period, when the
+  final block runs. From about 1,000 such lines the final page passes 2,000, and from about 2,400 it is refused
+  `kernel.plan-too-large`, leaving the close refused with reason `posting`. The worker settles on the first day after
+  the period, so this needs a period that goes stale late in the next month (a late charge, as MF219) on a busy member.
+- **The blocker's look-back**: when a period has no settlement, the blocker builds the system of each earlier open
+  month (at most 24, E79).
+
+A follow-up issue pages the re-take and bounds the external lines and cycle orders. Until then, a plan above the limit
+is a typed refusal that the preview shows (period-close decision 17), never a crash.
