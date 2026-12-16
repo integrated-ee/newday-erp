@@ -794,7 +794,8 @@ event is delivered again up to `TransientAttempts`; the period-end pass logs it 
   the re-take in the final block (2 names per costed later line; not paged); follow-up #792. A plan above the limit is refused
   `kernel.plan-too-large`, never a crash. The re-take keeps a later transfer-out's value, so a transfer between member
   streams dated after the period is valued differently when the costing worker costs it before the final block than
-  after it (found by MF338; follow-up). Abnormal loss on
+  after it (found by MF338; #793). Under the fallback, the fixed values a page reads from P−2's settlement can change
+  between the pages of P when P−2 is settled again in between (pre-existing; #794). Abnormal loss on
   member consumptions is not a linear term; transfers to streams
   outside the cycle are external values; the settlement writes no `production-cost-row` state itself (concurrency with a
   worker batch on a cycle order is caught by the order's notices); the loop read handles purchase receipts of standard

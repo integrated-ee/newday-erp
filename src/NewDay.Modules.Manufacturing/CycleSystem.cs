@@ -172,9 +172,6 @@ internal sealed class CycleSystem
         /// <summary>The stream's cost position (in the base): a line after the period at or below it is costed, so the final block re-takes it.</summary>
         public long Position { get; set; }
 
-        /// <summary>True when the stream has a <c>cost-cycle-stream</c> row for the previous period (its start is that row's closing).</summary>
-        public bool HasPrevious { get; set; }
-
         /// <summary>C3's mark (decision 100): the highest movement version this build read, the last one existing.</summary>
         public long ScanVersion { get; set; }
 
@@ -413,7 +410,6 @@ internal sealed class CycleSystem
         var cost = reads.Get<CostState>(InventoryStreams.Cost(company, stream.ItemNo, stream.LocationCode));
         stream.Position = cost?.Position ?? 0;
         var settled = reads.Get<CostCycleStreamState>(InventoryM3bStreams.CostCycleStream(company, stream.ItemNo, stream.LocationCode, previous));
-        stream.HasPrevious = settled is not null;
         decimal startQuantity = 0m, startValue = 0m;
         long lastDue = 0;
 

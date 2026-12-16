@@ -125,9 +125,11 @@ internal static class CycleSettlement
             reason = settlement.FixedReason;
             if (fallback)
             {
-                for (var i = 0; i < system.Streams.Count; i++)
+                // The stream rows are saved only by the final block, so a continuation page solves the same system again for
+                // its floored streams (deterministic: the same fingerprint gives the same floor) and keeps the stored values.
+                foreach (var i in Floor(system, fixedValue).Floored)
                 {
-                    floored[i] = !system.Streams[i].Dropped && c_[i] is { IsZero: true } && reads.Get<CostCycleStreamState>(InventoryM3bStreams.CostCycleStream(company, system.Streams[i].ItemNo, system.Streams[i].LocationCode, period))?.Floored == true;
+                    floored[i] = true;
                 }
             }
         }
@@ -154,20 +156,8 @@ internal static class CycleSettlement
                     : FirstNegative(system, solved) is not null ? CycleFixedReason.Negative
                     : earlier is not null ? CycleFixedReason.Previous
                     : CycleFixedReason.Requested;
-                var floor = new HashSet<int>();
-                while (true)
-                {
-                    var x = Solve(system, fixedValue, floor) ?? throw new InvalidOperationException("The fallback's system is an M-matrix and always has one solution.");
-                    var more = Enumerable.Range(0, system.Streams.Count).Where(i => !floor.Contains(i) && x[i] is { } v && v.Sign < 0).ToArray();
-                    if (more.Length == 0)
-                    {
-                        c_ = x;
-                        break;
-                    }
-
-                    floor.UnionWith(more);
-                }
-
+                var (x, floor) = Floor(system, fixedValue);
+                c_ = x;
                 foreach (var i in floor)
                 {
                     floored[i] = true;
@@ -225,6 +215,26 @@ internal static class CycleSettlement
             : Decision.WithNumber(
                 InventoryNumberSeries.For(reads, InventoryNumberSeries.CostAdjustmentKind, InventoryNumberSeries.CostAdjustment, ManufacturingRules.Name<SettleCostCycle>(), c.Period, end, null),
                 number => Finish(number.Value));
+    }
+
+    /// <summary>
+    /// The fallback's solution: solves with the fixed values and floors every stream that comes out negative at zero, again
+    /// until none does (decision 55).
+    /// </summary>
+    private static (Rational?[] Solution, HashSet<int> Floored) Floor(CycleSystem system, Func<CycleSystem.OutputInput, Rational?>? fixedValue)
+    {
+        var floor = new HashSet<int>();
+        while (true)
+        {
+            var x = Solve(system, fixedValue, floor) ?? throw new InvalidOperationException("The fallback's system is an M-matrix and always has one solution.");
+            var more = Enumerable.Range(0, system.Streams.Count).Where(i => !floor.Contains(i) && x[i] is { } v && v.Sign < 0).ToArray();
+            if (more.Length == 0)
+            {
+                return (x, floor);
+            }
+
+            floor.UnionWith(more);
+        }
     }
 
     /// <summary>
