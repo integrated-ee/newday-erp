@@ -1,0 +1,163 @@
+using NewDay.Kernel;
+using NewDay.Kernel.Testing;
+using NewDay.Modules.Inventory;
+using static NewDay.Modules.Manufacturing.Tests.CycData;
+using static NewDay.Modules.Manufacturing.Tests.M2Data;
+using static NewDay.Modules.Manufacturing.Tests.M3Data;
+using static NewDay.Modules.Manufacturing.Tests.ManufacturingTestData;
+using static NewDay.Modules.Manufacturing.Tests.PageKit;
+
+namespace NewDay.Modules.Manufacturing.Tests;
+
+/// <summary>
+/// The #788 amendment, C3 (decision 100): each stream row records where its run's scan of movement rows and notices ended
+/// (<see cref="CostCycleStreamState.ScanVersion"/>, <see cref="CostCycleStreamState.LaterVersions"/> and the notice marks),
+/// and the next period starts there (MF336); and C2's "no page of a period while an earlier one has a page left"
+/// (MF334 (c)).
+/// </summary>
+public sealed class CycleScanMarkTests
+{
+    /// <summary>
+    /// MF336's history: G-CYC; GR-51 SOLVENT 100 l lot S-3 dated 5 Jan entered before December is settled; the worker's
+    /// pass of 1 Jan settles December; November and December closed; then MF220's January (MO-55, V4's 18.00 charge on
+    /// GR-50 on 8 Jan). With <paramref name="withoutMarks"/>, December's stream rows are replaced through SeedRecord by rows
+    /// without marks, as rows written before #788, before January is settled.
+    /// </summary>
+    private static (ManufacturingHarness H, long Gr51, CostCycleStreamState SolventDec, CostCycleStreamState SpentDec) Mf336(bool withoutMarks)
+    {
+        var h = CycHarness();
+        var docs = Cyc(h);
+        var po = No(h.Run(Po(V1, Jan(5), Plant, PoLine(Solvent, 100m, 2.00m))), "PO");
+        h.Run(IssuePo(po));
+        h.Run(Receive(po, Jan(5), RcLine(1, 100m, "S-3")));
+        var gr51 = StockVersion(h.Kernel, Solvent, Plant);
+        Assert.Equal(Jan(5), Movement(h.Kernel, Solvent, Plant, gr51)!.PostingDate);
+
+        h.Today = Jan(1);
+        h.Quiesce();
+        h.Today = null;
+        Assert.Null(CycleOf(h.Kernel, Solvent, Dec26)!.Cursor);
+        var solventDec = CycleStreamOf(h.Kernel, Solvent, Plant, Dec26)!;
+        var spentDec = CycleStreamOf(h.Kernel, Spent, Plant, Dec26)!;
+        CloseThrough(h, Dec(1));
+        if (withoutMarks)
+        {
+            h.Kernel.SeedRecord(InventoryM3bStreams.CostCycleStream(Company, Solvent, Plant, Dec26), Unmarked(solventDec)!);
+            h.Kernel.SeedRecord(InventoryM3bStreams.CostCycleStream(Company, Spent, Plant, Dec26), Unmarked(spentDec)!);
+        }
+
+        var mo55 = OrderNo(h.Run(CoOrder(Coating, 10m, Jan(5))));
+        h.Run(Release(mo55, Jan(5)));
+        h.Run(Consume(mo55, Jan(6), Comp(1, 100m, lot: "S-3")));
+        h.Run(Time(mo55, Jan(6), Op(10, 5m)));
+        h.Run(OutputLines(mo55, Jan(7), OutLine(1, 10m), OutLine(2, 80m, "SP-3")));
+        h.Run(ChargeInvoice(V4, "V4-51", Jan(8), docs.Gr50, 1, 18.00m));
+        return (h, gr51, solventDec, spentDec);
+    }
+
+    /// <summary>The movement rows of a stream a result read are GR-51 or above the stream's December mark, none dated in December.</summary>
+    private static void ReadsFromTheMarks(ManufacturingHarness h, ExecutionResult result, string item, CostCycleStreamState december, long? gr51)
+    {
+        var reads = MovementReads(result, item, Plant);
+        Assert.All(reads, v => Assert.True(v == gr51 || v > december.ScanVersion, $"{item}/PLANT version {v} is neither listed nor above the mark {december.ScanVersion}."));
+        Assert.All(reads, v => Assert.False(Movement(h.Kernel, item, Plant, v) is { PostingDate: { Year: 2026, Month: 12 } }, $"{item}/PLANT version {v} is dated in December."));
+        var above = Enumerable.Range((int)december.ScanVersion!.Value + 1, (int)(StockVersion(h.Kernel, item, Plant) - december.ScanVersion.Value)).Select(v => (long)v);
+        Assert.All(above, v => Assert.Contains(v, reads));
+        if (gr51 is { } listed)
+        {
+            Assert.Contains(listed, reads);
+        }
+    }
+
+    [Fact]
+    public void MF336_Decembers_rows_record_the_scan_marks_and_January_reads_only_GR_51_and_the_rows_above_them()
+    {
+        // [SCENARIO] MF336: December's SOLVENT/PLANT row records scanVersion (its last movement version on 1 Jan) and
+        // laterVersions [GR-51's version]; SPENT/PLANT's lists none. The January settlement's and the January close's reads
+        // hold GR-51's movement row and the rows above the marks, and no movement row of SOLVENT/PLANT or SPENT/PLANT dated
+        // in December. January's values are MF220's.
+        var (h, gr51, solventDec, spentDec) = Mf336(withoutMarks: false);
+        var k = h.Kernel;
+        Assert.Equal(gr51, solventDec.ScanVersion);
+        Assert.Equal(new[] { gr51 }, solventDec.LaterVersions);
+        Assert.NotNull(solventDec.ScanNotice);
+        Assert.Equal(Array.Empty<long>(), solventDec.LaterNotices);
+        Assert.NotNull(spentDec.ScanVersion);
+        Assert.Equal(Array.Empty<long>(), spentDec.LaterVersions);
+        Assert.NotNull(spentDec.ScanNotice);
+        Assert.Equal(Array.Empty<long>(), spentDec.LaterNotices);
+
+        var january = SettlePage(h, Solvent, Jan27);
+        Assert.Null(january.Cursor);
+        ReadsFromTheMarks(h, january.Result, Solvent, solventDec, gr51);
+        ReadsFromTheMarks(h, january.Result, Spent, spentDec, null);
+
+        Assert.Equal("109/50", CycleStreamOf(k, Solvent, Plant, Jan27)!.UnitCostFraction);
+        Assert.Equal("67/30", CycleStreamOf(k, Spent, Plant, Jan27)!.UnitCostFraction);
+        Assert.Equal((144m, 321.60m), (Position(k, Spent, Plant).Quantity, Inv(k, Spent)));
+
+        var close = new ClosePeriod(Id(), Jan(1));
+        var simulated = k.Simulate(TestContexts.Default, CommandPlan.Of(close));
+        var closed = h.Run(close);
+        Assert.Equal(Sorted(Names(simulated)), Sorted(Names(closed)));
+        ReadsFromTheMarks(h, closed, Solvent, solventDec, gr51);
+        ReadsFromTheMarks(h, closed, Spent, spentDec, null);
+    }
+
+    [Fact]
+    public void MF336_without_marks_as_rows_written_before_788_the_reads_start_at_version_1_and_values_and_fingerprint_are_the_same()
+    {
+        // [SCENARIO] MF336, second part: December's stream rows replaced through SeedRecord by rows without marks.
+        var (marked, _, _, _) = Mf336(withoutMarks: false);
+        SettlePage(marked, Solvent, Jan27);
+        var (h, _, _, _) = Mf336(withoutMarks: true);
+        Assert.Null(CycleStreamOf(h.Kernel, Solvent, Plant, Dec26)!.ScanVersion);
+
+        var january = SettlePage(h, Solvent, Jan27);
+
+        Assert.Contains(1L, MovementReads(january.Result, Solvent, Plant));
+        Assert.Contains(1L, MovementReads(january.Result, Spent, Plant));
+        Assert.Equal(CycleOf(marked.Kernel, Solvent, Jan27)!.Fingerprint, CycleOf(h.Kernel, Solvent, Jan27)!.Fingerprint);
+        Assert.Equal(marked.Values(), h.Values());
+        foreach (var item in new[] { Solvent, Spent })
+        {
+            Assert.Equal(Json(Unmarked(CycleStreamOf(marked.Kernel, item, Plant, Jan27))), Json(Unmarked(CycleStreamOf(h.Kernel, item, Plant, Jan27))));
+        }
+
+        Assert.Equal("109/50", CycleStreamOf(h.Kernel, Solvent, Plant, Jan27)!.UnitCostFraction);
+        Assert.Equal(321.60m, Inv(h.Kernel, Spent));
+    }
+
+    [Fact]
+    public async Task MF334c_a_period_waits_for_the_earlier_periods_pages_even_with_fixed_values_and_then_settles_on_the_fixed_basis()
+    {
+        // [SCENARIO] MF334 (c): MF262's givens (steps 1–2 in November) with the page budget set to 10 names by the test
+        // option. November's settlement is run once and leaves a page (its final block, with the re-take of December's four
+        // costed lines, does not fit in 10). cost.settle-cycle SOLVENT 2026-12 with useFixedValues: true is refused
+        // cost.cycle-previous-unsettled (field and args period 2026-11), nothing written. Once November's pages are done,
+        // the same command commits with basis fixed (MF262).
+        var h = PagedHarness(10);
+        Cyc(h, new CycRun(StepsOneTwoInNovember: true));
+        h.Run(Settle(Solvent, Nov26));
+        Assert.NotNull(CycleOf(h.Kernel, Solvent, Nov26)!.Cursor);
+        Assert.Contains(await Cycles(h.Kernel, Nov26), r => r.CycleKey == Solvent && r.Status == CycleStatus.Posting);
+
+        var command = Settle(Solvent, Dec26, useFixedValues: true);
+        var refused = h.Refuse(command);
+
+        var error = Assert.Single(refused.Errors, e => e.Code == "cost.cycle-previous-unsettled");
+        Assert.Equal("period", error.Field);
+        Assert.Equal(Nov26, Arg(error, "period"));
+        Assert.Null(CycleOf(h.Kernel, Solvent, Dec26));
+
+        for (var run = 0; run < 20 && CycleOf(h.Kernel, Solvent, Nov26)!.Cursor is not null; run++)
+        {
+            h.Run(Settle(Solvent, Nov26));
+        }
+
+        Assert.Null(CycleOf(h.Kernel, Solvent, Nov26)!.Cursor);
+        var committed = h.Run(command);
+        Assert.Single(Emitted<CostCycleSettled>(committed));
+        Assert.Equal(CycleBasis.Fixed, CycleOf(h.Kernel, Solvent, Dec26)!.Basis);
+    }
+}

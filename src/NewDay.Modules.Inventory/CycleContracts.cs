@@ -166,7 +166,23 @@ public sealed record CostCycleStreamState(
     decimal ClosingQuantity,
     decimal ClosingValue,
     decimal Rest,
-    bool Floored);
+    bool Floored)
+{
+    /// <summary>
+    /// The highest movement version of the stream its run read, the last one existing then (decision 100, C3); null on a
+    /// row written before #788 (no marks).
+    /// </summary>
+    public long? ScanVersion { get; init; }
+
+    /// <summary>The versions up to <see cref="ScanVersion"/> of the movement rows dated after the period's end, ascending; null without marks.</summary>
+    public IReadOnlyList<long>? LaterVersions { get; init; }
+
+    /// <summary>The highest number of the stream's applied cost notices its run read (decision 100); null without marks.</summary>
+    public long? ScanNotice { get; init; }
+
+    /// <summary>The numbers up to <see cref="ScanNotice"/> of the applied notices dated after the period's end, ascending; null without marks.</summary>
+    public IReadOnlyList<long>? LaterNotices { get; init; }
+}
 
 /// <summary>The index row <c>cost-cycle-order/{company}:{memberItem}:{period}:{order}</c> (decisions 61 and 80).</summary>
 /// <param name="MemberItemNo">The member item the order consumed or output.</param>

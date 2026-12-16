@@ -97,9 +97,10 @@ public sealed class BatchTests
     }
 
     [Fact]
-    public void COST34_batches_end_at_1000_lines_without_splitting_a_movement()
+    public void COST34_batches_end_at_500_lines_without_splitting_a_movement()
     {
-        // [SCENARIO] COST34: 1 receipt and 2,500 one-line issues on one date.
+        // [SCENARIO] COST34: 1 receipt and 2,500 one-line issues on one date (500-line batches: manufacturing.md
+        // decision 101, MF340 (a)).
         var costing = NewCosting();
         costing.Stop();
         costing.Run(Receipt(Nov(10), Shop, RLine(F, 3000m, 2.00m)));
@@ -110,7 +111,7 @@ public sealed class BatchTests
 
         costing.Start();
 
-        Assert.Equal(new[] { (1L, 1000L), (1001L, 2000L), (2001L, 2501L) }, Batches(costing.Kernel, F, Shop));
+        Assert.Equal(new[] { (1L, 500L), (501L, 1000L), (1001L, 1500L), (1501L, 2000L), (2001L, 2500L), (2501L, 2501L) }, Batches(costing.Kernel, F, Shop));
         Assert.All(Applied(costing.Kernel, F, Shop).SelectMany(a => a.Lines), l => Assert.Equal(0.00m, l.Adjustment));
         Assert.Empty(CaEntries(costing.Kernel));
         Assert.Equal(2501L, costing.Position(F, Shop));
@@ -118,9 +119,10 @@ public sealed class BatchTests
     }
 
     [Fact]
-    public void COST34_a_movement_that_would_take_the_batch_past_1000_lines_starts_the_next_batch()
+    public void COST34_a_movement_that_would_take_the_batch_past_500_lines_starts_the_next_batch()
     {
-        // [SCENARIO] COST34, "no movement is split": 1 + 500 lines fit, the next 500 would make 1,001.
+        // [SCENARIO] COST34, "no movement is split" (MF340 (b)): 1 + 500 lines would make 501, so each document is a
+        // batch of its own.
         var costing = NewCosting();
         costing.Stop();
         costing.Run(Receipt(Nov(10), Shop, RLine(F, 1000m, 2.00m)));
@@ -129,7 +131,7 @@ public sealed class BatchTests
 
         costing.Start();
 
-        Assert.Equal(new[] { (1L, 2L), (3L, 3L) }, Batches(costing.Kernel, F, Shop));
+        Assert.Equal(new[] { (1L, 1L), (2L, 2L), (3L, 3L) }, Batches(costing.Kernel, F, Shop));
         Assert.Equal(500, AppliedAt(costing.Kernel, F, Shop, 3).Lines.Count);
     }
 
