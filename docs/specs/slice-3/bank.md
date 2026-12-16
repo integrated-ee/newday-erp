@@ -110,6 +110,10 @@ S1 of LHV: id `LHV-2026-11-001`, 1–30 Nov, opening 1000.00, lines L1…L4, clo
 dates, opening and closing balance, lines (booking date, value date,
 signed amount, bank reference, end-to-end id, counterparty name and IBAN, structured reference, remittance text).
 
+> **Amended by the [#787 erratum](#erratum-for-787-16-dec-2026-large-statements-import-in-pages).** A statement of more
+> than 500 lines imports in pages of at most 500 lines, each its own plan; a void of more than 500 entries voids them in
+> pages too. B10–B21 (statements of at most 500 lines) are unchanged.
+
 | # | Given | When | Then |
 | --- | --- | --- | --- |
 | B10 | LHV; C with SI-1, SI-2 open; PM-1 1000.00 to V from 1020 on 20 Nov, unapplied | Import S1 | `bank.statement-imported` (LHV, `LHV-2026-11-001`, 1–30 Nov, opening 1000.00, closing 555.50, credits 558.00, debits 1002.50, 4 lines, the content hash the import computed: `sha256:` and 64 lowercase hex digits), then one `bank.entry-imported` per line in order, each with its derived id, line number and fields; all four entries open; no journal entry, no number drawn |
@@ -362,9 +366,288 @@ CEL policies for these rules (#32); XSD validation in CI (open question 7).
 24. **Payment file download** (`GET /bank/payment-files/{id}`) runs the same command policy as `payment-file.create`
     (role, scope, agent allow-list); a cancelled file is 409, an unknown one 404.
 25. **Large statements.** A 5,000-line statement imports as one command on PostgreSQL without lock-table pressure
-    (tested); no chunking.
+    (tested); no chunking. **Superseded by decision 28 (#787):** the plan footprint limit (period-close decision 17)
+    refuses such a plan, so a statement of more than 500 lines imports in pages.
 26. **Batch entries without `AcctSvcrRef`** get the reference `x-` and 20 hex digits of the SHA-256 of their typed fields
     and position, so the same batch in a later statement is recognised as a duplicate. Message ids stay within 35
     characters for any generation.
 27. **Vendor invoice index** (`bank.vendor-invoices`) stays one row per vendor: it is a blind fold, so concurrent postings
     for one vendor wait for the row lock but are not rerun; keying it per invoice would remove the lookup it exists for.
+
+## Erratum for #787 (16 Dec 2026): large statements import in pages
+
+**Status.** Draft by the #787 spec author, 16 Dec 2026. Needs `villem-approved`. Blocks #318.
+
+**The problem.** `bank-statement.import` makes every line its own `bank.entry` stream and writes one
+`bank.entry-reference` row per bank reference, all in one plan. The 5,000-line statement of `BankLargeStatementTests`
+has a plan footprint of 10,009 names: 5,000 entries, 5,000 reference rows and 9 fixed names (period-close §6, "Measured
+footprints" in `docs/system/components/Kernel.md` on the #318 branch). #318's decision 17 refuses any plan above the
+limit (default 5,000) with `kernel.plan-too-large`. Villem decided on 16 Dec 2026 to keep the limit and split the large
+plans. `bank-statement.void` has the same problem: it reads and appends to every entry of the statement in one plan
+(5,001 names or more for that statement).
+
+**Goal.** A statement of any length imports, and can be voided, in plans of about 2,000 names at most.
+
+### Decision 28 (continues "Open questions (decided)")
+
+28. **A statement imports in pages of at most 500 lines. A continuation command and a bank worker do the pages after
+    the first one.**
+    - **The import.** `bank-statement.import` keeps its contract and its checks, and still decides the whole statement
+      in its first commit: account, IBAN, currency, dates, every line's fields, the balance, the statement id, the
+      content hash. It records the statement and turns the first 500 lines into entries. It keeps the remaining lines in
+      an event of their own, and a continuation command turns them into entries, 500 at a time.
+    - **Who runs the pages.** The upload route runs the pages itself before it answers. A new bank worker runs them for
+      every other way in, and also after a crash.
+    - **Void.** It is split the same way. One new per-statement row, the number of cleared entries, lets the void
+      refuse a statement with matched or posted entries without reading every entry.
+    - **Why.**
+      - The statement stays one unit for the person and for every caller. The balance check, the hash, duplicate
+        detection, idempotent retry and the refusals all stay on the one command that callers already send: the web
+        upload, the MCP tools, the inbox confirm, the demo generator and outside services.
+      - No caller has to learn a protocol of parts.
+      - A statement that is refused is still refused whole, before anything is written.
+      - The pages are deterministic commands with derived ids, so they can be simulated, retried and redelivered.
+      - The design changes few contracts:
+        - one internal command;
+        - three new events;
+        - one optional member on each of two existing events;
+        - two error codes;
+        - one read member and two status values.
+    - **Reason:** #318 decision 17 and Villem, 16 Dec 2026.
+
+### Alternatives considered
+
+- **(a) A line cap with a typed refusal, and the caller imports in parts.**
+  - **Rejected.** A part cannot be balance-checked on its own, so the statement would need a header command, part
+    commands and a "statement incomplete" state. The hash and the duplicate checks would have to be spread over the
+    parts.
+  - Every caller would need the protocol, and must resume it after a failure: the upload, the inbox confirm, agents over
+    MCP, the demo generator and outside importers.
+  - A caller that stops halfway leaves a statement that nothing finishes.
+  - Simulating "the import" would no longer show the import.
+- **(b) Kernel multi-plan or reactors.**
+  - **Rejected.** A sync reactor's follow-ups are steps of the same plan and count towards the same footprint (decision
+    17).
+  - `IAsyncReactor` is declared, but no host delivers it (`AsyncReactorDispatch` is not wired, see
+    `docs/system/components/Kernel.md`). Wiring it would be a kernel and host change for one module.
+  - Every other module that needs follow-up work after a commit uses its own worker on a subscriber with a lease:
+    costing, inbox hand-on, e-invoicing, documents. This one follows that pattern.
+- **(c) Re-sending the same command with a cursor, as `cost.settle-cycle` does (manufacturing decision 67).**
+  - **Rejected.** The full payload of 5,000 lines would be re-sent for every page.
+  - A second `bank-statement.import` of the same statement id must stay `bank-statement.duplicate` (B13).
+  - The cursor-rerun fits a command that re-derives its work from state. A statement's lines exist only in its input.
+- **(d) Fewer names per line.**
+  - **Rejected.** One option is to group entries into page streams. That changes the entry model that every
+    `bank-entry.*` command, the payment contributors and the reads use.
+  - Bucketing only the reference index still leaves 5,000 entry streams.
+- **(e) Keeping the held lines in the statement's own stream.**
+  - **Rejected.** Every read of the statement's state would load them: the duplicate checks, the void, the reads, the
+    bank account figures.
+- **(f) Importing the statements of one bank account strictly in order (a queue per account).**
+  - **Not needed.** With interleaved imports, each bank reference still has exactly one live entry per account
+    (B116). The only difference is which of the two statements holds the live entry.
+
+### Rules
+
+- **Page size.** P = 500 lines. A module constant; tests may set a smaller P through the bank module's options. No
+  plan of the bank module turns more than P lines into entries, or voids more than P entries.
+- **Import of a statement of at most P lines.** Unchanged (B10–B21): one commit, no new event. The new member
+  `importedLines` of `bank.statement-imported` is null.
+- **Import of a statement of n > P lines.** One commit holds:
+  - `bank.statement-imported`, with `lineCount` n and `importedLines` P (credits, debits and the hash over all n lines);
+  - `bank.statement-lines-held` on the new stream `bank.statement-lines/{company}:{account}:{statement id}`
+    (`bankAccount`, `statementId`, `firstLine` P + 1, `lines`: lines P + 1 to n as given);
+  - the `bank.entry-imported` events of lines 1 to P, exactly as today: derived ids, duplicates, proposals.
+
+  The statement's status is **importing** until every line is an entry.
+- **Continuation.** `bank-statement.continue` (`bankAccount`, `statementId`, `fromLine`, `lineCount`) is
+  `[InternalCommand]`. Only the bank worker and the upload route run it, both as the system actor
+  `bank.statement-pages`. It does the statement's pending page:
+  - **Importing.** It turns lines `fromLine` to `fromLine + lineCount − 1` of the held lines into entries, by the same
+    rules as the import (duplicates against the index and earlier lines of the page, the company's proposal rule). It
+    appends `bank.statement-lines-imported` (`bankAccount`, `statementId`, `firstLine`, `lastLine`) to the statement
+    stream.
+  - **Voiding.** It voids the entries of lines `fromLine` to `fromLine + lineCount − 1` (`bank.entry-voided` each). It
+    appends `bank.statement-entries-voided` (`bankAccount`, `statementId`, `firstLine`, `lastLine`).
+  - It refuses `bank-statement.page-mismatch` when:
+    - field `fromLine`: `fromLine` is not the statement's next pending line, or nothing is pending;
+    - field `lineCount`: `lineCount` is outside 1…P or runs past the last pending line.
+  - It refuses `bank-statement.not-found` (`statementId`) for an unknown statement.
+  - It does not check the bank account again (blocked, IBAN, currency). The statement was accepted whole by its
+    import, and a page only finishes it.
+- **Proposals are decided when their page commits,** against the state then, as `bank-entry.propose` would decide
+  them. With no other commit between the pages, the entries are identical to a one-plan import (B111).
+- **The page driver** (`BankStatementPages.RunAsync`) is shared by the upload route and the worker.
+  - It reads the committed statement and sends its next pending page.
+  - The id is derived from: tenant, company, bank account, statement id, the statement stream's version it read,
+    `fromLine` and `lineCount`. Two drivers that read the same state send the same command; one commits and the other
+    is a duplicate. A stale page is refused `page-mismatch` and changes nothing.
+  - It repeats until nothing is pending.
+  - On `kernel.plan-too-large` it sends the same `fromLine` again with half the `lineCount` (250, 125, … 1). The next
+    page starts at P again.
+  - On any other refusal, or a refusal at one line, it stops for that statement and logs a warning. The statement stays
+    importing or voiding.
+- **The bank worker** (`BankStatementPageWorker`) is hosted by `BankStatementPageService`. It runs on a subscriber with a
+  lease, on PostgreSQL only, as the costing and inbox workers do.
+  - It reacts to these committed events when they leave work pending:
+    - `bank.statement-imported` with `importedLines` set;
+    - `bank.statement-lines-imported`;
+    - `bank.statement-voided` with `voidedLines` set;
+    - `bank.statement-entries-voided`.
+  - Its reaction is to run the driver for that statement.
+  - At start-up it runs the driver once for every statement whose status is importing or voiding. This covers pages
+    that were refused before a restart.
+  - Tests drive it directly.
+- **Void of a statement with at most P entries.** Unchanged (B20, B21). `voidedLines` of `bank.statement-voided` is
+  null.
+- **Void of a statement with e > P entries.** e is the lines that are entries: n, or fewer while importing.
+  - The void reads the new synchronous row `bank.statement-cleared/{company}:{account}:{statement id}` (the number of
+    the statement's entries that are matched or posted), not the entries.
+  - A count above 0 is refused `bank-statement.has-matched-entries` (`statementId`), suggesting `bank-entry.unmatch`.
+    The message gives the count.
+  - Otherwise one commit holds `bank.statement-voided` (`voidedLines` P) and the `bank.entry-voided` events of
+    entries 1 to P. The status is **voiding** until every entry is void, then **void**.
+  - Lines still held are never imported.
+  - The row is folded from the entry events (imported, matched, unmatched, posted, posting reversed, voided). Its key is
+    the entry state's statement, so it needs the key-from-state overload of `SyncProjectionByKeys` (#318 decision 20).
+    If #318 has not merged when this is built, this increment adds that overload with the same signature and
+    semantics, and #318 takes it from main.
+  - An event that does not change whether the entry is cleared writes no row, so an import writes none.
+- **No clearing during voiding.**
+  - These commands refuse an entry whose statement is void with `bank-entry.not-open`, as they do today for a void
+    entry:
+    - `bank-entry.match-payment`;
+    - a payment command with `bankEntryId`;
+    - `bank-entry.post-to-account`.
+  - Each reads the entry's statement stream: one name more per command.
+  - `bank-entry.propose` and `bank-entry.reject-proposal` are not changed.
+- **Import while voiding.** Importing a statement id whose earlier import is still voiding is refused
+  `bank-statement.void-in-progress` (`statementId`). Its entry ids would be the old ones. Once the statement is void,
+  B20 applies.
+- **Duplicates across interleaved statements.**
+  - A page checks bank references against the index as it stands when the page commits. Lines still held by another
+    statement are not in the index yet.
+  - So when two statements of one account import at the same time, the later page marks its repeated line as the
+    duplicate (B116).
+  - Each bank reference keeps exactly one live entry per account.
+- **The inbox.**
+  - `bank-import.propose` checks every statement as before, but reads the index and proposal facts only for the first P
+    lines of the file. The checks on the fields of every line are pure and cover all lines.
+  - `bank-import.confirm` records every statement of the file in its commit (the whole file or nothing still holds per
+    statement, open question 3 of inbox-hand-on). Entries are made for at most P lines in total, in file order. The
+    rest of each statement is held (`importedLines` may be 0) and the worker continues it.
+- **The upload** (`POST /bank/statements`, also the MCP tool `upload_bank_statement`).
+  - After each statement's import commits, the route runs that statement's pages before it imports the next statement
+    of the file. Its answer therefore means "imported", as today.
+  - A page it could not commit is left to the worker. The statement's result is still `committed: true` (the import
+    committed), and its status shows importing.
+  - With `simulate=true`, each statement's simulation is its first commit, so the preview lists lines 1 to P with
+    their proposals. The preview gains `lineCount`, the statement's number of lines, so the page can say how many
+    lines are not previewed.
+- **The typed command over REST and MCP** (`bank_statement_import`) is unchanged.
+  - Its result is the first commit, and the worker imports the rest within seconds.
+  - The tool's description says so; it is generated from the command's XML documentation.
+  - A caller that clears entries right after the import waits until the statement's status is imported. The demo
+    generator's daily statements are far below P lines and are not affected.
+- **Simulate.**
+  - Simulating `bank-statement.import` or `bank-statement.void` gives exactly their first commit, and writes nothing.
+  - Simulating `bank-statement.continue` on a committed statement gives that page.
+  - A page cannot be simulated before the import is committed: there is nothing to continue.
+- **Reads.**
+  - The statement list and record get the statuses `importing` (*Importing* / *Importimisel*) and `voiding` (*Voiding*
+    / *Tühistamisel*), beside `imported` and `void`.
+  - The record's void action is offered for `importing` as for `imported`.
+  - The bank account's latest statement and balance (BW46, home key figures) count `imported` statements only, so an
+    importing statement counts once it is complete.
+- **Measured footprint target.**
+  - For `BankLargeStatementTests`' statement (no proposal reads):
+    - 1,010 names for the import (500 entries, 500 reference rows, 10 fixed: today's 9 plus the held-lines stream);
+    - about 1,007 for each continuation page;
+    - about 506 for each void plan.
+  - The implementation measures these and records them in `Modules.Banking.md`. The bound the tests assert is 1,020.
+  - When every line proposes a different invoice by its structured reference, a line costs 4 names: entry, reference
+    row, payment reference row, open item. A page is then at most about 2,010 names; the bound asserted is 2,100.
+
+### Scenarios
+
+Givens: §2's company, bank account LHV and people. Statement **BIG** of LHV:
+- id `LHV-BIG-1`, 1–30 Nov, opening 0.00;
+- 5,000 lines: line i is booked on 1 Nov + (i mod 30) days, is +1.00 for even i and −0.50 for odd i, and has bank
+  reference `R{i}` and no other field;
+- credits 2,500.00, debits 1,250.00, closing 1,250.00.
+
+P = 500 unless stated. "The worker" is `BankStatementPageWorker` driven by the test. "Footprint" is the plan's distinct
+names as #318 decision 17 counts them.
+
+| # | Given | When | Then |
+| --- | --- | --- | --- |
+| B110 | LHV | P imports BIG (`bank-statement.import`) | One commit: `bank.statement-imported` (LHV, `LHV-BIG-1`, 1–30 Nov, opening 0.00, closing 1,250.00, credits 2,500.00, debits 1,250.00, `lineCount` 5,000, `importedLines` 500, the hash of all 5,000 lines), `bank.statement-lines-held` (LHV, `LHV-BIG-1`, `firstLine` 501, 4,500 lines as given), then `bank.entry-imported` for lines 1–500 in order, each with its derived id. Status importing. Footprint ≤ 1,020 (measured 1,010) |
+| B111 | B110 | The worker handles the committed events | Nine `bank-statement.continue` commits, as `bank.statement-pages`: `fromLine` 501, 1,001, … 4,501, each `lineCount` 500, each with `bank.statement-lines-imported` (`firstLine`, `lastLine`) and its 500 `bank.entry-imported`. Ten plans in all, 5,000 entries, status imported. Each continuation's footprint ≤ 1,020. With no other commit between the pages, the 5,000 entries (ids, fields, duplicate marks, proposals) equal those of the same import in one plan with the limit raised to 20,000. Simulating each continuation before it commits gives exactly its events |
+| B112 | PostgreSQL 17 of its own, default server settings, kernel limit 2,000 | B110, then the worker until nothing is pending | Every plan commits and none is refused `kernel.plan-too-large`. The 5,000th entry (`BankEntries.Id(…, "LHV-BIG-1", 5000)`) is open, and the statement is imported. The same in memory |
+| B113 | LHV | Import S1 (4 lines); a statement of exactly 500 lines; one of 501 lines | S1 and the 500-line statement: one commit, exactly as B10 (`importedLines` null, no `bank.statement-lines-held`, the worker sends nothing). The 501-line statement: the import gives lines 1–500 and holds line 501; one continuation (`fromLine` 501, `lineCount` 1) completes it |
+| B114 | LHV; C with 499 open invoices SI-1001…SI-1499 of 10.00 each (references r1…r499, each valid in the company's scheme); BIG′ = BIG with lines 501–1,000 changed to credits of 10.00 with structured references r1…r500 (balances recomputed) | Import BIG′; then post SI-1500 to C, 10.00, reference r500; then run the worker | Lines 501–1,000 get rule `reference` proposals, decided when their page commits. Line 1,000 proposes SI-1500, which was posted after the import but before its page, as `bank-entry.propose` would decide it. The page's footprint ≤ 2,100 (4 names a line) |
+| B115 | LHV | Import BIG with line 4,010's bank reference changed to `R10` | Line 4,010's entry is *duplicate* of line 10's (decided by its page through the reference index), exactly as one plan gives |
+| B116 | B110 committed, the worker not yet run | Import S2 (`LHV-2026-11-002`, 30 Nov, one line −0.50 with bank reference `R4501`, balances to match); then run the worker | S2 imports; its entry is open (BIG's line 4,501 is still held). When BIG's page 4,501–5,000 commits, line 4,501's entry is *duplicate* of S2's. Exactly one live entry has `R4501` (property: over random interleavings of two statements' imports and pages, each bank reference has at most one entry that is open, matched or posted per account) |
+| B117 | B110 | Run `bank-statement.continue` with: `fromLine` 1,001 (next is 501); `fromLine` 501, `lineCount` 0 / 501; for a statement that is imported; for an unknown statement id; the same command id as a committed page | `bank-statement.page-mismatch` (`fromLine`); `bank-statement.page-mismatch` (`lineCount`); `bank-statement.page-mismatch` (`fromLine`); `bank-statement.not-found` (`statementId`); a duplicate that writes nothing. A person or an agent calling it over REST or MCP: it is not offered (`auth.internal-command`) |
+| B118 | PostgreSQL: B110 committed; then the kernel is started again on the same database with limit 300 (a page of 125 lines is about 257 names, one of 250 about 507) | Run the worker | The driver sends `fromLine` 501 with 500, then 250, then 125. The last commits; the next page starts at 626 with 500 again; and so on until imported. Each refused attempt writes nothing. With limit 5 (even one line is about 9 names), the driver stops after `lineCount` 1 and logs a warning; BIG stays importing with lines 501–5,000 held. B124 can still void it (with the limit raised again) |
+| B119 | B110 and four pages committed (lines 1–2,500 are entries) | The server stops; it restarts | At start-up the worker finds BIG importing, sends `fromLine` 2,501 and completes it. No line becomes an entry twice: a page that had committed before the stop is a duplicate or refused `page-mismatch` when it is redelivered |
+| B120 | B110 committed (importing) | P imports BIG again with the same command id; with a new command id; BIG's lines under id `LHV-BIG-2` | A duplicate that writes nothing; `bank-statement.duplicate` (`statementId`); `bank-statement.duplicate-file` (`statementId`), naming `LHV-BIG-1` (B13, B14 unchanged while importing) |
+| B121 | LHV | Simulate the import of BIG; `POST /bank/statements?simulate=true` with BIG's camt.053 | The simulation returns B110's events and writes nothing. The upload's preview lists lines 1–500 with their proposals and `lineCount` 5,000. The upload page shows "Showing the first 500 of 5,000 lines; the others get their proposals when they are imported." / "Näidatakse 5000 reast esimest 500; ülejäänud read saavad ettepaneku importimisel." |
+| B122 | LHV | `POST /bank/statements` with BIG's camt.053 | The route commits the import and its nine pages before it answers. The answer: `committed` true, no errors, BIG's hash. The statement is imported, with 5,000 entries. The import's actor is the person; the pages' actor is `bank.statement-pages`, with provenance reason "Continues the import of bank statement LHV LHV-BIG-1" and the statement as source. A file with BIG and S2 (one line `R4501`): S2 is imported after BIG is complete, so S2's line is the duplicate |
+| B123 | An inbox item with a camt.053 of two LHV statements, S-A (300 lines) and S-B (400 lines), new bank references | The worker proposes; P confirms; the worker runs | The proposal's footprint is ≤ 1,020. The confirmation is one commit: `bank.import-confirmed`; S-A's `bank.statement-imported` (`importedLines` null) and 300 entries; S-B's `bank.statement-imported` (`importedLines` 200), `bank.statement-lines-held` (`firstLine` 201, 200 lines) and 200 entries. One continuation (`fromLine` 201, `lineCount` 200) completes S-B. The footprint of each plan is ≤ 1,030 |
+| B124 | BIG imported (B111), no entry matched or posted | P voids BIG, reason "wrong file" | One commit: `bank.statement-voided` (LHV, `LHV-BIG-1`, reason, `voidedLines` 500) and `bank.entry-voided` for lines 1–500. Status voiding. The worker then sends nine continuations, each with `bank.statement-entries-voided` and 500 `bank.entry-voided`; status void. The void reads `bank.statement-cleared/{company}:LHV:LHV-BIG-1`, not the 5,000 entries, and each of its plans has a footprint ≤ 520. While voiding: importing BIG again is refused `bank-statement.void-in-progress` (`statementId`), and voiding again is refused `bank-statement.already-void`. Once void, importing BIG again is accepted (B110 again, new proposals) |
+| B125 | BIG imported; line 3,000's entry matched to PR-1 (B30's way); line 4,000's posted to an account (BP-1) | Void BIG | `bank-statement.has-matched-entries` (`statementId`), suggesting `bank-entry.unmatch`; the message says 2 entries are matched or posted; nothing written. After unmatching line 3,000 and reversing BP-1, the void is accepted (B124) |
+| B126 | B124's void committed; line 3,000's page not yet run | `payment.record-received` with `bankEntryId` line 3,000; `bank-entry.match-payment` line 3,000 ↔ PM-1; `bank-entry.post-to-account` line 3,000 | Each refused `bank-entry.not-open` (`bankEntryId` / `entryId`); nothing posted, no number drawn |
+| B127 | B110 and two pages committed (lines 1–1,500 are entries, 1,501–5,000 held) | Void BIG | `bank.statement-voided` (`voidedLines` 500) and entries 1–500 voided. Then two void continuations, 501–1,000 and 1,001–1,500; status void. Lines 1,501–5,000 never become entries: an import continuation for 1,501 is refused `page-mismatch`, and the worker sends none |
+| B128 | Property, in memory, P random in 1…50 | Random statements of up to 300 lines (repeated bank references, credits with and without references to random open invoices), imported, then pages run to the end; random matches, unmatches, postings, posting reversals and voids between pages | After each sequence: every statement that is not void and has nothing pending has `lineCount` entries; the entries of a statement imported with no commit between its pages equal those of the one-plan import (P = 20,000); each `bank.statement-cleared` row equals the number of its statement's entries that are matched or posted (also after `RebuildProjectionsAsync` and replay); no entry of a void statement is matched or posted after its void; every plan's footprint ≤ 2 P + 20 + the proposal reads of its lines |
+
+### Existing tests that change
+
+Existing tests on `main` are locked. Two of them change, and so this erratum needs `villem-approved`:
+
+- **`tests/NewDay.Modules.Banking.Tests/BankLargeStatementTests.cs`.**
+  - It executes BIG as one plan and asserts 5,000 `bank.entry-imported` in that result. No splitting design can keep
+    that assertion under the limit.
+  - It is rewritten to B112. The import's result has 500 entries; the worker then runs until nothing is pending; the
+    test asserts the 5,000th entry open and the statement imported, with the kernel's limit set to 2,000.
+  - The class and fact names stay, and so does its intent ("a 5,000-line statement imports on PostgreSQL").
+- **`tests/NewDay.Contracts.Tests/InternalCommandContractTests.cs` (IC1).** Its exact list of internal commands gains
+  `bank-statement.continue`, as each new internal command does (#505, #549).
+
+Everything else is a new test: B110–B128. B10–B21, B99, BW60–BW67 and the inbox scenarios (inbox-hand-on §2) use statements
+of at most 500 lines and keep their givens and assertions. Tests that construct `BankStatementImported` or
+`BankStatementVoided` positionally keep compiling and comparing equal, because the new members are optional, last, and
+null. The generated contracts and the reference are regenerated (`tools/system-docs.py generate`). The implementation
+PR updates `docs/system/components/Modules.Banking.md` (pages, worker, cleared row, measured footprints) and `Web.md`
+(the preview note and the statuses).
+
+### Contracts, in one list
+
+- **New command:** `bank-statement.continue` (`ContinueBankStatement`, `[InternalCommand]`).
+- **New events:**
+  - `bank.statement-lines-held` (stream `bank.statement-lines/…`);
+  - `bank.statement-lines-imported` (statement stream);
+  - `bank.statement-entries-voided` (statement stream).
+- **New optional members:**
+  - `importedLines` (`int?`) on `bank.statement-imported`;
+  - `voidedLines` (`int?`) on `bank.statement-voided`;
+  - `lineCount` on the upload's `StatementUploadPreview`.
+- **New error codes:** `bank-statement.page-mismatch` and `bank-statement.void-in-progress`, labelled en and et.
+- **New synchronous row:** `bank.statement-cleared`.
+- **New statement statuses:** `importing` and `voiding`.
+- **Unchanged:** `bank-statement.import` and `bank-statement.void`, the MCP tools and REST routes, `bank-import.*`, and
+  every `bank-entry.*` contract.
+
+### Known limits (follow-ups)
+
+- **One line too costly.** A single line whose proposal reads alone exceed the limit cannot be imported.
+  - Example: a remittance text with 20 valid reference tokens, each finding many open items.
+  - When it is within the import's first P lines, the import is refused `kernel.plan-too-large` and nothing is written,
+    as any statement is refused today.
+  - When it is later, the statement stays importing (B118) and can be voided.
+  - Bounding the proposal reads per page is a follow-up.
+- **The period-close warning** (`BankCloseWarnings`, BW70) still reads every entry booked in the period. A month of more
+  than about 4,900 bank entries makes `period.close` refused `kernel.plan-too-large`. #318's Known limits already list
+  this ("the open sets that banking … reads"); it is not changed here.
+- **A refused page waits.** A statement left importing or voiding by a refused page is retried only at the worker's
+  next start-up, or when a later event of that statement arrives. A notice to a person is a follow-up.
