@@ -219,7 +219,8 @@ internal sealed class BankUploadHost : IAsyncDisposable
 
     /// <param name="given">More givens on the kernel before the host starts (e.g. <see cref="InMemoryKernel.Seed"/>).</param>
     /// <param name="hook">The test seam between parts, or null.</param>
-    public static async Task<BankUploadHost> StartAsync(Action<InMemoryKernel>? given = null, IStatementUploadPartHook? hook = null)
+    /// <param name="wrap">Wraps the kernel the host runs commands on (e.g. <see cref="ThrowingKernel"/>), or null.</param>
+    public static async Task<BankUploadHost> StartAsync(Action<InMemoryKernel>? given = null, IStatementUploadPartHook? hook = null, Func<InMemoryKernel, IKernel>? wrap = null)
     {
         var modules = AllModules();
         var kernel = new InMemoryKernel(ModuleCatalog.Build(modules));
@@ -228,7 +229,7 @@ internal sealed class BankUploadHost : IAsyncDisposable
         var blobRoot = Path.Combine(Path.GetTempPath(), "newday-787-" + Guid.NewGuid().ToString("N"));
         var builder = NewDayHost.CreateBuilder(["--environment=Testing", "--Storage:BlobRoot=" + blobRoot], modules);
         builder.WebHost.UseTestServer();
-        builder.Services.AddSingleton<IKernel>(kernel);
+        builder.Services.AddSingleton<IKernel>(wrap is null ? kernel : wrap(kernel));
         builder.Services.AddSingleton<ICallerContext>(new PersonCaller());
         if (hook is not null)
         {
