@@ -145,8 +145,10 @@ postings of the same item and location serialise.
 ### Costing (number series `CA`, part B)
 
 - **`cost.adjust`** (scope `cost.adjust`; `itemNo`, `locationCode`, optional `fromVersion`, `toVersion`) — costs the
-  next batch of one item and location: from the cost position + 1, movements of the same posting date, at most 1,000
-  lines (the first movement always), up to `toVersion` or, without it, until a movement row is missing. Each line is
+  next batch of one item and location: from the cost position + 1, movements of the same posting date, at most 500
+  lines (`CostAdjustment.MaxBatchLines`; the first movement always, so a 500-line document is a batch of its own; was
+  1,000 before [manufacturing decision 101](../../specs/manufacturing.md), #788, so a batch touches about 2,000 names
+  and stays under half the plan footprint limit; the worker's `toVersion` is at most `fromVersion` + 499), up to `toVersion` or, without it, until a movement row is missing. Each line is
   valued by the item's method: average from the pool (a same-stream `fixed` line capped at its paired line's actual
   cost), FIFO by takes from the oldest layers (a `fixed` line first from its own layer); `stated` lines open a layer or
   add to the pool; a cross-stream `follows` line takes its source line's actual cost from the source's cost movement
@@ -234,7 +236,7 @@ postings of the same item and location serialise.
     (the output layers) and from another stock stream (a transfer-in layer). `cost.adjust` with `sources`
     (`CostNoticeRun`: from and to notice number; refused `cost.stale-batch` unless it starts at the inbox's next, and
     `cost.up-to-date` when the stream has no inbox or nothing unapplied in it, MF273) or
-    with no versions applies the unapplied notices of one date: each line's delta is R on the named layer (the sender
+    with no versions applies the unapplied notices of one date, at most 500 (the same limit): each line's delta is R on the named layer (the sender
     already posted it to this stream's inventory; a notice naming no layer is a bug and throws), or, for an average stream, goes to the pool
     (`cost.applied.poolRevaluation`). A notice naming a movement not yet costed is refused `cost.source-pending`; a
     row batch is refused `cost.source-pending` (rule `notices-first`) while a notice dated earlier is unapplied. Rows
@@ -442,7 +444,10 @@ Spec [manufacturing](../../specs/manufacturing.md), "Cyclic production (M3b)", d
 - **Contracts** (`CycleContracts.cs`): the command `cost.settle-cycle` (`SettleCostCycle`: `cycleKey`, `period` as the
   month's first day, optional `useFixedValues`; scope `cost.adjust`), the event `cost.cycle-settled` (`CostCycleSettled`,
   with `Equations` for explain), the records `cost-cycle/{company}:{key}:{yyyy-MM}` (`CostCycleState`),
-  `cost-cycle-stream/{company}:{item}:{location}:{yyyy-MM}` (`CostCycleStreamState`) and
+  `cost-cycle-stream/{company}:{item}:{location}:{yyyy-MM}` (`CostCycleStreamState`, with the scan marks
+  `ScanVersion`, `LaterVersions`, `ScanNotice` and `LaterNotices` of decision 100, #788: where its run's scan of
+  movement rows and applied notices ended, so the next period's build starts there; null on a row written before #788)
+  and
   `cost-cycle-order/{company}:{member}:{yyyy-MM}:{order}` (`CostCycleOrderRow`), the read rows `CostCycleRow` and
   `CostCycleSystemRow`, the error codes (`CycleErrors`, en and et texts) and the notice conventions (source
   `cycle:{key}:{period}`, notes `{kind}@{item}|{location}`). Manufacturing registers the handler, records and reads.

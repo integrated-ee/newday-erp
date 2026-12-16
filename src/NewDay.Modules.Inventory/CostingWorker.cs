@@ -76,10 +76,10 @@ public sealed class CostingFailedException : Exception
 /// </summary>
 public sealed class CostingWorker
 {
-    /// <summary>The most movements one batch the worker sends may span; a batch never costs more than 1,000 lines.</summary>
+    /// <summary>The most movements one batch the worker sends may span (toVersion at most fromVersion + 499); a batch never costs more than 500 lines.</summary>
     private const long MaxBatchMovements = CostAdjustment.MaxBatchLines;
 
-    /// <summary>A guard against a loop that would never end (a batch is at most 1,000 movements, so this is far beyond any backlog step).</summary>
+    /// <summary>A guard against a loop that would never end (a batch is at most 500 movements, so this is far beyond any backlog step).</summary>
     private const int MaxRounds = 100_000;
 
     private readonly IKernel _kernel;
@@ -369,7 +369,7 @@ public sealed class CostingWorker
     private CommandContext Context(CompanyId company) => new(_tenant, company, Actor);
 
     /// <summary>
-    /// The cost position and the newest movement row a batch from position + 1 may reach (at most 1,000 movements on):
+    /// The cost position and the newest movement row a batch from position + 1 may reach (at most 500 movements on):
     /// found by doubling, then halving, over the movement rows, which are written in version order. Never a stock stream.
     /// </summary>
     private static (long Position, long Newest) Range(CompanyId company, string item, string location, IReadContext reads)

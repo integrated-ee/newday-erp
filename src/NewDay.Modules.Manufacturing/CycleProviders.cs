@@ -72,7 +72,8 @@ internal static class Cycles
 }
 
 /// <summary>The hard close blocker <c>cost.cycle-unsettled</c> (through <see cref="PeriodSlots.CloseBlockers"/>).</summary>
-internal sealed class CycleCloseBlockers : IChainedProvider<CloseBlockersRequest, IReadOnlyList<CloseBlocker>>
+/// <param name="options">The cycle settlement's options (the build that reads every line's value, MF339).</param>
+internal sealed class CycleCloseBlockers(CycleSettlementOptions options) : IChainedProvider<CloseBlockersRequest, IReadOnlyList<CloseBlocker>>
 {
     public IReadOnlyList<CloseBlocker> Provide(CloseBlockersRequest request, IReadOnlyList<CloseBlocker> previous, IReadContext reads)
     {
@@ -88,7 +89,7 @@ internal sealed class CycleCloseBlockers : IChainedProvider<CloseBlockersRequest
                 continue;
             }
 
-            var status = CycleSettlement.StatusOf(request.Company, cycle, start, reads, checkPrevious: true);
+            var status = CycleSettlement.StatusOf(request.Company, cycle, start, reads, checkPrevious: true, readAll: options.ReadAllLineValues);
             if (!status.System.Activity || status.Value == CycleStatus.Settled)
             {
                 continue;
@@ -121,7 +122,8 @@ internal sealed class CycleCloseBlockers : IChainedProvider<CloseBlockersRequest
 }
 
 /// <summary>Answers <see cref="InventorySlots.CyclePlans"/>: what the costing worker's period-end pass sends (erratum E61).</summary>
-internal sealed class CyclePlanProvider : IChainedProvider<CyclePlanRequest, IReadOnlyList<CyclePlan>>
+/// <param name="options">The cycle settlement's options (the build that reads every line's value, MF339).</param>
+internal sealed class CyclePlanProvider(CycleSettlementOptions options) : IChainedProvider<CyclePlanRequest, IReadOnlyList<CyclePlan>>
 {
     public IReadOnlyList<CyclePlan> Provide(CyclePlanRequest request, IReadOnlyList<CyclePlan> previous, IReadContext reads)
     {
@@ -136,7 +138,7 @@ internal sealed class CyclePlanProvider : IChainedProvider<CyclePlanRequest, IRe
             // Oldest first: a month is reached only when every earlier month with activity is settled.
             foreach (var month in Cycles.OpenMonths(cycle, last, calendar))
             {
-                var status = CycleSettlement.StatusOf(request.Company, cycle, month, reads);
+                var status = CycleSettlement.StatusOf(request.Company, cycle, month, reads, readAll: options.ReadAllLineValues);
                 if (!status.System.Activity)
                 {
                     continue;

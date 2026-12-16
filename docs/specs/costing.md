@@ -155,7 +155,7 @@ same posting date as the first one. A movement is **never split**. The batch **e
 - the end of the read range;
 - the next movement with another posting date;
 - the movement that would take the batch past **1,000 lines**. A single movement of more lines still forms a batch on
-  its own, and documents have at most 500 lines;
+  its own, and documents have at most 500 lines (*500 lines under `manufacturing.md` decision 101, #788*);
 - a cross-stream `follows` line whose source is not yet costed.
 
 `cost.applied.toVersion` records where the batch really ended. The worker continues from there.
@@ -247,7 +247,8 @@ It reads committed state outside a command, so it takes no locks. It sends comma
   sent. Redelivered and stale events end here.
 - **The range.** `fromVersion` = position + 1. `toVersion` = the newest movement row that exists, read from committed
   state when the batch is formed, never a version taken from an event, and at most `fromVersion` + 999 (a batch never
-  costs more than 1,000 movement lines, so a longer backlog is sent as several batches). If `fromVersion` > `toVersion`, nothing is
+  costs more than 1,000 movement lines, so a longer backlog is sent as several batches; *500 lines and
+  `fromVersion` + 499 under `manufacturing.md` decision 101, #788*). If `fromVersion` > `toVersion`, nothing is
   sent: the worker never sends a range with from > to.
 - It sends `cost.adjust` under the derived id. Then, by result:
 
@@ -352,7 +353,7 @@ Given **G10**: SHOP: ST-1 2 Nov F 10 × 2.00 (20.00); ST-2 3 Nov F 10 × 3.00 (3
 | COST31 | B | COST10 committed (position 3) | `cost.adjust` FILTER SHOP with `fromVersion` 3; with `fromVersion` 2 | `cost.stale-batch` (`fromVersion`, args `position` 3) both times. Nothing written |
 | COST32 | B | COST10 committed; an item and location that never moved | `cost.adjust` FILTER SHOP; `cost.adjust` WIDGET SHOP; `cost.adjust` NOPE SHOP | `cost.up-to-date` (`itemNo`) both times, and nothing written; `item.not-found` (`itemNo`) |
 | COST33 | B | G10 and ST-3, the worker stopped (versions 1, 2 and 3 on 2, 3 and 4 Nov) | `cost.adjust` FILTER SHOP with `toVersion` 1, by a person; then the worker | The person's batch is 1–1. The worker then sends 2–2 and 3–3; its earlier view, 1–1, would be stale. The layers, takes, CA-1 and every cent equal COST10's |
-| COST34 | B | SHOP: a receipt of F 3,000 × 2.00 on 10 Nov, then 2,500 one-line issues of F 1 on 10 Nov | The worker runs | Batches of 1,000, 1,000 and 501 lines. The receipt is in the first batch; no movement is split. Each batch is its own `cost.applied`, every adjustment is 0.00 (one layer), and there are no entries. Position 2,501 |
+| COST34 | B | SHOP: a receipt of F 3,000 × 2.00 on 10 Nov, then 2,500 one-line issues of F 1 on 10 Nov | The worker runs | Batches of 500 lines: 1–500, 501–1,000, 1,001–1,500, 1,501–2,000, 2,001–2,500 and 2,501–2,501 (*amended by `manufacturing.md` decision 101, #788; before it, 1,000, 1,000 and 501 lines*). The receipt is in the first batch; no movement is split. Each batch is its own `cost.applied`, every adjustment is 0.00 (one layer), and there are no entries. Position 2,501 |
 | COST35 | B | Stream FILTER/SHOP at version 5, position 3 | `cost.adjust` with `toVersion` 9; with `fromVersion` 4 and `toVersion` 3 | `cost.version-invalid` (`toVersion`, args `version` 6: the first missing row); `cost.version-invalid` (`toVersion`) |
 | COST36 | B | G10 and ST-3, the worker stopped | Simulate one plan of three steps: `cost.adjust` FILTER SHOP 1–1, 2–2 and 3–3 | The simulation returns three `cost.applied` and CA-1, with the number preview CA-1 on step 3. Nothing written: the position is still 0, and cost is still pending |
 | COST37 | B | The worker's derived ids | Two workers on two app servers process the same events (PostgreSQL) | Every batch commits once. The others end as duplicates, `cost.stale-batch` or `cost.up-to-date`. The **business fingerprint** (journal, stock and cost events, cost state, cost movement rows) equals a single worker's run. The command log and audit differ only by the refused commands |
