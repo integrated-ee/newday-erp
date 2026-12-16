@@ -5,6 +5,8 @@ FROM mcr.microsoft.com/dotnet/sdk:10.0 AS build
 WORKDIR /repo
 COPY Directory.Build.props Directory.Packages.props nuget.config ./
 COPY src/ src/
+# NewDay.Plugins embeds the deterministic WASI layer from sdk/ (#179, #797).
+COPY sdk/wasi/deterministic_wasi.wasm sdk/wasi/
 RUN dotnet publish src/NewDay.Server/NewDay.Server.csproj -c Release -o /app --no-self-contained -p:UseAppHost=false
 
 FROM mcr.microsoft.com/dotnet/aspnet:10.0
