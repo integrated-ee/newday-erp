@@ -637,12 +637,14 @@ public static class KernelRebuild
         var states = new Dictionary<StreamId, object?>();
         foreach (var recorded in log)
         {
-            var folds = catalog.SyncProjectionRowsOf(recorded.Stream, recorded.Event).Any(row => wanted.Contains(row.Category));
             var before = states.GetValueOrDefault(recorded.Stream);
             var after = catalog.StateType(recorded.Stream.Category) is null || catalog.IsSyncProjection(recorded.Stream.Category)
                 ? null
                 : RoundTrip(catalog, recorded.Stream, catalog.Apply(recorded.Stream, before, recorded.Event));
             states[recorded.Stream] = after;
+
+            // Keys may depend on the states before and after the event (period-close decision 20).
+            var folds = catalog.SyncProjectionRowsOf(recorded.Stream, recorded.Event, before, after).Any(row => wanted.Contains(row.Category));
             if (!folds)
             {
                 continue;

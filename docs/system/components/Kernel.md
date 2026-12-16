@@ -252,7 +252,7 @@ hash-chained erasure log; a restart re-applies pending erasures before any publi
 `CommandPlan.DefaultMaxSteps` = 250 steps since ADR 0032, before 100; duplicate ids), `kernel.no-provider`, `kernel.reserved-stream`, `kernel.wrong-stream-kind`,
 `kernel.invalid-projection-key`, `kernel.invalid-index-key`, `kernel.reserved-id`,
 `kernel.recent-sign-in-required`, `kernel.step-up-in-follow-up`, `kernel.governance-not-follow-up`, `kernel.reason-required`,
-`kernel.policy-facts-failed` (#566), and `provenance.invalid-reason` (`KernelErrorCodes.ReasonInvalid`, #201, below).
+`kernel.policy-facts-failed` (#566), `kernel.plan-too-large` and `kernel.locks-exhausted` (#318, below), and `provenance.invalid-reason` (`KernelErrorCodes.ReasonInvalid`, #201, below).
 
 ## Events
 
@@ -415,9 +415,9 @@ costs about 40-50 bytes of WAL; the runbook gives the time and the job timeout.
 ascending order, shared or exclusive), `EventStore`, `JournalStore` (posting and balance rows), `KernelSchema`
 (20 migrations, the 20th `journal_entry.kind` with its `CHECK` (#277, below), the 19th makes `stream.key` `COLLATE "C"` (#426, below), the 18th `account_cost_object_balance` (#538), the 17th marks `planning.acceptance-orders` for a refold after its row key moved to SHA-256 (#680), the 16th marks every folded synchronous projection category for a refold (`UPDATE sync_projection SET built_at = '-infinity'`, below), the 15th `journal_entry.closing`, the 14th the partial index `journal_line_cost_object` on `(cost_object_kind, cost_object_id)`, the 13th `audit_record.warnings`; the 10th the stock reference columns with their pair check added `NOT VALID` then validated; append-only triggers, the deferred balance constraint trigger `journal_entry_balanced`, forward-only
 number series), `PostgresPersonalDataKeyStore` (keys in a separate database, default `{tenant database}_keys`),
-`PostgresKernelOptions` (`MaxAttempts` 100, `MaxSteps` `CommandPlan.DefaultMaxSteps` (250, ADR 0032), `HotStreams` lock-first, `HotStreamWindow` 10 s,
+`PostgresKernelOptions` (`MaxAttempts` 100, `MaxSteps` `CommandPlan.DefaultMaxSteps` (250, ADR 0032), `MaxPlanFootprint` `CommandPlan.DefaultMaxPlanFootprint` (5,000, #318, below), `HotStreams` lock-first, `HotStreamWindow` 10 s,
 `MigrateOnFirstUse`, `MaxTransactionCatchUp` (default `KernelSchema.DefaultMaxTransactionCatchUp`, #430, above), `Logger` (the host passes its `ILogger<PostgresKernel>`; default none), test hooks between the phases and before commit). `PostgresKernel` implements `IPlanLimits`
-(its `MaxSteps`), which `GET /contracts` reports as `limits.planMaxSteps` (spec operations-web OW59). On first use the kernel folds sync projection
+(its `MaxSteps`, which `GET /contracts` reports as `limits.planMaxSteps`, spec operations-web OW59, and its `MaxPlanFootprint`, which is not in the UI metadata). On first use the kernel folds sync projection
 categories registered after history exists or marked for a refold (`sync_projection.built_at = '-infinity'`) and rebuilds
 list indexes whose definition version changed (`BuildOnFirstUseAsync`). The first-use build and `RebuildProjectionsAsync`
 read the event log and the change log and write their batch without a command timeout, and log what they did and how
@@ -832,3 +832,82 @@ Spec [currencies §8](../../specs/slice-2/currencies.md) (decisions 1–8; X75�
   It is written in the commit transaction and built from the stored states at the first start (ADR 0015), so schedules
   that are already refused are listed at once. Whether the schedule is enabled and unsaved since is not folded: the
   queue source reads it from the schedule record ([Contracts](Contracts.md)).
+
+## The plan footprint limit and the lock-table refusal (#318)
+
+Spec [period close §6](../../specs/slice-4/period-close.md) (decisions 17 and 18; PC70–PC76, PC91, PC92).
+
+- **The footprint** of a plan is the number of distinct names it touches over all its steps, reactor follow-ups and the
+  policy's additions included: every stream it reads (the kernel's own reads count, e.g. each step's
+  `company-archive/{company}` value read), every stream it appends to, every record it saves, every synchronous
+  projection and directory row its events and saves fold into, every number series it draws from (once, however many
+  numbers) and the company's period calendar when it posts. A name read and written counts once. The names are those
+  of the advisory locks (`PlanFootprint.StreamName` `s:{stream}`, `SeriesName` `n:{company}/{series}`, as `LockSet`).
+- **The limit** is `CommandPlan.DefaultMaxPlanFootprint` (5,000) unless configured: `PostgresKernelOptions.MaxPlanFootprint`,
+  `InMemoryKernel.MaxPlanFootprint` (init), the host's `Kernel:MaxPlanFootprint`; both kernels report it as
+  `IPlanLimits.MaxPlanFootprint`. A value below 1 is refused at construction.
+- **Counting while deciding** (`PlanRunner.Decide`, `PlanFootprint`): one counter per decide, shared by every step. The
+  `RecordingReadContext` touches it on each stream load, number draw (counted before the series is looked up or its
+  last sequence read, `CountSeries`) and balance read (the calendar); after a step's
+  events and records are applied to the overlay, the written streams and the rows they folded into are added. A read
+  that would add name limit + 1 throws `PlanFootprintExceededException` (Kernel.Abstractions), which the rule engine,
+  the policy facts and the Wasm host let through; the runner catches it, drops the step's partial result and refuses
+  that step `kernel.plan-too-large` (field null, rule `plan-footprint`, no suggestion, args `command` and `limit`)
+  with no recorded reads, so a rule provider or a plugin that reads past the limit gives the same refusal. After
+  `PlanPolicy.Apply`, a plan whose total names exceed the limit is refused the same way on its last step.
+- **On PostgreSQL** the refusal is answered from phase 1, before the hot-stream check and before `BetweenPhases`: no
+  advisory lock is taken and no hook runs (PC75, PC91). A plan that grows over the limit when it is re-decided in
+  phase 2 is rolled back and refused without taking more locks. Like any refusal it stores nothing.
+- **The lock table** (decision 18): SQLSTATE 53200 (`out of shared memory`) while the attempt takes its advisory locks
+  (`LockAndReadAsync`, `TryLockAsync`), or anywhere in the attempt with a hint naming `max_locks_per_transaction`, rolls
+  the transaction back and refuses the plan `kernel.locks-exhausted` (field null, rule `lock-table-full`, no suggestion,
+  args `command`, the first step's contract name, and `locks`, the number of advisory locks the attempt needed). It
+  stores nothing, so the same ids run the plan again once the table has room; the kernel logs a warning
+  (event id 3 `LocksExhausted`). Nothing throws to the caller (PC76). The catch covers the whole call: the stored-result
+  lookup and every attempt (one `LockProgress` per call, reset per attempt, so a 53200 in a later attempt's snapshot
+  reads reports the lock count of the attempt before). When the table is full before any lock set of the plan is known
+  (the first attempt's phase-1 reads) `locks` is left out. `SimulateAsync` maps a 53200 whose hint names
+  `max_locks_per_transaction` to the same refusal (mode simulate, no `locks`: a simulation takes no advisory locks).
+- **Transient, not a refusal of the command** (decision 18, "as with a conflict"): `ExecutionResult.IsTransient` is
+  true for a result that did not commit and has a `kernel.locks-exhausted` error on any step; false for a commit, a
+  duplicate and every other refusal, `kernel.plan-too-large` included. A caller that records a refusal for good does
+  not record such a result: the `ScheduleRunner` records nothing and leaves the occurrence due (the next tick runs it
+  under the same plan id); workers and subscribers throw `TransientResultException` (Kernel.Abstractions,
+  `TransientResultException.ThrowIfTransient(result)`), the same way a `KernelConflictException` propagates, so the
+  event is delivered again. The hosts' transient-failure predicates (costing, production costing, number-series
+  index, render and email retries) count it as transient. The callers changed are listed in the module pages
+  (EInvoicing, Documents, Inventory, Manufacturing, Finance, TaxReturns).
+- **Measured footprints** (decision 17, with §7 and #301 in place; the #318 limit and performance tests excluded):
+  the whole solution's tests on 14 Dec 2026 (both kernels, the demo data runs included) gave, per command, at most
+  10,009 for `bank-statement.import` (`BankLargeStatementTests`, 5,000 lines: 5,000 `bank.entry` streams and 5,000
+  `bank.entry-reference` rows), 5,098 for `period.close` (`CycleLateCostTests` MF264: 2,507 `inventory.cost-movement`
+  and 2,507 `inventory.cost-cycle-line` streams read by the inventory close blocker), 5,069 for `cost.settle-cycle`
+  (the same 2,500-line cycle), 4,006 for `cost.adjust`, 2,023 for `production.post-consumption`, 1,515 for
+  `stock.post-receipt`; every other command stayed under 1,100. Villem decided on 16 Dec 2026 (#318, spec decision
+  17): the default stays 5,000 and the ceiling 7,800; the plans above the default are split instead, the bank statement
+  import by a line cap (#787) and the cost-cycle settlement (and with it the inventory close blocker's read) into pages
+  (#788), which land together with #318. The migration tool's plans were not replayed (not available locally).
+  After #788 (measured with the in-memory kernel on MF264's history, the product's page budget): `cost.settle-cycle`
+  settles the 2,500-line cycle in three pages of 2,003, 2,004 and 1,155 names (1,998, 1,999 and 1,150 of them module
+  names; the rest is the page's `CA` entry and number), `period.close` touches 86 names (was 5,098) and a `cost.adjust`
+  batch costs at most 500 lines (was 1,000; about 2,000 names by the spec's count, decision 101). MF341's 2,500
+  single-line documents (a limit scenario) give eleven pages of about 3,040 names and a close of 2,581. The plans that still grow with a cycle's size are listed
+  in Modules.Manufacturing ("Known limits").
+
+## Synchronous projections keyed on the stream's state (#318)
+
+`IModuleBuilder.SyncProjectionByKeys<TState>(category, eventTypes, keys, apply)` with a `SyncFoldInput` key function
+and fold (spec [period close](../../specs/slice-4/period-close.md) decision 20): the kernel hands both the stream, the
+event and the stream's state before and after the event (`ModuleCatalog.SyncProjectionRowsOf(stream, event, before,
+after)`, both required), so one event can move an item from one row to another and a key function returns no key for an
+event that changes nothing a row stores. Decision record: [ADR 0045](../../adr/0045-state-aware-projection-keys.md).
+The two-argument `SyncProjectionRowsOf(stream, event)`, for a caller that does not know the states, throws
+`InvalidOperationException` when a state-aware projection folds the event instead of routing it by null states.
+`PlanRunner.CheckDecision` folds the states while it checks a step's decision, so the keys are validated with the same
+input the commit folds with; it folds a stream's events only when an event of it reaches a state-aware projection
+(`ModuleCatalog.KeysReadStates`), so other decisions fold nothing there, and only the key routing is inside the
+`ArgumentException` catch that answers `kernel.invalid-projection-key` (a fold that throws is a bug and surfaces).
+`KernelRebuild.SyncProjectionRows` (replay, `RebuildProjectionsAsync`, first-use build) computes the states before the
+keys. A category registered after history exists is folded on first
+use like any other (`PendingBuild`), with no schema migration. The first users are the Projects close rows
+([Modules.Projects](Modules.Projects.md)).

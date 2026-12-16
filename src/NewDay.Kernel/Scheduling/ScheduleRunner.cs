@@ -415,8 +415,10 @@ public sealed class ScheduleRunner
         }
 
         // Paused while it was prepared (spec X25), or its company archived meanwhile (spec company-archive CA37): nothing
-        // commits and nothing is recorded, so no refusal is written into an archived company.
-        if (result.Errors.Any(e => e.Code is ScheduleErrorCodes.Paused or CompanyArchiveErrorCodes.Archived))
+        // commits and nothing is recorded, so no refusal is written into an archived company. A transient answer
+        // (kernel.locks-exhausted, period-close decision 18, "as with a conflict") is not stored by the kernel either: the
+        // occurrence stays due and the next tick runs it again under the same plan id.
+        if (result.IsTransient || result.Errors.Any(e => e.Code is ScheduleErrorCodes.Paused or CompanyArchiveErrorCodes.Archived))
         {
             return null;
         }

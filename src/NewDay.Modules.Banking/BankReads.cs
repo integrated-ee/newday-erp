@@ -505,12 +505,26 @@ internal static class BankReads
             uncleared);
     }
 
-    /// <summary>Of statements with one end date, the one imported last (the account's statement order row).</summary>
+    /// <summary>
+    /// Of statements with one end date, the one imported last (the account's statement order row); when that one is a part
+    /// of a split file (<see cref="BankStatementParts.PartOf"/>), the part of the same base with the highest number among
+    /// them instead (bank.md decision 28, #787: voiding part 3 and uploading the file again does not make part 3 the latest).
+    /// </summary>
     internal static async Task<BankStatementImported> LastImportedAsync(ReadScope scope, string bankAccount, IReadOnlyList<BankStatementImported> statements, CancellationToken cancellationToken)
     {
         var order = (await scope.State.GetStateAsync(scope.Tenant, BankStreams.AccountStatements(scope.Company, bankAccount), cancellationToken).ConfigureAwait(false))?.State as BankAccountStatementsIndex;
         var place = (order?.StatementIds ?? []).Select((id, i) => (id, i)).ToDictionary(x => x.id, x => x.i, StringComparer.Ordinal);
-        return statements.MaxBy(s => place.GetValueOrDefault(s.StatementId, -1))!;
+        var last = statements.MaxBy(s => place.GetValueOrDefault(s.StatementId, -1))!;
+        if (BankStatementParts.PartOf(last.StatementId) is not { } part)
+        {
+            return last;
+        }
+
+        return statements
+            .Select(s => (Statement: s, Part: BankStatementParts.PartOf(s.StatementId)))
+            .Where(s => s.Part is { } p && string.Equals(p.Base, part.Base, StringComparison.Ordinal))
+            .MaxBy(s => s.Part!.Value.Number)
+            .Statement;
     }
 
     /// <summary>The rows of one partition of the entry index: what the lists count as uncleared.</summary>

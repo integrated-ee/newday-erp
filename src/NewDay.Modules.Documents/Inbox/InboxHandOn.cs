@@ -429,6 +429,10 @@ public sealed class InboxHandOnRunner
         }
 
         var result = await _kernel.ExecuteAsync(context, CommandPlan.Of(command), cancellationToken).ConfigureAwait(false);
+
+        // kernel.locks-exhausted is of the moment, as a conflict is (period-close decision 18, IN94): not recorded on the
+        // item; thrown for the subscriber to deliver the event again.
+        TransientResultException.ThrowIfTransient(result);
         if (result.Duplicate)
         {
             return new InboxHandOnOutcome(InboxHandOnOutcomeKind.AlreadyHandedOn, itemId);
@@ -508,6 +512,7 @@ public sealed class InboxHandOnRunner
             [.. errors.Take(InboxHandOn.MaxRecordedErrors).Select(e => new InboxHandOnError(e.Code, e.Field, e.Rule))],
             errors.Count);
         var result = await _kernel.ExecuteAsync(context, CommandPlan.Of(command), cancellationToken).ConfigureAwait(false);
+        TransientResultException.ThrowIfTransient(result);
         if (result.Duplicate || result.Errors.Any(e => e.Code == KernelErrorCodes.CommandIdReused))
         {
             return new InboxHandOnOutcome(InboxHandOnOutcomeKind.AlreadyRefused, itemId);

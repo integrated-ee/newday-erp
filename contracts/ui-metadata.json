@@ -1,5 +1,5 @@
 {
-  "version": "sha256:463955f7110546cb",
+  "version": "sha256:a14c14411f781316",
   "languages": [
     "en",
     "et"
@@ -136420,6 +136420,16 @@
           "et": "Sisesta hankija arve number kuni {max} märgiga."
         }
       },
+      "bank-file.import-failed": {
+        "message": {
+          "en": "The import of this part failed for a reason of the moment; it may not have been written.",
+          "et": "Selle osa import ebaõnnestus ajutisel põhjusel; see ei pruugi olla salvestatud."
+        },
+        "nextStep": {
+          "en": "Upload the file again.",
+          "et": "Laadi fail uuesti üles."
+        }
+      },
       "bank-file.invalid-parameter": {
         "message": {
           "en": "The upload's parameter has a value it does not take.",
@@ -136550,6 +136560,16 @@
         "message": {
           "en": "A reason is required.",
           "et": "Põhjus on kohustuslik."
+        }
+      },
+      "bank-statement.too-many-lines": {
+        "message": {
+          "en": "Statement has too many lines.",
+          "et": "Väljavõttel on liiga palju ridu."
+        },
+        "nextStep": {
+          "en": "Upload the file on the bank statement upload, which imports it in parts of at most 500 lines.",
+          "et": "Laadi fail üles pangaväljavõtte üleslaadimisega, mis impordib selle kuni 500-realiste osadena."
         }
       },
       "bank-statement.unbalanced": {
@@ -139900,10 +139920,30 @@
           "et": "Moodul püüdis salvestada rida vigase võtmega."
         }
       },
+      "kernel.locks-exhausted": {
+        "message": {
+          "en": "The database could not lock everything {command} needs at this moment. Nothing was saved.",
+          "et": "Andmebaas ei saanud praegu lukustada kõike, mida {command} vajab. Midagi ei salvestatud."
+        },
+        "nextStep": {
+          "en": "Try again with the same command id; if it keeps failing, ask an administrator.",
+          "et": "Proovi sama käsutunnusega uuesti; kui see ikka ei õnnestu, pöördu administraatori poole."
+        }
+      },
       "kernel.no-provider": {
         "message": {
           "en": "No installed module provides what this command needs.",
           "et": "Ükski paigaldatud moodul ei paku seda, mida see käsk vajab."
+        }
+      },
+      "kernel.plan-too-large": {
+        "message": {
+          "en": "{command} needs more than {limit} records at once, the most one plan may touch. Nothing was saved.",
+          "et": "{command} vajab korraga rohkem kui {limit} kirjet, rohkem kui üks plaan tohib puudutada. Midagi ei salvestatud."
+        },
+        "nextStep": {
+          "en": "Ask an administrator about the plan footprint limit (Kernel:MaxPlanFootprint).",
+          "et": "Palu administraatoril plaani mahupiirang (Kernel:MaxPlanFootprint) üle vaadata."
         }
       },
       "kernel.policy-facts-failed": {

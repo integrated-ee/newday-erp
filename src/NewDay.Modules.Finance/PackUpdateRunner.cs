@@ -115,6 +115,10 @@ public sealed partial class PackUpdateRunner
         try
         {
             result = await _kernel.ExecuteAsync(context, plan, cancellationToken).ConfigureAwait(false);
+
+            // kernel.locks-exhausted is of the moment (period-close decision 18): counted as an exception, not recorded as
+            // the version's refusal.
+            TransientResultException.ThrowIfTransient(result);
         }
         catch (Exception e) when (!(e is OperationCanceledException && cancellationToken.IsCancellationRequested))
         {

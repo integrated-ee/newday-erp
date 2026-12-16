@@ -484,6 +484,10 @@ server sends `proposedBy` as one English text: "Built-in rule", "External: {sour
   (`fieldColumns`). The `rule` filter's new options (*Other rule*, *External matcher*) come from the metadata.
 - **Upload preview.** Each proposed line of the statement upload preview says "Proposed by: {who}" / "Pakkuja: {who}"
   under the proposal (`StatementUploadLine.proposedBy`; the proposal carries `provider`).
+- **Statements in parts (#787).** The server splits a statement of more than 500 lines into parts `{id}~{j}` and
+  answers one result per part; `BankStatementUploadPage` shows one section per result as it always did, so each part
+  has its own heading (`{account} {id}~{j}`), period, balances, lines or errors, and a committed part links to its own
+  `bank-statement` record. No web code changed.
 
 ## Invoice line person names (#508)
 

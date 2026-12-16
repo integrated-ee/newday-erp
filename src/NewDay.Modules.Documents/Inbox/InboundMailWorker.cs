@@ -278,6 +278,7 @@ public sealed partial class InboundMailWorker
                     ]) { Vouched = true });
             var itemId = InboxIds.Item(_tenant, company, sha256);
             var result = await _kernel.ExecuteAsync(context, command, cancellationToken).ConfigureAwait(false);
+            TransientResultException.ThrowIfTransient(result); // a retry, not a skipped part (period-close decision 18)
             if (result.Duplicate || (!result.Committed && result.Errors.Any(e => e.Code is InboxErrors.Duplicate or KernelErrorCodes.CommandIdReused)))
             {
                 return new InboxOutcome(InboxOutcomeKind.Duplicate, mail.MessageId, name, itemId);

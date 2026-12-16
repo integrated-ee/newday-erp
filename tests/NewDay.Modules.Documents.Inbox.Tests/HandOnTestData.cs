@@ -64,9 +64,11 @@ internal static class HandOnTestData
     ];
 
     /// <param name="extra">More modules after the hand-on's (bank-entry-rules BER31: the toy rule providers).</param>
-    public static InMemoryKernel NewHandOnKernel(IModule[]? extra = null)
+    /// <param name="maxPlanFootprint">The kernel's plan footprint limit (#318), or null for the default (bank.md B124, #787).</param>
+    public static InMemoryKernel NewHandOnKernel(IModule[]? extra = null, int? maxPlanFootprint = null)
     {
-        var kernel = new InMemoryKernel(ModuleCatalog.Build([.. HandOnModules(), .. extra ?? []]));
+        var catalog = ModuleCatalog.Build([.. HandOnModules(), .. extra ?? []]);
+        var kernel = maxPlanFootprint is { } limit ? new InMemoryKernel(catalog) { MaxPlanFootprint = limit } : new InMemoryKernel(catalog);
         Given(kernel, Person, Basics());
         return kernel;
     }
@@ -267,9 +269,10 @@ internal sealed class HandOnRig
 {
     /// <param name="wrapBlobs">Wraps the memory blob store under the counting one (to damage or fail reads); null for none.</param>
     /// <param name="extraModules">More modules for the kernel (bank-entry-rules BER31); null for none.</param>
-    public HandOnRig(Func<IBlobStore, IBlobStore>? wrapBlobs = null, IModule[]? extraModules = null)
+    /// <param name="maxPlanFootprint">The kernel's plan footprint limit, or null for the default (bank.md B124, #787).</param>
+    public HandOnRig(Func<IBlobStore, IBlobStore>? wrapBlobs = null, IModule[]? extraModules = null, int? maxPlanFootprint = null)
     {
-        Kernel = HandOnTestData.NewHandOnKernel(extraModules);
+        Kernel = HandOnTestData.NewHandOnKernel(extraModules, maxPlanFootprint);
         Blobs = new CountingBlobStore(wrapBlobs is null ? new MemoryBlobStore() : wrapBlobs(new MemoryBlobStore()));
         Content = new ContentStore(Blobs);
         Simulating = new SimulatingKernel(Kernel);

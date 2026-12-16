@@ -68,6 +68,43 @@ public class StreamNotLoadedException : Exception
 }
 
 /// <summary>
+/// The kernel's footprint abort (docs/specs/slice-4/period-close.md decision 17, #318): a read would take the plan over
+/// its footprint limit, so the read is not served and the plan runner refuses the step <c>kernel.plan-too-large</c>. It
+/// passes through every kernel guard untouched (rule providers, the policy facts derivation, the Wasm host), like
+/// <see cref="StreamNotLoadedException"/>. Module code never catches it.
+/// </summary>
+public sealed class PlanFootprintExceededException : Exception
+{
+    /// <summary>Creates the exception.</summary>
+    public PlanFootprintExceededException()
+    {
+    }
+
+    /// <summary>Creates the exception with a message.</summary>
+    /// <param name="message">The message.</param>
+    public PlanFootprintExceededException(string message)
+        : base(message)
+    {
+    }
+
+    /// <summary>Creates the exception with a message and a cause.</summary>
+    /// <param name="message">The message.</param>
+    /// <param name="innerException">The cause.</param>
+    public PlanFootprintExceededException(string message, Exception innerException)
+        : base(message, innerException)
+    {
+    }
+
+    /// <summary>Creates the exception for a plan whose footprint would exceed <paramref name="limit"/>.</summary>
+    /// <param name="limit">The plan footprint limit.</param>
+    public PlanFootprintExceededException(int limit)
+        : base(FormattableString.Invariant($"The plan would touch more than {limit} names.")) => Limit = limit;
+
+    /// <summary>The plan footprint limit.</summary>
+    public int Limit { get; }
+}
+
+/// <summary>
 /// A read-side rule ask was refused (docs/specs/rule-bindings.md §3): one of the <c>kernel.rule-*</c> errors. Also raised
 /// by a nested rule ask on the command side, where it passes through the outer provider step unwrapped (decision 11).
 /// </summary>

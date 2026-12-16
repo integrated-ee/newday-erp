@@ -201,6 +201,15 @@ The record title and the duplicate-of label are the invoice number alone. The "C
 [company-archive](../../specs/company-archive.md) CA42: `EInvoicingServer.PollAllAsync` leaves archived companies out of the poll for received e-invoices and of the
 status refresh, so the operator is not asked on their behalf. Sending, which follows a committed event, is not stopped.
 
+## Transient kernel answers (#318)
+
+A `kernel.locks-exhausted` answer ([period close](../../specs/slice-4/period-close.md) decision 18, "as with a conflict") is not a refusal of the command. The auto-send
+worker (`EInvoiceOutboundWorker.AutoSendAsync`) throws `TransientResultException` when `e-invoice.send` or the
+`e-invoice.record-auto-send-refusal` that would follow it gets such an answer: no `EInvoiceAutoSendRefused`, the document
+is not Refused, and `EInvoiceRetries` delivers the posting again (counted as an attempt, as a kernel conflict is); the
+redelivery sends under the same derived id. The other workers already throw on any unexpected refusal (recording a
+send, receiving an inbound message, recording a duplicate) or record nothing (delivery status), so they need no change.
+
 ## Known limits and follow-ups
 
 - Only the local fake operator exists; the real Estonian operator connection (signing, certificates, receiver sync)

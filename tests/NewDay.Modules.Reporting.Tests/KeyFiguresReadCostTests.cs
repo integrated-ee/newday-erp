@@ -59,7 +59,16 @@ public static class KeyFiguresVolume
         var lines = Enumerable.Range(1, 150 * factor)
             .Select(i => new BankStatementLine(new DateOnly(2026, 10, 15), 1.00m, new DateOnly(2026, 10, 15), Invariant($"V{i}")))
             .ToArray();
-        commands.Add(new ImportBankStatement(Id(), LhvEur, LhvEurIban, "S-10", new DateOnly(2026, 10, 1), new DateOnly(2026, 10, 31), "EUR", 0m, lines.Length, lines));
+        // #787 (bank.md decision 28): one import takes at most 500 lines, so the statement is split by the helper; at factor
+        // 10 (1,500 lines) that is three part imports S-10~1 … S-10~3, at factor 1 the statement itself.
+        var statement = new BankStatementData(LhvEurIban, "S-10", new DateOnly(2026, 10, 1), new DateOnly(2026, 10, 31), "EUR", 0m, lines.Length, lines);
+        var split = BankStatementParts.Split(statement, 2);
+        Assert.Empty(split.Errors);
+        Assert.Equal((lines.Length + 499) / 500, split.Parts.Count);
+        foreach (var part in split.Parts)
+        {
+            commands.Add(new ImportBankStatement(Id(), LhvEur, part.Iban, part.StatementId, part.FromDate, part.ToDate, part.Currency, part.OpeningBalance, part.ClosingBalance, part.Lines));
+        }
         return commands;
     }
 

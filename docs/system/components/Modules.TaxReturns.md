@@ -334,6 +334,12 @@ between deliveries (DF31). Which channel implementations exist is decided by the
 stream it has not loaded, instead of its own exception, so the same signal passes through decision-rule steps
 (spec [rule bindings](../../specs/rule-bindings.md) decision 11). Behaviour is unchanged.
 
+## Transient kernel answers (#318)
+
+A `kernel.locks-exhausted` answer ([period close](../../specs/slice-4/period-close.md) decision 18, "as with a conflict") to `vat.record-filing-result` throws
+`TransientResultException`, so the filing event is delivered again and the channel is asked again (the lookup comes
+first, so an answer already given is reused); before, the result was dropped and the filing stayed pending.
+
 ## Known limits and follow-ups
 
 - The core ships no definition, format or electronic channel; without a localization only the period list (empty) and

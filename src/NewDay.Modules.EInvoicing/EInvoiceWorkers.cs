@@ -594,6 +594,9 @@ public sealed class EInvoiceOutboundWorker
 
         var context = Context(company, $"Send {documentNo} as an e-invoice: the buyer receives them through {channel.Code}", Source(recorded));
         var result = await _kernel.ExecuteAsync(context, new SendEInvoice(AutoSendCommandId(_tenant, recorded), documentType, documentNo), cancellationToken).ConfigureAwait(false);
+
+        // kernel.locks-exhausted is of the moment (period-close decision 18): nothing is recorded, the posting is delivered again.
+        TransientResultException.ThrowIfTransient(result);
         if (result.Duplicate)
         {
             return new EInvoiceOutcome(EInvoiceOutcomeKind.AlreadyRecorded, documentType, documentNo);
@@ -613,6 +616,7 @@ public sealed class EInvoiceOutboundWorker
 
         var refusal = new RecordEInvoiceAutoSendRefusal(DerivedIds.For(_tenant, "e-invoicing.auto-send-refusal", recorded.Stream.ToString(), recorded.Version.ToString(CultureInfo.InvariantCulture)), documentType, documentNo, EInvoiceRules.AsProblems(result.Errors));
         var recordedRefusal = await _kernel.ExecuteAsync(context, refusal, cancellationToken).ConfigureAwait(false);
+        TransientResultException.ThrowIfTransient(recordedRefusal);
         return recordedRefusal.Succeeded && !recordedRefusal.Duplicate
             ? new EInvoiceOutcome(EInvoiceOutcomeKind.AutoSendRefused, documentType, documentNo, Errors: result.Errors)
             : new EInvoiceOutcome(EInvoiceOutcomeKind.AlreadyRecorded, documentType, documentNo, Errors: result.Errors);

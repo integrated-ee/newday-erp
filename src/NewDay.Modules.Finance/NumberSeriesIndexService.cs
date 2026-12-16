@@ -176,7 +176,7 @@ internal sealed partial class NumberSeriesIndexService(IServiceProvider services
 
     private static bool IsTransient(Exception exception) => exception switch
     {
-        KernelConflictException or Npgsql.NpgsqlException => true,
+        KernelConflictException or TransientResultException or Npgsql.NpgsqlException => true,
         { InnerException: { } inner } when !ReferenceEquals(inner, exception) => IsTransient(inner),
         _ => false,
     };
@@ -200,6 +200,7 @@ internal sealed partial class NumberSeriesIndexService(IServiceProvider services
             row is null ? "absent" : row.Version.ToString(CultureInfo.InvariantCulture));
         var context = new CommandContext(tenant, company, Actor);
         var result = await kernel.ExecuteAsync(context, new IndexNumberSeriesPrefixes(id, codes), cancellationToken).ConfigureAwait(false);
+        TransientResultException.ThrowIfTransient(result); // delivered again, as a conflict is (period-close decision 18)
         if (!result.Succeeded)
         {
             var error = result.Errors.Count > 0 ? result.Errors[0] : null;

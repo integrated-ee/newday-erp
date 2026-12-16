@@ -82,7 +82,8 @@ None.
 
 `InMemoryKernel` implements every read interface the kernel does: `IKernelHistory`, `IStateStore`, `IReadModelStore`,
 `ICommittedReads`, `IPersonalDataExport`, `IPersonalDataMaintenance` (and `IPlanLimits`, at
-`CommandPlan.DefaultMaxSteps`), so read endpoints, explain and history can be
+`CommandPlan.DefaultMaxSteps` and `MaxPlanFootprint`, `CommandPlan.DefaultMaxPlanFootprint` unless set with the
+`MaxPlanFootprint` init property, #318), so read endpoints, explain and history can be
 tested without a database. Two wrappers count what reads take:
 
 - `CountingStateStore` and `PagedReadProbe.AllAsync`: page through a list query or lookup and fail when a page reads

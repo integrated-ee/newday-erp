@@ -447,7 +447,7 @@ internal sealed partial class DocumentsWorker(IServiceProvider services, ILogger
         var interval = configuration?.GetValue<TimeSpan?>(DocumentsServer.PollIntervalKey) ?? TimeSpan.FromSeconds(2);
         var retries = new RenderRetries(
             configuration?.GetValue<int?>(MaxAttemptsKey) ?? RenderRetries.DefaultMaxAttempts,
-            e => e is KernelConflictException);
+            e => e is KernelConflictException or TransientResultException);
         try
         {
             // One instance renders at a time: a second server waits on the lock, so two never render the same event.

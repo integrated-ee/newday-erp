@@ -180,6 +180,24 @@ public interface IModuleBuilder
         where TState : class;
 
     /// <summary>
+    /// Registers a synchronous projection whose row keys depend on the state of the stream the event is appended to
+    /// (docs/specs/slice-4/period-close.md decision 20, #318): the key function sees the <see cref="SyncFoldInput"/> (the
+    /// stream, the event, and the stream's state before and after it) and returns zero or more row keys, so one event can
+    /// take an item out of one row and put it into another; the fold of each row gets its key and the same input. Same
+    /// guarantees as the other synchronous projections: written by the kernel in the commit transaction (simulate folds in
+    /// the plan's overlay), in the read set of whoever reads a row, rebuilt identically by replay and
+    /// <c>RebuildProjectionsAsync</c>. A key function returns no key for an event that changes nothing a row stores, so
+    /// such an event writes no row. One registration per category.
+    /// </summary>
+    /// <typeparam name="TState">The row type: an immutable record that System.Text.Json can write and read.</typeparam>
+    /// <param name="category">The projection's category.</param>
+    /// <param name="eventTypes">The event types folded; at least one, each once, each an <see cref="Event"/>.</param>
+    /// <param name="keys">A pure function from the event with its stream's states to the keys of the rows it changes; empty when it changes none.</param>
+    /// <param name="apply">The pure fold of one row: its key, the row (null before its first fold) and the input to the next row (null removes it).</param>
+    IModuleBuilder SyncProjectionByKeys<TState>(string category, IReadOnlyCollection<Type> eventTypes, Func<SyncFoldInput, IReadOnlyList<string>> keys, Func<string, TState?, SyncFoldInput, TState?> apply)
+        where TState : class;
+
+    /// <summary>
     /// Registers a synchronous projection folded from the saved versions of a record category (ADR 0023 item 6), e.g.
     /// the customers that have one VAT number: master data publish no events (ADR 0006 item 4), so a handler that must
     /// find records by a value reads such rows. Whenever a version of a record of <paramref name="recordCategory"/> is

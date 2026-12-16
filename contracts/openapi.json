@@ -2,7 +2,7 @@
   "openapi": "3.1.0",
   "info": {
     "title": "New Day ERP",
-    "version": "sha256:463955f7110546cb",
+    "version": "sha256:a14c14411f781316",
     "description": "Every state change is a typed command. Each command can be simulated before it is executed; both return the same result shape."
   },
   "paths": {
@@ -52882,7 +52882,7 @@
       "post": {
         "operationId": "upload_bank_statement",
         "summary": "Upload a bank statement",
-        "description": "Reads a bank statement file (camt.053 or another installed format) and imports each statement in it with bank-statement.import, as the caller, with the file as the evidence. With simulate true each import is only simulated: nothing is written, and a statement that would import comes back with a preview of its entries and their proposals. A statement imported already comes back with the duplicate error, so sending the same file again changes nothing.",
+        "description": "Reads a bank statement file (camt.053 or another installed format) and imports each statement in it with bank-statement.import, as the caller, with the file as the evidence. With simulate true each import is only simulated: nothing is written, and a statement that would import comes back with a preview of its entries and their proposals. A statement of more than 500 lines is split into parts of at most 500 lines, with the ids {statement id}~1, {statement id}~2 and so on, imported one after another, each its own bank-statement.import; a part already in the books is listed as a duplicate and the next part is tried, and any other refusal stops that statement there. A statement imported already comes back with the duplicate error, so sending the same file again changes nothing and finishes a file that was stopped part way.",
         "tags": [
           "bank"
         ],
@@ -52930,7 +52930,7 @@
         },
         "responses": {
           "200": {
-            "description": "One result per statement in the file, in order.",
+            "description": "One result per statement in the file, in order; a statement split into parts has one result per part tried.",
             "content": {
               "application/json": {
                 "schema": {
