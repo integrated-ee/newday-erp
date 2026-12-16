@@ -512,11 +512,18 @@ decided on 16 Dec 2026 to keep the limit and split the large plans.
       under the same id (a bank that re-issues a statement with more lines, B128). It stops that statement with the
       duplicate error and its void suggestion, so no line is left out silently.
 
-    Any other refusal of a part, or an error thrown while running it, also stops that statement:
-    - the failed part is listed with `committed` false and its errors (a thrown error as the route reports it today,
-      including a `KernelConflictException` that outlasted the kernel's retries);
+    Any other refusal of a part, or a transient error thrown while running it, also stops that statement:
+    - the failed part is listed with `committed` false and its errors. A transient error is a
+      `KernelConflictException` that outlasted the kernel's retries, a `TransientResultException` (#318's full lock
+      table) or a database exception (`NpgsqlException`). It is listed as `bank-file.import-failed` (field
+      `statementId`, rule `statement-import-runs`), whose text says the part may not have been written and the file
+      can be uploaded again;
     - later parts are not tried and not listed;
     - the upload goes on with the file's next statement. If the request was aborted, it stops entirely.
+
+    Any other exception (a bug or a broken kernel invariant) is not caught: the request fails with a server error, as
+    the route did before, and the parts already committed stay committed (orchestrator, 16 Dec 2026, after the
+    implementation review).
   - **On a retry.** Decision 20 is kept: every upload gets new command ids, so a retry is a new upload, not a duplicate.
     The parts already committed are refused `bank-statement.duplicate` with the same content hash (listed, `committed`
     false), and the upload goes on with the rest. Nothing is imported twice.
@@ -645,7 +652,9 @@ Everything else is new (B110–B128). B10–B21, B99, BW60–BW67 and IN70–IN8
 - **The upload route's description** (`BankRoutes.UploadStatement`) says that a statement of more than 500 lines is
   split into parts `{id}~{j}` imported one after another, and that the response has one result per part. It flows into
   `contracts/openapi.json` and `contracts/mcp-tools.json` (`upload_bank_statement`).
-- **The doc comment of `ImportBankStatement`** (into the `bank_statement_import` tool and the reference) states the cap.
+- **The doc comment of `ImportBankStatement`** (into the reference) states the cap. The MCP tool
+  `bank_statement_import`'s description is generated without doc comments, so an agent learns of the cap from the
+  refusal and its suggestion (B126).
 - **The doc comments of `StatementUploadResult`**: `StatementId` is the part's id; `CommandId` is null when no import
   was issued (a pre-check or helper refusal).
 - **Documentation.**
