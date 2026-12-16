@@ -269,6 +269,12 @@ internal static class BankImportHandlers
                 account.BankAccount, iban, s.StatementId, s.FromDate, s.ToDate, s.Currency, s.OpeningBalance, s.ClosingBalance, s.Lines ?? [])));
         }
 
+        // A file of more than the cap in total is uploaded, not handed on (bank.md decision 28, #787).
+        if (errors.Count == 0 && TooManyLines(statements, c.CommandId, reads, ProposeCapSuggestion) is { } cap)
+        {
+            return Decision.Refuse(cap);
+        }
+
         var (importErrors, _) = ImportAll(statements, c.CommandId, reads);
         errors.AddRange(importErrors);
         if (errors.Count > 0)
@@ -304,6 +310,11 @@ internal static class BankImportHandlers
 
         // Checked again, exactly as an import: a statement imported, an account blocked meanwhile refuses (IN74).
         var proposal = reads.Get<BankImportProposalState>(stream)!;
+        if (TooManyLines([.. proposal.Statements.Select((s, i) => (i, s))], c.CommandId, reads, ConfirmCapSuggestion) is { } cap)
+        {
+            return Decision.Refuse(cap);
+        }
+
         var (errors, imported) = ImportAll([.. proposal.Statements.Select((s, i) => (i, s))], c.CommandId, reads);
         if (errors.Count > 0)
         {
@@ -432,6 +443,46 @@ internal static class BankImportHandlers
         }
 
         return (errors, events);
+    }
+
+    /// <summary>Propose's next step for a file over the cap: the upload, which splits it.</summary>
+    private static readonly SuggestedCommand ProposeCapSuggestion = new(ImportCommand, "Upload the file with POST /bank/statements, which splits it.");
+
+    /// <summary>Confirm's next step for a proposal over the cap (one recorded before the cap): reject it, then upload the file.</summary>
+    private static readonly SuggestedCommand ConfirmCapSuggestion = new(BankRules.Name<RejectBankImport>(), "Reject the proposal, then upload the file with POST /bank/statements.");
+
+    /// <summary>
+    /// <c>bank-statement.too-many-lines</c> on <c>statements</c> when the file has more than
+    /// <see cref="BankStatementParts.MaxLines"/> lines in total and every statement passes the checks that read nothing per
+    /// line (its bank account, B12, B16, B17); null otherwise, so a file with such errors is refused with them as before
+    /// (IN99). No per-statement import runs for the refusal, so its plan stays small.
+    /// </summary>
+    private static TypedError? TooManyLines(IReadOnlyList<(int Index, BankImportStatement Statement)> statements, Guid commandId, IReadContext reads, SuggestedCommand suggestion)
+    {
+        var total = statements.Sum(s => s.Statement.Lines?.Count ?? 0);
+        if (total <= BankStatementParts.MaxLines)
+        {
+            return null;
+        }
+
+        foreach (var (_, s) in statements)
+        {
+            var lines = s.Lines ?? [];
+            var import = new ImportBankStatement(commandId, s.BankAccount, s.Iban, s.StatementId, s.FromDate, s.ToDate, s.Currency, s.OpeningBalance, s.ClosingBalance, lines);
+            var (account, errors) = BankStatementHandlers.Check(import, reads);
+            if (account is null || errors.Count > 0 || BankStatementHandlers.Unbalanced(s.OpeningBalance, lines, s.ClosingBalance) is not null)
+            {
+                return null;
+            }
+        }
+
+        return new TypedError(
+            BankErrors.StatementTooManyLines,
+            string.Create(CultureInfo.InvariantCulture, $"The file has {total} statement lines; a file handed on from the inbox has at most {BankStatementParts.MaxLines}."),
+            "statements",
+            "document-max-lines",
+            suggestion,
+            ErrorArgs.Of(("max", "500")));
     }
 
     /// <summary>A suggestion of an import error, except to run the import itself (the proposal does that).</summary>

@@ -122,11 +122,13 @@ public static class BankErrors
 
     /// <summary>
     /// A statement imported in one command has more than <see cref="BankStatementParts.MaxLines"/> lines (spec bank.md
-    /// decision 28, #787); also the inbox's refusal of a file of more lines in total. Stub of the #787 tests: the
-    /// implementation owns the final texts and the next step.
+    /// decision 28, #787), or a file handed on from the inbox has more lines in total. The import's suggestion states the
+    /// splitting rule; the upload (<c>POST /bank/statements</c>) splits a file into parts <c>{statement id}~{j}</c>.
     /// </summary>
     [Text("en", "Statement has too many lines.")]
     [Text("et", "Väljavõttel on liiga palju ridu.")]
+    [NextStep("en", "Upload the file on the bank statement upload, which imports it in parts of at most 500 lines.")]
+    [NextStep("et", "Laadi fail üles pangaväljavõtte üleslaadimisega, mis impordib selle kuni 500-realiste osadena.")]
     public const string StatementTooManyLines = "bank-statement.too-many-lines";
 
     /// <summary>No statement with this id was imported for the bank account.</summary>

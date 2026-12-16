@@ -30,10 +30,11 @@ public static class BankRoutes
         "Upload a bank statement",
         "Reads a bank statement file (camt.053 or another installed format) and imports each statement in it with bank-statement.import, as the caller, with the file as the evidence. "
             + "With simulate true each import is only simulated: nothing is written, and a statement that would import comes back with a preview of its entries and their proposals. "
-            + "A statement imported already comes back with the duplicate error, so sending the same file again changes nothing.",
+            + "A statement of more than 500 lines is split into parts of at most 500 lines, with the ids {statement id}~1, {statement id}~2 and so on, imported one after another, each its own bank-statement.import; a part already in the books is listed as a duplicate and the next part is tried, and any other refusal stops that statement there. "
+            + "A statement imported already comes back with the duplicate error, so sending the same file again changes nothing and finishes a file that was stopped part way.",
         null,
         typeof(StatementUploadResponse),
-        "One result per statement in the file, in order.",
+        "One result per statement in the file, in order; a statement split into parts has one result per part tried.",
         [],
         [
             new EndpointRefusal(400, $"The file cannot be read ({BankFileErrors.Unreadable}), simulate is not true or false ({BankFileErrors.InvalidParameter}), an agent gave no reason ({KernelErrorCodes.ReasonRequired}), or the multipart body is malformed ({ContractErrorCodes.InvalidPayload})."),
