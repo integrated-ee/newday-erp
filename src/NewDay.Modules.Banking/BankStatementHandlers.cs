@@ -35,14 +35,9 @@ internal static class BankStatementHandlers
                 errors.Add(unbalanced);
             }
 
-            var stream = BankStreams.Statement(reads.Context.Company, account.Code, c.StatementId);
-            if (reads.Get<BankStatementState>(stream) is { Voided: false })
+            if (DuplicateOf(account.Code, c.StatementId, contentHash, reads) is { } duplicate)
             {
-                errors.Add(Duplicate(c.StatementId, account.Code));
-            }
-            else if (LiveStatementWithHash(account.Code, contentHash, c.StatementId, reads) is { } other)
-            {
-                errors.Add(DuplicateFile(c.StatementId, other, account.Code));
+                errors.Add(duplicate);
             }
 
             // The line cap (bank.md decision 28, #787): the last check, so it is reported only when every other passed and
@@ -307,8 +302,30 @@ internal static class BankStatementHandlers
     /// <summary>Statement amounts stay below this, like payment amounts.</summary>
     private const decimal MaxAmount = 1_000_000_000_000m;
 
+    /// <summary>
+    /// <c>bank-statement.duplicate</c> when the account has a statement <paramref name="statementId"/> that is not void
+    /// (B13), else <c>bank-statement.duplicate-file</c> when another one, not void, has <paramref name="contentHash"/>
+    /// (B14); otherwise null. The import's check, also run by the upload on a whole statement over the cap before it is
+    /// split (bank.md decision 28), through a read of committed state.
+    /// </summary>
+    internal static TypedError? DuplicateOf(string bankAccount, string statementId, string contentHash, IReadContext reads)
+    {
+        if (!string.IsNullOrWhiteSpace(statementId) && LiveStatement(bankAccount, statementId, reads) is not null)
+        {
+            return Duplicate(statementId, bankAccount);
+        }
+
+        return LiveStatementWithHash(bankAccount, contentHash, statementId, reads) is { } other
+            ? DuplicateFile(statementId, other, bankAccount)
+            : null;
+    }
+
+    /// <summary>The account's statement <paramref name="statementId"/> when it is imported and not void; otherwise null.</summary>
+    internal static BankStatementState? LiveStatement(string bankAccount, string statementId, IReadContext reads) =>
+        reads.Get<BankStatementState>(BankStreams.Statement(reads.Context.Company, bankAccount, statementId)) is { Voided: false } live ? live : null;
+
     /// <summary>Another statement of the account, not voided, imported with the same content hash; or null.</summary>
-    private static string? LiveStatementWithHash(string bankAccount, string contentHash, string statementId, IReadContext reads) =>
+    internal static string? LiveStatementWithHash(string bankAccount, string contentHash, string statementId, IReadContext reads) =>
         (reads.Get<BankStatementHashIndex>(BankStreams.StatementHash(reads.Context.Company, bankAccount, contentHash))?.StatementIds ?? [])
             .Where(id => id != statementId)
             .FirstOrDefault(id => reads.Get<BankStatementState>(BankStreams.Statement(reads.Context.Company, bankAccount, id)) is { Voided: false });

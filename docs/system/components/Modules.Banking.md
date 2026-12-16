@@ -356,19 +356,24 @@ the id as a GUID, so the key-form probe finds them by any spelling of it, in "D"
     a preview of entries and proposals (BW60). Returns per statement (per part tried): statement or part id, account,
     command id, committed, errors, content hash.
     **Statements over 500 lines (#787).** In file order, per statement: account by IBAN; for more than 500 lines a
-    pre-check against committed state, outside a plan, that catches a statement imported whole before the cap (its own
-    id live: `bank-statement.duplicate`; its whole content hash live under another id: `duplicate-file`); then
-    `BankStatementParts.Split` with the account currency's decimals read as the import reads them (fallback 2). A
+    pre-check that runs the import's own rules on committed state outside a plan (`ICommittedReads.ReadCommittedAsync`
+    with `BankStatementHandlers.DuplicateOf` and `BankRules.AccountDecimals`), catching a statement imported whole
+    before the cap (its own id live: `bank-statement.duplicate`; its whole content hash live under another id:
+    `duplicate-file`); then `BankStatementParts.Split` with the account currency's decimals as the import reads them. A
     pre-check or split refusal gives one result under the file's statement id with `commandId` null, the whole
     statement's hash and no preview, also when simulating. Otherwise the parts are imported one after another, each its
     own plan, with command ids derived from the tenant, company, the statement's new command id and j
     (`DerivedIds.For(…, "bank.statement-upload-part", …)`); a statement within the cap keeps one result and one new
     command id as before. A refused part is listed; the statement goes on only when that part is in the books already:
-    refused `duplicate-file`, or `duplicate` while the committed statement under the part id has the part's content hash
-    (read after the refusal, outside a plan). Any other refusal, or a different hash (a statement re-issued under its id,
-    B128), stops that statement: later parts are not tried or listed, and the file's next statement goes on. An exception
-    while running a part (e.g. `KernelConflictException` after the kernel's retries) is logged and listed as
-    `bank-file.import-failed` on `statementId`, and stops that statement (B127). The route checks `RequestAborted` before
+    refused `duplicate-file`, or `duplicate` while the committed statement under the part id
+    (`BankStatementHandlers.LiveStatement`, read after the refusal through `ReadCommittedAsync`) has the part's content
+    hash. Any other refusal, or a different hash (a statement re-issued under its id,
+    B128), stops that statement: later parts are not tried or listed, and the file's next statement goes on. A transient
+    exception while running a part (`KernelConflictException` after the kernel's retries, `TransientResultException`,
+    `NpgsqlException`, also wrapped) is logged at Warning and listed as `bank-file.import-failed` on `statementId` ("may
+    not have been written"; upload the file again), and stops that statement (B127), or, when simulating, does not stop
+    the next part. Any other exception is not caught: the request fails with a server error and the committed parts
+    stay. The route checks `RequestAborted` before
     every part and stops entirely when the request was aborted; the part in flight commits or not, whole. Uploading the
     same file again finishes a stopped file (the committed parts come back as duplicates). With `?simulate=true` every
     part is simulated alone against committed state with its own preview, and no refusal stops the next part (BW60a: a
@@ -399,7 +404,7 @@ the id as a GUID, so the key-form probe finds them by any spelling of it, in "D"
 | A payment file never names a vendor account not in effect | `BankPropertyTests.A_payment_file_never_names_a_vendor_account_that_is_not_in_effect_when_it_is_generated`; `PaymentFileTests` (B50–B66) |
 | A payment is in at most one unsent, uncancelled file (also under concurrency) | `BankPostgres.Two_payment_files_racing_for_the_same_payment_take_it_once`; `PaymentFileTests` |
 | A statement is split into parts of at most 500 lines that balance one after the other, together are the statement, keep every line inside its part's period, and are the same every time; an unbalanced statement forms no part | `BankStatementPartsTests` (B111, B112 and the two property tests) |
-| An upload commits each part at most once, also when two uploads of one file race; a part is skipped only when its content is in the books | `BankUploadPartsTests` (B115–B123, B128), `BankLineCapHostTests.B127_…` (PostgreSQL) |
+| An upload commits each part at most once, also when two uploads of one file race; a part is skipped only when its content is in the books | `BankUploadPartsTests` (B115–B123, B128), `BankUploadFailureTests`, `BankLineCapHostTests.B127_…` (PostgreSQL) |
 | An entry is cleared (matched or posted) at most once at any time | `PostToAccountPropertyTests.An_entry_is_cleared_at_most_once_at_any_time` |
 | A posting followed by its reversal restores the entry and every balance | `PostToAccountPropertyTests.A_posting_followed_by_its_reversal_restores_the_entry_and_every_balance`; `ReversePostingAndProposalTests` (BW20–BW31) |
 | Once every entry is cleared, the bank G/L balance equals the last statement's closing balance | `PostToAccountPropertyTests.Once_every_entry_is_cleared_the_bank_ledger_balance_is_the_last_statements_closing_balance` |

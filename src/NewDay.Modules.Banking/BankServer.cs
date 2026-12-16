@@ -14,6 +14,7 @@ using NewDay.Kernel.Postgres;
 using NewDay.Modules.Documents;
 using NewDay.Modules.Documents.Inbox;
 using NewDay.Modules.Finance;
+using Npgsql;
 
 namespace NewDay.Modules.Banking;
 
@@ -211,7 +212,7 @@ public static partial class BankServer
             return ContractEndpoints.Refusal(StatusCodes.Status400BadRequest, new TypedError(BankFileErrors.Unreadable, why, "file", "bank-file-readable").QuotesOutsideText());
         }
 
-        if (services.GetService<IKernel>() is not { } kernel || services.GetService<IKernel>() as IStateStore is not { } state)
+        if (services.GetService<IKernel>() is not { } kernel || kernel as IStateStore is not { } state || kernel as ICommittedReads is not { } committedReads)
         {
             return ContractEndpoints.Refusal(StatusCodes.Status503ServiceUnavailable, new TypedError(
                 ContractErrorCodes.KernelUnavailable, "No kernel is configured on this server.", rule: "kernel-configured"));
@@ -254,10 +255,11 @@ public static partial class BankServer
             IReadOnlyList<BankStatementData> parts = [statement];
             if ((statement.Lines?.Count ?? 0) > BankStatementParts.MaxLines)
             {
-                var whole = await PreCheckAsync(state, context, account.BankAccount, statement, aborted).ConfigureAwait(false);
-                if (whole.Count == 0)
+                var (duplicate, decimals) = await PreCheckAsync(committedReads, context, account.BankAccount, statement, aborted).ConfigureAwait(false);
+                IReadOnlyList<TypedError> whole = duplicate is null ? [] : [duplicate];
+                if (duplicate is null)
                 {
-                    var split = BankStatementParts.Split(statement, await DecimalsAsync(state, context, account.BankAccount, aborted).ConfigureAwait(false));
+                    var split = BankStatementParts.Split(statement, decimals);
                     whole = split.Errors;
                     parts = split.Parts;
                 }
@@ -303,15 +305,16 @@ public static partial class BankServer
                         var executed = await kernel.ExecuteAsync(context, CommandPlan.Of(command), aborted).ConfigureAwait(false);
                         var committed = executed.Committed && executed.Succeeded;
                         result = new StatementUploadResult(part.StatementId, part.Iban, account.BankAccount, command.CommandId, committed, executed.Errors, StatementHash(part));
-                        goOn = committed || await InTheBooksAsync(state, context, account.BankAccount, part, executed.Errors, aborted).ConfigureAwait(false);
+                        goOn = committed || await InTheBooksAsync(committedReads, context, account.BankAccount, part, executed.Errors, aborted).ConfigureAwait(false);
                     }
                 }
-                catch (Exception e) when (!aborted.IsCancellationRequested)
+                catch (Exception e) when (!aborted.IsCancellationRequested && IsTransient(e))
                 {
-                    // A thrown error stops the statement at this part, listed with the error (B127); the file's next statement goes on.
+                    // A transient failure stops the statement at this part, listed with the error (B127), and the file's next
+                    // statement goes on; a simulation goes on with the next part. Any other exception fails the request.
                     LogPartFailed(services.GetService<ILoggerFactory>()?.CreateLogger(typeof(BankServer).FullName!) ?? NullLogger.Instance, part.StatementId, e);
-                    result = new StatementUploadResult(part.StatementId, part.Iban, account.BankAccount, command.CommandId, false, [ImportFailed(part.StatementId, e)], StatementHash(part));
-                    goOn = false;
+                    result = new StatementUploadResult(part.StatementId, part.Iban, account.BankAccount, command.CommandId, false, [ImportFailed(part.StatementId)], StatementHash(part));
+                    goOn = simulate;
                 }
 
                 results.Add(result);
@@ -443,36 +446,27 @@ public static partial class BankServer
 
     /// <summary>
     /// The upload's check of a statement of more than the cap against committed state, before it is split (bank.md
-    /// decision 28, B120): a statement of the account under its own id that is not void (<c>bank-statement.duplicate</c>),
-    /// or another one, not void, with the whole statement's content hash (<c>bank-statement.duplicate-file</c>). It catches
-    /// statements imported whole before the cap, which part ids and part hashes cannot match. A read outside any plan.
+    /// decision 28, B120): the import's own duplicate check (<see cref="BankStatementHandlers.DuplicateOf"/>) on the whole
+    /// statement, catching one imported whole before the cap, which part ids and part hashes cannot match; and the
+    /// decimals of the account's currency as the import reads them (<see cref="BankRules.AccountDecimals"/>), so the split
+    /// and every part's import judge amounts alike. A read of committed state outside any plan.
     /// </summary>
-    private static async Task<IReadOnlyList<TypedError>> PreCheckAsync(IStateStore state, CommandContext context, string bankAccount, BankStatementData statement, CancellationToken cancellationToken)
+    private static Task<(TypedError? Duplicate, int Decimals)> PreCheckAsync(ICommittedReads committed, CommandContext context, string bankAccount, BankStatementData statement, CancellationToken cancellationToken)
     {
-        if (!string.IsNullOrWhiteSpace(statement.StatementId) && await LiveStatementAsync(state, context, bankAccount, statement.StatementId, cancellationToken).ConfigureAwait(false) is not null)
-        {
-            return [BankStatementHandlers.Duplicate(statement.StatementId, bankAccount)];
-        }
-
-        var index = (await state.GetStateAsync(context.Tenant, BankStreams.StatementHash(context.Company, bankAccount, StatementHash(statement)), cancellationToken).ConfigureAwait(false))?.State as BankStatementHashIndex;
-        foreach (var other in (index?.StatementIds ?? []).Where(id => id != statement.StatementId))
-        {
-            if (await LiveStatementAsync(state, context, bankAccount, other, cancellationToken).ConfigureAwait(false) is not null)
-            {
-                return [BankStatementHandlers.DuplicateFile(statement.StatementId, other, bankAccount)];
-            }
-        }
-
-        return [];
+        var hash = StatementHash(statement);
+        return committed.ReadCommittedAsync(
+            context,
+            reads => (BankStatementHandlers.DuplicateOf(bankAccount, statement.StatementId, hash, reads), BankRules.AccountDecimals(bankAccount, reads)),
+            cancellationToken);
     }
 
     /// <summary>
     /// True when a refused part is in the books already, so the upload goes on with the next part (bank.md decision 28):
     /// refused <c>bank-statement.duplicate-file</c> (its content is committed under another id), or refused
     /// <c>bank-statement.duplicate</c> while the committed statement under its id has the part's content hash (B128: a
-    /// statement re-issued under the same id with other content stops). Read outside a plan.
+    /// statement re-issued under the same id with other content stops). Read of committed state outside a plan.
     /// </summary>
-    private static async Task<bool> InTheBooksAsync(IStateStore state, CommandContext context, string bankAccount, BankStatementData part, IReadOnlyList<TypedError> errors, CancellationToken cancellationToken)
+    private static async Task<bool> InTheBooksAsync(ICommittedReads committed, CommandContext context, string bankAccount, BankStatementData part, IReadOnlyList<TypedError> errors, CancellationToken cancellationToken)
     {
         if (errors.Count == 0)
         {
@@ -484,50 +478,37 @@ public static partial class BankServer
             return true;
         }
 
-        return errors.All(e => e.Code == BankErrors.StatementDuplicate)
-            && await LiveStatementAsync(state, context, bankAccount, part.StatementId, cancellationToken).ConfigureAwait(false) is { } committed
-            && committed.Statement.ContentHash == StatementHash(part);
-    }
+        if (!errors.All(e => e.Code == BankErrors.StatementDuplicate))
+        {
+            return false;
+        }
 
-    /// <summary>The account's statement <paramref name="statementId"/> when it is imported and not void; otherwise null.</summary>
-    private static async Task<BankStatementState?> LiveStatementAsync(IStateStore state, CommandContext context, string bankAccount, string statementId, CancellationToken cancellationToken) =>
-        (await state.GetStateAsync(context.Tenant, BankStreams.Statement(context.Company, bankAccount, statementId), cancellationToken).ConfigureAwait(false))?.State is BankStatementState { Voided: false } live
-            ? live
-            : null;
+        var hash = await committed.ReadCommittedAsync(context, reads => BankStatementHandlers.LiveStatement(bankAccount, part.StatementId, reads)?.Statement.ContentHash, cancellationToken).ConfigureAwait(false);
+        return hash is not null && hash == StatementHash(part);
+    }
 
     /// <summary>
-    /// The decimals of the bank account's currency, read as the import reads them (the company's base currency or a created
-    /// currency, 2 when it has none), so the split and every part's import judge amounts alike.
+    /// True for a failure of the moment, also when wrapped: a kernel conflict that outlasted the kernel's retries, a
+    /// transient result (a full lock table) or a database error. Classified as the inventory worker classifies them.
     /// </summary>
-    private static async Task<int> DecimalsAsync(IStateStore state, CommandContext context, string bankAccount, CancellationToken cancellationToken)
+    private static bool IsTransient(Exception exception) => exception switch
     {
-        if ((await state.GetStateAsync(context.Tenant, BankStreams.Account(context.Company, bankAccount), cancellationToken).ConfigureAwait(false))?.State is not BankAccountState account
-            || (await state.GetStateAsync(context.Tenant, FinanceStreams.Company(context.Company), cancellationToken).ConfigureAwait(false))?.State is not CompanyState company)
-        {
-            return 2;
-        }
+        KernelConflictException or TransientResultException or NpgsqlException => true,
+        { InnerException: { } inner } when !ReferenceEquals(inner, exception) => IsTransient(inner),
+        _ => false,
+    };
 
-        if (account.Currency == company.BaseCurrency)
-        {
-            return company.BaseCurrencyDecimals;
-        }
-
-        return FinanceCodes.IsValid(account.Currency)
-            && (await state.GetStateAsync(context.Tenant, FinanceStreams.Currency(context.Company, account.Currency), cancellationToken).ConfigureAwait(false))?.State is CurrencyState currency
-            ? currency.Decimals
-            : 2;
-    }
-
-    /// <summary>The error of a part whose run threw (B127): nothing of it was written, and uploading the file again finishes it.</summary>
-    private static TypedError ImportFailed(string statementId, Exception e) => new(
+    /// <summary>
+    /// The error of a part whose run failed for a reason of the moment (B127). A transient failure can come after the
+    /// commit, so the part may or may not be in the books; uploading the file again skips it if it is.
+    /// </summary>
+    private static TypedError ImportFailed(string statementId) => new(
         BankFileErrors.ImportFailed,
-        e is KernelConflictException
-            ? $"The import of statement {statementId} conflicted with concurrent commits too many times; nothing of it was written. Upload the file again."
-            : $"The import of statement {statementId} failed on the server ({e.GetType().Name}); nothing of it was written. Upload the file again.",
+        $"The import of {statementId} failed for a reason of the moment; it may not have been written. Upload the file again: the parts already in the books are skipped.",
         "statementId",
         "statement-import-runs");
 
-    [LoggerMessage(Level = LogLevel.Warning, Message = "The upload's import of statement {StatementId} failed; the statement stops there.")]
+    [LoggerMessage(Level = LogLevel.Warning, Message = "The upload's import of statement {StatementId} failed for a reason of the moment.")]
     private static partial void LogPartFailed(ILogger logger, string statementId, Exception exception);
 
     private static IResult Unreadable(string why) =>

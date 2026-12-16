@@ -71,9 +71,10 @@ public static class BankStatementParts
 
     /// <summary>
     /// The part a statement id names, when it is one: the text before its last <c>~</c> (the base) and the positive integer
-    /// with no leading zero after it (the number, <c>[1-9][0-9]*</c> to the end of the id). <c>LHV-BIG-1~10</c> is part 10
-    /// of <c>LHV-BIG-1</c>; <c>A~0</c>, <c>A~01</c>, <c>A~</c> and <c>A~2b</c> are not parts. Used by the same-day tie-break
-    /// of the account's statement balance.
+    /// with no leading zero after it (the number, <c>[1-9][0-9]*</c> to the end of the id). <c>S-1~10</c> is part 10
+    /// of <c>S-1</c>; <c>A~0</c>, <c>A~01</c>, <c>A~</c> and <c>A~2b</c> are not parts. Used by the same-day tie-break
+    /// of the account's statement balance. A number of more than 9 digits is not a part (it would overflow an
+    /// <see cref="int"/>).
     /// </summary>
     /// <param name="statementId">A statement id.</param>
     /// <returns>The base and number, or null when the id is not a part's.</returns>
