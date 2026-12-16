@@ -510,6 +510,23 @@ public sealed class CyclePagePropertyTests
         Cases.Sample(c => RunPagedCase(c, covered), iter: 6, threads: 1, print: c => c.ToString());
     }
 
+    /// <summary>MF263's history up to January's settlement (refused cost.cycle-negative-cost without fixed values).</summary>
+    private static ManufacturingHarness Mf263(int budget)
+    {
+        var h = Harness(budget);
+        var docs = Cyc(h);
+        SettleInPages(h, Dec26, new(), [], false, "MF263 December");
+        h.Run(ChargeInvoice(V4, "V4-50", Dec(20), docs.Gr50, 1, 18.00m));
+        SettleInPages(h, Dec26, new(), [], false, "MF263 December again");
+        CloseThrough(h, Dec(1));
+        var po = No(h.Run(Po(V1, Jan(3), Plant, PoLine(Solvent, 1m, 0.50m))), "PO");
+        h.Run(IssuePo(po));
+        h.Run(Receive(po, Jan(3), RcLine(1, 1m, "S-6")));
+        h.Run(ChargeCredit(V4, "V4-CM1", Jan(8), docs.Gr50, 1, 18.00m));
+        Refused(h, Solvent, Jan27, "cost.cycle-negative-cost");
+        return h;
+    }
+
     [Fact]
     public void MF338_the_fallback_with_a_floored_stream_settles_in_pages_as_in_one_page()
     {
@@ -517,22 +534,6 @@ public sealed class CyclePagePropertyTests
         // SOLVENT 1 l × 0.50 on 3 Jan; V4 credits the 18.00 on 8 Jan), January settled with useFixedValues: true. SOLVENT
         // is floored at 0. With a budget of 3 names it equals the one-page settlement. January has one valued line (GR-54)
         // and an empty final block, so it settles in one page even at 3 names (a page covers at least one line).
-        static ManufacturingHarness Mf263(int budget)
-        {
-            var h = Harness(budget);
-            var docs = Cyc(h);
-            SettleInPages(h, Dec26, new(), [], false, "MF263 December");
-            h.Run(ChargeInvoice(V4, "V4-50", Dec(20), docs.Gr50, 1, 18.00m));
-            SettleInPages(h, Dec26, new(), [], false, "MF263 December again");
-            CloseThrough(h, Dec(1));
-            var po = No(h.Run(Po(V1, Jan(3), Plant, PoLine(Solvent, 1m, 0.50m))), "PO");
-            h.Run(IssuePo(po));
-            h.Run(Receive(po, Jan(3), RcLine(1, 1m, "S-6")));
-            h.Run(ChargeCredit(V4, "V4-CM1", Jan(8), docs.Gr50, 1, 18.00m));
-            Refused(h, Solvent, Jan27, "cost.cycle-negative-cost");
-            return h;
-        }
-
         var reference = Mf263(Unbounded);
         Assert.Null(SettlePage(reference, Solvent, Jan27, useFixedValues: true).Cursor);
         var h = Mf263(3);
@@ -544,6 +545,51 @@ public sealed class CyclePagePropertyTests
         Assert.Equal(("0/1", true), (solvent.UnitCostFraction, solvent.Floored));
         Assert.Equal(Snapshot(reference), Snapshot(h));
         Refused(h, Solvent, Jan27, "cost.cycle-up-to-date", useFixedValues: true);
+    }
+
+    /// <summary>
+    /// The January settlement's entries (every page's), totalled per account, stock, party and cost object: the members'
+    /// changes and the differences the final block posts.
+    /// </summary>
+    private static string[] SettlementTotals(ManufacturingHarness h)
+    {
+        var entries = CycleOf(h.Kernel, Solvent, Jan27)!.Entries.ToHashSet(StringComparer.Ordinal);
+        return [.. h.Kernel.Journal.Where(e => e.Entry.DocumentNo is { } no && entries.Contains(no))
+            .SelectMany(e => e.Entry.Lines)
+            .GroupBy(l => $"{l.Account}|{l.Stock?.Item}|{l.Stock?.Location}|{l.Party}|{l.CostObject?.Kind}|{l.CostObject?.Id}")
+            .Select(g => g.Key + "=" + g.Sum(l => l.Amount.Amount).ToString(CultureInfo.InvariantCulture))
+            .Order(StringComparer.Ordinal)];
+    }
+
+    [Fact]
+    public void MF338_the_fallback_with_a_floored_stream_split_into_two_pages_equals_the_one_page_settlement()
+    {
+        // [SCENARIO] MF338, the fallback with floored streams, really split: MF263's January with the page budget at 1 name.
+        // Page 1 covers the single valued line (GR-54; a page covers at least one line), page 2 is the final block alone.
+        // Every stream row equals the one-page settlement's, Floored included (true for SOLVENT/PLANT), and so do the
+        // settlement's entries in total (the final block's differences; MF263's January has no cycle order, so they go to
+        // the accounts, not to orders), the orders' costs and every value of MF338's comparison.
+        var reference = Mf263(Unbounded);
+        Assert.Null(SettlePage(reference, Solvent, Jan27, useFixedValues: true).Cursor);
+        Assert.NotEmpty(SettlementTotals(reference));
+        var h = Mf263(1);
+
+        var page1 = SettlePage(h, Solvent, Jan27, useFixedValues: true);
+        Assert.Equal(1L, page1.Cursor);
+        var page2 = SettlePage(h, Solvent, Jan27, useFixedValues: true);
+        Assert.Null(page2.Cursor);
+
+        foreach (var (item, location) in MemberStreams)
+        {
+            Assert.Equal(Json(CycleStreamOf(reference.Kernel, item, location, Jan27)), Json(CycleStreamOf(h.Kernel, item, location, Jan27)));
+        }
+
+        var solvent = CycleStreamOf(h.Kernel, Solvent, Plant, Jan27)!;
+        Assert.Equal(("0/1", true), (solvent.UnitCostFraction, solvent.Floored));
+        Assert.Equal(SettlementTotals(reference), SettlementTotals(h));
+        Assert.Equal(Snapshot(reference), Snapshot(h));
+        Refused(h, Solvent, Jan27, "cost.cycle-up-to-date", useFixedValues: true);
+        EveryEntryBalances(h.Kernel);
     }
 
     // --- MF339 ---------------------------------------------------------------------------------------------------------------

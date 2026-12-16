@@ -1,10 +1,10 @@
 # Public and test-facing surface for #788 (cost-cycle pages and the cycle close blocker within the plan footprint)
 
-The test author added these members so the tests of `docs/specs/manufacturing.md`, "Amendment: cost-cycle pages and the
-cycle close blocker within the plan footprint (#788)" (decisions 98–101, MF331–MF341) and COST34 in
-`docs/specs/costing.md` compile. Every behaviour is a stub: the members exist, nothing reads or writes them yet. No
-contract (command, event, read, error code) changes; `contracts/` and `docs/system/reference/` need no regeneration for
-these members (the stream row is an internal record, not part of the contracts).
+The test author added these members (as stubs, dba7ad84) so the tests of `docs/specs/manufacturing.md`, "Amendment:
+cost-cycle pages and the cycle close blocker within the plan footprint (#788)" (decisions 98–101, MF331–MF341) and COST34
+in `docs/specs/costing.md` compile. The implementation (626008f7) gives them their behaviour: none of them is a stub any
+more. No contract (command, event, read, error code) changes; `contracts/` and `docs/system/reference/` need no
+regeneration for these members (the stream row is an internal record, not part of the contracts).
 
 The #318 surface the tests use as is: `CommandPlan.DefaultMaxPlanFootprint`, `InMemoryKernel.MaxPlanFootprint` (init),
 `PostgresKernelOptions.MaxPlanFootprint`, `KernelErrorCodes.PlanTooLarge` (args `command`, `limit`),
@@ -14,9 +14,9 @@ The #318 surface the tests use as is: `CommandPlan.DefaultMaxPlanFootprint`, `In
 
 | File | Member | State |
 | --- | --- | --- |
-| `ManufacturingModule.cs` | `public ManufacturingModule(ProductionReadOptions options, CycleSettlementOptions cycleSettlement)` | constructor; stores the options |
-| `ManufacturingModule.cs` | `internal CycleSettlementOptions CycleOptions { get; }` (default `new()`) | property for the implementation; unused |
-| `ManufacturingModule.cs` | `public sealed record CycleSettlementOptions { public int? PageBudget { get; init; } public bool ReadAllLineValues { get; init; } }` | record; not read by anything yet |
+| `ManufacturingModule.cs` | `public ManufacturingModule(ProductionReadOptions options, CycleSettlementOptions cycleSettlement)` | implemented: the options reach the settlement, the reads and the close blocker |
+| `ManufacturingModule.cs` | `internal CycleSettlementOptions CycleOptions { get; }` (default `new()`) | implemented |
+| `ManufacturingModule.cs` | `public sealed record CycleSettlementOptions { public int? PageBudget { get; init; } public bool ReadAllLineValues { get; init; } }` | implemented |
 
 Semantics the tests rely on:
 - **`PageBudget`** (decision 99, "Test option"): when set, a page's budget is exactly this many names, replacing
@@ -34,10 +34,10 @@ Semantics the tests rely on:
 
 | File | Member | State |
 | --- | --- | --- |
-| `CycleContracts.cs` | `CostCycleStreamState.ScanVersion` (`long?`, init) | property; never set |
-| `CycleContracts.cs` | `CostCycleStreamState.LaterVersions` (`IReadOnlyList<long>?`, init) | property; never set |
-| `CycleContracts.cs` | `CostCycleStreamState.ScanNotice` (`long?`, init) | property; never set |
-| `CycleContracts.cs` | `CostCycleStreamState.LaterNotices` (`IReadOnlyList<long>?`, init) | property; never set |
+| `CycleContracts.cs` | `CostCycleStreamState.ScanVersion` (`long?`, init) | implemented: set by every settlement's stream row |
+| `CycleContracts.cs` | `CostCycleStreamState.LaterVersions` (`IReadOnlyList<long>?`, init) | implemented |
+| `CycleContracts.cs` | `CostCycleStreamState.ScanNotice` (`long?`, init) | implemented |
+| `CycleContracts.cs` | `CostCycleStreamState.LaterNotices` (`IReadOnlyList<long>?`, init) | implemented |
 
 C3's marks (decision 100) on the `cost-cycle-stream/{company}:{item}:{location}:{period}` row. Null on all four is a row
 written before #788 ("without marks"): the tests seed such rows with `SeedRecord(row with { ScanVersion = null, … })`
@@ -55,8 +55,7 @@ inbox's notice numbers (`InventoryM2Streams.CostNotice(company, target, n)`).
 - The line rows are keyed `{company}:{item}:{location}:{version}:{line}` in both `inventory.cost-movement` and
   `inventory.cost-cycle-line`; a page records a read of both rows of each of its own lines and saves the
   `inventory.cost-cycle-line` record of each line it changes, and nothing for lines it does not cover.
-- `CostingWorker.MaxBatchMovements` / `CostAdjustment.MaxBatchLines` become 500 (C4); the tests observe it through the
-  `cost.applied` batches only.
+- The worker's batches end at 500 lines (C4); the tests observe it through the `cost.applied` batches only.
 
 ## Tests
 
@@ -68,10 +67,11 @@ inbox's notice numbers (`InventoryM2Streams.CostNotice(company, target, n)`).
 | MF334 (a), (b) | `M3b/CyclePagePostgresTests.MF334a_*`, `MF334b_*` (PostgreSQL) |
 | MF334 (c) | `M3b/CycleScanMarkTests.MF334c_*` |
 | MF335 (a), (b) | `M3b/CyclePageTests.MF335_a_cursor_stored_as_changes_*`, `MF335_an_old_cursor_inside_the_rests_*` |
-| MF336 | `M3b/CycleScanMarkTests.MF336_*` (two tests) |
+| MF336 | `M3b/CycleScanMarkTests.MF336_*` (two tests: the marks, rows without marks; the notice marks are asserted only as `scanNotice` set and `laterNotices` empty, no history built with the public commands sends a member stream a cost notice: cycle outputs are valued by the settlement, transfers between members are linear terms, charges revalue the receipt) |
 | MF337 | `M3b/CyclePageTests.MF337_*` (budget 1,937) |
-| MF338 | `M3b/CyclePagePropertyTests.MF338_property_*`, `MF338_the_fallback_with_a_floored_stream_*`; `M3b/CyclePagePostgresTests.MF338_on_PostgreSQL_*` |
+| MF338 | `M3b/CyclePagePropertyTests.MF338_property_*`, `MF338_the_fallback_with_a_floored_stream_settles_in_pages_*`, `MF338_the_fallback_with_a_floored_stream_split_into_two_pages_*`; `M3b/CyclePagePostgresTests.MF338_on_PostgreSQL_*` |
 | MF339 | `M3b/CyclePagePropertyTests.MF339_property_*`, `MF339_the_builds_agree_on_*` |
 | MF340 (a), (b) | `NewDay.Modules.Inventory.Tests/B/BatchTests.COST34_*` (the two approved tests, changed to 500-line batches) |
 | MF340 (c) | `M3b/CycleCostBatchTests.MF340c_*` |
 | MF341 | `M3b/CyclePageTests.MF341_*` (budget 500; records the footprints in the test output) |
+| Tests changed (C3) | `M3b/M3bPropertyTests.P2_*`: stream rows compared without the scan marks (amended spec, needs `villem-approved` on #790) |

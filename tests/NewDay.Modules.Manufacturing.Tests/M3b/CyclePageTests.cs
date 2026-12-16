@@ -102,8 +102,9 @@ public sealed class CyclePageTests
     {
         // [SCENARIO] MF331 with the product's budget max(2,000 − B, 500): three runs for every B up to 327. Each page's
         // names are at most its budget and the next line would not fit, with B taken from the run's own reads (every read
-        // that is not one of its lines' rows; the kernel's own reads, which the settlement does not count, make that
-        // estimate a few names high, hence the slack); every page's module names at most 2,000.
+        // that is not one of the page's own names). The kernel's own reads and those made after the first line (the
+        // entry's), which the settlement does not count in B, make that estimate up to 4 names high today, hence the
+        // slack of 6; every page's module names at most 2,000.
         const int slack = 6;
         var h = PagedHarness(null, Tolerant);
         var docs = Mf264History(h);
@@ -121,10 +122,14 @@ public sealed class CyclePageTests
             Assert.Equal(Keys([.. own, gr50]), LineRowReads(run.Result));
             var reads = run.Result.Steps.SelectMany(s => s.Reads).Select(r => r.Stream).ToHashSet();
             var ownRows = own.Count * 2;
-            var notices = reads.Count(s => s.Category == InventoryM2Streams.CostNoticeCategory);
-            var b = reads.Count - ownRows - notices;
+            // B: every name the run read that is not one of the page's own names. The page's own reads are its lines' two
+            // rows and the notice row of each distinct production order its lines name (the base holds the inboxes); every
+            // other read, cost notices of the members included, is B's.
+            var orderNotices = own.Select(l => l.Line.CostObject).OfType<CostObjectRef>().Distinct().Count();
+            var b = reads.Count - ownRows - orderNotices;
             var budget = Math.Max(2_000 - b, 500);
             var names = PageNames(own);
+            Record($"MF331 product budget, page {from}–{to}: B ≈ {b}, budget {budget}, names {names}");
             Assert.True(names <= budget + slack, $"Page {from}–{to}: {names} names against a budget of {budget} (B ≈ {b}).");
             if (run.Cursor is not null)
             {
