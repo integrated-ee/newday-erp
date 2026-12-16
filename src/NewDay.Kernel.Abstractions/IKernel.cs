@@ -243,6 +243,18 @@ public sealed record ExecutionResult(
 
     /// <summary>Every warning of every step, in order.</summary>
     public IReadOnlyList<TypedError> Warnings => Steps.SelectMany(s => s.Warnings).ToArray();
+
+    /// <summary>
+    /// True when the plan did not commit because of a condition of that moment, not of the command: an error
+    /// <see cref="KernelErrorCodes.LocksExhausted"/> (docs/specs/slice-4/period-close.md decision 18, "as with a
+    /// conflict"). A retry with the same ids may commit, so a caller that records refusals for good (a schedule's
+    /// Refused run, an auto-send refusal, an inbox hand-on refusal, a costing outcome) records nothing for such a result
+    /// and retries, as it does for an exception. False for a commit, a duplicate and every other refusal, including
+    /// <see cref="KernelErrorCodes.PlanTooLarge"/> (deterministic: the same plan on the same state is refused again).
+    /// </summary>
+    /// <remarks>Stub for the #318 tests (SIGNATURES-318.md): always false until implemented.</remarks>
+    [System.Diagnostics.CodeAnalysis.SuppressMessage("Performance", "CA1822:Mark members as static", Justification = "Stub for the #318 tests; the implementation reads the steps' errors.")]
+    public bool IsTransient => false;
 }
 
 /// <summary>A committed event with its position, as delivered to subscribers and async reactors.</summary>

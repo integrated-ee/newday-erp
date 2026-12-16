@@ -32,6 +32,24 @@ The errors the tests expect:
   contract name) and `locks` (the plan's lock count, which the tests take as the number of distinct names of the
   plan's simulation); not stored, so a retry with the same ids runs again.
 
+### Added after the code review (reviewer M1: decision 18's "as with a conflict")
+
+| File | Member | State |
+| --- | --- | --- |
+| `IKernel.cs` | `ExecutionResult.IsTransient` (`public bool`, get-only, computed like `Succeeded`) | stub: always `false` |
+
+`IsTransient` is true when the result did not commit and any of its errors (any step) has code `kernel.locks-exhausted`;
+false for a commit, a duplicate, a simulation and every other refusal, `kernel.plan-too-large` included (decision 17 is
+deterministic). It is the shared predicate for callers that record refusals for good: for a transient result they record
+nothing and retry (or throw for their subscriber to redeliver), as for an exception. The stub returns `false` instead of
+throwing, because a throwing getter would break the record's `ToString` and JSON serialization of every result.
+Tests: `tests/NewDay.Kernel.Tests/TransientResultTests.cs` (the predicate) and the behaviour of the callers:
+`tests/NewDay.Kernel.Tests/Scheduling/LocksExhaustedScheduleTests.cs` (ScheduleRunner),
+`tests/NewDay.Modules.EInvoicing.Tests/LocksExhaustedAutoSendTests.cs` (auto-send),
+`tests/NewDay.Modules.Documents.Inbox.Tests/LocksExhaustedHandOnTests.cs` (inbox hand-on, both workers) and
+`tests/NewDay.Modules.Inventory.Tests/B/LocksExhaustedCostingTests.cs` (CostingWorker). The caller tests do not require
+the callers to use `IsTransient`, only the behaviour.
+
 `SyncProjectionByKeys` semantics the tests rely on (`tests/NewDay.Kernel.Postgres.Tests/Modules/FootprintToyModules.cs`,
 `KeyedFoldToyModule`): `SyncFoldInput.Before` and `.After` are the appended stream's state before and after the event;
 the fold runs once per returned key with that key; a fold returning null removes the row; no key means no row written

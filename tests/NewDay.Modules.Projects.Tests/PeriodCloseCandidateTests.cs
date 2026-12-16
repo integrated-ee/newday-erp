@@ -184,6 +184,128 @@ public sealed class PeriodCloseCandidateTests
         Assert.All(PlanLines(kernel, BillingPlansRow), e => Assert.Equal(Bucket(e.Entry.ProjectCode), e.Bucket));
     }
 
+    // ---- PC79 with two projects in one row (reviewer M2 on #318) -------------------------------------------------------
+
+    private static readonly DateOnly Nov25 = new(2026, 11, 25);
+    private static readonly DateOnly Nov28 = new(2026, 11, 28);
+
+    /// <summary>The leaver's own close streams: none of them may be read once it can no longer block.</summary>
+    private static void AssertNotRead(ExecutionResult close, string project)
+    {
+        var reads = close.Steps.SelectMany(s => s.Reads).Select(r => r.Stream).ToHashSet();
+        Assert.DoesNotContain(reads, r => r == ProjectStreams.Project(Company, project) || r == ProjectStreams.Ledger(Company, project)
+            || r == ProjectStreams.Unbilled(Company, project) || r == ProjectStreams.WipAccounts(Company, project));
+    }
+
+    public static TheoryData<string, string> WipOpenLeavers => new()
+    {
+        { "P-1", "invoiced" }, { "P-12", "invoiced" }, { "P-1", "reversed" }, { "P-12", "reversed" },
+    };
+
+    [Theory]
+    [MemberData(nameof(WipOpenLeavers))]
+    public void PC79_two_projects_in_one_wip_open_row_one_leaves_and_the_other_still_blocks(string leaver, string how)
+    {
+        // [SCENARIO] PC79 / decision 19 with a shared bucket: P-1 and P-12 (both bucket 05) each have time dated 12 Nov,
+        // approved, nothing posted: both are listed in wip-open 05 (count 1, flag clear), ordinal order, and both block
+        // November. Then one leaves (its time invoiced on 20 Nov, or the entry reversed): the row lists exactly the other,
+        // which still blocks the close with project.wip-not-posted, as the full scan says; the leaver no longer blocks and
+        // is no longer read. Both orders (the first and the second entry of the row leaving). Finally the other leaves too
+        // and the row is empty and the close commits.
+        var stayer = leaver == "P-1" ? "P-12" : "P-1";
+        var bucket = Bucket("P-1");
+        Assert.Equal(bucket, Bucket("P-12")); // The givens are what the scenario needs: one row.
+        var entries = new Dictionary<string, Guid>(StringComparer.Ordinal) { ["P-1"] = Id(), ["P-12"] = Id() };
+        var kernel = NewKernel(
+        [
+            .. WipSetup(),
+            Tm("P-1"), Time(entries["P-1"], R1, Dev, Nov12, 1m, "Work", project: "P-1"), Approve(entries["P-1"]),
+            Tm("P-12"), Time(entries["P-12"], R1, Dev, Nov12, 1m, "Work", project: "P-12"), Approve(entries["P-12"]),
+        ]);
+
+        // Before: one row, both projects, ordinal order; both block.
+        Assert.Equal(
+            Json(new[] { new ProjectWipOpen("P-1", 1, false), new ProjectWipOpen("P-12", 1, false) }),
+            Json(kernel.State<ProjectWipOpenRow>(WipOpenRow(bucket))?.Projects));
+        AssertBlocked(kernel.Simulate(TestContexts.Default, CommandPlan.Of(Close(Nov1))), Nov30, "P-1", "P-12");
+
+        // One leaves.
+        _ = how == "invoiced"
+            ? Run(kernel, InvoiceTm(Nov20, Nov20, project: leaver))
+            : Run(kernel, new ReverseProjectEntry(Id(), entries[leaver]));
+
+        Assert.Equal(
+            Json(new[] { new ProjectWipOpen(stayer, 1, false) }),
+            Json(kernel.State<ProjectWipOpenRow>(WipOpenRow(bucket))?.Projects));
+        Assert.Equal(
+            Json(new[] { new { Bucket = bucket, Entry = new ProjectWipOpen(stayer, 1, false) } }),
+            Json(WipOpen(kernel).Select(e => new { e.Bucket, e.Entry })));
+        Assert.Equal([stayer], FullScan(kernel, ["P-1", "P-12"], Nov30));
+
+        var simulated = kernel.Simulate(TestContexts.Default, CommandPlan.Of(Close(Nov1)));
+        AssertBlocked(simulated, Nov30, stayer);
+        AssertNotRead(simulated, leaver);
+        Assert.Equal(Json(new[] { ExpectedBlocker(stayer, Nov30) }), Json(Blockers(kernel, Nov1, Nov30).Select(Shape)));
+        AssertBlocked(kernel.Execute(TestContexts.Default, CommandPlan.Of(Close(Nov1))), Nov30, stayer);
+
+        // The other leaves too: the row lists nobody and November closes.
+        _ = Run(kernel, InvoiceTm(Nov20, Nov20, project: stayer));
+        Assert.Empty(kernel.State<ProjectWipOpenRow>(WipOpenRow(bucket))?.Projects ?? []);
+        Assert.Empty(WipOpen(kernel));
+        AssertClosed(kernel.Execute(TestContexts.Default, CommandPlan.Of(Close(Nov1))), Nov1);
+    }
+
+    [Theory]
+    [InlineData("P-5")]
+    [InlineData("P-16")]
+    public void PC79_two_projects_in_one_plan_invoiced_row_one_leaves_and_only_it_blocks(string leaver)
+    {
+        // [SCENARIO] PC79 / decision 19 (d) with a shared bucket: P-5 and P-16 (both bucket 09) are fixed price with F1
+        // 5000.00 dated 20 Nov, each invoiced on 25 Nov: billing-plans 09 and plan-invoiced 09 list both, ordinal order, and
+        // neither blocks November. Then the leaver's invoice is credited on 28 Nov: plan-invoiced 09 lists exactly the other
+        // (billing-plans unchanged); the leaver now meets (d) and blocks the close, as the full scan says; the other still
+        // does not block and, not being a candidate, is not read. Both orders.
+        var stayer = leaver == "P-5" ? "P-16" : "P-5";
+        var bucket = Bucket("P-5");
+        Assert.Equal(bucket, Bucket("P-16")); // The givens are what the scenario needs: one row.
+        var kernel = NewKernel(
+        [
+            .. WipSetup(),
+            Fixed("P-5", new ProjectBillingPlanLine("F1", "November instalment", 5000.00m, Nov20)),
+            Fixed("P-16", new ProjectBillingPlanLine("F1", "November instalment", 5000.00m, Nov20)),
+        ]);
+        var invoices = new Dictionary<string, string>(StringComparer.Ordinal)
+        {
+            ["P-5"] = Invoice(Run(kernel, InvoicePlan("P-5", Nov25, "F1"))).No,
+            ["P-16"] = Invoice(Run(kernel, InvoicePlan("P-16", Nov25, "F1"))).No,
+        };
+        var both = Json(new[] { new ProjectPlanLines("P-16", ["F1"]), new ProjectPlanLines("P-5", ["F1"]) });
+
+        // Before: both listed in one row of each category; nobody blocks.
+        Assert.Equal(both, Json(kernel.State<ProjectPlanLinesRow>(BillingPlansRow(bucket))?.Projects));
+        Assert.Equal(both, Json(kernel.State<ProjectPlanLinesRow>(PlanInvoicedRow(bucket))?.Projects));
+        Assert.Empty(FullScan(kernel, ["P-5", "P-16"], Nov30));
+        AssertClosed(kernel.Simulate(TestContexts.Default, CommandPlan.Of(Close(Nov1))), Nov1);
+
+        // The leaver's invoice is credited: it leaves plan-invoiced (its F1 is uninvoiced now), the other stays.
+        _ = Run(kernel, CreditMemo(invoices[leaver], Nov28));
+
+        Assert.Equal(both, Json(kernel.State<ProjectPlanLinesRow>(BillingPlansRow(bucket))?.Projects));
+        Assert.Equal(
+            Json(new[] { new ProjectPlanLines(stayer, ["F1"]) }),
+            Json(kernel.State<ProjectPlanLinesRow>(PlanInvoicedRow(bucket))?.Projects));
+        Assert.Equal(
+            Json(new[] { new { Bucket = bucket, Entry = new ProjectPlanLines(stayer, ["F1"]) } }),
+            Json(PlanLines(kernel, PlanInvoicedRow).Select(e => new { e.Bucket, e.Entry })));
+        Assert.Equal([leaver], FullScan(kernel, ["P-5", "P-16"], Nov30));
+
+        var simulated = kernel.Simulate(TestContexts.Default, CommandPlan.Of(Close(Nov1)));
+        AssertBlocked(simulated, Nov30, leaver);
+        AssertNotRead(simulated, stayer);
+        Assert.Equal(Json(new[] { ExpectedBlocker(leaver, Nov30) }), Json(Blockers(kernel, Nov1, Nov30).Select(Shape)));
+        AssertBlocked(kernel.Execute(TestContexts.Default, CommandPlan.Of(Close(Nov1))), Nov30, leaver);
+    }
+
     // ---- PC80 ----------------------------------------------------------------------------------------------------------
 
     [Fact]
