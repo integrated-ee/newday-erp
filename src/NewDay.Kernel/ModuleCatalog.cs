@@ -767,25 +767,54 @@ public sealed partial class ModuleCatalog
     /// <summary>
     /// The synchronous projection rows an event changes. A row of a state-aware keyed projection (the
     /// <see cref="SyncFoldInput"/> overload of <c>IModuleBuilder.SyncProjectionByKeys</c>, docs/specs/slice-4/period-close.md
-    /// decision 20) is keyed by the stream's states before and after the event, so a caller that knows them passes them;
-    /// without them such a projection sees null states.
+    /// decision 20, ADR 0045) is keyed by the stream's states before and after the event, so every caller passes them.
     /// </summary>
     /// <param name="stream">The stream the event is appended to.</param>
     /// <param name="event">The event.</param>
-    /// <param name="before">The stream's state before the event (null for its first event, or when not known).</param>
-    /// <param name="after">The stream's state after the event, as its projection folds it (null when not known).</param>
-    public IEnumerable<StreamId> SyncProjectionRowsOf(StreamId stream, Event @event, object? before = null, object? after = null)
+    /// <param name="before">The stream's state before the event (null for its first event).</param>
+    /// <param name="after">The stream's state after the event, as its projection folds it.</param>
+    public IEnumerable<StreamId> SyncProjectionRowsOf(StreamId stream, Event @event, object? before, object? after)
     {
         ArgumentNullException.ThrowIfNull(@event);
-        if (!_syncProjectionsByEvent.TryGetValue(@event.GetType(), out var registrations))
+        return RowsOf(new SyncFoldInput(stream, @event, before, after), stateAware: true);
+    }
+
+    /// <summary>
+    /// The synchronous projection rows an event changes, for a caller that does not know the stream's states. Only
+    /// projections whose keys are a function of the stream and the event can be routed so: when a state-aware keyed
+    /// projection (ADR 0045) folds the event, this throws instead of routing it by null states; use
+    /// <see cref="SyncProjectionRowsOf(StreamId, Event, object, object)"/> with the states then.
+    /// </summary>
+    /// <param name="stream">The stream the event is appended to.</param>
+    /// <param name="event">The event.</param>
+    /// <exception cref="InvalidOperationException">A state-aware keyed projection folds the event.</exception>
+    public IEnumerable<StreamId> SyncProjectionRowsOf(StreamId stream, Event @event)
+    {
+        ArgumentNullException.ThrowIfNull(@event);
+        return RowsOf(new SyncFoldInput(stream, @event, null, null), stateAware: false);
+    }
+
+    /// <summary>True when a state-aware keyed projection (ADR 0045) folds <paramref name="event"/>: its rows depend on the stream's states.</summary>
+    /// <param name="event">The event.</param>
+    internal bool KeysReadStates(Event @event) =>
+        _syncProjectionsByEvent.TryGetValue(@event.GetType(), out var registrations) && registrations.Any(r => r.StateAwareKeys);
+
+    private List<StreamId> RowsOf(SyncFoldInput input, bool stateAware)
+    {
+        var rows = new List<StreamId>();
+        if (!_syncProjectionsByEvent.TryGetValue(input.Event.GetType(), out var registrations))
         {
-            return [];
+            return rows;
         }
 
-        var input = new SyncFoldInput(stream, @event, before, after);
-        var rows = new List<StreamId>();
         foreach (var registration in registrations)
         {
+            if (registration.StateAwareKeys && !stateAware)
+            {
+                throw new InvalidOperationException(
+                    $"Synchronous projection '{registration.Category}' keys {input.Event.GetType().Name} by the states of {input.Stream}; pass them to route it.");
+            }
+
             foreach (var key in registration.Keys(input).Distinct(StringComparer.Ordinal))
             {
                 rows.Add(StreamId.For(registration.Category, key));
@@ -1333,6 +1362,9 @@ public sealed partial class ModuleCatalog
     {
         /// <summary>True when the kernel keeps every version of every row (ADR 0036).</summary>
         public bool KeepVersions { get; init; }
+
+        /// <summary>True when the row keys read the stream's states before and after the event (ADR 0045).</summary>
+        public bool StateAwareKeys { get; init; }
     }
 
     /// <summary>A record directory: its category, the record category it lists and the group (row key) of a record.</summary>
@@ -1700,7 +1732,10 @@ public sealed partial class ModuleCatalog
 
             // The keys see the appended stream's states before and after the event (period-close decision 20, #318), so
             // one event can take an item out of one row and put it into another although it names neither.
-            var registration = new SyncProjectionRegistration(moduleName, category, typeof(TState), input => keys(input) ?? [], (k, s, input) => apply(k, (TState?)s, input));
+            var registration = new SyncProjectionRegistration(moduleName, category, typeof(TState), input => keys(input) ?? [], (k, s, input) => apply(k, (TState?)s, input))
+            {
+                StateAwareKeys = true,
+            };
             catalog._syncProjections[category] = registration;
             foreach (var type in eventTypes)
             {

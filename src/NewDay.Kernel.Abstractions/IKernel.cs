@@ -252,9 +252,8 @@ public sealed record ExecutionResult(
     /// and retries, as it does for an exception. False for a commit, a duplicate and every other refusal, including
     /// <see cref="KernelErrorCodes.PlanTooLarge"/> (deterministic: the same plan on the same state is refused again).
     /// </summary>
-    /// <remarks>Stub for the #318 tests (SIGNATURES-318.md): always false until implemented.</remarks>
-    [System.Diagnostics.CodeAnalysis.SuppressMessage("Performance", "CA1822:Mark members as static", Justification = "Stub for the #318 tests; the implementation reads the steps' errors.")]
-    public bool IsTransient => false;
+    public bool IsTransient =>
+        !Committed && Steps.Any(s => s.Errors.Any(e => string.Equals(e.Code, KernelErrorCodes.LocksExhausted, StringComparison.Ordinal)));
 }
 
 /// <summary>A committed event with its position, as delivered to subscribers and async reactors.</summary>

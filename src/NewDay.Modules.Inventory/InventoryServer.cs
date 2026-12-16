@@ -254,7 +254,7 @@ internal sealed partial class CostingService(IServiceProvider services, ILogger<
     /// <summary>A kernel conflict or a database error, also when wrapped: it may pass on the next delivery.</summary>
     private static bool IsTransient(Exception exception) => exception switch
     {
-        KernelConflictException or NpgsqlException => true,
+        KernelConflictException or TransientResultException or NpgsqlException => true,
         { InnerException: { } inner } when !ReferenceEquals(inner, exception) => IsTransient(inner),
         _ => false,
     };

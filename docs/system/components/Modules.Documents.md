@@ -261,6 +261,18 @@ channel: mailbox, file-drop or upload). Inbound mail and the hand-on store the e
 `InboxMailboxes.AssignMissingAsync` assigns no address to an archived company. Workers that follow events (rendering,
 email, inbox hand-on) and the seller details upgrade run as the system and are not gated.
 
+## Transient kernel answers (#318)
+
+A `kernel.locks-exhausted` answer ([period close](../../specs/slice-4/period-close.md) decision 18, "as with a conflict") is not a refusal of the command, so these workers
+record nothing for it and throw `TransientResultException` (`ThrowIfTransient`):
+- **Inbox hand-on** (`InboxHandOnRunner`, both the e-invoice and the bank worker): the hand-on command's answer and the
+  `inbox.record-hand-on-refusal` that would record a refusal. No `InboxHandOnRefused`, the item stays new, and the
+  hand-on service delivers the event again (counted toward IN95's attempts, as a kernel conflict is).
+- **Inbound mail** (`InboundMailWorker`): the receive of a part is a Retry, not Skipped; the message stays listed.
+- **Rendering and email** (`DocumentRenderWorker`, `DocumentEmailWorker`): recording the PDF, the render failure or the
+  email outcome throws it instead of an `InvalidOperationException`; the render and email hosts count it as transient
+  (retried without an attempt limit, like `KernelConflictException`).
+
 ## Known limits and follow-ups
 
 - Only sales invoices and credit memos render. Quotes, orders and purchase documents have no printable document.

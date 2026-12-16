@@ -180,6 +180,12 @@ public sealed class RecordingReadContext : IReadContext
         return rows;
     }
 
+    /// <summary>
+    /// Counts <paramref name="series"/> in the plan's footprint before its definition or last sequence is served; throws
+    /// <see cref="PlanFootprintExceededException"/> when that would take the plan over its limit.
+    /// </summary>
+    internal void CountSeries(string series) => Footprint?.Series(series);
+
     /// <summary>Records a number draw from <paramref name="series"/>, starting after the committed sequence <paramref name="lastSequence"/>.</summary>
     internal void RecordNumber(string series, long lastSequence)
     {

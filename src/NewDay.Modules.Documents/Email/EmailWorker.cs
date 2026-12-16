@@ -257,6 +257,7 @@ public sealed class DocumentEmailWorker
                 $"Send the email after {recorded.ContractName}",
                 [new SourceReference("event", string.Create(CultureInfo.InvariantCulture, $"{recorded.Stream}@{recorded.Version}"))]) { Vouched = true });
         var result = await _kernel.ExecuteAsync(context, command, cancellationToken).ConfigureAwait(false);
+        TransientResultException.ThrowIfTransient(result);
         if (result.Duplicate || (!result.Succeeded && result.Errors.Any(e => e.Code is EmailErrors.AlreadyRecorded or KernelErrorCodes.CommandIdReused)))
         {
             return false;

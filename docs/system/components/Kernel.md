@@ -847,7 +847,8 @@ Spec [period close §6](../../specs/slice-4/period-close.md) (decisions 17 and 1
   `InMemoryKernel.MaxPlanFootprint` (init), the host's `Kernel:MaxPlanFootprint`; both kernels report it as
   `IPlanLimits.MaxPlanFootprint`. A value below 1 is refused at construction.
 - **Counting while deciding** (`PlanRunner.Decide`, `PlanFootprint`): one counter per decide, shared by every step. The
-  `RecordingReadContext` touches it on each stream load, number draw and balance read (the calendar); after a step's
+  `RecordingReadContext` touches it on each stream load, number draw (counted before the series is looked up or its
+  last sequence read, `CountSeries`) and balance read (the calendar); after a step's
   events and records are applied to the overlay, the written streams and the rows they folded into are added. A read
   that would add name limit + 1 throws `PlanFootprintExceededException` (Kernel.Abstractions), which the rule engine,
   the policy facts and the Wasm host let through; the runner catches it, drops the step's partial result and refuses
@@ -862,25 +863,45 @@ Spec [period close §6](../../specs/slice-4/period-close.md) (decisions 17 and 1
   the transaction back and refuses the plan `kernel.locks-exhausted` (field null, rule `lock-table-full`, no suggestion,
   args `command`, the first step's contract name, and `locks`, the number of advisory locks the attempt needed). It
   stores nothing, so the same ids run the plan again once the table has room; the kernel logs a warning
-  (event id 3 `LocksExhausted`). Nothing throws to the caller (PC76).
+  (event id 3 `LocksExhausted`). Nothing throws to the caller (PC76). The catch covers the whole call: the stored-result
+  lookup and every attempt (one `LockProgress` per call, reset per attempt, so a 53200 in a later attempt's snapshot
+  reads reports the lock count of the attempt before). When the table is full before any lock set of the plan is known
+  (the first attempt's phase-1 reads) `locks` is left out. `SimulateAsync` maps a 53200 whose hint names
+  `max_locks_per_transaction` to the same refusal (mode simulate, no `locks`: a simulation takes no advisory locks).
+- **Transient, not a refusal of the command** (decision 18, "as with a conflict"): `ExecutionResult.IsTransient` is
+  true for a result that did not commit and has a `kernel.locks-exhausted` error on any step; false for a commit, a
+  duplicate and every other refusal, `kernel.plan-too-large` included. A caller that records a refusal for good does
+  not record such a result: the `ScheduleRunner` records nothing and leaves the occurrence due (the next tick runs it
+  under the same plan id); workers and subscribers throw `TransientResultException` (Kernel.Abstractions,
+  `TransientResultException.ThrowIfTransient(result)`), the same way a `KernelConflictException` propagates, so the
+  event is delivered again. The hosts' transient-failure predicates (costing, production costing, number-series
+  index, render and email retries) count it as transient. The callers changed are listed in the module pages
+  (EInvoicing, Documents, Inventory, Manufacturing, Finance, TaxReturns).
 - **Measured footprints** (decision 17, with §7 and #301 in place; the #318 limit and performance tests excluded):
   the whole solution's tests on 14 Dec 2026 (both kernels, the demo data runs included) gave, per command, at most
   10,009 for `bank-statement.import` (`BankLargeStatementTests`, 5,000 lines: 5,000 `bank.entry` streams and 5,000
   `bank.entry-reference` rows), 5,098 for `period.close` (`CycleLateCostTests` MF264: 2,507 `inventory.cost-movement`
   and 2,507 `inventory.cost-cycle-line` streams read by the inventory close blocker), 5,069 for `cost.settle-cycle`
   (the same 2,500-line cycle), 4,006 for `cost.adjust`, 2,023 for `production.post-consumption`, 1,515 for
-  `stock.post-receipt`; every other command stayed under 1,100. Twice the maximum is above 5,000, so the default is
-  not settled: it waits for Villem's decision on #318 (spec decision 17), and until then those tests are refused
-  `kernel.plan-too-large` at the default. The migration tool's plans were not replayed (not available locally).
+  `stock.post-receipt`; every other command stayed under 1,100. Villem decided on 16 Dec 2026 (#318, spec decision
+  17): the default stays 5,000 and the ceiling 7,800; the plans above the default are split instead, the bank statement
+  import by a line cap (#787) and the cost-cycle settlement (and with it the inventory close blocker's read) into pages
+  (#788), which land together with #318. The migration tool's plans were not replayed (not available locally).
 
 ## Synchronous projections keyed on the stream's state (#318)
 
 `IModuleBuilder.SyncProjectionByKeys<TState>(category, eventTypes, keys, apply)` with a `SyncFoldInput` key function
 and fold (spec [period close](../../specs/slice-4/period-close.md) decision 20): the kernel hands both the stream, the
 event and the stream's state before and after the event (`ModuleCatalog.SyncProjectionRowsOf(stream, event, before,
-after)`), so one event can move an item from one row to another and a key function returns no key for an event that
-changes nothing a row stores. `PlanRunner` folds the states while it checks a step's decision, so the keys are validated
-with the same input the commit folds with; `KernelRebuild.SyncProjectionRows` (replay, `RebuildProjectionsAsync`,
-first-use build) computes the states before the keys. A category registered after history exists is folded on first
+after)`, both required), so one event can move an item from one row to another and a key function returns no key for an
+event that changes nothing a row stores. Decision record: [ADR 0045](../../adr/0045-state-aware-projection-keys.md).
+The two-argument `SyncProjectionRowsOf(stream, event)`, for a caller that does not know the states, throws
+`InvalidOperationException` when a state-aware projection folds the event instead of routing it by null states.
+`PlanRunner.CheckDecision` folds the states while it checks a step's decision, so the keys are validated with the same
+input the commit folds with; it folds a stream's events only when an event of it reaches a state-aware projection
+(`ModuleCatalog.KeysReadStates`), so other decisions fold nothing there, and only the key routing is inside the
+`ArgumentException` catch that answers `kernel.invalid-projection-key` (a fold that throws is a bug and surfaces).
+`KernelRebuild.SyncProjectionRows` (replay, `RebuildProjectionsAsync`, first-use build) computes the states before the
+keys. A category registered after history exists is folded on first
 use like any other (`PendingBuild`), with no schema migration. The first users are the Projects close rows
 ([Modules.Projects](Modules.Projects.md)).

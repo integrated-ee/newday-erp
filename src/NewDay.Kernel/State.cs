@@ -151,11 +151,6 @@ public sealed class OverlayStateView : IStateView
         return pending;
     }
 
-    /// <summary>The synchronous projection rows an event will change; none for an event no projection folds.</summary>
-    /// <param name="stream">The stream the event is appended to.</param>
-    /// <param name="event">The event.</param>
-    public IEnumerable<StreamId> ProjectionRowsOf(StreamId stream, Event @event) => _catalog.SyncProjectionRowsOf(stream, @event);
-
     /// <summary>Saves a new version of a versioned master-data record: the whole new state, version plus one.</summary>
     /// <param name="record">The record; its category must be a record category.</param>
     /// <param name="state">The new state; not null.</param>

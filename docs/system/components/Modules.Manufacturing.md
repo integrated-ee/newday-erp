@@ -723,6 +723,13 @@ movements and stock. The other records use the kernel's key-form probe.
 [company-archive](../../specs/company-archive.md) CA43: the period-end pass of `ProductionCostingWorker` leaves an archived company out (read in the same committed
 read as its day). Production costing that follows a committed event is not stopped.
 
+## Transient kernel answers (#318)
+
+A `kernel.locks-exhausted` answer ([period close](../../specs/slice-4/period-close.md) decision 18, "as with a conflict") to any of `ProductionCostingWorker`'s commands
+(the production cost batches, `production.settle-variances`, `production.settle-fixed-overhead`) is not a Refused
+outcome: the worker throws `TransientResultException`, and the production costing service counts it as transient (the
+event is delivered again up to `TransientAttempts`; the period-end pass logs it and runs again on its next tick).
+
 ## Known limits and follow-ups
 
 - M4: a cost line shared over several outputs is split per output total first and then by element (MF95), so the

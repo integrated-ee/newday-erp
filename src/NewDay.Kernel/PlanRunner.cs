@@ -1139,6 +1139,9 @@ public sealed class PlanRunner
             {
                 foreach (var request in decision.NumberRequests)
                 {
+                    // Counted before the series is looked up or its last sequence read, so the draw that would take the
+                    // plan over its footprint limit is not served (decision 17).
+                    reads.CountSeries(request.Series);
                     var series = numbers.Find(request.Series);
                     if (series is null)
                     {
@@ -1310,8 +1313,11 @@ public sealed class PlanRunner
         var errors = new List<TypedError>();
 
         // The appended streams' states as the decision's events fold them, so a projection keyed by the states before and
-        // after an event (decision 20) is checked with the keys the commit gives it.
+        // after an event (decision 20, ADR 0045) is checked with the keys the commit gives it. Only an event such a
+        // projection folds needs them: the other events of its stream wait in `unfolded` until one does, so a decision
+        // without one folds nothing here (the overlay folds every event when the step is appended).
         var folded = new Dictionary<StreamId, object?>();
+        var unfolded = new Dictionary<StreamId, List<Event>>();
         for (var i = 0; i < decision.Events.Count; i++)
         {
             var emitted = decision.Events[i];
@@ -1373,12 +1379,29 @@ public sealed class PlanRunner
             }
             else
             {
+                var stream = emitted.Stream;
+                Func<IEnumerable<StreamId>> rows;
+                if (_catalog.KeysReadStates(emitted.Event))
+                {
+                    var before = folded.TryGetValue(stream, out var seen) ? seen : state.Load(stream).State;
+                    if (unfolded.Remove(stream, out var earlier))
+                    {
+                        before = earlier.Aggregate(before, (s, e) => _catalog.Apply(stream, s, e));
+                    }
+
+                    var after = _catalog.Apply(stream, before, emitted.Event);
+                    folded[stream] = after;
+                    rows = () => _catalog.SyncProjectionRowsOf(stream, emitted.Event, before, after);
+                }
+                else
+                {
+                    (unfolded.TryGetValue(stream, out var waiting) ? waiting : unfolded[stream] = []).Add(emitted.Event);
+                    rows = () => _catalog.SyncProjectionRowsOf(stream, emitted.Event);
+                }
+
                 try
                 {
-                    var before = folded.TryGetValue(emitted.Stream, out var seen) ? seen : state.Load(emitted.Stream).State;
-                    var after = _catalog.Apply(emitted.Stream, before, emitted.Event);
-                    folded[emitted.Stream] = after;
-                    _ = _catalog.SyncProjectionRowsOf(emitted.Stream, emitted.Event, before, after).ToArray();
+                    _ = rows();
                 }
                 catch (ArgumentException e)
                 {

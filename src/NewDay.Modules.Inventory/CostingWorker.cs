@@ -235,6 +235,7 @@ public sealed class CostingWorker
                 var period = plan.Period.ToString("yyyy-MM", CultureInfo.InvariantCulture);
                 var commandId = DerivedIds.For(_tenant, "inventory.cost-cycle", Text(company), plan.CycleKey, period, plan.Fingerprint, plan.Cursor is { } cursor ? Text(cursor) : "-");
                 var result = await _kernel.ExecuteAsync(context, CommandPlan.Of(new SettleCostCycle(commandId, plan.CycleKey, plan.Period, plan.UseFixedValues)), cancellationToken).ConfigureAwait(false);
+                TransientResultException.ThrowIfTransient(result); // as a conflict: the pass runs again (decision 18)
                 var error = result.Errors.Count > 0 ? result.Errors[0] : null;
                 var outcome = result switch
                 {
@@ -321,6 +322,10 @@ public sealed class CostingWorker
     private async Task<CostBatchAttempt> SendAsync(CommandContext context, AdjustCost command, long from, long to, CancellationToken cancellationToken)
     {
         var result = await _kernel.ExecuteAsync(context, CommandPlan.Of(command), cancellationToken).ConfigureAwait(false);
+
+        // kernel.locks-exhausted is of the moment (period-close decision 18): not a Refused outcome, which would leave the
+        // item pending until its next movement; thrown, as a conflict is, for the subscriber to deliver the event again.
+        TransientResultException.ThrowIfTransient(result);
         var error = result.Errors.Count > 0 ? result.Errors[0] : null;
         var outcome = result switch
         {

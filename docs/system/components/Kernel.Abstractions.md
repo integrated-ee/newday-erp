@@ -422,6 +422,14 @@ inside a handler or the gate, so it joins the read set), the gate's error, and f
 `ArchivedAsync` (every archived company of a tenant, paged), `IsArchivedAsync` and `LeaveArchivedOutAsync` (the one
 filter every pass the system starts on its own uses).
 
+## Transient results (#318)
+
+`ExecutionResult.IsTransient`: true when the plan did not commit and a step has a `kernel.locks-exhausted` error
+([period close](../../specs/slice-4/period-close.md) decision 18, "as with a conflict"); false for a commit, a duplicate, a simulation that succeeded and every other refusal,
+`kernel.plan-too-large` included. `TransientResultException` (standard constructors, plus one from the result, which it
+keeps as `Result`) and `TransientResultException.ThrowIfTransient(result)` are how a worker that records refusals for
+good hands such a result back to its subscriber for a redelivery; see [Kernel](Kernel.md).
+
 ## Known limits and follow-ups
 
 - `ActorKind.Plugin` exists but no plugin runtime does.

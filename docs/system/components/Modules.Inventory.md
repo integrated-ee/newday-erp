@@ -618,6 +618,14 @@ COST1–COST74 of part B (under `B/`). The host scenarios, COST75 (the hosted wo
 [company-archive](../../specs/company-archive.md) CA43: the cycle pass of `CostingWorker` (cyclic production contracts settled when their cycle ends) leaves an
 archived company out: its cycle plans are not asked for. Costing that follows a committed movement is not stopped.
 
+## Transient kernel answers (#318)
+
+A `kernel.locks-exhausted` answer ([period close](../../specs/slice-4/period-close.md) decision 18, "as with a conflict") to `cost.adjust` is not a Refused outcome (which
+would leave the item and location pending until its next movement, and period close blocked): `CostingWorker` throws
+`TransientResultException`, wrapped in `CostingFailedException` like any failure of the loop, and the costing service
+counts it as transient (delivered again up to `TransientAttempts`). The cycle settlement pass throws it the same way
+for `cost.settle-cycle`, so the pass runs again on its next tick.
+
 ## Known limits and follow-ups
 
 - Costing has no month-end default list of commands allowed in a soft-closed period (costing.md open question 6); a
