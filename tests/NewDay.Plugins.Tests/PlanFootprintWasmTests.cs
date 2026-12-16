@@ -16,7 +16,9 @@ namespace NewDay.Plugins.Tests;
 /// reads of given names, otherwise a new one". It cannot (each hook reads at most one account), and no Rust toolchain is
 /// available to build a new fixture here, so the same claim is tested with the existing <c>validate_deposit</c> validator
 /// (it reads <c>toy.account/{accountNo}</c> through the host before the handler runs) on a plan of 25 deposits into 25
-/// accounts: the read that makes the footprint 21 is the Wasm host read of step 20's account.
+/// accounts: the read that makes the footprint 21 is the Wasm host read of step 20's account. Erratum item 9 (#318) makes
+/// this the scenario's given: validators run before the handler, so the refused step is step 20 (19 accounts and the
+/// kernel's <c>company-archive</c> read make 20 names; step 20's account is the 21st).
 /// </remarks>
 public sealed class PlanFootprintWasmTests
 {
@@ -51,9 +53,10 @@ public sealed class PlanFootprintWasmTests
     [Fact]
     public void PC92_a_wasm_validator_whose_host_read_goes_over_the_limit_is_refused_plan_too_large_not_host_function_failed()
     {
-        // [SCENARIO] PC92 (ii): limit 20; execute and simulate are refused kernel.plan-too-large (rule plan-footprint,
-        // limit 20, command toy.deposit: the step's contract name), never plugin.host-function-failed,
-        // kernel.rule-provider-failed or kernel.policy-facts-failed; nothing written.
+        // [SCENARIO] PC92 (ii), as erratum item 9 gives it: validate_deposit on a plan of 25 deposits into 25 accounts,
+        // limit 20; execute and simulate are refused kernel.plan-too-large (rule plan-footprint, limit 20, command
+        // toy.deposit: the step's contract name) at step 20, whose validator's host read of A20 is the 21st name; never
+        // plugin.host-function-failed, kernel.rule-provider-failed or kernel.policy-facts-failed; nothing written.
         var (plugin, kernel) = Start(Limit);
         using var _ = plugin;
         var logBefore = kernel.Log.Count;
@@ -69,8 +72,11 @@ public sealed class PlanFootprintWasmTests
             Assert.Equal((KernelErrorCodes.PlanTooLarge, (string?)null, "plan-footprint"), (error.Code, error.Field, error.Rule));
             Assert.Null(error.Suggestion);
             Assert.Equal(("20", "toy.deposit"), (error.Args!["limit"], error.Args["command"]));
-            Assert.True(result.Steps.Count < 25, "The plan stops at the step that goes over the limit.");
+            Assert.Equal(20, result.Steps.Count); // The plan stops at step 20, the step that goes over the limit.
+            Assert.Equal(No(20), Assert.IsType<Deposit>(result.Steps[^1].Command).AccountNo);
+            Assert.All(result.Steps.Take(19), s => Assert.True(s.Succeeded));
             Assert.Empty(result.Steps[^1].Reads);
+            Assert.Empty(result.Steps[^1].Events);
         }
 
         Assert.Equal(Canon(simulated), Canon(executed));

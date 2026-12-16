@@ -29,7 +29,8 @@ public sealed class DefaultSettingsPostgres : PostgresFixture, IAsyncLifetime
 /// docs/specs/slice-4/period-close.md §9 (#318), the scale guard on PostgreSQL: <c>period.close</c> with every shipped
 /// module (<see cref="global::NewDay.Server.Distribution.Modules"/>) on a server with default settings. The close's
 /// advisory locks at commit (counted in the <c>BeforeCommit</c> hook) grow with the projects and items that can still
-/// block, never with history (PC89, PC94) and by at most the per-candidate costs of decisions 19 and 20 (PC90); a close
+/// block, never with history (PC89, with November's own settlements counted apart as erratum item 4 says; PC94) and by
+/// at most the per-candidate costs of decision 19 and #301 (PC90); a close
 /// over the footprint limit is refused before any lock (PC91); and the issue's reproduction commits within an absolute
 /// bound (PC95, performance run). The read-set sizes, lock counts and timings are written to the test output.
 /// <para>
@@ -250,6 +251,14 @@ public sealed class PeriodCloseScalePostgresTests(DefaultSettingsPostgres postgr
         await AssertHistoryAddsNoLocksAsync(performance: true);
     }
 
+    /// <summary>
+    /// Erratum item 4 (#318): the foreign-currency items that are not open now, were posted on or before E and have an event
+    /// dated from month(E) on, which #301 reads once each as it reads each open item. Taken from the givens, not measured:
+    /// of §9's history these are the USD invoices posted 5 Nov and paid 20 Nov (the October ones have no event from
+    /// November on).
+    /// </summary>
+    private static int SettledFromMonthOfE(Shape shape) => shape.PaidNov20;
+
     private async Task AssertHistoryAddsNoLocksAsync(bool performance)
     {
         await using var harness = await Harness.StartAsync(postgres);
@@ -266,9 +275,14 @@ public sealed class PeriodCloseScalePostgresTests(DefaultSettingsPostgres postgr
         var bigClosed = AssertCommitted(bigRun);
         Assert.Equal(Json(smallClosed.Warnings), Json(bigClosed.Warnings));
         var (smallLocks, bigLocks) = (smallRun.LocksAtCommit!.Value, bigRun.LocksAtCommit!.Value);
+
+        // Erratum item 4: B ≤ S + a + 64, a counting November's own settlements apart from history (B 50, or 200 in the
+        // performance run; S 0).
+        var a = SettledFromMonthOfE(Big(performance)) - SettledFromMonthOfE(Small(performance));
+        Assert.Equal(performance ? 200 : 50, a);
         Assert.True(
-            bigLocks <= smallLocks + LockSlack,
-            Inv($"B's close held {bigLocks} advisory locks at commit, S's {smallLocks}: its history may add at most {LockSlack}. {bigRun.Line()}"));
+            bigLocks <= smallLocks + a + LockSlack,
+            Inv($"B's close held {bigLocks} advisory locks at commit, S's {smallLocks}: November's {a} settled items may add {a} and the rest of its history at most {LockSlack}. {bigRun.Line()}"));
     }
 
     // ---- PC90 ----------------------------------------------------------------------------------------------------------
@@ -376,19 +390,22 @@ public sealed class PeriodCloseScalePostgresTests(DefaultSettingsPostgres postgr
         // [SCENARIO] PC95: one company with 100 active projects, 2,900 idle projects and 2,000 open USD invoices. Commits,
         // the preview equals the execution, nothing is thrown, locks at commit ≤ fixed + 4 × 100 + 1 × 2,000 + 64, where
         // fixed is the locks at commit of a company with the same set-up and no projects or invoices, in the same run.
+        // Erratum item 4 adds one lock per item not open now with an event from month(E) on: none in this reproduction.
         await using var harness = await Harness.StartAsync(postgres);
         await LogServerSettingsAsync(harness.Database);
         var empty = NewContext();
         var issue = NewContext();
+        var shape = new Shape(Active: 100, Open: 2_000, Idle: 2_900);
         await GivenAsync(harness.Kernel, empty, new Shape(Active: 0, Open: 0), "fixed");
-        await GivenAsync(harness.Kernel, issue, new Shape(Active: 100, Open: 2_000, Idle: 2_900), "issue");
+        await GivenAsync(harness.Kernel, issue, shape, "issue");
 
         var fixedRun = Report(await harness.CloseAsync(empty, "fixed"));
         var run = Report(await harness.CloseAsync(issue, "issue"));
 
         _ = AssertCommitted(fixedRun);
         _ = AssertCommitted(run);
-        var bound = fixedRun.LocksAtCommit!.Value + (4 * 100) + (1 * 2_000) + LockSlack;
+        Assert.Equal(0, SettledFromMonthOfE(shape));
+        var bound = fixedRun.LocksAtCommit!.Value + (4 * 100) + (1 * 2_000) + SettledFromMonthOfE(shape) + LockSlack;
         Assert.True(run.LocksAtCommit!.Value <= bound, Inv($"The close held {run.LocksAtCommit} advisory locks at commit, more than {bound}. {run.Line()}"));
     }
 
@@ -445,7 +462,7 @@ public sealed class PeriodCloseScalePostgresTests(DefaultSettingsPostgres postgr
         await RunAsync(kernel, context, ApplyPack());
         await RunAsync(kernel, context, [NewCustomer(), NewCalendar(), NewR1(), .. WipSetup()]);
 
-        // USD at 0.92 on 1 Nov and 30 Nov (§9); also from 1 Oct, which the history's October invoices and payments need.
+        // USD at 0.92 on 1 Nov and 30 Nov (§9) and from 1 Oct (erratum item 11: the history posts and pays USD in October).
         await RunAsync(
             kernel,
             context,

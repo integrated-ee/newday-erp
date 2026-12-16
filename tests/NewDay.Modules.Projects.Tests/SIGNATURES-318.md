@@ -8,7 +8,7 @@ The implementer:
 - enforces the footprint (decision 17) in `PlanRunner` (both kernels), with `IPlanLimits.MaxPlanFootprint`, and in
   `PostgresKernel` from phase 1, before any hook or advisory lock;
 - turns SQLSTATE 53200 at lock time into `kernel.locks-exhausted` (decision 18), not stored as the plan's result;
-- implements `IModuleBuilder.SyncProjectionByKeys` (decision 20's state-aware keyed overload) in the module catalog,
+- implements `IModuleBuilder.SyncProjectionByKeys` (decision 20's state-aware keyed overload, which the erratum keeps) in the module catalog,
   `PlanRunner`'s overlay, `KernelHistory` and `RebuildProjectionsAsync`, and in the in-memory kernel;
 - registers decision 19's five projects categories with the row types below and rewrites `WipCloseBlockers` to read
   candidates only;
@@ -74,8 +74,9 @@ FNV-1a over the code's UTF-16 code units, modulo 16, two digits); company keys a
 The spec lets the implementer rename the categories (decision 19, logged on #194); a rename changes the constants and
 nothing in the tests.
 
-## Not stubbed (left out of the tests, see the test author's report)
+## Not stubbed (withdrawn by the spec's erratum after #301)
 
 Decision 20's `ledger.fx-open`, `ledger.fx-closed` and `ledger.fx-closed-months` rows (PC83's ledger part, PC84's and
-PC85's row assertions, PC88) and PC96: main's #301 (month-end §6, decisions 21–28) shipped `ledger.open-items` and
-`ledger.item-activity` for the same purpose, and revalues items posted before the first period, which PC96 contradicts.
+PC85's row assertions, PC88) are withdrawn (erratum items 1 and 2): #301 (month-end §6, decisions 21–28) shipped
+`ledger.open-items` and `ledger.item-activity` for the same purpose, and its scenarios cover those assertions. PC96 is
+withdrawn (erratum item 3; G56 governs) and has no test.

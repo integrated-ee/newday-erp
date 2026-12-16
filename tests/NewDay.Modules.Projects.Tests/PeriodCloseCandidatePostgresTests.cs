@@ -1,3 +1,4 @@
+using CsCheck;
 using Npgsql;
 using NewDay.Kernel;
 using NewDay.Kernel.Postgres;
@@ -9,8 +10,10 @@ namespace NewDay.Modules.Projects.Tests;
 
 /// <summary>
 /// docs/specs/slice-4/period-close.md §7 (#318) on PostgreSQL: a change that makes a project a candidate between the
-/// close's phases makes the close rerun and refuse (PC82), and the candidate rows rebuild identically, also after a
-/// refold of a database written without them (PC83, decision 21). Needs Docker.
+/// close's phases makes the close rerun and refuse (PC82), and the candidate rows rebuild identically on PC78's and PC81's
+/// givens, also in a database written without them (PC83; erratum items 2 and 6: only §7's <c>projects.*</c> rows, and
+/// no schema migration: the kernel folds a registered synchronous category <c>sync_projection</c> does not list before
+/// its first command). Needs Docker.
 /// </summary>
 public sealed class PeriodCloseCandidatePostgresTests(ProjectsPostgres postgres) : IClassFixture<ProjectsPostgres>
 {
@@ -141,12 +144,58 @@ public sealed class PeriodCloseCandidatePostgresTests(ProjectsPostgres postgres)
     }
 
     [Fact]
-    public async Task PC83_a_database_written_without_the_rows_gets_them_before_its_first_command_and_the_close_sees_every_blocker()
+    public async Task PC83_rebuilding_the_projections_after_random_PC81_histories_gives_the_rows_the_commits_wrote()
     {
-        // [SCENARIO] PC83 (refold, decision 21): a database written by the previous version (the five categories' rows
-        // removed and the categories marked for a refold, as the schema migration marks them) started with the new
-        // modules builds the rows before its first command, identical to what the commits wrote; period.close November
-        // then gives the full scan's result (PC78: P-1 to P-5).
+        // [PROPERTY] PC83 (PostgreSQL, PC81's givens, erratum item 2): a few random histories of PC81 (three projects of
+        // random methods, then billing plan changes, time and expenses recorded, approved, rejected and reversed,
+        // milestones completed, invoices and credit memos, WIP postings and moved setups), each in a database of its own;
+        // RebuildProjectionsAsync and replay give every row of the five categories identical (key, content, version) to
+        // what the commits wrote. A refused plan is part of the history (it writes nothing).
+        var (histories, withRows) = (0, 0);
+        await PeriodCloseCandidatePropertyTests.Histories.SampleAsync(
+            async history =>
+            {
+                await using var kernel = await PostgresKernel.CreateAsync(await postgres.CreateDatabaseAsync(), AllModules(), cancellationToken: Ct);
+                _ = await RunAsync(kernel, [.. Resources(), .. PeriodCloseCandidatePropertyTests.CompanyGivens()]);
+                foreach (var plan in history)
+                {
+                    _ = await kernel.ExecuteAsync(TestContexts.Default, CommandPlan.Of([.. plan.DistinctBy(c => c.CommandId)]), Ct);
+                }
+
+                var written = Rows(await kernel.StreamsAsync(Ct));
+
+                _ = await kernel.RebuildProjectionsAsync(Ct);
+
+                Assert.Equal(written, Rows(await kernel.StreamsAsync(Ct)));
+                Assert.Equal(written, Rows(await kernel.ReplayAsync(Ct)));
+                histories++;
+                withRows += written == "[]" ? 0 : 1;
+            },
+            iter: 4,
+            threads: 1);
+        Assert.True(histories >= 4, "Every sampled history ran.");
+        Assert.True(withRows > 0, "At least one sampled history wrote candidate rows, so the comparison is not vacuous.");
+    }
+
+    /// <summary>How a database written by the previous version lacks the rows (erratum item 6).</summary>
+    public enum Pc83Written
+    {
+        /// <summary>The rows are missing and <c>sync_projection</c> does not list the categories (the previous version never folded them).</summary>
+        NotListed,
+
+        /// <summary>The rows are missing and the categories are listed but marked for a refold.</summary>
+        MarkedForRefold,
+    }
+
+    [Theory]
+    [InlineData(Pc83Written.NotListed)]
+    [InlineData(Pc83Written.MarkedForRefold)]
+    public async Task PC83_a_database_written_without_the_rows_gets_them_before_its_first_command_and_the_close_sees_every_blocker(Pc83Written lacking)
+    {
+        // [SCENARIO] PC83 (restart, erratum item 6): a database written by the previous version (the five categories' rows
+        // missing, and the categories either not listed in sync_projection or marked for a refold; no schema migration)
+        // started with the new modules builds the rows before its first command, identical to what the commits wrote;
+        // period.close November then gives the full scan's result (PC78: P-1 to P-5).
         var database = await postgres.CreateDatabaseAsync();
         string written;
         await using (var before = await PostgresKernel.CreateAsync(database, AllModules(), cancellationToken: Ct))
@@ -160,8 +209,9 @@ public sealed class PeriodCloseCandidatePostgresTests(ProjectsPostgres postgres)
             await using var remove = db.CreateCommand("DELETE FROM stream WHERE category = ANY($1)");
             remove.Parameters.Add(new NpgsqlParameter { Value = Categories });
             _ = await remove.ExecuteNonQueryAsync(Ct);
-            await using var mark = db.CreateCommand(
-                "INSERT INTO sync_projection (category, built_at) SELECT unnest($1::text[]), '-infinity' ON CONFLICT (category) DO UPDATE SET built_at = '-infinity'");
+            await using var mark = db.CreateCommand(lacking == Pc83Written.NotListed
+                ? "DELETE FROM sync_projection WHERE category = ANY($1)"
+                : "INSERT INTO sync_projection (category, built_at) SELECT unnest($1::text[]), '-infinity' ON CONFLICT (category) DO UPDATE SET built_at = '-infinity'");
             mark.Parameters.Add(new NpgsqlParameter { Value = Categories });
             _ = await mark.ExecuteNonQueryAsync(Ct);
         }

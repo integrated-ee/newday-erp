@@ -41,7 +41,8 @@ public sealed class HostFootprintToyModule : IModule
 /// #318, docs/specs/slice-4/period-close.md PC74 on the real host (PostgreSQL kernel, needs Docker): the host reads
 /// <c>Kernel:MaxPlanFootprint</c> as it reads <c>Kernel:MaxSteps</c>, and the running kernel's
 /// <see cref="IPlanLimits.MaxPlanFootprint"/> is that number; without the setting it is the default 5,000. Simulate only:
-/// the plans of 6,000 and 7,000 reads take no locks.
+/// the plans of 6,000 and 7,000 reads take no locks. Erratum item 10 (#318): the host builds only the PostgreSQL kernel,
+/// so this is where PC74's host check runs; the in-memory kernel's option is checked in the kernel's scenarios.
 /// </summary>
 public sealed class PlanFootprintHostTests(Postgres postgres) : IClassFixture<Postgres>
 {

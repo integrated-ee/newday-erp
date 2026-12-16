@@ -47,14 +47,19 @@ public abstract class PlanFootprintScenarios(Func<int?, IModule[], Task<IKernelU
     /// <summary>
     /// The names the kernel itself adds to a <c>toy.read-many</c> step beyond the toy's own <c>toy.s/*</c> reads and its
     /// <c>toy.out</c> append (PC70: "n = 19 when the kernel records no read of its own for the step; any it records
-    /// counts"), measured on a one-stream read far under the limit.
+    /// counts"), measured on a one-stream read far under the limit. Erratum item 7 (#318): when the gate checks the archive
+    /// (a company is set, the actor is not System, the command is not allowed in an archived company), the plan reads
+    /// <c>company-archive/{company}</c>, one name for the whole plan; the test context is a person in a company, so that
+    /// name is among them.
     /// </summary>
     private static async Task<int> KernelOwnNamesAsync(IKernelUnderTest kernel)
     {
         var probe = await kernel.SimulateAsync(new ReadMany(Id(), 1));
         Assert.True(probe.Succeeded, $"A one-stream read is far under the limit: {Canon.Json(probe.Errors)}");
-        var own = Names(probe).Count - 2;
-        Assert.True(own >= 0, "The probe touches at least toy.s/1 and its toy.out stream.");
+        var names = Names(probe);
+        Assert.Contains(CompanyArchive.RecordOf(Ctx.Company), names);
+        var own = names.Count - 2;
+        Assert.True(own >= 1, "The probe touches toy.s/1, its toy.out stream and the kernel's company-archive read.");
         return own;
     }
 
@@ -171,20 +176,29 @@ public abstract class PlanFootprintScenarios(Func<int?, IModule[], Task<IKernelU
     [Fact]
     public async Task PC71_writes_count_twenty_one_streams_written_are_refused()
     {
-        // [SCENARIO] PC71: toy.write-many n = 21 appends to 21 streams: refused kernel.plan-too-large, nothing written.
+        // [SCENARIO] PC71: toy.write-many appends to n streams and each counts. Erratum item 7: n is taken as the limit minus
+        // the kernel's own names (its company-archive read), so the plan that is one name over the limit writes
+        // (20 − own + 1) streams and is refused kernel.plan-too-large with nothing written, and the control that writes
+        // (20 − own) streams has footprint exactly 20 and commits. The spec's n = 21 is over the limit either way.
         await using var kernel = await ToyAsync();
+        var fits = Limit - await KernelOwnNamesAsync(kernel);
 
-        var result = await SimulateThenExecuteAsync(kernel, () => [new WriteMany(Id(), 21)]);
+        foreach (var over in new[] { fits + 1, 21 })
+        {
+            var result = await SimulateThenExecuteAsync(kernel, () => [new WriteMany(Id(), over)]);
 
-        Assert.False(result.Committed);
-        var error = Assert.Single(result.Errors);
-        Assert.Equal((KernelErrorCodes.PlanTooLarge, "plan-footprint", (string?)null), (error.Code, error.Rule, error.Field));
-        Assert.Equal(("toy.write-many", Text(Limit)), (error.Args!["command"], error.Args["limit"]));
-        Assert.DoesNotContain(await kernel.LogAsync(), e => e.Stream.Category == "toy.w");
+            Assert.False(result.Committed);
+            var error = Assert.Single(result.Errors);
+            Assert.Equal((KernelErrorCodes.PlanTooLarge, "plan-footprint", (string?)null), (error.Code, error.Rule, error.Field));
+            Assert.Equal(("toy.write-many", Text(Limit)), (error.Args!["command"], error.Args["limit"]));
+            Assert.DoesNotContain(await kernel.LogAsync(), e => e.Stream.Category == "toy.w");
+        }
 
-        // Control: twenty written streams fit.
-        var twenty = await kernel.ExecuteAsync(new WriteMany(Id(), 20));
-        Assert.True(twenty.Committed, Canon.Json(twenty.Errors));
+        // Control: (limit − the kernel's own names) written streams fit: footprint 20, not over 20.
+        var control = await SimulateThenExecuteAsync(kernel, () => [new WriteMany(Id(), fits)]);
+        Assert.True(control.Committed, Canon.Json(control.Errors));
+        Assert.Equal(Limit, Names(control).Count);
+        Assert.Equal(fits, (await kernel.LogAsync()).Count(e => e.Stream.Category == "toy.w"));
     }
 
     [Fact]
@@ -230,8 +244,8 @@ public abstract class PlanFootprintScenarios(Func<int?, IModule[], Task<IKernelU
     [Fact]
     public async Task PC72_the_footprint_counts_over_the_whole_plan_and_the_step_that_goes_over_is_named()
     {
-        // [SCENARIO] PC72: two toy.read-many steps reading toy.s/1…12 and toy.s/13…24 (26 names with their outputs) are
-        // refused at the second step (command toy.read-many, the second step's), and the first step's event is not
+        // [SCENARIO] PC72: two toy.read-many steps reading toy.s/1…12 and toy.s/13…24 (26 names with their outputs, 27 with
+        // the kernel's company-archive read) are refused at the second step (command toy.read-many, the second step's), and the first step's event is not
         // written.
         await using var kernel = await ToyAsync();
         var first = new ReadMany(Id(), 12);
@@ -254,14 +268,18 @@ public abstract class PlanFootprintScenarios(Func<int?, IModule[], Task<IKernelU
     [Fact]
     public async Task PC72_two_steps_reading_the_same_streams_count_them_once()
     {
-        // [SCENARIO] PC72: the same plan with both steps reading toy.s/1…12 has footprint 14 (12 + two outputs; 15 with the
-        // kernel's own company-archive read): commits.
+        // [SCENARIO] PC72: the same plan with both steps reading toy.s/1…12 commits. Erratum item 7: its footprint is 15
+        // (12 reads, two outputs and the kernel's company-archive read, one name for the whole plan), not 14. A kernel that
+        // counted the second step's reads again would make it 27 and refuse it.
         await using var kernel = await ToyAsync();
 
         var result = await kernel.ExecuteAsync(new ReadMany(Id(), 12), new ReadMany(Id(), 12));
 
         Assert.True(result.Committed, Canon.Json(result.Errors));
         Assert.Equal(2, result.Events.Count);
+        var names = Names(result);
+        Assert.Contains(CompanyArchive.RecordOf(Ctx.Company), names);
+        Assert.Equal(15, names.Count);
     }
 
     [Fact]

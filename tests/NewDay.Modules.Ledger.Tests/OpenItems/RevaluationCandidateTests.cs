@@ -8,11 +8,15 @@ using static NewDay.Modules.Ledger.Tests.OpenItemsKit;
 namespace NewDay.Modules.Ledger.Tests;
 
 /// <summary>
-/// docs/specs/slice-4/period-close.md §8 (#318, decision 20), the behaviour that holds whatever rows the revaluation finds
-/// its candidates through: only items open at E are read (PC84), and an item settled after E is still revalued at its
-/// remaining amount as of E, also after the settlement is unapplied (PC85). The row assertions of PC84 and PC85
-/// (<c>ledger.fx-open</c>, <c>.fx-closed</c>, <c>.fx-closed-months</c>) are not written: main's #301 (month-end §6) shipped
-/// other rows for the same purpose (<c>ledger.open-items</c>, <c>ledger.item-activity</c>), see the report.
+/// docs/specs/slice-4/period-close.md §8 (#318) as its erratum after #301 (items 1 and 2) leaves it: the behaviour that
+/// holds whatever rows the revaluation finds its candidates through. PC84: RV-1 lists PI-1 and SI-1 only, SI-2's open item
+/// (settled before November) is not read, no <c>ledger.currency-items</c> row is read, and the close commits; it no longer
+/// says that no EUR row is read (every open row is read, and it holds EUR entries too). PC85: an item settled after E is
+/// still revalued at its remaining amount as of E, also after the settlement is unapplied. Decision 20's rows are
+/// withdrawn; the row assertions of PC84 and PC85 are #301's scenarios (month-end §6): G59 (the rows, an unapplication
+/// putting an item back in its open row), G57 first case, G62 and G63 (what is not read), G33 and G57 second case (an
+/// item settled after E is still revalued). PC86 and PC87 are #301's scenarios and property; PC88 is #301's row types
+/// (the architecture tests' personal-data inventory); PC96 is withdrawn (G56).
 /// Givens: §2's (month-end §4): SI-1 to C 124.00 USD and PI-1 from V 1000.00 USD posted 5 Nov at 0.92; USD 0.92 from 1 Oct
 /// and 0.95 from 30 Nov; EUR is the base currency.
 /// </summary>

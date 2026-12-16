@@ -59,8 +59,12 @@ public sealed class PeriodCloseCandidatePropertyTests
         (3, Gen.Select(Gen.OneOf(Codes), Gen.OneOf(Days), (code, asOf) => new Command[] { Wip(asOf, project: code) })),
         (1, Gen.Bool.Select(moved => new Command[] { moved ? new SetProjectPostingSetup(Id(), "1260", "3060") : new SetProjectPostingSetup(Id(), WipAccount, WipRevenueAccount) })));
 
-    /// <summary>A history: the three projects created first (each of a random method and plan), then 10 to 40 random plans.</summary>
-    private static readonly Gen<Command[][]> Histories = Gen.Select(
+    /// <summary>
+    /// A history: the three projects created first (each of a random method and plan), then 10 to 40 random plans. Erratum
+    /// item 8 (#318): PC81 varies billing plans (<c>project.update</c> with a new plan), not billing methods, since
+    /// <c>project.update</c> keeps the method a project was created with; the method is random only at creation.
+    /// </summary>
+    internal static readonly Gen<Command[][]> Histories = Gen.Select(
         Gen.OneOf(BillingMethod.TimeAndMaterials, BillingMethod.FixedPrice, BillingMethod.Milestones).Array[Codes.Length],
         Plans.Array[Codes.Length],
         Step.Array[10, 40],
@@ -69,20 +73,24 @@ public sealed class PeriodCloseCandidatePropertyTests
             .Concat(steps)
             .ToArray());
 
-    /// <summary>The PC81 company: §3's posting setup (1250 / 3050) and the accounts it may move to (1260 / 3060).</summary>
-    private static InMemoryKernel NewCompany() => NewKernel(
+    /// <summary>The PC81 company's givens after <see cref="ProjectsTestData.Resources"/>: §3's posting setup (1250 / 3050) and the accounts it may move to (1260 / 3060).</summary>
+    internal static Command[] CompanyGivens() =>
     [
         .. WipSetup(),
         new CreateAccount(Id(), "1260", "Projektide lõpetamata tööd", AccountCategory.Asset),
         new CreateAccount(Id(), "3060", "Projektide lõpetamata tööde muutus", AccountCategory.Income),
-    ]);
+    ];
+
+    /// <summary>The PC81 company.</summary>
+    private static InMemoryKernel NewCompany() => NewKernel(CompanyGivens());
 
     [Fact]
     public void PC81_the_candidate_based_blockers_equal_the_full_scan_on_random_histories_and_every_month_end() =>
-        // [PROPERTY] PC81 (decision 22): 150 random histories of three projects (random methods and plans) and 10 to 40
-        // plans over six entries and three plan lines reach each candidate condition (a)-(d), each non-candidate path
-        // (invoiced in full, credited, reversed, rejected, moved setup) and their combinations; CheckSequences also replays
-        // every history and compares every stream (the rows included: PC83 in memory).
+        // [PROPERTY] PC81 (decision 22): 150 random histories of three projects (random methods and plans at creation,
+        // then random billing plan changes: erratum item 8) and 10 to 40 plans over six entries and three plan lines reach
+        // each candidate condition (a)-(d), each non-candidate path (invoiced in full, credited, reversed, rejected, moved
+        // setup) and their combinations; CheckSequences also replays every history and compares every stream (the rows
+        // included: PC83 in memory on PC81's givens, erratum item 2).
         KernelProperties.CheckSequences(NewCompany, Histories, CandidatesEqualFullScan, iterations: 150);
 
     [Fact]

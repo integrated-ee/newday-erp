@@ -223,7 +223,8 @@ public sealed class PeriodCloseCandidateTests
         // paid in full by a payment dated 10 Feb 2027; P-1 time dated 12 Nov, approved, invoiced 15 Feb 2027; then the
         // calendar of 2026 is created. The revaluation of 30 Nov lists SI-1 (remaining 120.00 as of 30 Nov); the close of
         // November is refused with project.wip-not-posted P-1 and revaluation.not-posted, as the full scan: both candidates
-        // are found through the months indexes, which list 2027-02 although no period covers it.
+        // are found through the months indexes, which list 2027-02 although no period covers it (erratum item 2: the
+        // revaluation half finds SI-1 through #301's open row's Months entry and that month's activity row).
         var kernel = new InMemoryKernel(ModuleCatalog.Build(WithLedger()));
         var created = kernel.Execute(TenantLevel, CommandPlan.Of(NewCompany()));
         Assert.True(created.Committed && created.Succeeded, Json(created.Errors));
