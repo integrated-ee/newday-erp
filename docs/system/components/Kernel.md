@@ -63,6 +63,11 @@ what lives where.
   streams' first events.
 - **Overlay** (`OverlayStateView`): committed state plus what earlier steps of the plan appended, so later steps see
   them; reads are still recorded against committed versions.
+- **Reads in one round trip** (#786): before a decided step is folded, `OverlayStateView.PrefetchWrites` loads the
+  committed rows it folds (streams appended to, records saved, projection rows its events key) together when the store
+  is an `IPrefetchingView` (`PgStateView`). Rows keyed by the stream's states (ADR 0045) still load one by one. Phase 2
+  reads the projection rows it folds in the same batch as the read set. Neither records a read: the read set, the
+  plan footprint and every outcome are the same as without them.
 - **Read set**: `VersionRead`, `ValueRead`, `NumberRead` recorded by `RecordingReadContext`; phase 2 validates it. `GetWithVersion` records a
   `VersionRead` like `Get` and also returns the stream version the read saw (overlay included).
 - **Named hooks, advisory validators and defaulter field ownership** (`ModuleCatalog.NamedHooks.cs`, #34, #35): modules (such as `WasmPluginModule`) can register validators (enforcing or advisory, attaching findings to `StepResult.Warnings`), defaulters (with per-`(command, field)` conflict checks), contributors, providers, decision-rule providers and sync reactors by contract name, resolved after all modules register. `PlanRunner` catches `HookRefusedException` to turn sandboxed hook failures into typed refusals while keeping recorded reads.

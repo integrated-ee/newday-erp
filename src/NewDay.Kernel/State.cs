@@ -32,6 +32,17 @@ public interface IStateView
 }
 
 /// <summary>
+/// A view that can load several streams in one round trip. It only warms the view's cache: what a later
+/// <see cref="IStateView.Load"/> answers does not depend on it, and nothing is recorded as read.
+/// </summary>
+internal interface IPrefetchingView
+{
+    /// <summary>Loads the streams the view has not loaded yet, together.</summary>
+    /// <param name="streams">Streams about to be loaded.</param>
+    void Prefetch(IEnumerable<StreamId> streams);
+}
+
+/// <summary>
 /// A view over another view plus events and record versions not yet committed, folded with the
 /// catalog's projections (the event's own stream and every synchronous projection row it touches).
 /// Steps of a plan run on it, so a later step sees an earlier step's effects.
@@ -87,6 +98,25 @@ public sealed class OverlayStateView : IStateView
 
     /// <inheritdoc />
     public StreamSnapshot Load(StreamId stream) => _changed.TryGetValue(stream, out var snapshot) ? snapshot : _inner.Load(stream);
+
+    /// <summary>
+    /// Loads, in one round trip where the store can (<see cref="IPrefetchingView"/>), the committed rows a decided step is
+    /// about to fold (#786): the streams it appends to, the records it saves and the projection rows its events key. Rows
+    /// keyed by the stream's states (ADR 0045) are known only while folding, so they load one by one as before.
+    /// </summary>
+    /// <param name="step">The decided step, before its events are appended.</param>
+    internal void PrefetchWrites(StepResult step)
+    {
+        if (_inner is not IPrefetchingView view)
+        {
+            return;
+        }
+
+        view.Prefetch(step.Events.Select(e => e.Stream)
+            .Concat(step.Records.Select(r => r.Record))
+            .Concat(step.Events.Where(e => !_catalog.KeysReadStates(e.Event)).SelectMany(e => _catalog.SyncProjectionRowsOf(e.Stream, e.Event)))
+            .Where(s => !_changed.ContainsKey(s)));
+    }
 
     /// <inheritdoc />
     public StreamSnapshot LoadVersion(StreamId record, long version) =>

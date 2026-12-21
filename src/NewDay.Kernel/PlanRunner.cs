@@ -408,6 +408,9 @@ public sealed class PlanRunner
                     }
                 }
 
+                // What the step folds is loaded together, not one round trip a row (#786).
+                overlay.PrefetchWrites(step);
+
                 // A stream written without being read still depends on its committed version: record it,
                 // so two plans appending to the same stream concurrently conflict in phase 2. The same goes
                 // for records saved. Synchronous projection rows the events change are not recorded: the
