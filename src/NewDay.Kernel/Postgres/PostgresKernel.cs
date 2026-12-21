@@ -1340,6 +1340,11 @@ public sealed partial class PostgresKernel : IKernel, IPlanLimits, IKernelHistor
         new EventId(1, "ProjectionsBuiltOnFirstUse"),
         "Built on first use: {Categories} synchronous projection categories folded from the event log into {Rows} rows, {Indexes} list indexes built, {Removed} retired categories and indexes removed, in {ElapsedMs:F0} ms");
 
+    private static readonly Action<ILogger, string, StreamId, Exception?> LogLeftOutOfSearch = LoggerMessage.Define<string, StreamId>(
+        LogLevel.Error,
+        new EventId(4, "LeftOutOfSearchIndex"),
+        "Rebuilding {Index}: {Stream} is left out, because an entry of it would hold personal data. Its search source builds a key the kernel should build; the record is not found by search until that is fixed");
+
     private static readonly Action<ILogger, int, int, double, Exception?> LogProjectionsRebuilt = LoggerMessage.Define<int, int, double>(
         LogLevel.Information,
         new EventId(2, "ProjectionsRebuilt"),
@@ -1552,9 +1557,15 @@ public sealed partial class PostgresKernel : IKernel, IPlanLimits, IKernelHistor
         IEnumerable<(StreamId Stream, long Version, object? State)> states, IStateView collationView, HashSet<string>? only = null, IStateView? committedView = null)
     {
         var collations = CollationCache.For(collationView, committedView);
+
+        // A commit's entries were checked in the plan (CheckListIndexEntries); a rebuild has no plan, so a state that breaks a
+        // search index is left out of it and logged, and start goes on (docs/specs/global-search.md decision 3).
+        IReadOnlyList<ListIndexPlacement> EntriesOf(StreamId stream, object? state) => committedView is not null
+            ? Catalog.ListIndexEntries(stream, state, collations)
+            : Catalog.ListIndexEntriesForRebuild(stream, state, collations, (index, refused) => LogLeftOutOfSearch(_options.Logger, index, refused, null));
         var entries = states
             .Where(s => Catalog.HasListIndexes(s.Stream.Category))
-            .SelectMany(s => Catalog.ListIndexEntries(s.Stream, s.State, collations).Where(p => only is null || only.Contains(p.Index)).Select(p => (s.Stream, Placement: p)))
+            .SelectMany(s => EntriesOf(s.Stream, s.State).Where(p => only is null || only.Contains(p.Index)).Select(p => (s.Stream, Placement: p)))
             .ToArray();
         return Sql.Command(
             """

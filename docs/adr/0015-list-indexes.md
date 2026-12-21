@@ -103,3 +103,14 @@ orchestrator under the delegation of 5 Nov (logged on #194); Villem reviews them
     builds the run list (item 4), so the history shows at once; the schema 4 migration drops the orphaned
     `schedule.runs` rows. `schedule.list`, the setup lookups and the tenant-wide `company.list` still read their small
     categories whole.
+
+## Amendment for the global search (#122)
+
+Spec `docs/specs/global-search.md`, decisions 1 and 3.
+
+13. **The name prefix `search.` is the kernel's.** A module declares a search source (`IModuleBuilder.Search`), and the
+    kernel registers the list index `search.{entity}` over the source's category and builds its entries from the source's
+    card. The catalog refuses a module's own list index with that prefix. The definition version of such an index is
+    `GlobalSearch.LayoutVersion × 1000 + version of the source`, so a change of the layout or of the card rebuilds it at
+    the next start (item 4). At a rebuild a state whose entries would hold a person's text is left out of that index and
+    logged; start goes on.

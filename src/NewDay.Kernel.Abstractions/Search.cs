@@ -1,7 +1,7 @@
 namespace NewDay.Kernel;
 
-// Global search (spec docs/specs/global-search.md, #122): the public signatures of increment A. The bodies are stubs
-// that the tests compile against; the implementation replaces them.
+// Global search (spec docs/specs/global-search.md, #122): what a module declares (SearchDefinition, SearchCard) and the
+// search itself (GlobalSearch). The layout of the kernel's search.* list indexes and the matching are in SearchIndex.cs.
 
 /// <summary>What a search term is.</summary>
 public enum SearchTermKind
@@ -41,11 +41,15 @@ public enum SearchMatch
 /// <summary>A search source: how the records of one type are found by global search (<see cref="IModuleBuilder.Search"/>).</summary>
 public sealed record SearchDefinition
 {
-    private SearchDefinition(string entity, string category, int version)
+    private readonly Func<StreamId, object, SearchCard?> _card;
+
+    private SearchDefinition(string entity, string category, int version, Type stateType, Func<StreamId, object, SearchCard?> card)
     {
         Entity = entity;
         Category = category;
         Version = version;
+        StateType = stateType;
+        _card = card;
     }
 
     /// <summary>The record type's entity name.</summary>
@@ -63,6 +67,15 @@ public sealed record SearchDefinition
     /// <summary>The module's own exact match for codes the index may not hold whole, or null.</summary>
     public Func<ReadScope, string, CancellationToken, Task<IReadOnlyList<StreamId>>>? Exact { get; init; }
 
+    /// <summary>The state type the card reads; the catalog checks it against the category's.</summary>
+    internal Type StateType { get; }
+
+    /// <summary>
+    /// Whether a card may hold a personal term, so a search also reads the three-character groups. The catalog sets it to
+    /// false for a state type without a <see cref="PersonalDataAttribute"/> member; true until then, which only reads more.
+    /// </summary>
+    internal bool MayHoldPersonalTerms { get; init; } = true;
+
     /// <summary>Declares a search source.</summary>
     /// <typeparam name="TState">The category's state type.</typeparam>
     /// <param name="entity">The entity of a record type registered with a record read on the same category.</param>
@@ -71,12 +84,35 @@ public sealed record SearchDefinition
     /// <param name="card">The pure card of a state; null leaves the state out.</param>
     /// <exception cref="ArgumentException">The entity is malformed, the category is blank or the version is below 1.</exception>
     public static SearchDefinition For<TState>(string entity, string category, int version, Func<StreamId, TState, SearchCard?> card)
-        where TState : class => throw new NotImplementedException();
+        where TState : class
+    {
+        ReadNames.CheckEntity(entity, nameof(entity));
+        ArgumentException.ThrowIfNullOrWhiteSpace(category);
+        ArgumentOutOfRangeException.ThrowIfLessThan(version, 1);
+        ArgumentNullException.ThrowIfNull(card);
+        return new SearchDefinition(entity, category, version, typeof(TState), (stream, state) => state is TState typed ? card(stream, typed) : null);
+    }
 
-    /// <summary>The card of a state, or null when the state is not searchable.</summary>
+    /// <summary>
+    /// The card of a state, or null when the state is not searchable: the module's card says so, or its title reads
+    /// <see cref="ErasedPersonalData.Placeholder"/> (an erased party lists nowhere). A personal term that reads the
+    /// placeholder, and a term without text, is left out (docs/specs/global-search.md decision 10).
+    /// </summary>
     /// <param name="stream">The stream.</param>
     /// <param name="state">Its state.</param>
-    public SearchCard? CardOf(StreamId stream, object state) => throw new NotImplementedException();
+    public SearchCard? CardOf(StreamId stream, object state)
+    {
+        ArgumentNullException.ThrowIfNull(state);
+        if (_card(stream, state) is not { } card || card.Title == ErasedPersonalData.Placeholder)
+        {
+            return null;
+        }
+
+        return card.Terms.All(IsSearched) ? card : card with { Terms = [.. card.Terms.Where(IsSearched)] };
+
+        static bool IsSearched(SearchTerm term) =>
+            !string.IsNullOrWhiteSpace(term.Text) && !(term.Personal && term.Text == ErasedPersonalData.Placeholder);
+    }
 }
 
 /// <summary>A search as the core takes it.</summary>
@@ -103,7 +139,11 @@ public sealed record SearchGroupResult(string Entity, IReadOnlyList<SearchHitRes
 /// <param name="Groups">The types with hits, best first.</param>
 public sealed record SearchResult(IReadOnlyList<SearchGroupResult> Groups);
 
-/// <summary>Searches the records of a company over the search sources (docs/specs/global-search.md).</summary>
+/// <summary>
+/// Searches the records of a company over the search sources (docs/specs/global-search.md): bounded prefix reads of the
+/// kernel's <c>search.{entity}</c> list indexes, every row matched in memory against the card of its opened state, the
+/// same code over both kernels.
+/// </summary>
 public static class GlobalSearch
 {
     /// <summary>The version of the layout of the search indexes' entries.</summary>
@@ -124,6 +164,12 @@ public static class GlobalSearch
     /// <summary>The most hits per type a request may ask for.</summary>
     public const int MaxLimit = 20;
 
+    /// <summary>
+    /// The rows of one page of a three-character read. The groups are read in turn, a page each, so a small group (a rare
+    /// word) is read to its end although a large one uses the rest of <see cref="PersonalBudget"/>.
+    /// </summary>
+    private const int PersonalPage = 250;
+
     /// <summary>Runs a search.</summary>
     /// <param name="scope">The read's scope.</param>
     /// <param name="sources">The search sources.</param>
@@ -132,13 +178,234 @@ public static class GlobalSearch
     /// <param name="readable">Whether the reader may read a record type.</param>
     /// <param name="cancellationToken">Cancels the search.</param>
     /// <exception cref="QueryRefusedException">The request is refused with a <see cref="SearchErrorCodes"/> code.</exception>
-    public static Task<SearchResult> SearchAsync(
+    /// <exception cref="ArgumentOutOfRangeException">The request's limit is not 1 to <see cref="MaxLimit"/>.</exception>
+    public static async Task<SearchResult> SearchAsync(
         ReadScope scope,
         IReadOnlyList<SearchDefinition> sources,
         IReadOnlyList<RecordReadDefinition> records,
         SearchRequest request,
         Func<string, bool> readable,
-        CancellationToken cancellationToken = default) => throw new NotImplementedException();
+        CancellationToken cancellationToken = default)
+    {
+        ArgumentNullException.ThrowIfNull(scope);
+        ArgumentNullException.ThrowIfNull(sources);
+        ArgumentNullException.ThrowIfNull(records);
+        ArgumentNullException.ThrowIfNull(request);
+        ArgumentNullException.ThrowIfNull(readable);
+        ArgumentOutOfRangeException.ThrowIfLessThan(request.Limit, 1);
+        ArgumentOutOfRangeException.ThrowIfGreaterThan(request.Limit, MaxLimit);
+        var q = QueryText(request.Text);
+
+        // Only what the reader may read exists for the search: a type left out here is refused by name as an unknown one
+        // and leaves no trace in the answer (decision 7).
+        var allowed = sources.Where(s => readable(s.Entity)).ToArray();
+        var searched = request.Types is null ? allowed : Named(request.Types, allowed);
+        var collation = await scope.CollationAsync(cancellationToken).ConfigureAwait(false);
+        var groups = new List<SearchGroupResult>();
+        foreach (var source in searched)
+        {
+            var record = records.FirstOrDefault(r => string.Equals(r.Entity, source.Entity, StringComparison.Ordinal))
+                ?? throw new ArgumentException($"The search source '{source.Entity}' has no record read.", nameof(records));
+            var read = new TypeSearch(scope, source, request.Text, q, request.Limit);
+            await read.RunAsync(cancellationToken).ConfigureAwait(false);
+            if (read.Matches.Count > 0)
+            {
+                groups.Add(Ranked(source, record, read, request.Limit, collation));
+            }
+        }
+
+        return new SearchResult([.. groups.OrderBy(g => g.Hits[0].Match).ThenBy(g => g.Entity, StringComparer.Ordinal)]);
+    }
+
+    /// <summary>The search text as the terms are compared with (<see cref="ListKeys.SearchText"/>), its length checked in runes.</summary>
+    private static string QueryText(string? text)
+    {
+        var q = ListKeys.SearchText(text);
+        var length = q.EnumerateRunes().Count();
+        return length < MinLength
+            ? throw new QueryRefusedException(new TypedError(
+                SearchErrorCodes.QueryTooShort,
+                $"Give a search text of at least {MinLength} characters.",
+                "q",
+                "search-text-length"))
+            : length > MaxLength
+            ? throw new QueryRefusedException(new TypedError(
+                SearchErrorCodes.QueryTooLong,
+                $"Give a search text of at most {MaxLength} characters.",
+                "q",
+                "search-text-length"))
+            : q;
+    }
+
+    /// <summary>
+    /// The sources named, each once. The refusal of a name that is none of <paramref name="allowed"/> does not repeat it and
+    /// lists only what the reader may search, so a type the reader may not read reads exactly as one that does not exist.
+    /// </summary>
+    private static SearchDefinition[] Named(IReadOnlyList<string> types, SearchDefinition[] allowed)
+    {
+        var names = types.ToHashSet(StringComparer.Ordinal);
+        if (names.Any(n => !allowed.Any(s => string.Equals(s.Entity, n, StringComparison.Ordinal))))
+        {
+            var list = allowed.Length == 0 ? "none" : string.Join(", ", allowed.Select(s => s.Entity).Order(StringComparer.Ordinal));
+            throw new QueryRefusedException(new TypedError(
+                SearchErrorCodes.UnknownType,
+                $"types names a record type you cannot search. The types you can search: {list}.",
+                "types",
+                "search-type-exists"));
+        }
+
+        return [.. allowed.Where(s => names.Contains(s.Entity))];
+    }
+
+    /// <summary>The best matches of a type: by tier, then title (number order or the company's collation), then record id.</summary>
+    private static SearchGroupResult Ranked(SearchDefinition source, RecordReadDefinition record, TypeSearch read, int limit, TextCollation collation)
+    {
+        var hits = read.Matches
+            .Select(m => (
+                Hit: new SearchHitResult(m.Key, RecordLink.Of(m.Key, [record])!.Id, m.Value.Card.Title, m.Value.Card.Detail, m.Value.Match),
+                Order: source.NumberTitle ? ListKeys.Number(m.Value.Card.Title) : ListKeys.Text(m.Value.Card.Title, collation)))
+            .OrderBy(h => h.Hit.Match)
+            .ThenBy(h => h.Order, ListIndexOrder.Comparer)
+            .ThenBy(h => h.Hit.Id, StringComparer.Ordinal)
+            .Take(limit)
+            .Select(h => h.Hit)
+            .ToArray();
+        return new SearchGroupResult(source.Entity, hits, read.Matches.Count > limit || read.Stopped);
+    }
+
+    /// <summary>The bounded reads of one type (docs/specs/global-search.md, <i>Reading one type</i>) and the matches they found.</summary>
+    private sealed class TypeSearch(ReadScope scope, SearchDefinition source, string text, string q, int limit)
+    {
+        private readonly string _index = SearchIndex.Name(source.Entity);
+        private readonly string _company = ListKeys.Company(scope.Company);
+        private readonly HashSet<StreamId> _seen = [];
+        private HashSet<StreamId> _exact = [];
+
+        /// <summary>The matching records, each with its card as read now.</summary>
+        public Dictionary<StreamId, (SearchCard Card, SearchMatch Match)> Matches { get; } = [];
+
+        /// <summary>
+        /// True when a read stopped at its bound. A read that took exactly its bound cannot know whether its keys ended there,
+        /// so it counts as stopped: <c>more</c> may then promise a record there is not, never hide one.
+        /// </summary>
+        public bool Stopped { get; private set; }
+
+        public async Task RunAsync(CancellationToken cancellationToken)
+        {
+            await ReadExactAsync(cancellationToken).ConfigureAwait(false);
+
+            // The order of the partitions is the order of the tiers, so an exact code is found before any prefix.
+            var stopped = false;
+            foreach (var partition in SearchIndex.Partitions)
+            {
+                stopped |= await ReadPrefixAsync(partition, cancellationToken).ConfigureAwait(false);
+            }
+
+            if (source.MayHoldPersonalTerms)
+            {
+                // The three-character reads cover every key of the prefix reads, so read to their end nothing was missed.
+                stopped = await ReadGroupsAsync(cancellationToken).ConfigureAwait(false);
+            }
+
+            Stopped |= stopped;
+        }
+
+        /// <summary>The records the module's own exact match names, of this type and company only, at most one more than asked for.</summary>
+        private async Task ReadExactAsync(CancellationToken cancellationToken)
+        {
+            if (source.Exact is null)
+            {
+                return;
+            }
+
+            var found = await source.Exact(scope, text, cancellationToken).ConfigureAwait(false);
+            var own = found
+                .Where(s => s.Category == source.Category && s.Key.StartsWith(scope.CompanyPrefix, StringComparison.Ordinal))
+                .Distinct()
+                .ToArray();
+            _exact = [.. own];
+            foreach (var stream in own.Take(limit + 1))
+            {
+                if (await scope.State.GetStateAsync(scope.Tenant, stream, cancellationToken).ConfigureAwait(false) is { } row)
+                {
+                    Add(row);
+                }
+            }
+
+            Stopped = own.Length > limit + 1;
+        }
+
+        /// <summary>Reads a partition by the whole search text until enough records match; true when it stopped at its bound.</summary>
+        private async Task<bool> ReadPrefixAsync(string partition, CancellationToken cancellationToken)
+        {
+            var left = 4 * (limit + 1);
+            ListIndexCursor? after = null;
+            while (left > 0)
+            {
+                if (Matches.Count > limit)
+                {
+                    return false; // More matches than asked for: the answer says so without this read.
+                }
+
+                var take = Math.Min(limit + 1, left);
+                var page = await PageAsync(partition, ListKeys.Cut(q), after, take, cancellationToken).ConfigureAwait(false);
+                if (page.Count < take)
+                {
+                    return false;
+                }
+
+                after = page[^1].Cursor;
+                left -= take;
+            }
+
+            return true;
+        }
+
+        /// <summary>
+        /// Reads the groups that share three characters with the search text or one of its later words, in turn, to their end
+        /// or until <see cref="PersonalBudget"/> rows; true when the budget ended first.
+        /// </summary>
+        private async Task<bool> ReadGroupsAsync(CancellationToken cancellationToken)
+        {
+            var groups = new Queue<(string Partition, string Prefix, ListIndexCursor? After)>(
+                SearchIndex.GroupPrefixes(q).SelectMany(prefix => new[] { (SearchIndex.Starts, prefix, (ListIndexCursor?)null), (SearchIndex.Words, prefix, null) }));
+            var left = PersonalBudget;
+            while (left > 0 && groups.TryDequeue(out var group))
+            {
+                var take = Math.Min(PersonalPage, left);
+                var page = await PageAsync(group.Partition, group.Prefix, group.After, take, cancellationToken).ConfigureAwait(false);
+                left -= page.Count;
+                if (page.Count == take)
+                {
+                    groups.Enqueue(group with { After = page[^1].Cursor });
+                }
+            }
+
+            return groups.Count > 0;
+        }
+
+        private async Task<IReadOnlyList<ListIndexRow>> PageAsync(string partition, string prefix, ListIndexCursor? after, int take, CancellationToken cancellationToken)
+        {
+            var read = new ListIndexRead(_index, SearchIndex.Partition(_company, partition), take) { After = after, Prefix = prefix };
+            var page = await scope.State.ListIndexAsync(scope.Tenant, read, cancellationToken).ConfigureAwait(false);
+            foreach (var row in page)
+            {
+                Add(row.Row);
+            }
+
+            return page;
+        }
+
+        /// <summary>Keeps a record when the card of its state matches; a record is under several keys and is matched once.</summary>
+        private void Add(StateRow row)
+        {
+            if (_seen.Add(row.Stream) && source.CardOf(row.Stream, row.State) is { } card
+                && (_exact.Contains(row.Stream) ? SearchMatch.Exact : SearchIndex.Match(card, q)) is { } match)
+            {
+                Matches[row.Stream] = (card, match);
+            }
+        }
+    }
 }
 
 /// <summary>The codes a search is refused with.</summary>

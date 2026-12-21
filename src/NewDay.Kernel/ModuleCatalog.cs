@@ -22,6 +22,7 @@ public sealed partial class ModuleCatalog
     private readonly Dictionary<string, List<RecordProjectionRegistration>> _recordProjectionsByRecord = new(StringComparer.Ordinal);
     private readonly Dictionary<string, ReadModelRegistration> _readModels = new(StringComparer.Ordinal);
     private readonly Dictionary<string, ListIndexRegistration> _listIndexes = new(StringComparer.Ordinal);
+    private readonly List<SearchDefinition> _searches = [];
     private readonly Dictionary<string, ListIndexRegistration[]> _listIndexesByCategory = new(StringComparer.Ordinal);
     private IReadOnlyDictionary<string, ReadModelInfo>? _readModelInfos;
     private IReadOnlySet<string>? _personalDataKinds;
@@ -245,13 +246,16 @@ public sealed partial class ModuleCatalog
     /// <param name="state">Its state, or null.</param>
     /// <param name="collations">The collation of a stream's company (<see cref="Collations"/>); null for the invariant one.</param>
     public IReadOnlyList<ListIndexPlacement> ListIndexEntries(StreamId stream, object? state, Func<StreamId, TextCollation>? collations) =>
-        Entries(stream, state, collations, out _);
+        Entries(stream, state, collations, null, out _);
 
     /// <summary>
     /// <see cref="ListIndexEntries(StreamId, object?, Func{StreamId, TextCollation})"/>, and the index whose collated key
-    /// held a NUL or <see cref="ListKeys.Separator"/> (a broken collation), or null.
+    /// held a NUL or <see cref="ListKeys.Separator"/> (a broken collation), or null. The entries of a search index whose key a
+    /// term declared not personal gives are also added to <paramref name="open"/>: the personal-data check skips them
+    /// (docs/specs/global-search.md decision 3).
     /// </summary>
-    private List<ListIndexPlacement> Entries(StreamId stream, object? state, Func<StreamId, TextCollation>? collations, out string? brokenCollation)
+    private List<ListIndexPlacement> Entries(
+        StreamId stream, object? state, Func<StreamId, TextCollation>? collations, HashSet<ListIndexPlacement>? open, out string? brokenCollation)
     {
         brokenCollation = null;
         if (state is null || !_listIndexesByCategory.TryGetValue(stream.Category, out var indexes))
@@ -263,6 +267,21 @@ public sealed partial class ModuleCatalog
         GuardedCollation? collation = null;
         foreach (var index in indexes)
         {
+            if (index.Search is { } source)
+            {
+                foreach (var placed in SearchIndex.Entries(stream, source.CardOf(stream, state)))
+                {
+                    var placement = new ListIndexPlacement(index.Name, placed.Entry.Partition, placed.Entry.SortKey);
+                    placements.Add(placement);
+                    if (placed.Open)
+                    {
+                        open?.Add(placement);
+                    }
+                }
+
+                continue;
+            }
+
             if (index.Collated)
             {
                 collation ??= new GuardedCollation(collations?.Invoke(stream) ?? TextCollation.Invariant);
@@ -393,7 +412,8 @@ public sealed partial class ModuleCatalog
     public TypedError? CheckListIndexEntries(StreamId stream, object? state, Func<StreamId, TextCollation>? collations)
     {
         var seen = new HashSet<ListIndexPlacement>();
-        var placements = Entries(stream, state, collations, out var brokenCollation);
+        var open = new HashSet<ListIndexPlacement>();
+        var placements = Entries(stream, state, collations, open, out var brokenCollation);
         if (brokenCollation is not null)
         {
             // A collation key with the separator would merge with the next key part, one with NUL cannot be stored, and one with
@@ -424,7 +444,36 @@ public sealed partial class ModuleCatalog
         }
 
         // Spec personal-data decision 3: a list index keeps at most a short prefix of a person's data.
-        return seen.Count == 0 ? null : PersonalDataRules.CheckListIndex(stream, state, [.. seen], PartitionLabels, PartitionCodes);
+        return PersonalDataRules.CheckListIndex(stream, state, [.. seen.Where(p => !IsSearch(p))], _queryLabels, PartitionCodes)
+            ?? PersonalDataRules.CheckSearchIndex(stream, state, [.. seen.Where(p => IsSearch(p) && !open.Contains(p))]);
+    }
+
+    private static bool IsSearch(ListIndexPlacement placement) => placement.Index.StartsWith(SearchIndex.NamePrefix, StringComparison.Ordinal);
+
+    /// <summary>
+    /// <see cref="ListIndexEntries(StreamId, object?, Func{StreamId, TextCollation})"/> for a rebuild from stored states, which
+    /// has no command to refuse: a state whose search entries would hold a person's text is left out of the search indexes and
+    /// given to <paramref name="refused"/>, the other states and indexes are built (docs/specs/global-search.md decision 3).
+    /// </summary>
+    /// <param name="stream">The stream, record or synchronous projection row.</param>
+    /// <param name="state">Its state, or null.</param>
+    /// <param name="collations">The collation of a stream's company.</param>
+    /// <param name="refused">Told the search index and the stream left out of it.</param>
+    internal IReadOnlyList<ListIndexPlacement> ListIndexEntriesForRebuild(
+        StreamId stream, object? state, Func<StreamId, TextCollation>? collations, Action<string, StreamId> refused)
+    {
+        var open = new HashSet<ListIndexPlacement>();
+        var placements = Entries(stream, state, collations, open, out _);
+        foreach (var index in placements.Where(IsSearch).GroupBy(p => p.Index, StringComparer.Ordinal).ToArray())
+        {
+            if (PersonalDataRules.CheckSearchIndex(stream, state, [.. index.Where(p => !open.Contains(p))]) is not null)
+            {
+                placements.RemoveAll(p => p.Index == index.Key);
+                refused(index.Key, stream);
+            }
+        }
+
+        return placements;
     }
 
     /// <summary>
@@ -432,9 +481,14 @@ public sealed partial class ModuleCatalog
     /// <see cref="RangeFilterAttribute"/>, <see cref="SortableAttribute"/>), as list index partitions spell them: the member's
     /// name (<c>status</c>, <c>partyName</c>), and for an id or number reference its stem in kebab case (<c>partyId</c>:
     /// <c>party</c>, <c>companyContactId</c>: <c>company-contact</c>, <c>invoiceNo</c>: <c>invoice</c>). Only these are
-    /// labels to the personal-data check of list index partitions; any other name in a partition is checked as text.
+    /// labels to the personal-data check of list index partitions; any other name in a partition is checked as text. With a
+    /// search source installed also the partitions of the <c>search.*</c> indexes (<c>codes</c>, <c>starts</c>, <c>words</c>),
+    /// which are labels in those indexes only (docs/specs/global-search.md GS45).
     /// </summary>
     public IReadOnlySet<string> PartitionLabels { get; private set; } = new HashSet<string>(StringComparer.Ordinal);
+
+    /// <summary>The labels of <see cref="PartitionLabels"/> that the installed queries declare: those of the modules' own indexes.</summary>
+    private IReadOnlySet<string> _queryLabels = new HashSet<string>(StringComparer.Ordinal);
 
     /// <summary>
     /// Per declared filter (as <see cref="PartitionLabels"/> spells it) the fixed codes its value may be: the member's
@@ -444,14 +498,14 @@ public sealed partial class ModuleCatalog
     public IReadOnlyDictionary<string, IReadOnlySet<string>> PartitionCodes { get; private set; } = new Dictionary<string, IReadOnlySet<string>>(StringComparer.Ordinal);
 
     /// <summary>
-    /// A list index partition with what cannot be personal data masked (<see cref="PartitionLabels"/>,
+    /// A partition of a module's list index with what cannot be personal data masked (the queries' <see cref="PartitionLabels"/>,
     /// <see cref="PartitionCodes"/>, GUIDs, <c>|words</c>): what the personal-data check searches for a person's text.
     /// </summary>
     /// <param name="partition">The partition.</param>
     public string MaskListIndexPartition(string partition)
     {
         ArgumentNullException.ThrowIfNull(partition);
-        return PersonalDataRules.MaskPartition(partition, PartitionLabels, PartitionCodes);
+        return PersonalDataRules.MaskPartition(partition, _queryLabels, PartitionCodes);
     }
 
     /// <summary>Builds <see cref="PartitionLabels"/> and <see cref="PartitionCodes"/> from the installed queries, once.</summary>
@@ -484,7 +538,8 @@ public sealed partial class ModuleCatalog
             }
         }
 
-        PartitionLabels = labels;
+        _queryLabels = labels;
+        PartitionLabels = _searches.Count == 0 ? labels : new HashSet<string>(labels.Concat(SearchIndex.Partitions), StringComparer.Ordinal);
         PartitionCodes = codes.ToDictionary(c => c.Key, c => (IReadOnlySet<string>)c.Value, StringComparer.Ordinal);
     }
 
@@ -539,8 +594,8 @@ public sealed partial class ModuleCatalog
     /// </summary>
     public IReadOnlyList<QueryDefinition> KernelQueries { get; } = [ActivityReads.Query()];
 
-    /// <summary>The search sources, in registration order (docs/specs/global-search.md). None until the builder's <c>Search</c> is implemented.</summary>
-    public IReadOnlyList<SearchDefinition> Searches { get; } = [];
+    /// <summary>The search sources, in registration order (docs/specs/global-search.md); each has the list index <c>search.{entity}</c>.</summary>
+    public IReadOnlyList<SearchDefinition> Searches => _searches;
 
     /// <summary>The lookups, in registration order.</summary>
     public IReadOnlyList<LookupDefinition> Lookups => _lookups;
@@ -599,6 +654,7 @@ public sealed partial class ModuleCatalog
         catalog.BuildPartitionVocabulary();
         catalog.CheckRecordProjections();
         catalog.CheckListIndexes();
+        catalog.CheckSearches();
         catalog.CheckRecordDirectories();
         catalog.CheckCountryPacks();
         catalog.CheckAccountNames();
@@ -998,6 +1054,23 @@ public sealed partial class ModuleCatalog
         }
     }
 
+    /// <summary>A search source's entity is a record type read on the same category, so every hit opens a record (docs/specs/global-search.md GS1).</summary>
+    private void CheckSearches()
+    {
+        foreach (var source in _searches)
+        {
+            var record = _recordReads.FirstOrDefault(r => r.Entity == source.Entity);
+            if (record is null)
+            {
+                _problems.Add($"Search source '{source.Entity}' has no record read; only a record type can be searched.");
+            }
+            else if (record.Category != source.Category)
+            {
+                _problems.Add($"Search source '{source.Entity}' is over category '{source.Category}', but its record read is over '{record.Category}'.");
+            }
+        }
+    }
+
     /// <summary>
     /// Gives every handled command its feature (spec feature-flags FF23, FF24): the one on the command record, else the
     /// one on its module's class; a command may not declare a feature other than its module's, a kernel command none (FF42),
@@ -1387,7 +1460,11 @@ public sealed partial class ModuleCatalog
 
     private sealed record ReadModelRegistration(ReadModelInfo Info, Action<RecordedEvent, ReadModelBatch> Apply);
 
-    private sealed record ListIndexRegistration(string Module, string Name, int Version, string Category, Type StateType, Func<StreamId, object, TextCollation, IReadOnlyList<ListIndexEntry>> Entries, bool Collated);
+    private sealed record ListIndexRegistration(string Module, string Name, int Version, string Category, Type StateType, Func<StreamId, object, TextCollation, IReadOnlyList<ListIndexEntry>> Entries, bool Collated)
+    {
+        /// <summary>The source of a <c>search.{entity}</c> index, whose entries are <see cref="SearchIndex.Entries"/> of its card; null for a module's index.</summary>
+        public SearchDefinition? Search { get; init; }
+    }
 
     /// <summary>Claims a category for one registration; false (and a problem) when it is taken or reserved.</summary>
     private bool ClaimCategory(string category, string module)
@@ -1893,6 +1970,10 @@ public sealed partial class ModuleCatalog
             {
                 catalog._problems.Add($"List index name '{name}' of module '{moduleName}' must look like a contract name, e.g. 'sales.invoice-list'.");
             }
+            else if (name.StartsWith(SearchIndex.NamePrefix, StringComparison.Ordinal))
+            {
+                catalog._problems.Add($"List index name '{name}' of module '{moduleName}' starts with '{SearchIndex.NamePrefix}', which is reserved for the kernel's search indexes; register a search source instead.");
+            }
             else if (catalog._listIndexes.TryGetValue(name, out var existing))
             {
                 catalog._problems.Add($"List index '{name}' is registered twice (modules '{existing.Module}' and '{moduleName}').");
@@ -2003,7 +2084,25 @@ public sealed partial class ModuleCatalog
             return this;
         }
 
-        public IModuleBuilder Search(SearchDefinition definition) => throw new NotImplementedException();
+        public IModuleBuilder Search(SearchDefinition definition)
+        {
+            ArgumentNullException.ThrowIfNull(definition);
+            if (catalog._searches.Any(s => s.Entity == definition.Entity))
+            {
+                catalog._problems.Add($"Search source '{definition.Entity}' is registered twice (second from module '{moduleName}').");
+                return this;
+            }
+
+            var source = definition with { MayHoldPersonalTerms = PersonalDataInventory.Holds(definition.StateType) };
+            catalog._searches.Add(source);
+
+            // The kernel owns the index: its name is reserved and its layout is SearchIndex's; the module declares the card.
+            var name = SearchIndex.Name(source.Entity);
+            catalog._listIndexes[name] = new(moduleName, name, SearchIndex.Version(source), source.Category, source.StateType, (_, _, _) => [], Collated: false) { Search = source };
+            catalog._hooks.Add((moduleName, $"search source '{source.Entity}' over category '{source.Category}', which it does not register",
+                () => catalog._categoryModules.GetValueOrDefault(source.Category) == moduleName));
+            return this;
+        }
 
         public IModuleBuilder RecordRead(RecordReadDefinition record)
         {

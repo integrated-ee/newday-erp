@@ -351,6 +351,55 @@ internal static partial class PersonalDataRules
     }
 
     /// <summary>
+    /// The refusal of a <c>search.{entity}</c> placement that holds more than <see cref="PersonalDataSortKey.PrefixLength"/>
+    /// runes of a personal text of the state, or null (docs/specs/global-search.md decision 3): as
+    /// <see cref="CheckListIndex(StreamId, object?, IReadOnlyList{ListIndexPlacement})"/>, but the texts and keys are compared
+    /// folded (<see cref="ListKeys.SearchFold"/>) and counted in runes, as the search index is written. The caller leaves out
+    /// the keys of terms declared not personal: they come from members that are not sealed. The entries the kernel builds of a
+    /// personal term hold three runes, so this refuses only when that layout is broken.
+    /// </summary>
+    public static TypedError? CheckSearchIndex(StreamId stream, object? state, IReadOnlyList<ListIndexPlacement> placements)
+    {
+        ArgumentNullException.ThrowIfNull(placements);
+        const int Window = PersonalDataSortKey.PrefixLength + 1;
+        var written = placements
+            .SelectMany(p => new[] { p.SortKey, SearchLabel().Replace(GuidText().Replace(p.Partition, " "), "|") }.Select(t => (Placement: p, Text: ListKeys.SearchFold(t))))
+            .Where(w => w.Text.EnumerateRunes().Count() >= Window)
+            .ToList();
+        if (written.Count == 0 || state is null)
+        {
+            return null; // The kernel's own entries end here: nothing is long enough to hold a person's text.
+        }
+
+        var texts = PersonalDataInventory.Texts(state)
+            .Where(t => t.Value != ErasedPersonalData.Placeholder)
+            .Select(t => ListKeys.SearchText(t.Value))
+            .Where(t => t.EnumerateRunes().Count() >= Window)
+            .Distinct(StringComparer.Ordinal)
+            .ToList();
+        var pieces = texts.SelectMany(t => t.Any(char.IsLetter) ? Windows(t).Where(w => w.Any(char.IsLetter)) : [t]).Distinct(StringComparer.Ordinal).ToList();
+        return written.FirstOrDefault(w => pieces.Any(p => w.Text.Contains(p, StringComparison.Ordinal))).Placement is { } bad
+            ? new TypedError(
+                PersonalDataErrorCodes.InListIndex,
+                $"Search index '{bad.Index}' would list {stream} under personal data; a personal term is listed by its first three characters only.",
+                rule: "no-personal-data-in-list-indexes")
+            : null;
+
+        static IEnumerable<string> Windows(string text)
+        {
+            var runes = text.EnumerateRunes().ToArray();
+            for (var i = 0; i + Window <= runes.Length; i++)
+            {
+                yield return string.Concat(runes.Skip(i).Take(Window));
+            }
+        }
+    }
+
+    /// <summary>The labels of the search indexes' partitions, which are not a person's text (GS45).</summary>
+    [System.Text.RegularExpressions.GeneratedRegex(@"\|(?:codes|starts|words)$", System.Text.RegularExpressions.RegexOptions.CultureInvariant)]
+    private static partial System.Text.RegularExpressions.Regex SearchLabel();
+
+    /// <summary>
     /// A key or partition as the check searches it (decision 13): <paramref name="Raw"/> with only GUIDs blanked (for a
     /// sealed text holding the mark), <paramref name="Masked"/> with the closed runs masked too (for texts without a letter),
     /// and <paramref name="Unmarked"/> with the marks deleted and GUIDs blanked again (for the pieces with a letter, so a

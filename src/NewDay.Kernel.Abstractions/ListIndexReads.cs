@@ -455,7 +455,8 @@ public static class ListKeys
         return false;
     }
 
-    private static bool IsWordStart(string text, int i) => char.IsLetterOrDigit(text[i]) && (i == 0 || !char.IsLetterOrDigit(text[i - 1]));
+    /// <summary>True when a word starts at <paramref name="i"/>: a letter or digit that follows neither.</summary>
+    internal static bool IsWordStart(string text, int i) => char.IsLetterOrDigit(text[i]) && (i == 0 || !char.IsLetterOrDigit(text[i - 1]));
 
     /// <summary>True when the text holds half a character: a surrogate that is not part of a pair (it has no UTF-8).</summary>
     /// <param name="text">The text.</param>

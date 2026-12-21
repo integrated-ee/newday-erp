@@ -222,6 +222,7 @@ What a module can register (`IModuleBuilder`, `Modules.cs`):
 | `SyncProjection` (3 overloads), `SyncProjectionByKeys` | rows folded from events in the commit, keyed by the event, the stream, or several keys |
 | `ReadModel<TRow>(name, version, apply)` | an asynchronous read model |
 | `ListIndex<TState>` | sorted, partitioned list entries over a category's states |
+| `Search(definition)` | a record type's source for the global search ([below](#global-search-122)) |
 | `Default`, `Validate`, `Contribute` | command hooks (any module, any command); `Default` supports declared field ownership for conflict checks; `Validate` supports `ValidatorMode` (`Enforcing`, `Advisory`) |
 | `Provide`, `DeclareSlot` | a provider for a slot (exclusive or chained), or declaring slot types without filling it yet |
 | `ValidateByName`, `DefaultByName`, `ContributeByName`, `ProvideByName`, `RuleByName`, `ReactByName`, `OnCatalogBuilt` | by-contract-name hook registration and `ICatalogTypeLookup` for dynamic/Wasm plugin adapters (#35) |
@@ -533,3 +534,28 @@ Spec [currencies §8](../../specs/slice-2/currencies.md) (decisions 1–3, 5, 6;
   quoted only when its check digits are correct), which the same answer also shows; a partner plugin's reason is
   passed through as the plugin gives it. The read roots that reach it are warnings and errors of live reads (activity rows, setup
   views, previews, the statement upload answer); only the schedule's stored copy of an old suggestion is untrusted.
+
+## Global search (#122)
+
+Spec [global-search](../../specs/global-search.md) (increment A: the mechanism, customers and vendors). `Search.cs` and
+`SearchIndex.cs`.
+
+- **`SearchDefinition.For<TState>(entity, category, version, card)`** declares a source: `card` is a pure function from a
+  stream and its state to a `SearchCard(Title, Detail, Terms)` or null (not searchable). Only the terms are searched. A
+  `SearchTerm` is a `Code` (can match exactly) or a `Name`, and says whether it is `Personal`. `NumberTitle` sorts titles
+  in number order; `Exact` is an extra exact match the module reads itself (the party number index). Raise `version` when
+  the card changes. `CardOf` drops a card whose title reads `[erased]`, erased personal terms and terms without text.
+- **`SearchIndex`** (internal) is the layout both the kernel's writer and the reader use. The index `search.{entity}` has
+  three partitions per company: `{company}|codes` (whole folded text of each code that is not personal), `|starts` (every
+  term) and `|words` (every term from each later word start). Texts are folded with `ListKeys.SearchFold`. A personal
+  term gives only its first three runes in each. Its version is `GlobalSearch.LayoutVersion × 1000 + version`.
+- **`GlobalSearch.SearchAsync`** is the same code over both kernels: it checks the text (2 to 100 runes after folding) and
+  the named types, then per type reads `Exact` (at most `limit` + 1 streams), each partition by the whole text (at most
+  4 × (`limit` + 1) rows) and, for a type whose state can hold personal data, the three-character groups of the text and
+  of its later words in turn, at most `PersonalBudget` (1,000) rows in all. Every row is matched in memory against the
+  card of the state just read, so a hit is never stale. Hits are ordered by tier (`Exact`, `Prefix`, `Word`), title (the
+  company's collation, or number order), then id; groups by their best tier, then entity.
+- `More` is true when more records matched than `limit`, or when a read stopped at its bound; a read that ended exactly
+  at its bound counts as stopped, so `More` may promise a record there is not, never hide one.
+- `readable` decides which types exist for the reader. A type left out gives nothing, and naming it is refused exactly as
+  an unknown one (`search.unknown-type`). Refusals: `SearchErrorCodes`.
