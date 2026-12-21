@@ -175,7 +175,7 @@ spelling of the GUID, from one state row, never running the full read.
 **Template engine** (`TemplateEngine`, Fluid). Output is HTML-encoded. Filters: `money`, `price`, `number`,
 `quantity`, `percent`, `date`. `raw` and filters that grow output are refused. `TemplateContractCheck` allows nesting
 up to 100 and ranges up to 10,000. A render has 5 s and a 256 MiB allocation cap. The page's Content-Security-Policy
-blocks scripts and network. Font: Roboto (Apache-2.0).
+blocks scripts and network. Font: Roboto (Apache-2.0), which the PDF/A files do not use yet (Known limits, #805).
 
 ## Shipped sales layout
 
@@ -184,18 +184,20 @@ sales invoice and credit memo template.
 
 **Line table** (#503). Six columns: number, description, quantity, unit price, tax rate, amount. The browser sizes them.
 Numbers and headings never wrap, the description takes what is left and wraps, and a word too long for it is broken.
-Between the text of neighbouring columns there are at least 12 pt, for quantities up to 9999.999, prices up to
-999 999.999999 and amounts up to 9 999 999.99. `SalesDocumentLineColumnTests` measures this on the PDF, for the numeric
-columns of the six templates. The style sheet asks for more than 12 pt (20 pt, 30 pt after the description), because
-Gotenberg's PDF/A pass replaces Roboto with a wider font (see Known limits).
+Between the text of neighbouring numeric columns there are at least 12 pt, for quantities up to 9999.999, prices up to
+999 999.999999 and amounts up to 9 999 999.99; the description never runs into its neighbours, but a line that fills it
+can end closer than 12 pt to the quantity column. `SalesDocumentLineColumnTests` measures both on the PDF of the six
+templates. The style sheet asks for more (20 pt, 30 pt after the description), because Gotenberg's PDF/A pass replaces
+Roboto with a wider font (see Known limits, #805).
 
 **Version.** `SalesDocumentLayout.Version` is the version of all these templates. It is raised with every change to the
-layout and recorded on each rendered version (`TemplateRef.Version`). 2 since #503. Only the current layout ships; the
+layout or to a label of any of them, a country module's included, and recorded on each rendered version (`TemplateRef.Version`). 2 since #503. Only the current layout ships; the
 code of an earlier version is not kept:
 
 - A stored PDF never changes: it is the document as issued, and it still says which template version made it.
 - `documents.request-render` makes a new version with the template that is current then (spec D24a, documents-as-posted
-  decision 6), so with the newest layout. The facts it prints still come from the issue snapshot.
+  decision 6), so with the newest layout. The facts it prints still come from the issue snapshot (current
+  data for a document posted before snapshots existed, decision 7).
 - A preview, and the first render of a document that was not rendered before an upgrade, use the current layout too.
 
 ## Workers and integrations

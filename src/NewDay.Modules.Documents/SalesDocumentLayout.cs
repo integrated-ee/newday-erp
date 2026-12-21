@@ -73,7 +73,8 @@ public static class SalesDocumentLayout
 {
     /// <summary>
     /// The version of every template built from this layout, the neutral ones and a country's own. Raise it with every
-    /// change to <see cref="Css"/> or the body (<see cref="SystemTemplate.Version"/>), so a stored PDF says which layout made it.
+    /// change to <see cref="Css"/>, the body or a label of any shipped template, a country module's included
+    /// (<see cref="SystemTemplate.Version"/>), so a stored PDF says which content made it.
     /// 2: the line table's columns keep a clear gap and its headings stay on one line (#503).
     /// </summary>
     public const long Version = 2;
