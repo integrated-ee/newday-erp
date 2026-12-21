@@ -119,14 +119,12 @@ The spec author made these under Villem's delegation (5 Nov). The first three an
     of the canonical JSON while null (`JsonIgnore`, `WhenWritingNull`, as `RunContractBilling.Refused`). Otherwise a retry
     sent across the upgrade would be refused `kernel.command-id-reused`, and the sender could post the invoice again
     under a new id.
-19. **Discarding is offered on the draft only**, not in the command palette: there it would ask for an id and a version
-    nobody can type. A lookup of drafts would solve only the id and cost an index.
 
 ## Model
 
-The commands, events, state and reads are in the Sales module. Outside it there are three small generic changes: the
-contract generator learns a custom-values member on a record view and a palette flag (*Contracts*), and the web app
-learns the view member `draft` (*Web*).
+The commands, events, state and reads are in the Sales module. Outside it there are two small generic changes: the
+contract generator learns a custom-values member on a record view (*Contracts*), and the web app learns that field type
+and the view member `draft` (*Web*).
 
 The hooks other modules have on `sales.post-invoice` do not change, and tolerate the closing event. Those of CRM,
 contracts, projects, orders, payments, documents and e-invoicing look for `sales.invoice-posted` by type; tax returns
@@ -164,7 +162,6 @@ public sealed record SalesInvoiceDraftLine(
 
 [ContractName("sales.discard-invoice-draft")]
 [Label("en", "Discard invoice draft"), Label("et", "Loobu arve mustandist")]
-[RecordActionOnly]                                      // new, see Contracts
 public sealed record DiscardSalesInvoiceDraft(
     Guid CommandId,
     [Label("en", "Draft"), Label("et", "Mustand"), Reference(SalesReadNames.InvoiceDraft)] Guid DraftId,
@@ -256,8 +253,6 @@ closing event and the shared commit.
   one that is not is a generation problem, because the web app has no display for it yet. In the web app `custom` is a
   `FieldType` that is never shown, and is only a source for prefilling: the form already spreads a prefilled object over
   its `custom.<name>` fields. A value of a link field is prefilled as a reference with its id as the label.
-- **`[RecordActionOnly]`** on a command (Kernel.Abstractions) gives `"recordActionOnly": true` in its UI metadata, and the
-  palette leaves the command out. REST, MCP, OpenAPI, permissions and record actions do not change.
 - **`JsonIgnore` on the two members of `sales.post-invoice`** affects writing only. The input schemas (JSON Schema,
   OpenAPI, MCP) show both as optional and nullable, like `quoteId`, and an explicit null is accepted.
 
@@ -285,11 +280,13 @@ closing event and the shared commit.
   as it stops a posting. On an opened draft the button is off while nothing has changed.
 - **After a save** the page is the draft's record with *Saved* / *Salvestatud*, and the leave question is not asked. A
   commit without events (the change made no difference to what is stored) lands on the draft the form was opened from.
-- **Palette.** *Save invoice draft* is listed (it opens the generated form and makes a new draft); *Discard invoice
-  draft* is not (`recordActionOnly`).
+- **Palette.** *Save invoice draft* opens the generated form and makes a new draft. Known limit: *Discard invoice draft*
+  is listed too, but cannot be completed there, because drafts have no lookup to pick from and the form does not show the
+  version. Commands such as `bank-import.confirm` and `project-entry.reverse` have the same missing lookup today. A
+  person discards a draft on its record page.
 - **List.** Grid `sales.invoice-draft-list`, title *Invoice drafts* / *Arvete mustandid*, section `sales`, `navOrder` 28
   (after shipments, before invoices), `create` → `sales.invoice`.
-- The draft id and version are hidden members: never shown, sent with the payload as prefilled. An error on one of them
+- On the invoice form the draft id and version are hidden: never shown, sent with the payload as prefilled. An error on one of them
   shows as an error of the whole form.
 - After posting from a draft the form lands on the invoice, as today (the posting drew a number).
 
@@ -389,13 +386,13 @@ stated.
 | DR53a | Cat, whose permission set lists `sales.post-invoice` and no other sales command | posts an invoice; saves a draft; `GET /me/commands` | posted; `auth.not-permitted`; the two draft commands are not in the list |
 | DR54 | an agent with `sales.post` | reads D over MCP, saves a new draft with a reason, then changes it | allowed; the events name the agent; the texts it reads are not redacted |
 | DR55 | policy rule: agents, `sales.post-invoice`, approval-required | the agent posts D; a person approves | waiting: nothing posted, D open. After the approval: SI-1 posted and D closed together |
-| DR56 | DR55 waiting; a person then saves D (version 2) | the person approves | the approval is refused `sales.invoice-draft-version-conflict`; nothing posted, D open. The approval keeps waiting (policy-engine decision 8) until a person rejects it or the agent withdraws it; the agent then posts version 2 with a new command |
-| DR56a | DR55 waiting; a person then posts D themselves / discards D | the person approves | refused `sales.invoice-draft-closed`; no second invoice; the approval keeps waiting until rejected or withdrawn |
+| DR56 | DR55 waiting; a person then saves D (version 2) | the person approves | the approval is refused `sales.invoice-draft-version-conflict`; nothing posted, D open. The approval keeps waiting (policy-engine decision 8) until a person rejects it (`approval.reject`); the agent then posts version 2 with a new command |
+| DR56a | DR55 waiting; a person then posts D themselves / discards D | the person approves | refused `sales.invoice-draft-closed`; no second invoice; the approval keeps waiting until a person rejects it |
 | DR56b | the agent posts D twice under two command ids, so two approvals wait | approve the first, then the second | SI-1; the second refused `sales.invoice-draft-closed` and still waiting; one invoice |
 | DR57 | policy rule: agents, `sales.post-invoice`, suggest-only | the agent saves a draft, then posts it | saved; `policy.suggest-only`, the draft stays open; a person can post it |
 | DR58 | D; the company is archived | save, discard and post D | `company.archived` for each; D can still be read |
 | DR59 | the shipped contracts | generate them | `sales.post-invoice`, `sales.save-invoice-draft` and `sales.discard-invoice-draft` show `draftId` and `draftVersion` with title and hint in the MCP tool schema and in OpenAPI, although the UI metadata marks the version (and the optional ids) hidden. On `sales.post-invoice` both are optional and nullable, and its `required` list is unchanged. `on` appears nowhere |
-| DR59a | the shipped contracts | generate them | the record `sales-invoice-draft` has the field `custom` with type `custom`, hidden, without `fields`; a test view whose `CustomValues` member is not `[Hidden]` is reported as a problem; `sales.discard-invoice-draft` has `recordActionOnly` true and no other command has it; `sales.save-invoice-draft` has a `custom` slot tagged `sales-invoice` |
+| DR59a | the shipped contracts | generate them | the record `sales-invoice-draft` has the field `custom` with type `custom`, hidden, without `fields`; a test view whose `CustomValues` member is not `[Hidden]` is reported as a problem; `sales.save-invoice-draft` has a `custom` slot tagged `sales-invoice` |
 
 ## 5. Personal data
 
@@ -429,7 +426,7 @@ stated.
 | DR81 | a draft with a value of custom field `region` and a line with dimensions | open it in the form and post unchanged | the posting carries both |
 | DR82 | a draft with a value in the optional custom field `note` | open it in the form, empty `note`, *Save draft* | the payload has `"custom": { "note": null }`; the draft has no value for it |
 | DR83 | a draft saved through the API without a currency; the new invoice form | open the draft in the form and post; *Save draft* on the new form | the currency field is empty and null is sent; the new form shows and saves EUR |
-| DR84 | the palette of a person with `sales.*` | search "draft" | *Invoice drafts* and *Save invoice draft*; not *Discard invoice draft* |
+| DR84 | the palette of a person with `sales.*` | search "draft" | *Invoice drafts* and *Save invoice draft* are among the results |
 
 ## Invariants (property-tested)
 
@@ -450,7 +447,7 @@ No schema migration and no change to existing rows: a new stream category, whose
 approvals and scheduled commands of `sales.post-invoice` lack the two members and read as null, which is today's
 behaviour, and their canonical JSON does not change (decision 18, DR47), so retries across the upgrade stay retries. The
 contracts only gain: two optional members, two commands, three events, a record and a query, and in the UI metadata a
-field type, a command flag and a view member. Existing callers of `sales.post-invoice` need no change.
+field type and a view member. Existing callers of `sales.post-invoice` need no change.
 
 ## Not in this spec
 
@@ -463,6 +460,7 @@ field type, a command flag and a view member. Existing callers of `sales.post-in
   `sales.post-invoice`. Such a person can save through the generated form (Ctrl+K), but *Open in the invoice form* is not
   offered to them.
 - **Showing custom field values on record pages.** The draft's are there only to prefill the form.
+- **Hiding commands that need a record from the palette**, or a lookup of drafts (see *Web*, Palette).
 - Copying a discarded draft or a posted invoice into a new draft.
 
 ## Open questions (with the author's choice)
@@ -491,9 +489,8 @@ Approved tests this spec makes wrong:
 ## Errata to other documents
 
 - `docs/system/components/Modules.Sales.md`: the draft stream, commands, events, record and list, and the draft check in
-  `sales.post-invoice`. `docs/system/components/Web.md`: the form view member `draft`, the field type `custom` and the
-  palette's `recordActionOnly`. `docs/system/components/Contracts.md`: the custom-values member of a record view and the
-  flag. `docs/system/components/Kernel.Abstractions.md`: `[RecordActionOnly]`.
+  `sales.post-invoice`. `docs/system/components/Web.md`: the form view member `draft` and the field type `custom`.
+  `docs/system/components/Contracts.md`: the custom-values member of a record view.
 - `docs/specs/slice-4/custom-fields.md`: five slots become six; CF48 gains `sales.save-invoice-draft`.
 - `src/NewDay.Modules.Sales/skill.md`: a section *Drafts*: save a draft when a person should check the invoice first; read
   the record before changing it and send its version; post from a draft only when asked to.
