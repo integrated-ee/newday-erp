@@ -110,7 +110,8 @@ snapshot. Checks:
   came out in recording order instead of approval order), and compared with what the database serves; a
   company stream of a category no module projects, or whose events the company's history does not hold in full
   (versions 1 to n), fails V5 with the count and the first such stream; V5 never throws on it. The comparison
-  reads 8 streams at a time (#786) and reports the first problem in stream order.
+  reads 8 streams at a time, 64 before it looks at the results (#786), and gives the first problem in stream order; a
+  stream that cannot be read counts at its place, so it never hides an earlier difference.
 - **V6** statements chain, the bank G/L balance is the last closing balance less the open lines, and open lines are
   only recent or unidentified.
 - **V7** the closed months are those of 2.4; the reopened month was reopened once and closed again.

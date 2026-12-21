@@ -101,8 +101,11 @@ public sealed class OverlayStateView : IStateView
 
     /// <summary>
     /// Loads, in one round trip where the store can (<see cref="IPrefetchingView"/>), the committed rows a decided step is
-    /// about to fold (#786): the streams it appends to, the records it saves and the projection rows its events key. Rows
-    /// keyed by the stream's states (ADR 0045) are known only while folding, so they load one by one as before.
+    /// about to fold and that are known before it is folded (#786): the streams it appends to, the records it saves and the
+    /// projection rows of its events. The rest load one by one while folding: every projection row of an event that any
+    /// state-aware keyed projection folds (ADR 0045; <see cref="ModuleCatalog.KeysReadStates"/> is per event), and the
+    /// record directory and record projection rows of <see cref="Save"/>, which depend on the record's state (a directory
+    /// row changes only when the record is new).
     /// </summary>
     /// <param name="step">The decided step, before its events are appended.</param>
     internal void PrefetchWrites(StepResult step)

@@ -408,7 +408,7 @@ public sealed class PlanRunner
                     }
                 }
 
-                // What the step folds is loaded together, not one round trip a row (#786).
+                // The rows the step folds that are known already are loaded together, not one round trip each (#786).
                 overlay.PrefetchWrites(step);
 
                 // A stream written without being read still depends on its committed version: record it,

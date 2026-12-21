@@ -1,3 +1,4 @@
+using System.Runtime.ExceptionServices;
 using Microsoft.Extensions.DependencyInjection;
 using NewDay.Kernel;
 using NewDay.Kernel.Postgres;
@@ -207,17 +208,31 @@ internal sealed class DemoSnapshot
             replay.Seed(recorded.Stream, recorded.Event);
         }
 
-        // Each stream is one read of the database, so they are compared a chunk at a time side by side (#786); the first
-        // problem in stream order is the one reported, as one by one.
+        // Each stream is one read of the database, so they are compared a chunk at a time side by side (#786). A comparison
+        // that throws keeps its place: the first problem in stream order is the one reported or thrown, as one by one.
         var rebuilt = replay.Streams();
         foreach (var chunk in rebuilt.Where(s => s.Value.Version > 0 && s.Value.State is not null).OrderBy(s => s.Key.ToString(), StringComparer.Ordinal).Chunk(CompareChunk))
         {
             var problems = new string?[chunk.Length];
+            var failures = new ExceptionDispatchInfo?[chunk.Length];
             await Parallel.ForAsync(0, chunk.Length, new ParallelOptions { MaxDegreeOfParallelism = CompareLanes, CancellationToken = cancellationToken }, async (i, ct) =>
-                problems[i] = await CompareAsync(kernel, run, chunk[i].Key, chunk[i].Value, ct).ConfigureAwait(false)).ConfigureAwait(false);
-            if (Array.Find(problems, p => p is not null) is { } problem)
             {
-                return problem;
+                try
+                {
+                    problems[i] = await CompareAsync(kernel, run, chunk[i].Key, chunk[i].Value, ct).ConfigureAwait(false);
+                }
+                catch (Exception e) when (!ct.IsCancellationRequested)
+                {
+                    failures[i] = ExceptionDispatchInfo.Capture(e);
+                }
+            }).ConfigureAwait(false);
+            for (var i = 0; i < chunk.Length; i++)
+            {
+                failures[i]?.Throw();
+                if (problems[i] is { } problem)
+                {
+                    return problem;
+                }
             }
         }
 
@@ -225,7 +240,7 @@ internal sealed class DemoSnapshot
     }
 
     /// <summary>How many rebuilt streams V5 compares before it looks for a problem, and how many at once.</summary>
-    private const int CompareChunk = 1000;
+    private const int CompareChunk = 64;
 
     private const int CompareLanes = 8;
 
