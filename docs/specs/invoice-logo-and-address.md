@@ -8,8 +8,9 @@
   and *Region*. With the fields it already has (address, postal code, city, country) the invoice then prints
   `Näite tee 1, 10111 Näidise küla, Näidise vald, Harju maakond`. Today the postal code, city and country you type on a
   customer are saved but never printed; only the *Address* field is.
-- **B. Your logo prints at the top left of invoices and credit memos.** You upload a PNG or JPEG, up to 256 KB. You can
-  remove it, and every change stays in the history. An invoice keeps the logo it was issued with.
+- **B. Your logo prints at the top left of invoices and credit memos.** You upload a PNG or JPEG, up to 256 KB and at
+  most 2,000 pixels wide and high. You can remove it, and every change stays in the history. An invoice keeps the logo
+  it was issued with.
 
 The two parts are independent and can ship in either order.
 
@@ -267,22 +268,27 @@ Labels: *Address line 2* / *Aadressi 2. rida*, *Region* / *Maakond*, *Customer a
 2. **Limits: 262,144 bytes (256 KiB); 1 to 2,000 pixels a side.** The image goes into every PDF, so it must be small;
    the pixel limit stops a small file that unpacks to a huge picture. At most 180 by 48 points are printed, so 2,000
    pixels are far more than print needs.
-3. **The bytes decide, never the name or the declared type, and an image that cannot be drawn is refused.** A broken
-   image is worse than a refused one: the browser that makes the PDF leaves it out without an error, and invoices would
-   go out without the logo. `CompanyLogoImages.Check` therefore reads the file as far as it can without an image
-   library. It is our own pure code with .NET's `ZLibStream`; no dependency is added.
+3. **The bytes decide, never the name or the declared type, and a file that is not one whole, sound image is refused.**
+   A broken image is worse than a refused one: the browser that makes the PDF leaves it out without an error, and
+   invoices would go out without the logo. Some refused files would probably draw; saving the picture anew mends them.
+   `CompanyLogoImages.Check` therefore reads the file as far as it can without an image library. It is our own pure code
+   with .NET's `ZLibStream`; no dependency is added.
    - **PNG:** the signature; `IHDR` first, 13 bytes long; every chunk inside the file with a correct CRC; no unknown
      critical chunk; an allowed pair of colour type and bit depth; compression and filter method 0, interlace 0 or 1;
      for a palette image a `PLTE` of 1 to 256 colours before the data; at least one `IDAT`, all of them in a row; `IEND`
-     last, and nothing after it. The `IDAT` data must unpack to **exactly** the size that `IHDR` implies (counting
-     interlace passes), and each row must start with a filter type from 0 to 4. Unpacking stops one byte past that
-     size and keeps no pixels, so a compression bomb costs nothing.
-   - **JPEG:** `FF D8`; every segment inside the file; one frame header of the kinds SOF0, SOF1 or SOF2 with 8 bits a
-     sample and 1 or 3 colour components; a scan header (SOS) after the frame; `FF D9` as the last two bytes. Other frame
-     kinds and 4 components (CMYK) are refused, the latter to keep its colours out of the PDF/A output.
+     last, and nothing after it: leftover bytes can hold a cropped-away part of the picture. The `IDAT` data must unpack
+     to **exactly** the size that `IHDR` implies (counting interlace passes), and each row must start with a filter type
+     from 0 to 4. Unpacking stops one byte past that size and keeps no pixels, so a compression bomb costs nothing.
+   - **JPEG:** `FF D8`; one frame header of the kinds SOF0, SOF1 or SOF2 with 8 bits a sample and 1 or 3 colour
+     components; a scan header (SOS) after the frame; `FF D9` as the last two bytes. Segments are walked by their length
+     up to the first SOS, each inside the file; after it only the last two bytes are checked. Extra `FF` fill bytes
+     before a marker are skipped. The contents of APP segments are never searched, so an EXIF thumbnail with its own
+     `FF D8` and `FF D9` does no harm. Other frame kinds and 4 components (CMYK) are refused, the latter to keep its
+     colours out of the PDF/A output.
    - **What this does not find:** damaged or missing compression tables and damaged scan data inside a JPEG. Only
      decoding finds those. The upload page covers it: it shows the chosen file with the browser's own decoder and offers
-     no *Save* when that fails (CL36a). A direct call of the route has no such check.
+     no *Save* when that fails (CL36a). A direct call of the route has no such check. Neither finds a second picture
+     appended to a JPEG, when the file still ends in `FF D9`; it is kept as uploaded, like other hidden information.
 
 4. **The bytes are stored by hash in the company's content store; the record and events hold only the reference.** This
    is what the issue and the design doc ask for. Bytes inside the command were rejected: they would sit in the stored
@@ -333,7 +339,10 @@ Labels: *Address line 2* / *Aadressi 2. rida*, *Region* / *Maakond*, *Customer a
     `alt` text is the seller's name. The template version numbers go up by one, because the content changes.
 11. **The logo is company data, not personal data.** Hidden information inside the file (for example a camera's
     location) is kept as uploaded and can end up in the PDF; the upload page says so.
-12. **Reading it back, and agents.** `GET /documents/logo` gives the current image to persons. Both logo routes are on
+12. **Reading it back, and agents.** `GET /documents/logo` gives the current image to persons. When a logo is set but
+    its stored bytes are missing or damaged, it answers 500 `company-logo.content-damaged`, never 404
+    `company-logo.not-set`: a logo is set, and a page that says *No logo* would hide why invoices do not render. The
+    page says that the stored picture cannot be read and still offers *Replace* and *Remove*. Both logo routes are on
     `McpParity.AllowList`, so there is no logo tool.
     - An agent is refused the raw file, as for every uploaded file (agent-redaction decision 9).
     - **The exception, on purpose:** an agent does see the logo as part of a rendered PDF (`preview_document`,
@@ -367,7 +376,7 @@ Labels: *Address line 2* / *Aadressi 2. rida*, *Region* / *Maakond*, *Customer a
 | CL9 | — | Upload an SVG, an SVG named `logo.png`, HTML, a GIF, a WebP, a PDF | 415 `company-logo.type-not-allowed`, field `file`; nothing stored |
 | CL10 | — | Upload a PNG of exactly 262,144 bytes; one of 262,145 | Accepted; 413 `company-logo.too-large` |
 | CL11 | — | Upload a PNG 2,000 × 1; 2,001 × 1; 0 × 10 | Accepted; 422 `company-logo.dimensions-invalid`; the same |
-| CL12 | — | Upload each file of the list *Files that cannot be drawn* below | 422 `company-logo.unreadable`, field `file`; nothing stored |
+| CL12 | — | Upload each file of the list *Files that are refused as unreadable* below | 422 `company-logo.unreadable`, field `file`; nothing stored |
 | CL13 | — | Upload a 4-component JPEG; a lossless (SOF3) and an arithmetic-coded (SOF9) JPEG; a 12-bit JPEG | 415 `company-logo.type-not-allowed` |
 | CL14 | — | Upload no file; an empty file | 400 `company-logo.no-file`; 400 `company-logo.empty` |
 | CL15 | A person without `documents.admin` | Upload; clear | 403 `auth.missing-scope`; nothing stored |
@@ -379,9 +388,12 @@ Labels: *Address line 2* / *Aadressi 2. rida*, *Region* / *Maakond*, *Customer a
 | CL16 | A person with every scope | `POST /commands/documents.set-company-logo`, and `/simulate` | 403 `auth.internal-command` |
 | CL18 | Companies A and B | Upload P1 in A | B has no logo and its content store has no P1 |
 | CL19 | P1 set | `GET /documents/logo` by a member; by an agent; in a company without a logo | P1's bytes as `image/png` with the headers of an attachment download; 403 `read.untrusted-content`; 404 `company-logo.not-set` |
+| CL19a | P1 set, its stored bytes removed; the same with the bytes changed | `GET /documents/logo` by a member; by an agent | 500 `company-logo.content-damaged` in both cases, not 404; the agent gets 403 `read.untrusted-content`, as in CL19 |
 | CL20 | The handler alone, as a person | `SetCompanyLogo` with a malformed hash; length 0 or 262,145; type `image/svg+xml`; width 2,001 | Refused `company-logo.unreadable` (`sha256`), `company-logo.empty` for 0 and `company-logo.too-large` for 262,145 (`length`), `company-logo.type-not-allowed` (`mediaType`), `company-logo.dimensions-invalid` (`width`) |
 
-**Files that cannot be drawn** (CL12), each made from a valid file by one change:
+**Files that are refused as unreadable** (CL12), each made from a valid file by one change. Apart from the wrong-CRC cases,
+every chunk's CRC is computed again after the change. For the data cases, the zlib stream is valid too, except in the
+case that says it is not. Otherwise a check of nothing but CRCs would refuse them all, and the tests would prove nothing.
 
 - PNG, structure: cut in half; extra bytes after `IEND`; first chunk not `IHDR`; no `IEND`; a chunk longer than the file;
   a wrong CRC in `IHDR`, in `IDAT` and in a text chunk; an unknown critical chunk.
@@ -390,11 +402,12 @@ Labels: *Address line 2* / *Aadressi 2. rida*, *Region* / *Maakond*, *Customer a
 - PNG, data: no `IDAT`; an `IDAT` that is not zlib data; data that unpacks to one byte less, and to one byte more, than
   `IHDR` implies; a row with filter type 5; a 200 KB file whose data unpacks to about 200 MB (refused
   without unpacking it all).
-- JPEG: no frame header; a frame header without SOS after it; SOS before the frame header; a segment longer than the
-  file; a last pair of bytes other than `FF D9`.
+- JPEG: no frame header; a frame header without SOS after it; SOS before the frame header; a segment before
+  the first SOS longer than the file; a last pair of bytes other than `FF D9`; extra bytes after `FF D9`.
 
-Valid and accepted: PNGs of every allowed colour type and bit depth, plain and interlaced; a PNG with two `IDAT` chunks;
-SOF0, SOF1 and SOF2 JPEGs, grey and in colour.
+Valid and accepted: PNGs of every allowed colour type and bit depth, plain and interlaced; a 1 × 1 interlaced
+PNG (its empty passes have no rows, so no filter bytes either); a PNG with two `IDAT` chunks; SOF0, SOF1 and SOF2 JPEGs,
+grey and in colour; a JPEG with an EXIF thumbnail; a JPEG with an extra `FF` fill byte before a marker.
 
 ### On documents
 
@@ -421,11 +434,12 @@ SOF0, SOF1 and SOF2 JPEGs, grey and in colour.
 | --- | --- | --- | --- |
 | CL34 | A person with `documents.admin` | Ctrl+K "logo" | *Company logo* / *Ettevõtte logo* opens the page `setup/company-logo`; without the scope it is not offered |
 | CL35 | P1 set; none set | Open the page | The image with *Replace* and *Remove*; or *No logo* and *Upload* |
+| CL35a | CL19a | Open the page; then *Remove* | *The stored picture cannot be read.* / *Salvestatud pilti ei saa lugeda.*, with *Replace* and *Remove*, not *No logo*. After *Remove*: *No logo* and *Upload* |
 | CL36 | — | Choose P2 | It is shown before saving; *Save* uploads it, and the page shows what the server now has |
 | CL36a | — | Choose a file the browser cannot draw (a JPEG with damaged scan data) | The message *This image cannot be shown. Choose another file.* / *Seda pilti ei saa kuvada. Vali teine fail.*; no *Save*; nothing is sent |
 | CL36b | CL15e | *Save* | The page says *Waiting for approval* / *Ootab kinnitamist* and still shows the logo in use |
 | CL37 | — | Choose a file the server refuses | The refusal's text; the current logo stays |
-| CL38 | — | Read the page | It says: PNG or JPEG, up to 256 KB; used on documents posted from now on; hidden information in the file is kept |
+| CL38 | — | Read the page | It says: PNG or JPEG, up to 256 KB and at most 2,000 pixels wide and high; used on documents posted from now on; hidden information in the file is kept |
 
 ## New error codes (en / et)
 
@@ -435,10 +449,10 @@ SOF0, SOF1 and SOF2 JPEGs, grey and in colour.
 | `company-logo.empty` | The file is empty. | Fail on tühi. |
 | `company-logo.too-large` | The logo can be at most 256 KB. | Logo võib olla kuni 256 KB. |
 | `company-logo.type-not-allowed` | The logo must be a PNG or an RGB or grey JPEG image. | Logo peab olema PNG-pilt või RGB- või hallskaalas JPEG-pilt. |
-| `company-logo.unreadable` | The image is damaged or incomplete. | Pilt on vigane või poolik. |
+| `company-logo.unreadable` | The image is damaged, incomplete or has extra data after the picture. Save it as a new file and upload that. | Pilt on vigane, poolik või on faili lõpus liigseid andmeid. Salvesta pilt uue failina ja laadi see üles. |
 | `company-logo.dimensions-invalid` | The logo can be at most 2,000 pixels wide and high. | Logo võib olla kuni 2000 pikslit lai ja kõrge. |
 | `company-logo.needs-person` | Only a person can change the logo. | Logo saab muuta ainult inimene. |
-| `company-logo.content-damaged` | The stored copy of this image is damaged. Save the picture as a new file and upload that. | Selle pildi salvestatud koopia on vigane. Salvesta pilt uue failina ja laadi see üles. |
+| `company-logo.content-damaged` | The stored copy of this image cannot be read. Save the picture as a new file and upload that. | Selle pildi salvestatud koopiat ei saa lugeda. Salvesta pilt uue failina ja laadi see üles. |
 | `company-logo.not-set` | The company has no logo. | Ettevõttel pole logo. |
 | `document.logo-unavailable` | The logo this document was issued with cannot be read. | Logo, millega dokument väljastati, ei ole loetav. |
 
@@ -500,6 +514,15 @@ bool IncludeLogo = true
 | --- | --- | --- |
 | `POST /documents/logo` | none; on `McpParity.AllowList` ("Person-only by rule: the logo printed on documents is seller data") | `Operation` `documents.upload-logo` (scope `documents.admin`), `Upload` (`file`, `MaxBytes`, `UploadReasonForm`), query `LogoUploadQuery`, response `CompanyLogoUploaded`; neither `AgentReadable` nor `AgentWritable` |
 | `GET /documents/logo` | none; on `McpParity.AllowList` ("Untrusted content: always refused to MCP callers (agent-redaction decision 9)") | `Operation` `documents.read`, binary `image/png`, `image/jpeg` |
+
+**For the implementer.**
+
+- The contract generator declares only the 200 answer and the refusals. So the 202 of an upload that waits for approval
+  goes in the route's `ResponseDescription`, as `POST /files` does with its 201. The 500 is an ordinary `EndpointRefusal`
+  on both routes.
+- The web client's existing file calls do not fit as they are: `download` drops the error code of every refusal, and
+  `uploadAttachmentContent` takes only 200 and 201 as success and reads typed errors only from 4xx answers. The logo
+  page needs the 202 (CL36b) and the code of a 500 (CL35a, and CL6d under CL37).
 
 `documents.clear-company-logo` stays a listed command, as `company.set-details` does; an agent that calls it is refused.
 
