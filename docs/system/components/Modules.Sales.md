@@ -227,3 +227,14 @@ company's collation; `sales.customer-lookup` (v3) displays in that order and fol
 sort partitions of `sales.invoice-list` (v3) and `sales.credit-memo-list` (v3) are collated; `sales.invoice-lookup` (v4)
 and `sales.credit-memo-lookup` (v2) fold their word keys. Search on the lists and lookups is accent-insensitive
 (`pohja` finds *Põhja Puit OÜ*). In an Estonian company customers sort Š, Z, Ž before T and Õ, Ä, Ö, Ü after W.
+
+## Global search (#122)
+
+Spec [global-search](../../specs/global-search.md). The module declares the search source `customer` (`SalesReads.CustomerCard`, list index
+`search.customer`, see [Kernel](Kernel.md#search-indexes-122)). A hit's title is the name and its detail the number and the
+registration number (`C-0001 · 10000001`). It is found by its number (whole, from its start or from a later word start) and, as
+personal terms, by name, registration number, VAT number and e-mail. A registration or VAT number typed whole, in any
+spelling `PartyDetails.Key` treats as the same, is also read from the party number index (`sales.customer-number-index`), which
+holds no natural person's numbers; a natural person is found by theirs through the three-character groups. An erased customer
+is found by nothing. Raise `CustomerSearchVersion` when the card changes.
+Proved by `PartySearchTests`, `PartySearchPropertyTests` and `SearchReadBoundTests`.
