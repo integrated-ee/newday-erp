@@ -30,4 +30,9 @@
     <ProjectReference Include="..\..\src\NewDay.Server\NewDay.Server.csproj" />
   </ItemGroup>
 
+  <ItemGroup>
+    <!-- The toy records of docs/specs/global-search.md (#122), shared as source with NewDay.Kernel.Tests. -->
+    <Compile Include="..\NewDay.Kernel.Tests\Toy\SearchToyModules.cs" Link="Search\SearchToyModules.cs" />
+  </ItemGroup>
+
 </Project>

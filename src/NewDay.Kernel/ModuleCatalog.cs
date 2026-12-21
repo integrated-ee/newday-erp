@@ -539,6 +539,9 @@ public sealed partial class ModuleCatalog
     /// </summary>
     public IReadOnlyList<QueryDefinition> KernelQueries { get; } = [ActivityReads.Query()];
 
+    /// <summary>The search sources, in registration order (docs/specs/global-search.md). None until the builder's <c>Search</c> is implemented.</summary>
+    public IReadOnlyList<SearchDefinition> Searches { get; } = [];
+
     /// <summary>The lookups, in registration order.</summary>
     public IReadOnlyList<LookupDefinition> Lookups => _lookups;
 
@@ -1999,6 +2002,8 @@ public sealed partial class ModuleCatalog
 
             return this;
         }
+
+        public IModuleBuilder Search(SearchDefinition definition) => throw new NotImplementedException();
 
         public IModuleBuilder RecordRead(RecordReadDefinition record)
         {
