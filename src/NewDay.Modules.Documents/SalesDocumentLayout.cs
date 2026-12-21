@@ -71,7 +71,18 @@ public sealed record SalesDocumentLabels(
 /// </summary>
 public static class SalesDocumentLayout
 {
-    /// <summary>The style sheet of the shipped templates (A4, the module's embedded font).</summary>
+    /// <summary>
+    /// The version of every template built from this layout, the neutral ones and a country's own. Raise it with every
+    /// change to <see cref="Css"/> or the body (<see cref="SystemTemplate.Version"/>), so a stored PDF says which layout made it.
+    /// 2: the line table's columns keep a clear gap and its headings stay on one line (#503).
+    /// </summary>
+    public const long Version = 2;
+
+    /// <summary>
+    /// The style sheet of the shipped templates (A4, the module's embedded font). The gaps of the line table are wider
+    /// than the 12 pt they must keep (#503), because a cell's text can print wider than it was laid out: Gotenberg's
+    /// PDF/A pass redraws the page in a font of its own when Roboto is not installed in its image.
+    /// </summary>
     public const string Css = """
         @page { size: A4; }
         body { font-size: 9.5pt; line-height: 1.35; color: #1a1a1a; margin: 0; }
@@ -89,10 +100,11 @@ public static class SalesDocumentLayout
         .facts td { text-align: right; padding: 1pt 0; }
         .lines { margin-top: 18pt; }
         .lines thead { display: table-header-group; }
-        .lines th { border-bottom: 1pt solid #1a1a1a; padding: 3pt 4pt; font-size: 8.5pt; }
+        .lines th { border-bottom: 1pt solid #1a1a1a; padding: 3pt 4pt; font-size: 8.5pt; white-space: nowrap; }
         .lines td { border-bottom: 0.5pt solid #ccc; padding: 3pt 4pt; vertical-align: top; }
+        .lines th + th, .lines td + td { padding-left: 16pt; }
         .lines tr { break-inside: avoid; page-break-inside: avoid; }
-        .lines .description { overflow-wrap: anywhere; word-break: break-word; }
+        .lines .description { padding-right: 14pt; overflow-wrap: anywhere; word-break: break-word; }
         .num { text-align: right; white-space: nowrap; }
         .lines th.num { text-align: right; }
         .summary { margin-top: 10pt; width: 55%; margin-left: auto; break-inside: avoid; page-break-inside: avoid; }
@@ -238,7 +250,7 @@ internal static class NeutralTemplates
     /// <summary><c>system.sales-invoice.en</c> and <c>system.sales-credit-memo.en</c>, for every company.</summary>
     public static IReadOnlyList<SystemTemplate> All { get; } =
     [
-        new("system.sales-invoice.en", DocumentTypes.SalesInvoice, DocumentLanguages.En, null, 1, SalesDocumentLayout.Invoice(English)),
-        new("system.sales-credit-memo.en", DocumentTypes.SalesCreditMemo, DocumentLanguages.En, null, 1, SalesDocumentLayout.CreditMemo(English)),
+        new("system.sales-invoice.en", DocumentTypes.SalesInvoice, DocumentLanguages.En, null, SalesDocumentLayout.Version, SalesDocumentLayout.Invoice(English)),
+        new("system.sales-credit-memo.en", DocumentTypes.SalesCreditMemo, DocumentLanguages.En, null, SalesDocumentLayout.Version, SalesDocumentLayout.CreditMemo(English)),
     ];
 }

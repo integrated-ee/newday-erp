@@ -174,7 +174,7 @@ public sealed class AsPostedRenderTests
         Given(kernel, new RequestDocumentRender(Id(), DocumentTypes.SalesInvoice, "SI-1", "English copy"));
         var outcome = Assert.Single(await rig.DeliverFromAsync(delivered), o => o.Kind == RenderOutcomeKind.Rendered);
 
-        Assert.Equal(new TemplateRef(TemplateSource.System, EstonianDocumentTemplates.SalesInvoiceEn, 1, DocumentLanguages.En), outcome.Rendered!.Template);
+        Assert.Equal(new TemplateRef(TemplateSource.System, EstonianDocumentTemplates.SalesInvoiceEn, 2, DocumentLanguages.En), outcome.Rendered!.Template);
         var text = Text(HtmlOf(rig, outcome));
         Assert.Contains("Invoice", text, StringComparison.Ordinal);
         Assert.Contains(CompanyAddress, text, StringComparison.Ordinal);
