@@ -580,6 +580,9 @@ public sealed partial class ContractSet
     /// <summary>Names already parsed from a metadata list (the same string is shared by every view of one generation).</summary>
     private static readonly System.Runtime.CompilerServices.ConditionalWeakTable<string, IReadOnlyList<string>> ParsedNames = [];
 
+    /// <summary>The searchable entities already parsed from a record list.</summary>
+    private static readonly System.Runtime.CompilerServices.ConditionalWeakTable<string, IReadOnlyList<string>> SearchableNames = [];
+
     /// <summary>
     /// The names a generic read tool's target takes (spec mcp-parity decision 2), in the UI metadata's order: the queries'
     /// names, the records' or the lookups' entities; empty when there are none.
@@ -598,6 +601,11 @@ public sealed partial class ContractSet
             ? []
             : ParsedNames.GetValue(json, j => [.. JsonNode.Parse(j)!.AsArray().Select(e => e?[key]?.GetValue<string>()).OfType<string>().Distinct(StringComparer.Ordinal)]);
     }
+
+    /// <summary>The entities of the records the global search finds (<c>searchable</c>), in the UI metadata's order.</summary>
+    internal IReadOnlyList<string> SearchableRecords => _records is null
+        ? []
+        : SearchableNames.GetValue(_records, j => [.. JsonNode.Parse(j)!.AsArray().Where(r => r?["searchable"]?.GetValue<bool>() == true).Select(r => r!["entity"]!.GetValue<string>())]);
 
     /// <summary>
     /// The read part of the UI metadata (<c>queries</c>, <c>records</c>, <c>lookups</c>, each an empty list when there are

@@ -1,5 +1,5 @@
 {
-  "version": "sha256:802837c1c0e09216",
+  "version": "sha256:9eeed60778b88a16",
   "languages": [
     "en",
     "de",
@@ -2308,6 +2308,24 @@
         "message": {
           "en": "The value of {name} is not a valid {type}.",
           "et": "Välja {name} väärtus ei ole sobiv ({type})."
+        }
+      },
+      "search.query-too-long": {
+        "message": {
+          "en": "The search text is too long.",
+          "et": "Otsingutekst on liiga pikk."
+        }
+      },
+      "search.query-too-short": {
+        "message": {
+          "en": "The search text is too short.",
+          "et": "Otsingutekst on liiga lühike."
+        }
+      },
+      "search.unknown-type": {
+        "message": {
+          "en": "There is no such searchable record type.",
+          "et": "Sellist otsitavat kirjeliiki pole."
         }
       }
     },

@@ -24,6 +24,9 @@ internal static class OpenApiDocument
         (nameof(CompanyResponse), typeof(CompanyResponse)),
         (nameof(RecordResponse), typeof(RecordResponse)),
         (nameof(LookupOptionResponse), typeof(LookupOptionResponse)),
+        (nameof(SearchResponse), typeof(SearchResponse)),
+        (nameof(SearchGroup), typeof(SearchGroup)),
+        (nameof(SearchHit), typeof(SearchHit)),
         (nameof(QueueItemResponse), typeof(QueueItemResponse)),
         (nameof(PrincipalResponse), typeof(PrincipalResponse)),
         (nameof(MyCommandsResponse), typeof(MyCommandsResponse)),
@@ -311,7 +314,7 @@ internal static class OpenApiDocument
         {
             parameters.Add(member.IsMap
                 ? FilterParameters(RestFilters(route.Target) + (route.Target == ReadTarget.Lookup ? LookupFilterNote(contracts) : ""))
-                : Parameter(member.Name, "query", member.Required, member.Description, member.Type));
+                : Parameter(member.Name, "query", member.Required, member.Description + ReadTools.SearchTypesNote(route, member.Name, contracts), member.Type));
         }
 
         parameters.AddRange(route.RestParameters.Select(p => (JsonNode)Parameter(p.Name, "query", false, p.Description, p.Type)));
