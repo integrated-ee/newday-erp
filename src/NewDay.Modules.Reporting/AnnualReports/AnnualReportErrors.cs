@@ -109,6 +109,20 @@ public static class AnnualReportErrors
     [NextStep("et", "Kontrolli vastavusi ja sisestatud võrdlusandmeid.")]
     public const string CheckFailed = "annual-report.check-failed";
 
+    /// <summary>Someone other than a person records a filing. No field, rule <c>file-by-person</c>, no args.</summary>
+    [Text("en", "Only a signed-in person can record that an annual report was filed.")]
+    [Text("et", "Majandusaasta aruande saab esitatuks märkida ainult sisse loginud inimene.")]
+    [NextStep("en", "Ask a person with the right to file annual reports to record it.")]
+    [NextStep("et", "Palu see märkida inimesel, kellel on majandusaasta aruannete esitamise õigus.")]
+    public const string PersonRequired = "annual-report.person-required";
+
+    /// <summary>The file differs from the one the person uploaded. Field <c>expectedHash</c>, rule <c>file-unchanged</c>, args <c>expected</c>, <c>actual</c>.</summary>
+    [Text("en", "The report's file has changed: its hash is {actual}, not {expected}.")]
+    [Text("et", "Aruande fail on muutunud: selle räsi on {actual}, mitte {expected}.")]
+    [NextStep("en", "Read the report again, and upload the new file before you record the filing.")]
+    [NextStep("et", "Ava aruanne uuesti ja laadi uus fail üles, enne kui esitamise märgid.")]
+    public const string FileChanged = "annual-report.file-changed";
+
     /// <summary>Warning: the fiscal year has not ended on the filing date. Field <c>on</c>, rule <c>year-ended</c>, args <c>end</c>, <c>on</c>.</summary>
     [Text("en", "The fiscal year ends on {end:date}; on {on:date} it has not ended yet.")]
     [Text("et", "Majandusaasta lõpeb {end:date}; kuupäeval {on:date} pole see veel lõppenud.")]

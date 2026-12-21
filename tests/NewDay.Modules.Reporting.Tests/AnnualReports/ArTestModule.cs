@@ -13,6 +13,9 @@ public sealed class ArModuleOptions
     /// <summary>Also offer version 2027-01-01 of T-AR (no RETAINED line; EQUITY = CAPITAL + RESULT).</summary>
     public bool WithVersion2027 { get; set; }
 
+    /// <summary>Offer version 2027-01-01 only: a filing date before it has no version in force (increment C).</summary>
+    public bool OnlyVersion2027 { get; init; }
+
     /// <summary>The test format refuses with <c>t.format-refused</c> (AR35).</summary>
     public bool RefuseFormat { get; init; }
 
@@ -145,7 +148,8 @@ public sealed class TestAnnualReportModule(ArModuleOptions? options = null) : IM
     private sealed class Definitions(ArModuleOptions options) : IChainedProvider<AnnualReportDefinitionRequest, IReadOnlyList<AnnualReportDefinition>>
     {
         public IReadOnlyList<AnnualReportDefinition> Provide(AnnualReportDefinitionRequest request, IReadOnlyList<AnnualReportDefinition> previous, IReadContext reads) =>
-            options.WithVersion2027
+            options.OnlyVersion2027 ? [.. previous, Definition2027()]
+            : options.WithVersion2027
                 ? [.. previous, Definition2020(options.ResultMember), Definition2027()]
                 : [.. previous, Definition2020(options.ResultMember)];
     }

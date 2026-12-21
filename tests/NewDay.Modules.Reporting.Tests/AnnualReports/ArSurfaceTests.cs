@@ -34,7 +34,7 @@ public sealed class ArSurfaceTests
     private static readonly string[] ReadTools = ["list_annual_reports", "get_annual_report", "get_annual_report_mapping"];
 
     // The command tools carry the MCP names: McpToolSchema replaces '.' and '-' with '_'.
-    private static readonly string[] CommandTools = ["annual_report_set_mapping", "annual_report_set_comparatives"];
+    private static readonly string[] CommandTools = ["annual_report_set_mapping", "annual_report_set_comparatives", "annual_report_record_filing"];
 
     /// <summary>The development caller's company: the host's REST and MCP callers read it.</summary>
     private static CommandContext Dev => TestContexts.Default with { Tenant = DevelopmentCallerContext.Tenant, Company = DevelopmentCallerContext.Company };
@@ -302,5 +302,78 @@ public sealed class ArSurfaceTests
         Assert.Equal(answered, response.Content.Headers.ContentType?.MediaType);
         Assert.Equal(new UTF8Encoding(false).GetBytes(content!), bytes);
         Assert.Equal(["nosniff"], response.Headers.TryGetValues("X-Content-Type-Options", out var values) ? values : []);
+    }
+
+    // ---- Increment C: the filing and the page (AR60, AR65, AR66, AR71) -------------------------------------------------
+
+    private const string RecordPath = "/records/annual-report-year/T-AR:2026-01-01";
+
+    private static JsonObject FilingBody(string hash, Guid? id = null) => new()
+    {
+        ["commandId"] = (id ?? Id()).ToString("D"),
+        ["definition"] = "T-AR",
+        ["fiscalYearStart"] = "2026-01-01",
+        ["on"] = "2027-03-15",
+        ["expectedHash"] = hash,
+        ["provenance"] = new JsonObject { ["reason"] = TestContexts.Reason },
+    };
+
+    private static async Task<(HttpStatusCode Status, string Body)> PostAsync(HttpClient client, string path, JsonObject body)
+    {
+        using var content = new StringContent(body.ToJsonString(), Encoding.UTF8, "application/json");
+        using var response = await client.PostAsync(new Uri(path, UriKind.Relative), content, Ct);
+        return (response.StatusCode, await response.Content.ReadAsStringAsync(Ct));
+    }
+
+    [Fact]
+    public async Task AR65_AR71_over_rest_the_filed_file_is_what_the_download_gave_and_the_list_and_record_show_it()
+    {
+        // [SCENARIO] AR65, AR71 over REST: download, file with the preview's hash, retry, then post and read the filing back.
+        InMemoryKernel? books = null;
+        await using var app = await StartAsync(kernel => books = kernel);
+        using var client = app.GetTestClient();
+        var (_, previewBody, preview) = await GetAsync(client, "/annual-reports/T-AR/2026-01-01?on=2027-03-15");
+        preview.Dispose();
+        var hash = (string?)JsonNode.Parse(previewBody)?["file"]?["sha256"] ?? "";
+        var downloaded = await client.GetByteArrayAsync(new Uri(FilePath, UriKind.Relative), Ct);
+        var body = FilingBody(hash);
+
+        var (status, answer) = await PostAsync(client, "/commands/annual-report.record-filing", body);
+        var (retryStatus, retryAnswer) = await PostAsync(client, "/commands/annual-report.record-filing", body);
+        Run(books!, Dev, ArFilingData.LatePosting());
+
+        Assert.True(status == HttpStatusCode.OK, $"The filing must commit (200); got {(int)status}: {answer}");
+        Assert.True((bool?)JsonNode.Parse(answer)?["committed"], answer);
+        Assert.True(retryStatus == HttpStatusCode.OK, $"The retry must answer 200; got {(int)retryStatus}: {retryAnswer}");
+        Assert.True((bool?)JsonNode.Parse(retryAnswer)?["duplicate"], retryAnswer);
+        var (recordStatus, recordBody, record) = await GetAsync(client, RecordPath);
+        record.Dispose();
+        Assert.True(recordStatus == HttpStatusCode.OK, $"GET {RecordPath} must answer 200; got {(int)recordStatus}: {recordBody}");
+        var filing = Assert.Single(Assert.IsType<JsonArray>(JsonNode.Parse(recordBody)?["values"]?["filings"], exactMatch: false))!;
+        Assert.Equal((1, "2027-03-15", "t-TEST-0001-2026.xbrl", hash), ((int)filing["filingNo"]!, (string?)filing["on"], (string?)filing["file"]?["fileName"], (string?)filing["file"]?["sha256"]));
+        Assert.Equal(downloaded, new UTF8Encoding(false).GetBytes((string?)filing["file"]?["content"] ?? ""));
+        var (_, listBody, list) = await GetAsync(client, "/annual-reports");
+        list.Dispose();
+        var year = Assert.Single(Assert.IsType<JsonArray>(JsonNode.Parse(listBody)?["fiscalYears"], exactMatch: false), y => (string?)y?["start"] == "2026-01-01")!;
+        Assert.Equal(hash, (string?)year["latestHash"]);
+        Assert.Equal(hash, (string?)Assert.Single(Assert.IsType<JsonArray>(year["filings"], exactMatch: false))!["sha256"]);
+    }
+
+    [Fact]
+    public async Task AR60_the_page_is_a_view_in_the_finance_section_with_english_and_estonian_titles()
+    {
+        // [SCENARIO] AR60, AR73: page reporting.annual-report, for everyone with reporting.read.
+        await using var app = await StartAsync();
+        using var client = app.GetTestClient();
+
+        var (status, body, response) = await GetAsync(client, "/views");
+        response.Dispose();
+
+        Assert.True(status == HttpStatusCode.OK, $"GET /views must answer 200; got {(int)status}: {body}");
+        var root = JsonNode.Parse(body);
+        var views = root as JsonArray ?? Assert.IsType<JsonArray>(root?["views"], exactMatch: false);
+        var view = Assert.Single(views, v => (string?)v?["id"] == "reporting.annual-report")!;
+        Assert.Equal(("page", "annual-report", "finance", "reporting.read"), ((string?)view["kind"], (string?)view["page"], (string?)view["section"]?["id"], (string?)view["scope"]));
+        Assert.Equal(("Annual report", "Majandusaasta aruanne"), ((string?)view["title"]?["en"], (string?)view["title"]?["et"]));
     }
 }

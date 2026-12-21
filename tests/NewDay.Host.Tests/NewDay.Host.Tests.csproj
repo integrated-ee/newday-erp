@@ -28,4 +28,9 @@
     <Compile Include="..\NewDay.Kernel.Tests\Toy\RuleToyModules.cs" Link="RuleToy\RuleToyModules.cs" />
   </ItemGroup>
 
+  <ItemGroup>
+    <!-- T-AR, the generic annual report of docs/specs/annual-report.md (#89), shared as source with NewDay.Modules.Reporting.Tests. -->
+    <Compile Include="..\NewDay.Modules.Reporting.Tests\AnnualReports\ArTestModule.cs" Link="AnnualReports\ArTestModule.cs" />
+  </ItemGroup>
+
 </Project>

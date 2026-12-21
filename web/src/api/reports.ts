@@ -21,7 +21,7 @@ type Schemas = components['schemas'];
  * A wire record as the web app holds it after parseJsonExact and the adapters: every JSON number as its exact text,
  * except the members named in `Small` (small integers the adapters read as numbers).
  */
-type Exact<T, Small extends string = never> = T extends number
+export type Exact<T, Small extends string = never> = T extends number
   ? string
   : T extends readonly (infer U)[]
     ? Exact<U, Small>[]

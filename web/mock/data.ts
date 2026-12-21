@@ -35,12 +35,33 @@ const periodReopen: CommandMeta = {
   ],
 };
 
+/**
+ * annual-report.record-filing (spec annual-report, increment C) until contracts/ui-metadata.json is generated with it; the
+ * generated one wins.
+ */
+const recordFiling: CommandMeta = {
+  name: 'annual-report.record-filing',
+  module: 'reporting',
+  label: { et: 'Märgi majandusaasta aruanne esitatuks', en: 'Record annual report filing' },
+  simulate: true,
+  scopes: ['annual-report.file'],
+  fields: [
+    { name: 'commandId', type: 'id', required: true, label: { et: 'Käsu id', en: 'Command id' }, hints: { hidden: true } },
+    { name: 'definition', type: 'text', required: true, label: { et: 'Aruande vorm', en: 'Definition' } },
+    { name: 'fiscalYearStart', type: 'date', required: true, label: { et: 'Majandusaasta algus', en: 'Fiscal year start' } },
+    { name: 'on', type: 'date', required: true, label: { et: 'Esitamise kuupäev', en: 'Filing date' } },
+    { name: 'expectedHash', type: 'text', required: true, label: { et: 'Oodatav faili räsi', en: 'Expected file hash' } },
+  ],
+};
+
+const NOT_GENERATED = [recordFiling].filter((own) => !SERVER_METADATA.commands.some((c) => c.name === own.name));
+
 /** Every command name the mock answers. */
-export const COMMAND_NAMES = new Set([...SERVER_METADATA.commands.map((c) => c.name), periodReopen.name]);
+export const COMMAND_NAMES = new Set([...SERVER_METADATA.commands.map((c) => c.name), ...NOT_GENERATED.map((c) => c.name), periodReopen.name]);
 
 /** The scope a command needs in the mock: the one the generated metadata names (the server's scope catalog), else by module. */
 export function scopeOf(command: string): string {
-  const declared = (SERVER_METADATA.commands.find((c) => c.name === command) as { scopes?: string[] } | undefined)?.scopes?.[0];
+  const declared = ([...SERVER_METADATA.commands, ...NOT_GENERATED].find((c) => c.name === command) as { scopes?: string[] } | undefined)?.scopes?.[0];
   if (declared) return declared;
   if (command.startsWith('customer.')) return 'customer.write';
   if (command.startsWith('sales.')) return 'sales.post';
@@ -364,7 +385,7 @@ function setupList(id: string, en: string, et: string, navOrder: number, columns
 export const CONTRACTS_BODY = {
   ...SERVER_METADATA,
   // The server now has period.reopen too (ADR 0008 item 12); the mock keeps its own month-based stand-in.
-  commands: [...SERVER_METADATA.commands.filter((c) => c.name !== periodReopen.name), periodReopen],
+  commands: [...SERVER_METADATA.commands.filter((c) => c.name !== periodReopen.name), ...NOT_GENERATED, periodReopen],
   // Currencies and schedules (Slice 2 currencies spec X60-X64) are passed through from the generated metadata.
   queries: [customerList, invoiceList, creditMemoList, ...(GENERATED.queries ?? []).filter((q) => GENERATED_QUERIES.includes(q.name))],
   records: [customerRecord, invoiceRecord, creditMemoRecord, ...(GENERATED.records ?? []).filter((r) => GENERATED_RECORDS.includes(r.entity))],
@@ -689,6 +710,19 @@ VIEWS.push({
   navOrder: 45,
   scope: 'reporting.read',
   keywords: { en: ['vat', 'vat return', 'kmd', 'vd', 'eu sales list'], et: ['käibemaks', 'käibedeklaratsioon', 'kmd', 'vd', 'ühendusesisene käive'] },
+});
+
+VIEWS.push({
+  // The reporting module's annual report page view (spec annual-report AR60).
+  id: 'reporting.annual-report',
+  version: 1,
+  kind: 'page',
+  title: { et: 'Majandusaasta aruanne', en: 'Annual report' },
+  page: 'annual-report',
+  section: FINANCE,
+  navOrder: 47,
+  scope: 'reporting.read',
+  keywords: { en: ['annual report', 'annual accounts', 'xbrl'], et: ['majandusaasta aruanne', 'aastaaruanne', 'xbrl'] },
 });
 
 VIEWS.push({

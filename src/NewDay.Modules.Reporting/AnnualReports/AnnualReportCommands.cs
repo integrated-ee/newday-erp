@@ -70,9 +70,78 @@ public sealed record AnnualReportMappingState(IReadOnlyList<AnnualReportMappingR
 /// <param name="Amounts">The amounts.</param>
 public sealed record AnnualReportComparativesState(DateOnly PriorStart, DateOnly PriorEnd, IReadOnlyList<AnnualReportComparativeAmount> Amounts);
 
+/// <summary>
+/// Records that a person uploaded exactly this annual report file by hand (decision 17). Person only, scope
+/// <c>annual-report.file</c>; it locks nothing and may be repeated.
+/// </summary>
+/// <param name="CommandId">The idempotency key.</param>
+/// <param name="Definition">The definition's code.</param>
+/// <param name="FiscalYearStart">The first day of the fiscal year.</param>
+/// <param name="On">The filing date; after the year's last day.</param>
+/// <param name="ExpectedHash">The SHA-256 of the file the person uploaded, as the preview showed it.</param>
+[ContractName("annual-report.record-filing")]
+[Label("en", "Record annual report filing"), Label("et", "Märgi majandusaasta aruanne esitatuks")]
+public sealed record RecordAnnualReportFiling(
+    Guid CommandId,
+    [Label("en", "Definition"), Label("et", "Aruande vorm")] string Definition,
+    [Label("en", "Fiscal year start"), Label("et", "Majandusaasta algus")] DateOnly FiscalYearStart,
+    [Label("en", "Filing date"), Label("et", "Esitamise kuupäev")] DateOnly On,
+    [Label("en", "Expected file hash"), Label("et", "Oodatav faili räsi")] string ExpectedHash) : Command(CommandId);
+
+/// <summary>An annual report was filed by hand (decision 17), on the year's stream; it keeps the exact file.</summary>
+/// <param name="Definition">The definition's code.</param>
+/// <param name="Version">The version used (its <see cref="AnnualReportDefinition.ValidFrom"/>).</param>
+/// <param name="FiscalYearStart">The fiscal year's first day.</param>
+/// <param name="FiscalYearEnd">The fiscal year's last day.</param>
+/// <param name="On">The filing date.</param>
+/// <param name="FilingNo">The filing's number in the year: 1, 2, and so on.</param>
+/// <param name="FileName">The file's name.</param>
+/// <param name="MediaType">The file's media type.</param>
+/// <param name="Content">The file's exact text.</param>
+/// <param name="Sha256">The SHA-256 of the file.</param>
+[ContractName("annual-report.filed-by-hand")]
+[Label("en", "Annual report filed by hand"), Label("et", "Majandusaasta aruanne käsitsi esitatud")]
+public sealed record AnnualReportFiledByHand(
+    string Definition,
+    DateOnly Version,
+    DateOnly FiscalYearStart,
+    DateOnly FiscalYearEnd,
+    DateOnly On,
+    int FilingNo,
+    string FileName,
+    string MediaType,
+    string Content,
+    string Sha256) : Event;
+
+/// <summary>One filing in the state of <c>annual-report.year/{company}:{definition}:{fiscalYearStart}</c>.</summary>
+/// <param name="FilingNo">The filing's number.</param>
+/// <param name="Version">The definition version used.</param>
+/// <param name="On">The filing date.</param>
+/// <param name="File">The exact file.</param>
+public sealed record AnnualReportFiling(int FilingNo, DateOnly Version, DateOnly On, AnnualReportFile File);
+
+/// <summary>The state of <c>annual-report.year/{company}:{definition}:{fiscalYearStart}</c>: the year's filings.</summary>
+/// <param name="Definition">The definition's code.</param>
+/// <param name="Start">The fiscal year's first day.</param>
+/// <param name="End">The fiscal year's last day.</param>
+/// <param name="Filings">The filings, oldest first.</param>
+public sealed record AnnualReportYearState(string Definition, DateOnly Start, DateOnly End, IReadOnlyList<AnnualReportFiling> Filings);
+
 /// <summary>The annual report's record categories and keys.</summary>
 public static class AnnualReportStreams
 {
+    /// <summary>The category of a year's filings.</summary>
+    public const string YearCategory = "annual-report.year";
+
+    /// <summary><c>annual-report.year/{company:D}:{definition}:{fiscalYearStart yyyy-MM-dd}</c>.</summary>
+    /// <param name="company">The company.</param>
+    /// <param name="definition">The definition's code.</param>
+    /// <param name="fiscalYearStart">The fiscal year's first day.</param>
+    public static StreamId Year(CompanyId company, string definition, DateOnly fiscalYearStart) =>
+        StreamId.For(
+            YearCategory,
+            company.Value.ToString("D", CultureInfo.InvariantCulture) + ":" + definition + ":" + fiscalYearStart.ToString("yyyy-MM-dd", CultureInfo.InvariantCulture));
+
     /// <summary>The mapping record category.</summary>
     public const string MappingCategory = "annual-report.mapping";
 

@@ -41,7 +41,11 @@ public sealed record AnnualReportPreview(
     IReadOnlyList<TypedError> Warnings,
     AnnualReportFile? File,
     long JournalPosition,
-    DateTimeOffset ReadAt);
+    DateTimeOffset ReadAt)
+{
+    /// <summary>The version's checks, so a client can evaluate them on entered amounts (AR64).</summary>
+    public IReadOnlyList<AnnualReportCheck> Checks { get; init; } = [];
+}
 
 /// <summary>An account of <c>get_annual_report_mapping</c>.</summary>
 /// <param name="Account">The account number.</param>
@@ -90,6 +94,37 @@ public sealed record AnnualReportDefinitionSummary(string Code, IReadOnlyDiction
 /// <param name="On">The filing date.</param>
 /// <param name="Sha256">The filed file's hash.</param>
 public sealed record AnnualReportFilingSummary(int FilingNo, DateOnly On, string Sha256);
+
+/// <summary>The names of the annual report's record reads.</summary>
+public static class AnnualReportReadNames
+{
+    /// <summary>The record read of a year's filings, id <c>{definition}:{yyyy-MM-dd}</c>.</summary>
+    public const string Year = "annual-report-year";
+}
+
+/// <summary>One filing as the record <c>annual-report-year</c> shows it.</summary>
+/// <param name="FilingNo">The filing's number.</param>
+/// <param name="On">The filing date.</param>
+/// <param name="Version">The definition version used.</param>
+/// <param name="File">The exact file filed (to download).</param>
+public sealed record AnnualReportFilingView(
+    [Label("en", "Filing no."), Label("et", "Esitamise nr")] int FilingNo,
+    [Label("en", "Filing date"), Label("et", "Esitamise kuupäev")] DateOnly On,
+    [Label("en", "Version"), Label("et", "Versioon")] DateOnly Version,
+    [Label("en", "File"), Label("et", "Fail")] AnnualReportFile File);
+
+/// <summary>The record <c>annual-report-year</c>: a fiscal year's filings of one definition (AR71).</summary>
+/// <param name="Id">The record id, <c>{definition}:{yyyy-MM-dd}</c>.</param>
+/// <param name="Definition">The definition's code.</param>
+/// <param name="Start">The fiscal year's first day.</param>
+/// <param name="End">The fiscal year's last day.</param>
+/// <param name="Filings">The filings, oldest first.</param>
+public sealed record AnnualReportYearView(
+    [Label("en", "Id"), Label("et", "Tunnus")] string Id,
+    [Label("en", "Definition"), Label("et", "Aruande vorm")] string Definition,
+    [Label("en", "Fiscal year start"), Label("et", "Majandusaasta algus")] DateOnly Start,
+    [Label("en", "Fiscal year end"), Label("et", "Majandusaasta lõpp")] DateOnly End,
+    [Label("en", "Filings"), Label("et", "Esitamised")] IReadOnlyList<AnnualReportFilingView> Filings);
 
 /// <summary>A fiscal year as <c>list_annual_reports</c> shows it.</summary>
 /// <param name="Start">The first day.</param>
