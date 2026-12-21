@@ -58,7 +58,9 @@
 # Concurrent runs: NEWDAY_CI_SLOTS runs at a time (locks ~/.newday-ci/lock, lock-1, ...). The default is 2 when the
 # machine has at least 32 GB of memory and Docker at least 12 GB, else 1: the PostgreSQL test containers of two runs
 # need the memory, and too little made tests flaky (#394, #395). Slot n uses the e2e ports 5199/5181/5174 + 10*n,
-# so a local `aspire run` on 5173/5180 can keep running. A lock whose run died (its process is gone), or that has had no
+# so a local `aspire run` on 5173/5180 can keep running. Within a run, NEWDAY_CI_TEST_PROJECTS test projects run at a
+# time; the default is one per 8 GB of memory (rounded, at least 2, at most the cores): with one per core a 32 GB
+# machine ran out of memory, and PostgreSQL and its containers timed out (#786). A lock whose run died (its process is gone), or that has had no
 # owner for 10 minutes, is taken over.
 set -euo pipefail
 # A script that does not parse would stop part-way and could look like a pass (#455): refuse to run it.
@@ -126,6 +128,17 @@ else
   if [ "${mem:-0}" -ge $((32 * gib)) ] && [ "${dmem:-0}" -ge $((12 * gib)) ]; then slots=2; fi
 fi
 case "$slots" in ''|*[!0-9]*|0) echo "local-ci: NEWDAY_CI_SLOTS must be a positive number" >&2; exit 1 ;; esac
+# How many test projects at a time (dotnet test -m:N; by default MSBuild takes one per core).
+cores=$(getconf _NPROCESSORS_ONLN 2>/dev/null || nproc 2>/dev/null || echo 2)
+if [ -n "${NEWDAY_CI_TEST_PROJECTS:-}" ]; then
+  test_projects="$NEWDAY_CI_TEST_PROJECTS"
+else
+  mem=$(machine_memory)
+  test_projects=$(((${mem:-0} + 4 * gib) / (8 * gib)))
+  if [ "$test_projects" -gt "$cores" ]; then test_projects=$cores; fi
+  if [ "$test_projects" -lt 2 ]; then test_projects=2; fi
+fi
+case "$test_projects" in ''|*[!0-9]*|0) echo "local-ci: NEWDAY_CI_TEST_PROJECTS must be a positive number" >&2; exit 1 ;; esac
 lock_dir() { if [ "$1" -eq 0 ]; then echo "$home_dir/lock"; else echo "$home_dir/lock-$1"; fi; }
 
 # Take a free slot (mkdir is atomic); give up after 3 hours. A lock whose owner process is gone is stale (a run killed
@@ -245,7 +258,7 @@ export E2E_PORT=$((5199 + 10 * slot)) E2E_SERVER_PORT=$((5181 + 10 * slot)) E2E_
 # The acceptance test runs the E2E host from the Release build below instead of building it again in Debug.
 export E2E_HOST_RUN_ARGS="-c Release --no-build"
 status pending "Local CI$mode running on $(hostname)"
-echo "local-ci$mode: $sha in $work (slot $slot of $slots), log $log"
+echo "local-ci$mode: $sha in $work (slot $slot of $slots, $test_projects test projects at a time), log $log"
 
 # run_stage <name> <command...>: one stage, with its start time and duration in the log and in $times. The command
 # runs as an asynchronous job so that `set -e` holds inside it (bash ignores -e in a function called in a condition).
@@ -299,7 +312,7 @@ build_all() {
   for s in $solutions; do dotnet build "$s" -c Release -warnaserror; done
 }
 test_solution() { # <solution> <results folder>
-  dotnet test "$1" -c Release --no-build --logger trx --results-directory "TestResults/$2"
+  dotnet test "$1" -c Release --no-build "-m:$test_projects" --logger trx --results-directory "TestResults/$2"
 }
 test_other_solutions() {
   local s n=0
@@ -487,7 +500,7 @@ test_fast() {
   fi
   if [ "$fast_all" -eq 0 ] && [ -n "${fast_contracts_filter:-}" ]; then expr="${expr:+$expr&}($fast_contracts_filter)"; fi
   [ -z "$expr" ] || { filter=(--filter "$expr"); echo "Filter: $expr"; }
-  dotnet test FastCi.slnx -c Release --no-build --logger trx --results-directory TestResults/fast ${filter[@]+"${filter[@]}"} || rc=$?
+  dotnet test FastCi.slnx -c Release --no-build "-m:$test_projects" --logger trx --results-directory TestResults/fast ${filter[@]+"${filter[@]}"} || rc=$?
   [ "$rc" -ne 0 ] && [ "$fast_postgres" -eq 0 ] || return "$rc"
   postgres_skips_only
 }
