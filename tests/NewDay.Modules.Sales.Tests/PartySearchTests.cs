@@ -1,6 +1,7 @@
 using System.Security.Cryptography;
 using System.Text;
 using NewDay.Kernel;
+using NewDay.Kernel.Testing;
 using NewDay.Kernel.Tests.Toy;
 using static NewDay.Modules.Sales.Tests.PartySearchBooks;
 using static NewDay.Modules.Sales.Tests.SalesTestData;
@@ -349,7 +350,8 @@ public sealed class PartySearchTests(SalesPostgres postgres) : IClassFixture<Sal
         // [SCENARIO] GS54 with the shipped sources: the database is put back to one that never had a search index.
         var clock = new TestClock(Start);
         var database = await postgres.CreateDatabaseAsync();
-        await using (var before = await OpenAsync(database, clock))
+        var erasures = new InMemoryPersonalDataErasureLog();
+        await using (var before = await OpenAsync(database, clock, erasures))
         {
             await before.GivenAsync(NewCompany(), ApplyPack());
             await before.GivenTestDataAsync();
@@ -357,7 +359,7 @@ public sealed class PartySearchTests(SalesPostgres postgres) : IClassFixture<Sal
 
         await TextsAsync(database, "delete from list_index_entry where index_name like 'search.%'");
         await TextsAsync(database, "delete from list_index where name like 'search.%'");
-        await using var after = await OpenAsync(database, clock);
+        await using var after = await OpenAsync(database, clock, erasures);
 
         Assert.Equal(PohjaBoth, await after.Search.FindAsync("pohja"));
         Assert.Equal("vendor: Tarnija AS (exact)", await after.Search.FindAsync("v-0001"));

@@ -137,9 +137,13 @@ public sealed class PartySearchBooks(
     }
 
     /// <summary>A PostgreSQL kernel started on a database, as a server start does.</summary>
-    public static async Task<PartySearchBooks> OpenAsync(string database, TestClock clock, params IModule[] more)
+    public static Task<PartySearchBooks> OpenAsync(string database, TestClock clock, params IModule[] more) =>
+        OpenAsync(database, clock, new InMemoryPersonalDataErasureLog(), more);
+
+    /// <summary>The same with the erasure log of an earlier start: a database that recorded a log refuses to start with an empty one.</summary>
+    public static async Task<PartySearchBooks> OpenAsync(string database, TestClock clock, IPersonalDataErasureLog erasures, params IModule[] more)
     {
-        var pg = await PostgresKernel.CreateAsync(database, Modules(more), new PostgresKernelOptions { Time = clock, ErasureLog = new InMemoryPersonalDataErasureLog() }, Ct);
+        var pg = await PostgresKernel.CreateAsync(database, Modules(more), new PostgresKernelOptions { Time = clock, ErasureLog = erasures }, Ct);
         return new PartySearchBooks(
             SearchBooks.Of(pg),
             clock,

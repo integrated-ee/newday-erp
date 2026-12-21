@@ -27,7 +27,7 @@ public sealed class PartySearchPropertyTests(SalesPostgres postgres) : IClassFix
 
     private static readonly string?[] TypeLists = [null, "customer", "vendor", "customer,toy-part", "vendor,customer"];
 
-    private static readonly Lazy<ModuleCatalog> Catalog = new(() => ModuleCatalog.Build(Modules()));
+    private static readonly Lazy<ModuleCatalog> Catalog = new(() => ModuleCatalog.Build(PartySearchBooks.Modules()));
 
     private sealed record World(SearchParty[] Customers, SearchParty[] Vendors, SearchPartInput[] Parts);
 

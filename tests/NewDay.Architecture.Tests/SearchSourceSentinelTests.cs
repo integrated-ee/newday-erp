@@ -60,6 +60,8 @@ public sealed partial class SearchSourceSentinelTests
         var (kernel, _, _) = Swept.Value;
         var catalog = kernel.Catalog;
         var streams = kernel.Streams();
+        Assert.Contains("customer", catalog.Searches.Select(s => s.Entity));
+        Assert.Contains("vendor", catalog.Searches.Select(s => s.Entity));
         foreach (var source in catalog.Searches)
         {
             var states = streams.Where(s => s.Key.Category == source.Category).Select(s => s.Value.State!).ToArray();

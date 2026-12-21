@@ -10,11 +10,13 @@ using NewDay.Contracts;
 using NewDay.Host.Identity;
 using NewDay.Host.Tests.Identity;
 using NewDay.Host.Tests.Identity.InviteLinks;
+using NewDay.Kernel;
 using NewDay.Localization.EE;
 using NewDay.Modules.Finance;
 using Npgsql;
 using static NewDay.Host.Tests.Identity.ReadSurface;
 using static NewDay.Host.Tests.McpAgentSession;
+using ActivitySource = System.Diagnostics.ActivitySource;
 using NewCustomer = NewDay.Modules.Sales.CreateCustomer;
 
 namespace NewDay.Host.Tests;
@@ -59,7 +61,7 @@ public sealed class SearchHostTests(Postgres postgres) : IClassFixture<Postgres>
 
     private async Task<IdentityTestHost> StartAsync(string? database = null, IReadOnlyList<string>? settings = null, Action<IServiceCollection>? services = null)
     {
-        var host = await IdentityTestHost.StartOnDatabaseAsync(database ?? await postgres.CreateDatabaseAsync(), modules: SalesModules(), settings: settings, services: services);
+        var host = await IdentityTestHost.StartOnDatabaseAsync(database ?? await postgres.CreateDatabaseAsync(), modules: [.. SalesModules(), new CompanyArchiveModule()], settings: settings, services: services);
         try
         {
             var kernel = KernelOf(host);
