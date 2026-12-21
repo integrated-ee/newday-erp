@@ -16,6 +16,12 @@ public sealed class ArModuleOptions
     /// <summary>Offer version 2027-01-01 only: a filing date before it has no version in force (increment C).</summary>
     public bool OnlyVersion2027 { get; init; }
 
+    /// <summary>
+    /// Also offer <see cref="TestAnnualReportModule.OtherCode"/>: T-AR's lines with another element for cash, so the same
+    /// books give another file (increment C: filings of two definitions do not mix).
+    /// </summary>
+    public bool WithOtherDefinition { get; init; }
+
     /// <summary>The test format refuses with <c>t.format-refused</c> (AR35).</summary>
     public bool RefuseFormat { get; init; }
 
@@ -39,6 +45,9 @@ public sealed class ArModuleOptions
 public sealed class TestAnnualReportModule(ArModuleOptions? options = null) : IModule
 {
     public const string Code = "T-AR";
+
+    /// <summary>The second definition's code (<see cref="ArModuleOptions.WithOtherDefinition"/>).</summary>
+    public const string OtherCode = "T-OTHER";
 
     public const string FormatCode = "t-xbrl";
 
@@ -141,6 +150,17 @@ public sealed class TestAnnualReportModule(ArModuleOptions? options = null) : IM
         DefaultMapping = DefaultMapping(withRetained: false),
     };
 
+    /// <summary>T-OTHER: as T-AR 2020, but cash is written as <c>t:CashAndBank</c>.</summary>
+    public static AnnualReportDefinition OtherDefinition()
+    {
+        var report = Definition2020();
+        return report with
+        {
+            Code = OtherCode,
+            Statements = [.. report.Statements.Select(s => s with { Lines = [.. s.Lines.Select(l => l.Code == "CASH" ? l with { Element = "t:CashAndBank" } : l)] })],
+        };
+    }
+
     public void Register(IModuleBuilder builder) => builder
         .Provide(AnnualReportSlots.Definitions, new Definitions(_options))
         .Provide(AnnualReportSlots.Format, new Formats(_options));
@@ -149,6 +169,7 @@ public sealed class TestAnnualReportModule(ArModuleOptions? options = null) : IM
     {
         public IReadOnlyList<AnnualReportDefinition> Provide(AnnualReportDefinitionRequest request, IReadOnlyList<AnnualReportDefinition> previous, IReadContext reads) =>
             options.OnlyVersion2027 ? [.. previous, Definition2027()]
+            : options.WithOtherDefinition ? [.. previous, Definition2020(options.ResultMember), OtherDefinition()]
             : options.WithVersion2027
                 ? [.. previous, Definition2020(options.ResultMember), Definition2027()]
                 : [.. previous, Definition2020(options.ResultMember)];

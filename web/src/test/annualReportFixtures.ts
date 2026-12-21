@@ -40,6 +40,8 @@ export interface ArWorld {
   accounts: ArAccount[];
   /** The company's rows, by account. */
   mapping: Record<string, string>;
+  /** The hashes of the filings of another definition of the same year, oldest first; T-AR's filings are `filings`. */
+  otherFilings?: { definition: string; sha256: string }[];
   /** Entered comparatives in cents, by line; null for none. */
   comparatives: { priorStart: string; amounts: Record<string, number> } | null;
   filings: ArFiling[];
@@ -274,17 +276,20 @@ export function arPreviewJson(world: ArWorld, on: string = AR_ON): string {
 /** `GET /annual-reports`: T-AR (and more definitions when a test needs a choice), the years newest first. */
 export function arListJson(world: ArWorld, moreDefinitions: { code: string; en: string; et: string }[] = []): string {
   const definition = (code: string, en: string, et: string) => ({ code, labels: { en, et }, versions: [{ validFrom: '2020-01-01', taxonomy: 'test-2020' }] });
-  const year = (start: string, end: string, ended: boolean, filings: ArFiling[]) => ({
+  const year = (start: string, end: string, ended: boolean, filings: ArFiling[], others: { definition: string; sha256: string }[] = []) => ({
     start,
     end,
     ended,
     ledgerStatus: 'open',
-    filings: filings.map((f) => ({ filingNo: f.filingNo, on: f.on, sha256: f.sha256 })),
-    latestHash: filings.at(-1)?.sha256 ?? null,
+    filings: [
+      ...filings.map((f) => ({ definition: AR_DEFINITION, filingNo: f.filingNo, on: f.on, sha256: f.sha256 })),
+      ...others.map((f, i) => ({ definition: f.definition, filingNo: i + 1, on: AR_ON, sha256: f.sha256 })),
+    ],
+    latestHash: others.at(-1)?.sha256 ?? filings.at(-1)?.sha256 ?? null,
   });
   return toWire({
     definitions: [definition(AR_DEFINITION, 'Test annual report', 'Test majandusaasta aruanne'), ...moreDefinitions.map((d) => definition(d.code, d.en, d.et))],
-    fiscalYears: [year('2027-01-01', '2027-12-31', false, []), year(AR_START, AR_END, true, world.filings), year('2025-01-01', '2025-12-31', true, [])],
+    fiscalYears: [year('2027-01-01', '2027-12-31', false, []), year(AR_START, AR_END, true, world.filings, world.otherFilings), year('2025-01-01', '2025-12-31', true, [])],
   });
 }
 

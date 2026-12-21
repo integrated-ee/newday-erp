@@ -364,6 +364,31 @@ describe('AR72 the file differs from the one filed', () => {
   });
 });
 
+describe('AR72 with two definitions', () => {
+  const definitions = [{ code: 'T-OTHER', en: 'Other report', et: 'Teine aruanne' }];
+  const otherFilings = [1, 2].map((n) => ({ definition: 'T-OTHER', sha256: `sha256:${String(n).repeat(64)}` }));
+
+  it("another definition's later filing is no reason for the notice", async () => {
+    given({ ...filed(), otherFilings }, { definitions });
+    renderAnnualReport();
+    await statement();
+
+    // The list has arrived (the picker is there) and still nothing differs.
+    expect(screen.getByRole('combobox', { name: 'Report form' })).toBeInTheDocument();
+    expect(screen.queryByText(/differs from filing/)).not.toBeInTheDocument();
+  });
+
+  it("the notice names this definition's latest filing, not the other's", async () => {
+    const world: ArWorld = { ...filed(), otherFilings };
+    arLatePosting(world);
+    given(world, { definitions });
+    renderAnnualReport();
+
+    expect(await screen.findByText('The current file differs from filing 1.')).toBeInTheDocument();
+    expect(screen.queryByText(/differs from filing 2/)).not.toBeInTheDocument();
+  });
+});
+
 describe('AR73 in Estonian', () => {
   it('shows the statements, labels, amounts and the notice in Estonian', async () => {
     const world = filed();

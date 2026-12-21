@@ -354,11 +354,38 @@ public sealed class ArFilingTests
         var twice = (await Reader(kernel).ListAsync(Ct)).FiscalYears.Single(y => y.Start == Y2026);
 
         var year = once.Single(y => y.Start == Y2026);
-        Assert.Equal([new AnnualReportFilingSummary(1, On, file.Sha256)], year.Filings);
+        Assert.Equal([new AnnualReportFilingSummary("T-AR", 1, On, file.Sha256)], year.Filings);
         Assert.Equal(file.Sha256, year.LatestHash);
         Assert.Empty(once.Single(y => y.Start == new DateOnly(2027, 1, 1)).Filings);
-        Assert.Equal([new AnnualReportFilingSummary(1, On, file.Sha256), new AnnualReportFilingSummary(2, new DateOnly(2027, 4, 1), changed.Sha256)], twice.Filings);
+        Assert.Equal([new AnnualReportFilingSummary("T-AR", 1, On, file.Sha256), new AnnualReportFilingSummary("T-AR", 2, new DateOnly(2027, 4, 1), changed.Sha256)], twice.Filings);
         Assert.Equal(changed.Sha256, twice.LatestHash);
+    }
+
+    [Fact]
+    public async Task AR71_the_filings_of_two_definitions_do_not_mix()
+    {
+        // Decision of 22 Dec 2026 (#89): the filing summary names its definition; each definition numbers its own filings.
+        const string other = TestAnnualReportModule.OtherCode;
+        var kernel = Givens(new ArSetup(new ArModuleOptions { WithOtherDefinition = true }));
+        var file = await CurrentFileAsync(kernel);
+        var otherFile = (await Reader(kernel).GetAsync(other, Y2026, On, null, Ct)).File!;
+        Assert.NotEqual(file.Sha256, otherFile.Sha256);
+
+        var first = Filed(SimulateThenFile(kernel, FilingOf(file.Sha256)));
+        var otherFirst = Filed(SimulateThenFile(kernel, FilingOf(otherFile.Sha256, definition: other)));
+        var second = Filed(SimulateThenFile(kernel, FilingOf(file.Sha256)));
+
+        Assert.Equal([("T-AR", 1), (other, 1), ("T-AR", 2)], new[] { first, otherFirst, second }.Select(f => (f.Definition, f.FilingNo)));
+        Assert.Equal(otherFile.Content, otherFirst.Content);
+        var year = (await Reader(kernel).ListAsync(Ct)).FiscalYears.Single(y => y.Start == Y2026);
+        Assert.Equal(
+            [new AnnualReportFilingSummary("T-AR", 1, On, file.Sha256), new AnnualReportFilingSummary("T-AR", 2, On, file.Sha256)],
+            year.Filings.Where(f => f.Definition == "T-AR"));
+        Assert.Equal([new AnnualReportFilingSummary(other, 1, On, otherFile.Sha256)], year.Filings.Where(f => f.Definition == other));
+        Assert.Equal(3, year.Filings.Count);
+        var record = Assert.Single(kernel.Catalog.RecordReads, r => r.Entity == AnnualReportReadNames.Year);
+        var view = Assert.IsType<AnnualReportYearView>((await record.Read(ArScope(kernel), other + ":2026-01-01", Ct))!.Values);
+        Assert.Equal([otherFile], view.Filings.Select(f => f.File));
     }
 
     [Fact]

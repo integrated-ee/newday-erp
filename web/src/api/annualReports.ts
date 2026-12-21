@@ -13,8 +13,13 @@ import type { Exact, ReportCellQuery } from './reports';
 
 type Schemas = components['schemas'];
 
-export type AnnualReportList = Exact<Schemas['AnnualReportList'], 'filingNo'>;
-export type AnnualReportFiscalYear = AnnualReportList['fiscalYears'][number];
+type List = Exact<Schemas['AnnualReportList'], 'filingNo'>;
+type Year = List['fiscalYears'][number];
+
+/** A filing of a year; numbers run per definition, so only filings of the same definition are compared (AR72). */
+export type AnnualReportFilingSummary = Year['filings'][number] & { definition: string };
+export type AnnualReportFiscalYear = Omit<Year, 'filings'> & { filings: AnnualReportFilingSummary[] };
+export type AnnualReportList = Omit<List, 'fiscalYears'> & { fiscalYears: AnnualReportFiscalYear[] };
 export type AnnualReportMapping = Exact<Schemas['AnnualReportMappingView']>;
 export type AnnualReportMappingAccount = AnnualReportMapping['accounts'][number];
 

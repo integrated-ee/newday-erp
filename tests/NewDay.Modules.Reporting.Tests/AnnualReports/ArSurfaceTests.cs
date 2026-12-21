@@ -356,7 +356,8 @@ public sealed class ArSurfaceTests
         list.Dispose();
         var year = Assert.Single(Assert.IsType<JsonArray>(JsonNode.Parse(listBody)?["fiscalYears"], exactMatch: false), y => (string?)y?["start"] == "2026-01-01")!;
         Assert.Equal(hash, (string?)year["latestHash"]);
-        Assert.Equal(hash, (string?)Assert.Single(Assert.IsType<JsonArray>(year["filings"], exactMatch: false))!["sha256"]);
+        var summary = Assert.Single(Assert.IsType<JsonArray>(year["filings"], exactMatch: false))!;
+        Assert.Equal(("T-AR", hash), ((string?)summary["definition"], (string?)summary["sha256"]));
     }
 
     [Fact]

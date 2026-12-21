@@ -90,10 +90,11 @@ public sealed record AnnualReportVersionSummary(DateOnly ValidFrom, string Taxon
 public sealed record AnnualReportDefinitionSummary(string Code, IReadOnlyDictionary<string, string> Labels, IReadOnlyList<AnnualReportVersionSummary> Versions);
 
 /// <summary>A filing of a year (increment C).</summary>
+/// <param name="Definition">The code of the definition filed; numbers run per definition and year.</param>
 /// <param name="FilingNo">The filing's number.</param>
 /// <param name="On">The filing date.</param>
 /// <param name="Sha256">The filed file's hash.</param>
-public sealed record AnnualReportFilingSummary(int FilingNo, DateOnly On, string Sha256);
+public sealed record AnnualReportFilingSummary(string Definition, int FilingNo, DateOnly On, string Sha256);
 
 /// <summary>The names of the annual report's record reads.</summary>
 public static class AnnualReportReadNames

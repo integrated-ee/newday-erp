@@ -33,7 +33,7 @@ describe('the adapters', () => {
       ['2026-01-01', true, 1, filing.sha256],
       ['2025-01-01', true, 0, null],
     ]);
-    expect(list.fiscalYears[1]!.filings).toEqual([{ filingNo: 1, on: AR_ON, sha256: filing.sha256 }]);
+    expect(list.fiscalYears[1]!.filings).toEqual([{ definition: 'T-AR', filingNo: 1, on: AR_ON, sha256: filing.sha256 }]);
   });
 
   it('keeps exact amounts, legs, formulas, checks and the file', () => {
