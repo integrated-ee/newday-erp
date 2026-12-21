@@ -95,8 +95,9 @@ runs at a time, so it is no longer run on every PR head.
   result to `~/.newday-ci/main-green.txt`. A failure is bisected to the merges since the last green run.
 - **A red main is fixed first.** When the scheduled run fails, nothing else merges until a fix is
   merged and `tools/main-ci.sh` passes again.
-- **Test projects at a time (#786).** `local-ci.sh` runs one test project per 8 GB of memory (at least 2) instead of
-  one per core: with 16 at once a 32 GB Windows machine ran out of memory and PostgreSQL timed out.
+- **Test projects at a time (#802).** `local-ci.sh` runs one test project per 8 GB of memory (at most one per core,
+  at least 2) instead of one per core: with 16 at once a 32 GB Windows machine ran out of memory and PostgreSQL
+  timed out.
   `NEWDAY_CI_TEST_PROJECTS` overrides it.
 - **One heavy test run on the machine at a time** (a gate, `main-ci.sh` or a whole test project).
   Three at once overheated the Mac on 8 Dec 2026 (89 thermal emergency sleeps, main red with

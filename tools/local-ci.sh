@@ -58,10 +58,11 @@
 # Concurrent runs: NEWDAY_CI_SLOTS runs at a time (locks ~/.newday-ci/lock, lock-1, ...). The default is 2 when the
 # machine has at least 32 GB of memory and Docker at least 12 GB, else 1: the PostgreSQL test containers of two runs
 # need the memory, and too little made tests flaky (#394, #395). Slot n uses the e2e ports 5199/5181/5174 + 10*n,
-# so a local `aspire run` on 5173/5180 can keep running. Within a run, NEWDAY_CI_TEST_PROJECTS test projects run at a
-# time; the default is one per 8 GB of memory (rounded, at least 2, at most the cores): with one per core a 32 GB
-# machine ran out of memory, and PostgreSQL and its containers timed out (#786). A lock whose run died (its process is gone), or that has had no
-# owner for 10 minutes, is taken over.
+# so a local `aspire run` on 5173/5180 can keep running. A lock whose run died (its process is gone), or that has had
+# no owner for 10 minutes, is taken over.
+# Test projects: a run tests NEWDAY_CI_TEST_PROJECTS projects at a time (1 to 1024). The default is one per 8 GB of the
+# run's share of the memory (the machine's, divided by the slots; rounded), at most one per core and at least 2: with
+# one per core a 32 GB machine ran out of memory, and PostgreSQL and its containers timed out (#802).
 set -euo pipefail
 # A script that does not parse would stop part-way and could look like a pass (#455): refuse to run it.
 bash -n "$0" || { echo "local-ci.sh: syntax error in $0; nothing was run" >&2; exit 2; }
@@ -134,11 +135,16 @@ if [ -n "${NEWDAY_CI_TEST_PROJECTS:-}" ]; then
   test_projects="$NEWDAY_CI_TEST_PROJECTS"
 else
   mem=$(machine_memory)
-  test_projects=$(((${mem:-0} + 4 * gib) / (8 * gib)))
+  test_projects=$(((${mem:-0} / slots + 4 * gib) / (8 * gib)))
   if [ "$test_projects" -gt "$cores" ]; then test_projects=$cores; fi
   if [ "$test_projects" -lt 2 ]; then test_projects=2; fi
 fi
-case "$test_projects" in ''|*[!0-9]*|0) echo "local-ci: NEWDAY_CI_TEST_PROJECTS must be a positive number" >&2; exit 1 ;; esac
+# MSBuild refuses anything else, but only after the build.
+case "$test_projects" in
+  ''|*[!0-9]*|0*|?????*) valid=0 ;;
+  *) valid=1; [ "$test_projects" -le 1024 ] || valid=0 ;;
+esac
+if [ "$valid" -eq 0 ]; then echo "local-ci: NEWDAY_CI_TEST_PROJECTS must be a number from 1 to 1024" >&2; exit 1; fi
 lock_dir() { if [ "$1" -eq 0 ]; then echo "$home_dir/lock"; else echo "$home_dir/lock-$1"; fi; }
 
 # Take a free slot (mkdir is atomic); give up after 3 hours. A lock whose owner process is gone is stale (a run killed
