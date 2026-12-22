@@ -118,9 +118,10 @@ internal static class ContractHandlers
             }
         }
 
-        if (c.BillFrom is { } billFrom)
+        if (c.BillFrom is { } billFrom && billFrom.Value != state.BillFrom)
         {
-            // Checked only when given, so closing a period never blocks other changes (open question 15).
+            // Checked only when given and different from the stored one, so closing a period never blocks other changes (open
+            // question 15) and the record's Edit, which sends it back as stored, is not refused for it (ADR 0061, CE7).
             var end = c.EndDate is { } given ? given.Value : state.EndDate;
             ContractRules.CheckBillFrom(state.StartDate, state.Interval, end, billFrom.Value, "billFrom", reads, errors);
         }
