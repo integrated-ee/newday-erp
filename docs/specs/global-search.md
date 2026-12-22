@@ -168,6 +168,7 @@ public static class GlobalSearch
     public const int LayoutVersion = 1;
     public const int PersonalBudget = 1000;
     public const int WordBudget = 500;             // rows of each later word's group (erratum 1)
+    public const int WordGroups = 4;               // the most later words' groups read (erratum 1)
     public const int MinLength = 2, MaxLength = 100, DefaultLimit = 5, MaxLimit = 20;
 
     /// Refuses with QueryRefusedException(TypedError) carrying a SearchErrorCodes code.
@@ -342,7 +343,7 @@ Targets for one company with **100 000 parties** (70 000 customers, 20 000 vendo
 
 | # | Inc. | Given | When | Then |
 | --- | --- | --- | --- | --- |
-| GS80 | A | The in-memory kernel with a `CountingStateStore`; 20 000 customers sharing ten three-character name prefixes and 50 000 toy parts | Every search of GS12–GS29 over all types, `limit` 5 and 20 | Per type at most 3 × 4 × (`limit` + 1) index rows, for a type with personal terms also `PersonalBudget`, and `WordBudget` for each different group of the later words of `q` (erratum 1: `acme oü` one, `ee 100 000 001` three, `acme` none); as many states, plus at most `limit` + 1 `Exact` streams; the count does not grow with the number of records (the same bound at 2 000 customers and 5 000 parts). The CI gate |
+| GS80 | A | The in-memory kernel with a `CountingStateStore`; 20 000 customers sharing ten three-character name prefixes and 50 000 toy parts | Every search of GS12–GS29 over all types, `limit` 5 and 20 | Per type at most 3 × 4 × (`limit` + 1) index rows, for a type with personal terms also `PersonalBudget`, and `WordBudget` for each different group of the later words of `q`, at most `WordGroups` = 4 of them (erratum 1: `acme oü` one, `ee 100 000 001` three, `kala uks aken laud tool sein` four, `acme` none); as many states, plus at most `limit` + 1 `Exact` streams; the count does not grow with the number of records (the same bound at 2 000 customers and 5 000 parts). The CI gate |
 | GS81 | A (parties), B (all) | PostgreSQL 17, the benchmark tool's company of the sizes above, warm, on the reference machine (a developer laptop as in `tools/local-ci.sh`) | 1 000 searches of each kind: an exact document number, a document number prefix, a code, a non-personal name word, a three-character party name, a longer party name in the largest prefix group, a registration number of a legal person; a first start on the database without search indexes | Server time p95 ≤ 150 ms for each kind but the longer party name, ≤ 400 ms for it; `sales.post-invoice` commit time grows by at most 10 %; the index adds at most 4 entries per document on average. The first-start build of the `search.*` indexes is measured (time and peak memory) and reported: it runs under the list index build's lock, which blocks writers while it lasts. A benchmark run by hand and reported in the PR, not a CI gate |
 
 ## 9. Later: attachments and their content
@@ -481,9 +482,10 @@ None is edited by this PR; each is made by the PRs of #122 under this spec's app
    on lists", one gate for records, queries, lookups and search, and decide there which types it gates (for example
    resources or bank accounts).
 6. **The search text elsewhere.** `q` of `/queries` and `/lookup` is in the URL too, and PostgreSQL's statement log
-   (`log_statement`, `log_min_duration_statement`) can record the prefixes a search reads. Recommend: a follow-up that
-   extends GS46's masking to every read route's query string and keeps statement logging off or parameter-free in
-   production.
+   (`log_statement`, `log_min_duration_statement`) can record the prefixes a search reads. **Over MCP the search text is
+   only partly covered:** GS46 proves REST; the MCP library's own log at trace level can still hold the `q` of a `search`
+   call ([Host](../system/components/Host.md)). Recommend: a follow-up that extends GS46's masking to every read route's
+   query string and to the arguments of MCP calls, and keeps statement logging off or parameter-free in production.
 
 ## Errata (22 Dec 2026, from the review of increment A)
 
@@ -499,15 +501,16 @@ Decided by the orchestrator. Where an erratum and the text above differ, the err
    2. **The later words' groups**, only when step 1 ran out of rows before it was finished. For each word start of `q`
       after its first character (split as `|words` is, so `mari@example.com` has the later words `example.com` and `com`), in
       the order of the text and each different group once: the group of `q` from there on, in `|words` only, at most
-      `GlobalSearch.WordBudget` = 500 rows **each**. These rows never come out of the 1 000 of step 1. The read stops at the
-      first of these groups that is finished.
+      `GlobalSearch.WordBudget` = 500 rows **each**. Only the first `GlobalSearch.WordGroups` = 4 different groups are read:
+      a text can have 49 later words. These rows never come out of the 1 000 of step 1. The read stops at the first of
+      these groups that is finished; when all four are not, it stopped, even if a fifth word would have been rare.
    A record that matches `q` has an entry in **every** one of these groups: where the term holds the whole of `q`, it
    holds each later word too, at a word start. So one finished group, of either step, has shown every match: the
    answer is complete, and this type's read counts as not stopped. When none is finished, it stopped. A group that gives
    exactly its 500 rows is not known to have ended, so it counts as not finished. The matches found on the way are kept in
    every case. There is no new index entry, layout version or rebuild. **Row bound** of a type with personal terms:
-   3 × 4 × (`limit` + 1) + `PersonalBudget` + `WordBudget` × (the number of different groups of the later words of `q`)
-   (GS80). For one word it is the bound as before.
+   3 × 4 × (`limit` + 1) + `PersonalBudget` + `WordBudget` × min(`WordGroups`, the number of different groups of the later
+   words of `q`), so at most 3 000 rows and the prefix reads (GS80). For one word it is the bound as before.
 2. **A type whose read stopped without a match is in the answer** (*Ranking*, decision 11): a group with no hits and
    `more` true, after the groups with hits, by entity name. The record looked for may exist. A type
    read to its end without a match has no group. A read that ends exactly at its bound counts as stopped, so `more` may
