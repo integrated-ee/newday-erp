@@ -203,6 +203,14 @@ describe.each(BOTH)('nothing is asked about %s', (work) => {
   });
 });
 
+it('Stay puts the focus back on the field', async () => {
+  const page = open();
+  await WORK.comparatives.change(page);
+  await WAYS['a link'].go(page);
+  await page.user.click(button(await question(), 'leave.stay'));
+  await waitFor(() => expect(cash()).toHaveFocus());
+});
+
 it('a save of comparatives without an answer is still asked about', async () => {
   const page = open();
   await WORK.comparatives.change(page);

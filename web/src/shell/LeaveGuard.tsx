@@ -12,21 +12,9 @@ import type { FormRendererProps } from '../views/rendererTypes';
  * `beforeunload`, so the browser asks (the only browser prompt). Never `window.confirm`. Needs a data
  * router (`createBrowserRouter`), for `useBlocker`.
  */
-export function LeaveGuard({ dirty }: { dirty: boolean }) {
-  const { t } = useI18n();
+export function LeaveGuard({ dirty, ...question }: { dirty: boolean } & LeaveQuestion) {
   const blocker = useBlocker(({ currentLocation, nextLocation }) => dirty && currentLocation.pathname !== nextLocation.pathname);
   const blocked = blocker.state === 'blocked';
-  const stay = useRef<HTMLButtonElement>(null);
-  /** The field the person was editing: Stay puts the cursor back there (not on the link that was clicked). */
-  const editing = useRef<HTMLElement | null>(null);
-
-  useEffect(() => {
-    const onFocusIn = (event: FocusEvent) => {
-      if (event.target instanceof HTMLElement && event.target.closest('form')) editing.current = event.target;
-    };
-    document.addEventListener('focusin', onFocusIn);
-    return () => document.removeEventListener('focusin', onFocusIn);
-  }, []);
 
   useEffect(() => {
     if (!dirty) return;
@@ -44,8 +32,34 @@ export function LeaveGuard({ dirty }: { dirty: boolean }) {
     if (blocked && !dirty) blocker.proceed?.();
   }, [blocked, dirty, blocker]);
 
+  return <LeaveDialog open={blocked} onStay={() => blocker.reset?.()} onLeave={() => blocker.proceed?.()} {...question} />;
+}
+
+/** What the question says, for a page that does not post a form, and where its fields are. */
+interface LeaveQuestion {
+  title?: string;
+  message?: string;
+  /** Selects what holds the fields that Stay goes back to. */
+  area?: string;
+}
+
+/** The question itself, also for a choice on the page that would throw the work away (#988). */
+export function LeaveDialog({ open, onStay, onLeave, title, message, area = 'form' }: { open: boolean; onStay: () => void; onLeave: () => void } & LeaveQuestion) {
+  const { t } = useI18n();
+  const stay = useRef<HTMLButtonElement>(null);
+  /** The field the person was editing: Stay puts the cursor back there (not on the link that was clicked). */
+  const editing = useRef<HTMLElement | null>(null);
+
+  useEffect(() => {
+    const onFocusIn = (event: FocusEvent) => {
+      if (event.target instanceof HTMLElement && event.target.closest(area)) editing.current = event.target;
+    };
+    document.addEventListener('focusin', onFocusIn);
+    return () => document.removeEventListener('focusin', onFocusIn);
+  }, [area]);
+
   return (
-    <Dialog.Root open={blocked} onOpenChange={(open) => !open && blocker.reset?.()}>
+    <Dialog.Root open={open} onOpenChange={(next) => !next && onStay()}>
       <Dialog.Portal>
         <Dialog.Overlay className="overlay" />
         <Dialog.Content
@@ -61,13 +75,13 @@ export function LeaveGuard({ dirty }: { dirty: boolean }) {
             if (field?.isConnected) field.focus();
           }}
         >
-          <Dialog.Title className="dialog-title">{t('leave.title')}</Dialog.Title>
-          <Dialog.Description className="dialog-text">{t('leave.message')}</Dialog.Description>
+          <Dialog.Title className="dialog-title">{title ?? t('leave.title')}</Dialog.Title>
+          <Dialog.Description className="dialog-text">{message ?? t('leave.message')}</Dialog.Description>
           <div className="dialog-actions">
-            <button ref={stay} type="button" className="button button-primary" onClick={() => blocker.reset?.()}>
+            <button ref={stay} type="button" className="button button-primary" onClick={onStay}>
               {t('leave.stay')}
             </button>
-            <button type="button" className="button" onClick={() => blocker.proceed?.()}>
+            <button type="button" className="button" onClick={onLeave}>
               {t('leave.leave')}
             </button>
           </div>
