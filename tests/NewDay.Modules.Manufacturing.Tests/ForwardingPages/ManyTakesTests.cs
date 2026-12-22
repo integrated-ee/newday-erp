@@ -100,7 +100,30 @@ public sealed class ManyTakesTests(ManufacturingPostgres postgres) : IClassFixtu
         await AssertSharesAsync(world, Plant, Late(1000), 1000);
         Assert.Equal((2000m + Late(1000), 0m), (await BalanceAsync(world, Wip), await OnHandAsync(world, Plant)));
         var orders = (await world.Streams()).Values.Select(s => s.State).OfType<ProductionCostState>().ToArray();
-        Assert.Equal((1000, 2000m + Late(1000)), (orders.Length, orders.Sum(o => o.Charged.Material)));
+        Assert.Equal((1000, 2000m + Late(1000)), (orders.Length, orders.Sum(o => o.Charged)));
+        await AssertDoneAsync(world);
+    }
+
+    [Fact]
+    public async Task Freight_on_a_receipt_that_one_order_took_piece_by_piece_reaches_the_order()
+    {
+        // [SCENARIO] #1005. One order takes 3,000 on lines of 1. The item passes the freight on in three pages and sends the order a notice
+        // of 1,000 lines with each. The order gets the three together.
+        await using var world = await CompanyAsync(false, Received(1, 3000, MadeOfLong));
+        var order = OrderNo(await RunAsync(world, CreateOrder(Gadget, 3000m, Nov(3))));
+        await RunAsync(world, Release(order, Nov(3)));
+        for (var i = 0; i < 6; i++)
+        {
+            await RunAsync(world, Consume(order, Nov(4), [.. Enumerable.Repeat(Comp(1, 1m), 500)]));
+        }
+
+        await ServeAsync(world);
+        await RunAsync(world, Freight(1, 3000));
+        await ServeAsync(world);
+
+        await AssertSharesAsync(world, Plant, Late(3000), 3000);
+        Assert.Equal((6000m + Late(3000), 0m), (await BalanceAsync(world, Wip), await OnHandAsync(world, Plant)));
+        Assert.Equal(6000m + Late(3000), Assert.Single((await world.Streams()).Values.Select(s => s.State).OfType<ProductionCostState>()).Charged);
         await AssertDoneAsync(world);
     }
 
@@ -238,18 +261,18 @@ public sealed class ManyTakesTests(ManufacturingPostgres postgres) : IClassFixtu
     private static async Task ServeAsync(World world)
     {
         var (costing, production) = (new CostingWorker(world.Kernel, world.Reads, Ctx.Tenant), new ProductionCostingWorker(world.Kernel, world.Reads, Ctx.Tenant));
-        var sent = new List<CostBatchAttempt>();
+        var sent = new List<(string Of, CostBatchOutcome Outcome, string? Error)>();
         var delivered = 0;
         for (var log = await world.Log(); delivered < log.Count; log = await world.Log())
         {
             for (; delivered < log.Count; delivered++)
             {
-                sent.AddRange(await costing.HandleAsync(log[delivered], Ct));
-                Assert.DoesNotContain(await production.HandleAsync(log[delivered], Ct), a => a.Outcome == CostBatchOutcome.Refused);
+                sent.AddRange((await costing.HandleAsync(log[delivered], Ct)).Select(a => ($"{a.ItemNo} at {a.LocationCode}", a.Outcome, a.Error?.Code)));
+                sent.AddRange((await production.HandleAsync(log[delivered], Ct)).Select(a => (a.OrderNo, a.Outcome, a.Error?.Code)));
             }
         }
 
-        var refused = sent.Where(a => a.Outcome == CostBatchOutcome.Refused).Select(a => $"{a.ItemNo} at {a.LocationCode}: {a.Error?.Code}").ToArray();
+        var refused = sent.Where(a => a.Outcome == CostBatchOutcome.Refused).Select(a => $"{a.Of}: {a.Error}").ToArray();
         Assert.True(refused.Length == 0, $"{refused.Length} of {sent.Count} batches are refused ({string.Join(", ", refused.Distinct())}).");
         Assert.DoesNotContain((await world.Log()).Select(e => e.Event).OfType<CostApplied>().Select(a => a.Shares.Count), takes => takes > 1000);
     }
