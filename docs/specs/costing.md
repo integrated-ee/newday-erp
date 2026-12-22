@@ -227,7 +227,7 @@ module registers an async reactor. So the worker follows `TaxFilingService` and 
   position.
 - One instance runs at a time, under a `SubscriberLease`. Delivery is at least once.
   When the lease is lost: [every worker's lease](e-invoice-channel-seams.md#erratum-22-dec-2026-every-workers-lease-906)
-  (WL1 to WL9, #906).
+  (WL1 to WL14, #906).
 - It polls on a configurable interval (default 100 ms, as in the spike) and hands each event to `CostingWorker`.
   `CostingWorker` is a plain class that takes the event, committed reads and `IKernel`. Tests drive it directly
   against the in-memory kernel ("runs it to quiescence").
