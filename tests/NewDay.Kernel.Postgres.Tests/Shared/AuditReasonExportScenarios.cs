@@ -9,8 +9,8 @@ namespace NewDay.Kernel.Postgres.Tests;
 /// </summary>
 public abstract class AuditReasonExportScenarios(ISharedKeyKernelFactory factory)
 {
-    private const string Reason = "Mari and Jaan agreed to the refund by phone";
-    private const string Label = "Call notes Mari Maasikas.txt";
+    protected const string Reason = "Mari and Jaan agreed to the refund by phone";
+    protected const string Label = "Call notes Mari Maasikas.txt";
     private const string Group = "pd-test.post-group";
 
     private readonly PdClock _clock = new();
@@ -86,7 +86,8 @@ public abstract class AuditReasonExportScenarios(ISharedKeyKernelFactory factory
         await using var kernel = await StartAsync();
         var shared = new PostGroup(PdData.Id(), [PdData.P, PdData.Q], []);
         var ofP = new PostGroup(PdData.Id(), [PdData.P], []);
-        await kernel.Under.GivenAsync(Person(Reason, Label), shared, ofP);
+        var ofQ = new PostGroup(PdData.Id(), [], [PdData.Q]);
+        await kernel.Under.GivenAsync(Person(Reason, Label), shared, ofP, ofQ);
         await EraseAsync(kernel, _clock, PdData.InRetention, PdData.P);
 
         Assert.Empty(await ReasonsAsync(kernel, ofP.CommandId, false, PdData.P));
@@ -100,6 +101,10 @@ public abstract class AuditReasonExportScenarios(ISharedKeyKernelFactory factory
 
         Assert.Empty(await ReasonsAsync(kernel, ofP.CommandId, true, PdData.P));
         Assert.Empty(await ReasonsAsync(kernel, shared.CommandId, true, PdData.P, PdData.Q));
+
+        // Every share is needed, so the shared reason is gone for Q too; what is about Q alone stays.
+        Assert.Empty(await ReasonsAsync(kernel, shared.CommandId, true, PdData.Q));
+        Assert.Equal(Expected(ofQ.CommandId, Group, PdData.Nov5, false, PdData.Q), await ReasonsAsync(kernel, ofQ.CommandId, false, PdData.Q));
     }
 
     [Fact]
