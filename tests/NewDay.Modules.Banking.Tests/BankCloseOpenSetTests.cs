@@ -10,8 +10,8 @@ namespace NewDay.Modules.Banking.Tests;
 
 /// <summary>
 /// #773, the bank half: the period-close warning <c>bank-entry.not-cleared</c> (spec bank-web BW70-BW73) reads an open set
-/// of the entries that are neither matched nor posted (<see cref="BankOpenEntries"/>, a state-aware synchronous
-/// projection, ADR 0045) instead of every entry booked in the period. The warning itself does not change: the same
+/// of the entries that are neither matched nor posted (<see cref="BankOpenEntries"/>, a synchronous projection keyed by
+/// the entry's stream and the event, ADR 0017) instead of every entry booked in the period. The warning itself does not change: the same
 /// text, args and suggestion, also while entries leave the open set and come back (matched then unmatched, posted then
 /// reversed, voided then imported again). What changes is what the close reads: no entry that is not open, and a
 /// footprint that does not grow with the cleared entries of the period. In memory; PostgreSQL in
@@ -34,7 +34,7 @@ public sealed class BankCloseOpenSetTests
         Assert.Equal(Json(expected.Length == 0 ? null : expected), Json(ClosedWarnings(close)));
 
     /// <summary>The oracle's open entries of the kernel's log.</summary>
-    private static (Guid EntryId, string BankAccount, DateOnly BookingDate)[] OracleOpen(InMemoryKernel kernel) => OpenOf(Fold(kernel.Log).Values);
+    private static OracleEntry[] OracleOpen(InMemoryKernel kernel) => [.. Fold(kernel.Log).Values.Where(e => e.Status == BankEntryStatus.Open)];
 
     private static void AssertOpenSetIsTheOracle(InMemoryKernel kernel)
     {
@@ -42,10 +42,12 @@ public sealed class BankCloseOpenSetTests
 
         // The oracle agrees with the kernel's own entry states (so a wrong oracle cannot make the next line pass).
         Assert.Equal(
-            expected,
+            expected.Select(e => (e.EntryId, e.BankAccount, e.BookingDate)).OrderBy(e => e.EntryId).ToArray(),
             kernel.Streams().Values.Select(s => s.State).OfType<BankEntryState>().Where(e => e.Status == BankEntryStatus.Open)
                 .Select(e => (e.Entry.EntryId, e.Entry.BankAccount, e.Entry.BookingDate)).OrderBy(e => e.EntryId).ToArray());
-        Assert.Equal(expected, OpenSet(kernel.Streams()));
+
+        // The row holds the oracle's entries as counts per bank account and booking date (#867).
+        Assert.Equal(OpenOf(expected), OpenSet(kernel.Streams()));
     }
 
     // ---- behaviour unchanged ------------------------------------------------------------------------------------------
@@ -245,9 +247,10 @@ public sealed class BankCloseOpenSetTests
     [Fact]
     public void The_open_set_holds_exactly_the_open_entries_as_they_leave_it_and_come_back()
     {
-        // [INVARIANT] #773 open set = fold over all events, at each step of BW71's path and the void / re-import path.
+        // [INVARIANT] #773 open set = fold over all events, at each step of BW71's path and the void / re-import path; the
+        // row holds it as counts (#867).
         var kernel = WithS1();
-        Assert.Equal(4, OpenSet(kernel.Streams()).Length);
+        Assert.Equal(4, OpenSet(kernel.Streams()).Sum(c => c.Count));
         AssertOpenSetIsTheOracle(kernel);
 
         Command[] steps =
@@ -269,18 +272,16 @@ public sealed class BankCloseOpenSetTests
             AssertOpenSetIsTheOracle(kernel);
         }
 
-        Assert.DoesNotContain(OpenSet(kernel.Streams()), e => e.EntryId == E2);
-        Assert.Equal(new[] { E1, E3, E4 }.Order().ToArray(), OpenSet(kernel.Streams()).Select(e => e.EntryId).Order().ToArray());
-        Assert.All(OpenSet(kernel.Streams()), e => Assert.Equal(Lhv, e.BankAccount));
-        Assert.Equal(Nov10, Assert.Single(OpenSet(kernel.Streams()), e => e.EntryId == E1).BookingDate);
+        // L1, L3 and L4 are open (one each on 10, 20 and 30 Nov); L2 was the only entry of 12 Nov, so that date is gone.
+        Assert.Equal([(Lhv, Nov10, 1), (Lhv, Nov20, 1), (Lhv, Nov30, 1)], OpenSet(kernel.Streams()));
     }
 
     [Fact]
     public void An_event_that_keeps_every_entry_where_it_was_writes_no_open_set_row()
     {
-        // [INVARIANT] ADR 0045, no key without a change: a rejected proposal and a payment recorded without an entry move
-        // no entry in or out of the open set, so they leave every open-set row at its version. A posting takes an entry
-        // out, so it rewrites a row.
+        // [INVARIANT] No key without a change (the key is ADR 0017's, from the entry's stream and the event): a rejected
+        // proposal and a payment recorded without an entry move no entry in or out of the open set, so they leave every
+        // open-set row at its version. A posting takes an entry out, so it rewrites a row.
         var kernel = WithS1();
         var before = RowVersions(kernel.Streams());
         Assert.NotEqual("[]", before);
@@ -292,7 +293,7 @@ public sealed class BankCloseOpenSetTests
         Given(kernel, P, Post(E4, To(FinancialCosts)));
 
         Assert.NotEqual(before, RowVersions(kernel.Streams()));
-        Assert.DoesNotContain(OpenSet(kernel.Streams()), e => e.EntryId == E4);
+        Assert.DoesNotContain(OpenSet(kernel.Streams()), c => c.BookingDate == Nov30); // L4 was the only entry of 30 Nov
     }
 
     [Fact]

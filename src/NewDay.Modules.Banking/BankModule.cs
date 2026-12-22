@@ -65,8 +65,8 @@ public sealed class BankModule : IHostedModule, IInboundClassifierSource
             .SyncProjection<BankStatementImported, BankAccountStatementsIndex>(BankStreams.AccountStatementsCategory, BankFolds.AccountStatementsKey, BankFolds.AccountStatements)
             .SyncProjection<BankUnclearedState>(BankAccountFigures.UnclearedCategory, BankAccountFigures.EntryEvents, BankAccountFigures.UnclearedKey, BankAccountFigures.Uncleared)
 
-            // The open entries the period-close warning reads (#773), one row per company.
-            .SyncProjection<BankOpenEntriesRow>(BankOpenEntries.Category, BankOpenEntries.Events, BankOpenEntries.Key, BankOpenEntries.Fold)
+            // The open entries the period-close warning reads (#773), counted per bank account and booking date (#867); one row per company.
+            .SyncProjection<BankOpenCountsRow>(BankOpenEntries.Category, BankOpenEntries.Events, BankOpenEntries.Key, BankOpenEntries.Fold)
             .SyncProjection<CustomerPostingGroupCreated, BankSetupCodes>(BankStreams.CustomerGroupCodesCategory, (s, _) => BankFolds.SetupCodesKey(s), (row, e) => BankFolds.SetupCodes(row, e.Code))
             .SyncProjection<VendorPostingGroupCreated, BankSetupCodes>(BankStreams.VendorGroupCodesCategory, (s, _) => BankFolds.SetupCodesKey(s), (row, e) => BankFolds.SetupCodes(row, e.Code))
             .SyncProjection<TaxCategoryCreated, BankSetupCodes>(BankStreams.TaxCategoryCodesCategory, (s, _) => BankFolds.SetupCodesKey(s), (row, e) => BankFolds.SetupCodes(row, e.Code))
