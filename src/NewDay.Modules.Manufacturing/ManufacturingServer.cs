@@ -271,8 +271,8 @@ internal sealed partial class ProductionCostingService(IServiceProvider services
         }
     }
 
-    /// <summary>A kernel conflict or a database error, also when wrapped: it may pass on the next delivery.</summary>
-    private static bool IsTransient(Exception exception) => exception switch
+    /// <summary>A kernel conflict or a database error, also when wrapped or one of several: it may pass on the next delivery.</summary>
+    internal static bool IsTransient(Exception exception) => exception switch
     {
         KernelConflictException or TransientResultException or NpgsqlException => true,
         AggregateException several => several.InnerExceptions.Any(IsTransient),

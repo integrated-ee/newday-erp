@@ -1,5 +1,6 @@
 using System.Data.Common;
 using NewDay.Kernel;
+using NewDay.Kernel.Postgres;
 using NewDay.Kernel.Testing;
 using NewDay.Modules.Inventory;
 using static NewDay.Modules.Manufacturing.Tests.CloseFootprint.CloseKit;
@@ -115,6 +116,20 @@ public sealed class CostFailureIsolationTests
         await Assert.ThrowsAsync<DatabaseAway>(() => worker.SettleEndedPeriodsAsync(Dec5, [ManufacturingTestData.Company], [], TestContext.Current.CancellationToken));
 
         Assert.Equal(1, reads.CallsWhileAway);
+    }
+
+    [Fact]
+    public void An_event_is_delivered_again_when_any_of_its_failures_may_pass()
+    {
+        // The host skips an event that failed on a bug and delivers one again that met a conflict. With both, the conflict's
+        // order would be left uncosted if the first failure alone decided; the orders already costed have nothing to do then.
+        static InvalidOperationException Failed(string order, Exception cause) => new($"Production costing of {order} failed: {cause.Message}", cause);
+        var bug = Failed(Mo1, new InvalidOperationException("Notice 1 names no stock line of the order."));
+        var conflict = Failed("MO-3", new KernelConflictException("The plan kept conflicting."));
+
+        Assert.True(ProductionCostingService.IsTransient(new AggregateException(bug, conflict)));
+        Assert.False(ProductionCostingService.IsTransient(new AggregateException(bug, bug)));
+        Assert.Equal((false, true), (ProductionCostingService.IsTransient(bug), ProductionCostingService.IsTransient(conflict)));
     }
 
     /// <summary>What the database's client throws when it cannot reach it.</summary>
