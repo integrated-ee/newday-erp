@@ -2,6 +2,7 @@ using NewDay.Kernel;
 using NewDay.Kernel.Testing;
 using NewDay.Modules.Documents;
 using NewDay.Modules.Finance;
+using NewDay.Modules.Finance.Tests;
 using NewDay.Modules.Sales;
 using static NewDay.Modules.EInvoicing.Tests.EInvoicingTestData;
 
@@ -24,7 +25,8 @@ public sealed class BuyerCountryCodeTests
     {
         // [SCENARIO] BA26d, from the customer's record to the request; the electronic address is not touched by it.
         var expected = new EInvoiceAddress("Main street 5", "Athens", "10557", "GR");
-        var books = WithCompany().GivenExecuted(SetUp(), Greek(), new PostSalesInvoice(Id(), CustomerB, Nov5, [Line(1m, 100.00m)]), CreditSi1());
+        // EL can no longer be entered (#903), but customers have it from before: a module that adds it stands in for that.
+        var books = Scenario.For([.. AllModules(), new MadeUpCountries("EL")]).GivenExecutedAs(TestContexts.SignedInNow, Basics()).GivenExecuted(SetUp(), Greek(), new PostSalesInvoice(Id(), CustomerB, Nov5, [Line(1m, 100.00m)]), CreditSi1());
 
         Assert.Equal(expected, OneEvent<EInvoiceSendRequested>(books.When(Send()).Executed).Invoice.Buyer.Address);
         Assert.Equal(expected, OneEvent<EInvoiceSendRequested>(books.When(Send("SC-1", Sc)).Executed).Invoice.Buyer.Address);
