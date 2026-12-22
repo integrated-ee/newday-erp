@@ -171,7 +171,11 @@ public sealed record AnnualReportFile(
 /// <summary>What a format answers: the file, or its own errors.</summary>
 /// <param name="File">The file, or null when the format refused.</param>
 /// <param name="Errors">The format's errors; empty when it wrote the file.</param>
-public sealed record AnnualReportFormatResult(AnnualReportFile? File, IReadOnlyList<TypedError> Errors);
+public sealed record AnnualReportFormatResult(AnnualReportFile? File, IReadOnlyList<TypedError> Errors)
+{
+    /// <summary>What the format warns about, with or without a file; the read adds them after its own, and they stop nothing.</summary>
+    public IReadOnlyList<TypedError> Warnings { get; init; } = []; // stub for tests (#822): the read does not take them yet
+}
 
 /// <summary>Writes an annual report file. Pure and deterministic: the same input gives the same bytes.</summary>
 public interface IAnnualReportFormat

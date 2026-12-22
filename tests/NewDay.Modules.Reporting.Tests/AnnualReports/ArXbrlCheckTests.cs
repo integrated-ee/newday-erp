@@ -1,3 +1,7 @@
+using System.Globalization;
+using System.Text;
+using System.Text.RegularExpressions;
+using System.Xml.Linq;
 using NewDay.Kernel;
 using static NewDay.Modules.Reporting.Tests.AnnualReports.ArTestData;
 using static NewDay.Modules.Reporting.Tests.ReportingTestData;
@@ -10,7 +14,7 @@ namespace NewDay.Modules.Reporting.Tests.AnnualReports;
 /// twice, whose element or dimension names no declared prefix, whose context base is unknown, whose prior context has no
 /// prior year, or whose amount has more than two decimals (never rounded). <see cref="XbrlInstanceWriter.Write"/> throws
 /// <see cref="XbrlInstanceException"/> with the same errors; the read reports them with no file (<see cref="ArSurfaceTests"/>
-/// and the reader test below).
+/// and the reader test below). AR81 (E17, #822): the instance states its decimals, 0 to 2.
 /// </summary>
 public sealed class ArXbrlCheckTests
 {
@@ -192,5 +196,83 @@ public sealed class ArXbrlCheckTests
         // The statements are still there: only the file is missing.
         Assert.Equal(2940.00m, Current(preview, "CASH"));
         Assert.Equal(Expected(Ar1Current), CurrentText(preview));
+    }
+
+    // ---- AR81: the decimals the instance states (E17) ---------------------------------------------------------------
+
+    private static string Text(XbrlInstance instance) => new UTF8Encoding(false).GetString(XbrlInstanceWriter.Write(instance));
+
+    private static decimal Amount(string text) => decimal.Parse(text, CultureInfo.InvariantCulture);
+
+    [Fact]
+    public void AR81_an_instance_in_whole_units_differs_from_one_in_cents_only_in_how_its_amounts_are_written()
+    {
+        // [SCENARIO] AR81: the same instance with Decimals 0 and without Decimals (two decimals, as before).
+        var instance = Instance(
+            prior: Year2025,
+            facts:
+            [
+                Fact("t:Cash", XbrlContextBases.CurrentEnd, 1520.00m),
+                Fact("t:Cash", XbrlContextBases.PriorEnd, -80m),
+                Fact("t:Profit", XbrlContextBases.Current, 0m),
+                Fact("t:Profit", XbrlContextBases.Prior, 1234567m),
+            ]);
+        Assert.Empty(XbrlInstanceWriter.Check(instance with { Decimals = 0 }));
+
+        var whole = Text(instance with { Decimals = 0 });
+
+        Assert.Equal(["CY_END 0 1520", "PY_END 0 -80", "CY 0 0", "PY 0 1234567"], Written(whole));
+        Assert.Equal(["CY_END 2 1520.00", "PY_END 2 -80.00", "CY 2 0.00", "PY 2 1234567.00"], Written(Text(instance)));
+        Assert.Equal(Text(instance), Regex.Replace(whole, "decimals=\"0\">(-?[0-9]+)<", "decimals=\"2\">$1.00<"));
+
+        // Each fact as "context decimals value".
+        static string[] Written(string xml) =>
+            [.. XDocument.Parse(xml).Root!.Elements(XName.Get("Cash", TestAnnualReportModule.Namespace))
+                .Concat(XDocument.Parse(xml).Root!.Elements(XName.Get("Profit", TestAnnualReportModule.Namespace)))
+                .Select(f => $"{(string?)f.Attribute("contextRef")} {(string?)f.Attribute("decimals")} {f.Value}")];
+    }
+
+    [Theory]
+    [InlineData(0, "-0.00", "0")]
+    [InlineData(0, "2500.0000", "2500")]
+    [InlineData(1, "1520.50", "1520.5")]
+    [InlineData(1, "-80", "-80.0")]
+    [InlineData(2, "1520.5", "1520.50")]
+    public void AR81_an_amount_has_as_many_decimals_as_the_instance_states(int decimals, string amount, string written)
+    {
+        // [SCENARIO] AR81: trailing zeros are no decimals, a negative zero is 0, and 1 and 2 work the same way.
+        var instance = Instance(facts: [Fact("t:Cash", XbrlContextBases.CurrentEnd, Amount(amount))]) with { Decimals = decimals };
+
+        Assert.Empty(XbrlInstanceWriter.Check(instance));
+        var fact = Assert.Single(XDocument.Parse(Text(instance)).Root!.Elements(XName.Get("Cash", TestAnnualReportModule.Namespace)));
+
+        Assert.Equal((decimals.ToString(CultureInfo.InvariantCulture), written), ((string?)fact.Attribute("decimals"), fact.Value));
+    }
+
+    [Theory]
+    [InlineData(0, "1519.80")]
+    [InlineData(0, "-0.01")]
+    [InlineData(1, "1519.85")]
+    public void AR81_an_amount_with_more_decimals_than_the_instance_states_is_refused_not_rounded(int decimals, string amount)
+    {
+        // [SCENARIO] AR81: the amounts are fine with two decimals, so the stated decimals are what refuses.
+        var instance = Instance(facts: [Fact("t:Profit", XbrlContextBases.Current, 5.00m), Fact("t:Cash", XbrlContextBases.CurrentEnd, Amount(amount))]);
+        Assert.Empty(XbrlInstanceWriter.Check(instance));
+
+        var error = OneFormatInvalid(instance with { Decimals = decimals });
+
+        AssertError(error, AnnualReportErrors.FormatInvalid, "definition", "format-valid", ("element", "t:Cash"));
+    }
+
+    [Theory]
+    [InlineData(-1)]
+    [InlineData(3)]
+    public void AR81_an_instance_states_0_1_or_2_decimals(int decimals)
+    {
+        // [SCENARIO] AR81: without facts, so the number of decimals is the only thing to refuse.
+        var instance = Instance() with { Facts = [] };
+        Assert.All(new[] { 0, 1, 2 }, allowed => Assert.Empty(XbrlInstanceWriter.Check(instance with { Decimals = allowed })));
+
+        OneFormatInvalid(instance with { Decimals = decimals });
     }
 }

@@ -49,6 +49,7 @@ public sealed record XbrlFact(string Element, string ContextBase, IReadOnlyList<
 /// <param name="Current">The current year.</param>
 /// <param name="Prior">The prior year, or null when there is no prior column.</param>
 /// <param name="Facts">The facts, in the order they are written.</param>
+/// <param name="Decimals">The decimals every amount is written with and stated to: 0, 1 or 2.</param>
 public sealed record XbrlInstance(
     string SchemaRef,
     IReadOnlyList<XbrlNamespace> Namespaces,
@@ -56,7 +57,8 @@ public sealed record XbrlInstance(
     string EntityIdentifier,
     XbrlPeriod Current,
     XbrlPeriod? Prior,
-    IReadOnlyList<XbrlFact> Facts);
+    IReadOnlyList<XbrlFact> Facts,
+    int Decimals = 2); // stub for tests (#822): the writer does not read it yet
 
 /// <summary>Writes an <see cref="XbrlInstance"/> canonically (decision 15). Pure.</summary>
 public static class XbrlInstanceWriter
