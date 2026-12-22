@@ -39,7 +39,7 @@ internal sealed partial class NumberSeriesIndexService(IServiceProvider services
 
     private const int PageSize = 500;
 
-    private static readonly TimeSpan DefaultPollInterval = TimeSpan.FromMilliseconds(500);
+    private readonly TimeSpan _poll = PassInterval.Of(services.GetService<IConfiguration>(), PollIntervalKey, TimeSpan.FromMilliseconds(500));
 
     private readonly ConcurrentDictionary<(StreamId Stream, long Version), int> _failures = new();
 
@@ -51,7 +51,7 @@ internal sealed partial class NumberSeriesIndexService(IServiceProvider services
         }
 
         var dataSource = services.GetRequiredService<NpgsqlDataSource>();
-        var interval = services.GetService<IConfiguration>()?.GetValue<TimeSpan?>(PollIntervalKey) ?? DefaultPollInterval;
+        var interval = _poll;
         try
         {
             await StartupPassAsync(kernel, stoppingToken).ConfigureAwait(false);

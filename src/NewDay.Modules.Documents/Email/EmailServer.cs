@@ -100,6 +100,8 @@ internal sealed partial class EmailWorkerService(IServiceProvider services, ILog
     /// <summary>How often the sweep looks for requested messages the subscriber left behind.</summary>
     private static readonly TimeSpan DiscoverEvery = TimeSpan.FromMinutes(1);
 
+    private readonly TimeSpan _poll = PassInterval.Of(services.GetService<IConfiguration>(), EmailHosting.PollIntervalKey, TimeSpan.FromSeconds(2));
+
     private readonly ConcurrentDictionary<TenantId, DocumentEmailWorker> _workers = new();
 
     /// <summary>Messages to try again: the request, its tenant, deferrals so far and when.</summary>
@@ -120,7 +122,7 @@ internal sealed partial class EmailWorkerService(IServiceProvider services, ILog
         var clock = services.GetService<TimeProvider>() ?? TimeProvider.System;
         var dataSource = services.GetRequiredService<NpgsqlDataSource>();
         var subscriber = kernel.Subscriber(EmailHosting.SubscriberName);
-        var interval = configuration?.GetValue<TimeSpan?>(EmailHosting.PollIntervalKey) ?? TimeSpan.FromSeconds(2);
+        var interval = _poll;
         var retries = new EmailRetries(
             configuration?.GetValue<int?>(EmailHosting.MaxAttemptsKey) ?? EmailRetries.DefaultMaxAttempts,
             e => e is KernelConflictException or TransientResultException)

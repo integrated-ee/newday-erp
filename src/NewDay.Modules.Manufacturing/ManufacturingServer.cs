@@ -65,8 +65,9 @@ internal sealed partial class ProductionCostingService(IServiceProvider services
     /// <summary>Attempts per event for a transient failure (a kernel conflict, a database error) before it is skipped.</summary>
     public const int TransientAttempts = 3;
 
-    /// <summary>The wait between period-end passes. It is read when the host makes this service, so a wrong one keeps the server from starting.</summary>
-    private readonly TimeSpan _periodEndPass = PassInterval.Of(services.GetService<IConfiguration>(), ManufacturingServer.PeriodEndPassIntervalKey, ManufacturingServer.DefaultPeriodEndPassInterval);
+    /// <summary>The waits between the polls and between the period-end passes. They are read when the host makes this service, so a wrong one keeps the server from starting.</summary>
+    private readonly TimeSpan _poll = PassInterval.Of(services.GetService<IConfiguration>(), ManufacturingServer.PollIntervalKey, ManufacturingServer.DefaultPollInterval);
+    private readonly TimeSpan _periodEndPass = PassInterval.OrOff(services.GetService<IConfiguration>(), ManufacturingServer.PeriodEndPassIntervalKey, ManufacturingServer.DefaultPeriodEndPassInterval);
 
     private readonly ConcurrentDictionary<TenantId, ProductionCostingWorker> _workers = new();
 
@@ -80,12 +81,11 @@ internal sealed partial class ProductionCostingService(IServiceProvider services
             return;
         }
 
-        var configuration = services.GetService<IConfiguration>();
         var dataSource = services.GetRequiredService<NpgsqlDataSource>();
         var catalog = services.GetRequiredService<ModuleCatalog>();
         var explain = services.GetService<IExplainService>() ?? new ExplainService(catalog, kernel);
         var subscriber = kernel.Subscriber(SubscriberName);
-        var interval = configuration?.GetValue<TimeSpan?>(ManufacturingServer.PollIntervalKey) ?? ManufacturingServer.DefaultPollInterval;
+        var interval = _poll;
         try
         {
             await using var lease = await SubscriberLease.AcquireAsync(dataSource, SubscriberName, interval, stoppingToken).ConfigureAwait(false);

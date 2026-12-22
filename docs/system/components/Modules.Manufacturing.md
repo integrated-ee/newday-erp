@@ -290,11 +290,12 @@ What is built of increment M2 (spec [manufacturing](../../specs/manufacturing.md
   refused or throws does not stop the pass (#879): the rest has its turn, and the failures are thrown at the end as on an
   event; the host logs them, and the settlements that were sent. `ProductionCostingService` runs it while
   it holds its lease, at startup and every `ProductionCosting:PeriodEndPassInterval` (default 15 minutes; zero: no
-  pass at all; otherwise from 100 ms to one day, or the server does not start and the failure names the setting, #951),
-  with the host's `TimeProvider` and each company's today in its time zone (`CompanyTime`), for every
+  pass at all), with the host's `TimeProvider` and each company's today in its time zone (`CompanyTime`), for every
   tenant it serves (`TenancyGuard`) or has seen. So a long-running standard order no longer holds
   `production.variance-unsettled` on every month close until it closes. Demo-data test hosts run with the interval at
   zero; the demo engine drives the pass itself in every costing pass (#602).
+  The interval is zero or from 100 ms to one day, and `ProductionCosting:PollInterval` is at most a day; with any other value
+  the server does not start (#951, [Host](Host.md), *How long the background services wait*).
   The pending orders are read through the `manufacturing.production-variance-pending-open` list index
   (`IStateStore.ListIndexAsync`, partition `{company}`, pages of up to 500, holding only `Pending == true` rows so the
   pass reads O(pending) instead of scanning settled history, #631; falling back to `ListStatesAsync` only when a store

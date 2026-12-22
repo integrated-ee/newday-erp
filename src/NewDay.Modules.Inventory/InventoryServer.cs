@@ -73,9 +73,10 @@ internal sealed partial class CostingService(IServiceProvider services, ILogger<
     /// <summary>Attempts per event for a transient failure (a kernel conflict, a database error) before it is skipped.</summary>
     public const int TransientAttempts = 3;
 
-    /// <summary>The waits between the passes. They are read when the host makes this service, so a wrong one keeps the server from starting.</summary>
-    private readonly TimeSpan _cyclePass = PassInterval.Of(services.GetService<IConfiguration>(), InventoryServer.CyclePassIntervalKey, InventoryServer.DefaultCyclePassInterval);
-    private readonly TimeSpan _pendingPass = PassInterval.Of(services.GetService<IConfiguration>(), InventoryServer.PendingPassIntervalKey, InventoryServer.DefaultPendingPassInterval);
+    /// <summary>The waits between the polls and between the passes. They are read when the host makes this service, so a wrong one keeps the server from starting.</summary>
+    private readonly TimeSpan _poll = PassInterval.Of(services.GetService<IConfiguration>(), InventoryServer.PollIntervalKey, InventoryServer.DefaultPollInterval);
+    private readonly TimeSpan _cyclePass = PassInterval.OrOff(services.GetService<IConfiguration>(), InventoryServer.CyclePassIntervalKey, InventoryServer.DefaultCyclePassInterval);
+    private readonly TimeSpan _pendingPass = PassInterval.OrOff(services.GetService<IConfiguration>(), InventoryServer.PendingPassIntervalKey, InventoryServer.DefaultPendingPassInterval);
 
     private readonly ConcurrentDictionary<TenantId, CostingWorker> _workers = new();
 
@@ -91,7 +92,7 @@ internal sealed partial class CostingService(IServiceProvider services, ILogger<
 
         var dataSource = services.GetRequiredService<NpgsqlDataSource>();
         var subscriber = kernel.Subscriber(SubscriberName);
-        var interval = services.GetService<IConfiguration>()?.GetValue<TimeSpan?>(InventoryServer.PollIntervalKey) ?? InventoryServer.DefaultPollInterval;
+        var interval = _poll;
         try
         {
             await using var lease = await SubscriberLease.AcquireAsync(dataSource, SubscriberName, interval, stoppingToken).ConfigureAwait(false);

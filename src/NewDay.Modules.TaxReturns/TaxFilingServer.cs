@@ -43,6 +43,8 @@ internal sealed partial class TaxFilingService(IServiceProvider services, ILogge
     /// <summary>The subscriber's name: its position in the event log is kept under it.</summary>
     public const string SubscriberName = "tax-returns.filing";
 
+    private readonly TimeSpan _poll = PassInterval.Of(services.GetService<IConfiguration>(), TaxFilingHosting.PollIntervalKey, TimeSpan.FromSeconds(2));
+
     private readonly ConcurrentDictionary<TenantId, TaxFilingWorker> _workers = new();
 
     protected override async Task ExecuteAsync(CancellationToken stoppingToken)
@@ -53,10 +55,9 @@ internal sealed partial class TaxFilingService(IServiceProvider services, ILogge
         }
 
         var channels = services.GetServices<ITaxFilingChannel>().ToArray();
-        var configuration = services.GetService<IConfiguration>();
         var dataSource = services.GetRequiredService<NpgsqlDataSource>();
         var subscriber = kernel.Subscriber(SubscriberName);
-        var interval = configuration?.GetValue<TimeSpan?>(TaxFilingHosting.PollIntervalKey) ?? TimeSpan.FromSeconds(2);
+        var interval = _poll;
         try
         {
             await using var lease = await SubscriberLease.AcquireAsync(dataSource, SubscriberName, interval, stoppingToken).ConfigureAwait(false);

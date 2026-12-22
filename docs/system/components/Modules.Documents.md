@@ -213,6 +213,10 @@ code of an earlier version is not kept:
 
 ## Workers and integrations
 
+The waits of these workers, `Documents:PollInterval`, `Email:PollInterval`, `Inbox:PollInterval`, `Inbox:HandOnInterval` and
+`Inbox:HandOnRetryDelay`, are at most a day; with a longer one the server does not start (#951, [Host](Host.md), *How long
+the background services wait*).
+
 **`DocumentsWorker`** (hosted service). Subscriber `documents.render` under a `SubscriberLease`, so one instance runs.
 Polls every `Documents:PollInterval` (default 2 s). Does not start without `Gotenberg:Url` or without a
 `PostgresKernel`. At start it runs `SellerDetailsUpgrade` (actor `seller-details-upgrade`), which copies a legacy
