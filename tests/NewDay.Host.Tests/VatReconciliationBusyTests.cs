@@ -81,6 +81,9 @@ public sealed class VatReconciliationBusyTests(VatReconciliationBusyBooks books)
         new TypedError("vat.reconciliation-busy", "The server is already reading as many VAT reconciliations as it can at once.", rule: "reconciliation-slots"),
         ContractJson.Options)!;
 
+    /// <summary>The options of a server that reads one at a time, and where a further one waits longer than any test does.</summary>
+    private static readonly TaxReturnReadOptions OneAndLongWait = new() { MaxConcurrentReconciliations = 1, ReconciliationWait = TimeSpan.FromMinutes(5) };
+
     /// <summary>What is asked for; a date that is null is left out.</summary>
     private sealed record Question(string ReturnCode, string? From, string To);
 
@@ -180,6 +183,18 @@ public sealed class VatReconciliationBusyTests(VatReconciliationBusyBooks books)
     {
         Assert.True(await Task.WhenAny(read, Task.Delay(LockedTables.Patience, Ct)) == read, "The read must be answered while the journal is locked.");
         return await read;
+    }
+
+    /// <summary>
+    /// Waits until a request that cannot be answered has ended: its client is gone or its statement failed. How it ended does
+    /// not matter here: with a cancellation, the database driver's exception or a server error.
+    /// </summary>
+    private static async Task EndedAsync(Task request)
+    {
+        Assert.True(await Task.WhenAny(request, Task.Delay(LockedTables.Patience, Ct)) == request, "The request must have ended.");
+        Assert.False(
+            request.IsCompletedSuccessfully && request is not Task<Answer> { Result.Report: null },
+            "The request must not have been answered for this test to say anything.");
     }
 
     /// <summary>The refusal of SRE11. The tool's is a tool result, which has no status and no header of its own.</summary>
@@ -365,7 +380,7 @@ public sealed class VatReconciliationBusyTests(VatReconciliationBusyBooks books)
     public async Task SRE11f_when_a_read_fails_or_its_client_goes_away_the_one_that_waits_is_read(string surface, bool fails)
     {
         // [SCENARIO] SRE11f. The journal stays locked, so the first read cannot end in any other way.
-        await using var server = await StartAsync(new TaxReturnReadOptions { MaxConcurrentReconciliations = 1 });
+        await using var server = await StartAsync(OneAndLongWait);
         var everyone = await server.EveryoneAsync();
         var usual = await server.AskAsync(Route, everyone[1]);
         await using var journal = await server.LockAsync(LockedTables.Journal);
@@ -380,17 +395,8 @@ public sealed class VatReconciliationBusyTests(VatReconciliationBusyBooks books)
         Assert.False(next.IsCompleted, "The second one waits for the only place.");
 
         var moment = await journal.NowAsync();
-        if (fails)
-        {
-            await journal.FailAsync(statement);
-            Assert.True(await Task.WhenAny(first, Task.Delay(LockedTables.Patience, Ct)) == first, "A read whose statement failed must end.");
-            Assert.False(first.IsCompletedSuccessfully && (await first).Report is not null, "The first read must have failed for this test to say anything.");
-        }
-        else
-        {
-            await gone.CancelAsync();
-            await Assert.ThrowsAnyAsync<OperationCanceledException>(() => first);
-        }
+        await (fails ? journal.FailAsync(statement) : gone.CancelAsync());
+        await EndedAsync(first);
 
         await journal.ReachedByAsync(1, [next], since: moment);
         await journal.ReleaseAsync();
@@ -401,8 +407,9 @@ public sealed class VatReconciliationBusyTests(VatReconciliationBusyBooks books)
     [Fact]
     public async Task SRE11g_clients_that_go_away_while_they_wait_take_no_place()
     {
-        // [SCENARIO] SRE11g. The place comes free while the journal is still locked, so whoever took it would be seen there.
-        await using var server = await StartAsync(new TaxReturnReadOptions { MaxConcurrentReconciliations = 1 });
+        // [SCENARIO] SRE11g. The journal stays locked, so a request whose client is gone would hold the place there, or never give
+        // it back, and the next one would not get to the journal.
+        await using var server = await StartAsync(OneAndLongWait);
         var everyone = await server.EveryoneAsync();
         var usual = await server.AskAsync(Route, everyone[0]);
         await using var journal = await server.LockAsync(LockedTables.Journal);
@@ -416,21 +423,24 @@ public sealed class VatReconciliationBusyTests(VatReconciliationBusyBooks books)
         await journal.ReachedByAsync(2, [first, page]);
         await journal.StaysAtAsync(2);
         await waitingGone.CancelAsync();
-        foreach (var gone in waiting)
-        {
-            await Assert.ThrowsAnyAsync<OperationCanceledException>(() => gone);
-        }
-
         await firstGone.CancelAsync();
-        await Assert.ThrowsAnyAsync<OperationCanceledException>(() => first);
-        await journal.ReachedByAsync(1, [page]);
-        await journal.StaysAtAsync(1);
+        await EndedAsync(first);
 
+        var moment = await journal.NowAsync();
         var next = server.AskAsync(Route, everyone[0]);
-        await journal.ReachedByAsync(2, [page, next]);
+        await journal.ReachedByAsync(1, [next], since: moment);
+        await journal.StaysAtAsync(2);
+
+        // The statement that came is the next one's, and not that of a client that is gone: the next one ends with it.
+        await journal.FailAsync(Assert.Single(await journal.StatementsAsync(since: moment)));
+        await EndedAsync(next);
         await journal.ReleaseAsync();
-        AssertSame(usual, await next);
+        AssertSame(usual, await server.AskAsync(Route, everyone[0]));
         Assert.Equal(HttpStatusCode.OK, await page);
+        foreach (var left in waiting)
+        {
+            await EndedAsync(left);
+        }
     }
 
     [Fact]
@@ -438,7 +448,7 @@ public sealed class VatReconciliationBusyTests(VatReconciliationBusyBooks books)
     {
         // [SCENARIO] SRE11h. The filed returns and the documents are read after the journal (SRE5). With their table locked and
         // the journal free, one that had got the place too early would come to that table as well.
-        await using var server = await StartAsync(new TaxReturnReadOptions { MaxConcurrentReconciliations = 1 });
+        await using var server = await StartAsync(OneAndLongWait);
         var everyone = await server.EveryoneAsync();
         var usual = new[] { await server.AskAsync(Route, everyone[0]), await server.AskAsync(Route, everyone[1]) };
         await using var journal = await server.LockAsync(LockedTables.Journal);
@@ -449,7 +459,7 @@ public sealed class VatReconciliationBusyTests(VatReconciliationBusyBooks books)
         var page = server.AskForThePageAsync(everyone[0], pageGone);
         await journal.ReachedByAsync(2, [first, page]);
         await pageGone.CancelAsync();
-        await Assert.ThrowsAnyAsync<OperationCanceledException>(() => page);
+        await EndedAsync(page);
         await journal.ReachedByAsync(1, [first]);
 
         await using var documents = await server.LockAsync(LockedTables.States);

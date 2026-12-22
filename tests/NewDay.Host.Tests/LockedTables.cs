@@ -40,8 +40,12 @@ internal sealed class LockedTables : IAsyncDisposable
     private LockedTables(NpgsqlDataSource database, NpgsqlConnection session, NpgsqlTransaction @lock, string server, string[] tables) =>
         (_database, _session, _lock, _server, _tables) = (database, session, @lock, server, tables);
 
-    /// <summary>The connection string of a server whose statements are to be told from others'.</summary>
-    public static string NamedAs(string database, string server) => new NpgsqlConnectionStringBuilder(database) { ApplicationName = server }.ConnectionString;
+    /// <summary>
+    /// The connection string of a server whose statements are to be told from others'. They may wait longer than any test
+    /// does: with the usual 30 seconds, a read held on a slow machine would end by itself.
+    /// </summary>
+    public static string NamedAs(string database, string server) =>
+        new NpgsqlConnectionStringBuilder(database) { ApplicationName = server, CommandTimeout = 5 * (int)Patience.TotalSeconds }.ConnectionString;
 
     /// <summary>Takes the product's background services out of a server, but the one that prepares the identity tables.</summary>
     public static void WithoutBackgroundServices(IServiceCollection services)
