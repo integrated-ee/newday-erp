@@ -508,7 +508,7 @@ The Estonian texts say *kinnitama* and never *heaks kiitma* (#887).
 
 ## Errata to A1
 
-*Chosen by the test author, 22 Dec 2026*, while the tests were written; for the orchestrator to confirm or change.
+*Decided by the orchestrator, 22 Dec 2026*, while the tests and the code were written.
 
 - **RVA1.** `get_approval` stands after `search` and before `describe_read` in the tool list, and `GET /approvals/{approvalId}`
   last in `ReadRoutes.All`. Its input is `approvalId`.
@@ -522,6 +522,16 @@ The Estonian texts say *kinnitama* and never *heaks kiitma* (#887).
 - **RVA5.** The labels of the reasons are labelled options of the field `reason` of `approval.reject` (`{ value, label }`), as
   other fields with labelled options have them.
 - **RVA6.** An item of the queue that names no kind is a `problem`, with `labels` null.
+- **RVA7.** A command without a label in a language has its contract name there in `labels`, as the English title in the
+  queue has. The labels of a partner module's command are those of its manifest, in the title too.
+
+*Chosen by the implementer, 22 Dec 2026*, for the orchestrator to confirm or change:
+
+- **RVA8.** A reader that gets the redacted answer (RVA3) gets no input of a stored command that no installed .NET module
+  registers: nobody can say which of its texts came from outside (agent-redaction decision 6), and a partner module's
+  manifest cannot say it yet. The command then has `withheld` true, so that the reader does not take the null for "none".
+- **RVA9.** The `input` of a partner module's command is its payload, the form its contract describes. The kernel stores it
+  inside an envelope with the command's name.
 
 ## Known limits
 
