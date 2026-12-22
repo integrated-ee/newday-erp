@@ -1,5 +1,5 @@
 import { parseJsonExact } from './adapt';
-import { HttpApiClient } from './http';
+import { ApiError, HttpApiClient } from './http';
 import { adaptTaxPeriodDetail, adaptTaxPeriodList, VatReturnsRequestError } from './vatReturns';
 import { KMD_NOV_FILED_LATE_JSON, KMD_NOV_OPEN_JSON, KMD_NOVEMBER_PREVIEW_CONTENT, KMD_NOVEMBER_PREVIEW_HASH, PERIODS_JSON, VD_NOV_JSON } from '../test/vatReturnFixtures';
 
@@ -125,6 +125,7 @@ describe('HttpApiClient VAT returns routes', () => {
     [403, { errors: [{ code: 'auth.missing-scope', message: 'Missing scope reporting.read.', rule: 'reporting.read' }] }, 'auth.missing-scope'],
     [404, { errors: [{ code: 'vat.return-unknown', message: 'Unknown return.', field: 'returnCode' }] }, 'vat.return-unknown'],
     [400, { errors: [{ code: 'vat.period-start-invalid', message: 'Not a period start.', field: 'periodStart' }] }, 'vat.period-start-invalid'],
+    [503, { errors: [{ code: 'read.not-available', message: 'Reading is not available on this server.', rule: 'kernel-installed' }] }, 'read.not-available'],
   ])('a %i rejects with VatReturnsRequestError carrying the status and the errors', async (status, body, code) => {
     const { api } = client(status, body);
 
@@ -133,5 +134,14 @@ describe('HttpApiClient VAT returns routes', () => {
     expect(failure).toBeInstanceOf(VatReturnsRequestError);
     expect((failure as VatReturnsRequestError).status).toBe(status);
     expect((failure as VatReturnsRequestError).errors.map((e) => e.code)).toEqual([code]);
+  });
+
+  it('a 503 without a reason is a failed read, not a refusal', async () => {
+    const { api } = client(503, {});
+
+    const failure = await api.listTaxPeriods('co-7').catch((e: unknown) => e);
+
+    expect(failure).toBeInstanceOf(ApiError);
+    expect((failure as ApiError).status).toBe(503);
   });
 });

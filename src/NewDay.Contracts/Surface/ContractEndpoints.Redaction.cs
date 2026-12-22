@@ -20,6 +20,12 @@ public static partial class ContractEndpoints
     /// </summary>
     public const string OutsideTextHiddenMessage = "The file could not be read.";
 
+    /// <summary>
+    /// The message in place of an error's or a warning's of a command whose contents the caller may not read
+    /// (<see cref="IReadAccessPolicy.CheckContents"/>, spec identity I61): the code, the field and the rule say what is wrong.
+    /// </summary>
+    public const string ContentsHiddenMessage = "You may not see what this command contains, so only the code is given.";
+
     private const string JsonContentType = "application/json; charset=utf-8";
 
     private static readonly ConcurrentDictionary<Type, bool> MayHoldErrors = new();

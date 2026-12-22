@@ -123,12 +123,14 @@ export interface ReportsClient {
   explainReportCell(query: ReportCellQuery, companyId: string, maxLines?: number): Promise<CellExplanation>;
 }
 
-/** A report request the server refused (400, 403 or 404) with typed errors. */
+/** A report request the server refused (400, 403, 404, or 503 when it is busy) with typed errors. */
 export class ReportRequestError extends Error {
   constructor(
     message: string,
     readonly status: number,
     readonly errors: TypedError[],
+    /** The seconds of the answer's Retry-After, when it named them (a busy server). */
+    readonly retryAfterSeconds?: number,
   ) {
     super(message);
     this.name = 'ReportRequestError';
@@ -208,7 +210,7 @@ function cellRef(raw: unknown): ReportCellRef {
 
 const MEASURES: readonly string[] = ['net', 'debit', 'credit', 'formula'];
 const ROW_TYPES: readonly string[] = ['heading', 'accounts', 'total', 'formula'];
-const CATALOG_KINDS: readonly string[] = ['statement', 'gl-detail', 'aged-receivables', 'aged-payables'];
+const CATALOG_KINDS: readonly string[] = ['statement', 'gl-detail', 'aged-receivables', 'aged-payables', 'vat-reconciliation'];
 
 /**
  * A cell's query. Opaque to the web app (RN20): the object is kept as the server sent it (a copy), so explain sends it

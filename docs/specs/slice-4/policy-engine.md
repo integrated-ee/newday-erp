@@ -183,7 +183,9 @@ acting for Ann), **Bot2** (`agent-2`), **Plug** (a plugin). The kernel's clock i
     - **Every command that will run.** The gateway follows each stored `approval.approve` into the pending approval it
       names and checks the approver, scope and role, against every command it finds, with the access policy of a command
       call. An internal command is refused there as in the approval itself. The same holds for whoever sends a plan with an `approval.approve`, so nobody wraps
-      what they could not approve. Follow-ups stay part of their trigger's decision (decision 6).
+      what they could not approve. Follow-ups stay part of their trigger's decision (decision 6), except a command about
+      access or a person's data: it counts wherever the plan carries it, also as a follow-up or in a schedule the plan saves
+      (erratum, [identity](../slice-2/identity.md) I61).
     - **And everyone in between** (orchestrator, 22 Dec 2026). The plan approves the inner approval in the name of whoever
       asked for the plan (the wrapper), so the wrapper too must be allowed each command the inner approval runs, with the
       role they have when the outer approval is approved. A wrapper who has lost it by then is a refusal of the same kind,

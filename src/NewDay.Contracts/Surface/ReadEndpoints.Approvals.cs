@@ -47,10 +47,8 @@ internal static partial class ReadEndpoints
         var catalog = services.GetRequiredService<ModuleCatalog>();
         var reads = services.GetRequiredService<IReadAccessPolicy>();
 
-        // The policy judges contents as a whole, so it is asked about the request with one command at a time: the others stay
-        // readable, and the answer says of which one the content is missing.
-        var shown = new StoredCommands(
-            caller, catalog, step => reads.CheckContents(caller, record, [approval with { Steps = [step], FollowUps = [] }]) is null);
+        // Asked about one command at a time: the others stay readable, and the answer says of which one the content is missing.
+        var shown = new StoredCommands(caller, catalog, step => reads.CheckContents(caller, record, [step]) is null);
         return ContractEndpoints.ReadJson(http, caller, new ApprovalResponse(
             id.ToString("D"),
             approval.Status,
@@ -75,7 +73,7 @@ internal static partial class ReadEndpoints
     /// <summary>The commands a request holds, as one reader may see them.</summary>
     /// <param name="caller">The reader.</param>
     /// <param name="catalog">The installed modules.</param>
-    /// <param name="readable">Whether the reader may read a request that holds this command (<see cref="IReadAccessPolicy.CheckContents"/>).</param>
+    /// <param name="readable">Whether the reader may see what this command contains (<see cref="IReadAccessPolicy.CheckContents"/>).</param>
     private sealed class StoredCommands(Caller caller, ModuleCatalog catalog, Func<ProposedStep, bool> readable)
     {
         internal ApprovalStepResponse Step(ProposedStep step)

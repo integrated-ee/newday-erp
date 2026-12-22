@@ -10,12 +10,13 @@ import { WidgetCatalogPage } from './shell/WidgetCatalogPage';
 import { SessionProvider } from './shell/session';
 
 // The report pages load on first use, so the shell's first load stays small (spec reports-and-navigation-ui).
-const reportPage = (name: 'ReportsPage' | 'StatementReportPage' | 'GlDetailReportPage' | 'AgedReportPage') =>
+const reportPage = (name: 'ReportsPage' | 'StatementReportPage' | 'GlDetailReportPage' | 'AgedReportPage' | 'VatReconciliationReportPage') =>
   lazy(() => import('./reports/pages').then((m) => ({ default: m[name] })));
 const ReportsPage = reportPage('ReportsPage');
 const StatementReportPage = reportPage('StatementReportPage');
 const GlDetailReportPage = reportPage('GlDetailReportPage');
 const AgedReportPage = reportPage('AgedReportPage');
+const VatReconciliationReportPage = reportPage('VatReconciliationReportPage');
 // The bank statement upload (spec bank-web BW64) loads on first use too.
 const BankStatementUploadRoute = lazy(() => import('./bank/page').then((m) => ({ default: m.BankStatementUploadRoute })));
 
@@ -84,6 +85,7 @@ function routes(apiBaseUrl: string) {
         <Route path="reports/run/:code" element={<Loading><StatementReportPage /></Loading>} />
         <Route path="reports/gl-detail" element={<Loading><GlDetailReportPage /></Loading>} />
         <Route path="reports/aged/:kind" element={<Loading><AgedReportPage /></Loading>} />
+        <Route path="reports/vat-reconciliation" element={<Loading><VatReconciliationReportPage /></Loading>} />
         <Route path="bank/statements/upload" element={<Loading><BankStatementUploadRoute /></Loading>} />
         {/* The VAT returns pages (spec vat-returns-web section 6). */}
         <Route path="annual-report" element={<Loading><AnnualReportPage /></Loading>} />

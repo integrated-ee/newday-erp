@@ -102,7 +102,7 @@ internal static class ReportingEndpoints
         "/reports",
         "list_reports",
         "List reports",
-        "Lists the reports the company can run: its statements (standard and its own definitions), the G/L detail and the aged receivables and payables, each with the parameters it takes.",
+        "Lists the reports the company can run: its statements (standard and its own definitions), the G/L detail, the aged receivables and payables and, where tax returns are installed, the VAT reconciliation (get_vat_reconciliation), each with the parameters it takes.",
         null,
         typeof(IReadOnlyList<ReportCatalogEntry>),
         "The reports, statements first.",

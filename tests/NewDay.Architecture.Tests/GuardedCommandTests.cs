@@ -32,17 +32,18 @@ public sealed class GuardedCommandTests
 
     private static readonly string[] StepTypes = [nameof(ProposedStep), nameof(ScheduledStep), nameof(ScheduleStepView)];
 
-    /// <summary>Types that store commands and are never read: an event's data and an internal command (history names them only).</summary>
-    private static readonly Type[] NeverShown = [typeof(ApprovalRequested), typeof(RequestApproval)];
-
-    /// <summary>One value of every type that carries commands and is shown, carrying <paramref name="command"/>.</summary>
+    /// <summary>One value of every type that carries commands, carrying <paramref name="command"/>.</summary>
     private static object[] Shown(string command)
     {
         ScheduledStep[] steps = [new(command, JsonElement.Parse("{}"))];
+        ProposedStep[] proposed = [new(command, JsonElement.Parse("{}"))];
         var mornings = new Recurrence("0 6 * * *", "Europe/Berlin");
+        var approval = Approval(proposed);
         return
         [
-            Approval([new ProposedStep(command, JsonElement.Parse("{}"))]),
+            approval,
+            new RequestApproval(Guid.NewGuid(), approval.ApprovalId, approval.PlanId, proposed, approval.RequestedBy, OnBehalfOf: null, CorrelationId: null, Provenance: null, approval.Decision),
+            new ApprovalRequested(approval.ApprovalId, approval.PlanId, proposed, approval.RequestedBy, OnBehalfOf: null, CorrelationId: null, Provenance: null, approval.Decision),
             new ScheduleState("s", "S", steps, mornings, Enabled: true, new Actor("p", ActorKind.Person), RunAsOnBehalfOf: null),
             new CreateSchedule(Guid.NewGuid(), "s", "S", steps, mornings),
             new UpdateSchedule(Guid.NewGuid(), "s", "S", steps, mornings),
@@ -96,21 +97,22 @@ public sealed class GuardedCommandTests
     [Fact]
     public void I61_what_a_shown_type_carries_is_read_from_every_type_that_can_carry_a_command()
     {
-        // [SCENARIO] I61: a type that comes to hold stored commands must be read by CarriedCommands, or be never shown.
+        // [SCENARIO] I61: a type that comes to hold stored commands must be read by CarriedCommands. Every other command and event is
+        // taken to hold none, so this list must be whole.
         var found = Types().Where(HoldsStep).OrderBy(t => t.Name, StringComparer.Ordinal).ToArray();
-        var known = Shown(Guarded).Select(s => s.GetType()).Concat(NeverShown).OrderBy(t => t.Name, StringComparer.Ordinal).ToArray();
+        var known = Shown(Guarded).Select(s => s.GetType()).OrderBy(t => t.Name, StringComparer.Ordinal).ToArray();
 
         Assert.Equal(known, found);
-        foreach (var shown in Shown(Guarded))
+        foreach (var command in new[] { Guarded, Ordinary })
         {
-            var carried = CarriedCommands.Of(shown);
-            Assert.True(carried is not null, $"{shown.GetType().Name} is not read.");
-            Assert.Equal(Guarded, Assert.Single(carried));
-        }
-
-        foreach (var shown in Shown(Ordinary))
-        {
-            Assert.Equal(Ordinary, Assert.Single(CarriedCommands.Of(shown)!));
+            // A step is read by itself too, and a command counts itself beside what it holds.
+            foreach (var shown in Shown(command).Append(new ProposedStep(command, JsonElement.Parse("{}"))))
+            {
+                var carried = CarriedCommands.Of(shown);
+                Assert.True(carried is not null, $"{shown.GetType().Name} is not read.");
+                Assert.Contains(command, carried);
+                Assert.Equal(command == Guarded, carried.Any(ScopeCatalog.Default.IsGuarded));
+            }
         }
     }
 
