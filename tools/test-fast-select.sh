@@ -9,8 +9,8 @@ set -euo pipefail
 unset NEWDAY_CI_POSTGRES NEWDAY_CI_FAST_DEPENDENTS NEWDAY_CI_BASE
 cd "$(git rev-parse --show-toplevel)"
 # fast_select and its helper, taken from the script itself so the check always tests the current copy.
-eval "$(awk '/^(fast_select|changed_files_containing)\(\) \{/,/^}/' tools/local-ci.sh)"
-declare -F fast_select >/dev/null && declare -F changed_files_containing >/dev/null \
+eval "$(awk '/^(fast_select|fast_own_postgres|test_own_postgres|changed_files_containing)\(\) \{/,/^}/' tools/local-ci.sh)"
+declare -F fast_select >/dev/null && declare -F fast_own_postgres >/dev/null && declare -F changed_files_containing >/dev/null \
   || { echo "test-fast-select: fast_select not found in tools/local-ci.sh" >&2; exit 2; }
 
 tmp=$(mktemp -d)
@@ -76,12 +76,87 @@ expect_project() {
   if ! (export NEWDAY_CI_BASE="$head"; fast_select > "$tmp/out" 2>&1); then
     echo "FAIL $name: fast_select failed"; sed 's/^/    /' "$tmp/out"; failures=$((failures + 1)); return 0
   fi
-  if grep -q "/$project\.csproj$" "$runs/fast-tests"; then got=yes; fi
+  if grep -qhE "/$project\.csproj( |$)" "$runs/fast-tests" "$runs/fast-own-postgres"; then got=yes; fi
   if [ "$got" = "$want" ]; then echo "ok   $name"; else echo "FAIL $name: selected=$got, expected $want"; failures=$((failures + 1)); fi
 }
 expect_project "Localization.EE change runs its own tests" NewDay.Localization.EE.Tests yes src/NewDay.Localization.EE/ZzCheck.txt
 expect_project "Localization.EE change does not run the conformance tests" NewDay.Conformance.EE.Tests no src/NewDay.Localization.EE/ZzCheck.txt
 expect_project "a change in the conformance tests runs them" NewDay.Conformance.EE.Tests yes tests/NewDay.Conformance.EE.Tests/ZzCheck.txt
+
+# Changed tests that need PostgreSQL run with it although the rest is skipped (#965). expect_own <name> <expected lines of
+# fast-own-postgres> <NewDay.Host.Tests still an ordinary project: yes|no> [NAME=value ...] -- <path>=<content>...
+expect_own() {
+  local name=$1 want=$2 ordinary=$3 index=$tmp/index blob path content change got still=no note
+  shift 3
+  local -a env=()
+  while [ "$1" != -- ]; do env+=("$1"); shift; done
+  shift
+  rm -f "$index"
+  GIT_INDEX_FILE=$index git read-tree "$head"
+  for change in "$@"; do
+    path=${change%%=*}; content=${change#*=}
+    blob=$(printf '%b\n' "$content" | git hash-object -w --stdin)
+    GIT_INDEX_FILE=$index git update-index --add --cacheinfo "100644,$blob,$path"
+  done
+  sha=$(git commit-tree "$(GIT_INDEX_FILE=$index git write-tree)" -p "$head" -m "fast_select check (#965)")
+  if ! (
+    export NEWDAY_CI_BASE="$head" ${env[@]+"${env[@]}"}
+    fast_select > "$tmp/out" 2>&1
+    echo "$postgres_note" > "$tmp/note"
+  ); then
+    echo "FAIL $name: fast_select failed"; sed 's/^/    /' "$tmp/out"; failures=$((failures + 1)); return 0
+  fi
+  got=$(cat "$runs/fast-own-postgres"); note=$(cat "$tmp/note")
+  if grep -q '/NewDay\.Host\.Tests\.csproj$' "$runs/fast-tests"; then still=yes; fi
+  if [ "$got" != "$want" ]; then echo "FAIL $name: '$got', expected '$want'"; failures=$((failures + 1)); return 0; fi
+  if [ "$still" != "$ordinary" ]; then echo "FAIL $name: ordinary=$still, expected $ordinary"; failures=$((failures + 1)); return 0; fi
+  # The log and the commit status say so, exactly when it happens.
+  if { [ -n "$want" ] && [[ "$note" != *"changed tests +PG"* ]]; } || { [ -z "$want" ] && [[ "$note" == *"+PG"* ]]; }; then
+    echo "FAIL $name: the note is '$note'"; failures=$((failures + 1)); return 0
+  fi
+  echo "ok   $name"
+}
+host=tests/NewDay.Host.Tests
+test_class='namespace A;\n\npublic sealed class ZzTests\n{\n    [Fact]\n    public void T() { }\n}'
+helper='namespace A;\n\npublic sealed class ZzKit\n{\n}'
+base_class='namespace A;\n\npublic abstract class ZzBase\n{\n    [Fact]\n    public void T() { }\n}'
+expect_own "a changed host test class runs with PostgreSQL" "$host/NewDay.Host.Tests.csproj ZzTests" yes -- "$host/ZzTests.cs=$test_class"
+expect_own "a changed helper runs its whole project with PostgreSQL, once" "$host/NewDay.Host.Tests.csproj whole" no -- "$host/ZzTests.cs=$test_class" "$host/ZzKit.cs=$helper"
+expect_own "a changed base class of tests runs its whole project" "$host/NewDay.Host.Tests.csproj whole" no -- "$host/ZzBase.cs=$base_class"
+expect_own "changed test data runs its whole project" "$host/NewDay.Host.Tests.csproj whole" no -- "$host/zz.json={}"
+expect_own "a note beside the tests does not" "" yes -- "$host/ZZ.md=text"
+expect_own "module code without its tests does not" "" no -- "src/NewDay.Modules.Sales/ZzCheck.txt=x"
+expect_own "a test in a project without PostgreSQL does not" "" no -- "tests/NewDay.Architecture.Tests/ZzTests.cs=$test_class"
+expect_own "a core change runs every PostgreSQL test already" "" yes -- "src/NewDay.Host/ZzCheck.txt=x" "$host/ZzTests.cs=$test_class"
+expect_own "NEWDAY_CI_POSTGRES=skip skips them too" "" yes NEWDAY_CI_POSTGRES=skip -- "$host/ZzTests.cs=$test_class"
+expect "a changed helper of the demo tests: its whole project runs, no extra API stage" fast_demo_api 0 -- contracts/zz-check.json tests/NewDay.DemoData.Tests/ZzKit.txt
+
+# What that stage runs, with a dotnet that only writes a result file: a filter for changed classes, none for a whole
+# project, never the variable that skips PostgreSQL, and a failure when a project ran no test.
+run_own() { # <tests each project runs>: runs the stage, its dotnet calls in $tmp/dotnet
+  (
+    cd "$tmp" && : > dotnet
+    tests=$1
+    export NEWDAY_SKIP_POSTGRES_TESTS=1
+    dotnet() {
+      echo "${NEWDAY_SKIP_POSTGRES_TESTS:-with PostgreSQL}: $*" >> "$tmp/dotnet"
+      local results
+      results=$(echo "$*" | sed -E 's/.*--results-directory ([^ ]+).*/\1/')
+      mkdir -p "$results" && echo "<Counters total=\"$tests\" />" > "$results/a.trx"
+    }
+    printf 'tests/A.Tests/A.Tests.csproj One Two\ntests/B.Tests/B.Tests.csproj whole\n' > "$runs/fast-own-postgres"
+    test_own_postgres > /dev/null
+  )
+}
+own_ok() { if [ "$2" = "$3" ]; then echo "ok   $1"; else echo "FAIL $1: '$2', expected '$3'"; failures=$((failures + 1)); fi; }
+code=0; run_own 3 || code=$?
+own_ok "the stage passes when each project ran tests" "$code" 0
+own_ok "changed classes run by filter, a whole project without, both with PostgreSQL" \
+  "$(sed -E 's/ -c Release .*own-postgres-[0-9]+//' "$tmp/dotnet")" \
+  "with PostgreSQL: test tests/A.Tests/A.Tests.csproj --filter FullyQualifiedName~.One.|FullyQualifiedName~.One+|FullyQualifiedName~.Two.|FullyQualifiedName~.Two+
+with PostgreSQL: test tests/B.Tests/B.Tests.csproj"
+code=0; run_own 0 || code=$?
+own_ok "a project that ran no test fails the stage" "$code" 1
 
 # The filter names the classes whose failure #635 is about (DD77 in SignInRequiredTests, DD120 in ManufacturingApiTests),
 # and every class it names exists.

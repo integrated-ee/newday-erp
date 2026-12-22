@@ -49,11 +49,18 @@
 #     reach PostgreSQL (its "Set seed" failure wraps the skip; any other CsCheck form stays a real failure);
 #     postgres_skips_only accepts exactly those failures. Test classes that catch the skip exception and assert on
 #     its message are left out by name (postgres_catching_classes);
+#   - when the PostgreSQL tests are skipped but the change touches the tests of a project that needs PostgreSQL (#965):
+#     those tests with PostgreSQL, in their own stage. The changed test classes when only files with test classes
+#     changed; the whole project when a helper, a base class, test data or the project file changed (it then leaves the
+#     ordinary stage). A helper that another project links in runs only its own project's tests. NEWDAY_CI_POSTGRES=skip
+#     skips these too;
 #   - a spike solution's build and tests only when that spike changed;
 #   - the vulnerable-package scan only when package versions can have changed (Directory.Packages.props, a .csproj);
 #   - the web build and unit tests (vitest) only when web/ or contracts/ changed; never the e2e tests;
 #   - the system documentation check (tools/system-docs.py, #446): pages for touched components, generated reference;
 #   - the third-party notices check (tools/third-party-notices.py, #658), after the build, in fast and full runs.
+# The commit status when GitHub's hourly API limit is used up (#966): the run waits for the reset at its end, 30 minutes at
+# most. A result that still cannot be posted is kept in ~/.newday-ci/unposted and posted by the next run or merge gate.
 # Overrides, for measuring and debugging only (refused when a status is recorded): NEWDAY_CI_BASE=<commit> diffs
 # against that commit; NEWDAY_CI_POSTGRES=run or skip decides the PostgreSQL tests (not the demo API stage, #635).
 # Concurrent runs: NEWDAY_CI_SLOTS runs at a time (locks ~/.newday-ci/lock, lock-1, ...). The default is 2 when the
@@ -199,10 +206,81 @@ times="$runs/times"
 started=$(date +%s)
 postgres_note=""
 
+# gh_wait <minutes> <gh argument>...: runs gh and prints what it answered. When GitHub refuses because its hourly limit is
+# used up (#966), it says so in one line, waits until the limit is reset and asks again; exit 75 when that would take more
+# than <minutes> in all. $gh_errors holds gh's own message. wait_for_limit <minutes> is that wait alone. The reset time is
+# the one `gh api rate_limit` names (the call is free); when no budget is empty there (GitHub also limits bursts), the
+# wait is 1 minute, then 2, 4 and so on. The three scripts that use these functions run as single files, so each has its
+# own copy; tools/test-rate-limit.sh compares them.
+wait_for_limit() {
+  local now reset left until
+  now=$(date +%s)
+  reset=$(gh api rate_limit --jq '[.resources.core, .resources.graphql] | map(select(.remaining == 0) | .reset) | max // 0' 2>/dev/null) || reset=0
+  case "$reset" in ''|*[!0-9]*) reset=0 ;; esac
+  if [ "$reset" -gt "$now" ]; then
+    left=$((reset - now + 5))
+  else
+    left=${limit_pause:-60}
+    limit_pause=$((left * 2))
+  fi
+  until=$(date -r "$((now + left))" +%H:%M 2>/dev/null || date -d "@$((now + left))" +%H:%M)
+  if [ $((${limit_waited:-0} + left)) -gt $(($1 * 60)) ]; then
+    echo "GitHub's API limit is used up; the next try would be at $until, too long to wait here" >&2
+    return 75
+  fi
+  echo "GitHub's API limit is used up; waiting until $until" >&2
+  sleep "$left"
+  limit_waited=$((${limit_waited:-0} + left))
+}
+gh_wait() {
+  local minutes=$1 out errors rc limit_waited=0 limit_pause=60
+  shift
+  errors=$(mktemp "${TMPDIR:-/tmp}/gh-wait.XXXXXX")
+  while :; do
+    rc=0
+    out=$(gh "$@" 2>"$errors") || rc=$?
+    if [ "$rc" -eq 0 ] || ! grep -qi 'rate limit' "$errors"; then break; fi
+    wait_for_limit "$minutes" || { rc=75; : > "$errors"; break; }
+  done
+  gh_errors=$(cat "$errors")
+  rm -f "$errors"
+  [ -z "$gh_errors" ] || printf '%s\n' "$gh_errors" >&2
+  [ "$rc" -eq 0 ] || return "$rc"
+  [ -z "$out" ] || printf '%s\n' "$out"
+}
+# status <pending|success|failure> <text>: the commit status. A result is kept in a file until GitHub has it.
 status() {
   [ "$record_status" -eq 1 ] || return 0
-  gh api -X POST "repos/$repo/statuses/$sha" -f state="$1" -f context="$context" \
-    -f description="$(printf '[ci %s] %s' "$script_id" "$2" | cut -c1-140)" >/dev/null || echo "warning: could not record the commit status" >&2
+  local description unposted="$home_dir/unposted/$sha.$context"
+  description=$(printf '[ci %s] %s' "$script_id" "$2" | cut -c1-140)
+  if [ "$1" = pending ]; then
+    post_status 0 "$sha" "$context" pending "$description" || echo "warning: could not record the commit status pending" >&2
+    return 0
+  fi
+  mkdir -p "$home_dir/unposted"
+  printf '%s\n%s\n' "$1" "$description" > "$unposted"
+  if post_status 30 "$sha" "$context" "$1" "$description"; then
+    rm -f "$unposted"
+  else
+    echo "warning: the result ($1) could not be posted to GitHub; the next local CI run or merge gate posts it, without running the tests again ($unposted)" >&2
+  fi
+}
+post_status() { # <minutes to wait at most> <commit> <context> <state> <description>
+  gh_wait "$1" api -X POST "repos/$repo/statuses/$2" -f context="$3" -f state="$4" -f description="$5" >/dev/null
+}
+# Posts the results earlier runs could not post. It does not wait, and stops at the first that fails; a result that could
+# not be posted for a week is dropped.
+post_unposted() {
+  local f name
+  [ "$record_status" -eq 1 ] && [ -d "$home_dir/unposted" ] || return 0
+  find "$home_dir/unposted" -type f -mtime +7 -delete
+  for f in "$home_dir"/unposted/*; do
+    [ -f "$f" ] || continue
+    name=$(basename "$f")
+    post_status 0 "${name%%.*}" "${name#*.}" "$(sed -n 1p "$f")" "$(sed -n 2p "$f")" || return 0
+    rm -f "$f"
+    echo "local-ci: posted the result of an earlier run on $name"
+  done
 }
 fmt() { if [ "$1" -ge 60 ]; then echo "$(($1 / 60))m$(($1 % 60))s"; else echo "$1s"; fi; }
 # Kills a process and its children (best effort: Git Bash has no pgrep, so there only the process itself goes).
@@ -264,6 +342,7 @@ export CI=1 DOTNET_CLI_TELEMETRY_OPTOUT=1 DOTNET_NOLOGO=1
 export E2E_PORT=$((5199 + 10 * slot)) E2E_SERVER_PORT=$((5181 + 10 * slot)) E2E_WEB_PORT=$((5174 + 10 * slot))
 # The acceptance test runs the E2E host from the Release build below instead of building it again in Debug.
 export E2E_HOST_RUN_ARGS="-c Release --no-build"
+post_unposted
 status pending "Local CI$mode running on $(hostname)"
 echo "local-ci$mode: $sha in $work (slot $slot of $slots, $test_projects test projects at a time), log $log"
 
@@ -447,6 +526,7 @@ fast_select() {
     # The kernel's PostgreSQL code is in src/NewDay.Kernel; when the PostgreSQL tests run, so does their project.
     [ "$fast_postgres" -eq 0 ] || echo "$all_tests" | grep -E '/NewDay\.Kernel\.Postgres\.Tests\.csproj$' || true
   } | grep -v '^$' | sort -u > "$runs/fast-tests"
+  fast_own_postgres
   # #635: the demo tool (tools/NewDay.DemoData) reads the API over HTTP, so a changed query response or command contract
   # reaches it through no project reference (main went red on DD77 and DD120 after #614). When the contracts can have
   # changed, its API-target classes run in their own stage, with PostgreSQL (they need it). Not when the whole
@@ -460,6 +540,7 @@ fast_select() {
   if echo "$changed" | grep -qE '^contracts/|^src/NewDay\.Contracts[^/]*/|^docs/system/reference/'; then
     fast_demo_api=1
     if [ "$fast_postgres" -eq 1 ] && grep -q '/NewDay\.DemoData\.Tests\.csproj$' "$runs/fast-tests"; then fast_demo_api=0; fi
+    if grep -q '/NewDay\.DemoData\.Tests\.csproj whole$' "$runs/fast-own-postgres"; then fast_demo_api=0; fi
   fi
   if [ "$fast_demo_api" -eq 1 ]; then
     for c in $fast_demo_api_classes; do
@@ -469,11 +550,47 @@ fast_select() {
   if [ "$fast_demo_api" -eq 1 ] && [ "$fast_postgres" -eq 0 ]; then postgres_note="$postgres_note; demo API +PG"; fi
   echo "Test projects:"; sed 's/^/  /' "$runs/fast-tests"
   echo "Demo API classes (#635): $([ "$fast_demo_api" -eq 1 ] && echo "run ($fast_demo_api_filter)" || echo skipped)"
+  if [ -s "$runs/fast-own-postgres" ]; then
+    postgres_note="$postgres_note; changed tests +PG"
+    echo "Changed tests that run with PostgreSQL (#965):"; sed 's/^/  /' "$runs/fast-own-postgres"
+  fi
   echo "local-ci-fast: $postgres_note"
   echo "Vulnerable scan: $([ "$fast_vulnerable" -eq 1 ] && echo run || echo skipped); web: $([ "$fast_web" -eq 1 ] && echo run || echo skipped)"
   fast_spikes=""
   for s in $other_solutions; do
     if echo "$changed" | grep -q "^$(dirname "$s")/"; then fast_spikes="$fast_spikes $s"; fi
+  done
+}
+# #965: which changed tests run with PostgreSQL although the PostgreSQL tests are skipped. Writes $runs/fast-own-postgres, a
+# line per project, "<test project> whole" or "<test project> <class> <class>...", and takes the whole ones out of
+# $runs/fast-tests. NewDay.Kernel.Postgres.Tests is not among them: a change to its PostgreSQL tests runs them all.
+fast_own_postgres() {
+  local p dir f files classes found
+  : > "$runs/fast-own-postgres"
+  [ "$fast_postgres" -eq 0 ] && [ "${NEWDAY_CI_POSTGRES:-}" != skip ] || return 0
+  for p in $(echo "$seeds" | grep '^tests/' | grep -v '/NewDay\.Kernel\.Postgres\.Tests\.csproj$' || true); do
+    dir=$(dirname "$p")
+    git grep -qE 'PostgresFixture|Testcontainers|PostgreSqlBuilder' "$sha" -- "$dir/*.cs" || continue
+    files=$(echo "$changed" | awk -v d="$dir/" 'index($0, d) == 1' | grep -v '\.md$' || true)
+    [ -n "$files" ] || continue
+    classes=""
+    while IFS= read -r f; do
+      found=""
+      # A file with tests and no abstract class: its classes. A deleted file has no tests left to run.
+      git cat-file -e "$sha:$f" 2>/dev/null || { [[ "$f" == *.cs ]] && continue; classes=whole; break; }
+      if [[ "$f" == *.cs ]] && git grep -qE '\[(Fact|Theory)' "$sha" -- "$f" \
+        && ! git grep -qE '(^| )abstract ([a-z]+ )*class ' "$sha" -- "$f"; then
+        found=$(git show "$sha:$f" | sed -nE 's/^(public |internal |sealed |static |partial )*class ([A-Za-z0-9_]+).*/\2/p' | tr '\n' ' ')
+      fi
+      if [ -z "$found" ]; then classes=whole; break; fi
+      classes="$classes $found"
+    done <<< "$files"
+    [ -n "$classes" ] || continue
+    echo "$p" $classes >> "$runs/fast-own-postgres"
+    if [ "$classes" = whole ]; then
+      grep -vxF "$p" "$runs/fast-tests" > "$runs/fast-tests.rest" || true
+      mv "$runs/fast-tests.rest" "$runs/fast-tests"
+    fi
   done
 }
 # changed_files_containing <pathspec> <extended regex>: the first changed file matching the pathspec whose content at
@@ -522,6 +639,21 @@ test_demo_api() {
     grep -qs "className=\"$c\"" TestResults/demo-api/*.trx || missing="$missing $c"
   done
   [ -z "$missing" ] || { echo "Demo API classes that ran no test (renamed?):$missing"; return 1; }
+}
+# The changed tests that need PostgreSQL (#965), one project after the other. Each project must have run a test.
+test_own_postgres() {
+  unset NEWDAY_SKIP_POSTGRES_TESTS
+  local p classes c n=0 expr
+  while read -r p classes; do
+    n=$((n + 1))
+    expr=""
+    if [ "$classes" != whole ]; then
+      for c in $classes; do expr="${expr:+$expr|}FullyQualifiedName~.$c.|FullyQualifiedName~.$c+"; done
+    fi
+    echo "$p${expr:+, filter $expr}"
+    dotnet test "$p" -c Release --no-build --logger trx --results-directory "TestResults/own-postgres-$n" ${expr:+--filter "$expr"} < /dev/null
+    grep -qsE '<Counters total="[1-9]' "TestResults/own-postgres-$n"/*.trx || { echo "No test of $p ran"; return 1; }
+  done < "$runs/fast-own-postgres"
 }
 postgres_catching_classes="NewDay.Host.Tests.Identity.InviteLinks.WebClientRedirectTests"
 # With NEWDAY_SKIP_POSTGRES_TESTS=1 a test that uses PostgresFixture is skipped, but two kinds of test fail instead. A
@@ -631,6 +763,7 @@ if [ "$fast" -eq 1 ]; then
     [ "$fast_vulnerable" -eq 0 ] || start_stage vulnerable "vulnerable packages" vulnerable_main
     [ -z "$fast_spikes" ] || start_stage spikes "spike tests" test_spikes
     run_stage ".NET tests ($(wc -l < "$runs/fast-tests" | tr -d ' ') projects)" test_fast
+    [ ! -s "$runs/fast-own-postgres" ] || run_stage "changed tests with PostgreSQL" test_own_postgres
     [ "$fast_demo_api" -eq 0 ] || run_stage "demo API tests" test_demo_api
     [ -z "$fast_spikes" ] || join_stage spikes
     count_tests
