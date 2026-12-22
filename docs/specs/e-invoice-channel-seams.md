@@ -286,6 +286,20 @@ slot. The existing slots (VAT code, electronic address) stay as they are.
 14. **How this differs from sending e-mail.** `EmailWorker` also waits 24 hours, but counts from the request and blocks its
     queue while the mail server cannot be reached. Counting from the first failure lets a server that was itself off for
     two days still send. Only its way of setting messages aside and going through them later is copied.
+14a. **No e-invoice without its PDF** *(Villem, 22 Dec 2026, #907; the details below were decided with the tests)*. When the PDF could not be made, the send request waits like
+    one whose channel cannot be reached: a row, the same pauses, 24 hours from the first failure. N28 of slice 3 used to send
+    it without the PDF.
+    - **Each try that finds the failure asks for the PDF again** (`documents.request-render`, by the worker), unless a request
+      for it is open already. Waiting alone would help nobody, because the documents module tries a rendering only a few times.
+      The last try, the one that gives up, asks for nothing.
+    - **While the PDF is asked for and not there yet, the row waits on.** This does not use up the 30 tries of decision 13,
+      and the row keeps why the PDF failed.
+    - **It is no fault of the channel:** nothing is called, no pause starts, and a round goes on with the other rows.
+    - **When the time is up:** `e-invoice.send-failed` with `e-invoice.pdf-required`. The text says that the e-invoice was
+      **not sent**, and why the PDF could not be made. This is an exception to "the code is the same whatever the last
+      failure was" (decision 12). It holds when the last failure is the PDF's; a row that got its PDF and then finds the
+      channel unreachable ends as decision 12 says.
+    - **A document that has a PDF is sent with it,** also when making a newer version failed.
 
 ### Receiving
 
@@ -521,6 +535,15 @@ command scenario is also simulated: same events and errors, nothing written, the
 | ES29t3 | Never synced; the list cannot be stored; or the channel cannot be reached | Poll cycles | Due again after 15 minutes, not before; due in the next cycle |
 | ES29t4 | The clock was set back: the last success or the last failed try lies a day ahead; it lies half an hour ahead | Poll cycles | Due; not due |
 | ES29u | The channel fails with a text, or with an inner error, that has a password, a token and a bearer header; when sending, when checking a receiver and when listing | Deliveries, rounds, a sync | None of the three is in a row, on a document, in the register's status or anywhere in the log. The log has the cleaned cause |
+| ES29v | SI-1 requested; its PDF could not be made | The subscriber gets the request | `Waiting`; a row with T, T + 1 min and the reason; `documents.render-requested` by the worker; no call, no pause |
+| ES29v1 | ES29v; the PDF can be made again from T + 10 min; the server is started again and the log delivers SI-1 again | Rounds | Sent once, with the PDF, under the key of the request; no row |
+| ES29v2 | ES29v; the PDF can never be made | Rounds up to T + 24 h and one pause | The PDF is tried at every try. `requested` until T + 24 h; then `e-invoice.send-failed` with `e-invoice.pdf-required`, "not sent" and the reason; no call, no row. With a reason a person sends it again: attempt 2 |
+| ES29v3 | ES29v; the PDF that was asked for is not made for 2 hours, then it is | Rounds | One request for it, the row waits on with its first reason; then sent |
+| ES29v4 | ES29v; the PDF that was asked for is never made | Rounds up to T + 24 h and one pause | Not failed after 30 tries; then as ES29v2 |
+| ES29v5 | SI-1's PDF could not be made; SI-2 waits for a channel that answers again | A round that comes to SI-1 first | SI-2 is sent in it |
+| ES29v6 | SI-1 has a PDF; making version 2 failed | The subscriber gets the request | Sent at once, with version 1 |
+| ES29v7 | ES29v; the PDF is made at T + 2 h, but the channel cannot be reached from then on | Rounds up to T + 24 h and one pause | `e-invoice.send-failed` with `e-invoice.channel-unavailable`; it is not known whether it arrived |
+| ES29v8 | Auto-send; the PDF of SI-1 could not be made | The subscriber gets the posting and the request | `Requested`, then as ES29v |
 
 ### 4. Receiving
 
@@ -624,6 +647,8 @@ Now is 5 Nov 2026 12:00 UTC unless stated.
 - **No stranger:** on a channel with a register no automatic send goes to a buyer whose country is unknown. On any channel
   no agent's send does, and the country in an e-invoice is never the company's own when the snapshot has another.
 - **No blocking:** the subscriber delivers an event whose channel is unreachable once.
+- **No e-invoice without its PDF** (#907): for any sequence of failed and successful renderings, outages and restarts, every
+  file a channel gets comes with the PDF, and every request ends as sent or as failed within the longest wait.
 - **No received message is lost:** for any sequence of listings, failures and restarts, every offered message is in the end
   recorded once, settled as a file we have, or set aside and in `e-invoice.mailbox-problems`; the window never starts
   after a pending offer.

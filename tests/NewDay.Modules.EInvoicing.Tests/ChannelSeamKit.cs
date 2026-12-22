@@ -427,7 +427,8 @@ public sealed class SendRig
         IKernel? workerKernel = null,
         IEInvoiceWaitStore? waiting = null,
         IEInvoiceReceiverStore? receivers = null,
-        IStreamLog? log = null)
+        IStreamLog? log = null,
+        IPdfRenderer? pdf = null)
     {
         Kernel = kernel;
         Clock = clock;
@@ -442,7 +443,7 @@ public sealed class SendRig
         _state = state ?? kernel;
         _workerKernel = workerKernel ?? kernel;
         _log = log ?? kernel;
-        Render = new DocumentRenderWorker(kernel, kernel, new FakePdfRenderer(), Content, TemplateSelector.SystemTemplatesOf(modules), Tenant);
+        Render = new DocumentRenderWorker(kernel, kernel, pdf ?? new FakePdfRenderer(), Content, TemplateSelector.SystemTemplatesOf(modules), Tenant);
         Restart();
     }
 
