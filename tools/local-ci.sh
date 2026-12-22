@@ -45,9 +45,10 @@
 #     changes outside .NET (web, docs, tools); the log and the commit status say which and why. Skipped means:
 #     NewDay.Kernel.Postgres.Tests runs only its Unit/ classes, and PostgresFixture reports its tests as skipped
 #     (NEWDAY_SKIP_POSTGRES_TESTS=1). A test whose class fixture needs PostgreSQL cannot skip itself (xUnit v3 reports
-#     any exception from a class fixture as a failure); postgres_skips_only accepts exactly those failures. Test
-#     classes that catch the skip exception and assert on its message are left out by name
-#     (postgres_catching_classes);
+#     any exception from a class fixture as a failure), nor can a CsCheck Sample/SampleAsync property whose samples
+#     reach PostgreSQL (its "Set seed" failure wraps the skip; any other CsCheck form stays a real failure);
+#     postgres_skips_only accepts exactly those failures. Test classes that catch the skip exception and assert on
+#     its message are left out by name (postgres_catching_classes);
 #   - a spike solution's build and tests only when that spike changed;
 #   - the vulnerable-package scan only when package versions can have changed (Directory.Packages.props, a .csproj);
 #   - the web build and unit tests (vitest) only when web/ or contracts/ changed; never the e2e tests;
@@ -523,13 +524,23 @@ test_demo_api() {
   [ -z "$missing" ] || { echo "Demo API classes that ran no test (renamed?):$missing"; return 1; }
 }
 postgres_catching_classes="NewDay.Host.Tests.Identity.InviteLinks.WebClientRedirectTests"
-# With NEWDAY_SKIP_POSTGRES_TESTS=1 a test that uses PostgresFixture is skipped, but a test whose class fixture needs
-# PostgreSQL (a host seeded through PostgresFixture) fails: xUnit v3 reports any exception from a class fixture as a
-# failure, Assert.Skip included, and those fixtures live in approved test files. This accepts exactly those failures:
-# every test assembly completed (one result file each, none aborted), and every failed test's message is xUnit's
-# fixture-failure line followed by the fixture's skip exception, or the skip exception itself. On Windows the result
-# file writes a carriage return in a message as the character reference &#xD; (#667), so every one is removed like a
-# raw one. tools/test-postgres-skips.sh checks both forms, and that nothing else is accepted.
+# With NEWDAY_SKIP_POSTGRES_TESTS=1 a test that uses PostgresFixture is skipped, but two kinds of test fail instead. A
+# test whose class fixture needs PostgreSQL (a host seeded through PostgresFixture): xUnit v3 reports any exception
+# from a class fixture as a failure, Assert.Skip included, and those fixtures live in approved test files. And a test
+# whose body is a CsCheck Check.Sample or Check.SampleAsync property: CsCheck takes the skip exception for a failing
+# sample and throws its own CsCheckException ("Set seed: ...") with the skip as the inner exception. This accepts
+# exactly those failures: every test assembly completed (one result file each, none aborted), and every failed test's
+# message is
+#   - xUnit's fixture-failure line followed by the fixture's skip exception,
+#   - the skip exception itself, or
+#   - CsCheck's `Set seed: "..."` line and the sample it found (any number of lines), then the skip exception as the
+#     last line and the only inner exception: no other line starts with ----, which is how xUnit marks an inner
+#     exception, so a CsCheck failure for any other reason, or any other CsCheck message, stays a real failure.
+#     CsCheck reports only its smallest failing sample: when that sample is the skip, failures of other samples
+#     show only in the full run on main.
+# On Windows the result file writes a carriage return in a message as the character reference &#xD; (#667), so every
+# one is removed like a raw one. tools/test-postgres-skips.sh checks every form with both line ends, and that nothing
+# else is accepted.
 postgres_skips_only() {
   local files expected verdict
   files=$(find TestResults/fast -name '*.trx')
@@ -538,6 +549,7 @@ postgres_skips_only() {
   verdict=$(echo "$files" | tr '\n' '\0' | xargs -0 perl -0777 -ne '
     my $skip = q{System.InvalidOperationException : $XunitDynamicSkip$PostgreSQL tests are skipped (NEWDAY_SKIP_POSTGRES_TESTS=1).};
     my $own = q{$XunitDynamicSkip$PostgreSQL tests are skipped (NEWDAY_SKIP_POSTGRES_TESTS=1).};
+    my $cscheck = q{CsCheck.CsCheckException : Set seed: "};
     $bad++ if /<ResultSummary outcome="(Aborted|Error|Timeout)"/;
     my (undef, @results) = split /<UnitTestResult /;
     for my $r (@results) {
@@ -547,11 +559,12 @@ postgres_skips_only() {
       $m =~ s/\r//g;
       $m =~ s/&#x0*[dD];//g;
       if ($m =~ /\A(?:Class|Collection|Assembly) fixture type \x27[^\x27\n]+\x27 threw in InitializeAsync\n---- \Q$skip\E\s*\z/
-          || $m =~ /\A(?:System\.InvalidOperationException : )?\Q$own\E\s*\z/) { $fixture++ } else { $fail++ }
+          || $m =~ /\A(?:System\.InvalidOperationException : )?\Q$own\E\s*\z/
+          || $m =~ /\A\Q$cscheck\E[^\n]*(?:\n(?!----)[^\n]*)*\n---- \Q$skip\E\s*\z/) { $accepted++ } else { $fail++ }
     }
-    END { printf "%d %d %d\n", $fail, $fixture, $bad }')
+    END { printf "%d %d %d\n", $fail, $accepted, $bad }')
   set -- $verdict
-  echo "Failed tests: $1 real, $2 only because their fixture needs PostgreSQL (accepted); aborted runs: $3"
+  echo "Failed tests: $1 real, $2 only because PostgreSQL tests are skipped (accepted); aborted runs: $3"
   [ "$1" -eq 0 ] && [ "$3" -eq 0 ]
 }
 vulnerable_main() {
