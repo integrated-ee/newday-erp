@@ -153,12 +153,14 @@ the second run). With 12 rows it took 52 and 72, without the lists and the block
   (ADR 0015 item 4), without a migration or a manual step. The log has the period closes in their place, so only what moved
   since the last one is left in the rows.
 - *Deploys.* As in ADR 0046: old and new servers must not run side by side, for an old one commits without folding the new
-  rows, and a close would then miss what it posted. So this version must not be released to an environment with stock before
-  [#826](https://github.com/integrated-ee/newday-erp/issues/826) is solved.
-- *Going back to an earlier version* needs the newer server stopped first
-  ([#877](https://github.com/integrated-ee/newday-erp/issues/877)): the earlier version drops the rows at its start, and a newer
-  server that still runs would go on writing and comparing rows that start from nothing. The next start with this version
-  builds them again.
+  rows, and a close would then miss what it posted. Since [#826](https://github.com/integrated-ee/newday-erp/issues/826) the
+  live release stops the old server first: it asks this version what its first start would build and is told these three
+  categories ([infra/README.md](../../infra/README.md), "New projections"). Where this version is started in another way, also
+  by the dev release ([#877](https://github.com/integrated-ee/newday-erp/issues/877)), stop the old server first, or run
+  `NewDay.Server rebuild-projections` after the last old server has stopped.
+- *Going back to an earlier version* needs the newer server stopped first (`infra/live/release.sh --stop-old-server`, #877): the
+  earlier version drops the rows at its start, and a newer server that still runs would go on writing and comparing rows that
+  start from nothing. The next start with this version builds them again.
 - *Limits of the pruning.* It assumes two things. Movements of an item and location never go back in time: `stock.backdated`
   enforces that. And a period does not close over a pending cost: nothing enforces that. `cost.pending` is a hard blocker, but
   each provider of blockers gets the list so far and returns a new one, and the kernel takes what comes back. A provider that
