@@ -196,8 +196,8 @@ errata.
 
 ## Known limits and follow-ups
 
-- Annual report increment A only: no filing record (`annual-report.record-filing`, scope `annual-report.file`), no web
-  page and no country definition yet (increments B and C of #89).
+- Annual report: no filing record (`annual-report.record-filing`, scope `annual-report.file`) and no web page yet
+  (increment C of #89). The one country definition is Estonia's `EE-ANNUAL` ([Localization.EE](Localization.EE.md)).
 - No delete or deactivate of a report definition.
 - Aged reports read every open item state of the company (cap 200,000 rows); key figures read one row plus a range.
 - Key figures have no charts, trends, inventory or WIP figure (spec home-key-figures "Not in this change").

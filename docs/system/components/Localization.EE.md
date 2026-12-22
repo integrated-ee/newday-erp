@@ -3,11 +3,12 @@
 > The Estonian pack: everything the system knows about Estonia. It fills the core's extension points with Estonian
 > rules — chart of accounts, VAT categories and number series (setup pack), public holidays, the 7-3-1 reference
 > number, party number checks, the VAT returns KMD (with INF A/B) and VD, their XML formats and the `emta` filing
-> channel, e-arve 1.2 and the e-invoice operator, document templates, record retention, and the demo company. It
+> channel, the annual report `EE-ANNUAL` with its XBRL format, e-arve 1.2 and the e-invoice operator, document
+> templates, record retention, and the demo company. It
 > registers through the same `IModuleBuilder` as every core module, and the core never references it. It has no
 > commands, events or streams of its own: its rules run inside core commands as providers and validators. It depends
 > on Localization.EU (declared as the country pack's dependency) and on the Finance, Payments, Ledger, Documents,
-> E-invoicing and Tax returns modules whose slots it fills.
+> E-invoicing, Tax returns and Reporting modules whose slots it fills.
 
 **Specs:** [slice-3/tax-returns.md](../../specs/slice-3/tax-returns.md) §5 (K27–K29, K47–K57),
 [vat-returns-web.md](../../specs/vat-returns-web.md) §3–4 (VD, reconciliation),
@@ -17,6 +18,7 @@
 [annex-internal-pairs.md](../../specs/annex-internal-pairs.md),
 [issued-numbers-and-annex-warnings.md](../../specs/issued-numbers-and-annex-warnings.md) (decision 8, IN43),
 [registration-normalisation.md](../../specs/registration-normalisation.md),
+[annual-report.md](../../specs/annual-report.md) §6 and its et-gaap errata (EE1–EE29, E1–E12; #89),
 [slice-4/parties.md](../../specs/slice-4/parties.md) (decision 3),
 [vat-from-item.md](../../specs/vat-from-item.md) (decision 15, T37, T43),
 [vat-treatment-person-only.md](../../specs/vat-treatment-person-only.md),
@@ -316,6 +318,51 @@ new due periods; a person moves it with `vat.set-first-period`.
 
 The VAT returns view gets the keywords `kmd`, `vd`, `eu sales list` / `ühendusesisene käive`.
 
+## Annual report: `EE-ANNUAL` and the `ee-xbrl` file
+
+The reporting module computes the report, its checks and the reads ([Modules.Reporting](Modules.Reporting.md)); the
+localization supplies data and the file format (`EstonianAnnualReport.cs`, spec
+[annual-report](../../specs/annual-report.md) §6). Nothing here is a setup pack step, so the pack version does not change.
+
+**Definition** (`EstonianAnnualReport.Version2026` on `reporting.annual-report-definitions`): code `EE-ANNUAL`
+(*Majandusaasta aruanne (osaühing)*), one version from 2026-01-01, taxonomy `et-gaap 2026-01-01`, for a private limited
+company only.
+
+- It is offered to a company whose country is `EE`, as KMD, whether or not the pack is applied.
+- Statements `BS` (Balance sheet / Bilanss, 38 lines) and `IS` (Income statement / Kasumiaruanne, scheme 1, 22 lines),
+  60 lines in all, each with an `et-gaap:` element and no dimension members. Assets have the debit sign, every other
+  line the credit sign, so costs, unpaid capital and own shares are negative and every total is a plain sum.
+- `ASSETS`, `LIAB_EQUITY` and `PROFIT` are required: written even when zero.
+- Checks `balance-sheet-balances` (`ASSETS` = `LIAB_EQUITY`) and `result-matches` (`YEAR_RESULT` = `PROFIT`). The
+  taxonomy has no relation for either, so only these checks find such an error.
+- The default mapping covers every account of the chart by number ranges. The first match wins, so the exchange
+  difference accounts 3510, 3520 (`OTHER_INCOME`) and 4510, 4520 (`OTHER_EXPENSES`) come before the ranges of
+  `OTHER_FINANCE`. 2990 feeds `RETAINED`. 1350 feeds `ST_RECEIVABLES`; a company that owes tax there remaps it to
+  `ST_PAYABLES` with `annual-report.set-mapping`.
+
+**Format** (`EstonianAnnualReportFormat`, `ee-xbrl` on `reporting.annual-report-format`): an XBRL instance written with
+the core's `XbrlInstanceWriter`: the schema reference and namespace of et-gaap 2026, the company's registry code
+(trimmed) as entity identifier, and the facts of `AnnualReportXbrl.Facts`. File name
+`aastaaruanne-{registrikood}-{yyyy}.{extension}`, where `{yyyy}` is the calendar year in which the fiscal year ends.
+
+**As shipped it writes no file.** The entity identifier scheme, the media type and the extension the register's portal
+expects are not known (E6). They are the format's constructor argument (`EstonianAnnualReportPortalValues`), null in the
+module; no setting or command supplies them. The statements are shown all the same. The format reports every error that
+applies:
+
+| Error | Field, rule | When |
+|---|---|---|
+| `localization.ee.annual-report-registry-code-required` | `registrationNumber`, `registry-code-required` | the company has no registration number, or an empty or blank one; suggests `company.set-details` |
+| `localization.ee.annual-report-registry-code-invalid` | `registrationNumber`, `registry-code-valid` | any other number that is not 8 digits (spaces around it are ignored); suggests `company.set-details` |
+| `localization.ee.annual-report-format-unconfirmed` | `definition`, `format-confirmed` | the portal's values are not confirmed; arg `missing` = `entity-scheme, media-type, extension` (separated by a comma and a space) |
+| `localization.ee.annual-report-year-before-taxonomy` | `fiscalYearStart`, `taxonomy-period` | the fiscal year starts before 2025-01-01; args `start`, `first`. The prior column's year does not count |
+
+**Conformance.** `tests/NewDay.Conformance.EE.Tests` validates the files with Arelle 2.49.0, in a container without a
+network, against the official et-gaap 2026 package. The package (EUPL 1.1) is committed there unmodified, is in no
+product project or image, and is listed in the test data section of `THIRD-PARTY-NOTICES.md`. Full CI runs these tests;
+fast CI does not for a change here, so run `tools/annual-report-conformance.sh` after changing the definition or the
+format. They use test values for the portal and say nothing about what it accepts.
+
 ## EMTA filing and its local fake
 
 The `tax-returns.channels` provider adds `emta` (electronic, formats `kmd4`, `kmd5`, `kmd6` and `vd-xml`) for an `EE` company. There
@@ -390,7 +437,8 @@ in addition to those above: `payments.pack-setup`, `ledger.pack-setup`, `company
 `finance.party-numbers`, `finance.party-registration-number`, `finance.tax-reporting-date`, `tax-returns.definitions`,
 `tax-returns.format`, `tax-returns.channels`, `tax-returns.settlement`, `tax-returns.legacy-first-period`,
 `tax-returns.period-warnings`, `e-invoicing.vat-code`,
-`e-invoicing.electronic-address`, `e-invoicing.purchase-tax-category`, `person-data.retention`,
+`e-invoicing.electronic-address`, `e-invoicing.purchase-tax-category`, `reporting.annual-report-definitions`,
+`reporting.annual-report-format`, `person-data.retention`,
 `inventory.pack-setups`. Declares none.
 
 ## Workers and integrations
@@ -421,6 +469,10 @@ with `countrypack.already-applied`.
 | The fake accepts only the company's declaration of the period; a restart records its remembered answer | `Estonia/LocalEmtaChannelTests` (K54, K55), `FilingRestartTests` (DF26, DF27) |
 | The KMD correction deadline is 20 July of the next year; only a KMD amendment past it warns, and only on the read | `TaxReturns.Tests/Estonia/History/KmdCorrectionDeadlineTests` (KD1–KD9) |
 | PRESS after the v20 apply has the rate of a new v20 company on every day; the tenant's own rows are never overwritten | `PackHistory/EstonianPressRateTests` (PP1–PP8), `EstonianAutoUpdatePropertyTests` (PP10), `TaxReturns.Tests/Estonia/History/PressRatePostingTests` (PP3, PP9) |
+| `EE-ANNUAL` is the spec's 60 lines with their elements, signs, labels, formulas and default mapping | `AnnualReports/EeAnnualReportDefinitionTests` (EE14), `EeAnnualReportFileTests` (EE15), `EeAnnualReportTests` (EE16) |
+| Random balanced books on the chart reach their default lines, both checks hold, and closing the year does not change the file | `AnnualReports/EeAnnualReportPropertyTests` (AR100–AR102) |
+| As shipped the annual report has no file; the format reports every error that applies | `AnnualReports/EeAnnualReportTests` (EE4, EE12, EE13), `EeAnnualReportFileTests`, `EeAnnualReportRouteTests` |
+| The file is valid against et-gaap 2026 with its calculation relations | `Conformance.EE.Tests` (EE20–EE22) |
 | KMD settles to 1350 within rounding | `Settlement/KmdSettlementTests` |
 | INF leaves out internal correction pairs | `AnnexInternalPairs/KmdInternalPairsTests` |
 | e-arve round-trips and refuses hostile input | `EArveTests`, `EstonianEInvoicingTests`, `EstonianOperatorTests`, `EstonianPoisonTests` |
@@ -435,6 +487,9 @@ with `countrypack.already-applied`.
   question 4).
 - KMD boxes 3.2.1, 4¹, 5.1–5.4, 7.1, 9, 10 and 11 have no rule; the KMD6 elements `selfSupply20`, `selfSupply9`,
   `numberOfCars`, `numberOfCarsPartial` are not written.
+- The annual report file waits for the portal's values (E6); until then a person enters the figures in the portal's
+  forms. Only a private limited company's primary statements are covered: no other legal form (E10), no notes, cash flow
+  or statement of changes in equity.
 - Registry codes and VAT numbers are checked for format only, not check digits (parties open question 2).
 
 ## Estonian list order (#327)
