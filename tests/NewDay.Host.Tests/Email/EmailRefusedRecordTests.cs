@@ -45,15 +45,14 @@ public sealed class EmailRefusedRecordTests(Postgres postgres) : IClassFixture<P
         // The log goes on. The first message waits for its time, and the clock stands still.
         await UntilAsync(async () => await StatusAsync(kernel, Person, second) == EmailStatus.Sent, "the second message sent");
         await Task.Delay(TimeSpan.FromSeconds(1), Ct); // time for a worker that tries again at once to show it
-        Assert.Equal(1, fakes.Refused);
+        Assert.Single(fakes.LinesAbout(first));
         Assert.Equal(EmailStatus.Requested, await StatusAsync(kernel, Person, first));
 
         // Its record is tried again after a wait, also when all attempts of a failure are used up.
-        for (var tries = 0; tries <= EmailRetries.DefaultMaxAttempts; tries++)
+        for (var tries = 2; tries <= EmailRetries.DefaultMaxAttempts + 2; tries++)
         {
-            var before = fakes.Refused;
             fakes.Clock.Forward();
-            await UntilAsync(() => fakes.Refused > before, "another try to record it");
+            await FailedAsync(fakes, tries, first);
             Assert.Equal(EmailStatus.Requested, await StatusAsync(kernel, Person, first));
         }
 
@@ -90,12 +89,11 @@ public sealed class EmailRefusedRecordTests(Postgres postgres) : IClassFixture<P
         await SendAsync(kernel, Person, third, "third@acme.ee");
 
         // Both records are tried each time that they are due. The third message had its turn from the log, and has it after them.
-        await UntilAsync(() => fakes.Refused >= 2, "both answers without a record");
-        for (var tries = 0; tries <= EmailRetries.DefaultMaxAttempts; tries++)
+        await FailedAsync(fakes, 1, first, second);
+        for (var tries = 2; tries <= EmailRetries.DefaultMaxAttempts + 2; tries++)
         {
-            var before = fakes.Refused;
             fakes.Clock.Forward();
-            await UntilAsync(() => fakes.Refused >= before + 2, "another try to record both");
+            await FailedAsync(fakes, tries, first, second);
         }
 
         Assert.Equal(["first@acme.ee", "gone@acme.ee"], fakes.Calls);
@@ -122,7 +120,8 @@ public sealed class EmailRefusedRecordTests(Postgres postgres) : IClassFixture<P
     public async Task WL25_an_answer_that_another_server_has_recorded_since_stops_nothing(string trouble)
     {
         // [SCENARIO] WL25: twice, because one answer without a record stops nothing anyway. The clock stands still.
-        string[] addresses = ["first@acme.ee", "second@acme.ee"];
+        string[] addresses = ["first@acme.ee", "second@acme.ee", "third@acme.ee"];
+        var messages = addresses.Select(_ => Guid.NewGuid()).ToArray();
         var fakes = new Fakes();
         var connection = await postgres.CreateDatabaseAsync();
         await using var host = await StartAsync(connection, fakes);
@@ -133,30 +132,37 @@ public sealed class EmailRefusedRecordTests(Postgres postgres) : IClassFixture<P
         var otherMail = new Fakes();
         var otherServer = new DocumentEmailWorker(
             kernel, kernel, otherMail, host.App.Services.GetRequiredService<ContentStore>(), host.App.Services.GetRequiredService<EmailSender>(), Person.Tenant);
-        foreach (var to in addresses)
+        var refused = 0;
+        await RequestAsync(0);
+        for (var i = 0; i < 2; i++)
         {
-            var message = Guid.NewGuid();
-            var refused = fakes.Refused;
-            fakes.Refusal = _ => trouble == "the record is refused" ? EachTime() : new NpgsqlException("injected", new IOException("injected"));
-            await SendAsync(kernel, Person, message, to);
-            await UntilAsync(() => fakes.Refused > refused, $"the answer for {to} without a record");
-
+            await UntilAsync(() => fakes.Refused > refused, $"the answer for {addresses[i]} without a record");
             var losses = Losses();
-            await using (await TakeOverAsync(source))
-            {
-                await UntilAsync(() => Losses() > losses, "the server without its lease");
-                fakes.Refusal = _ => null;
-                var request = (await kernel.ReadStreamAsync(Person.Tenant, EmailStreams.Message(Person.Company, message), Ct))[0];
-                Assert.Equal(EmailOutcomeKind.Sent, (await otherServer.HandleAsync(request, Ct)).Kind);
-                await kernel.Subscriber(EmailHosting.SubscriberName).CatchUpAsync((_, _) => Task.CompletedTask, cancellationToken: Ct);
-            }
+            await using var taken = await TakeOverAsync(source);
+            await UntilAsync(() => Losses() > losses, "the server without its lease");
+            refused = fakes.Refused;
+            fakes.Refusal = _ => null;
+            var request = (await kernel.ReadStreamAsync(Person.Tenant, EmailStreams.Message(Person.Company, messages[i]), Ct))[0];
+            Assert.Equal(EmailOutcomeKind.Sent, (await otherServer.HandleAsync(request, Ct)).Kind);
+            await kernel.Subscriber(EmailHosting.SubscriberName).CatchUpAsync((_, _) => Task.CompletedTask, cancellationToken: Ct);
+
+            // Before the server has its lease again: the log has a new message for it at once.
+            await RequestAsync(i + 1);
         }
 
-        var third = Guid.NewGuid();
-        await SendAsync(kernel, Person, third, "third@acme.ee");
-        await UntilAsync(async () => await StatusAsync(kernel, Person, third) == EmailStatus.Sent, "the third message sent");
-        Assert.Equal([.. addresses, "third@acme.ee"], fakes.Calls);
-        Assert.Equal(addresses, otherMail.Calls);
+        await UntilAsync(async () => await StatusAsync(kernel, Person, messages[2]) == EmailStatus.Sent, "the third message sent");
+        Assert.Equal(addresses, fakes.Calls);
+        Assert.Equal(addresses[..2], otherMail.Calls);
+        Assert.DoesNotContain(fakes.Logs.Messages, SaysThatItStops);
+
+        // The record of the third one is taken.
+        async Task RequestAsync(int i)
+        {
+            fakes.Refusal = id => i == 2 || id != messages[i] ? null
+                : trouble == "the record is refused" ? EachTime()
+                : new NpgsqlException("injected", new IOException("injected"));
+            await SendAsync(kernel, Person, messages[i], addresses[i]);
+        }
 
         int Losses() => fakes.Logs.Messages.Count(m => m.Contains($"The worker {EmailHosting.SubscriberName} has no lease on this server", StringComparison.Ordinal));
     }
@@ -216,14 +222,14 @@ public sealed class EmailRefusedRecordTests(Postgres postgres) : IClassFixture<P
         await SeedAsync(kernel, Person);
 
         await SendAsync(kernel, Person, message, "broken@acme.ee");
-        await UntilAsync(() => fakes.LinesAbout(message).Length == 1, "the first try in the log");
+        await FailedAsync(fakes, 1, message);
         await Task.Delay(TimeSpan.FromSeconds(1), Ct); // time for a worker that searches in every round to show it
         Assert.Equal(1, fakes.Searches);
 
-        for (var attempt = 2; attempt <= EmailRetries.DefaultMaxAttempts; attempt++)
+        for (var tries = 2; tries <= EmailRetries.DefaultMaxAttempts; tries++)
         {
             fakes.Clock.Forward();
-            await UntilAsync(() => fakes.LinesAbout(message).Length == attempt, $"attempt {attempt} in the log");
+            await FailedAsync(fakes, tries, message);
         }
 
         Assert.Equal(EmailStatus.Failed, await StatusAsync(kernel, Person, message));
@@ -331,6 +337,13 @@ public sealed class EmailRefusedRecordTests(Postgres postgres) : IClassFixture<P
             "the lease taken over");
         return taken!;
     }
+
+    /// <summary>
+    /// Waits until this many tries of each message have failed. The worker writes the line after it has set when the next one is due, so
+    /// the clock may move then; at the refusal itself it may not.
+    /// </summary>
+    private static Task FailedAsync(Fakes fakes, int tries, params Guid[] messages) =>
+        UntilAsync(() => messages.All(m => fakes.LinesAbout(m).Length == tries), $"{tries} failed tries in the log");
 
     private static Task UntilAsync(Func<bool> condition, string what) => UntilAsync(() => Task.FromResult(condition()), what);
 

@@ -178,11 +178,23 @@ internal sealed partial class EmailWorkerService(IServiceProvider services, ILog
     private async Task FollowAsync(Loop loop, EventSubscriber subscriber, CancellationToken held)
     {
         var failures = 0;
+        var begun = false;
         while (!held.IsCancellationRequested)
         {
             try
             {
                 await EnsureLeaseAsync(held).ConfigureAwait(false);
+                if (!begun)
+                {
+                    // Before the log: another server may have recorded these answers since, and then they stop nothing.
+                    foreach (var answered in _waiting.Values.Where(IsUnrecorded).ToArray())
+                    {
+                        await TryAsync(loop, answered, held).ConfigureAwait(false);
+                    }
+
+                    begun = true;
+                }
+
                 var delivered = await subscriber.PollAsync((recorded, ct) => HandleAsync(loop, recorded, ct), cancellationToken: held).ConfigureAwait(false);
                 if (delivered == 0)
                 {
@@ -316,6 +328,10 @@ internal sealed partial class EmailWorkerService(IServiceProvider services, ILog
         LogOutcome(logger, outcome.Kind, outcome.MessageId);
         ReportStop();
     }
+
+    /// <summary>True when the mail server has answered the message and this server could not record that.</summary>
+    private bool IsUnrecorded(Waiting waiting) =>
+        _workers.TryGetValue(waiting.Tenant, out var worker) && worker.IsUnrecorded(((DocumentEmailRequested)waiting.Request.Event).MessageId);
 
     /// <summary>True while more than one answer of the mail server waits for its record, over all tenants: then only records are tried.</summary>
     private bool IsStopped => _workers.Values.Sum(w => w.Unrecorded) > MostUnrecorded;

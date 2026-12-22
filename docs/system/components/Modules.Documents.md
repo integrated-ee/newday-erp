@@ -294,7 +294,8 @@ The worker has an answer of the mail server that is not recorded in its memory a
 again, and the daily limit does not count it. So **while two answers wait for their record, nothing new is sent, for any tenant**
 (error 4818), until one of them is recorded (4819). Two messages whose records are refused therefore stop the new e-mails of
 everybody. That is on purpose: rather late than twice. A message that is held back has no attempt counted. When the worker gets
-its lease again, every message that waits is due at once, so an answer that another server has recorded since counts no longer.
+its lease again, every message that waits is due at once, and those with an answer come before the log. So an answer that another
+server has recorded since stops nothing.
 
 A requested message that the sweep cannot read stays requested (error 4820, once) and holds up no other. A sweep that cannot
 search at all (error 4821) still tries the messages that wait, and searches again after a minute. The loop itself stops, and
