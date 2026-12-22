@@ -201,11 +201,14 @@ public sealed class ReviewGapTests
         var boxStock = StockBalance(h.Kernel, FinishedGoods, KitBox, Plant);
         var kStock = StockBalance(h.Kernel, FinishedGoods, K, Plant);
 
+        // The follower's layer already has the share that was there when the consumption was costed (costing.md, #911, point 4).
+        var revaluation = Layer(h.Kernel, K, Plant, follower)!.Revaluation;
+
         Revalue(run, Nov(10));
 
         // MP-5's +0.40 reaches the reversed take and comes back on the follower; only MP-6's share for 4 of 6,
         // round(0.60 × 4 / 6) = 0.40, belongs to the box.
-        Assert.Equal(0.40m, Layer(h.Kernel, K, Plant, follower)!.Revaluation);
+        Assert.Equal(0.40m, Layer(h.Kernel, K, Plant, follower)!.Revaluation - revaluation);
         Assert.Equal(0.40m, OutputLine(h.Kernel, box).Attributed.Total - output);
         Assert.Equal(0.40m, StockBalance(h.Kernel, FinishedGoods, KitBox, Plant) - boxStock);
         Assert.Equal(0.60m, StockBalance(h.Kernel, FinishedGoods, K, Plant) - kStock);
