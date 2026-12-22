@@ -123,7 +123,10 @@ test('#812 the generic form: Create customer held for approval waits, links to t
 
   await followToQueue(page, approvalId, 'Create customer');
 
-  await page.getByRole('navigation', { name: 'Main' }).getByRole('link', { name: 'Customers' }).click();
+  // The sidebar's sections start collapsed, and the home page opens none.
+  const main = page.getByRole('navigation', { name: 'Main' });
+  await main.getByRole('button', { name: 'Sales', exact: true }).click();
+  await main.getByRole('link', { name: 'Customers' }).click();
   await expect(page.getByRole('heading', { level: 1, name: 'Customers' })).toBeVisible();
   await expect(page.getByRole('gridcell', { name: 'Põhja Puit OÜ' }), 'the list has loaded').toBeVisible();
   await expect(page.getByRole('gridcell', { name: 'Läänemere Kala OÜ' }), 'nothing was created').toHaveCount(0);
