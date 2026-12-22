@@ -122,6 +122,7 @@ internal static partial class StockPosting
         }
 
         var streams = new List<(StreamWork Work, decimal Restatement, decimal Residue)>();
+        MethodChangeLocation? late = null;
         foreach (var changed in change.Streams)
         {
             var work = Streams(company, [item.No], changed.LocationCode, c.PostingDate, reads, errors)[item.No];
@@ -142,16 +143,9 @@ internal static partial class StockPosting
                 continue;
             }
 
-            if (reads.Get<CostLineState>(InventoryM2Streams.CostLine(company, item.No, changed.LocationCode, changed.Version, 1))?.SinceChange is not null)
+            if (late is null && reads.Get<CostLineState>(InventoryM2Streams.CostLine(company, item.No, changed.LocationCode, changed.Version, 1))?.SinceChange is not null)
             {
-                // A notice brought it a late cost for goods of before the change; no movement shows it (#932).
-                errors.Add(new TypedError(
-                    InventoryErrors.MovedSinceMethodChange,
-                    $"{item.No} got a late cost at {changed.LocationCode} since its costing method changed.",
-                    "itemNo",
-                    "unmoved-since-change",
-                    args: ErrorArgs.Of(("item", item.No), ("location", changed.LocationCode), ("version", changed.Version.ToString(CultureInfo.InvariantCulture)))));
-                continue;
+                late = changed;
             }
 
             // The residue (the pool value) comes back: minus the method-change line's value, which is −P whatever sign the
@@ -163,6 +157,17 @@ internal static partial class StockPosting
                     ? -row.Lines[0].Value
                     : changed.Residue;
             streams.Add((work, -changed.Restatement, residue));
+        }
+
+        if (late is not null && !errors.Exists(e => e.Code == InventoryErrors.MovedSinceMethodChange))
+        {
+            // A notice brought it a late cost for goods of before the change; no movement of the item shows it (#932).
+            errors.Add(new TypedError(
+                InventoryErrors.MovedSinceMethodChange,
+                $"{item.No} got a late cost at {late.LocationCode} since its costing method changed.",
+                "itemNo",
+                "unmoved-since-change",
+                args: ErrorArgs.Of(("item", item.No), ("location", late.LocationCode), ("version", late.Version.ToString(CultureInfo.InvariantCulture)))));
         }
 
         if (errors.Count > 0)
