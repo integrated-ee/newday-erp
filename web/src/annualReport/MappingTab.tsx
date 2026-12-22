@@ -125,6 +125,12 @@ export function MappingTab({
     return () => abort.abort();
   }, [client, company.id, definition, start, reads]);
 
+  // Choices the server does not have after a save (another change came between) are unsaved again.
+  const unsavedLeft = saved && !blocked && Object.keys(changes).length > 0;
+  useEffect(() => {
+    if (unsavedLeft) setSaved(false);
+  }, [unsavedLeft]);
+
   // An error's button leads to its account (AR60): once per click, and the filter must not hide the row.
   const focused = useRef(0);
   useEffect(() => {
@@ -207,6 +213,7 @@ export function MappingTab({
         return;
       }
       setSaved(true);
+      setReading(true);
       setReads((n) => n + 1);
       onSaved();
     } catch {

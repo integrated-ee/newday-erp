@@ -1,11 +1,12 @@
-import { act, screen, waitFor, within } from '@testing-library/react';
+import { act, fireEvent, screen, waitFor, within } from '@testing-library/react';
+import type { AnnualReportsClient } from '../api/annualReports';
 import type { AuthUser } from '../auth/auth';
 import type { Locale } from '../contracts/types';
 import { MESSAGES } from '../i18n/messages';
 import type { Session } from '../shell/session';
-import { arUnmapped } from '../test/annualReportFixtures';
+import { arGivens, arUnmapped, type ArWorld } from '../test/annualReportFixtures';
 import { annualReportClient, FILER_SCOPES, renderAnnualReport, sessionWith } from '../test/annualReportPages';
-import { result } from '../test/fixtures';
+import { refused, result } from '../test/fixtures';
 import { userWith } from '../test/vatReturnPages';
 
 // #988: lines chosen in Mapping and figures typed in Comparatives that are not saved are not lost without a question.
@@ -21,8 +22,10 @@ const TEXTS = {
   et: { title: 'Lahkuda salvestamata?', message: 'Muudatused ei ole salvestatud ja lähevad kaotsi.' },
 } as const;
 
-function open(locale: Locale = 'en') {
-  const client = annualReportClient(arUnmapped(), [{ code: 'T-B', en: 'Second report', et: 'Teine aruanne' }]);
+type ArList = Awaited<ReturnType<AnnualReportsClient['listAnnualReports']>>;
+
+function open(locale: Locale = 'en', world: ArWorld = arUnmapped()) {
+  const client = annualReportClient(world, [{ code: 'T-B', en: 'Second report', et: 'Teine aruanne' }]);
   auth.user = userWith(FILER_SCOPES);
   session.value = sessionWith(client);
   return { client, ...renderAnnualReport(locale) };
@@ -227,4 +230,167 @@ it('a figure that is not a number is unsaved too', async () => {
   expect(asksOnReload()).toBe(true);
   await page.user.clear(cash());
   expect(asksOnReload()).toBe(false);
+});
+
+it('another start of the prior year is unsaved, until it is the same again', async () => {
+  const page = open();
+  await page.user.click(await screen.findByRole('tab', { name: 'Comparatives' }));
+  const start = screen.getByLabelText<HTMLInputElement>('Prior year start');
+  const was = start.value;
+  fireEvent.change(start, { target: { value: '2025-02-01' } });
+  expect(asksOnReload()).toBe(true);
+  fireEvent.change(start, { target: { value: was } });
+  expect(asksOnReload()).toBe(false);
+});
+
+it.each([
+  ['mapping', 'comparatives'],
+  ['comparatives', 'mapping'],
+] as const)('unsaved work in both tabs: once the %s is saved, the %s is still asked about', async (first, second) => {
+  const page = open();
+  await WORK[second].change(page);
+  await WORK[first].change(page);
+  await save(page, first);
+  await screen.findByText(first === 'mapping' ? 'The mapping is saved.' : 'The comparatives are saved.');
+  await WAYS['another fiscal year'].go(page);
+  await page.user.click(button(await question(), 'leave.stay'));
+  await page.user.click(screen.getByRole('tab', { name: tabName('en', second) }));
+  await WORK[second].kept();
+});
+
+/** The next save waits for the function returned, which commits it or answers that it is refused. */
+function holdSave({ client }: Page) {
+  let answer = (_commit: boolean) => {};
+  const committed = new Promise<boolean>((resolve) => (answer = resolve));
+  const run = client.execute.getMockImplementation()!;
+  client.execute.mockImplementationOnce(async (...args) => ((await committed) ? run(...args) : refused({ code: 'test.refused', message: 'No.' })));
+  return (commit: boolean) => act(async () => answer(commit));
+}
+
+describe.each([
+  ['mapping', 'a link'],
+  ['comparatives', 'a link'],
+  ['comparatives', 'another fiscal year'],
+  ['comparatives', 'another report form'],
+] as const)('leaving by the question while a save of %s is in flight (%s)', (work, way) => {
+  it('goes on by itself once it is committed', async () => {
+    const page = open();
+    await WORK[work].change(page);
+    const answer = holdSave(page);
+    await save(page, work);
+    await WAYS[way].go(page);
+    await question();
+
+    await answer(true);
+
+    await WAYS[way].arrived();
+    await waitFor(() => expect(screen.queryByRole('alertdialog')).not.toBeInTheDocument());
+  });
+
+  it('still asks when it is refused', async () => {
+    const page = open();
+    await WORK[work].change(page);
+    const answer = holdSave(page);
+    await save(page, work);
+    await WAYS[way].go(page);
+    await question();
+
+    await answer(false);
+
+    await page.user.click(button(await question(), 'leave.stay'));
+    await WORK[work].kept();
+    expect(asksOnReload()).toBe(true);
+  });
+});
+
+describe('a save of the mapping without an answer', () => {
+  /** Saves, gets no answer and closes the dialog; the page then reads the mapping again. */
+  async function unanswered(page: Page, arrives: boolean) {
+    const run = page.client.execute.getMockImplementation()!;
+    page.client.execute.mockImplementationOnce(async (...args) => {
+      if (arrives) await run(...args);
+      throw new Error('network');
+    });
+    await WORK.mapping.change(page);
+    await save(page, 'mapping');
+    const dialog = screen.getByRole('dialog', { name: 'Save this mapping?' });
+    await within(dialog).findByText(MESSAGES.en['form.requestFailed']);
+    expect(asksOnReload()).toBe(true);
+    await page.user.click(within(dialog).getByRole('button', { name: 'Cancel' }));
+    await waitFor(async () => expect(await picker()).toBeEnabled());
+  }
+
+  it('that did not arrive is still asked about', async () => {
+    const page = open();
+    await unanswered(page, false);
+    await WAYS['a link'].go(page);
+    await page.user.click(button(await question(), 'leave.stay'));
+    await WORK.mapping.kept();
+  });
+
+  it('that arrived is not', async () => {
+    const page = open();
+    await unanswered(page, true);
+    await leavesFreely(page);
+  });
+});
+
+it('a line that somebody else changed just after the save is unsaved again', async () => {
+  const world = arUnmapped();
+  const page = open('en', world);
+  await WORK.mapping.change(page);
+  const run = page.client.execute.getMockImplementation()!;
+  page.client.execute.mockImplementationOnce(async (...args) => {
+    const answer = await run(...args);
+    world.mapping['1700'] = 'CASH';
+    return answer;
+  });
+  await save(page, 'mapping');
+  await waitFor(async () => expect(await picker()).toBeEnabled());
+  await waitFor(() => expect(screen.queryByText('The mapping is saved.')).not.toBeInTheDocument());
+  await WORK.mapping.kept();
+  expect(asksOnReload()).toBe(true);
+});
+
+describe.each([
+  ['another fiscal year', 'Fiscal year'],
+  ['another report form', 'Report form'],
+] as const)('the focus after the question about %s', (way, field) => {
+  it.each(['leave.stay', 'leave.leave'] as const)('is on the field again (%s)', async (key) => {
+    const page = open();
+    await WORK.comparatives.change(page);
+    await WAYS[way].go(page);
+    await page.user.click(button(await question(), key));
+    await waitFor(() => expect(screen.getByRole('combobox', { name: field })).toHaveFocus());
+  });
+});
+
+it.each([
+  ['in another order', (years: ArList['fiscalYears']) => years.map((y) => ({ ...y, ended: y.start === '2027-01-01' }))],
+  ['without the year shown', (years: ArList['fiscalYears']) => years.filter((y) => y.start !== '2026-01-01')],
+])('a list of years read again %s keeps the year and the work on it', async (_how, change) => {
+  const page = open('en', arGivens()); // without errors, so that it can be filed
+  await WORK.comparatives.change(page);
+  // A filing without an answer has the list read again.
+  await page.user.click(screen.getByRole('button', { name: 'Record filing' }));
+  const dialog = await screen.findByRole('dialog', { name: 'Record the filing?' });
+  await page.user.click(within(dialog).getByRole('checkbox'));
+  page.client.execute.mockRejectedValueOnce(new Error('network'));
+  await page.user.click(within(dialog).getByRole('button', { name: MESSAGES.en['annualReport.filing.confirm'] }));
+  await within(dialog).findByText(MESSAGES.en['form.requestFailed']);
+  const read = page.client.listAnnualReports.getMockImplementation()!;
+  let answered = false;
+  page.client.listAnnualReports.mockImplementationOnce(async (...args) => {
+    const list = await read(...args);
+    answered = true;
+    return { ...list, fiscalYears: change(list.fiscalYears), definitions: [...list.definitions].reverse() };
+  });
+
+  await page.user.click(within(dialog).getByRole('button', { name: 'Cancel' }));
+
+  await waitFor(() => expect(answered).toBe(true));
+  await waitFor(() => expect(screen.getAllByRole('option', { name: /report/ })[0]).toHaveTextContent('Second report'));
+  expect(screen.getByRole('combobox', { name: 'Fiscal year' })).toHaveValue('2026-01-01');
+  expect(screen.getByRole('combobox', { name: 'Report form' })).toHaveValue('T-AR');
+  await WORK.comparatives.kept();
 });

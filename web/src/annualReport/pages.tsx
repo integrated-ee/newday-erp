@@ -79,6 +79,21 @@ interface PreviewRead {
 
 type Tab = 'statements' | 'mapping' | 'comparatives';
 
+interface Chosen {
+  definition?: string | undefined;
+  year?: string | undefined;
+}
+
+/** A list read again, with what it no longer has of the one before: the year and form shown stay, and so does the work on them. */
+function withEarlier(before: Loaded<AnnualReportList>, now: AnnualReportList): AnnualReportList {
+  if (before.status !== 'loaded') return now;
+  return {
+    ...now,
+    definitions: [...now.definitions, ...before.value.definitions.filter((d) => !now.definitions.some((n) => n.code === d.code))],
+    fiscalYears: [...now.fiscalYears, ...before.value.fiscalYears.filter((y) => !now.fiscalYears.some((n) => n.start === y.start))],
+  };
+}
+
 function Report({ client }: { client: AnnualReportsClient }) {
   const { t, locale } = useI18n();
   const { company } = useSession();
@@ -87,7 +102,7 @@ function Report({ client }: { client: AnnualReportsClient }) {
   const [list, setList] = useState<Loaded<AnnualReportList>>({ status: 'loading' });
   const [listReads, setListReads] = useState(0);
   const [reading, setReading] = useState({ list: true, report: true });
-  const [chosen, setChosen] = useState<{ definition?: string; year?: string }>({});
+  const [chosen, setChosen] = useState<Chosen>({});
   const [preview, setPreview] = useState<PreviewRead | null>(null);
   const [reads, setReads] = useState(0);
   const [tab, setTab] = useState<Tab>('statements');
@@ -95,8 +110,16 @@ function Report({ client }: { client: AnnualReportsClient }) {
   const onUnsaved = useCallback<OnUnsaved>((work, value) => setUnsaved((before) => (before[work] === value ? before : { ...before, [work]: value })), []);
   const dirty = unsaved.mapping || unsaved.comparatives;
   /** The report form or fiscal year chosen while something is unsaved: it waits for the person's answer. */
-  const [asked, setAsked] = useState<{ definition?: string; year?: string } | null>(null);
-  const choose = (next: { definition?: string; year?: string }) => (dirty ? setAsked(next) : setChosen((c) => ({ ...c, ...next })));
+  const [asked, setAsked] = useState<Chosen | null>(null);
+  const choose = (next: Chosen) => (dirty ? setAsked(next) : move(next));
+  const move = (next: Chosen) => {
+    setAsked(null);
+    setChosen((c) => ({ ...c, ...next }));
+  };
+  // Saved while the question was open: nothing would be lost, so it goes on, as the guard of links does.
+  useEffect(() => {
+    if (asked !== null && !dirty) move(asked);
+  }, [asked, dirty]);
   const question = { title: t('annualReport.leave.title'), message: t('annualReport.leave.message'), area: '.page' };
 
   useEffect(() => {
@@ -108,7 +131,11 @@ function Report({ client }: { client: AnnualReportsClient }) {
     };
     setReading((r) => ({ ...r, list: true }));
     client.listAnnualReports(company.id, abort.signal).then(
-      (value) => put(() => ({ status: 'loaded', value })),
+      (value) => {
+        put((before) => ({ status: 'loaded', value: withEarlier(before, value) }));
+        // The year and form shown first are chosen: a list read again in another order does not move the page (#988).
+        if (!abort.signal.aborted) setChosen((c) => ({ definition: c.definition ?? value.definitions[0]?.code, year: c.year ?? byUse(value.fiscalYears)[0]?.start }));
+      },
       (error: unknown) => put((before) => failed(before, failureOf(error))),
     );
     return () => abort.abort();
@@ -176,10 +203,7 @@ function Report({ client }: { client: AnnualReportsClient }) {
       <LeaveDialog
         open={asked !== null}
         onStay={() => setAsked(null)}
-        onLeave={() => {
-          setChosen((c) => ({ ...c, ...asked }));
-          setAsked(null);
-        }}
+        onLeave={() => asked !== null && move(asked)}
         {...question}
       />
       {list.status === 'loading' && <p className="muted">{t('app.loading')}</p>}
