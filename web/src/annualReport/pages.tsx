@@ -22,7 +22,8 @@ import { REPORTING_READ } from '../reports/common';
 import { useSession } from '../shell/session';
 import { useDocumentTitle } from '../shell/useDocumentTitle';
 import { labelIn, periodText } from '../vatReturns/format';
-import { newId } from '../views/formValues';
+import { oneId, outcomeOf, sessionBoundIds, spendsIds } from '../views/commandIds';
+import { ApprovalNotice } from '../widgets/ApprovalNotice';
 import { NO_AUTOFILL } from '../widgets/noAutofill';
 import { ComparativesTab } from './ComparativesTab';
 import { ConfirmDialog, MessageList, RECORD_FILING, SelectField, SET_COMPARATIVES, SET_MAPPING, type NextAction } from './common';
@@ -204,6 +205,8 @@ function Report({ client }: { client: AnnualReportsClient }) {
 
 /** A filing simulated and waiting for the person's confirmation. */
 interface PendingFiling {
+  /** The payload without its id: what its command id is bound to (commandIds.ts). */
+  key: string;
   payload: { commandId: string; definition: string; fiscalYearStart: string; on: string; expectedHash: string };
   fileName: string;
   /** The number the simulated event has; the committed one is told afterwards. */
@@ -267,9 +270,12 @@ function YearReport({
   const [focusedAccount, setFocusedAccount] = useState<FocusedAccount | null>(null);
   const [pending, setPending] = useState<PendingFiling | null>(null);
   const [recorded, setRecorded] = useState<string | null>(null);
+  /** The filing a policy rule held for a person's approval (#812): its approval id; nothing is recorded yet. */
+  const [waiting, setWaiting] = useState<string | null>(null);
   const [refused, setRefused] = useState<readonly TypedError[]>([]);
   const [requestFailed, setRequestFailed] = useState<'annualReport.requestFailed' | 'annualReport.reportChanged' | 'record.downloadFailed' | null>(null);
   const [busy, setBusy] = useState(false);
+  const filingIds = sessionBoundIds(commands, `${company.id}:${RECORD_FILING}`, oneId);
 
   const { definition, file, on } = preview;
   const { start } = preview.fiscalYear;
@@ -292,6 +298,7 @@ function YearReport({
     setRefused([]);
     setRequestFailed(null);
     setRecorded(null);
+    setWaiting(null);
   }
 
   /** The buttons this page handles itself (AR60); any other suggestion opens its command's form. */
@@ -363,12 +370,20 @@ function YearReport({
   async function startFiling() {
     if (busy || file === null) return;
     clearMessages();
-    const payload = { commandId: newId(), definition, fiscalYearStart: start, on, expectedHash: file.sha256 };
+    const body = { definition, fiscalYearStart: start, on, expectedHash: file.sha256 };
+    // Recording the same filing again while it waits for approval (or after no answer), also after leaving the page, is
+    // the same command: the same id, so the server answers the same approval and never records it twice (#812). The
+    // filings recorded so far are part of it: once one more is recorded, recording the same file again is a new filing,
+    // with a new id (review 2 of #871).
+    const key = JSON.stringify([body, filings.length]);
+    const payload = { commandId: filingIds.for(key), ...body };
     setBusy(true);
     try {
       const result = await commands.simulate(RECORD_FILING, payload, company.id);
-      if (result.status === 'refused') setRefused(result.errors);
-      else setPending({ payload, fileName: file.fileName, filingNo: filingNoOf(result.events) ?? String((latest?.filingNo ?? 0) + 1), failed: false, uploaded: false });
+      if (result.status === 'refused') {
+        if (spendsIds(result.errors)) filingIds.spend(key);
+        setRefused(result.errors);
+      } else setPending({ key, payload, fileName: file.fileName, filingNo: filingNoOf(result.events) ?? String((latest?.filingNo ?? 0) + 1), failed: false, uploaded: false });
     } catch {
       setRequestFailed('annualReport.requestFailed');
     } finally {
@@ -380,10 +395,17 @@ function YearReport({
     if (pending === null || busy) return;
     setBusy(true);
     try {
+      filingIds.send(pending.key);
       const result = await commands.execute(RECORD_FILING, pending.payload, company.id);
+      filingIds.settle(pending.key, outcomeOf(result), result.approvalId);
       setPending(null);
       if (result.status === 'refused') {
         setRefused(result.errors);
+        return;
+      }
+      if (result.status === 'pending-approval') {
+        // Held for approval (#812): the filing is only proposed; nothing is recorded until a person approves it.
+        setWaiting(result.approvalId ?? '');
         return;
       }
       setRecorded(filingNoOf(result.events) ?? pending.filingNo);
@@ -433,6 +455,7 @@ function YearReport({
           {t('annualReport.filing.recorded', { no: recorded })}
         </p>
       )}
+      {waiting !== null && <ApprovalNotice approvalId={waiting || undefined} />}
       {requestFailed !== null && (
         <p className="notice notice-danger" role="alert">
           {t(requestFailed)}

@@ -18,6 +18,7 @@ import { usePagedQuery } from '../views/usePagedQuery';
 import { HistoryTable } from './HistoryTable';
 import { actionsFor, explainTargetFor, formatFieldValue, prefillFor, recordHref, recordTitle, rowRecord } from './recordModel';
 import { EachAction } from './EachAction';
+import { isProblemField, RecordProblem } from './RecordProblem';
 import type { RecordViewProps } from './types';
 
 const isObject = (v: unknown): v is Record<string, unknown> => typeof v === 'object' && v !== null && !Array.isArray(v);
@@ -151,8 +152,12 @@ function LoadedRecord({
   );
   // [Hidden, Warnings] members (production-web.md mechanism 4, PW114): shown as notices above the details, never as a table.
   const warningFields = meta.fields.filter((f) => f.hints?.warnings);
-  const primary = visible.filter((f) => f.hints?.importance === 'primary' && f.type !== 'lines' && !special.has(f.name));
-  const allDetails = visible.filter((f) => f.hints?.importance !== 'primary' && f.type !== 'lines' && !special.has(f.name));
+  // A refusal the record keeps (a record member with a list of stored errors, #748): shown above the details, worded from
+  // the message catalogue, never as a detail.
+  const problemFields = visible.filter(isProblemField);
+  const shownAsDetail = (f: FieldMeta) => f.type !== 'lines' && !special.has(f.name) && !isProblemField(f);
+  const primary = visible.filter((f) => f.hints?.importance === 'primary' && shownAsDetail(f));
+  const allDetails = visible.filter((f) => f.hints?.importance !== 'primary' && shownAsDetail(f));
   const detailByName = new Map(allDetails.map((f) => [f.name, f]));
   const orderedSections = [...(meta.sections ?? [])]
     .map((sec, idx) => ({ sec, idx }))
@@ -235,6 +240,14 @@ function LoadedRecord({
     } catch {
       setDownloadFailed(true);
     }
+  };
+
+  // A warning's or a kept refusal's suggested command: the record's own action for it when it offers one (its prefill
+  // names this record), else the command with nothing filled in.
+  const runSuggested = (name: string) => {
+    const offered = meta.actions?.find((a) => a.command === name && !a.each);
+    const command = commands.find((c) => c.name === name);
+    onAction(offered ?? { command: name, prefill: {} }, offered && command ? prefillFor(offered, command, meta, record, today ?? todayIso()) : {});
   };
 
   const actions = actionsFor(meta, record)
@@ -343,16 +356,13 @@ function LoadedRecord({
               key={`${field.name}-${index}`}
               warnings={[warning]}
               title={null}
-              onSuggestion={(suggestion) => {
-                // The record's own action for the command when it offers one (its prefill names this record), else the
-                // command with nothing filled in.
-                const offered = meta.actions?.find((a) => a.command === suggestion.command && !a.each);
-                const command = commands.find((c) => c.name === suggestion.command);
-                onAction(offered ?? { command: suggestion.command, prefill: {} }, offered && command ? prefillFor(offered, command, meta, record, today ?? todayIso()) : {});
-              }}
+              onSuggestion={(suggestion) => runSuggested(suggestion.command)}
             />
           )),
         )}
+        {problemFields.map((field) => (
+          <RecordProblem key={field.name} field={field} value={values[field.name]} onSuggestion={runSuggested} />
+        ))}
         {meta.document && documents && (
           <DocumentPdfSection
             documentType={meta.document}

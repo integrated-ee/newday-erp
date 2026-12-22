@@ -157,6 +157,10 @@ public sealed class EventContract
 /// <param name="OptionTexts">For an enum whose member carries <see cref="Kernel.OptionAttribute"/>s: each value's labels; <see cref="Options"/> are then written as <c>{ value, label }</c> objects.</param>
 /// <param name="KeepWhenEmpty">True for a list whose empty value keeps what is there (<see cref="Kernel.KeepWhenEmptyAttribute"/>).</param>
 /// <param name="Items">For an array of scalars: the kind of its items and their options; null for an array of objects or any other kind.</param>
+/// <param name="RequiredUnless">
+/// For a member the contract takes absent that must be filled while none of these members of the same record has a value
+/// (<see cref="Kernel.RequiredUnlessAttribute"/>, #468): their JSON names; null otherwise.
+/// </param>
 public sealed record FieldContract(
     string Path,
     string Kind,
@@ -177,7 +181,8 @@ public sealed record FieldContract(
     int? MaxLength = null,
     IReadOnlyDictionary<string, IReadOnlyDictionary<string, string>>? OptionTexts = null,
     bool KeepWhenEmpty = false,
-    FieldItemsContract? Items = null)
+    FieldItemsContract? Items = null,
+    IReadOnlyList<string>? RequiredUnless = null)
 {
     internal static IReadOnlyList<FieldContract> FromSchema(JsonObject schema)
     {
@@ -208,6 +213,12 @@ public sealed record FieldContract(
         if (KeepWhenEmpty)
         {
             json["keepWhenEmpty"] = true;
+        }
+
+        // Only when set, so other fields keep their shape.
+        if (RequiredUnless is not null)
+        {
+            json["requiredUnless"] = new JsonArray([.. RequiredUnless.Select(m => (JsonNode)m)]);
         }
 
         // Only when set, so fields without a reference keep their shape.
@@ -321,7 +332,8 @@ public sealed record FieldContract(
                 member[SchemaGenerator.CustomField] is not null ? member["maxLength"]?.GetValue<int>() : null,
                 kind == "enum" ? optionTexts : null,
                 member[SchemaGenerator.KeepWhenEmpty]?.GetValue<bool>() ?? false,
-                items));
+                items,
+                member[CommandUiHints.RequiredUnless] is JsonArray unless ? [.. unless.Select(m => m!.GetValue<string>())] : null));
 
             if (member["properties"] is JsonObject)
             {

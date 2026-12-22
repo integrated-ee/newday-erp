@@ -8,6 +8,7 @@ import { useI18n } from '../i18n';
 import { cachedResolver, PrincipalProvider } from '../records/principals';
 import { validateView, type ViewDefinition } from '../views/viewDefinition';
 import { byName, currentCompany, firstActive } from './companies';
+import { CREATE_COMPANY, FirstCompany } from './FirstCompany';
 
 const COMPANY_KEY = 'newday.company';
 
@@ -265,7 +266,26 @@ export function SessionProvider({ apiBaseUrl, children }: { apiBaseUrl: string; 
     [client, activeCompany],
   );
 
-  if (failed || (loaded && loaded.companies.length === 0) || (!listed && listFailed)) {
+  // No company the person can work in (#698) is not a failure: the list is the person's own, so there may be companies they
+  // have no access to. One is created here, or the person is told who can help (and may try again or sign out).
+  if (!failed && loaded && loaded.companies.length === 0) {
+    return (
+      <FirstCompany
+        catalog={loaded.catalog}
+        client={client}
+        canCreate={permittedBy(loaded.catalog.commands, userScopes ?? [], null)(CREATE_COMPANY)}
+        onCreated={(created) => {
+          if (created) switchCompany(created);
+          // The app opens with the new company once the list has it; a failed read is the load failure with Try again.
+          client.listCompanies().then(
+            (companies) => setLoaded((loadedNow) => (loadedNow ? { ...loadedNow, companies } : loadedNow)),
+            () => setFailed(true),
+          );
+        }}
+      />
+    );
+  }
+  if (failed || (!listed && listFailed)) {
     return (
       <div className="app-status" role="alert">
         <p>{t('app.loadFailed')}</p>
