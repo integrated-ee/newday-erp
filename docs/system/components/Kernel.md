@@ -184,6 +184,12 @@ in when a schedule runs (#813, below): `create`, `update` and `resume` refuse a 
 `[RequiresSignedInPerson]` (`schedule.command-not-schedulable`, field `steps[i].command`, rule `signed-in-person`;
 `resume` became an instance handler to read the catalog), the runner refuses such a step of a schedule saved earlier
 before it authorises the principal (recorded Refused, no approval asked), and its run context has no `SignedInAt`.
+`approval.approve` and `approval.reject` are never a step either (rule `approval-by-person`, same code and field; decision
+17 of [policy-engine](../../specs/slice-4/policy-engine.md), #921): refused at `create`, `update` and `resume`, and for a
+schedule saved earlier when it runs. A person sees that refusal as for any refused occurrence: an item in the work queue
+(`schedule.open-refusals`, below), and *refused* with the error on the schedule and in its runs. They save the schedule
+without the step (`schedule.update`), or pause it when it was the only one, which also takes the item out of the queue; the
+approval still waits in the queue for a person to decide.
 
 **Feature flags:** `feature.enable`, `feature.disable`, `release-ring.set` (person only, reason required). A command
 whose module or type carries `[Feature]` is refused `feature.not-enabled` before any hook while its feature is off.
@@ -217,7 +223,12 @@ row, rejected approval's outcome or refusal is written there whatever the timing
 company's rules (CEL conditions, `PolicyConditions`) and the consequence classes of the plan's commands, and turns the
 plan into: run silently, run with `notice.raised`, store as `approval.requested` (nothing else commits), or refuse as
 a suggestion (`AutonomyLevel` `SuggestOnly`). An approval runs exactly the stored commands, with their ids, as the
-stored actor on behalf of the approver, within the intersection of both tokens' scopes. Rules and consequence classes
+stored actor on behalf of the person that actor worked for (the approver is named in the policy decision), within the
+scopes that the asker's and the approver's tokens both have. When a stored plan approves another approval (decision 16 of
+[policy-engine](../../specs/slice-4/policy-engine.md), #921), that step runs as whoever asked for the plan, and the kernel
+also holds whoever approves now to four eyes (`approval.self-approval`), a recent sign-in and a person signed in, at every
+depth; the inner commands run within the scopes of their asker, of every asker around them and of the approver. A missing
+or answered inner approval refuses the whole plan and the outer one keeps waiting. Rules and consequence classes
 judge every command the plan runs, sync-reactor follow-ups at any depth included (#562, below). `approval.requested`
 records `requestedBySignedInPerson` (#813): whether the asker was a person signed in now; only then, and only with an
 approver signed in now, does approving run a command declared `[RequiresSignedInPerson]`.

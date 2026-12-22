@@ -167,18 +167,24 @@ internal sealed partial class PolicyHandlers(ModuleCatalog catalog)
         }
 
         var stream = Approvals.Stream(reads.Context.Company, c.ApprovalId);
-        // Four eyes (decision 8): neither the requester nor the person it acted for approves the request.
-        if (Same(approval!.RequestedBy, actor) || (approval.OnBehalfOf is { } onBehalfOf && Same(onBehalfOf, actor)))
-        {
-            return Decision.Refuse(new TypedError(
+        return SelfApproval(approval!, actor) is { } own
+            ? Decision.Refuse(own)
+            : Decision.Emit(stream, new ApprovalApproved(c.ApprovalId, actor));
+    }
+
+    /// <summary>
+    /// Four eyes (decision 8): neither the requester nor the person it acted for approves the request. The refusal, or null.
+    /// The kernel asks it again for whoever approves now when an approval's plan approves another approval (decision 16),
+    /// since that step runs as the person who asked for the plan.
+    /// </summary>
+    internal static TypedError? SelfApproval(ApprovalState approval, Actor approver) =>
+        Same(approval.RequestedBy, approver) || (approval.OnBehalfOf is { } onBehalfOf && Same(onBehalfOf, approver))
+            ? new TypedError(
                 ApprovalErrorCodes.SelfApproval,
                 "You cannot approve your own request, nor one your agent made for you; another person has to.",
                 "approvalId",
-                "four-eyes"));
-        }
-
-        return Decision.Emit(stream, new ApprovalApproved(c.ApprovalId, actor));
-    }
+                "four-eyes")
+            : null;
 
     /// <summary><c>approval.reject</c> (decision 9): nothing of the plan ever runs. The requester may withdraw its own.</summary>
     public static Decision Reject(RejectApproval c, IReadContext reads)

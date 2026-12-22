@@ -201,7 +201,9 @@ the catalog's declared endpoints and reports `Undeclared`, `Unmapped`, `Mismatch
 operation but not mapped with `MapContract`). Contract generation fails on any problem.
 
 **Seams the host fills for the kernel and the contracts surface** (registered by `AddNewDayIdentity` when a database is
-configured): `ICommandAccess` (`CommandAccess`), `ISchedulePrincipals` (`IdentitySchedulePrincipals`), `ICallerContext`
+configured): `ICommandAccess` (`CommandAccess`), `ISchedulePrincipals` (`IdentitySchedulePrincipals`; its
+`RefusalOfAsync` answers for whoever asked for a plan that approves another approval, with their role now; unlike a schedule
+they may run a tenant-level command, #921), `ICallerContext`
 (`IdentityCallerContext`), `ICommandAccessPolicy`, `IReadAccessPolicy`, `ICompanyAccess`, `IPrincipalDirectory`; the
 platform services `IBlobStore` (`LocalFolderBlobStore`; `Storage:Provider` other than `Local` stops start-up) and
 `ISecretStore` (`ConfigurationSecretStore`: secret `x` is configuration `Secrets:x`).

@@ -364,7 +364,8 @@ public static class ScheduleErrorCodes
 
     /// <summary>
     /// A step names a command that cannot be scheduled: a <c>schedule.*</c> command, a company-creating or kernel-internal
-    /// command, or one only a person signed in now may run (<see cref="RequiresSignedInPersonAttribute"/>, rule
+    /// command, a decision on an approval (<c>approval.approve</c>, <c>approval.reject</c>, rule <c>approval-by-person</c>,
+    /// #921), or one only a person signed in now may run (<see cref="RequiresSignedInPersonAttribute"/>, rule
     /// <c>signed-in-person</c>, #813), refused when the schedule is saved, updated, resumed or runs.
     /// </summary>
     [Text("en", "A step names a command that cannot be scheduled.")]
@@ -441,6 +442,24 @@ public interface ISchedulePrincipals
     /// <param name="contractName">The command to run.</param>
     /// <param name="cancellationToken">Cancels the call.</param>
     Task<AccessDecision> AuthorizeAsync(TenantId tenant, CompanyId company, Actor runAs, Actor? onBehalfOf, string contractName, CancellationToken cancellationToken = default);
+
+    /// <summary>
+    /// Whether somebody who is not calling now may run a command in the company: whoever asked for a plan that approves
+    /// another approval, at the moment that plan is approved (spec policy-engine decision 16). The rules of
+    /// <see cref="AuthorizeAsync"/>, except those that hold only for schedules. Null when they may, else the refusal.
+    /// The default asks <see cref="AuthorizeAsync"/>.
+    /// </summary>
+    /// <param name="tenant">The tenant.</param>
+    /// <param name="company">The approval's company.</param>
+    /// <param name="actor">Who asked for the plan.</param>
+    /// <param name="onBehalfOf">The person they acted for, or null.</param>
+    /// <param name="contractName">The command (or route operation).</param>
+    /// <param name="cancellationToken">Cancels the call.</param>
+    async Task<TypedError?> RefusalOfAsync(TenantId tenant, CompanyId company, Actor actor, Actor? onBehalfOf, string contractName, CancellationToken cancellationToken = default)
+    {
+        var decision = await AuthorizeAsync(tenant, company, actor, onBehalfOf, contractName, cancellationToken).ConfigureAwait(false);
+        return decision.Allowed ? null : decision.Error ?? new TypedError(AccessErrorCodes.NotPermitted, $"They may not run '{contractName}'.", rule: "role");
+    }
 }
 
 /// <summary>

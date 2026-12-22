@@ -505,7 +505,7 @@ public sealed record RequestApproval(
     IReadOnlyList<ProposedStep>? FollowUps = null,
     IReadOnlyList<PolicyFactsEntry>? Facts = null) : Command(CommandId), IProvenanceCarrier;
 
-/// <summary>Approves a pending approval: runs its stored commands as their original actor on behalf of the approver.</summary>
+/// <summary>Approves a pending approval: runs its stored commands as their original actor, on behalf of the person that actor worked for.</summary>
 /// <param name="CommandId">The idempotency key.</param>
 /// <param name="ApprovalId">The approval.</param>
 [ContractName("approval.approve")]

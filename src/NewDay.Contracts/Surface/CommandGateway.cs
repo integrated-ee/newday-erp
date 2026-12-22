@@ -1,3 +1,4 @@
+using System.Collections.Immutable;
 using System.Globalization;
 using System.Text.Json;
 using Microsoft.Extensions.DependencyInjection;
@@ -364,7 +365,10 @@ internal static partial class CommandGateway
     /// <summary>
     /// A person approves only what they may run themselves (spec policy-engine decision 13, PE56): every command an
     /// approval in the plan would run is checked with the same access policy as a command call, and its refusal is
-    /// returned before the kernel runs anything. An approval the kernel cannot find is left to the kernel to refuse.
+    /// returned before the kernel runs anything. A stored <c>approval.approve</c> is followed into the approval it names, to
+    /// any depth (decision 16, #921); what that one runs, everyone whose plan approves it must be allowed too, now. One
+    /// refusal per command, in the order they would run. Each approval is followed once and only while it is pending: a
+    /// missing or answered one is left to the kernel to refuse.
     /// </summary>
     private static async Task<TypedError[]> ApproverCeilingAsync(
         IServiceProvider services, Caller caller, ContractSet contracts, IReadOnlyList<Command> commands, CancellationToken cancellationToken)
@@ -377,26 +381,138 @@ internal static partial class CommandGateway
         }
 
         var policy = services.GetRequiredService<ICommandAccessPolicy>();
+        var approveName = ContractNameAttribute.Of(typeof(ApproveApproval));
         var errors = new List<TypedError>();
+        var refused = new HashSet<string>(StringComparer.Ordinal);
+        var followed = new HashSet<Guid>();
+        var askers = new Dictionary<(string Command, Actor Asker, Actor? OnBehalfOf), TypedError?>();
+
+        // Depth first, as the kernel runs them: an approval's commands come right after the step that approves it. A stack of
+        // its own, so that no depth of approvals exhausts the thread's.
+        var steps = new Stack<StoredStep>();
         foreach (var approve in approvals)
         {
-            var row = await state.GetStateAsync(caller.Context.Tenant, Approvals.Stream(caller.Context.Company, approve.ApprovalId), cancellationToken).ConfigureAwait(false);
-            foreach (var step in (row?.State as ApprovalState)?.Steps ?? [])
+            await FollowAsync(approve.ApprovalId, []).ConfigureAwait(false);
+            while (steps.TryPop(out var next))
             {
-                var refusal = contracts.FindCommand(step.Command) is { } contract
-                    ? policy.Check(caller, contract)
-                    : new TypedError(
-                        ContractErrorCodes.UnknownCommand,
-                        $"The approval runs {step.Command}, which no surface offers, so you cannot run it yourself.",
-                        rule: "approver-may-run-the-commands");
-                if (refusal is not null && !errors.Contains(refusal))
+                var name = next.Step.Command;
+                if (!refused.Contains(name) && await RefusalAsync(name, next.Through).ConfigureAwait(false) is { } refusal)
                 {
+                    refused.Add(name);
                     errors.Add(refusal);
+                }
+
+                if (name == approveName && ApprovalOf(next.Step) is { } inner)
+                {
+                    await FollowAsync(inner, next.Through.Add(next.Approval)).ConfigureAwait(false);
                 }
             }
         }
 
         return [.. errors];
+
+        async Task FollowAsync(Guid approvalId, ImmutableList<ApprovalState> through)
+        {
+            if (!followed.Add(approvalId))
+            {
+                return;
+            }
+
+            var row = await state.GetStateAsync(caller.Context.Tenant, Approvals.Stream(caller.Context.Company, approvalId), cancellationToken).ConfigureAwait(false);
+            if (row?.State is ApprovalState { Status: ApprovalStatus.Pending } approval)
+            {
+                foreach (var step in approval.Steps.Reverse())
+                {
+                    steps.Push(new StoredStep(approval, step, through));
+                }
+            }
+        }
+
+        async Task<TypedError?> RefusalAsync(string command, ImmutableList<ApprovalState> through)
+        {
+            if (contracts.FindCommand(command) is not { } contract)
+            {
+                return new TypedError(
+                    ContractErrorCodes.UnknownCommand,
+                    $"The approval runs {command}, which no surface offers, so you cannot run it yourself.",
+                    rule: "approver-may-run-the-commands");
+            }
+
+            // Nobody sends an internal command, whatever the policy says of its name, so nobody approves one either.
+            var own = policy.Check(caller, contract) ?? (contract.Internal
+                ? new TypedError(
+                    AccessErrorCodes.InternalCommand,
+                    $"The command '{contract.Name}' is issued only by the platform itself, never over REST or MCP.",
+                    rule: "internal-command")
+                : null);
+            if (own is not null)
+            {
+                return own;
+            }
+
+            foreach (var outer in through)
+            {
+                if (await AskerRefusalAsync(command, outer).ConfigureAwait(false) is { } theirs)
+                {
+                    return theirs;
+                }
+            }
+
+            return null;
+        }
+
+        // The plan of an outer approval approves the inner one in its asker's name: with the scopes their token had then and
+        // the role they have now. The refusal says what is missing, not who lacks it.
+        async Task<TypedError?> AskerRefusalAsync(string right, ApprovalState outer)
+        {
+            if (outer.Scopes is { } granted
+                && services.GetService<ICommandAccess>()?.RequiredScope(right) is { } scope
+                && !granted.Contains(scope, StringComparer.Ordinal))
+            {
+                return new TypedError(
+                    AccessErrorCodes.MissingScope,
+                    $"The plan approves an approval that needs the scope '{scope}' ('{right}'), which someone who asked for such a plan was not granted.",
+                    rule: scope,
+                    args: new Dictionary<string, string>(StringComparer.Ordinal) { ["command"] = right, ["scope"] = scope });
+            }
+
+            if (services.GetService<ISchedulePrincipals>() is not { } principals)
+            {
+                // No identity store, so there are no roles to have lost (the caller is checked by the same host's policy).
+                return null;
+            }
+
+            var key = (right, outer.RequestedBy, outer.OnBehalfOf);
+            if (!askers.TryGetValue(key, out var refusal))
+            {
+                refusal = await principals.RefusalOfAsync(
+                    caller.Context.Tenant, caller.Context.Company, outer.RequestedBy, outer.OnBehalfOf, right, cancellationToken).ConfigureAwait(false) is { } denied
+                        ? new TypedError(
+                            denied.Code,
+                            $"The plan approves an approval that needs '{right}', which someone who asked for such a plan may not run now.",
+                            rule: denied.Rule)
+                        : null;
+                askers[key] = refusal;
+            }
+
+            return refusal;
+        }
+    }
+
+    /// <summary>A step a pending approval stores, and the approvals around that approval whose plans approve it, outermost first.</summary>
+    private sealed record StoredStep(ApprovalState Approval, ProposedStep Step, ImmutableList<ApprovalState> Through);
+
+    /// <summary>The approval a stored <c>approval.approve</c> names, or null when it no longer reads (the kernel refuses it).</summary>
+    private static Guid? ApprovalOf(ProposedStep step)
+    {
+        try
+        {
+            return step.Input.Deserialize<ApproveApproval>(KernelJson.Options)?.ApprovalId;
+        }
+        catch (Exception e) when (e is JsonException or NotSupportedException or InvalidOperationException or ArgumentException or FormatException)
+        {
+            return null;
+        }
     }
 
     /// <summary>The steps of schedules saved in the plan whose command needs a scope the caller's token was not granted.</summary>
