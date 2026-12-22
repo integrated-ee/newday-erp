@@ -2665,15 +2665,22 @@ Rulings on the test author's questions for M2 (#151), logged on #194:
   - The worker ends its notice run before a notice that waits; by hand such a run is refused
     `production.posting-not-costed`.
   - No amount is lost or counted twice: per account and order the totals are those of a worker that was never behind.
-    The amounts per month are the same too, except for rounding (#894, open; older than this change): when an
-    actual-cost output was reversed, the change of its cost comes back to the order as a notice, and a worker that was
-    behind receives it later than one that was not. A cent can then fall in a neighbouring month.
+    When the postings that waited go first, the amounts per month are the same too, but for rounding (#894, open): when
+    an actual-cost output was reversed, the change of its cost comes back to the order as a notice, and a worker that
+    was behind receives it later than one that was not. Each such notice can move a cent to another month.
+  - In two kinds of backlog more than that can fall in another month, although MF114 asks for the same amounts in every
+    run. Both are older than this change, and the totals are the same there too (#894, open):
+    - A late cost goes before a posting that waits, because it is dated earlier and no notice names that posting. If the
+      posting reverses an output, the output first takes its share of the late cost in its own month, and gives it back
+      in the month of the reversal. A worker that was never behind gives the reversed output nothing of it.
+    - Two outputs of one order at actual cost are reversed. The second takes a share of what the first sends back, and
+      gives it back in the month of its own reversal.
 
   | # | Given | When | Then |
   | --- | --- | --- | --- |
   | MF342 | G-STOCK; the production costing worker is stopped; a K order of 10 consumes SCREW 100 and RESIN 5 of L-R1 on 3 Nov; RESIN's costing sends notice 1, −2.50 | `production.adjust-cost` with `sources` {1, 1}, simulated and executed; then without `sources`, once per date; then {1, 1} again | `production.posting-not-costed` with the order, the posting's document no. and notice 1, nothing written; then the postings are costed; then the notice is applied |
-  | MF343 | Late-cost rule 2. K order MO-1 of 2: RESIN 0.5 taken on 7 Dec, 1 output on 8 Dec (MP-2), costed. The worker is behind when MP-2 is reversed on 12 Jan (KIT sends notice 2, which names the reversal) and 3.00 of freight for the 10 kg of RESIN arrives, dated 30 Nov (notice 3, +0.15, dated 7 Dec) | The worker runs; or, with it stopped, a person sends each batch the order page offers | The reversal is costed first, then notices 2 and 3 are applied. MO-1's WIP 4.15, RESIN 168.85, KIT 0.00; nothing is pending and November to January close |
-  | MF344 | MF343 with a consumption of SCREW 5 on 10 Jan before the reversal | As MF343 | Both postings are costed before notice 2; the amounts per month and account are those of a worker that was never behind |
+  | MF343 | Late-cost rule 2. K order MO-1 of 2: RESIN 0.5 taken on 7 Dec, 1 output on 8 Dec (MP-2), costed. The worker is behind when MP-2 is reversed on 12 Jan (KIT sends notice 2, which names the reversal) and 3.00 of freight for the 10 kg of RESIN arrives, dated 30 Nov (notice 3, +0.15, dated 7 Dec) | The worker runs; or, with it stopped, a person sends each batch the order page offers | The reversal is costed first, then notices 2 and 3 are applied. MO-1's WIP 4.15, RESIN 168.85, KIT 0.00; December has 2.00 in finished goods and 2.15 in WIP, and January takes the 2.00 back into WIP; nothing is pending and November to January close |
+  | MF344 | MF343 with another posting before the reversal: (a) SCREW 5 on 10 Jan; (b) RESIN 0.5 from another location on 20 Dec, which has a notice of its own, sent before KIT's | As MF343 | (a) Both postings are costed before notice 2. (b) The RESIN is costed, then its notice applied, then the reversal costed, then the other notices applied. The amounts per month and account are those of a worker that was never behind |
   | MF345 | T orders MO-1 and MO-2 with November CNC time and one output each; OH-CNC `fixed`; the worker is behind when MO-1 takes RESIN on 3 Dec (notice 1 names that posting) | `SettleEndedPeriodsAsync(2026-12-05)` settles November's fixed overhead (MO-1's notice 2, dated 30 Nov) and costs both orders | MO-1's posting of 3 Dec is costed first, then its notices 1 and 2; MO-2 is costed and settled too; November closes |
   | MF346 | As MF345, but MO-1's inbox holds a notice of a line it never posted (a bug) | The pass; and an event that reaches both orders | MO-2 is costed and settled; the failure is thrown at the end and names MO-1 |
 - **E15 (review of PR #509: scenarios MF268–MF274).** The review found gaps no scenario covered. MF250–MF267 are taken

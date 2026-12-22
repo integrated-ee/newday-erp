@@ -267,8 +267,9 @@ What is built of increment M2 (spec [manufacturing](../../specs/manufacturing.md
   answers the worker's and the order page's next batch (`ProductionCostingWorker.NextBatch`; `nextFromVersion` and
   `nextSources` of the production-order record) and the command's `production.source-pending` guard, so the command accepts
   every batch that is offered (unless no period takes it). The worker ends its notice run before a notice that waits. A
-  worker that was behind ends with the same totals per account and order as one that never was; a cent of rounding can
-  still land in another month (#894).
+  worker that was behind ends with the same totals per account and order as one that never was. Per month a
+  rounding cent can differ, and more in two cases (#894, open; all of it older than #879's fix): a late cost goes before a
+  waiting reversal that no notice names, or one backlog reverses two actual-cost outputs of an order.
 - **The period-end variance pass** (#597, decision 91; spec *Amendment: month-end settlement and the WIP row*, A1).
   Workers have no clock, so `ProductionCostingWorker.SettleEndedPeriodsAsync(today)` is called by the host. For every
   company the worker has handled an event of (plus, from the host, every company with a
