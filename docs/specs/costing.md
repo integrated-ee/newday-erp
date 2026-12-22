@@ -353,7 +353,8 @@ COST76 and COST78–COST82 hold on both kernels, and COST78 also with two worker
 again to new workers changes nothing. A property over random histories proves point 6.
 
 **It never writes what a posting locks, and never reads it.** A `cost.adjust` commit:
-- writes only its cost stream, its cost movement rows, the journal and the `CA` series;
+- writes only its cost stream, its cost movement rows, the journal, the `CA` series and, since #771 (ADR 0064), the close
+  row `inventory.cost-reached` of its item and location, which no posting writes;
 - reads only its cost stream, cost movement rows, stock movement rows, the item record, the inventory setup, the period
   calendar and the series.
 
@@ -367,19 +368,23 @@ every `cost.adjust` in the tests (COST71).
   provisional value plus the adjustment total, which is the actual value once nothing is pending.
 - **Close blocker `cost.pending`** is hard, raised through `PeriodSlots.CloseBlockers`
   (`docs/specs/slice-4/period-close.md`).
-  - **What it reads.** For the period [start, end], the provider reads the directory `stock.directory/{company}` with
-    `Get`. For each item and location, it reads the cost stream with `Get` (position p), and the movement row p + 1
-    with `Use(row, r => r is not null && r.Date <= end)`. It never reads `stock/…`.
+  - **What it reads** (*corrected with #771, ADR 0064; before it, the cost stream and the movement row p + 1 of every item
+    and location in the directory*). For the period [start, end], the provider reads the directory
+    `stock.directory/{company}` with `Get`, and the close rows of ADR 0064, which tell the items and locations with costing
+    work left. It reads nothing of the others. Of each of these it reads the first movement row past the last one the close
+    rows know to be costed, by its date. When that is dated after `end`, and no forwarding page or notice is left, nothing
+    there is pending in the period. Otherwise it reads the cost stream with `Get` (position p), the movement row p + 1 by
+    its date, and the cost inbox with `Get` when a notice waits. It never reads `stock/…`.
   - **When it blocks.** Dates within a stream never decrease (`inventory.md`, decision 1), so that one row decides. If
     the row exists and is dated on or before `end`, it blocks.
   - **The blocker:** subject `{itemNo}:{locationCode}`; args `item`, `location`, `date` (that row's date) and
     `version` (p + 1); rule `cost-adjusted`; suggestion `cost.adjust` with `itemNo` and `locationCode`.
-  - **Concurrency.** A batch that moves the position, a new item and location's first movement (which writes the
-    directory), or a movement that creates row p + 1 invalidates the close's read set, so the close reruns (PC9).
-    Ordinary postings to a stream that is already pending write none of these, so they never rerun it. A movement
-    dated after `end` sets `Use` false, so it does not block.
-- The close reads every item and location once: O(item × location) states, once per close. That is acceptable for the
-  pilots (open question 8).
+  - **Concurrency.** A batch, a notice, a new item and location's first movement (which writes the directory), or a
+    movement that makes an item and location pending invalidates the close's read set, so the close reruns (PC9).
+    Ordinary postings to one that is already pending change no answer the close has read, so they never rerun it. A
+    movement dated after `end` does not block.
+- The close reads the items and locations with costing work left, not all of them (*#771, ADR 0064; before it, O(item ×
+  location) states once per close, open question 8*).
 
 ### Read models
 
@@ -488,7 +493,7 @@ Given **G10**: SHOP: ST-1 2 Nov F 10 × 2.00 (20.00); ST-2 3 Nov F 10 × 3.00 (3
 | # | Part | Given | When | Then |
 | --- | --- | --- | --- | --- |
 | COST70 | B | The shipped distribution | Generate contracts | `cost.adjust` in REST, MCP (`cost_adjust`) and UI metadata, with en and et labels. Properties `commandId, fromVersion, itemNo, locationCode, toVersion`, required `commandId, itemNo, locationCode`. Scope `cost.adjust`. Event `cost.applied`. Reads `cost.layers` and `cost.pending`. Every new error code has en and et texts and next steps. `item.create` now accepts `fifo` |
-| COST71 | B | Every `cost.adjust` commit and every `period.close` in the test suites | Inspect the read set and the write set | `cost.adjust` writes only `cost/…`, `cost-movement/…`, journal lines and the `CA` series. It reads only `cost/…`, `cost-movement/…`, `stock-movement/…`, the item record, the inventory setup, the period calendar and series. `period.close` reads the directory, `cost/…` and `stock-movement/…` for inventory. Neither reads or writes a `stock/…`, `stock-serial/…`, `stock-lot/…` or `stock-document/…` key |
+| COST71 | B | Every `cost.adjust` commit and every `period.close` in the test suites | Inspect the read set and the write set | `cost.adjust` writes only `cost/…`, `cost-movement/…`, journal lines and the `CA` series (since #771 the kernel also folds the close row `inventory.cost-reached` from it, ADR 0064). It reads only `cost/…`, `cost-movement/…`, `stock-movement/…`, the item record, the inventory setup, the period calendar and series. `period.close` reads for inventory the directory, the close rows of ADR 0064 (#771) and, of the items and locations these list, `cost/…`, `stock-movement/…` and the cost inbox. Neither reads or writes a `stock/…`, `stock-serial/…`, `stock-lot/…` or `stock-document/…` key |
 | COST72 | B | **Load scenario** (run on demand with the load tests, not in CI). PostgreSQL: F at SHOP, 100 issues/s for 60 s with receipts in between, and the worker running | Inspect every rerun | No rerun's changed read is a `cost/…`, `cost-movement/…` or `CA` key: postings rerun only because of other postings on the same stock stream. Cost pending clears within 5 s of the load stopping |
 | COST73 | B | Any committed history | Redeliver every `stock.movement-posted`, `cost.applied` and period event to the worker | Only skipped events (version at or below the position), duplicates, `cost.stale-batch` and `cost.up-to-date`; no `cost.adjust` with `fromVersion` > `toVersion` is ever sent. The business fingerprint (as COST37) does not change |
 | COST74 | B | A `cost.adjust` refused for a reason the loop does not handle (injected) | The worker | It stops for that item and location and logs the typed error. The item and location stays pending, and `cost.pending` and the close blocker list it. The next movement or period event retries it |
@@ -584,7 +589,8 @@ The spike's broken variants carry over as tests that must each fail a check:
 8. **The close reads every item and location.** That is fine for the reseller pilots, which have hundreds to a few
    thousand items. *Recommendation: add a pending index when a tenant passes about 10,000 item-locations, or when
    close takes over a second. The index would be a list of streams with a movement row past their cost position,
-   maintained without a row that both sides write.*
+   maintained without a row that both sides write.* *Done in #771 (ADR 0064): the last movement posted and the last one
+   costed are kept in rows of their own, each written by one side, and the close compares them.*
 
 ## Labels
 

@@ -148,7 +148,8 @@ The specs record these. The numbered decisions below were made in the specs and 
       `Use(row, r => r is not null && r.Date <= end)`.
     - It never reads `stock/…`, so ordinary postings to an already pending stream never rerun the close. Costing never
      invalidates a posting's read set either; the only shared wait is the short row lock on `account_period_balance`.
-    - It is O(item × location) per close. A pending index is deferred.
+    - It is O(item × location) per close. A pending index is deferred. *(Amended by ADR 0064, #771: the close finds the
+      pending items and locations by rows of its own and reads this of them alone.)*
 
 11. **Numbering.**
     - All stock documents use one series, `ST`.
