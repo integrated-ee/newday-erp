@@ -65,6 +65,7 @@ public static partial class ContractEndpoints
         services.TryAddSingleton<ICommandAccessPolicy, AllowAllCommandAccess>();
         services.TryAddSingleton<IReadAccessPolicy, AllowAllReadAccess>();
         services.TryAddSingleton<ICompanyAccess, AllCompaniesInDevelopment>();
+        services.TryAddSingleton<ISearchTypeAccess, AllSearchTypesReadable>();
         services.TryAddSingleton<ITenantContractOverlay, CustomFieldContractOverlay>();
         services.TryAddSingleton<IPrincipalDirectory, DevelopmentPrincipalDirectory>();
 

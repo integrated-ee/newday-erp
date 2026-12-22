@@ -62,7 +62,7 @@ public enum ReadTarget
 /// <param name="Type">Its JSON Schema type.</param>
 public sealed record ReadRouteParameter(string Name, string Description, string Type = "string");
 
-/// <summary>The seven generic read routes, in the table order of spec mcp-parity decision 3.</summary>
+/// <summary>The eight generic read routes, in the table order of spec mcp-parity decision 3, then <c>search</c> (spec global-search).</summary>
 public static class ReadRoutes
 {
     private const string ReadAccess = "The caller may not read the books of this company (auth.not-permitted).";
@@ -71,7 +71,7 @@ public static class ReadRoutes
     private const string Unavailable = "No kernel is configured on this server (read.not-available).";
     private const string Redacted = " Members listed in `redacted` hold text from outside the company and are hidden from agents.";
 
-    /// <summary>Every generic read route, in decision 3's table order.</summary>
+    /// <summary>Every generic read route, in decision 3's table order, then <c>search</c>.</summary>
     public static IReadOnlyList<ReadRoute> All { get; } =
     [
         new("GET", ReadPaths.Companies, "list_companies", "Companies",
@@ -145,6 +145,19 @@ public static class ReadRoutes
                 new(403, "The caller may not read the records of this company."),
                 new(404, "The record belongs to another company (explain.not-found)."),
                 new(503, "No history service is configured (explain.not-available)."),
+            ],
+        },
+        new("GET", ReadPaths.Search, "search", "Search records",
+            "Finds records of the caller's company by number, code or name when you do not know their type or id: per record type the best hits (exact, then prefix, then word) with the `id` that `get_record` takes, a title and a detail; `more` true when the type may hold more hits than shown. A type with no `hits` and `more` true was not searched to the end: the record may exist, so do not conclude that it is missing. A longer text alone does not help: names, e-mail addresses and personal codes are looked up by their first three characters. Try another word of the name (added or alone), the record's whole number, a legal person's whole registration or VAT number, or `query` the type's list with the same `q`, page by page to the end (the list does not search e-mail addresses). To list or filter one type use `query`.",
+            typeof(SearchReadInput), typeof(SearchResponse))
+        {
+            RestDescription = "Finds records of the caller's company by number, code or name over every record type the UI metadata's records mark searchable: per record type the best hits (exact, then prefix, then word) with the id GET /records/{entity}/{id} takes, a title and a detail; more is true when the type may hold more hits than shown. A type with no hits and more true was not searched to the end, and the record may exist. A longer text alone does not help: names, e-mail addresses and personal codes are looked up by their first three characters. Another word of the name, the record's whole number, a legal person's whole registration or VAT number, or the type's list with the same q, read to its last page, can find it (the list does not search e-mail addresses). A type without a group has no match. The answer is not paged.",
+            Refusals =
+            [
+                new(400, "The text is too short or too long (search.query-too-short, search.query-too-long), a type the caller cannot search (search.unknown-type), a bad limit (query.invalid-paging), a parameter given twice (query.repeated-filter) or not known (query.unknown-filter), or no company named (auth.company-required)."),
+                new(401, NotSignedIn),
+                new(403, ReadAccess),
+                new(503, Unavailable),
             ],
         },
     ];

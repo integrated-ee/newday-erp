@@ -80,7 +80,7 @@ approved by Villem on 5 Dec 2026 (*Villem's answers*).
 
 3. **[orchestrator] The generic read routes are declared once, and REST and MCP use the declaration.**
    - `NewDay.Contracts.ReadRoutes` lists `ReadRoute(string Method, string Path, string ToolName, string Title, string
-     Description, Type Input, Type Response)` for each of the seven generic read routes. `ReadEndpoints.Map` maps each from its declaration with
+     Description, Type Input, Type Response)` for each of the generic read routes: seven here, eight since 22 Dec 2026 (#122, docs/specs/global-search.md). `ReadEndpoints.Map` maps each from its declaration with
      `MapRead(route, handler)`, which sets the route name to `ToolName`. Today's paths stay; the route names become the
      tool names, so `run_query` becomes `query` and `lookup`, `get_record`, `list_companies`, `get_queue`,
      `get_principal` stay (`get_history` was already the history route's name):
@@ -94,6 +94,7 @@ approved by Villem on 5 Dec 2026 (*Villem's answers*).
      | `GET /lookup/{entity}` | `lookup` | `LookupReadInput(string Entity, string? Q, int? Limit, IReadOnlyDictionary<string, IReadOnlyList<string>>? Params)` |
      | `GET /principals/{id}` | `get_principal` | `PrincipalReadInput(string Id)` |
      | `GET /history/{category}/{key}` | `get_history` | `HistoryReadInput(string Category, string Key)` |
+     | `GET /search` (#122) | `search` | `SearchReadInput(string Q, string? Types, int? Limit)` |
 
    - **Path and query from the record.** A member named like a path parameter goes into the path; every other member
      is a query parameter of the same name; `params` entries are added as query parameters as they are (a filter

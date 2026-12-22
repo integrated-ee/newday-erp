@@ -281,6 +281,13 @@ public interface IModuleBuilder
         where TState : class =>
         ListIndex<TState>(name, version, category, (stream, state) => entries(stream, state, TextCollation.Invariant));
 
+    /// <summary>
+    /// Registers a search source: how the records of one type are found by global search (docs/specs/global-search.md).
+    /// The entity must be a record type registered with a record read on the same category, and has one source.
+    /// </summary>
+    /// <param name="definition">The source.</param>
+    IModuleBuilder Search(SearchDefinition definition);
+
     /// <summary>Registers a defaulter for a command type (any module may add one).</summary>
     /// <typeparam name="TCommand">The command type.</typeparam>
     /// <param name="defaulter">The defaulter.</param>
