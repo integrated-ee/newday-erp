@@ -407,8 +407,8 @@ decided on 16 Dec 2026 to keep the limit and split the large plans.
         statuses and voiding in pages. That is too much machinery for a rare case (see the alternatives).
       - Here the only new contract is one error code, and the only new code is a pure helper, a loop in the upload and a
         tie-break in the statement balance read.
-    - **Why 500.** A plan of 500 lines whose lines read nothing for their proposals is 1,009 names: 500 entries, 500
-      reference rows and 9 fixed. A line that proposes an invoice by its structured reference costs about 4 names
+    - **Why 500.** A plan of 500 lines whose lines read nothing for their proposals is 1,010 names: 500 entries, 500
+      reference rows and 10 fixed (9 before #773 added the company's open-set row; measured again on 22 Dec 2026). A line that proposes an invoice by its structured reference costs about 4 names
       (entry, reference row, payment reference row, open item), so a plan of 500 such lines is about 2,010.
     - **Within decision 17's rule, for ordinary statements.** Statements like these stay at or under about 2,500 names, so
       the default limit of 5,000 stays at least twice the largest plan.
@@ -748,6 +748,10 @@ Everything else is new (B110–B128). B10–B21, B99, BW60–BW67 and IN70–IN8
 - **Balance read limit.** The same-day tie-break sees the newest 20 statements. For a file of more than 20 parts ending
   the same day (more than 10,000 lines), the account's statement balance may come from a part below the highest.
 - **Inbox files over 500 lines** are uploaded by a person; the inbox does not import them.
-- **The period-close warning** (`BankCloseWarnings`, BW70) still reads every entry booked in the period. A month of more
-  than about 4,900 bank entries is refused at `period.close`. This is listed in #318's Known limits and is not changed
-  here.
+- **The period-close warning** (`BankCloseWarnings`, BW70) reads one row per company and no entry stream (#773): how many
+  entries each bank account has open on each booking date (`bank.open-entry-counts`, #867). Cleared entries cost the
+  close nothing (`BankCloseOpenSetPostgresTests` closes a month of 542 entries under a footprint limit of 150), and the
+  row grows with the booking dates that have open entries, not with the entries. Every command that opens or clears an
+  entry rewrites the row; the measured cost is in `docs/system/components/Modules.Banking.md`, Known limits. An entry
+  imported by an app server of the previous release during a rolling deploy is not counted until the projections are
+  rebuilt (#826).
