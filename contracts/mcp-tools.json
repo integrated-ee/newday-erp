@@ -53141,6 +53141,49 @@
       }
     },
     {
+      "name": "search",
+      "title": "Search records",
+      "description": "Finds records of the caller's company by number, code or name when you do not know their type or id: per record type the best hits (exact, then prefix, then word) with the `id` that `get_record` takes, a title and a detail; `more` true when the type may hold more hits than shown. A type with no `hits` and `more` true was not searched to the end: the record may exist, so do not conclude that it is missing. A longer text alone does not help: names, e-mail addresses and personal codes are looked up by their first three characters. Try another word of the name (added or alone), the record's whole number, a legal person's whole registration or VAT number, or `query` the type's list with the same `q`, page by page to the end (the list does not search e-mail addresses). To list or filter one type use `query`. Reading only: calling it changes nothing.",
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "q": {
+            "title": "Q",
+            "description": "Search text, 2 to 100 characters: a number, a code, or the start of a name or of a word in it. Case and accents do not matter.",
+            "type": "string"
+          },
+          "types": {
+            "title": "Types",
+            "description": "Record types to search, separated by commas, e.g. customer,vendor; without it every type you may search. Searchable: customer, vendor.",
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "limit": {
+            "title": "Limit",
+            "description": "Hits per record type, 1 to 20 (default 5).",
+            "type": [
+              "integer",
+              "null"
+            ],
+            "minimum": 1,
+            "maximum": 20
+          }
+        },
+        "required": [
+          "q"
+        ],
+        "additionalProperties": false
+      },
+      "annotations": {
+        "readOnlyHint": true,
+        "destructiveHint": false,
+        "idempotentHint": true,
+        "openWorldHint": false
+      }
+    },
+    {
       "name": "describe_read",
       "title": "Describe a list, record or lookup",
       "description": "What a list (kind query: its columns, filters, ranges, search and sortable columns), a record type (kind record: its fields, related lists and history) or a lookup (kind lookup: its filters) offers, with its labels in each language the catalog carries: the entry of the UI metadata for this caller. Columns flagged untrusted hold text from outside the company: they are hidden from agents and cannot be searched or sorted. Reading only: calling it changes nothing.",
