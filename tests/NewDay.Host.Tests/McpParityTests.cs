@@ -32,7 +32,7 @@ public sealed class McpParityTests
     private static CancellationToken Ct => TestContext.Current.CancellationToken;
 
     /// <summary>
-    /// Interim allow-list entries: none. Increment 2 turned decision 3's seven generic reads and decision 6's four routes
+    /// Interim allow-list entries: none. Increment 2 turned decision 3's generic reads and decision 6's four routes
     /// into tools, increment 3 decision 5's three uploads, so the allow-list is decision 9's permanent list only.
     /// </summary>
     private static readonly (string Method, string Path)[] Interim = [];
@@ -47,6 +47,7 @@ public sealed class McpParityTests
         ("GET", "/lookup/{entity}", "lookup"),
         ("GET", "/principals/{id}", "get_principal"),
         ("GET", "/history/{category}/{key}", "get_history"),
+        ("GET", "/search", "search"), // docs/specs/global-search.md (#122)
     ];
 
     /// <summary>Decision 9's permanent entries that every host maps, by method and path.</summary>
@@ -96,6 +97,7 @@ public sealed class McpParityTests
         ("GET", "/lookup/{entity}"),
         ("GET", "/principals/{id}"),
         ("GET", "/history/{category}/{key}"),
+        ("GET", "/search"),
         ("GET", "/bank/payment-files/{fileId}"),
         ("GET", "/attachments/{id}/content"),
         ("POST", "/documents/{documentType}/{number}/preview"),

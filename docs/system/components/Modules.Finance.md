@@ -106,6 +106,9 @@ the home count of pack updates.
 projection of party records; rows keyed `{company}:{registration|vat}:{sha256 of comparison key}` hold the parties
 that have that number now. Natural persons' numbers are not indexed. Duplicate warnings name at most 10 holders
 (`MaxHolders`).
+`PartyNumberIndex.FindAsync` reads the two rows of a typed number (registration, VAT) outside a command and gives the
+parties' streams: the exact match of the global search's customer and vendor sources
+([global-search](../../specs/global-search.md) decision 5, #122).
 
 ## Commands
 

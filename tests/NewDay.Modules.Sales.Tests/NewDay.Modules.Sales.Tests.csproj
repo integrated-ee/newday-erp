@@ -14,6 +14,9 @@
     <Compile Include="..\NewDay.Localization.EE.Tests\EstonianAlphabetModel.cs" Link="Collation\EstonianAlphabetModel.cs" />
     <!-- The tests' own model of the printed buyer address (invoice-logo-and-address A, #503), shared with the finance and documents tests. -->
     <Compile Include="..\NewDay.Modules.Finance.Tests\BuyerAddressModel.cs" Link="BuyerAddress\BuyerAddressModel.cs" />
+    <!-- The toy record types and the search kit of docs/specs/global-search.md (#122), shared with the kernel's tests. -->
+    <Compile Include="..\NewDay.Kernel.Tests\Toy\SearchToyModules.cs" Link="Search\SearchToyModules.cs" />
+    <Compile Include="..\NewDay.Kernel.Tests\Toy\SearchKit.cs" Link="Search\SearchKit.cs" />
   </ItemGroup>
 
 </Project>

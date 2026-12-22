@@ -4,15 +4,18 @@ using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.DependencyInjection.Extensions;
 using Microsoft.Extensions.Logging;
 using Microsoft.Extensions.Options;
+using NewDay.ServiceDefaults;
 
 namespace NewDay.Host;
 
 /// <summary>
-/// Keeps invite link keys out of every log (#264, spec <c>docs/specs/platform-hooks-invites.md</c> Q17 and open
+/// Keeps invite link keys and search text out of every log (#264, spec <c>docs/specs/platform-hooks-invites.md</c> Q17 and open
 /// question 16). ASP.NET Core's request logs write the full URL, query string included, and an invite link carries
 /// its key there (<c>/account/invitation?…&amp;key=…</c>). The host's logger factory is wrapped so every message and
 /// every structured value has the value of a <c>key</c> query parameter (plain or URL-encoded) replaced by
-/// <see cref="Mask"/> before any provider sees it, at every level and category, whatever filters a provider sets.
+/// <see cref="Mask"/> before any provider sees it, at every level and category, whatever filters a provider sets. The
+/// value of a <c>q</c> parameter is masked the same way (<see cref="SearchTextRedaction"/>, docs/specs/global-search.md
+/// GS46): it can be a person's name or personal code.
 /// </summary>
 internal static partial class LogRedaction
 {
@@ -39,13 +42,13 @@ internal static partial class LogRedaction
         {
             throw new InvalidOperationException(
                 $"The logger factory is {factory.GetType().FullName}, not the host's redacting one: something registered its own ILoggerFactory after "
-                + "NewDayHost.CreateBuilder, and invite link keys would reach the logs. Add logging providers (ILoggerProvider) instead of replacing the factory.");
+                + "NewDayHost.CreateBuilder, and invite link keys and search text would reach the logs. Add logging providers (ILoggerProvider) instead of replacing the factory.");
         }
     }
 
-    /// <summary>The text with the value of every <c>key</c> query parameter masked; the same instance when there is none.</summary>
+    /// <summary>The text with the value of every <c>key</c> and <c>q</c> query parameter masked; the same instance when there is none.</summary>
     internal static string Redact(string text) =>
-        text.Contains("key", StringComparison.OrdinalIgnoreCase) ? KeyParameter().Replace(text, Mask) : text;
+        SearchTextRedaction.Redact(text.Contains("key", StringComparison.OrdinalIgnoreCase) ? KeyParameter().Replace(text, Mask) : text);
 
     /// <summary>
     /// The value of a <c>key</c> query parameter: after <c>?key=</c> or <c>&amp;key=</c>, or their URL-encoded forms

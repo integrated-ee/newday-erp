@@ -4,6 +4,7 @@ using System.Text.Json.Nodes;
 using Microsoft.AspNetCore.TestHost;
 using ModelContextProtocol.Client;
 using ModelContextProtocol.Protocol;
+using NewDay.Kernel;
 using static NewDay.Contracts.Tests.JsonRead;
 
 namespace NewDay.Contracts.Tests;
@@ -11,8 +12,8 @@ namespace NewDay.Contracts.Tests;
 /// <summary>
 /// docs/specs/mcp-parity.md MP106 (#578 increment 2): agent-redaction AR100's sweep with every MCP tool. Over the same
 /// format-driven sentinel world, G (the agent) and P-MCP (P's own token on MCP) call every generic read tool for every
-/// query (with and without <c>q</c>, every sortable column), every lookup, every record the lists name and its history,
-/// <c>describe_read</c> for every query, record and lookup, <c>list_companies</c>, <c>get_queue</c>, and every read-only
+/// query (with and without <c>q</c>, every sortable column), every lookup, <c>search</c> for every searchable type, every record the lists name and its history,
+/// <c>describe_read</c> for every query, record and lookup, <c>list_companies</c>, <c>get_queue</c>, <c>get_principal</c>, and every read-only
 /// declared tool that takes no argument. No untrusted sentinel may appear in any result (structured content or text).
 /// </summary>
 public sealed partial class AgentRedactionRestTests
@@ -56,6 +57,16 @@ public sealed partial class AgentRedactionRestTests
             calls.Add(("describe_read", new JsonObject { ["kind"] = "lookup", ["name"] = lookup.Entity }));
         }
 
+        // search (global-search GS61): over all types and each type alone, by the sentinels' own text and by the two parties'
+        // names and numbers, which do find something.
+        string[] searched = ["⟦AR", "ar100", BankWorld.CustomerName, "tarnija", "c-0", "v-0", "100"];
+        Assert.Contains("customer", catalog.Searches.Select(x => x.Entity));
+        foreach (var q in searched)
+        {
+            calls.Add(("search", new JsonObject { ["q"] = q, ["limit"] = GlobalSearch.MaxLimit }));
+            calls.AddRange(catalog.Searches.Select(source => ("search", new JsonObject { ["q"] = q, ["types"] = source.Entity, ["limit"] = GlobalSearch.MaxLimit })));
+        }
+
         foreach (var entity in catalog.RecordReads.Select(r => r.Entity).Distinct(StringComparer.Ordinal))
         {
             calls.Add(("describe_read", new JsonObject { ["kind"] = "record", ["name"] = entity }));
@@ -78,10 +89,15 @@ public sealed partial class AgentRedactionRestTests
         Assert.True(records >= 10, "The sweep must reach the sentinel world's records.");
         calls.Add(("list_companies", new JsonObject()));
         calls.Add(("get_queue", new JsonObject { ["limit"] = 500 }));
+        calls.Add(("get_principal", new JsonObject { ["id"] = ReaderCallerContext.P.Id }));
+
+        // A new generic read tool joins the sweep or fails here.
+        Assert.All(McpReadTools.Generic, tool => Assert.Contains(tool, calls.Select(c => c.Tool)));
 
         var leaks = new SortedSet<string>(StringComparer.Ordinal);
         var answered = 0;
         var entriesSeenByG = 0;
+        var found = new SortedSet<string>(StringComparer.Ordinal);
         foreach (var reader in new[] { "G", "PMCP" })
         {
             await using var mcp = await McpAsync(app, reader);
@@ -113,6 +129,12 @@ public sealed partial class AgentRedactionRestTests
                     leaks.Add($"{reader} {tool} {arguments.ToJsonString()}: sentinel {n} from {s[n].Origin}");
                 }
 
+                if (tool == "search")
+                {
+                    Assert.True(result.IsError != true, $"{reader} search {arguments.ToJsonString()}: {answer.Text}");
+                    found.UnionWith(Arr(Obj(answer.Body)["groups"]).Select(Obj).Where(g => Arr(g["hits"]).Count > 0).Select(g => $"{reader} {Str(g["entity"])}"));
+                }
+
                 if (reader == "G" && tool == "query" && (string?)arguments["name"] == "bank-entry.list" && arguments.Count == 2 && answer.Body is JsonObject page)
                 {
                     entriesSeenByG = Arr(page["items"]).Count;
@@ -125,6 +147,7 @@ public sealed partial class AgentRedactionRestTests
         // The sweep is not vacuous: the tools answered, and G's entry list has every entry P sees.
         Assert.True(answered > 100, $"The sweep must mostly answer, not only refuse; {answered} of {2 * calls.Count} calls answered.");
         Assert.Equal(Arr(await OkAsync(client, "/queries/bank-entry.list?limit=500", "P")).Count, entriesSeenByG);
+        Assert.Equal(["G customer", "G vendor", "PMCP customer", "PMCP vendor"], found);
         Assert.True(entriesSeenByG >= 4, "The sentinel world has the bank entries of both camt files.");
     }
 }
