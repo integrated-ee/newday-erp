@@ -42,6 +42,7 @@ public enum OutboundEInvoiceStatus
 /// <param name="MessageId">The channel's message id, once sent.</param>
 /// <param name="Error">The failure, when failed.</param>
 /// <param name="Detail">The channel's delivery detail, or null.</param>
+/// <param name="Environment">The environment of the channel that sent it (<see cref="EInvoiceEnvironments"/>), once sent; null when recorded before it was kept.</param>
 public sealed record OutboundEInvoiceAttempt(
     int Attempt,
     string Channel,
@@ -51,7 +52,8 @@ public sealed record OutboundEInvoiceAttempt(
     string? ContentSha256,
     string? MessageId,
     EInvoiceProblem? Error,
-    [UntrustedText("a remote mail server's or e-invoice operator's response")] string? Detail);
+    [UntrustedText("a remote mail server's or e-invoice operator's response")] string? Detail,
+    string? Environment = null);
 
 /// <summary>The e-invoice of one posted document (stream <see cref="EInvoicingStreams.Outbound"/>).</summary>
 /// <param name="DocumentType">The document type.</param>
@@ -530,4 +532,59 @@ public static class EInvoiceErrors
     [Text("en", "The channel refused the electronic invoice.")]
     [Text("et", "Kanal keeldus elektroonilisest arvest.")]
     public const string ChannelRejected = "e-invoice.channel-rejected";
+
+    /// <summary>
+    /// The buyer's country is unknown: the posted snapshot has no country of two capital letters and the VAT number no prefix
+    /// (spec e-invoice-channel-seams, decisions 9 and 9a). The reason of a refused automatic send on a channel with a receiver
+    /// register, and a warning when a person sends the e-invoice (field <c>documentNo</c>, rule <c>buyer-country</c>, no args).
+    /// </summary>
+    [Text("en", EInvoiceTexts.BuyerCountryMissing)]
+    [Text("et", "Kliendil puudub riik ja registrikood võib kuuluda mõne teise riigi ettevõttele. Kontrolli enne ise saatmist, kes klient on.")]
+    public const string BuyerCountryMissing = "e-invoice.buyer-country-missing";
+
+    /// <summary>
+    /// A posting waited 24 hours for the channel to say whether the buyer is a receiver (spec e-invoice-channel-seams, decision
+    /// 12): the reason of a refused automatic send. A person can send the e-invoice without giving a reason.
+    /// </summary>
+    [Text("en", EInvoiceTexts.ReceiverCheckUnavailable)]
+    [Text("et", "Operaatori vastuvõtjate nimekirja ei saanud 24 tunni jooksul lugeda, seetõttu arvet automaatselt ei saadetud.")]
+    public const string ReceiverCheckUnavailable = "e-invoice.receiver-check-unavailable";
+
+    /// <summary>A sync of the receiver register got a list without a number; nothing was replaced (spec e-invoice-channel-seams, decision 6).</summary>
+    [Text("en", EInvoiceTexts.RegisterEmpty)]
+    [Text("et", "Kanali vastuvõtjate nimekiri oli tühi; varasem nimekiri jäi alles.")]
+    public const string RegisterEmpty = "e-invoice.register-empty";
+
+    /// <summary>
+    /// A sync of the receiver register got less than half of a copy of at least 1,000 numbers; nothing was replaced (spec
+    /// e-invoice-channel-seams, decision 6). When the list really halved, the server setting
+    /// <see cref="EInvoiceRegisterSync.SmallestRegisterKey"/> accepts it.
+    /// </summary>
+    [Text("en", EInvoiceTexts.RegisterIncomplete)]
+    [Text("et", "Kanali vastuvõtjate nimekiri oli alla poole varasemast; varasem nimekiri jäi alles.")]
+    public const string RegisterIncomplete = "e-invoice.register-incomplete";
+
+    /// <summary>
+    /// A sync of the receiver register got a list that could not be stored, or one that is too long
+    /// (<see cref="EInvoiceRegisterSync.LongestList"/>); nothing was replaced (spec e-invoice-channel-seams, decision 6).
+    /// </summary>
+    [Text("en", "The channel's receiver list could not be stored; the earlier list is kept.")]
+    [Text("et", "Kanali vastuvõtjate nimekirja ei saanud salvestada; varasem nimekiri jäi alles.")]
+    public const string RegisterNotStored = "e-invoice.register-not-stored";
+}
+
+/// <summary>The approved English texts of codes that are also recorded with a document or a sync, said once.</summary>
+internal static class EInvoiceTexts
+{
+    /// <summary>Of <see cref="EInvoiceErrors.BuyerCountryMissing"/>.</summary>
+    public const string BuyerCountryMissing = "The customer has no country, and the registration number may belong to a company in another country. Check who the customer is before you send it yourself.";
+
+    /// <summary>Of <see cref="EInvoiceErrors.ReceiverCheckUnavailable"/>.</summary>
+    public const string ReceiverCheckUnavailable = "The operator's receiver list could not be read for 24 hours, so the invoice was not sent automatically.";
+
+    /// <summary>Of <see cref="EInvoiceErrors.RegisterEmpty"/>.</summary>
+    public const string RegisterEmpty = "The channel's receiver list was empty; the earlier list is kept.";
+
+    /// <summary>Of <see cref="EInvoiceErrors.RegisterIncomplete"/>.</summary>
+    public const string RegisterIncomplete = "The channel's receiver list was less than half of the earlier one; the earlier list is kept.";
 }
