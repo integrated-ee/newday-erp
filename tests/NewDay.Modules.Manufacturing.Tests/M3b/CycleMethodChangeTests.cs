@@ -35,6 +35,24 @@ public sealed class CycleMethodChangeTests
         Assert.Equal(CostingMethod.Average, h.Kernel.State<ItemState>(InventoryStreams.Item(Company, item))!.CostingMethod);
     }
 
+    [Fact]
+    public void A_change_simulated_before_the_item_was_in_a_cycle_is_refused_when_it_is_executed_after()
+    {
+        // What a change that is scheduled or approved later comes down to: the same plan, executed when the books have moved on.
+        var h = CycHarness(new CycGivens(WithSolventBom: false));
+        var plan = CommandPlan.Of(ToFifo(Spent));
+        Assert.True(h.Kernel.Simulate(TestContexts.Default, plan).Succeeded);
+
+        foreach (var command in SolventBom(new CycGivens()))
+        {
+            h.Run(command);
+        }
+
+        var result = h.Kernel.Execute(TestContexts.Default, plan);
+        Assert.False(result.Committed);
+        Assert.Equal("item.cycle-method", Assert.Single(result.Errors).Code);
+    }
+
     [Theory]
     [InlineData(false)]
     [InlineData(true)]
