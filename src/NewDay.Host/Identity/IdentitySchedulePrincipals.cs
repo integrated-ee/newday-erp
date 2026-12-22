@@ -34,7 +34,15 @@ public sealed class IdentitySchedulePrincipals : ISchedulePrincipals
     }
 
     /// <inheritdoc />
-    public async Task<AccessDecision> AuthorizeAsync(TenantId tenant, CompanyId company, Actor runAs, Actor? onBehalfOf, string contractName, CancellationToken cancellationToken = default)
+    public Task<AccessDecision> AuthorizeAsync(TenantId tenant, CompanyId company, Actor runAs, Actor? onBehalfOf, string contractName, CancellationToken cancellationToken = default) =>
+        DecideAsync(tenant, company, runAs, onBehalfOf, contractName, schedule: true, cancellationToken);
+
+    /// <inheritdoc />
+    public async Task<TypedError?> RefusalOfAsync(TenantId tenant, CompanyId company, Actor actor, Actor? onBehalfOf, string contractName, CancellationToken cancellationToken = default) =>
+        (await DecideAsync(tenant, company, actor, onBehalfOf, contractName, schedule: false, cancellationToken).ConfigureAwait(false)).Error;
+
+    /// <summary>The decision. A schedule runs no tenant-level command; an approval may, with a role for every company, as a token.</summary>
+    private async Task<AccessDecision> DecideAsync(TenantId tenant, CompanyId company, Actor runAs, Actor? onBehalfOf, string contractName, bool schedule, CancellationToken cancellationToken)
     {
         ArgumentNullException.ThrowIfNull(runAs);
         ArgumentException.ThrowIfNullOrWhiteSpace(contractName);
@@ -43,7 +51,8 @@ public sealed class IdentitySchedulePrincipals : ISchedulePrincipals
             return Deny(AccessErrorCodes.UnknownCommand, $"No scope covers the command '{contractName}', so it cannot be authorized.", "scope-catalog");
         }
 
-        if (_catalog.IsTenantLevel(contractName))
+        var tenantLevel = _catalog.IsTenantLevel(contractName);
+        if (schedule && tenantLevel)
         {
             return Deny(AccessErrorCodes.NotPermitted, $"'{contractName}' acts on the whole tenant; a schedule runs in one company.", "role");
         }
@@ -82,12 +91,12 @@ public sealed class IdentitySchedulePrincipals : ISchedulePrincipals
                 return Deny(AccessErrorCodes.NotPermitted, "The schedule was saved for another person than the one its principal now acts for; save it again.", "on-behalf-of");
             }
 
-            if (!principal.Allows(contractName, company, tenantLevel: false))
+            if (!principal.Allows(contractName, company, tenantLevel))
             {
                 return Deny(AccessErrorCodes.NotPermitted, $"No role of the schedule's principal in company {company} allows '{contractName}'.", "role");
             }
 
-            var named = principal.Grants.Any(g => g.Companies is { } listed && listed.Contains(company.Value) && g.Covers(contractName, company, false));
+            var named = principal.Grants.Any(g => g.Companies is { } listed && listed.Contains(company.Value) && g.Covers(contractName, company, tenantLevel));
             if (!named && !await IsCompanyOfTenantAsync(services.ServiceProvider, tenant, company, cancellationToken).ConfigureAwait(false))
             {
                 return Deny(AccessErrorCodes.NotPermitted, $"{company} is not a company of this tenant.", "company-of-tenant");

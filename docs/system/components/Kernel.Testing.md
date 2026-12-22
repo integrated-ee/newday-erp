@@ -31,7 +31,8 @@
   `WarningArgKind` (spec command-warnings section 8): warnings name parties by kind, id and number only, never by name.
   Planning P3 adds `planning.proposal-skipped` (`id` a code, `reason` `no-vendor` or `depends-on-skipped`). Contracts §9
   (#304) adds `contract.period-not-billed` (`contract` a code, `periodStart` a date, `error` a code); the sales
-  assistant (#582, SA50) adds `follow-up.muted-ignored` (`count`, an amount: how many signals feedback muted).
+  assistant (#582, SA50) adds `follow-up.muted-ignored` (`count`, an amount: how many signals feedback muted). E-invoice
+  channels (#84) add `e-invoice.buyer-country-missing` (no args: the document says who the customer is).
 - **`WarningFixtureModule`** (`warnfx`, #324): a self-contained module for warning tests: accounts
   `warn-account/{no}`, `warnfx.open-account` and `warnfx.deposit` (warns above 1 000 and 10 000, may draw a receipt of
   series `WR` and ask a sync-reactor follow-up with a derived id), shared by the kernel, PostgreSQL and host tests.

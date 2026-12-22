@@ -261,7 +261,8 @@ internal static class ReportingServer
 
         try
         {
-            return await read(new ReportService(scope, http.RequestServices.GetService<TimeProvider>()), http.Request.Query).ConfigureAwait(false);
+            var reports = new ReportService(scope, http.RequestServices.GetService<TimeProvider>(), http.RequestServices.GetService<ModuleCatalog>());
+            return await read(reports, http.Request.Query).ConfigureAwait(false);
         }
         catch (ReportException e)
         {
