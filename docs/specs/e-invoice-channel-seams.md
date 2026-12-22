@@ -444,7 +444,8 @@ All are `e-invoice.business-rule` with the rule id. Every broken rule is reporte
 | Rounded to 4 decimals, half away from zero | `ItemAmount`, `ItemPrice` (`ItemSum` is not recomputed) |
 | Left out | `PaymentRefId` unless it is 1 to 20 digits; the PDF still shows the reference |
 
-A cut never splits a surrogate pair. Accounts after the first that break E-ARVE-05 are left out of `AccountInfo`.
+A cut never splits a surrogate pair: the character is left out whole. Only the file is cut; the model and the printed
+invoice keep the full text *(22 Dec, #900: this holds for the address of either party)*. Accounts after the first that break E-ARVE-05 are left out of `AccountInfo`.
 
 ## Scenarios
 
@@ -646,6 +647,7 @@ Now is 5 Nov 2026 12:00 UTC unless stated.
 | ES75 | VAT number "EE 100 000 001", account "ee38 2200 2210 2014 5685", BIC "lhvbee22" | Validate, serialize | Valid; written as `EE100000001`, `EE382200221020145685`, `LHVBEE22`, the last one also as `PayToBIC` |
 | ES76 | A name of 101 characters, a description of 501, a postal code of 11, a reference "RF18 5390", price 1.23456, quantity 0.33335 | Serialize | 100, 500 and 10 characters; 70 in `PayToName`; no `PaymentRefId` and no `PaymentReferenceNumber`; `1.2346`; `0.3334` |
 | ES76a | SI-1 (N66) | Serialize | As N66, and also `AppId` `NewDay` between `FileId` and `Version`; `PaymentReferenceNumber` 13 between `InvoiceNumber` and `InvoiceDate`; `Currency` EUR in the block's `VAT` after `VATSum`; `RowNo` 1 and 2 first in the lines; `PaymentDescription` "Arve SI-1" |
+| ES76b | A street of 101 characters, a city of 140, a post code of 11, for the buyer and for the seller; exactly 100, 100 and 10; a character of two halves at the limit | Serialize; print the invoice | 100, 100 and 10 characters; unchanged; the character is left out whole. The print and the model have the full text |
 | ES77 | A line in `OUTSIDE-SCOPE` and one in the tenant's category `DEPOSIT` (outside scope, note "Tagatisraha") | Send; parse | Two blocks: one with `KMS15-4-1` as in N68a, one with `VATEX-EU-O` and "Tagatisraha". Both lines are read as O. In Peppol there is one O group, as today |
 | ES78 | `DEPOSIT` without a note | Serialize | The reference's text is `VATEX-EU-O` |
 | ES79 | A reference " kms15-4-1 " | Parse | O (the missing test row of #340) |
