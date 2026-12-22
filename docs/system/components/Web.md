@@ -389,6 +389,10 @@ Report, bank, VAT, annual report and system pages load lazily, so the first load
 switch, palette, language, user), the grouped sidebar and the page.
 On a phone (below 768 px) the sidebar is behind a Menu button and the bar shows its menus as icons; below 360 px the Menu
 button is an icon too, with its text kept as its accessible name, so the bar fits a 320 px screen in a wide font (#931).
+**A table's scroll box can be reached with the keyboard (#955).** Every table that may be wider or longer than its place is
+in a `ScrollBox` (`widgets/ScrollBox.tsx`). Safari's keyboard cannot reach a box that scrolls by itself, so while the box
+scrolls and has no control inside it is a Tab stop (`tabindex="0"`) with the role `region` and the table's name (its label
+or caption; `label` for a table without one). A box that does not scroll, or has a control, adds no stop.
 **Company switch and archived companies** (spec company-archive section 6). The switcher lists the active companies by
 name; below them, when there are archived ones, a separator and a closed group "Archived (n)" / "Arhiveeritud (n)": a
 menu item with `aria-expanded` that folds the archived companies open (by name) inside the menu, and is closed again

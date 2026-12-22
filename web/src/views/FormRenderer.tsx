@@ -24,6 +24,7 @@ import {
   type LookupOption,
 } from '../widgets';
 import { FieldShell } from '../widgets/FieldShell';
+import { ScrollBox } from '../widgets/ScrollBox';
 import { NO_AUTOFILL } from '../widgets/noAutofill';
 import { columnHeader } from '../widgets/Grid';
 import { WarningList, warningFieldLabel } from '../widgets/WarningList';
@@ -2098,7 +2099,7 @@ function PreviewList({ list, result }: { list: ViewPreviewList; result: CommandR
   return (
     <section className="preview-list" aria-label={label}>
       <h3 className="preview-subtitle">{label}</h3>
-      <div className="grid-scroll">
+      <ScrollBox label={label}>
         <table className="grid">
           <thead>
             <tr>
@@ -2119,7 +2120,7 @@ function PreviewList({ list, result }: { list: ViewPreviewList; result: CommandR
             ))}
           </tbody>
         </table>
-      </div>
+      </ScrollBox>
     </section>
   );
 }

@@ -3,6 +3,7 @@ import { formatDate } from '../format/date';
 import { formatDecimal, isCanonicalDecimal, trimDecimal } from '../format/decimal';
 import { useI18n } from '../i18n';
 import type { Locale } from '../contracts/types';
+import { ScrollBox } from './ScrollBox';
 import { Tag } from './Tag';
 import type { GridColumn, GridProps } from './types';
 
@@ -129,7 +130,7 @@ export function Grid({ caption, columns, rows, rowKey, onRowActivate, emptyText,
   const ariaSort = (column: GridColumn) => (sort && sort.key === column.key ? sort.direction : undefined);
 
   return (
-    <div className="grid-scroll">
+    <ScrollBox>
       <table className="grid" {...(interactive ? { role: 'grid' } : {})} {...(labelledBy ? { 'aria-labelledby': labelledBy } : {})}>
         {!labelledBy && <caption className="grid-caption">{caption}</caption>}
         <thead>
@@ -208,6 +209,6 @@ export function Grid({ caption, columns, rows, rowKey, onRowActivate, emptyText,
           )}
         </tbody>
       </table>
-    </div>
+    </ScrollBox>
   );
 }

@@ -8,6 +8,7 @@ import { useSession } from '../shell/session';
 import { useDocumentTitle } from '../shell/useDocumentTitle';
 import { addressValue, DateField, emptyFields, FailureNotice, focusFirstEmptyDate, failureOf, GL_PAGE_SIZE, PartyLink, readOptions, ReadOptionsNote, ReportActions, useCompanyDates, useLineExplain, useReportRequest, type Failure } from './common';
 import { csvFileName, downloadCsv, glDetailCsv } from './csv';
+import { ScrollBox } from '../widgets/ScrollBox';
 import { NO_AUTOFILL } from '../widgets/noAutofill';
 
 /*
@@ -263,7 +264,7 @@ function AccountRegion({ account, onLine }: { account: GlDetailAccount; onLine: 
       <h2 id={headingId} className="section-title">
         <Link to={`/records/account/${encodeURIComponent(account.account)}`}>{label}</Link>
       </h2>
-      <div className="grid-scroll">
+      <ScrollBox label={label}>
         <table className="grid report-table">
           <thead>
             <tr>
@@ -340,7 +341,7 @@ function AccountRegion({ account, onLine }: { account: GlDetailAccount; onLine: 
             </tr>
           </tbody>
         </table>
-      </div>
+      </ScrollBox>
     </section>
   );
 }

@@ -6,6 +6,7 @@ import { useSession } from '../shell/session';
 import { labelIn, money, periodText } from '../vatReturns/format';
 import { oneId, outcomeOf, spendsIds, useBoundIds } from '../views/commandIds';
 import { ApprovalNotice } from '../widgets/ApprovalNotice';
+import { ScrollBox } from '../widgets/ScrollBox';
 import { NO_AUTOFILL } from '../widgets/noAutofill';
 import { ConfirmDialog, FailureNotice, failureOf, lineLabels, MessageList, SET_MAPPING, takesAmounts, type Failure } from './common';
 
@@ -239,7 +240,7 @@ export function MappingTab({
           </button>
         )}
       </div>
-      <div className="grid-scroll">
+      <ScrollBox>
         <table className="grid annual-report-mapping" aria-label={t('annualReport.tab.mapping')}>
           <thead>
             <tr>
@@ -304,7 +305,7 @@ export function MappingTab({
             })}
           </tbody>
         </table>
-      </div>
+      </ScrollBox>
 
       <ConfirmDialog
         open={pending !== null}
@@ -334,7 +335,7 @@ export function MappingTab({
             {pending.saves.length === 0 ? (
               <p>{t('annualReport.mapping.noRows')}</p>
             ) : (
-              <div className="grid-scroll">
+              <ScrollBox label={t('annualReport.mapping.saves')}>
                 <table className="grid">
                   <thead>
                     <tr>
@@ -351,7 +352,7 @@ export function MappingTab({
                     ))}
                   </tbody>
                 </table>
-              </div>
+              </ScrollBox>
             )}
           </>
         )}

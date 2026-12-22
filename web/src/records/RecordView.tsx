@@ -4,6 +4,7 @@ import { compareDecimals, isCanonicalDecimal } from '../format/decimal';
 import { todayIso } from '../format/date';
 import { useI18n } from '../i18n';
 import { Grid, RecordHeader } from '../widgets';
+import { ScrollBox } from '../widgets/ScrollBox';
 import { WarningList, warningsOf } from '../widgets/WarningList';
 import { ExplainableAmount, formatAmount } from './ExplainableAmount';
 import { ExplainPanel } from './ExplainPanel';
@@ -614,7 +615,7 @@ function JournalSection({
         const header = (label: string) => (currency ? `${label} (${currency})` : label);
         const document = entry.documentNo ?? documentNo;
         return (
-          <div key={entry.sequence} className="grid-scroll journal-entry">
+          <ScrollBox key={entry.sequence} className="grid-scroll journal-entry">
             <table className="grid">
               <caption className="grid-caption">{`${document} · ${formatAmountDate(entry.postingDate, locale)}`}</caption>
               <thead>
@@ -664,7 +665,7 @@ function JournalSection({
                 })}
               </tbody>
             </table>
-          </div>
+          </ScrollBox>
         );
       })}
       {explanation.truncated && (
