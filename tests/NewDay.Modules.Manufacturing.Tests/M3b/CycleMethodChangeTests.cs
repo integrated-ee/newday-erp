@@ -53,6 +53,62 @@ public sealed class CycleMethodChangeTests
         Assert.Equal("item.cycle-method", Assert.Single(result.Errors).Code);
     }
 
+    [Fact]
+    public void A_change_approved_after_the_item_came_into_a_cycle_is_refused()
+    {
+        var h = CycHarness(new CycGivens(WithSolventBom: false));
+        var ann = TestContexts.Default with { Actor = new Actor("ann", ActorKind.Person), OnBehalfOf = null, SignedInAt = ClockNow };
+        var policy = h.Kernel.Execute(ann, CommandPlan.Of(new UpdatePolicy(Id(), [new PolicyRule("methods", ActorKind.Agent, "item.change-costing-method", AutonomyLevel.ApprovalRequired)])));
+        Assert.True(policy.Committed, Json(policy.Errors));
+        var proposed = h.Kernel.Execute(ann with { Actor = new Actor("agent-1", ActorKind.Agent), OnBehalfOf = ann.Actor }, CommandPlan.Of(ToFifo(Spent)));
+        Assert.Equal((false, AutonomyLevel.ApprovalRequired), (proposed.Committed, proposed.Policy?.Level));
+
+        foreach (var command in SolventBom(new CycGivens()))
+        {
+            h.Run(command);
+        }
+
+        var approved = h.Kernel.Execute(ann with { Actor = new Actor("ben", ActorKind.Person) }, CommandPlan.Of(new ApproveApproval(Id(), proposed.Policy!.ApprovalId!.Value)));
+
+        Assert.False(approved.Committed);
+        Assert.Contains(approved.Errors, e => e.Code == "item.cycle-method");
+        Assert.Equal(CostingMethod.Average, h.Kernel.State<ItemState>(InventoryStreams.Item(Company, Spent))!.CostingMethod);
+    }
+
+    [Theory]
+    [InlineData(true, "item.cycle-method")]
+    [InlineData(false, "bom.cycle-method")]
+    public void One_plan_cannot_close_the_loop_and_change_a_member(bool certifyFirst, string code)
+    {
+        var h = CycHarness(new CycGivens(WithSolventBom: false));
+        h.Run(SolventBom(new CycGivens())[0]);
+        var before = Footprint(h.Kernel);
+        var certify = Certify(Solvent, V1Code);
+
+        var result = h.Kernel.Execute(TestContexts.Default, certifyFirst ? CommandPlan.Of(certify, ToFifo(Spent)) : CommandPlan.Of(ToFifo(Spent), certify));
+
+        Assert.False(result.Committed);
+        Assert.Equal(code, Assert.Single(result.Errors).Code);
+        Assert.Equal(before, Footprint(h.Kernel));
+    }
+
+    [Fact]
+    public void An_average_item_in_a_BOM_but_in_no_cycle_can_change()
+    {
+        var h = CycHarness(new CycGivens(WithSolventBom: false));
+        h.RunSimulated(ToFifo(Solvent));
+        Assert.Equal(CostingMethod.Fifo, h.Kernel.State<ItemState>(InventoryStreams.Item(Company, Solvent))!.CostingMethod);
+    }
+
+    [Fact]
+    public void A_member_whose_BOM_version_was_closed_is_still_refused()
+    {
+        // Edges are never taken away (review ruling R2), so the cycle stays.
+        var h = CycHarness();
+        h.Run(new CloseBomVersion(Id(), Solvent, V1Code));
+        Error(h.Refuse(ToFifo(Spent)), "item.cycle-method", "to");
+    }
+
     [Theory]
     [InlineData(false)]
     [InlineData(true)]
