@@ -23,7 +23,7 @@
 [0022 record directories](../../adr/0022-record-directories.md), [0023 warnings](../../adr/0023-kernel-warnings.md),
 [0024 personal data](../../adr/0024-personal-data-crypto-shredding.md), [0028 provenance](../../adr/0028-provenance-envelope-and-activity-log.md),
 [0029 balance projection](../../adr/0029-balance-projection.md), [0043 company archive](../../adr/0043-company-archive-gate.md),
-[0046 person-only commands](../../adr/0046-person-only-commands.md).
+[0063 person-only commands](../../adr/0063-person-only-commands.md).
 **Reference:** [period](../reference/period.md), [schedule](../reference/schedule.md), [feature](../reference/feature.md),
 [release-ring](../reference/release-ring.md), [policy](../reference/policy.md), [approval](../reference/approval.md),
 [notice](../reference/notice.md), [schema](../reference/schema.md), [queries](../reference/queries.md), [policy facts](../reference/policy-facts.md) (generated).
@@ -680,9 +680,9 @@ section 9 (RDN96–RDN105), invariant RDN215.
   define never waits. A refused outcome keeps only its steps' own reads (`PlanPolicy.WithReads` adds the policy's
   reads only to a plan that succeeded; a refused plan commits nothing).
 
-## Commands only a person signed in now may run (#813, ADR 0046)
+## Commands only a person signed in now may run (#813, ADR 0063)
 
-Decisions: the orchestrator's on #813 (logged on #194); [ADR 0046](../../adr/0046-person-only-commands.md).
+Decisions: the orchestrator's on #813 (logged on #194); [ADR 0063](../../adr/0063-person-only-commands.md).
 
 - **Declared by the command.** `[RequiresSignedInPerson(Code, Rule)]` ([Kernel.Abstractions](Kernel.Abstractions.md));
   `ModuleCatalog.Build` reads the declarations once (`ModuleCatalog.PersonOnly.cs`: by command type for the plan

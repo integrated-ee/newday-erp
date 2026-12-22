@@ -1,4 +1,4 @@
-# ADR 0046: Commands only a person signed in now may run
+# ADR 0063: Commands only a person signed in now may run
 
 Status: accepted with the orchestrator's decisions on #813 (spec review, logged on #194). Date: 2026-12-22. It builds on
 step-up (`[RequiresRecentSignIn]`, bank spec B98 and decision 22) and on the policy on sync-reactor follow-ups (#562).

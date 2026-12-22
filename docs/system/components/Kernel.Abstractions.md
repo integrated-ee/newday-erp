@@ -122,7 +122,7 @@ Error code classes live next to them: `PeriodErrorCodes` (`period.*`), `NumberSe
 
 Command-level attributes: `[RequiresReason]` (persons and services must give a reason; agents always must),
 `[RequiresRecentSignIn]` (a person signed in within `Window` = 15 minutes; never as a follow-up),
-`[RequiresSignedInPerson(Code, Rule)]` (`PersonOnly.cs`, #813, [ADR 0046](../../adr/0046-person-only-commands.md): only a
+`[RequiresSignedInPerson(Code, Rule)]` (`PersonOnly.cs`, #813, [ADR 0063](../../adr/0063-person-only-commands.md): only a
 person signed in now, i.e. `ActorKind.Person` with a known `SignedInAt` and no window, never as a follow-up, never from a
 schedule; refused with the command's own `Code`, `Rule` and optional `Field`, no args; without arguments
 `kernel.signed-in-person-required`, rule `signed-in-person`; a follow-up gets `kernel.person-only-in-follow-up`, rule

@@ -340,7 +340,7 @@ A `kernel.locks-exhausted` answer ([period close](../../specs/slice-4/period-clo
 `TransientResultException`, so the filing event is delivered again and the channel is asked again (the lookup comes
 first, so an answer already given is reused); before, the result was dropped and the filing stayed pending.
 
-## Person-only filing (#813, ADR 0046)
+## Person-only filing (#813, ADR 0063)
 
 `vat.file-return`, `vat.amend-return` and `vat.set-first-period` are declared
 `[RequiresSignedInPerson(TaxReturnErrors.PersonRequired, "file-by-person")]` and the handlers' own actor checks are

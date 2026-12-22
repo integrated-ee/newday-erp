@@ -341,9 +341,9 @@ still checked in the company the caller names. `person-data.*` and a plan that m
 the company. `company.create` then moves the context to its new company, also when the header already names that id
 (CA22a).
 
-## Person-only commands in the contracts (#813, ADR 0046)
+## Person-only commands in the contracts (#813, ADR 0063)
 
-A command declared `[RequiresSignedInPerson]` ([Kernel](Kernel.md#commands-only-a-person-signed-in-now-may-run-813-adr-0046))
+A command declared `[RequiresSignedInPerson]` ([Kernel](Kernel.md#commands-only-a-person-signed-in-now-may-run-813-adr-0063))
 is marked in every generated contract, from the attribute alone (`CommandContract.PersonOnly`; never for a partner
 command, whose manifest cannot declare it yet): the UI metadata command gets `"personOnly": true`
 (`ContractSet.WithPersonOnly`, after `requiresReason`), its REST operations `POST /commands/{name}` and

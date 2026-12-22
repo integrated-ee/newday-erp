@@ -221,7 +221,7 @@ account; document number `YE{yyyy-MM}` (`/n` from the second close on), no entry
 **`year-end.reopen`** (requires a reason, its own `reason` member; only a person signed in now: declared
 `[RequiresSignedInPerson(YearEndErrors.PersonOnly, "person-only", Field = "start")]`, so since #813 the kernel refuses
 anyone else, a schedule's run, a follow-up and an approval not asked for and approved by persons signed in, with
-`year-end.person-only`, field `start`, no args, before the handler; ADR 0046).
+`year-end.person-only`, field `start`, no args, before the handler; ADR 0063).
 Refused for a year not closed (`year-end.not-closed`), hard-closed, or when the next year is closed
 (`year-end.later-year-closed`). Emits `YearReopened`; a sync reactor adds `period.reopen` of the last period (audited
 with the reopen's reason, see Kernel) and, when the close posted an entry, the internal `year-end.reverse-closing`, which
