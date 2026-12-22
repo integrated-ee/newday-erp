@@ -397,7 +397,7 @@ is as wide as the screen and never cut off. Long button texts wrap, and rows of 
 shop floor's touch buttons stay 44 px high; a list's filters are each as wide as the screen. `e2e/page-width.spec.ts` opens
 every command's form, list, record type (with its tabs and actions), report and route of `App.tsx` at 320 px in both
 languages with a wide font, and lists the pages that are too wide, that show nothing or are still loading after 5 seconds,
-or that show only an error (a short list names the ones the mock has no data for). A route with a parameter needs a sample address in its `SAMPLES`; without one the test fails. Lists
+or that show only a notice (a short list names the two that may). A route with a parameter needs a sample address in its `SAMPLES`; without one the test fails. Lists
 and records the mock has no data for are made up from the contract.
 **Company switch and archived companies** (spec company-archive section 6). The switcher lists the active companies by
 name; below them, when there are archived ones, a separator and a closed group "Archived (n)" / "Arhiveeritud (n)": a

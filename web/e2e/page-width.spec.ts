@@ -6,7 +6,7 @@ import { expect, test, type Page } from '@playwright/test';
 // tabs and its actions, every report, and every route of App.tsx. A new route without a parameter is opened without a change
 // here; one with a parameter fails the test until it has a sample address in SAMPLES. The lists and records the mock has no
 // data for are made up from the contract. A table wider than the screen scrolls in its own box. The failure lists every page
-// that is too wide, that shows nothing or is still loading after 5 seconds, and that shows only an error.
+// that is too wide, that shows nothing or is still loading after 5 seconds, and that shows only a notice.
 
 const WIDTH = 320;
 
@@ -61,11 +61,8 @@ function sample(field: Field): unknown {
 }
 const sampleRow = (fields: Field[]) => Object.fromEntries(fields.map((f) => [f.name, sample(f)]));
 
-/** Pages with nothing but a notice: a wrong address, and a report the mock lists without its figures. */
-const EMPTY = ['/no-such-page', '/reports/run/PL'];
-
-/** Pages that show only an error: the mock has no data for them, so the layout of their content is not checked. */
-const LOAD_ERRORS: string[] = [];
+/** Pages with nothing but a notice, so their layout is not checked: a wrong address, and a report the mock lists without its figures. */
+const ONLY_NOTICE = ['/no-such-page', '/reports/run/PL'];
 
 /** Sales invoices: a record type the mock has none of at the start. */
 async function seed(page: Page) {
@@ -202,12 +199,12 @@ async function problems(page: Page): Promise<string[]> {
   }, WIDTH);
 }
 
-/** The error a page shows instead of its content (a table, facts or tabs; a report's parameters are not content), or null. */
-async function onlyError(page: Page): Promise<string | null> {
+/** The notice a page shows instead of its content (a table, facts or tabs; a report's parameters are not content), or null. */
+async function onlyNotice(page: Page): Promise<string | null> {
   return page.evaluate(() => {
     const main = document.querySelector('main')!;
     if (main.querySelector('table, dl, [role=tab]') !== null) return null;
-    return main.querySelector('.notice-danger, [role=alert]')?.textContent ?? null;
+    return main.querySelector('.notice-danger, .notice-warning, [role=alert]')?.textContent ?? null;
   });
 }
 
@@ -222,7 +219,7 @@ test(`#935 no page is wider than a ${WIDTH} px screen, in English and in Estonia
   const checked = new Set<string>();
   const tooWide: string[] = [];
   const notOpened: string[] = [];
-  const loadErrors: string[] = [];
+  const onlyNotices = new Map<string, string>();
   const opened = new Set<string>();
   /** One record of each type, found in the lists. */
   const records = new Map<string, string>();
@@ -230,8 +227,10 @@ test(`#935 no page is wider than a ${WIDTH} px screen, in English and in Estonia
   /** Checks the open page in English, then in Estonian (the top bar's switch, much faster than opening it again). */
   const check = async (page: Page, what: string) => {
     checked.add(what);
-    const error = await onlyError(page);
-    if (error !== null) loadErrors.push(`${what}: ${error}`);
+    const notice = await onlyNotice(page);
+    if (notice !== null) onlyNotices.set(what, notice);
+    // The one page of rows that is no list view: its row is made up as well.
+    if (what === '/crm/follow-ups') await expect(page.locator('main table .group-row')).toHaveCount(1);
     for (const [language, other] of [['en', 'ET'], ['et', 'EN']] as const) {
       const found = await problems(page);
       if (found.length > 0) tooWide.push(`${what} (${language}): ${found.slice(0, 4).join('; ')}`);
@@ -247,7 +246,7 @@ test(`#935 no page is wider than a ${WIDTH} px screen, in English and in Estonia
     opened.add(path);
     if (!(await open(page, path))) notOpened.push(`${path} (still loading after 5 s)`);
     await check(page, path);
-    if (!EMPTY.includes(path) && (await page.locator('main h1').count()) === 0) notOpened.push(path);
+    if (!ONLY_NOTICE.includes(path) && (await page.locator('main h1').count()) === 0) notOpened.push(path);
     // The lists, not the reports: those name customers the mock does not have.
     for (const href of path.startsWith('/views/') ? await links(page, '/records/') : []) {
       const entity = href.split('/')[2]!;
@@ -298,7 +297,7 @@ test(`#935 no page is wider than a ${WIDTH} px screen, in English and in Estonia
   expect.soft(unseen, 'routes of App.tsx that were not opened: add a sample address to SAMPLES').toEqual([]);
   expect.soft(APP_PAGES.filter((path) => !APP_ROUTES.includes(path)), 'APP_PAGES without a route in App.tsx').toEqual([]);
   expect.soft(notOpened, 'pages that show nothing, or are not complete').toEqual([]);
-  expect.soft(loadErrors.sort(), 'pages that show only an error').toEqual(LOAD_ERRORS);
+  expect.soft([...onlyNotices.keys()].sort(), `pages that show only a notice:\n${[...onlyNotices].map((n) => n.join(': ')).join('\n')}\n`).toEqual(ONLY_NOTICE);
   expect(tooWide.sort(), `${tooWide.length} of ${checked.size} pages:\n${tooWide.join('\n')}\n`).toEqual([]);
 });
 
