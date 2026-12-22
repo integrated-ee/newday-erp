@@ -2,6 +2,7 @@ using NewDay.Kernel;
 using NewDay.Kernel.Testing;
 using NewDay.Localization.EE;
 using NewDay.Modules.Finance;
+using NewDay.Modules.Finance.Tests;
 using static NewDay.Modules.Sales.Tests.PartyKit;
 using static NewDay.Modules.Sales.Tests.SalesTestData;
 
@@ -20,7 +21,7 @@ public sealed class TestCountryModule : IModule
 
     public string Name => "testloc-xx";
 
-    public void Register(IModuleBuilder builder) => builder.Provide(PartySlots.Numbers, new Provider());
+    public void Register(IModuleBuilder builder) => builder.Provide(PartySlots.Numbers, new Provider()).Provide(CountryCodes.Added, new MadeUpCountries.Adding("XX"));
 
     private sealed class Provider : IChainedProvider<PartyNumbersRequest, IReadOnlyList<PartyNumberProblem>>
     {
