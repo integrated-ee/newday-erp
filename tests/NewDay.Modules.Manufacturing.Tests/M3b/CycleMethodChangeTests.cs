@@ -9,8 +9,8 @@ using static NewDay.Modules.Manufacturing.Tests.ManufacturingTestData;
 namespace NewDay.Modules.Manufacturing.Tests;
 
 /// <summary>
-/// #979 (I-M6): <c>item.change-costing-method</c> is refused for a member of a production cycle, as <c>item.update</c> is (MF222). An item
-/// that an earlier version let through keeps a stock value equal to its account.
+/// #979 (I-M6): <c>item.change-costing-method</c> is refused for a member of a production cycle, as <c>item.update</c> is (MF222). Where an
+/// earlier version let the change through, its reversal puts the books right.
 /// </summary>
 public sealed class CycleMethodChangeTests
 {
@@ -38,25 +38,28 @@ public sealed class CycleMethodChangeTests
     [Theory]
     [InlineData(false)]
     [InlineData(true)]
-    public async Task An_item_that_was_changed_before_the_refusal_keeps_its_stock_value_equal_to_its_account(bool issued)
+    public async Task Books_where_a_member_was_changed_before_the_refusal_are_right_again_when_the_change_is_reversed(bool settledFirst)
     {
-        // The state is made by hiding SPENT's cycle from the change, as if the guard were not there. Then December is settled.
+        // The state is made by hiding SPENT's cycle from the change, as if the refusal were not there.
+        var never = CycHarness();
+        Cyc(never);
+        never.Run(Settle(Solvent, Dec26));
+
         var h = CycHarness();
         Cyc(h);
         var row = GraphRow(h.Kernel, Spent)!;
         h.Kernel.SeedRecord(ManufacturingStreams.GraphItem(Company, Spent), row with { Cycle = null });
         h.Run(ToFifo(Spent));
         h.Kernel.SeedRecord(ManufacturingStreams.GraphItem(Company, Spent), row);
-        if (issued)
+
+        var reversal = new ReverseCostingMethodChange(Id(), Spent, new DateOnly(2027, 1, 2));
+        foreach (var command in settledFirst ? (Command[])[Settle(Solvent, Dec26), reversal] : [reversal, Settle(Solvent, Dec26)])
         {
-            h.Run(StockOut(new DateOnly(2027, 1, 2), Plant, new StockIssueLine(Spent, 24m, Lot: "SP-2")));
+            h.Run(command);
         }
 
-        h.Run(Settle(Solvent, Dec26));
-
-        var layers = await All<CostLayerRow>(h.Kernel, InventoryReadNames.CostLayers, F(("itemNo", Spent), ("locationCode", Plant)));
-        Assert.Equal(
-            (issued ? 40m : 64m, Inv(h.Kernel, Spent)),
-            (layers.Sum(l => l.QuantityLeft), layers.Sum(l => l.ValueLeft + (l.LaterCostsLeft ?? 0m))));
+        var pool = Assert.Single(await All<CostLayerRow>(h.Kernel, InventoryReadNames.CostLayers, F(("itemNo", Spent), ("locationCode", Plant))));
+        Assert.Equal((64m, Inv(h.Kernel, Spent)), (pool.QuantityLeft, pool.ValueLeft + (pool.LaterCostsLeft ?? 0m)));
+        Assert.Equal((Inv(never.Kernel, Spent), Inv(never.Kernel, Solvent)), (Inv(h.Kernel, Spent), Inv(h.Kernel, Solvent)));
     }
 }
