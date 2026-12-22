@@ -8,8 +8,8 @@ It amends the contract of `IScheduledInput` (`src/NewDay.Kernel.Abstractions/Sch
 the delivery event names them by hash, and the e-mails the same plan requests attach them. Making them is I/O (report
 reads, spreadsheet writing), so no handler can do it. The scheduler gives a command one place for I/O before it runs,
 the command's `IScheduledInput`, and that place may not write. An occurrence can also be tried more than once (a
-transient failure, a crash, a timeout), and every try must send what the first try made. Otherwise a late e-mail
-would hold other numbers than the delivery's record says.
+transient failure, such as a busy shared resource, or a crash), and every try must send what the first try made.
+Otherwise a late e-mail would hold other numbers than the delivery's record says.
 
 **Decision.**
 - *What an input may write.* An `IScheduledInput` may store content in the content store by hash (`PutAsync`) and pin
@@ -21,12 +21,17 @@ would hold other numbers than the delivery's record says.
   derived from the command's id (on a schedule, the step id of the occurrence) and its request. A try that finds the
   pin uses the pinned content whole and does no other I/O. When two tries race, `PinAsync` returns the winner's.
 - *Its own area.* Report deliveries store their files and manifests in the content store's area
-  `report-deliveries`, so deleting them when their retention ends never touches content that another module stored
-  with the same bytes (an inbox attachment of a forwarded report, for example).
+  `ContentArea.ReportDeliveries`, so deleting them when their retention ends never touches content that another module
+  stored with the same bytes (an inbox attachment of a forwarded report, for example). Areas are a closed type, and
+  the shared content can be neither deleted nor unpinned.
 - *Simulation stores nothing.* A simulated preparation reads a manifest that is already pinned, and stores and pins
   nothing.
-- *A slow input is transient.* An input that runs past its time budget throws `TransientResultException`. The
-  scheduler records nothing and the occurrence stays due, as after any exception from an input.
+- *Only waiting is transient.* An input that cannot get a shared resource before its work starts (for report packs,
+  the export gate before the first item, within the time budget) throws `TransientResultException`: the scheduler
+  records nothing, and the occurrence stays due, as after any exception from an input. Work that has started and
+  runs past its time budget is not transient. The input stops it, frees what it holds, and returns a refusal
+  (`report-pack.timed-out`), which the scheduler records once, as any refusal; the occurrence is not tried again. A
+  pack that is always too slow therefore fails once, instead of on every tick while holding the gate.
 
 **Alternatives rejected.**
 - *The file bytes in the event.* Every delivery would add megabytes to the event store, every replay and every reader
@@ -38,6 +43,7 @@ would hold other numbers than the delivery's record says.
   numbers than the first one.
 
 **Consequences.** The doc comment on `IScheduledInput` changes in increment S3a. The content store gains areas
-(increment S1) and `UnpinAsync` and `DeleteAsync` (increment S9). Leftover content of refused or failed tries is not
-swept: the delivery retention deletes only what expired deliveries name. Another input may store content the same
-way, with a manifest pin for its retries.
+(increment S1), and the listing, `UnpinAsync` and `DeleteAsync` for areas other than the shared one (increment S9).
+Leftover content of refused, failed or timed-out tries is referenced by nothing; the delivery retention deletes it by
+age, once it is older than the retention and no delivery or pin within the retention names it. Another input may store
+content the same way, with a manifest pin for its retries and an area of its own if its content is ever deleted.
