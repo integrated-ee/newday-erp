@@ -107,6 +107,13 @@ public sealed record CostAppliedLine(
     /// <summary>An average item's line: the quantity on hand after it. A notice that names an earlier line starts from it. Null on lines costed before #923.</summary>
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
     public decimal? OnHand { get; init; }
+
+    /// <summary>
+    /// The first line of a movement that took goods out of an average item's pool: the version of the last such movement before it, 0 when
+    /// there was none (#943). Null on every other line, and on lines costed before #943.
+    /// </summary>
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public long? PreviousTaking { get; init; }
 }
 
 /// <summary>
@@ -186,6 +193,10 @@ public sealed record CostApplied(
     /// <summary>An average stream: the new <see cref="CostState.BackListedFrom"/>; null when the batch did not change it.</summary>
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
     public long? BackListedFrom { get; init; }
+
+    /// <summary>An average stream: the new <see cref="CostState.TakingsFrom"/>; null when the batch did not change it.</summary>
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public long? TakingsFrom { get; init; }
 
     /// <summary>
     /// What a price difference under late-cost rule 1 added to the base of open layers outside a movement line (quantity 0), or null:
@@ -324,6 +335,18 @@ public sealed record CostState(
     /// </summary>
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
     public long? BackListedFrom { get; init; }
+
+    /// <summary>
+    /// An average stream: the last costed movement that took goods out of the pool, 0 when none did. Each such movement names the one
+    /// before it (<see cref="CostMovementRow.PreviousTaking"/>), so a late cost reads them without the movements in between (#943). Null when no
+    /// movement was costed since then.
+    /// </summary>
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public long? LastTaking { get; init; }
+
+    /// <summary>The first version costed since #943: the movements from here on are in that chain. Null with <see cref="LastTaking"/>.</summary>
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public long? TakingsFrom { get; init; }
 }
 
 /// <summary>The cost of one movement line (row <c>inventory.cost-movement</c>), written once by the batch that costed it.</summary>
@@ -369,6 +392,10 @@ public sealed record CostMovementRow(
     /// <summary>The quantity on hand after the line (<see cref="CostAppliedLine.OnHand"/>), or null.</summary>
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
     public decimal? OnHand { get; init; }
+
+    /// <summary>The taking before this one (<see cref="CostAppliedLine.PreviousTaking"/>), or null.</summary>
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public long? PreviousTaking { get; init; }
 }
 
 /// <summary>Whether a stock ledger line has its actual cost yet.</summary>

@@ -473,7 +473,7 @@ internal static class CostAdjustment
     }
 
     /// <summary>What a line got when it was costed.</summary>
-    private sealed record CostedLine(decimal Actual, IReadOnlyList<CostTake> Takes, decimal? Share, decimal Late, decimal PoolLate, decimal? OnHand);
+    private sealed record CostedLine(decimal Actual, IReadOnlyList<CostTake> Takes, decimal? Share, decimal Late, decimal PoolLate, decimal? OnHand, long? PreviousTaking);
 
     /// <summary>Where a line's change of actual cost posts: the paired stream's inventory, nowhere, or an offset account.</summary>
     private sealed record Route(StockStreamRef? Cross, bool Skip, string? Account, Dimensions Dimensions, PartyRef? Party, CostObjectRef? CostObject);
@@ -518,6 +518,9 @@ internal static class CostAdjustment
         private readonly long _position;
         private readonly decimal _lateBefore;
         private readonly long? _backListedBefore;
+        private readonly long? _takingsBefore;
+        private long? _takingsFrom;
+        private long _lastTaking;
         private readonly List<CostForwarding> _earlier = [];
         private readonly List<CostTake> _layerValues = [];
         private int _linesLeft = MaxBatchLines;
@@ -551,6 +554,8 @@ internal static class CostAdjustment
             _late = _lateBefore = state?.PoolLate ?? 0m;
             _poolValue = (state?.PoolValue ?? 0m) - _late;
             _backListedFrom = _backListedBefore = state?.BackListedFrom;
+            _takingsFrom = _takingsBefore = state?.TakingsFrom;
+            _lastTaking = state?.LastTaking ?? 0;
             _position = state?.Position ?? 0;
             foreach (var pass in state?.Forwarding ?? [])
             {
@@ -599,6 +604,7 @@ internal static class CostAdjustment
             {
                 // From here on every line that undoes another is listed with it (CostState.BackListedFrom).
                 _backListedFrom ??= row.Version;
+                _takingsFrom ??= row.Version;
             }
 
             for (var i = 0; i < row.Lines.Count; i++)
@@ -689,6 +695,7 @@ internal static class CostAdjustment
                     Late = late == 0m ? null : late,
                     PoolLate = after == 0m ? null : after,
                     OnHand = _average ? _poolQuantity : null,
+                    PreviousTaking = Taking(row, i),
                 });
                 if (!_average && line.Valuation is StockValuation.Stated or StockValuation.Outbound or StockValuation.Fixed or StockValuation.Follows
                     || (!_average && line.Valuation == StockValuation.MethodChange && _layerRows.ContainsKey((row.Version, lineNo))))
@@ -1142,6 +1149,11 @@ internal static class CostAdjustment
         /// </summary>
         private List<(StockLineRef Take, StockMovementRow Row, decimal Net, List<StockLineRef> Undone)> PoolTakes(StockMovementRow row, StockLineRef receipt, decimal received)
         {
+            if (ListedTakes(row, receipt, received) is { } listed)
+            {
+                return listed;
+            }
+
             var takes = new List<(StockLineRef Take, StockMovementRow Row, decimal Out, List<StockLineRef> Undone)>();
             var total = 0m;
             var unsure = false;
@@ -1197,6 +1209,68 @@ internal static class CostAdjustment
             return [.. takes.Select(t => (t.Take, t.Row, Net(t.Out, t.Undone), t.Undone))];
         }
 
+        /// <summary>
+        /// The same takes from the chain of takings (<see cref="CostState.LastTaking"/>), newest first, without the movements in between (#943). Null
+        /// when the chain does not go back to the receipt, or when the goods taken since reach the received quantity: then only the
+        /// oldest takings count, and they are read from the receipt on.
+        /// </summary>
+        private List<(StockLineRef Take, StockMovementRow Row, decimal Net, List<StockLineRef> Undone)>? ListedTakes(StockMovementRow row, StockLineRef receipt, decimal received)
+        {
+            var from = receipt.Version + 1;
+            if (_takingsFrom is not { } chained || from < chained || from < (_backListedFrom ?? row.Version))
+            {
+                return null;
+            }
+
+            var takes = new List<(StockLineRef Take, StockMovementRow Row, decimal Net, List<StockLineRef> Undone)>();
+            var total = 0m;
+            for (var version = _lastTaking; version >= from;)
+            {
+                if (Row(new StockLineRef(_item.No, _location, version, 1)) is not { } movement)
+                {
+                    return null;
+                }
+
+                long? previous = null;
+                for (var i = movement.Lines.Count - 1; i >= 0; i--)
+                {
+                    if (!TakesFromPool(movement.Lines[i]))
+                    {
+                        continue;
+                    }
+
+                    List<StockLineRef> undone = [.. CostLine(version, i + 1)?.Followers ?? []];
+                    var self = new StockLineRef(_item.No, _location, version, i + 1);
+                    takes.Add((self, movement, Net(Math.Abs(movement.Lines[i].Quantity), undone), undone));
+                    total += Math.Max(takes[^1].Net, 0m);
+                    previous = CostedRow(self).PreviousTaking ?? previous;
+                }
+
+                if (total >= received || previous is null)
+                {
+                    return null;
+                }
+
+                version = previous.Value;
+            }
+
+            takes.Reverse();
+            return takes;
+        }
+
+        /// <summary>On the first line of a movement that takes goods out of the pool: the taking before it, 0 when there is none (#943).</summary>
+        private long? Taking(StockMovementRow row, int index)
+        {
+            if (!_average || !TakesFromPool(row.Lines[index]) || _lastTaking == row.Version)
+            {
+                return null;
+            }
+
+            var previous = _lastTaking;
+            _lastTaking = row.Version;
+            return previous;
+        }
+
         private decimal Net(decimal taken, List<StockLineRef> undone) => taken - undone.Sum(f => Line(f)?.Quantity ?? 0m);
 
         /// <summary>
@@ -1242,12 +1316,12 @@ internal static class CostAdjustment
         {
             if (SameStream(line, _item.No, _location) && _costed.TryGetValue((line.Version, line.Line), out var costed))
             {
-                return new CostedLine(costed.Actual, costed.Takes, costed.Share, costed.Late ?? 0m, costed.PoolLate ?? 0m, costed.OnHand);
+                return new CostedLine(costed.Actual, costed.Takes, costed.Share, costed.Late ?? 0m, costed.PoolLate ?? 0m, costed.OnHand, costed.PreviousTaking);
             }
 
             var row = _reads.Get<CostMovementRow>(InventoryStreams.CostMovement(_company, line.ItemNo, line.LocationCode, line.Version, line.Line))
                 ?? throw new InvalidOperationException(FormattableString.Invariant($"{line.ItemNo}/{line.LocationCode} v{line.Version}/{line.Line} is not costed."));
-            return new CostedLine(row.Actual, row.Takes, row.Share, row.Late ?? 0m, row.PoolLate ?? 0m, row.OnHand);
+            return new CostedLine(row.Actual, row.Takes, row.Share, row.Late ?? 0m, row.PoolLate ?? 0m, row.OnHand, row.PreviousTaking);
         }
 
         private decimal Actual(StockLineRef line) => CostOf(line).Actual;
@@ -2735,6 +2809,7 @@ internal static class CostAdjustment
                 LayerValues = _layerValues.Count == 0 ? null : [.. _layerValues],
                 PoolLate = _late == _lateBefore ? null : _late,
                 BackListedFrom = _backListedFrom == _backListedBefore ? null : _backListedFrom,
+                TakingsFrom = _takingsFrom == _takingsBefore ? null : _takingsFrom,
             };
 
         /// <summary>Adds the rows the batch changed and its notices (per target, one per date) to a decision.</summary>
