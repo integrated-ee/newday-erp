@@ -56,6 +56,7 @@ public abstract class ArchiveWayBackScenarios(IKernelFactory factory, PolicyCloc
         Assert.True(result.Committed, Canon.Json(result.Errors));
         (string, string?, string?)[] expected = rule is null ? [] : [("company.unarchive-depends-on-policy", "somebody-can-unarchive", rule)];
         Assert.Equal(expected, result.Warnings.Select(w => (w.Code, w.Rule, w.Args?["policyRule"])));
+        Assert.All(result.Warnings, w => Assert.Null(NewDay.Kernel.Testing.ShippedWarnings.Violation(w, NewDay.Kernel.Testing.ShippedWarnings.All)));
     }
 
     [Theory]

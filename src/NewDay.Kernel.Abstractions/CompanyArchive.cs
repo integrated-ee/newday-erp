@@ -103,15 +103,6 @@ public static class CompanyArchive
         new SuggestedCommand(ContractNameAttribute.Of(typeof(UpdatePolicy))!, "Let a person unarchive the company, then archive it; the policy cannot be changed while the company is archived."),
         new Dictionary<string, string>(StringComparer.Ordinal) { ["policyRule"] = policyRule });
 
-    /// <summary>The warning that not everybody with the right can unarchive the company alone (<see cref="CompanyArchiveErrorCodes.UnarchiveDependsOnPolicy"/>).</summary>
-    /// <param name="policyRule">The code of the policy rule that limits it.</param>
-    public static TypedError UnarchiveDependsWarning(string policyRule) => new(
-        CompanyArchiveErrorCodes.UnarchiveDependsOnPolicy,
-        $"The policy rule {policyRule} limits who can unarchive this company, or asks for a second person. The policy cannot be changed while the company is archived.",
-        null,
-        "somebody-can-unarchive",
-        args: new Dictionary<string, string>(StringComparer.Ordinal) { ["policyRule"] = policyRule });
-
     /// <summary>
     /// The archived companies of <paramref name="tenant"/>, read from the committed archive records page by page. For
     /// the work the system starts on its own (spec company-archive section 5), which leaves these companies out; a

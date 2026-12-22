@@ -19,7 +19,11 @@ internal static class CompanyArchiveHandlers
 
         var (nobody, notEverybody) = UnarchiveRules.Of(reads.Get<PolicyState>(Policies.Record(reads.Context.Company))?.Rules ?? []);
         return nobody is not null ? Decision.Refuse(CompanyArchive.NobodyCanUnarchiveError(nobody.Code))
-            : notEverybody is not null ? decision.AndWarn(CompanyArchive.UnarchiveDependsWarning(notEverybody.Code))
+            : notEverybody is not null ? decision.AndWarn(new TypedError(
+                CompanyArchiveErrorCodes.UnarchiveDependsOnPolicy,
+                $"The policy rule {notEverybody.Code} limits who can unarchive this company, or asks for a second person. The policy cannot be changed while the company is archived.",
+                rule: "somebody-can-unarchive",
+                args: ErrorArgs.Of(("policyRule", notEverybody.Code))))
             : decision;
     }
 
