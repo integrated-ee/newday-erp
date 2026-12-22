@@ -57,7 +57,7 @@ public static class ProjectionModes
     /// <param name="configuration">The settings: <c>ConnectionStrings:newday</c> and those of the server they name.</param>
     /// <param name="modules">The modules this version of the server ships, in hook order.</param>
     /// <param name="output">Where the answer goes.</param>
-    /// <param name="errors">Where a failure goes; never a password, a connection string or a role's name.</param>
+    /// <param name="errors">Where a failure goes; never with a password or a connection string.</param>
     /// <param name="cancellationToken">Cancels the run.</param>
     /// <exception cref="ArgumentOutOfRangeException"><paramref name="mode"/> is neither mode.</exception>
     public static Task<int> RunAsync(
