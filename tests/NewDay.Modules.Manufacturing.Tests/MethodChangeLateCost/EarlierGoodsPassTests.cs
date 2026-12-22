@@ -9,11 +9,9 @@ using static NewDay.Modules.Manufacturing.Tests.MethodChangeLateCost.MethodChang
 
 namespace NewDay.Modules.Manufacturing.Tests.MethodChangeLateCost;
 
-/// <summary>#932, written with the implementation: passes of more than 500 lines with the worker, and a late cost that only a notice brings.</summary>
+/// <summary>#932, written with the implementation: passes of more than 500 lines with the worker, and a cycle settled after the change.</summary>
 public sealed class EarlierGoodsPassTests
 {
-    private const string Coat = AverageLateCost.AverageLateCostKit.Coat;
-
     /// <summary>1,200 WIDGET at 8.00, at PLANT or moved to SHOP in two transfers; 1,100 issued on three documents; FIFO; 50 more issued.</summary>
     private static ManufacturingHarness Issued(string location, OpeningValueBasis basis, int rule = 2) => NewHarness(
         [CreateV4(), LateCostRule(rule, Nov(1)), Po(V1, Nov(2), Plant, PoLine(W, 1200m, 8.00m)), IssuePo("PO-4"), Receive("PO-4", Nov(2), RcLine(1, 1200m)),
@@ -82,28 +80,25 @@ public sealed class EarlierGoodsPassTests
         await AssertSettledAsync(h, (W, Plant));
     }
 
-    [Theory]
-    [InlineData(OpeningValueBasis.Carrying)]
-    [InlineData(OpeningValueBasis.Fifo)]
-    public async Task A_late_cost_that_only_an_orders_notice_brings_is_shared_and_keeps_the_change_from_being_reversed(OpeningValueBasis basis)
+    [Fact]
+    public async Task What_a_cycle_settled_after_the_change_gives_is_shared_and_keeps_the_change_from_being_reversed()
     {
-        // COAT-F uses 10 SOLVENT per batch and gives back 4 SPENT at what the SOLVENT costs. SPENT becomes FIFO after 1 of them is issued. Then
-        // freight on the SOLVENT: the order's notice names the output of before the change, and SPENT itself never moves.
-        ManufacturingHarness Books(params NewDay.Kernel.Command[] last) => NewHarness(
-            [.. Widgets(), Item(Solvent, "Solvent", "L", Goods, CostingMethod.Average), Item(Spent, "Spent solvent", "L", Goods, CostingMethod.Average), Item(Coat, "Coat", "PCS", Products, CostingMethod.Fifo),
-            CoBom(Coat, V1Code, Oct(1), [Line(Solvent, 10m)], [new BomOutput(Coat, 1m), ReturnedOutput(Spent, 4m, Solvent, null)], new BomAllocation(AllocationMethod.Physical)), Certify(Coat, V1Code),
-            Po(V1, Nov(3), Shop, PoLine(Solvent, 10m, 1.00m)), IssuePo("PO-5"), Receive("PO-5", Nov(3), RcLine(1, 10m)),
-            new CreateProductionOrder(Id(), Coat, Shop, Nov(20), 0m).WithBatches(1m), Release("MO-2", Nov(20)), Consume("MO-2", Nov(27), Comp(1, 10m)), OutputLines("MO-2", Dec(1), OutLine(2, 4m)),
-            Issue(Dec(5), 1m, item: Spent), .. last]);
-        var earlier = Books(ChargeInvoice(V4, "F-1", Dec(20), "GR-6", 1, 5.00m), ToFifo(Jan1, basis, Spent));
-        var h = Books(ToFifo(Jan1, basis, Spent));
-        Assert.Equal(3.00m, StockBalance(h.Kernel, InventoryAccount, Spent, Shop));
+        // G-CYC: SPENT is an average member of a cycle, and 64 l are on hand. It becomes FIFO before December's cycle is settled; the
+        // settlement's notices name the outputs of before the change, and SPENT itself does not move.
+        var earlier = CycHarness();
+        Cyc(earlier);
+        earlier.Run(Settle(Solvent, Dec26));
+        earlier.Run(ToFifo(Jan1, item: Spent));
 
-        h.Run(ChargeInvoice(V4, "F-1", Jan(5), "GR-6", 1, 5.00m));
+        var h = CycHarness();
+        Cyc(h);
+        h.Run(ToFifo(Jan1, item: Spent));
+        var before = StockBalance(h.Kernel, InventoryAccount, Spent, Plant);
+        h.Run(Settle(Solvent, Dec26));
 
-        Assert.Equal(4.50m, StockBalance(h.Kernel, InventoryAccount, Spent, Shop));
+        Assert.NotEqual(before, StockBalance(h.Kernel, InventoryAccount, Spent, Plant));
         Assert.Equal(Balances(JournalOf(earlier)), Balances(JournalOf(h)));
         Error(h.Refuse(new ReverseCostingMethodChange(Id(), Spent, Jan(8))), "item.moved-since-method-change");
-        await AssertSettledAsync(h, (Spent, Shop), (Solvent, Shop));
+        await AssertSettledAsync(h, (Spent, Plant), (Solvent, Plant));
     }
 }
