@@ -801,11 +801,13 @@ internal static partial class InventoryReads
         var method = ((await RowAsync(scope, InventoryStreams.Item(scope.Company, item!), ct).ConfigureAwait(false))?.State as ItemState)?.CostingMethod;
         static decimal? Unit(decimal value, decimal quantity) =>
             quantity == 0 ? null : decimal.Round(value / quantity, InventoryRules.QuantityDecimals, MidpointRounding.AwayFromZero);
+        string LayerId(CostLayer l) =>
+            ListKeys.Join(item!, location!, l.Version.ToString("D19", CultureInfo.InvariantCulture), l.Line.ToString("D6", CultureInfo.InvariantCulture));
         var rows = cost is null ? []
             : method == CostingMethod.Average
                 ? [new CostLayerRow(ListKeys.Join(item!, location!, "pool"), item!, location!, null, null, cost.PoolQuantity, cost.PoolValue, cost.PoolQuantity, cost.PoolValue, Unit(cost.PoolValue, cost.PoolQuantity))]
                 : cost.Layers.Select(l => new CostLayerRow(
-                    ListKeys.Join(item!, location!, l.Version.ToString("D19", CultureInfo.InvariantCulture), l.Line.ToString("D6", CultureInfo.InvariantCulture)),
+                    LayerId(l),
                     item!,
                     location!,
                     l.DocumentNo,
@@ -815,7 +817,22 @@ internal static partial class InventoryReads
                     l.QuantityLeft,
                     l.ValueLeft,
                     Unit(l.ValueLeft, l.QuantityLeft))).ToArray();
-        return ListPaging.Page(scope, rows, request);
+        var page = ListPaging.Page(scope, rows, request);
+        if (cost is null || method == CostingMethod.Average)
+        {
+            return page;
+        }
+
+        // What later costs add is on the layer's own row: read for the page's layers only.
+        var shown = new List<object>(page.Rows.Count);
+        foreach (var row in page.Rows.Cast<CostLayerRow>())
+        {
+            var at = cost.Layers.First(l => LayerId(l) == row.Id);
+            var layer = (await RowAsync(scope, InventoryM2Streams.CostLayer(scope.Company, item!, location!, at.Version, at.Line), ct).ConfigureAwait(false))?.State as CostLayerState;
+            shown.Add(row with { LaterCostsLeft = layer?.RevaluationLeft ?? 0m });
+        }
+
+        return page with { Rows = shown };
     }
 
     /// <summary>

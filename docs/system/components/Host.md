@@ -109,7 +109,8 @@ the [reference](../reference/identity.md).
 | `identity.accept-invitation` *(internal)* | Issued only by the token service at sign-in. Links issuer + subject to the person, makes them an active member with the invitation's roles, writes the email and linked-identity indexes. Accepted when pending, not expired, and either the verified email matches or the link key hashes to the stored hash. | `person-id-required`, `identity-required`, `invitation-expired`, `invitation-mismatch`, `already-member`, `identity-linked` | `identity.revoke-membership` |
 | `identity.issue-invitation-link` *(internal)* | Issued only by `POST /api/identity/invitations/{id}/link`: stores the hash of a fresh key, replacing an older link. The issuer must hold every role of the invitation. | `invitation-not-found`, `invitation-not-pending`, `invitation-expired`, `grant-exceeds-own`, `invalid-link-key-hash` | issue again |
 
-Internal commands (`[InternalCommand]`) are refused on REST and MCP with `auth.internal-command`.
+Internal commands (`[InternalCommand]`) are refused on REST and MCP with `auth.internal-command`. The scope
+`documents.admin` holds the route operation `documents.upload-logo` and `documents.clear-company-logo` (#503).
 `GenericRestoreGuard` refuses the kernel's `record.restore-version` on any `identity.*` record
 (`identity.restore-not-allowed`, spec I28): restoring a membership would re-admit a person without an invitation.
 
@@ -118,7 +119,7 @@ Nothing here posts to the ledger.
 ## Events
 
 Identity has no events of its own; its records are versioned and their history is readable at
-`GET /history/identity.*/…`, which needs `identity.admin` (`IdentityReadAccessPolicy`).
+`GET /history/identity.*/…`, which needs `identity.admin` ([below](#records-about-access-and-personal-data)).
 
 ## Read side
 
@@ -148,6 +149,35 @@ Identity has no events of its own; its records are versioned and their history i
   caller's company (only a role whose company list is null covers every company; an empty list covers none), id = the person's actor id (GUID, "D" format),
   label the display name, detail the email; other tenants' records are dropped. The picker for `stock.post-count`'s
   `countedBy`.
+
+### Records about access and personal data
+
+Spec [identity](../../specs/slice-2/identity.md), I61. One right, the scope `identity.admin`, opens the histories of
+`identity.*` and `person-data.*` records, and every approval and schedule that carries such a command. Anyone else gets
+the answer for a record that does not exist, on REST and through the MCP read tools.
+
+- **Which commands these are is said in one place**, `ScopeCatalog.IsGuarded`, from the patterns of that scope: a command put
+  under it is guarded with it, and so are the records of its family. `GuardedCommandTests` (architecture) fails when a new
+  tenant-level command is neither guarded nor listed as open, when a new type stores or shows commands the rule does not
+  read, and when an approval or a schedule gets a view it does not know.
+- **`IdentityReadAccessPolicy` asks it twice.** `CheckHistoryAsync` judges a record by its category before anything is read.
+  `CheckContents` judges what is about to be shown: every version of a history, the view of a record, a state or an event a
+  command answers with. An approval counts by its steps and follow-ups, and a held `schedule.create` or `schedule.update` by
+  the steps of the schedule it saves (`CarriedCommands`, [Kernel](Kernel.md)). What cannot be told, e.g. a stored command that
+  no longer reads, is refused. The check reads nothing itself: it judges what the surface has read.
+- **One step is asked about with the same call.** `CheckContents(caller, approval, [step])` says whether this caller may see
+  what one step or follow-up (a `ProposedStep`), or one command of a plan, contains. A surface that shows a request step by
+  step asks so and keeps no list of its own. What a command answers with is judged so ([Contracts](Contracts.md)).
+- **Approving such a plan needs the right to run the command**, scope and role at that moment, also when the plan carries it
+  as a follow-up or in a schedule it saves (`ICommandAccessPolicy.IsGuarded`, asked by the approver ceiling in
+  [Contracts](Contracts.md)). The same goes for whoever made a plan that approves it. An internal command is nobody's to
+  approve, unless it declares an approver operation: then the right is that operation. Rejecting needs none of this.
+- **Approvals and schedules of ordinary commands stay open** to every member of the company. A schedule whose steps are
+  ordinary now is open as a record, also when an earlier version closes its history.
+- **Partner modules and plugins.** A partner cannot add a command to these families (`ScopeCatalog.WithScopes` and the
+  extension verifier refuse the prefixes), so a partner's own commands are ordinary ones. An `identity.*` or
+  `person-data.*` command that a plugin adds as a follow-up is stored with the approval's follow-ups and counts like any
+  other.
 
 ## Extension points
 
@@ -279,6 +309,10 @@ Manufacturing M3b (#522): `cost.adjust` also covers `cost.settle-cycle`.
 The hosted `CostingService` also runs the period-end cycle settlement pass (`Costing:CyclePassInterval`, default
 15 minutes, zero turns it off) for the tenants the `TenancyGuard` serves, with today in each company's time zone from the
 host's `TimeProvider` (see [Modules.Inventory](Modules.Inventory.md), "Cyclic production contracts").
+The same service tries the items and locations whose costs are pending, at the start and then every
+`Costing:PendingPassInterval` (#924; default 15 minutes, zero turns it off, also at the start), for the companies of the
+tenants the `TenancyGuard` serves (see [Modules.Inventory](Modules.Inventory.md), "Workers and integrations"). Each of these
+two intervals is zero or from 100 ms to one day; any other value stops start-up.
 The hosted `ProductionCostingService` likewise runs the period-end variance pass (#597;
 `ProductionCosting:PeriodEndPassInterval`, default 15 minutes, zero turns it off; see
 [Modules.Manufacturing](Modules.Manufacturing.md), "The period-end variance pass").
@@ -362,8 +396,9 @@ pure rule: otherwise it returns `tenant.one-per-database` (field `tenant`, rule 
   several tenants;
 - by readiness: the `one-tenant-per-database` health check makes `/health` unhealthy while the check refuses or the
   store cannot be read; `/alive` stays up;
-- by the loops over tenants: `ScheduleWorker`, the e-invoicing poll and the inbox poll take their tenants from
-  `TenancyGuard.TenantsToServeAsync`, which returns none and logs an error (event 4632) while the check fails.
+- by the loops over tenants: `ScheduleWorker`, the e-invoicing poll, the inbox poll and the costing service's pass over
+  pending items take their tenants from `TenancyGuard.TenantsToServeAsync`, which returns none and logs an error (event 4632)
+  while the check fails.
   Event subscribers (documents, email, tax filing, inbox hand-on) deliver only what already committed and are not
   gated.
 
@@ -399,27 +434,51 @@ its owner can hold.
 | `DatabaseStartCheck` | starting phase (`IHostedLifecycleService.StartingAsync`), only with a database and `Database:MigrateOnStartup` off | `NewDayDatabase.EnsureMigratedAsync`: outside Development and Testing a missing piece fails the start (below); in Development and Testing it logs one Warning and the host starts. Creates nothing. |
 | `IdentityStartup` | at start | Creates the `identity` schema when missing (`Database:MigrateOnStartup`), seeds the dev tenant, then applies the one-tenant-per-database check (refuses to start, or warns in Development and Testing). |
 
-**Subscriber leases** (`SubscriberLease.AcquireAsync`): `pg_try_advisory_lock` keyed by the first 8 bytes of
+**Subscriber leases** (`SubscriberLease`): `pg_try_advisory_lock` keyed by the first 8 bytes of
 SHA-256(`newday.subscriber:{name}`) on a dedicated connection, polled until free; disposing (or losing the connection)
-releases it. Used by modules' workers: inventory and production costing, the number-series index, documents rendering, email,
-inbox hand-on, e-invoicing, tax filing.
+releases it. Nine workers of the modules run under one, each on one server at a time: inventory and production costing, the
+number-series index, documents rendering, email, the bank and e-invoice inboxes, e-invoice sending and tax filing.
 `SubscriberLease.TryAcquireAsync` (#84) takes the same kind of lock without waiting, or answers null while another instance
 holds it; the e-invoicing module's register sync uses it.
 
 A lease ends with its connection, and nothing tells its holder. `EnsureHeldAsync` (#84) asks over that connection: an answer
 means that the lease is still held; no answer counts as lost, throws `OperationCanceledException` and cancels `Lost`. The
 database has 5 seconds, but then the driver tries to cancel the question and waits for that too: with a frozen database it
-took 35 seconds until the lease counted as lost. Nothing is called meanwhile, for the work waits for the answer.
+took 35 seconds until the lease counted as lost. Nothing is called meanwhile, for the work waits for the answer. A database
+that is only slow, and answers later than that, counts as gone too: the worker stops and starts again under its next lease.
+That costs time and does nothing twice.
 `RunWhileHeldAsync` runs work that way: it takes the lease, gives the work a token that is cancelled when the
 lease is lost or the server stops, and starts the work again under a new lease. While the database cannot be asked it tries
-again, at least once a minute. A failure of the work itself is thrown on. The e-invoicing send worker uses both; the other
-workers take the lease once and do not notice its loss (#906). A lease whose lock cannot be given back is not left in the
-connection pool: the pool is cleared.
+again, at least once a minute. A failure of the work itself is thrown on. A lease whose lock cannot be given back is not left
+in the connection pool: the pool is cleared.
+
+Every worker with a lease works this way (#906, spec [e-invoice-channel-seams](../../specs/e-invoice-channel-seams.md), *every
+worker's lease*, WL1 to WL16):
+- It runs in `RunWhileHeldAsync`. When its lease is gone it stops, takes the lease again by itself, also when there is no
+  work, and goes on from its stored position. `LogInterrupted` logs that as warning 4640 with the worker's name
+  (`e-invoicing.send` has its own, 4918).
+- It asks in every round, also in one without events. `FollowAsync` is the loop that does it: it asks, polls the subscriber,
+  and after a failure tells the worker, waits and delivers the event again. The email and e-invoice sending workers also have
+  work that waits for its time, so they have a loop of their own with the same question.
+- It asks again before every step, a call to somebody outside or a command, once what the step needs was read. The worker
+  classes know no lease: they have a `BeforeStep`, which the hosted service sets. An architecture test finds one that does not.
+- It never asks between a call and the record of its answer. If the lease is lost during a call, the answer is recorded all
+  the same, and nothing more is done.
+- What the question throws is no failure of the event. No attempt is counted and nothing is recorded; the event comes again,
+  to whoever has the lease then.
 
 A machine or a network that fails closes no connection. For a lease of `RunWhileHeldAsync` PostgreSQL therefore ends the
 session, and the lease with it, after about a minute without an answer (`tcp_keepalives_idle`, `_interval` and `_count`,
-`tcp_user_timeout`, set for that session only). The other leases keep the operating system's times, on Linux more than two
-hours, because a holder that never asks would go on beside the next one.
+`tcp_user_timeout`, set for that session only). A lease of `TryAcquireAsync` or `AcquireAsync` keeps the operating system's
+times, on Linux more than two hours, because a holder that never asks would go on beside the next one. No worker uses
+`AcquireAsync`; an architecture test checks that.
+
+The answer about the lease is true for the moment it is given. In two rare cases two servers can still take the same step:
+- a machine stands still between the answer and the step for longer than that minute, for example because it is suspended;
+- after a failover the former primary still answers its servers, while the new one has given the lease to another.
+
+A command is committed once even then. Rendering sends nothing, and an e-invoice and a tax return carry a key that the other
+side recognises. E-mail is the exposed one: the message can go out twice, with the same Message-ID.
 
 **Tax filing hosting** (`TaxFilingHosting`): only settings for the tax returns module's filing worker
 (`TaxFilingServer`): `TaxFiling:PollInterval` (default 2 s) and `Backoff` = interval × consecutive failures, at most
@@ -537,7 +596,9 @@ from ServiceDefaults.
 - The app role owns nothing and can only read and write rows: `DatabaseRolesTests`.
 - Scheduled inputs are wired: `ScheduleWorkerInputTests`; poll leases: `EInvoicePollLeaseTests`,
   `EInvoicePollLeaseUpgradeTests`; the other e-invoicing tables, new, on a database in use and in the start check:
-  `EInvoiceTablesMigrationTests`; subscriber leases: `SubscriberLeaseTests`; erasure log chain: `FilePersonalDataErasureLogTests`.
+  `EInvoiceTablesMigrationTests`; subscriber leases:
+  `SubscriberLeaseTests`, `SubscriberLeaseFollowTests`, `WorkerLeaseLossTests` (every worker, with one and two servers) and
+  `WorkerLeaseArchitectureTests`; erasure log chain: `FilePersonalDataErasureLogTests`.
 
 ## Decision rules (#549, ADR 0041)
 

@@ -223,7 +223,7 @@ public sealed class ProductionWebContractTests
         Assert.True(Hidden(Column(postings, "itemNo")) || !Visible(postings).Contains("itemNo"));
 
         var wip = Query("production.wip");
-        Assert.Equal(["orderNo", "itemNo", "description", "status", "charged", "attributed", "wip", "costPending"], Visible(wip));
+        Assert.Equal(["orderNo", "itemNo", "description", "status", "charged", "attributed", "wip", "reversalDifference", "costPending"], Visible(wip));
         Assert.Contains("closed", StringsOrEmpty(wip["filters"]));
         Assert.Equal("production-order", Str(wip["entity"]));
 

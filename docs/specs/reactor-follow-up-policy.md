@@ -172,7 +172,8 @@ steps and writes nothing (design rule 3).
      a difference refuses the approve step `approval.facts-changed` (policy-order-totals decision 8).
    - Approval-run steps are not judged against the policy again (decision 1). The approver's gateway check
      (policy-engine decision 13) stays on the stored submitted commands only. Follow-ups need no scope of their own
-     (planning decision 22).
+     (planning decision 22), except a command about access or a person's data (erratum, 22 Dec 2026:
+     [identity](slice-2/identity.md) I61).
 9. **A refusal on a follow-up refuses the root.** A plan commits together or not at all, so:
    - a follow-up at **suggest-only** refuses the whole plan with `policy.suggest-only`, on a step for that follow-up,
      with args `command` (the follow-up) and `followUpOf` (its root). `Policy.Proposal` carries the whole plan as
@@ -457,8 +458,8 @@ FP-P1 to FP-P3 run on both kernels, PostgreSQL with fewer iterations.
 - ~~**A condition over an order's total.**~~ Done by #566 ([policy-order-totals](policy-order-totals.md)):
   conditions read `derived.netTotal` and `derived.netTotalBase`.
 - **Scopes for follow-ups.** The gateway still checks only the submitted commands for the caller, and the stored
-  submitted commands for the approver (planning decision 22, policy-engine decision 13). Rules are the company's tool to
-  hold follow-ups.
+  submitted commands for the approver (planning decision 22, policy-engine decision 13), and there also what decision 8
+  names. Rules are the company's tool to hold follow-ups.
 - **Partial approval.** An approval holds or runs the whole plan. Approving only some of an acceptance's orders means
   accepting fewer proposals in a new plan.
 - **Marking an approval stale.** A refused `approval.approve` writes nothing, so the approval stays pending until a

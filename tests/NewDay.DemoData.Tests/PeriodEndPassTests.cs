@@ -46,7 +46,22 @@ public sealed class PeriodEndPassTests(ManufacturingRunFixture baseline, PeriodE
         // posted document gains both and printedAddress, the line the document prints. Plan and ledger unchanged; with only
         // these members left out of the JSON, #503 gives the old value exactly.
         // Was 3c23f71adb6c2141616b319e89cb7b1a93c68e2b2a4374c4699c3452a6bc831b.
-        State: "c348c5dca838f938a397f4d15894d0b0b771e59fcfc7f4126e68b7f76fc72187");
+        // Re-pinned for #911 (goods that come back bring back what was forwarded to them): cost.applied lines gain share, cost lines gain
+        // later (null, or 0 for goods that came back), and the cost line of an average taking that came back later has its actual cost
+        // instead of 0: SH-42 of OFF-002 368.16, MP-92 of PAINT-BLK 50.81 and of WIRE-08 6.53, each what its movement posted. Plan and
+        // ledger unchanged; the journal is identical.
+        // Was c348c5dca838f938a397f4d15894d0b0b771e59fcfc7f4126e68b7f76fc72187.
+        // Re-pinned again for #911 (a late cost reads old movements on only once): the first cost.applied of each average item and location
+        // gains backListedFrom 1, 15 events. Plan and ledger unchanged; with only that member left out of the JSON, the old value exactly.
+        // Was 073bc209a2e642e8a6a6ddf03b2ca387e416af88187dc83de6406cefb315342f.
+        // Re-pinned for #503 increment B (the logo): the issue snapshot of a posted document gains logo, null here. Plan and
+        // ledger unchanged; with only that null member left out of the JSON, the old value comes back exactly.
+        // Was b2b42c7e2242b735bd8a848cf9789cff281ddf247ad74a3fdd87097adf81ab11.
+        // Re-pinned for #910 (the reversal difference): the production cost and movement records and production.cost-applied gain
+        // members that are 0, null or empty here, because the demo reverses no output. Plan and ledger unchanged; with only these
+        // members left out of the JSON, #910 gives the old value exactly.
+        // Was accc07558d0d341b438436b0cfb818be9d03af754e0b1c3c3f1acf647baacec1.
+        State: "9daa32eecc44d0698e74328cb24ab56cf2cf330ee147b088410d5597c53bce6c");
 
     private RecordedRun Run => fixture.Run.AssertComplete();
 

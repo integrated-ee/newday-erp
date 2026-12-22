@@ -21,7 +21,7 @@
 | `cost-version.list` | Cost version list row | cost-version | `id`, `code`, `description`, `effectiveDate` |
 | `cost.cycle` | Production cycle / Tootmistsükkel | production-cycle | `id`, `kind`, `itemNo`, `locationCode`, `orderNo`, `quantity`, `knownValue`, `terms`, `unitCostFraction`, `unitCost`, `startValue`, `closingValue`, `droppedOut`, `value`, `standardUnitCost`, `variance`, `key`, `period` |
 | `cost.cycles` | Production cycles / Tootmistsüklid | production-cycle | `id`, `cycleKey`, `members`, `status`, `basis`, `period` |
-| `cost.layers` | Cost layers / Kulukihid | item | `id`, `itemNo`, `locationCode`, `documentNo`, `date`, `quantityIn`, `valueIn`, `quantityLeft`, `valueLeft`, `unitCost` |
+| `cost.layers` | Cost layers / Kulukihid | item | `id`, `itemNo`, `locationCode`, `documentNo`, `date`, `quantityIn`, `valueIn`, `quantityLeft`, `valueLeft`, `unitCost`, `laterCostsLeft` |
 | `cost.pending` | Cost pending / Kulu arvestamata | item | `id`, `itemNo`, `locationCode`, `version`, `date` |
 | `crm.interaction-list` | Interactions / Suhtlused | interaction | `id`, `kind`, `subject`, `when`, `contactId`, `contactName`, `opportunityId`, `ownerId`, `status` |
 | `crm.opportunity-list` | Opportunities / Müügivõimalused | opportunity | `id`, `name`, `contactId`, `contactName`, `stage`, `stageName`, `amount`, `currency`, `expectedCloseDate`, `ownerId`, `status` |
@@ -64,8 +64,8 @@
 | `production.order-list` | Production orders / Tootmistellimused | production-order | `id`, `orderNo`, `itemNo`, `description`, `locationCode`, `status`, `startDate`, `dueDate`, `quantity`, `outputQuantity` |
 | `production.posting-list` | Production postings / Tootmiskanded | production-posting | `id`, `no`, `postingDate`, `kind`, `orderNo`, `value`, `reversed`, `itemNo` |
 | `production.subcontract-proposals` | Subcontract proposal row | production-order | `id`, `orderNo`, `itemNo`, `operationNo`, `workCenterCode`, `vendorId`, `quantity`, `unitPrice` |
-| `production.unit-costs` | Unit costs / Ühikute omahind | production-posting | `id`, `orderNo`, `version`, `line`, `documentNo`, `postingDate`, `itemNo`, `lot`, `serial`, `quantity`, `direct`, `shared`, `attributed`, `standard`, `variance`, `variances`, `recognised`, `onHand`, `shipmentNo`, `shipmentEntity`, `customerName`, `customerId` |
-| `production.wip` | Work in progress / Lõpetamata toodang | production-order | `id`, `orderNo`, `itemNo`, `description`, `status`, `charged`, `attributed`, `wip`, `costPending`, `closed` |
+| `production.unit-costs` | Unit costs / Ühikute omahind | production-posting | `id`, `orderNo`, `version`, `line`, `documentNo`, `postingDate`, `itemNo`, `lot`, `serial`, `quantity`, `direct`, `shared`, `attributed`, `standard`, `variance`, `variances`, `recognised`, `reversalDifference`, `reversedOn`, `onHand`, `shipmentNo`, `shipmentEntity`, `customerName`, `customerId` |
+| `production.wip` | Work in progress / Lõpetamata toodang | production-order | `id`, `orderNo`, `itemNo`, `description`, `status`, `charged`, `attributed`, `wip`, `reversalDifference`, `costPending`, `closed` |
 | `production.wip-reconciliation` | WIP reconciliation / Lõpetamata toodangu võrdlus | production-order | `id`, `orderNo`, `ledgerWip`, `charged`, `attributed`, `difference`, `differenceOnly` |
 | `project-entry.list` | Time and expenses / Aeg ja kulud | project-entry | `id`, `date`, `projectCode`, `taskCode`, `kind`, `resourceName`, `description`, `quantity`, `value`, `billable`, `status`, `invoiceNo` |
 | `project.billing-settings` | Project billing settings / Projektide arveldamise seaded | project-billing-settings | `id`, `personOnInvoiceLines` |
