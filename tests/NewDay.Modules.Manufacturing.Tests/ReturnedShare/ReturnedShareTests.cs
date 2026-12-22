@@ -57,7 +57,7 @@ public sealed class ReturnedShareTests(ManufacturingPostgres postgres) : IClassF
         // [SCENARIO] OR208: 7.50 is the 6.00 and the 1.50 of the layer. Not two amounts that cancel, on one account or on two.
         var outcome = await RunAsync(Histories[history](), Enum.Parse<Costing>(costing), postgres);
 
-        Assert.DoesNotContain(outcome.Entries, e => e.DocumentNo.StartsWith("CA-", StringComparison.Ordinal));
+        Assert.DoesNotContain(outcome.Entries, e => e.DocumentNo?.StartsWith("CA-", StringComparison.Ordinal) == true);
         Assert.Contains(outcome.Entries, e => e.Lines.Any(l => l.Account == Grni && l.Amount.Amount == 7.50m && l.Party == Vendor(V1)));
     }
 
