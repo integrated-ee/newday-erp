@@ -1,3 +1,4 @@
+using NewDay.Host.Identity;
 using NewDay.Host.Tests.Identity;
 using NewDay.Kernel;
 using NewDay.Localization.EE;
