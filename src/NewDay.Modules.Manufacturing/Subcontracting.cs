@@ -260,8 +260,8 @@ internal static class Subcontracting
 
     /// <summary>
     /// What reaches the orders: per order one movement row (version = the order's last + 1) holding a subcontracting line
-    /// per piece, the pieces' events, the WIP lines with the order's reference, and the pending row the costing worker
-    /// reads; one journal entry for the document with the other lines.
+    /// per piece, the pieces' events, the WIP lines with the order's reference, and the order's <c>production-pending</c>
+    /// row; one journal entry for the document with the other lines.
     /// </summary>
     private static Contribution Build(string documentNo, DateOnly date, IReadOnlyList<(string Order, Piece Piece)> pieces, IReadContext reads)
     {
