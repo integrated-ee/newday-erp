@@ -11,8 +11,8 @@ namespace NewDay.Host.Tests.Identity;
 
 /// <summary>
 /// Spec docs/specs/slice-2/identity.md, I61, beside the histories (<see cref="ApprovalHistoryAccessTests"/>): what a command that saves a
-/// schedule answers with, the histories of the personal-data records, and what the policy says of contents it cannot judge. Needs
-/// Docker.
+/// schedule answers with, the histories of the personal-data records, and what the policy says of contents it cannot judge. What any
+/// other command answers with: <see cref="GuardedAnswersTests"/>. Needs Docker.
 /// </summary>
 public sealed class GuardedContentsTests(ApprovalHistoryHost given) : IClassFixture<ApprovalHistoryHost>
 {
@@ -28,16 +28,17 @@ public sealed class GuardedContentsTests(ApprovalHistoryHost given) : IClassFixt
     public async Task I61_a_command_that_saves_a_schedule_answers_with_its_steps_only_to_who_may_read_them()
     {
         // [SCENARIO] I61: simulated, so the fixture stays as it is; execute answers from the same place.
-        var hidden = await ResumedAsync(given.AdminWithoutScope, "invite");
-        var shown = await ResumedAsync(given.Admin, "invite");
-        var ordinary = await ResumedAsync(given.AdminWithoutScope, "rates");
+        var (hidden, body) = await ResumedAsync(given.AdminWithoutScope, "invite");
+        var (shown, _) = await ResumedAsync(given.Admin, "invite");
+        var (ordinary, _) = await ResumedAsync(given.AdminWithoutScope, "rates");
 
-        Assert.DoesNotContain(ApprovalHistoryHost.Email, hidden.Data.GetRawText(), StringComparison.Ordinal);
+        Assert.DoesNotContain(ApprovalHistoryHost.Email, body, StringComparison.OrdinalIgnoreCase);
         Assert.All(hidden.Data.EnumerateObject(), m => Assert.Equal(JsonValueKind.Null, m.Value.ValueKind));
         Assert.Contains("steps", hidden.Redacted ?? []);
         Assert.Contains(ApprovalHistoryHost.Email, shown.Data.GetRawText(), StringComparison.Ordinal);
         Assert.Null(shown.Redacted);
-        Assert.Equal((shown.Record, shown.Version), (hidden.Record, hidden.Version));
+        Assert.Equal((Schedules.Category, shown.Version), (hidden.Record, hidden.Version));
+        Assert.Equal(Schedules.Record(new CompanyId(Demo), "invite").ToString(), shown.Record);
         Assert.Equal("currency.set-exchange-rate", Assert.Single(ordinary.Data.GetProperty("steps").EnumerateArray()).GetProperty("command").GetString());
     }
 
@@ -95,8 +96,8 @@ public sealed class GuardedContentsTests(ApprovalHistoryHost given) : IClassFixt
         new PolicyDecision(AutonomyLevel.ApprovalRequired, null, null, false, null, null),
         ApprovalStatus.Pending, null, null, null);
 
-    /// <summary>The schedule as <c>schedule.resume</c> would save it, as its simulation answers.</summary>
-    private async Task<RecordOutcome> ResumedAsync(string token, string code)
+    /// <summary>The schedule as <c>schedule.resume</c> would save it, as its simulation answers, and the whole answer.</summary>
+    private async Task<(RecordOutcome Saved, string Body)> ResumedAsync(string token, string code)
     {
         using var request = new HttpRequestMessage(HttpMethod.Post, "/commands/schedule.resume/simulate");
         request.Headers.Authorization = new System.Net.Http.Headers.AuthenticationHeaderValue("Bearer", token);
@@ -107,6 +108,6 @@ public sealed class GuardedContentsTests(ApprovalHistoryHost given) : IClassFixt
         var body = await response.Content.ReadAsStringAsync(Ct);
         Assert.True(response.StatusCode == HttpStatusCode.OK, $"{(int)response.StatusCode}: {body}");
         var result = JsonSerializer.Deserialize<CommandResult>(body, ContractJson.Options) ?? throw new InvalidOperationException("JSON null body.");
-        return Assert.Single(Assert.Single(result.Steps).Records);
+        return (Assert.Single(Assert.Single(result.Steps).Records), body);
     }
 }

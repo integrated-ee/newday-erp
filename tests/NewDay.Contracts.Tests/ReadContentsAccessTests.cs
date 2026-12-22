@@ -15,8 +15,9 @@ namespace NewDay.Contracts.Tests;
 
 /// <summary>
 /// <see cref="IReadAccessPolicy.CheckContents"/> (spec docs/specs/slice-2/identity.md, I61): each surface asks about exactly what it is
-/// about to show, answers a refusal like a record that does not exist, and in a command's answer names a saved record without its
-/// contents. Which contents a caller may not see is identity's to say (its own tests).
+/// about to show, answers a refusal like a record that does not exist, and in a command's answer names a saved record by its category,
+/// without its contents (the steps of an answer: <see cref="AnsweredContentsTests"/>). Which contents a caller may not see is
+/// identity's to say (its own tests).
 /// </summary>
 public sealed class ReadContentsAccessTests
 {
@@ -75,15 +76,15 @@ public sealed class ReadContentsAccessTests
     [Theory]
     [InlineData("")]
     [InlineData("/simulate")]
-    public async Task A_command_names_a_saved_record_the_caller_may_not_see_and_none_of_its_contents(string mode)
+    public async Task A_command_names_a_saved_record_the_caller_may_not_see_by_its_category_and_none_of_its_contents(string mode)
     {
-        // [SCENARIO] I61: the caller sees that the schedule was saved, and which members are kept from it.
+        // [SCENARIO] I61: the caller sees that a schedule was saved, and which members are kept from it. The key belongs to the contents.
         await using var app = await StartAsync(new ContentsPolicy(s => s is ScheduleState));
         using var client = app.GetTestClient();
 
         var saved = await PausedAsync(client, mode);
 
-        Assert.Equal((Nightly.ToString(), 3L), (saved.Record, saved.Version));
+        Assert.Equal((Nightly.Category, 3L), (saved.Record, saved.Version));
         var members = saved.Data.EnumerateObject().ToArray();
         Assert.Contains("steps", members.Select(m => m.Name));
         Assert.All(members, m => Assert.Equal(JsonValueKind.Null, m.Value.ValueKind));
@@ -95,19 +96,23 @@ public sealed class ReadContentsAccessTests
     [InlineData("/simulate")]
     public async Task A_command_answers_with_a_saved_record_the_caller_may_see(string mode)
     {
-        // [SCENARIO] I61: the control, and what the policy was asked: the record as saved.
+        // [SCENARIO] I61: the control, and what the policy was asked: the step's command, as one of the approval the plan would have,
+        // and the record as saved.
         var policy = new ContentsPolicy(_ => false);
         await using var app = await StartAsync(policy);
         using var client = app.GetTestClient();
 
         var saved = await PausedAsync(client, mode);
 
+        Assert.Equal(Nightly.ToString(), saved.Record);
         Assert.Equal(2, saved.Data.GetProperty("steps").GetArrayLength());
         Assert.False(saved.Data.GetProperty("enabled").GetBoolean());
         Assert.Null(saved.Redacted);
-        var (record, states) = Assert.Single(policy.Asked);
-        Assert.Equal(Nightly, record);
-        Assert.False(Assert.IsType<ScheduleState>(Assert.Single(states)).Enabled);
+        Assert.Equal(2, policy.Asked.Count);
+        var command = Assert.IsType<PauseSchedule>(Assert.Single(policy.Asked[0].States));
+        Assert.Equal(Approvals.Stream(FakeCallerContext.Company, Approvals.Id(FakeCallerContext.Tenant, FakeCallerContext.Company, command.CommandId)), policy.Asked[0].Record);
+        Assert.Equal(Nightly, policy.Asked[1].Record);
+        Assert.False(Assert.IsType<ScheduleState>(Assert.Single(policy.Asked[1].States)).Enabled);
     }
 
     [Fact]
