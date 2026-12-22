@@ -17,8 +17,8 @@ using static NewDay.Modules.Manufacturing.Tests.ReversedOutput.ReversedOutputKit
 namespace NewDay.Modules.Manufacturing.Tests.ReversedOutput;
 
 /// <summary>
-/// #910 on PostgreSQL 17: both cost workers as the hosted services the server runs (MF365), and a database that the code before
-/// the fix wrote (MF363). Every test makes its own database. Needs Docker.
+/// #910 on PostgreSQL 17: both cost workers as the hosted services the server runs (MF365), and two databases that the code before
+/// the fix wrote (MF363, MF370). Every test makes its own database. Needs Docker.
 /// </summary>
 public sealed class ReversedOutputPostgresTests(ManufacturingPostgres postgres) : IClassFixture<ManufacturingPostgres>
 {
@@ -196,6 +196,54 @@ public sealed class ReversedOutputPostgresTests(ManufacturingPostgres postgres) 
         Assert.Equal(Canon(await pg.ReplayAsync(Ct)), Canon(await pg.StreamsAsync(Ct)));
     }
 
+    // --- MF370 --------------------------------------------------------------------------------------------------------------
+
+    private const string TwoOutputsFixture = "before-910-two-outputs-and-an-open-order.json.gz";
+
+    [Fact]
+    public async Task MF370_an_open_order_and_a_reversed_posting_of_two_outputs_costed_the_old_way()
+    {
+        // [SCENARIO] MF370. The fixture is every kernel table of a database that the code before the fix (schema 21) wrote with both
+        // workers caught up. MO-1 at PLANT is MF368's order, closed on 10 Nov: the 10.80 that its reversal's kits and dust cost more
+        // is in the value of its new kits, 15.80 instead of 5.00. MO-2 at SHOP is example C with its 10 kits out, open: they
+        // stand at 14.00.
+        const string dust = "DUST";
+        var database = await RestoreAsync(TwoOutputsFixture);
+        await using var pg = await PostgresKernel.CreateAsync(database, TestModules(), new PostgresKernelOptions { Time = new FixedClock(ClockNow) }, Ct);
+        async Task AssertAsync(decimal kits, decimal shop, (string Order, decimal Amount)[] booked, (string Item, decimal Difference)[] shown)
+        {
+            var entries = (await pg.ReadJournalAsync(Ct)).Select(e => e.Entry).ToArray();
+            Assert.Equal((kits, 5.00m, shop), (Kits(entries, Plant), Stock(entries, dust), Kits(entries, Shop)));
+            Assert.Equal((0.00m, 0.00m), (WipOf(entries, "MO-1"), WipOf(entries, "MO-2")));
+            Assert.Equal(booked, DifferencesOf(entries));
+            var states = (await pg.StreamsAsync(Ct)).Values.Select(s => s.State).OfType<ProductionCostState>().OrderBy(c => c.OrderNo, StringComparer.Ordinal);
+            Assert.Equal(shown, states.SelectMany(c => c.Outputs).Where(o => o.Reversed).Select(o => (o.ItemNo, o.ReversalDifference)));
+        }
+
+        // Nothing is touched, and no difference is shown, until an order's next batch.
+        await DrainAsync(pg);
+        await AssertAsync(15.80m, 14.00m, [], [(K, 0m), (dust, 0m), (K, 0m)]);
+
+        // The open order's next batch is its close.
+        await OkAsync(pg, CloseOrder("MO-2", Nov(12)));
+        await DrainAsync(pg);
+        await AssertAsync(15.80m, 10.00m, [("MO-2", 4.00m)], [(K, 0m), (dust, 0m), (K, 4.00m)]);
+
+        // The closed order's is the next cost of its screws. The old code posted what a reversal cost more as one amount, so it is the
+        // first output's here (MF368: 8.80 and 2.00); the order's 10.80 is exact.
+        await OkAsync(pg, LateCost(Dec(5), 3.00m));
+        await DrainAsync(pg);
+        await AssertAsync(8.00m, 13.00m, [("MO-1", 10.80m), ("MO-2", 4.00m)], [(K, 10.80m), (dust, 0m), (K, 4.00m)]);
+
+        var count = (await pg.ReadLogAsync(Ct)).Count;
+        await DrainAsync(pg);
+        Assert.Equal(count, (await pg.ReadLogAsync(Ct)).Count);
+        Assert.Equal(Canon(await pg.ReplayAsync(Ct)), Canon(await pg.StreamsAsync(Ct)));
+    }
+
+    private static decimal Stock(IEnumerable<JournalEntry> entries, string item) =>
+        entries.SelectMany(e => e.Lines).Where(l => l.Ledger is null && l.Stock?.Item == item).Sum(l => l.Amount.Amount);
+
     private static decimal Kits(IEnumerable<JournalEntry> entries, string location) =>
         entries.SelectMany(e => e.Lines).Where(l => l.Ledger is null && l.Account == FinishedGoods && l.Stock == new StockRef(K, location)).Sum(l => l.Amount.Amount);
 
@@ -220,9 +268,9 @@ public sealed class ReversedOutputPostgresTests(ManufacturingPostgres postgres) 
     }
 
     /// <summary>A database holding exactly the fixture, as Perf515.CostRowUpgradePostgresTests restores its own.</summary>
-    private async Task<string> RestoreAsync()
+    private async Task<string> RestoreAsync(string fixture = Fixture)
     {
-        await using var file = File.OpenRead(Path.Combine(AppContext.BaseDirectory, "ReversedOutput", "Fixtures", Fixture));
+        await using var file = File.OpenRead(Path.Combine(AppContext.BaseDirectory, "ReversedOutput", "Fixtures", fixture));
         await using var gzip = new GZipStream(file, CompressionMode.Decompress);
         var dump = (await JsonSerializer.DeserializeAsync<Dictionary<string, string>>(gzip, cancellationToken: Ct))!;
         var database = await postgres.CreateDatabaseAsync();
