@@ -21,7 +21,7 @@
 | `cost-version.list` | Cost version list row | cost-version | `id`, `code`, `description`, `effectiveDate` |
 | `cost.cycle` | Production cycle / Tootmistsükkel | production-cycle | `id`, `kind`, `itemNo`, `locationCode`, `orderNo`, `quantity`, `knownValue`, `terms`, `unitCostFraction`, `unitCost`, `startValue`, `closingValue`, `droppedOut`, `value`, `standardUnitCost`, `variance`, `key`, `period` |
 | `cost.cycles` | Production cycles / Tootmistsüklid | production-cycle | `id`, `cycleKey`, `members`, `status`, `basis`, `period` |
-| `cost.layers` | Cost layers / Kulukihid | item | `id`, `itemNo`, `locationCode`, `documentNo`, `date`, `quantityIn`, `valueIn`, `quantityLeft`, `valueLeft`, `unitCost` |
+| `cost.layers` | Cost layers / Kulukihid | item | `id`, `itemNo`, `locationCode`, `documentNo`, `date`, `quantityIn`, `valueIn`, `quantityLeft`, `valueLeft`, `unitCost`, `laterCostsLeft` |
 | `cost.pending` | Cost pending / Kulu arvestamata | item | `id`, `itemNo`, `locationCode`, `version`, `date` |
 | `crm.interaction-list` | Interactions / Suhtlused | interaction | `id`, `kind`, `subject`, `when`, `contactId`, `contactName`, `opportunityId`, `ownerId`, `status` |
 | `crm.opportunity-list` | Opportunities / Müügivõimalused | opportunity | `id`, `name`, `contactId`, `contactName`, `stage`, `stageName`, `amount`, `currency`, `expectedCloseDate`, `ownerId`, `status` |

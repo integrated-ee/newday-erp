@@ -1,3 +1,4 @@
+using System.Text.Json.Serialization;
 using NewDay.Kernel;
 
 namespace NewDay.Modules.Inventory;
@@ -44,9 +45,9 @@ public sealed record CostTake(long LayerVersion, int LayerLine, decimal Quantity
 /// <param name="Date">The movement's posting date.</param>
 /// <param name="DocumentNo">The movement's document.</param>
 /// <param name="QuantityIn">The quantity in.</param>
-/// <param name="ValueIn">The value in (the line's actual cost).</param>
+/// <param name="ValueIn">The base value in: the line's actual cost without the later costs its goods brought back, which are the layer's R (<see cref="CostAppliedLine.Share"/>, #911).</param>
 /// <param name="QuantityLeft">The quantity left.</param>
-/// <param name="ValueLeft">The value left.</param>
+/// <param name="ValueLeft">The base value left.</param>
 public sealed record CostLayer(long Version, int Line, DateOnly Date, string DocumentNo, decimal QuantityIn, decimal ValueIn, decimal QuantityLeft, decimal ValueLeft)
 {
     /// <summary>Part C: the layer's revaluation R left on the open layer.</summary>
@@ -82,7 +83,15 @@ public sealed record CostAppliedLine(
     decimal Adjustment,
     IReadOnlyList<CostTake> Takes,
     string? DocumentNo = null,
-    CostFollowed? Follow = null);
+    CostFollowed? Follow = null)
+{
+    /// <summary>
+    /// A same-stream <c>follows</c> line: the part of <see cref="Actual"/> that later costs had given its goods while they were
+    /// out (#911); on FIFO and specific the opened layer's revaluation, not in its value. Null for every other line, and for a
+    /// line costed before #911, whose actual cost is all in its layer's value.
+    /// </summary>
+    public decimal? Share { get; init; }
+}
 
 /// <summary>
 /// How much of an outbound line of the same stream later <c>follows</c> lines brought back (a customer return follows its
@@ -93,7 +102,15 @@ public sealed record CostAppliedLine(
 /// <param name="Line">The followed line, from 1.</param>
 /// <param name="Quantity">The quantity followed (in a delta: signed).</param>
 /// <param name="Actual">The actual cost followed (in a delta: signed).</param>
-public sealed record CostFollowed(long Version, int Line, decimal Quantity, decimal Actual);
+public sealed record CostFollowed(long Version, int Line, decimal Quantity, decimal Actual)
+{
+    /// <summary>
+    /// What was followed of the later costs a pool forwarded to the line (in a delta: signed); <see cref="Actual"/> is then base
+    /// cost only. Null when followed before #911: no later cost came back, and <see cref="Actual"/> holds a part of the
+    /// share the line had when it was costed.
+    /// </summary>
+    public decimal? Share { get; init; }
+}
 
 /// <summary>
 /// A batch of an item and location's movements was costed, in <c>inventory.cost/{company}:{item}:{location}</c>. The fold
@@ -145,6 +162,10 @@ public sealed record CostApplied(
 
     /// <summary>The layers whose forwarding continues in a later batch (1,000 takes per batch), after this one.</summary>
     public IReadOnlyList<CostForwarding> Forwarding { get; init; } = [];
+
+    /// <summary>An average stream: the new <see cref="CostState.BackListedFrom"/>; null when the batch did not change it.</summary>
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public long? BackListedFrom { get; init; }
 
     /// <summary>The shares of layer revaluations this batch forwarded to takes, for explain (MF179).</summary>
     public IReadOnlyList<CostForwardedShare> Shares { get; init; } = [];
@@ -200,6 +221,15 @@ public sealed record CostState(
 {
     /// <summary>The layers whose forwarding continues (costing part C); empty when none.</summary>
     public IReadOnlyList<CostForwarding> Forwarding { get; init; } = [];
+
+    /// <summary>
+    /// An average stream: every movement from this stock version on that brought goods back, or took returned goods out again, is
+    /// listed with the line it undoes (<see cref="CostLineState.Followers"/>). It is the first version costed since #911, so 1 when all
+    /// were; a late cost that had to look through the older movements lists what it finds and moves it down (#911). Null when no
+    /// movement was costed since #911.
+    /// </summary>
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public long? BackListedFrom { get; init; }
 }
 
 /// <summary>The cost of one movement line (row <c>inventory.cost-movement</c>), written once by the batch that costed it.</summary>
@@ -229,7 +259,11 @@ public sealed record CostMovementRow(
     IReadOnlyList<CostTake> Takes,
     long BatchFromVersion,
     long BatchToVersion,
-    string? DocumentNo);
+    string? DocumentNo)
+{
+    /// <summary>The part of <see cref="Actual"/> goods brought back of later costs (<see cref="CostAppliedLine.Share"/>), or null.</summary>
+    public decimal? Share { get; init; }
+}
 
 /// <summary>Whether a stock ledger line has its actual cost yet.</summary>
 public enum CostStatus
@@ -252,6 +286,7 @@ public enum CostStatus
 /// <param name="QuantityLeft">The quantity left.</param>
 /// <param name="ValueLeft">The value left.</param>
 /// <param name="UnitCost">Value left ÷ quantity left at 6 decimals; null at quantity 0.</param>
+/// <param name="LaterCostsLeft">What costs that came after the layer opened, or came back with its goods, add to the value left (its R left); null for the pool, whose value holds them.</param>
 [Label("en", "Cost layers")]
 [Label("et", "Kulukihid")]
 public sealed record CostLayerRow(
@@ -264,7 +299,8 @@ public sealed record CostLayerRow(
     [Label("en", "Value in"), Label("et", "Väärtus sisse"), Money] decimal ValueIn,
     [Label("en", "Quantity left"), Label("et", "Kogus alles"), Scale(6)] decimal QuantityLeft,
     [Label("en", "Value left"), Label("et", "Väärtus alles"), Money] decimal ValueLeft,
-    [Label("en", "Unit cost"), Label("et", "Ühiku hind"), Scale(6)] decimal? UnitCost);
+    [Label("en", "Unit cost"), Label("et", "Ühiku hind"), Scale(6)] decimal? UnitCost,
+    [Label("en", "Later costs left"), Label("et", "Hilisemaid kulusid alles"), Money] decimal? LaterCostsLeft = null);
 
 /// <summary>An item and location with cost pending: its first pending movement.</summary>
 /// <param name="Id">The row's id.</param>
