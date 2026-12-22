@@ -1,5 +1,5 @@
 {
-  "version": "sha256:3504640599529c05",
+  "version": "sha256:37d3b3e85f12b19d",
   "languages": [
     "en",
     "et"
@@ -64641,6 +64641,16 @@
                       "x-labels": {
                         "en": "Actual"
                       }
+                    },
+                    "share": {
+                      "title": "Share",
+                      "type": [
+                        "number",
+                        "null"
+                      ],
+                      "x-labels": {
+                        "en": "Share"
+                      }
                     }
                   },
                   "required": [
@@ -64653,6 +64663,16 @@
                   "default": null,
                   "x-labels": {
                     "en": "Follow"
+                  }
+                },
+                "share": {
+                  "title": "Share",
+                  "type": [
+                    "number",
+                    "null"
+                  ],
+                  "x-labels": {
+                    "en": "Share"
                   }
                 }
               },
@@ -64872,6 +64892,16 @@
             },
             "x-labels": {
               "en": "Forwarding"
+            }
+          },
+          "backListedFrom": {
+            "title": "Back listed from",
+            "type": [
+              "integer",
+              "null"
+            ],
+            "x-labels": {
+              "en": "Back listed from"
             }
           },
           "shares": {
@@ -109701,6 +109731,15 @@
             "et": "Ühiku hind"
           },
           "scale": 6
+        },
+        {
+          "name": "laterCostsLeft",
+          "type": "money",
+          "required": false,
+          "label": {
+            "en": "Later costs left",
+            "et": "Hilisemaid kulusid alles"
+          }
         }
       ],
       "filters": [
