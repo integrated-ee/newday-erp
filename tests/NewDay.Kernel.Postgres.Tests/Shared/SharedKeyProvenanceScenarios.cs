@@ -83,6 +83,19 @@ public abstract class SharedKeyProvenanceScenarios(ISharedKeyKernelFactory facto
         return new Psk7(kernel, shared, one, note);
     }
 
+    /// <summary>
+    /// On PostgreSQL, the rest of PSK7's given for the scenarios built on it: the first command's reason is stored once in
+    /// the shared form, so what they read and erase is a <c>pd2:</c> text (PSK7 checks the form in detail).
+    /// </summary>
+    private static async Task RequireSharedGivenAsync(Psk7 given)
+    {
+        if (given.Kernel.ConnectionString is { } cs)
+        {
+            var stored = await SharedKeyDb.ReadAsync(cs, StoredCopy.Audit(given.Shared.CommandId), TextAt.Reason) ?? "";
+            Assert.True(stored.StartsWith("pd2:dm:", StringComparison.Ordinal), $"Given PSK7: the first command's reason is stored as pd2:dm:…, stored: {stored[..Math.Min(stored.Length, 12)]}…");
+        }
+    }
+
     // ---- PSK7-PSK10: sealing, reading, erasing ------------------------------------------------------------------------
 
     [Fact]
@@ -137,6 +150,7 @@ public abstract class SharedKeyProvenanceScenarios(ISharedKeyKernelFactory facto
         // [SCENARIO] PSK8: on fresh copies of PSK7, P erased after retention, or Q, or N: [erased] for the first command's
         // reason and labels after P's and after Q's erasure; after N's all read as written; hasReason stays true.
         await using var given = await GivenPsk7Async();
+        await RequireSharedGivenAsync(given);
         var kernel = given.Kernel;
         var person = who switch { "P" => PdData.P, "Q" => PdData.Q, _ => PdData.N };
 
@@ -160,6 +174,7 @@ public abstract class SharedKeyProvenanceScenarios(ISharedKeyKernelFactory facto
         // [SCENARIO] PSK9: PSK7; P erased during retention: [erased]; maintenance shreds P's document key: [erased] (PV82
         // with two people).
         await using var given = await GivenPsk7Async();
+        await RequireSharedGivenAsync(given);
         var kernel = given.Kernel;
 
         await EraseAsync(kernel, _clock, PdData.InRetention, PdData.P);
@@ -288,6 +303,18 @@ public abstract class SharedKeyProvenanceScenarios(ISharedKeyKernelFactory facto
         Assert.Equal(AutonomyLevel.ApprovalRequired, first.Policy?.Level);
         var approvalId = first.Policy!.ApprovalId;
         Assert.NotNull(approvalId);
+        var copies = StoredCopy.OfApproval(Approvals.RequestId(Ctx.Tenant, Ctx.Company, group.CommandId), Approvals.Stream(Ctx.Company, approvalId.Value));
+        var before = new List<string?>();
+        if (kernel.ConnectionString is { } cs)
+        {
+            foreach (var copy in copies)
+            {
+                before.Add(await SharedKeyDb.ReadAsync(cs, copy, TextAt.Reason));
+                before.Add(await SharedKeyDb.ReadAsync(cs, copy, TextAt.Label(0)));
+            }
+
+            Assert.True(before.All(v => v?.StartsWith("pd2:dm:", StringComparison.Ordinal) == true), "Given PSK14: the waiting approval's texts are stored as pd2:dm:…, stored: " + string.Join(", ", before.Select(v => v?[..Math.Min(v.Length, 12)])));
+        }
 
         var simulated = await kernel.Kernel.SimulateAsync(Bot(Reason14, Label14), CommandPlan.Of(group), Ct);
         var retried = await kernel.Kernel.ExecuteAsync(Bot(Reason14, Label14), CommandPlan.Of(group), Ct);
@@ -306,6 +333,18 @@ public abstract class SharedKeyProvenanceScenarios(ISharedKeyKernelFactory facto
         Assert.DoesNotContain(log, e => e.Event is GroupPosted);
         Assert.Equal(ApprovalStatus.Pending, (await kernel.Under.StateAsync<ApprovalState>(Approvals.Stream(Ctx.Company, approvalId.Value)))?.Status);
         Assert.Equal(Approval(Show(Reason14, Label14)), await ApprovalAsync(kernel, approvalId.Value, Approvals.RequestId(Ctx.Tenant, Ctx.Company, group.CommandId)));
+        if (kernel.ConnectionString is { } connectionString)
+        {
+            // The retries seal nothing again: the stored copies keep their bytes (their shares were drawn once, in the commit).
+            var after = new List<string?>();
+            foreach (var copy in copies)
+            {
+                after.Add(await SharedKeyDb.ReadAsync(connectionString, copy, TextAt.Reason));
+                after.Add(await SharedKeyDb.ReadAsync(connectionString, copy, TextAt.Label(0)));
+            }
+
+            Assert.Equal(before, after);
+        }
     }
 
     [Fact]
@@ -1007,6 +1046,9 @@ public sealed class SharedKeyProvenancePostgresScenarios(PostgresServer server)
         await kernel.Under.GivenAsync(Person(Reason7, Label7a, Label7b), shared);
         var (approvalId, _) = await ProposeAsync(kernel, new PostGroup(PdData.Id(), [PdData.P], [PdData.Q]), Reason14, Label14);
         var stream = Approvals.Stream(Ctx.Company, approvalId);
+        var auditReason = await SharedKeyDb.ReadAsync(Cs(kernel), StoredCopy.Audit(shared.CommandId), TextAt.Reason) ?? "";
+        var stateReason = await SharedKeyDb.ReadAsync(Cs(kernel), StoredCopy.State(stream), TextAt.Reason) ?? "";
+        Assert.True(auditReason.StartsWith("pd2:dm:", StringComparison.Ordinal) && stateReason.StartsWith("pd2:dm:", StringComparison.Ordinal), $"Given PSK7: both stored as pd2:dm:…, stored: {Start(auditReason)} and {Start(stateReason)}");
 
         Assert.True(await SharedKeyDb.DeleteKeyRowsAsync(kernel.KeysConnectionString!, PdData.P) > 0, "The test must delete P's key rows.");
         Assert.Equal((PersonalDataKeyStatus.None, PersonalDataKeyStatus.None), (await kernel.Pd.KeyStatusAsync(PdData.P, Master), await kernel.Pd.KeyStatusAsync(PdData.P, Document)));
