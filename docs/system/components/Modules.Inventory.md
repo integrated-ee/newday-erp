@@ -60,7 +60,7 @@ Synchronous rows (written in the posting's own commit):
 | `inventory.lot` | `{company}:{item}:{lot}` | the lot's expiry (from its first receipt) and quantity on hand everywhere |
 | `inventory.on-hand` | `{company}:{item}:{location}:{bin}:{lot}:{serial}` | one row per bucket, and per serial of a serial item |
 | `inventory.cost-movement` | `{cost stream key}:{version}:{line}` | `CostMovementRow`, written once by the batch that costed the line: kind, quantity, provisional and actual cost, adjustment, takes, batch range, document (feeds the stock ledger's `cost` and `costStatus`) |
-| `inventory.cost-posted` | `{company}:{bucket}`, 12 rows | `CostPostedRow`: the last movement (version, posting date) of each item and location. Written by every stock movement; `period.closed` takes out those dated before the closed period's first day |
+| `inventory.cost-posted` | `{company}:{bucket}`, 256 rows | `CostPostedRow`: the last movement (version, posting date) of each item and location. Written by every stock movement; `period.closed` takes out those dated before the closed period's first day |
 | `inventory.cost-reached` | `{company}:{bucket}`, 8 rows | `CostReachedRow`: the last movement costed (version, posting date) of each item and location, and those with a forwarding page left. Written by every cost batch; `period.closed` takes out the movements as above, never a page |
 | `inventory.cost-notified` | `{company}` | `CostNotifiedRow`: the items and locations with an unapplied cost notice (record projection of `inventory.cost-inbox`, written with the first notice that waits and the batch that applies the last) |
 | `inventory.account-uses` | `{company}` | every account a setup has named as inventory account, append-only (record projection of the setups) |
@@ -270,13 +270,16 @@ postings of the same item and location serialise.
   forwarding page; the `cost.pending` read shows the earliest of the next row, the inbox's `pendingMinDate` and the
   forwarding date.
 - **The close rows** (`CostCloseRows`, #771, [ADR 0064](../../adr/0064-cost-pending-close-rows.md)). The close blocker reads
-  the directory and 21 rows, `inventory.cost-posted`, `inventory.cost-reached` and `inventory.cost-notified`, and then only the
+  the directory and 265 rows, `inventory.cost-posted`, `inventory.cost-reached` and `inventory.cost-notified`, and then only the
   items and locations they list: moved past their last costed movement on any date, or with a page or a notice left. Of each it
-  reads the cost stream, the next movement row and the inbox, as it did before of every item and location that ever moved.
-  None of the rows is written by both postings and costing, so neither waits for the other. A period close takes the movements
-  dated before its first day out of the rows, all of them costed since `cost.pending` is a hard blocker; the next movement of
-  an item and location brings it back. The worker's retry when a period opens, reopens or is soft-closed finds its work by the
-  same rows.
+  reads the first movement past what the rows know to be costed, by its date, and nothing more when that is dated after the
+  period and no page or notice is left. Of the others it reads the cost stream, the next movement row and, when a notice waits,
+  the inbox. None of the rows is written by both postings and costing, so neither waits for the other. Two postings that move
+  different items do wait for each other when they share an `inventory.cost-posted` row: 9 % of pairs of documents of 5 lines,
+  32 % of 10 lines. A period close takes the movements dated before its first day out of the rows. They are costed as long as
+  `cost.pending` works; nothing enforces yet that a later provider, such as a plugin's, keeps that blocker
+  ([#909](https://github.com/integrated-ee/newday-erp/issues/909)). The next movement of an item and location brings it back. The
+  worker's retry when a period opens, reopens or is soft-closed finds its work by the same rows.
 - **Lot attributes** (spec manufacturing.md, "Lot dimensions", I-M7). `item.create` and `item.update` keep
   `lotAttributes` (width, thickness, length, weight; only for lot tracking, `item.lot-attributes-need-lots`) and
   `lengthIsQuantity`. The inbound line that creates a lot of such an item (stock receipt, purchase receipt, output, and
@@ -549,7 +552,7 @@ the kernel's key-form probe (their ids are codes or numbers in the key form).
 | `inventory.pack-setups` (`InventorySlots.PackSetups`, chained) | inventory | none | Localization.EE: GOODS → 1500 / 4000 from pack version 12 |
 | `inventory.registered` (`InventorySlots.Registered`, chained) | inventory | false | Inventory: true. A pack skips its inventory steps without the module |
 | `company.member` (`KernelSlots.CompanyMember`, chained) | kernel | null | Host identity: active or revoked membership. Read by `stock.post-count` for `countedBy` |
-| `period.close-blockers` (`PeriodSlots.CloseBlockers`, chained) | kernel | none | Inventory: a hard `cost.pending` blocker per item and location whose first pending movement is dated on or before the period's end (subject `{item}:{location}`, suggests `cost.adjust`). It finds them by the close rows (ADR 0064). It reads the directory, the costing's own rows and each listed cost stream and inbox by version, and what postings write by value (which items and locations are pending, and the one row after the position). So a batch, a new stream or a posting that makes an item and location pending reruns the close, and a posting to one that is pending already does not |
+| `period.close-blockers` (`PeriodSlots.CloseBlockers`, chained) | kernel | none | Inventory: a hard `cost.pending` blocker per item and location whose first pending movement is dated on or before the period's end (subject `{item}:{location}`, suggests `cost.adjust`). It finds them by the close rows (ADR 0064). It reads by version the directory, the costing's own rows and, unless a listed item and location moved only after the period, its cost stream and inbox; it reads by value what postings write (which items and locations are pending, and the date of the first pending movement). So a batch, a new stream or a posting that makes an item and location pending reruns the close, and a posting to one that is pending already does not |
 | `inventory.document-sources` (`InventorySlots.DocumentSources`, chained) | inventory | null | Orders: a purchase receipt number → `purchase.reverse-receipt`, a shipment number → `sales.reverse-shipment` (O2). `stock.reverse` of such a number is refused `stock.reverse-through-source` (args `no`, `command`) |
 | `inventory.document-records` (`InventorySlots.DocumentRecords`, chained, `StockDocumentRecordRequest`) | inventory | null | Inventory first: a reversal of an existing stock document → `stock-document`; then Orders (`LedgerDocumentRecords`): a reversal → `purchase-receipt`, `sales-shipment`, `purchase-return` or `sales-return`, a price difference → `purchase-invoice` or `purchase-credit-memo`, whichever stream exists. Asked by the stock ledger over committed reads (spec operations-web, erratum M1) |
 | `inventory.party-names` (`InventorySlots.PartyNames`, chained, `StockPartyNameRequest`) | inventory | null | Orders (`TracePartyNames`): a customer or vendor name for `lot.trace` rows (M5) |
@@ -675,6 +678,8 @@ for `cost.settle-cycle`, so the pass runs again on its next tick.
   `CA` entry dates into the next open period unless the soft close allows `cost.adjust`.
 - A company that never closes a period keeps every item and location it ever moved in the close rows, and its postings get
   slower with them (ADR 0064 has the figures). The `cost.pending` list still walks the directory.
+- Costs pending after a period do not block its close, but the close reads the date of one movement of each such item and
+  location. With more than some 4,700 of them it is refused `kernel.plan-too-large` until the worker has costed some.
 - The bin pickers of a transfer line filter by the form's `locationCode`, which a transfer does not have; they are not
   yet bound to `fromLocationCode`/`toLocationCode`.
 - The list filters have no picker lookups yet (the filter-pickers contract pins which lists have them).

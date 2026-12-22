@@ -33,8 +33,8 @@ public sealed class CostCloseRowsPostgresTests(InventoryPostgres postgres) : ICl
     private static Task<ExecutionResult> OkAsync(PostgresKernel kernel, params Command[] commands) =>
         OkAsync(kernel, commands.Length == 1 ? CommandPlan.Of(commands[0]) : new CommandPlan(Id(), commands));
 
-    private static Task<PostgresKernel> StartAsync(string database, KernelTestHooks? hooks = null) =>
-        PostgresKernel.CreateAsync(database, CostingModules(), new PostgresKernelOptions { Hooks = hooks }, Ct);
+    private static Task<PostgresKernel> StartAsync(string database, KernelTestHooks? hooks = null, int maxPlanFootprint = CommandPlan.DefaultMaxPlanFootprint) =>
+        PostgresKernel.CreateAsync(database, CostingModules(), new PostgresKernelOptions { Hooks = hooks, MaxPlanFootprint = maxPlanFootprint }, Ct);
 
     /// <summary>The rows are the scan's, a replay gives the same, and so are the blockers of every month. Returns the rows.</summary>
     private static async Task<string[]> CheckAsync(PostgresKernel kernel)
@@ -168,6 +168,70 @@ public sealed class CostCloseRowsPostgresTests(InventoryPostgres postgres) : ICl
         var issueFirst = await MeetAsync(theCloseIsDecidedFirst: false, Issued(), new ReopenPeriod(Id(), Oct1));
         Assert.True(issueFirst.Decided.Committed, Json(issueFirst.Decided.Errors));
         Assert.Equal(["I-001:SHOP 0/2", "I-002:SHOP 1/1", "I-003:SHOP 1/2"], issueFirst.Rows);
+    }
+
+    [Fact]
+    public async Task Costs_pending_after_the_period_for_many_items_do_not_make_its_close_too_large()
+    {
+        // [SCENARIO] 60 items received on 1 December and not costed yet, half of them new and half costed in November. November
+        // closes in a kernel that lets a plan touch 150 names beside the rows of the last movements; with three names read of
+        // each item it would be refused kernel.plan-too-large. What the close did not read of them it does not miss: an issue
+        // of another item on 29 November, in a row that already lists one of the 60, commits between the close's phases, and
+        // the close is decided again and refused for it. One of the 60 that moves once more does not make it decide again.
+        var pending = CostPendingOpenSetKit.ItemNos(60);
+        static int Row(string no) => CostCloseRows.Bucket(CostCloseRows.Pair(no, Shop), CostCloseRows.PostedBuckets);
+        var other = CostPendingOpenSetKit.ItemNos(999).Skip(pending.Length).First(no => pending.Any(p => Row(p) == Row(no)));
+        var database = await postgres.CreateDatabaseAsync();
+        await using var second = await StartAsync(database);
+        string[] costed = [.. pending.Take(30), other];
+        foreach (var command in (Command[])
+        [
+            .. CostingGivens(), .. pending.Append(other).Select(no => Item(no, "Part " + no, "PCS")),
+            Receipt(Nov(5), Shop, [.. costed.Select(no => RLine(no, 10m, 1.00m))]), .. costed.Select(no => Adjust(no, Shop)),
+            Receipt(December(1), Shop, [.. pending.Select(no => RLine(no, 10m, 1.00m))]),
+        ])
+        {
+            await OkAsync(second, command);
+        }
+
+        var between = new Dictionary<Guid, Command>();
+        await using var limited = await StartAsync(
+            database,
+            new KernelTestHooks
+            {
+                BetweenPhases = async (plan, attempt, _) =>
+                {
+                    if (attempt == 0 && between.Remove(plan.PlanId, out var command))
+                    {
+                        await OkAsync(second, command);
+                    }
+                },
+            },
+            maxPlanFootprint: 150 + CostCloseRows.PostedBuckets);
+        async Task<(ExecutionResult Result, bool DecidedAgain)> CloseAsync(Command meanwhile)
+        {
+            var close = new ClosePeriod(Id(), Nov(1));
+            between.Add(close.CommandId, meanwhile);
+            var reruns = limited.Reruns;
+            var result = await limited.ExecuteAsync(AnnaPosts, CommandPlan.Of(close), Ct);
+            Assert.Empty(between);
+            return (result, limited.Reruns > reruns);
+        }
+
+        var preview = await limited.SimulateAsync(AnnaPosts, CommandPlan.Of(new ClosePeriod(Id(), Nov(1))), Ct);
+        Assert.True(preview.Succeeded, Json(preview.Errors));
+
+        var (refused, again) = await CloseAsync(Issue(Nov(29), Shop, ILine(other, 1m)));
+        Assert.Equal([PeriodErrorCodes.CloseBlocked, InventoryErrors.CostPending], refused.Errors.Select(e => e.Code));
+        Assert.Equal((other, "2026-11-29", "2"), (refused.Errors[1].Args!["item"], refused.Errors[1].Args!["date"], refused.Errors[1].Args!["version"]));
+        Assert.True(again);
+
+        await OkAsync(second, Adjust(other, Shop));
+        var (closed, onceMore) = await CloseAsync(Issue(December(2), Shop, ILine(pending[0], 1m)));
+        Assert.True(closed.Committed, Json(closed.Errors));
+        Assert.False(onceMore);
+        Assert.Equal(60, CostCloseRowsKit.Left(Company, await second.StreamsAsync(Ct)).Length);
+        _ = await CheckAsync(second);
     }
 
     // ---- rebuild, replay, first use -------------------------------------------------------------------------------------------

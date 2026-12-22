@@ -43,27 +43,31 @@ public sealed class CostCloseRowsTests(ITestOutputHelper output)
     // ---- the keys ----------------------------------------------------------------------------------------------------------
 
     [Theory]
-    [InlineData("FILTER", "SHOP", 11, 3)]
-    [InlineData("FILTER", "MAIN", 6, 6)]
-    [InlineData("WIDGET", "MAIN", 4, 0)]
-    [InlineData("PAINT", "SHOP", 11, 7)]
-    [InlineData("SCANNER", "MAIN", 8, 0)]
-    [InlineData("I-001", "SHOP", 4, 0)]
-    [InlineData("I-001", "MAIN", 9, 1)]
-    public void The_rows_of_an_item_and_location_never_change(string item, string location, int posted, int reached)
+    [InlineData("FILTER", "SHOP", 0xBC9E6261FBEA678BUL)]
+    [InlineData("FILTER", "MAIN", 0x208F041C06218436UL)]
+    [InlineData("WIDGET", "MAIN", 0x9E7CB539AAE3A6A0UL)]
+    [InlineData("PAINT", "SHOP", 0x1E420AC7082C68B7UL)]
+    [InlineData("SCANNER", "MAIN", 0xD7EC5B066B4CD7A0UL)]
+    [InlineData("I-001", "SHOP", 0x0BAB2BE56CB1CD98UL)]
+    [InlineData("I-001", "MAIN", 0xA774D66E1411ABC1UL)]
+    public void The_rows_of_an_item_and_location_never_change(string item, string location, ulong hash)
     {
         // An existing database has its rows under these keys, so another hash or number of rows needs a refold (ADR 0064).
-        // The numbers are FNV-1a 64 modulo 12 and 8, computed outside this code.
+        // The hashes are FNV-1a 64 of item:location, computed outside this code.
+        const int posted = 256, reached = 8;
+        Assert.Equal((posted, reached), (CostCloseRows.PostedBuckets, CostCloseRows.ReachedBuckets));
+
         var pair = CostCloseRows.Pair(item, location);
-        Assert.Equal((posted, reached), (CostCloseRows.Bucket(pair, CostCloseRows.PostedBuckets), CostCloseRows.Bucket(pair, CostCloseRows.ReachedBuckets)));
-        Assert.Equal(StreamId.For("inventory.cost-posted", string.Create(CultureInfo.InvariantCulture, $"{Company.Value:D}:{posted:D2}")), CostCloseRows.PostedRow(Company, posted));
-        Assert.Equal(StreamId.For("inventory.cost-reached", string.Create(CultureInfo.InvariantCulture, $"{Company.Value:D}:{reached:D2}")), CostCloseRows.ReachedRow(Company, reached));
+        StreamId Row(string category, ulong bucket) => StreamId.For(category, string.Create(CultureInfo.InvariantCulture, $"{Company.Value:D}:{bucket:D3}"));
+        Assert.Equal(Row("inventory.cost-posted", hash % posted), CostCloseRows.PostedRow(Company, CostCloseRows.Bucket(pair, posted)));
+        Assert.Equal(Row("inventory.cost-reached", hash % reached), CostCloseRows.ReachedRow(Company, CostCloseRows.Bucket(pair, reached)));
     }
 
     [Fact]
     public void A_catalogue_of_5000_items_at_two_locations_spreads_evenly_over_the_rows()
     {
-        // The point of the buckets: a posting rewrites a twelfth of the list (833 of 10,000), however the numbers run.
+        // The point of the buckets, however the numbers run: two postings of different items write the same row as rarely as the
+        // number of rows allows (that is what makes one wait for the other), and no row is much larger than the others.
         foreach (var step in new[] { 1, 2, 10 })
         {
             var pairs = Enumerable.Range(1, 5000)
@@ -73,7 +77,9 @@ public sealed class CostCloseRowsTests(ITestOutputHelper output)
             {
                 var sizes = pairs.CountBy(p => CostCloseRows.Bucket(p, buckets)).Select(b => b.Value).ToArray();
                 Assert.Equal(buckets, sizes.Length);
-                Assert.All(sizes, s => Assert.InRange(s, 0.88 * pairs.Length / buckets, 1.12 * pairs.Length / buckets));
+                var together = sizes.Sum(s => s * (s - 1.0)) / (pairs.Length * (pairs.Length - 1.0));
+                Assert.InRange(together * buckets, 0.95, 1.05);
+                Assert.InRange(sizes.Max(), 0, 1.5 * pairs.Length / buckets);
             }
         }
     }
@@ -218,6 +224,40 @@ public sealed class CostCloseRowsTests(ITestOutputHelper output)
         After(Adjust(nos[2], Shop), "I-001:SHOP 2/2", "I-002:SHOP 3/3", "I-003:SHOP 2/2", "I-004:SHOP 1/1");
         After(new ClosePeriod(Id(), December(1)), "I-003:SHOP 2/2");
         ReplayAssert.RebuildsIdenticalState(costing.Kernel);
+    }
+
+    [Fact]
+    public void Of_an_item_and_location_that_moved_only_after_the_period_the_close_reads_one_movement()
+    {
+        // [SCENARIO] Three items with two movements in December that are not costed: I-001 was costed in November, I-002 is new,
+        // and I-003 was costed in October, which the close of November made the rows forget. The close of November reads of the
+        // first two the movement after the last one costed and nothing else: it is dated after the period, so the later one is
+        // too. For I-003 it takes the first movement, which is old, so it asks the cost stream which one is next. December
+        // reads the cost stream of all three, for they block it. No cost inbox is read: no notice waits.
+        string[] nos = ["I-001", "I-002", "I-003"];
+        var costing = NewCosting([new ReopenPeriod(Id(), Oct1), .. nos.Select(no => Item(no, "Part " + no, "PCS"))]);
+        costing.Run(Receipt(new DateOnly(2026, 10, 5), Shop, RLine(nos[2], 10m, 1.00m)));
+        costing.Run(Receipt(Nov(5), Shop, RLine(nos[0], 10m, 1.00m)));
+        costing.Run(new ClosePeriod(Id(), Nov(1)));
+        costing.Run(new ReopenPeriod(Id(), Nov(1)));
+        costing.Stop();
+        costing.Run(Receipt(December(1), Shop, [.. nos.Select(no => RLine(no, 10m, 1.00m))]));
+        costing.Run(Issue(December(2), Shop, [.. nos.Select(no => ILine(no, 1m))]));
+        Assert.Equal(["I-001:SHOP 1/3", "I-002:SHOP 0/2", "I-003:SHOP 0/3"], Rows(costing));
+
+        string[] Read(DateOnly month) =>
+        [
+            .. costing.Kernel.Simulate(TestContexts.Default, CommandPlan.Of(new ClosePeriod(Id(), month))).Steps
+                .SelectMany(step => step.Reads).Select(read => read.Stream.ToString()).Where(name => nos.Any(no => name.Contains(no, StringComparison.Ordinal))).Order(StringComparer.Ordinal),
+        ];
+        static string[] Names(params StreamId[] names) => [.. names.Select(name => name.ToString()).Order(StringComparer.Ordinal)];
+        StreamId Movement(int item, long version) => InventoryStreams.Movement(Company, nos[item], Shop, version);
+        StreamId Cost(int item) => InventoryStreams.Cost(Company, nos[item], Shop);
+        Assert.Equal(Names(Movement(0, 2), Movement(1, 1), Movement(2, 1), Cost(2), Movement(2, 2)), Read(Nov(1)));
+        Assert.Empty(BlockersOf(costing, Nov(1)));
+        Assert.Equal(Names(Movement(0, 2), Cost(0), Movement(1, 1), Cost(1), Movement(2, 1), Cost(2), Movement(2, 2)), Read(December(1)));
+        Assert.Equal(["I-001:SHOP 2026-12-01 version 2", "I-002:SHOP 2026-12-01 version 1", "I-003:SHOP 2026-12-01 version 2"], BlockersOf(costing, December(1)));
+        Check(costing);
     }
 
     [Fact]

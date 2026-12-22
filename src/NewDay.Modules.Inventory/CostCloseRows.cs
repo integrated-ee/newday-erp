@@ -22,10 +22,12 @@ namespace NewDay.Modules.Inventory;
 /// item and location in, a cost batch takes it out.
 /// </para>
 /// <para>
-/// <b>The lists forget at the period close.</b> A period closes only when nothing dated on or before its last day is pending:
-/// the blocker <c>cost.pending</c> is hard. So <c>period.closed</c> takes out what moved last before the period's first day; the
-/// event has no last day, so the period's own movements stay until the next close. The lists hold what moved since then, not
-/// the catalogue, however many items it has.
+/// <b>The lists forget at the period close.</b> <c>period.closed</c> takes out what moved last before the period's first day;
+/// the event has no last day, so the period's own movements stay until the next close. The lists hold what moved since then,
+/// not the catalogue, however many items it has. This assumes that a period closes only when nothing dated on or before its
+/// last day is pending. The blocker <c>cost.pending</c> is hard, but nothing enforces that it stays: a provider that runs
+/// after this module's, such as a plugin's, can leave it out (#909). What was pending is then forgotten too, until the item
+/// moves at the location again.
 /// </para>
 /// <para>
 /// The keys are a function of the stream and the event alone (ADR 0017), not of the stream's states (ADR 0045): the kernel
@@ -39,7 +41,7 @@ public static class CostCloseRows
     /// <c>inventory.cost-posted/{company}:{bucket}</c> (<see cref="CostPostedRow"/>): the last movement of each item and
     /// location. Written by postings and by <c>period.close</c>. A posting rewrites the whole row of each item and location it
     /// moves, so a company has <see cref="PostedBuckets"/> of them. The bucket is the <see cref="Bucket"/> of the
-    /// <see cref="Pair"/>, two digits. An existing database has its rows under these keys: another number of them needs a refold.
+    /// <see cref="Pair"/>, three digits. An existing database has its rows under these keys: another number of them needs a refold.
     /// </summary>
     public const string PostedCategory = "inventory.cost-posted";
 
@@ -57,12 +59,13 @@ public static class CostCloseRows
     public const string NotifiedCategory = "inventory.cost-notified";
 
     /// <summary>
-    /// The number of <see cref="PostedCategory"/> rows per company. Each is one more name for every close to read, and MF333 leaves
-    /// room for 24 rows in all; the postings, which people wait for, get the larger share.
+    /// The number of <see cref="PostedCategory"/> rows per company. Two postings that move different items wait for each other
+    /// when they write the same row, so there are many: two documents of 5 lines share a row in 9 % of cases, two of 10 lines
+    /// in 32 %. Each row is one more name for a close to read and one more row for it to write (ADR 0064).
     /// </summary>
-    public const int PostedBuckets = 12;
+    public const int PostedBuckets = 256;
 
-    /// <summary>The number of <see cref="ReachedCategory"/> rows per company: only the costing worker waits for their size.</summary>
+    /// <summary>The number of <see cref="ReachedCategory"/> rows per company: only cost batches wait for them.</summary>
     public const int ReachedBuckets = 8;
 
     /// <summary>The events <see cref="PostedCategory"/> follows.</summary>
@@ -114,7 +117,7 @@ public static class CostCloseRows
 
     private static string Text(CompanyId company) => company.Value.ToString("D", CultureInfo.InvariantCulture);
 
-    private static string Key(string company, int bucket) => company + ":" + bucket.ToString("D2", CultureInfo.InvariantCulture);
+    private static string Key(string company, int bucket) => company + ":" + bucket.ToString("D3", CultureInfo.InvariantCulture);
 
     private static string[] Keys(string company, int buckets) => [.. Enumerable.Range(0, buckets).Select(bucket => Key(company, bucket))];
 
@@ -130,26 +133,28 @@ public static class CostCloseRows
     ];
 
     /// <summary>
-    /// The items and locations with costing work left, on whatever date, as <see cref="Pair"/>s: a movement past the last one
+    /// The items and locations with costing work left, on whatever date, by <see cref="Pair"/>: a movement past the last one
     /// costed, a forwarding page or a notice. What postings wrote is read by the answer it gives, so a posting makes a close
     /// decide again only when it makes an item and location pending, not when it moves one that is pending already.
     /// </summary>
     /// <param name="company">The company.</param>
     /// <param name="reads">The read context.</param>
-    internal static HashSet<string> Listed(CompanyId company, IReadContext reads)
+    internal static IReadOnlyDictionary<string, CostWork> Listed(CompanyId company, IReadContext reads)
     {
-        var listed = new HashSet<string>(reads.Get<CostNotifiedRow>(NotifiedRow(company))?.Pairs ?? [], StringComparer.Ordinal);
+        var notified = (reads.Get<CostNotifiedRow>(NotifiedRow(company))?.Pairs ?? []).ToHashSet(StringComparer.Ordinal);
+        var paged = new HashSet<string>(StringComparer.Ordinal);
         var reached = new Dictionary<string, long>(StringComparer.Ordinal);
         for (var bucket = 0; bucket < ReachedBuckets; bucket++)
         {
             var row = reads.Get<CostReachedRow>(ReachedRow(company, bucket));
-            listed.UnionWith(row?.Paged ?? []);
+            paged.UnionWith(row?.Paged ?? []);
             foreach (var costed in row?.Pairs ?? [])
             {
                 reached[costed.Pair] = costed.Version;
             }
         }
 
+        var listed = new HashSet<string>(notified.Concat(paged), StringComparer.Ordinal);
         for (var bucket = 0; bucket < PostedBuckets; bucket++)
         {
             // Use takes no collection; a code has no comma.
@@ -159,7 +164,10 @@ public static class CostCloseRows
             listed.UnionWith(pending.Split(',', StringSplitOptions.RemoveEmptyEntries));
         }
 
-        return listed;
+        return listed.ToDictionary(
+            pair => pair,
+            pair => new CostWork(reached.GetValueOrDefault(pair), paged.Contains(pair), notified.Contains(pair)),
+            StringComparer.Ordinal);
     }
 
     // ---- inventory.cost-posted -----------------------------------------------------------------------------------------------
@@ -260,6 +268,12 @@ public static class CostCloseRows
         public int Compare(CostVersion? x, CostVersion? y) => string.CompareOrdinal(x?.Pair, y?.Pair);
     }
 }
+
+/// <summary>An item and location with costing work left, as far as the close rows tell it (<see cref="CostCloseRows.Listed"/>).</summary>
+/// <param name="Costed">The last movement costed; 0 when the rows know none, as when it was dated before the last closed period.</param>
+/// <param name="Paged">A forwarding page is left.</param>
+/// <param name="Notified">A cost notice is not applied.</param>
+internal sealed record CostWork(long Costed, bool Paged, bool Notified);
 
 /// <summary>
 /// A movement of an item and location, as the close rows hold it. It is stored as one text, <c>FILTER:SHOP 3 2026-11-05</c>: a

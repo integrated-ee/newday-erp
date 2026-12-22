@@ -137,13 +137,13 @@ public sealed class CostCloseRowsNoticeTests(ITestOutputHelper output)
         ReplayAssert.RebuildsIdenticalState(h.Kernel);
     }
 
-    [Fact]
-    public void A_notice_and_a_page_stay_when_a_period_close_has_taken_out_the_movements_of_their_item()
+    /// <summary>
+    /// 1,200 kits put out as one layer and issued on 1,200 lines in November, then, with the workers stopped, a late cost of
+    /// 10 January, which waits as the notice returned. The batch that applies it follows 1,000 of the layer's takes and leaves
+    /// the rest as a page.
+    /// </summary>
+    private static (ManufacturingHarness H, long Notice) LateCostOfManyIssues()
     {
-        // [SCENARIO] 1,200 kits put out as one layer and issued on 1,200 lines in November, then a late cost of 10 January. With
-        // the notice waiting, November and December close: the kits moved last before December, so the rows forget how far
-        // they are costed, but not the notice. The batch that applies it follows 1,000 of the layer's takes and leaves the
-        // rest as a page. Each blocks January alone, from the late cost's date.
         var h = NewHarness([.. KTolerances(100m), StockIn(Nov(1), Plant, RLine(Sw, 20000m, 0.10m))]);
         var order = OrderNo(h.Run(CreateOrder(K, 1200m, Nov(2))));
         h.Run(Release(order, Nov(2)));
@@ -159,7 +159,16 @@ public sealed class CostCloseRowsNoticeTests(ITestOutputHelper output)
         var n = NextNotice(h, Plant);
         LateScrews(h, order, Jan(10));
         AssertLeft(h, "KIT:PLANT 4/4 notice");
+        return (h, n);
+    }
 
+    [Fact]
+    public void A_notice_and_a_page_stay_when_a_period_close_has_taken_out_the_movements_of_their_item()
+    {
+        // [SCENARIO] A late cost of 10 January. With its notice waiting, November and December close: the kits moved last before
+        // December, so the rows forget how far they are costed, but not the notice, nor the page the batch leaves. Each blocks
+        // January alone, from the late cost's date.
+        var (h, n) = LateCostOfManyIssues();
         h.Run(new ClosePeriod(Id(), Nov(1)));
         AssertLeft(h, "KIT:PLANT 4/4 notice");
         h.Run(new ClosePeriod(Id(), Dec(1)));
@@ -179,6 +188,22 @@ public sealed class CostCloseRowsNoticeTests(ITestOutputHelper output)
         Step(h, new AdjustCost(Id(), K, Plant));
         AssertLeft(h);
         ReplayAssert.RebuildsIdenticalState(h.Kernel);
+    }
+
+    [Fact]
+    public void A_notice_and_a_page_block_their_period_when_the_item_itself_moved_only_after_it()
+    {
+        // [SCENARIO] A late cost of 10 January, and a kit received on 5 February that is not costed. The close of January does not
+        // stop at the movement, which is dated after the period: it finds the notice, and once that is applied the page, both of
+        // 10 January.
+        var (h, n) = LateCostOfManyIssues();
+        Step(h, StockIn(Jan(31).AddDays(5), Plant, RLine(K, 1m, 5.00m)));
+        AssertLeft(h, "KIT:PLANT 4/5 notice");
+        Assert.Equal([$"KIT:PLANT 2027-01-10 notice {n}"], Close(h, Jan(31)));
+
+        Step(h, new AdjustCost(Id(), K, Plant, Sources: new CostNoticeRun(n, n)));
+        AssertLeft(h, "KIT:PLANT 4/5 page");
+        Assert.Equal(["KIT:PLANT 2027-01-10 page"], Close(h, Jan(31)));
     }
 
     [Fact]
