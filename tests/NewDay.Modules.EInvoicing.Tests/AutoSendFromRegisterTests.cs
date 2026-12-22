@@ -297,6 +297,19 @@ public sealed class AutoSendFromRegisterTests
         await AssertNotAReceiverAsync(rig, channel);
     }
 
+    [Fact]
+    public async Task ES20_a_worker_without_a_store_has_no_list_yet_and_does_not_ask_the_operator_instead()
+    {
+        // [SCENARIO] ES20 for "Without a store they use an in-memory one" (public signatures): it is empty, so never synced.
+        var (rig, channel) = await PostedToAsync(Customer(Buyer1, "Beta", Listed, country: Home), synced: false);
+        var worker = new EInvoiceOutboundWorker(rig.Kernel, rig.Kernel, rig.Content, EInvoiceProviders.Of(AllModules()), [channel], Tenant, NoPdf with { Time = rig.Clock });
+
+        await Assert.ThrowsAsync<EInvoiceReceiversUnknownException>(() => worker.HandleAsync(Posting(rig.Kernel), Ct));
+
+        Assert.Null(OutboundState(rig.Kernel));
+        AssertOperatorNotAsked(channel);
+    }
+
     [Theory]
     [InlineData(true)]
     [InlineData(false)]
