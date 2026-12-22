@@ -11,8 +11,8 @@ namespace NewDay.Host.Tests.Identity;
 
 /// <summary>
 /// Spec docs/specs/slice-2/identity.md, I61, beside the histories (<see cref="ApprovalHistoryAccessTests"/>): what a command that saves a
-/// schedule answers with, the histories of the personal-data records, and what the policy says of contents it cannot judge. What any
-/// other command answers with: <see cref="GuardedAnswersTests"/>. Needs Docker.
+/// schedule answers with, the histories of the personal-data records, and what the policy says of contents it cannot judge. Plans
+/// that carry such a command: <see cref="GuardedPlansTests"/>. Needs Docker.
 /// </summary>
 public sealed class GuardedContentsTests(ApprovalHistoryHost given) : IClassFixture<ApprovalHistoryHost>
 {
