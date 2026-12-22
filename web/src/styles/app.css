@@ -2836,8 +2836,9 @@ td.annual-report-hash {
 
 /* ---------- A phone: no page scrolls sideways (#935) ---------- */
 
-/* The last rules of the file, so they win over the ones above; nothing here applies from 768 px up. */
-@media (max-width: 767px) {
+/* This block stays the last one of the file: add new styles above it. Its rules win over the ones above by their place.
+   Nothing here applies from 768 px up, or in print (a printed A4 page is narrower than that). */
+@media screen and (max-width: 767px) {
   /* A grid's automatic column grows to its widest content (a table, a long button) and takes the page with it. These
      columns stay as wide as the screen, so a wide table scrolls in its own box. */
   .page,
@@ -2948,6 +2949,11 @@ td.annual-report-hash {
   .explain-panel .button-small {
     min-height: var(--control-height-sm);
     padding-block: 0;
+  }
+  /* The shop floor's touch buttons keep their height. */
+  .content .shop-floor-quick-btn,
+  .content .shop-floor-submit {
+    min-height: var(--palette-input-height);
   }
   .record-header-main,
   .record-header-title,

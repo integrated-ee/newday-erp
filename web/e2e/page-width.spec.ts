@@ -6,7 +6,7 @@ import { expect, test, type Page } from '@playwright/test';
 // tabs and its actions, every report, and every route of App.tsx. A new route without a parameter is opened without a change
 // here; one with a parameter fails the test until it has a sample address in SAMPLES. The lists and records the mock has no
 // data for are made up from the contract. A table wider than the screen scrolls in its own box. The failure lists every page
-// that is too wide, that shows nothing or is still loading after 5 seconds, and that shows only a load error.
+// that is too wide, that shows nothing or is still loading after 5 seconds, and that shows only an error.
 
 const WIDTH = 320;
 
@@ -64,7 +64,7 @@ const sampleRow = (fields: Field[]) => Object.fromEntries(fields.map((f) => [f.n
 /** Pages with nothing but a notice: a wrong address, and a report the mock lists without its figures. */
 const EMPTY = ['/no-such-page', '/reports/run/PL'];
 
-/** Pages that show only that they could not be loaded: the mock has no data for them, so their layout is not checked. */
+/** Pages that show only an error: the mock has no data for them, so the layout of their content is not checked. */
 const LOAD_ERRORS: string[] = [];
 
 /** Sales invoices: a record type the mock has none of at the start. */
@@ -202,12 +202,12 @@ async function problems(page: Page): Promise<string[]> {
   }, WIDTH);
 }
 
-/** True when the page (in English) says that it could not be loaded and shows nothing else. */
-async function onlyLoadError(page: Page): Promise<boolean> {
+/** The error a page shows instead of its content (a table, facts or tabs; a report's parameters are not content), or null. */
+async function onlyError(page: Page): Promise<string | null> {
   return page.evaluate(() => {
     const main = document.querySelector('main')!;
-    const failed = [...main.querySelectorAll('[role=alert]')].some((a) => /could not (be )?load/i.test(a.textContent ?? ''));
-    return failed && main.querySelector('table, form, dl, [role=tab]') === null;
+    if (main.querySelector('table, dl, [role=tab]') !== null) return null;
+    return main.querySelector('.notice-danger, [role=alert]')?.textContent ?? null;
   });
 }
 
@@ -230,7 +230,8 @@ test(`#935 no page is wider than a ${WIDTH} px screen, in English and in Estonia
   /** Checks the open page in English, then in Estonian (the top bar's switch, much faster than opening it again). */
   const check = async (page: Page, what: string) => {
     checked.add(what);
-    if (await onlyLoadError(page)) loadErrors.push(what);
+    const error = await onlyError(page);
+    if (error !== null) loadErrors.push(`${what}: ${error}`);
     for (const [language, other] of [['en', 'ET'], ['et', 'EN']] as const) {
       const found = await problems(page);
       if (found.length > 0) tooWide.push(`${what} (${language}): ${found.slice(0, 4).join('; ')}`);
@@ -297,7 +298,7 @@ test(`#935 no page is wider than a ${WIDTH} px screen, in English and in Estonia
   expect.soft(unseen, 'routes of App.tsx that were not opened: add a sample address to SAMPLES').toEqual([]);
   expect.soft(APP_PAGES.filter((path) => !APP_ROUTES.includes(path)), 'APP_PAGES without a route in App.tsx').toEqual([]);
   expect.soft(notOpened, 'pages that show nothing, or are not complete').toEqual([]);
-  expect.soft(loadErrors.sort(), 'pages that show only a load error').toEqual(LOAD_ERRORS);
+  expect.soft(loadErrors.sort(), 'pages that show only an error').toEqual(LOAD_ERRORS);
   expect(tooWide.sort(), `${tooWide.length} of ${checked.size} pages:\n${tooWide.join('\n')}\n`).toEqual([]);
 });
 
