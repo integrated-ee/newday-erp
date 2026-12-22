@@ -28,10 +28,10 @@ public static class EstonianDocumentTemplates
     /// <summary>The four templates, each with country <see cref="EstonianLocalizationModule.PackCode"/>.</summary>
     public static IReadOnlyList<SystemTemplate> All { get; } =
     [
-        new(SalesInvoiceEt, DocumentTypes.SalesInvoice, DocumentLanguages.Et, EstonianLocalizationModule.PackCode, 1, SalesDocumentLayout.Invoice(Estonian)),
-        new(SalesInvoiceEn, DocumentTypes.SalesInvoice, DocumentLanguages.En, EstonianLocalizationModule.PackCode, 1, SalesDocumentLayout.Invoice(English)),
-        new(SalesCreditMemoEt, DocumentTypes.SalesCreditMemo, DocumentLanguages.Et, EstonianLocalizationModule.PackCode, 1, SalesDocumentLayout.CreditMemo(Estonian)),
-        new(SalesCreditMemoEn, DocumentTypes.SalesCreditMemo, DocumentLanguages.En, EstonianLocalizationModule.PackCode, 1, SalesDocumentLayout.CreditMemo(English)),
+        new(SalesInvoiceEt, DocumentTypes.SalesInvoice, DocumentLanguages.Et, EstonianLocalizationModule.PackCode, SalesDocumentLayout.Version, SalesDocumentLayout.Invoice(Estonian)),
+        new(SalesInvoiceEn, DocumentTypes.SalesInvoice, DocumentLanguages.En, EstonianLocalizationModule.PackCode, SalesDocumentLayout.Version, SalesDocumentLayout.Invoice(English)),
+        new(SalesCreditMemoEt, DocumentTypes.SalesCreditMemo, DocumentLanguages.Et, EstonianLocalizationModule.PackCode, SalesDocumentLayout.Version, SalesDocumentLayout.CreditMemo(Estonian)),
+        new(SalesCreditMemoEn, DocumentTypes.SalesCreditMemo, DocumentLanguages.En, EstonianLocalizationModule.PackCode, SalesDocumentLayout.Version, SalesDocumentLayout.CreditMemo(English)),
     ];
 
     /// <summary>The Estonian words, with the legal labels (registrikood, KMKR, viitenumber, käibemaks, kreeditarve).</summary>
