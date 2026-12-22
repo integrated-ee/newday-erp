@@ -152,8 +152,9 @@ What is built of increment M2 (spec [manufacturing](../../specs/manufacturing.md
   to WIP with the order's reference and is an extra cost line, no item and no output, on the reversal's movement row,
   so the order's WIP stays charged minus attributed: review M4, spec erratum E18). The posting record keeps its non-inventory journal lines as `ProductionEntryLine`s
   (account, amount, dimensions, description, cost object) so the reversal negates them exactly. Each posting appends `production.posted` to the order stream, saves the posting
-  record and the next **production movement row** (`production-movement/{company}:{order}:{version}`) and marks the
-  order in `production-pending`. Dates never go back within an order (`production.backdated`).
+  record and the next **production movement row** (`production-movement/{company}:{order}:{version}`) and its
+  `production-pending` row (no reader since #809, ADR 0046). It writes no production row that another order's posting writes,
+  except the work center's absorption row of the month. Dates never go back within an order (`production.backdated`).
 - **Production cost stream** (`manufacturing.production-cost-row/{company}:{order}`, an event stream written only by
   `production.adjust-cost` since #515 (erratum E87, ADR 0038): each batch appends `production.cost-row-changed`, the
   row's scalars plus only the unit pools, output lines, cost lines, period marks and progress reports that are new or
@@ -246,7 +247,7 @@ What is built of increment M2 (spec [manufacturing](../../specs/manufacturing.md
 - **The period-end variance pass** (#597, decision 91; spec *Amendment: month-end settlement and the WIP row*, A1).
   Workers have no clock, so `ProductionCostingWorker.SettleEndedPeriodsAsync(today)` is called by the host. For every
   company the worker has handled an event of (plus, from the host, every company with a
-  `manufacturing.production-variance-pending-directory` state) and every order whose `production-variance-pending` row
+  `manufacturing.production-unsettled` row) and every order whose `production-variance-pending` row
   is pending, in ordinal order no. order, it sends `production.settle-variances` for every unsettled month whose last
   day is before `today`, oldest first, **released and closed orders alike**, under the close path's ids
   (`VarianceCommandId`). It stops for an order at a month the order is still cost-pending for: the same rule as the
@@ -261,8 +262,8 @@ What is built of increment M2 (spec [manufacturing](../../specs/manufacturing.md
   pass reads O(pending) instead of scanning settled history, #631; falling back to `ListStatesAsync` only when a store
   lacks list-index support). The worker's internal `State` (for tests; it must be the same store as `Reads`) sets
   the store; when it is null the worker uses `Reads` if it is a state store (both kernels are), else it falls back to
-  the directory read. Today and the list are read separately; each settlement rereads the order and uses a derived id. The directory's keys are never removed,
-  so reading one row at a time cost one database read per standard order ever settled, on every pass.
+  the `production-unsettled` rows (*Close rows* below). Today and the list are read separately; each settlement rereads the
+  order and uses a derived id.
 - **Fixed overhead in the period-end pass** (#601, decision 95; spec *Amendment: the first fixed overhead settlement
   in the period-end pass*). Before the variance settlements of a company, `SettleEndedPeriodsAsync` sends
   `production.settle-fixed-overhead` for every (rule, ended month) that `production.overhead-unsettled` would list
@@ -307,8 +308,8 @@ What is built of increment M2 (spec [manufacturing](../../specs/manufacturing.md
   a person's `production.adjust-cost`, whether or not the call committed a batch), the worker checks the order: if it
   is **closed**, caught up (`ProductionCloseBlockers.PendingDate` is null) and has an unsettled month, it sends
   `production.settle-variances` for every unsettled month, oldest first, under `VarianceCommandId`. On
-  `period.opened` / `soft-closed` / `reopened` it runs the same check for every closed order pending on
-  `production-variance-pending`, so a settlement refused by a period is retried. Released orders wait for the
+  `period.opened` / `soft-closed` / `reopened` it runs the same check for every closed order listed in
+  `production-unsettled`, so a settlement refused by a period is retried. Released orders wait for the
   period-end pass. A settlement's period refusal (`period.not-open`, `period.soft-closed`, `period.closed`) is reported
   as `PeriodNotOpen`, its `production.cost-up-to-date` as `UpToDate` (cost batches still report only `period.not-open`
   as `PeriodNotOpen`). The check is made in the batch loop's last read and again in each settlement round's snapshot. The worker still costs everything pending on an order
@@ -318,6 +319,22 @@ What is built of increment M2 (spec [manufacturing](../../specs/manufacturing.md
   `production.overhead-unsettled` (subject the rule, args `rule`, `period`), a fixed rule with hours or non-zero returns in a
   month of the period and no settlement on the current hours and returns; `production.variance-unsettled` (args `order`, `period`), a pending
   standard order with a month up to the period's end whose fingerprint its settlements have not seen.
+- **Close rows** (`ProductionCloseRows`, #809, #772, [ADR 0046](../../adr/0046-production-close-rows.md)): the two
+  production blockers read only the orders that three kernel-kept categories name, never every order ever released. Each
+  has 16 rows per company, `{company}:{bucket}` (bucket = 64-bit FNV-1a of the order number modulo 16, `00` to `15`), orders
+  in ordinal order:
+
+  | Category | Row | Lists | Folded from |
+  |---|---|---|---|
+  | `manufacturing.production-open` | `ProductionOpenRow` | released orders; closed and cancelled ones with a movement row not costed yet (`Uncosted`, the version costing must reach) | order events released, cancelled, closed, reopened, subcontract-invoiced, and `production.cost-row-changed` (state-aware keys) |
+  | `manufacturing.production-notified` | `ProductionOrdersRow` | orders with an unapplied cost notice | saves of `inventory.cost-inbox` with target `production:{order}` |
+  | `manufacturing.production-unsettled` | `ProductionOrdersRow` | standard orders with variances pending | saves of `production-variance-pending` |
+
+  A closed or cancelled order leaves when it is costed, its notices are applied and its variances are settled; a late
+  cost, a reopen or a new notice lists it again. A posting on an open order and its cost batches write none of these rows
+  (only the batch of an order without cost lines does), so postings on different orders share none. A close reads the 48
+  rows, about five names per open order (cost row, the next movement row, the inbox) and two per pending variance. The
+  worker's retry on `period.opened` / `soft-closed` / `reopened` uses the same rows.
 
 - **Reservations** (I-M8, `ProductionReservations.cs`). `production.release-order` and `production.reopen-order` reserve
   per planned component line with something open what the decision rule `manufacturing.reserve-material` answers
@@ -590,7 +607,8 @@ errata E43–E52 and E65). Code: `Subcontracting.cs`.
   in the manufacturing settings each of these also posts the by-nature pair: the price-difference account (services)
   against capitalisation (decision 73). One movement row per order and document, kind `subcontract`, holds a
   subcontracting cost line per receipt line (the receipt's `forUnit` as the line's unit; a reversal negated; a difference
-  with quantity 0), and the order's pending row is set, so the costing worker picks it up.
+  with quantity 0), and the order's `production-pending` row is saved. A difference on a closed order lists it in
+  `production-open` again until the worker has costed it.
 - **Events** in the order stream: `production.subcontract-received` (MF140, MF193),
   `production.subcontract-receipt-reversed` (E48; it also carries `forUnit`) and `production.subcontract-invoiced`
   (E65: the difference, the document and its date). The order's fold adds the quantity to the operation's
@@ -754,6 +772,9 @@ movements and stock. The other records use the kernel's key-form probe.
   certification order, cycles only among non-standard items; closing versions changes no row
   (`ProductionGraphPropertyTests`). Reads stay within what the new edges reach (`ReviewRulingsTests` R1). Replay rebuilds
   identical state.
+- The production close blockers equal a scan of every order's movement rows, notices, cost row and settlements after every
+  step of random histories, in memory and on PostgreSQL, also after a rebuild and on a database without the close rows;
+  a close's footprint is the same with 50 and with 1,100 finished orders (`CloseFootprint/` tests, #809).
 - A certified version never changes (MF11). The roll-up is deterministic: the same inputs give the same entries,
   marked unchanged (MF31). Simulate = commit (MF32).
 
