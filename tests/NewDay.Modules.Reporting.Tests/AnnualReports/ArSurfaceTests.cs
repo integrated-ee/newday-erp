@@ -73,7 +73,10 @@ public sealed class ArSurfaceTests
             http,
             NullLoggerFactory.Instance,
             ownsHttpClient: true);
-        return await McpClient.CreateAsync(transport, null, null, Ct);
+        // #394: no separate server/discover probe timeout (5 s by default): under a loaded run a cold host could answer
+        // later, and the SDK's fallback to the initialize handshake then failed the connection. See NewDay.Contracts.Tests'
+        // McpTestClient.Options.
+        return await McpClient.CreateAsync(transport, new McpClientOptions { DiscoverProbeTimeout = Timeout.InfiniteTimeSpan }, null, Ct);
     }
 
     private static async Task<CallToolResult> CallAsync(McpClient mcp, string tool, JsonObject arguments)

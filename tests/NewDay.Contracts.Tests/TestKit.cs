@@ -1,5 +1,6 @@
 using System.Collections.Concurrent;
 using System.Globalization;
+using System.Runtime.CompilerServices;
 using System.Text;
 using System.Text.Json;
 using System.Text.Json.Nodes;
@@ -10,7 +11,7 @@ using Microsoft.AspNetCore.TestHost;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.FileProviders;
 using Microsoft.Extensions.Hosting;
-using Microsoft.Extensions.Logging.Abstractions;
+using Microsoft.Extensions.Logging;
 using ModelContextProtocol.Client;
 using ModelContextProtocol.Protocol;
 using NewDay.Contracts.Tests.Toy;
@@ -256,19 +257,52 @@ public sealed class FakeHostEnvironment(string environmentName) : IHostEnvironme
 /// <summary>A real MCP client (official C# SDK, Streamable HTTP) connected to the test server.</summary>
 public sealed class McpTestClient : IAsyncDisposable
 {
+    // One log per host: the server's warnings and errors and its MCP SDK's information, for a failed connection (#394).
+    private static readonly ConditionalWeakTable<WebApplication, ConnectionLog> s_logs = new();
+
     // The transport owns the TestServer HttpClient and disposes it.
     private readonly HttpClientTransport _transport;
+    private readonly ILoggerFactory _clientLogs;
 
-    private McpTestClient(HttpClientTransport transport, McpClient client)
+    private McpTestClient(HttpClientTransport transport, McpClient client, ILoggerFactory clientLogs)
     {
         _transport = transport;
         Client = client;
+        _clientLogs = clientLogs;
     }
+
+    /// <summary>The most entries of the host's and the client's log a failed connection shows: the latest ones.</summary>
+    public const int FailureLogEntries = 200;
 
     public McpClient Client { get; }
 
-    public static async Task<McpTestClient> ConnectAsync(WebApplication app)
+    /// <summary>
+    /// The options the test clients connect with (#394). The SDK opens a connection with server/discover (protocol
+    /// revision 2026-07-28) and by default gives up on it after 5 s (<see cref="McpClientOptions.DiscoverProbeTimeout"/>),
+    /// taking the server for one that needs the older initialize handshake. Our server answers server/discover, but a
+    /// cold host under a loaded test run could take longer than 5 s to answer the first request. The SDK's fallback then
+    /// connected on the older revision, or failed the connection: "Streamable HTTP POST response completed without a
+    /// reply to request with ID: 1" when the probe was cancelled while its answer was being read (TestServer fails the
+    /// cancelled read with an IOException, which the SDK takes for a dropped stream), or "The MCP-Protocol-Version header
+    /// value '2026-07-28' does not match body params.protocolVersion value '2025-11-25'" when the answer was read just
+    /// after the timeout (the fallback's initialize request kept the newer revision's header). Without the probe timeout
+    /// the client waits for the answer, within the SDK's initialization timeout (60 s).
+    /// </summary>
+    public static McpClientOptions Options() => new() { DiscoverProbeTimeout = Timeout.InfiniteTimeSpan };
+
+    /// <summary>Connects a client to the host's MCP endpoint.</summary>
+    /// <param name="app">The host, started under TestServer.</param>
+    /// <param name="options">The client's options; <see cref="Options"/> when null.</param>
+    public static async Task<McpTestClient> ConnectAsync(WebApplication app, McpClientOptions? options = null)
     {
+        var log = s_logs.GetValue(app, static host =>
+        {
+            var hostLog = new ConnectionLog();
+            host.Services.GetRequiredService<ILoggerFactory>().AddProvider(hostLog);
+            return hostLog;
+        });
+        var since = log.Mark;
+        var clientLogs = new LoggerFactory([log]);
         var http = app.GetTestClient();
         var transport = new HttpClientTransport(
             new HttpClientTransportOptions
@@ -277,17 +311,26 @@ public sealed class McpTestClient : IAsyncDisposable
                 TransportMode = HttpTransportMode.StreamableHttp,
             },
             http,
-            NullLoggerFactory.Instance,
+            clientLogs,
             ownsHttpClient: true);
         try
         {
-            var client = await McpClient.CreateAsync(transport, null, null, ToyHost.Ct);
-            return new McpTestClient(transport, client);
+            var client = await McpClient.CreateAsync(transport, options ?? Options(), clientLogs, ToyHost.Ct);
+            return new McpTestClient(transport, client, clientLogs);
         }
-        catch
+        catch (Exception e)
         {
             await transport.DisposeAsync();
-            throw;
+            clientLogs.Dispose();
+            if (e is OperationCanceledException && ToyHost.Ct.IsCancellationRequested)
+            {
+                throw;
+            }
+
+            throw new InvalidOperationException(
+                $"The MCP test client could not connect: {e.Message}{Environment.NewLine}"
+                + $"The host's and the client's log since the connection began (at most the last {FailureLogEntries} entries):{Environment.NewLine}{log.Since(since)}",
+                e);
         }
     }
 
@@ -323,5 +366,65 @@ public sealed class McpTestClient : IAsyncDisposable
     {
         await Client.DisposeAsync();
         await _transport.DisposeAsync();
+        _clientLogs.Dispose();
+    }
+
+    /// <summary>
+    /// Warnings and errors, with their exceptions, and the MCP SDK's information: the client's (the SDK logs a failed
+    /// connection) and the host's (what the server made of the request). One per host, so a failed connection shows only
+    /// what was logged since it began (<see cref="Mark"/>, <see cref="Since"/>), and only the latest entries are kept.
+    /// </summary>
+    private sealed class ConnectionLog : ILoggerProvider
+    {
+        private readonly ConcurrentQueue<(long Number, string Text)> _entries = new();
+        private long _logged;
+
+        /// <summary>The number the next entry gets.</summary>
+        public long Mark => Interlocked.Read(ref _logged);
+
+        public ILogger CreateLogger(string categoryName) => new Logger(this, categoryName);
+
+        /// <summary>The kept entries numbered from <paramref name="mark"/> on, oldest first.</summary>
+        public string Since(long mark) =>
+            string.Join(Environment.NewLine, _entries.Where(e => e.Number >= mark).OrderBy(e => e.Number).Select(e => e.Text));
+
+        public void Dispose()
+        {
+        }
+
+        private void Add(string text)
+        {
+            _entries.Enqueue((Interlocked.Increment(ref _logged) - 1, text));
+            while (_entries.Count > FailureLogEntries && _entries.TryDequeue(out _))
+            {
+            }
+        }
+
+        private sealed class Logger(ConnectionLog log, string category) : ILogger
+        {
+            public IDisposable? BeginScope<TState>(TState state)
+                where TState : notnull => null;
+
+            public bool IsEnabled(LogLevel logLevel) =>
+                logLevel >= LogLevel.Warning
+                || (logLevel >= LogLevel.Information && category.StartsWith("ModelContextProtocol", StringComparison.Ordinal));
+
+            public void Log<TState>(LogLevel logLevel, EventId eventId, TState state, Exception? exception, Func<TState, Exception?, string> formatter)
+            {
+                if (!IsEnabled(logLevel))
+                {
+                    return;
+                }
+
+                // TestServer has no request body size limit to apply; routing warns so on every request.
+                var message = formatter(state, exception);
+                if (!message.Contains("IHttpMaxRequestBodySizeFeature", StringComparison.Ordinal))
+                {
+                    log.Add(string.Create(
+                        CultureInfo.InvariantCulture,
+                        $"{DateTimeOffset.UtcNow:HH:mm:ss.fff} {logLevel} {category}: {message}{(exception is null ? string.Empty : Environment.NewLine + exception)}"));
+                }
+            }
+        }
     }
 }
