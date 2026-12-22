@@ -84,6 +84,43 @@ public sealed class BooksOfBeforePostgresTests(ManufacturingPostgres postgres) :
         Assert.Equal(results[0], results[1]);
     }
 
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task The_bookings_of_book_2_from_the_start_never_leave_a_difference(bool behind)
+    {
+        // Main put them 14.81 apart at the fifth booking: the freight of GR-6 at SHOP counted the transfer sent back as goods taken out of
+        // GR-6 and moved its share to PLANT's account, and no notice told PLANT's pool.
+        var h = NewHarness(Widgets());
+        Command[] bookings =
+        [
+            Freight(Nov(2), "F-1", 20.05m), Po(V1, Nov(29), Shop, PoLine(W, 4m, 4.95m)), IssuePo("PO-5"), Receive("PO-5", Nov(29), RcLine(1, 4m)), Move(Plant, Shop, Nov(29), 4m),
+            Undo("ST-3", Nov(29)), Freight(Nov(29), "F-2", 13.33m), ChargeInvoice(V4, "F-3", Nov(29), "GR-6", 1, 14.81m), ChargeCredit(V4, "C-4", Nov(29), Receipt, 1, 20.05m),
+            Issue(Dec(5), 4m), Move(Plant, Store, Dec(5), 4m), Freight(Dec(5), "F-5", 10.35m), Undo("ST-4", Dec(6)), Undo("ST-5", Dec(7)),
+        ];
+        if (behind)
+        {
+            h.StopCosting();
+        }
+
+        foreach (var booking in bookings)
+        {
+            h.Run(booking);
+            if (!behind)
+            {
+                Assert.All(Places, location => Assert.Equal(
+                    (booking, location, StockBalance(h.Kernel, InventoryAccount, W, location)),
+                    (booking, location, h.Kernel.State<CostState>(InventoryStreams.Cost(Company, W, location))?.PoolValue ?? 0m)));
+            }
+        }
+
+        h.StartCosting();
+
+        // Everything is back where it was received: 10 of GR-5 with 23.68 of freight, 4 of GR-6 with 14.81.
+        Assert.Equal([103.68m, 34.61m, 0m], Places.Select(location => StockBalance(h.Kernel, InventoryAccount, W, location)));
+        await AverageLateCostKit.AssertSettledAsync(h, (W, Plant), (W, Shop), (W, Store));
+    }
+
     /// <summary>Each location's account less its pool.</summary>
     private static async Task<decimal[]> ApartAsync(Server server)
     {
