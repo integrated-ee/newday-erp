@@ -167,6 +167,10 @@ the answer for a record that does not exist, on REST and through the MCP read to
 - **One step is asked about with the same call.** `CheckContents(caller, approval, [step])` says whether this caller may see
   what one step or follow-up (a `ProposedStep`), or one command of a plan, contains. A surface that shows a request step by
   step asks so and keeps no list of its own. What a command answers with is judged so ([Contracts](Contracts.md)).
+- **Approving such a plan needs the right to run the command**, scope and role at that moment, also when the plan carries it
+  as a follow-up or in a schedule it saves (`ICommandAccessPolicy.IsGuarded`, asked by the approver ceiling in
+  [Contracts](Contracts.md)). The same goes for whoever made a plan that approves it. An internal command is nobody's to
+  approve. Rejecting needs none of this.
 - **Approvals and schedules of ordinary commands stay open** to every member of the company. A schedule whose steps are
   ordinary now is open as a record, also when an earlier version closes its history.
 - **Partner modules and plugins.** A partner cannot add a command to these families (`ScopeCatalog.WithScopes` and the

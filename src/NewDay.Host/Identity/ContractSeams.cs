@@ -222,7 +222,8 @@ internal sealed class IdentityReadAccessPolicy(IHttpContextAccessor http, IServi
 /// </summary>
 /// <param name="callers">The caller context that resolved the request.</param>
 /// <param name="http">The current request.</param>
-internal sealed class IdentityCommandAccessPolicy(IdentityCallerContext callers, IHttpContextAccessor http) : ICommandAccessPolicy
+/// <param name="scopes">Says which commands are guarded.</param>
+internal sealed class IdentityCommandAccessPolicy(IdentityCallerContext callers, IHttpContextAccessor http, ScopeCatalog scopes) : ICommandAccessPolicy
 {
     public TypedError? Check(Caller caller, CommandContract command)
     {
@@ -241,6 +242,9 @@ internal sealed class IdentityCommandAccessPolicy(IdentityCallerContext callers,
 
     /// <inheritdoc />
     public bool RunsWithoutCompany(string command) => callers.RunsWithoutCompany(command);
+
+    /// <summary>A command about who may do what or about a person's data, as the scope catalogue says (spec identity I61).</summary>
+    public bool IsGuarded(string command) => scopes.IsGuarded(command);
 
     /// <summary>The same decision as <see cref="Check"/>, without logging a refusal: listing attempts nothing (spec ui-permissions U82).</summary>
     public bool Permits(Caller caller, CommandContract command)

@@ -76,6 +76,14 @@ public interface ICommandAccessPolicy
     bool RunsWithoutCompany(string command) => false;
 
     /// <summary>
+    /// True for a command that whoever approves a plan must be allowed to run wherever the plan carries it, not only as one of
+    /// its steps: also as a follow-up, or in a schedule the plan saves (spec identity I61). The default is false: the steps
+    /// alone count.
+    /// </summary>
+    /// <param name="command">The command's contract name.</param>
+    bool IsGuarded(string command) => false;
+
+    /// <summary>
     /// Returns null when the caller may use a route operation that is authorized like a command but is not one (a
     /// <see cref="RouteOperation"/>, e.g. <c>attachment.upload</c>), otherwise the refusal. The route and
     /// <c>GET /me/commands</c> both decide through it. The default refuses (<see cref="ContractErrorCodes.NoAccessPolicy"/>),

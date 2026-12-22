@@ -255,6 +255,9 @@ That there is such a request is no secret; what it contains is:
   step and how it ended. Of a step with one of these commands, someone without the right sees the errors and warnings by
   code, field and rule, and the records and events by their kind, without their contents. A schedule that was saved with
   such a command is shown in the same way.
+- **Approving** a request that carries one of these commands, as a step, as a follow-up or in a schedule it saves, needs the
+  right to run that command at that moment, scope and role. Whoever made a waiting plan that approves the request needs it
+  too ([policy-engine](../slice-4/policy-engine.md), decisions 13 and 16). Rejecting the request needs neither.
 - **The asker's reason** is free text: the history of an approval gives it only when free text is asked for, for every
   approval ([ADR 0005](../../adr/0005-record-and-explain-ui.md), decision 2). In the activity log people see the reason of
   every command, by design ([provenance-and-activity-log](../provenance-and-activity-log.md), PV70 and PV71).

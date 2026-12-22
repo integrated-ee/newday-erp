@@ -183,7 +183,10 @@ enum names; server-filled members refused) → 400 `contract.invalid-payload` na
 approves must be allowed, scope and role, every stored command of the approval, whatever its status; a stored
 `approval.approve` is followed into the approval it names, to any depth and each approval once. Everyone whose waiting plan
 approves that one must be allowed its commands too: the scopes stored with their plan, and their role now through
-`ISchedulePrincipals.RefusalOfAsync`. One refusal per command in run order, 403: the policy's own for the caller,
+`ISchedulePrincipals.RefusalOfAsync`. A command the policy calls guarded (`ICommandAccessPolicy.IsGuarded`) is checked in the
+same way wherever the approval carries it, also as a follow-up or in a schedule it saves (`CarriedCommands`, identity I61);
+any other follow-up asks for no right of its own, and an approval whose commands cannot be told is approved only by who may
+see it (`CheckContents`). One refusal per command in run order, 403: the policy's own for the caller,
 `approval.asker-not-permitted` for an asker, `auth.askers-not-checkable` without that service; a missing approval is 422
 `approval.not-found` here, before the kernel; #921);
 copy the token's scopes into the context and refuse plan steps outside them;
