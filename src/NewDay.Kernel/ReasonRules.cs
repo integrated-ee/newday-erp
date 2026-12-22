@@ -131,7 +131,10 @@ public static class ReasonRules
     /// <summary>
     /// A schedule command whose own reason is blank, with the context's reason kept in it (trimmed), so every occurrence is
     /// audited with the saver's reason (review M3 of #368); null when the command is no schedule command, has its own
-    /// reason, or the context gives none.
+    /// reason, or the context gives none. The copy is the schedule's own reason from then on, so the schedule's handler
+    /// checks it with <see cref="TextProblem"/> like a reason the caller typed: a context reason with a sealed form (an
+    /// in-process caller's; the surfaces refuse one) is refused as <c>provenance.invalid-reason</c>, rule
+    /// <c>plain-text</c>, at <c>reason</c> (spec provenance-shared-key decision 3).
     /// </summary>
     /// <param name="context">The step's context, provenance included.</param>
     /// <param name="command">The command.</param>
@@ -219,14 +222,21 @@ public static class ReasonRules
     }
 
     /// <summary>
-    /// Why a normalized reason cannot be kept, as a rule and a message: <c>max-length</c> (over <see cref="MaxLength"/>
-    /// characters) or <c>plain-text</c> (control characters but line breaks and tabs, text direction controls, or no letter
-    /// or digit at all); null when it can.
+    /// Why a normalized reason cannot be kept, as a rule and a message: <c>plain-text</c> when the whole reason has a sealed
+    /// form (<c>pd1:</c> or <c>pd2:</c>, spec provenance-shared-key decision 3: the kernel would otherwise hold a copied
+    /// ciphertext as a reason); <c>max-length</c> (over <see cref="MaxLength"/> characters); or <c>plain-text</c> (control
+    /// characters but line breaks and tabs, text direction controls, or no letter or digit at all); null when it can. A
+    /// text that only starts like a form ("pd2: see the note") is plain text.
     /// </summary>
     /// <param name="reason">The reason, normalized.</param>
     public static (string Rule, string Message)? TextProblem(string reason)
     {
         ArgumentNullException.ThrowIfNull(reason);
+        if (ProvenanceSealing.HasSealedForm(reason))
+        {
+            return ("plain-text", "The reason must be plain text, not a sealed personal-data value (pd1: or pd2:): say why in your own words.");
+        }
+
         if (reason.Length > MaxLength)
         {
             return ("max-length", string.Create(System.Globalization.CultureInfo.InvariantCulture, $"The reason has {reason.Length} characters; give at most {MaxLength}."));

@@ -452,7 +452,7 @@ and `memory` has none, so the engine runs the same two worker classes itself:
 | --- | --- | --- |
 | **Plan** | SHA-256 over every plan in engine order: plan id, actor, provenance, and each step's command id, contract name and canonical JSON (before sealing) | every target; equal across targets |
 | **Ledger** | SHA-256 over every journal entry of the company, sorted by (posting date, document number with null first, command id, entry no): lines with account, amount, currency amount, dimensions and party. Ledger texts hold no personal data (ADR 0024 item 5) | every target (read through the G/L detail route) |
-| **State** | SHA-256 over every stream of the company, sorted by (category, key): each event's version, contract name and canonical JSON, with sealed values (`pd1:…`) replaced by their opened plaintext. Subject keys are random per run, so the ciphertext differs | `local`, `memory` |
+| **State** | SHA-256 over every stream of the company, sorted by (category, key): each event's version, contract name and canonical JSON, with sealed values (`pd1:…`, `pd2:…`; erratum, #811) replaced by their opened plaintext. Subject keys are random per run, so the ciphertext differs | `local`, `memory` |
 
 **Costing entries in the ledger fingerprint (D2, D3; decision 25).** The lines of entries numbered from the costing
 series `CA` (posted by `cost.adjust`, `production.adjust-cost` and `production.settle-variances`) are not hashed one by

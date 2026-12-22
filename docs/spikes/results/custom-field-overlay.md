@@ -182,6 +182,13 @@ concurrency check, which is now fixed.
      `\z`, and DDL quotes identifiers and literals regardless.
    - Linear-time matching (`NonBacktracking`) is needed because patterns run on shared CPU. A
      match timeout is a refusal, not a crash.
+   - **A promoted version must drop the match timeout (#568, 22 Dec 2026).** A timeout reads
+     the wall clock, so whether a value matches would depend on how loaded the machine is, which
+     design rule 2 forbids in validation. The spike's 50 ms timeout did exactly that in CI: the
+     first match of a fresh regex builds its states lazily and can pass 50 ms, and then .NET
+     either throws or, when the deadline passes on the input's last character (.NET 10.0.2),
+     returns "no match". `NonBacktracking` already runs in time linear in the input, so cap the
+     input length instead (a bound checked before matching, e.g. the field's max length).
 5. **Required constructor parameters.** With `RespectRequiredConstructorParameters`, a nullable
    parameter without a default (`string? VatNo`) is *required* and must be sent as `null`.
    - Optional command fields therefore need `= null` defaults in the records.

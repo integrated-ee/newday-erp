@@ -11,7 +11,7 @@
 
 **Specs:** [kernel-ids-audit](../../specs/kernel-ids-audit.md), [kernel-event-command-index](../../specs/kernel-event-command-index.md),
 [paged-read-models](../../specs/paged-read-models.md), [balance-projection](../../specs/balance-projection.md),
-[provenance-and-activity-log](../../specs/provenance-and-activity-log.md), [period-close](../../specs/slice-4/period-close.md),
+[provenance-and-activity-log](../../specs/provenance-and-activity-log.md), [provenance-shared-key](../../specs/provenance-shared-key.md), [period-close](../../specs/slice-4/period-close.md),
 [policy-engine](../../specs/slice-4/policy-engine.md), [reactor-follow-up-policy](../../specs/reactor-follow-up-policy.md), [policy-order-totals](../../specs/policy-order-totals.md), [feature-flags](../../specs/slice-4/feature-flags.md),
 [custom-fields](../../specs/slice-4/custom-fields.md), [personal-data](../../specs/slice-4/personal-data.md),
 [company-time-zone](../../specs/slice-4/company-time-zone.md), schedules in [currencies](../../specs/slice-2/currencies.md) §2,
@@ -252,7 +252,8 @@ set per entity. Commands with a `[CustomFields]` slot have their values checked 
 **Personal data:** `person-data.erase` and `person-data.export` (need a recent sign-in; erase needs an erasure log,
 else `personal-data.erasure-log-missing`; other refusals `personal-data.*`), and the internal `person-data.shred-document-key` and
 `person-data.reapply-erasure`. Personal texts in events, records, commands and provenance are sealed with per-subject
-keys (`PersonalDataKeyring`, `PersonalDataCipher`); erasure shreds the keys after commit and appends to the
+keys (`PersonalDataKeyring`, `PersonalDataCipher`); a provenance text of two or more people is sealed once with a key
+they share (`PersonalDataSharedCipher`, the `pd2:` form, #811, below); erasure shreds the keys after commit and appends to the
 hash-chained erasure log; a restart re-applies pending erasures before any public call (`StartPersonalDataAsync`).
 
 **Kernel error codes** (`KernelErrorCodes`): `kernel.unknown-command`, `kernel.command-id-reused`,
@@ -421,7 +422,7 @@ costs about 40-50 bytes of WAL; the runbook gives the time and the job timeout.
 **PostgreSQL kernel details** (`Postgres/`): `PostgresKernel` (two-phase execution, stored results, reads),
 `PgStateView` (phase-1 snapshot and phase-2 locked view, values cached per view), `LockSet` (advisory lock keys,
 ascending order, shared or exclusive), `EventStore`, `JournalStore` (posting and balance rows), `KernelSchema`
-(20 migrations, the 20th `journal_entry.kind` with its `CHECK` (#277, below), the 19th makes `stream.key` `COLLATE "C"` (#426, below), the 18th `account_cost_object_balance` (#538), the 17th marks `planning.acceptance-orders` for a refold after its row key moved to SHA-256 (#680), the 16th marks every folded synchronous projection category for a refold (`UPDATE sync_projection SET built_at = '-infinity'`, below), the 15th `journal_entry.closing`, the 14th the partial index `journal_line_cost_object` on `(cost_object_kind, cost_object_id)`, the 13th `audit_record.warnings`; the 10th the stock reference columns with their pair check added `NOT VALID` then validated; append-only triggers, the deferred balance constraint trigger `journal_entry_balanced`, forward-only
+(21 migrations, the 21st a mark only: a comment on `audit_record.provenance` naming the `pd1:` and `pd2:` forms (#811, below), the 20th `journal_entry.kind` with its `CHECK` (#277, below), the 19th makes `stream.key` `COLLATE "C"` (#426, below), the 18th `account_cost_object_balance` (#538), the 17th marks `planning.acceptance-orders` for a refold after its row key moved to SHA-256 (#680), the 16th marks every folded synchronous projection category for a refold (`UPDATE sync_projection SET built_at = '-infinity'`, below), the 15th `journal_entry.closing`, the 14th the partial index `journal_line_cost_object` on `(cost_object_kind, cost_object_id)`, the 13th `audit_record.warnings`; the 10th the stock reference columns with their pair check added `NOT VALID` then validated; append-only triggers, the deferred balance constraint trigger `journal_entry_balanced`, forward-only
 number series), `PostgresPersonalDataKeyStore` (keys in a separate database, default `{tenant database}_keys`),
 `PostgresKernelOptions` (`MaxAttempts` 100, `MaxSteps` `CommandPlan.DefaultMaxSteps` (250, ADR 0032), `MaxPlanFootprint` `CommandPlan.DefaultMaxPlanFootprint` (5,000, #318, below), `HotStreams` lock-first, `HotStreamWindow` 10 s,
 `MigrateOnFirstUse`, `MaxTransactionCatchUp` (default `KernelSchema.DefaultMaxTransactionCatchUp`, #430, above), `Logger` (the host passes its `ILogger<PostgresKernel>`; default none), test hooks between the phases and before commit). `PostgresKernel` implements `IPlanLimits`
@@ -609,6 +610,60 @@ audit trail. A blank member is not checked here (the reason-required rule covers
 payload is #777. `ProvenanceSealing` maps every opened (or sealed, hidden) reason and label through
 `ProvenanceText.WithoutNul`, so a text sealed before provenance refused U+0000 reads back with U+FFFD instead of
 throwing.
+
+## Provenance texts of several people: one shared key (#811)
+
+Spec: [provenance-shared-key](../../specs/provenance-shared-key.md); it corrects ADR 0024 item 4, ADR 0028 items 6 and
+10, provenance-and-activity-log sections 6 and 7 and personal-data decision 3 (errata listed in the spec). Before #811
+the PostgreSQL kernel sealed a step's reason and each source label once per person in turn (`pd1:` inside `pd1:`), so a
+text grew by about a third per person and a command that named many people could fail.
+
+- **Forms.** Whom a text is sealed for and with which key is unchanged (`ProvenanceSealing.SealsOf`, people in kind, then
+  id order). One person: `pd1:` as before. Two or more: `pd2:{kinds}:{body}:{shares}` (`PersonalDataSharedCipher`), one
+  letter `m`/`d` per person, the text sealed once (AES-256-GCM-SIV of BouncyCastle, zero nonce, the `pd1:` padding) with
+  a random text key, and per person a 48-byte share (the 32-byte share sealed with that person's key). The text key is
+  the XOR of all `n` shares, so any `n - 1` say nothing. Associated data binds the body to the member path and the list
+  (`pd2/{path}` and a line `{person}/{m|d}` per person) and share `i` to `{person}/{path}/pd2-share/{i}/{n}`. Only the
+  canonical unpadded base64url is the form (`SealedWith` is null otherwise; `TryOpen` never throws). Length is
+  `6 + 65n + ceil(4/3 * (16 * (floor(b/16) + 1) + 16))`, linear in `n`.
+- **Randomness only in the commit.** `PersonalDataSharedCipher.Seal(path, text, people)` draws the shares from
+  `RandomNumberGenerator` and clears its buffers; it runs while the commit serialises (`PersonalDataKeyring.SealShared`),
+  never in a decision or simulation. The internal overload that takes the shares exists for the pinned vectors (PSK1);
+  an architecture test (`SharedCipherSharesArchitectureTests`) fails when any product assembly references it. The
+  kernel's `approval.request` carries the provenance, so its fingerprints in `plan_log` and `command_log` are computed
+  with the provenance texts masked (`*`, `PersonalDataInventory.Transform` with a shared-text callback).
+- **The surface.** `SharedPersonalText` (member path, stored value, people: `PersonalTextHolder` with a key kind for an
+  exact list, null for candidates) is what `PersonalDataInventory.Transform` / `Walk` and `PersonalDataViews.Deserialize`
+  hand to their optional shared-text callback, once per text with its whole list; without one each person is asked as
+  before (`[erased]` from anyone wins). `ProvenanceSealing.Seal` / `Open` take that callback; `ProvenanceSealing.WithoutSealedForms`
+  turns a reason or label that already has either sealed form into `[erased]`, called by `AuditTrail.Build` (through
+  `AuditTrail.ProvenanceOf`) and `PlanPolicy` (the approval request), so a copied ciphertext is never sealed or opened
+  again. `ReasonRules.TextProblem` refuses a typed reason with a sealed form (`provenance.invalid-reason`, rule
+  `plain-text`) on every surface, reason members and schedules included; a schedule saved without its own reason copies
+  the context's and the schedule handler checks the copy the same way. "pd2: see the note" is plain text.
+- **Reading** (`PersonalDataKeyring.OpenShared`). Old nested `pd1:` texts open from the last person backwards, each person
+  at most one layer; a result that still has a sealed form reads `[erased]` (PV104). With an exact list (an approval's
+  `provenanceSealedFor`) each share opens with its own person; with candidates (an audit record's read set) the shares are
+  matched to the candidates in order, each candidate tried about once, and the first share nobody opens gives `[erased]`.
+  Anybody erased or restricted reads `[erased]` first; then a lost key, letters that do not match the list or a body
+  that does not open are a fault (`PersonalDataKeyMissingException`) with an exact list and `[erased]` with candidates.
+  Sealing when a person's key is erased, or the person is being erased in the same commit, stores `[erased]`. An
+  approval whose list names nobody kept its texts as written; a text there that has a sealed form (pasted before
+  decision 3 refused one) is handed to the keyring with no people and reads `[erased]` (`ProvenanceSealing.WalkCarrier`).
+  A stored value that is no longer exactly a form (damaged) is plain text and shows as written (spec Known limits).
+- **Keys in batches.** `IPersonalDataKeyStoreSync.LookupMany` (PostgreSQL: one statement) fetches the keys a read needs
+  at once; a deferred read notes every person of a text; `FetchForAsync` / `SubjectsSealedIn` recognise both forms.
+  The commit creates, in its one key call, the keys of every step whose provenance has a reason or a label
+  (`SealingKeys`); `FindAuditAsync` reads its rows first and then fetches all keys in one call.
+- **Export** (`person-data.export`, both kernels alike). A provenance text is listed for each exported person of its
+  list when every share opens; a restricted person's share opens only with restricted data and when that person is
+  exported too; the item is marked restricted when any of its people is.
+- **Schema 21** is a mark only: `COMMENT ON COLUMN audit_record.provenance` naming both forms; no column or row changes.
+  A kernel before it refuses to start on the database ("newer than this kernel") instead of showing `pd2:` ciphertext.
+- **Proved by** PSK1-PSK32 and PSK-P1-PSK-P5 (`PersonalDataSharedCipherTests`, `PersonalDataKeyringSharedTests`,
+  `ProvenanceSharedSealingTests`, `ProvenanceSealingNulTests`, `ScheduleReasonTests`, `ScheduleContextReasonTests`;
+  `SharedKeyProvenanceScenarios` on both kernels, `SharedKeyProvenancePostgresScenarios`, `SealedReasonMemberScenarios`;
+  `ProvenanceWireTests`; `ProvenanceNulUploadHostTests`).
 
 ## Decision rules and rule bindings (#549, ADR 0041)
 
