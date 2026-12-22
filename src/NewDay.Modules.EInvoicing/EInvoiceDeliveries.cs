@@ -11,7 +11,8 @@ namespace NewDay.Modules.EInvoicing;
 /// <param name="NextAt">When it is due again.</param>
 /// <param name="Failures">How many tries failed.</param>
 /// <param name="LastError">Why the last try failed.</param>
-public sealed record EInvoiceWaiting(TenantId Tenant, StreamId Stream, long Version, DateTimeOffset FirstFailureAt, DateTimeOffset NextAt, int Failures, string LastError);
+/// <param name="Environment">The environment of the channel the row was made for (<see cref="EInvoiceEnvironments"/>).</param>
+public sealed record EInvoiceWaiting(TenantId Tenant, StreamId Stream, long Version, DateTimeOffset FirstFailureAt, DateTimeOffset NextAt, int Failures, string LastError, string Environment = EInvoiceEnvironments.Local);
 
 /// <summary>The waiting sends (table <c>e_invoicing.send_wait</c>).</summary>
 public interface IEInvoiceWaitStore

@@ -102,7 +102,8 @@ public sealed record EInvoiceOutcome(
 /// could not be ended. A failure that becomes a waiting send is logged there too, because nobody sees its exception. Null for
 /// none.
 /// </param>
-public sealed record EInvoiceWorkerOptions(bool AttachPdf = true, int MaxAttempts = 5, TimeSpan? StatusWindow = null, TimeProvider? Time = null, TimeSpan? StatusRefreshInterval = null, Microsoft.Extensions.Logging.ILogger? Logger = null)
+/// <param name="CallTimeout">How long a send or a receiver check may take before it counts as unreachable; null for 3 minutes.</param>
+public sealed record EInvoiceWorkerOptions(bool AttachPdf = true, int MaxAttempts = 5, TimeSpan? StatusWindow = null, TimeProvider? Time = null, TimeSpan? StatusRefreshInterval = null, Microsoft.Extensions.Logging.ILogger? Logger = null, TimeSpan? CallTimeout = null)
 {
     /// <summary>The status window when none is given: 30 days.</summary>
     public static TimeSpan DefaultStatusWindow { get; } = TimeSpan.FromDays(30);

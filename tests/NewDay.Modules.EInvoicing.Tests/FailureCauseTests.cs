@@ -119,7 +119,7 @@ public sealed class FailureCauseTests
     public async Task An_unexpected_error_shows_only_its_kind()
     {
         // [SCENARIO] ES28b, "an error no channel reported": a defect in a channel, a format or our own code. Its message
-        // can hold anything, a customer's data included, so the document names only the kind of the error; the log has it all.
+        // can hold anything, a customer's data included, so the document names only the kind of the error.
         const string Private = "Jaan Tamm, Harbour street 9";
         var rig = SendRig.Create(new TestClock(T), SetUp(), Customer(Buyer1, "Acme", "10000001", country: Home), InvoiceTo(Buyer1), Send());
         await rig.GivenRowAsync(Request(rig.Kernel), T, T + TimeSpan.FromHours(23), failures: 90);

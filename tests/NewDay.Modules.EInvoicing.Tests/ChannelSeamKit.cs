@@ -1,4 +1,5 @@
 using System.Collections.Concurrent;
+using System.Diagnostics.CodeAnalysis;
 using System.Globalization;
 using NewDay.Kernel;
 using NewDay.Kernel.Testing;
@@ -27,6 +28,8 @@ public class SeamChannel(TestClock clock, string environment = EInvoiceEnvironme
     private readonly ConcurrentQueue<SeamCheck> _checks = new();
     private readonly ConcurrentQueue<(DateTimeOffset At, bool Unreachable)> _answers = new();
     private readonly ConcurrentDictionary<Guid, string> _accepted = new();
+    private readonly ConcurrentQueue<(string DocumentNo, Guid Key)> _delivered = new();
+    private readonly ConcurrentQueue<string> _asked = new();
 
     public string Code => code;
 
@@ -40,6 +43,21 @@ public class SeamChannel(TestClock clock, string environment = EInvoiceEnvironme
 
     /// <summary>The channel's refusal of a send; null when it accepts.</summary>
     public Func<EInvoiceOutboundMessage, EInvoiceProblem?>? Reject { get; set; }
+
+    /// <summary>What a send of this document throws after the operator accepted it, so the answer is lost; null when it arrives.</summary>
+    public Func<string, Exception?>? LoseAnswer { get; set; }
+
+    /// <summary>Runs inside a send (with the document's number) and a receiver check (with the buyer's), before the answer: a slow operator.</summary>
+    public Func<string?, CancellationToken, Task>? WhileCalled { get; set; }
+
+    /// <summary>What the operator reports about a message; null when it says nothing.</summary>
+    public Func<string, EInvoiceDeliveryReport?>? Report { get; set; }
+
+    /// <summary>What the operator delivered to buyers: one entry for every key it accepted, also when the answer was lost.</summary>
+    public IReadOnlyList<(string DocumentNo, Guid Key)> Delivered => [.. _delivered];
+
+    /// <summary>The message ids whose delivery status was asked for.</summary>
+    public IReadOnlyList<string> AskedAbout => [.. _asked];
 
     /// <summary>The answer to a receiver check.</summary>
     public Func<EInvoiceParty, bool> Receives { get; set; } = _ => true;
@@ -76,41 +94,70 @@ public class SeamChannel(TestClock clock, string environment = EInvoiceEnvironme
         CheckFault = null;
     }
 
-    public Task<EInvoiceSendResult> SendAsync(EInvoiceOutboundMessage message, CancellationToken cancellationToken = default)
+    public async Task<EInvoiceSendResult> SendAsync(EInvoiceOutboundMessage message, CancellationToken cancellationToken = default)
     {
         ArgumentNullException.ThrowIfNull(message);
         _sends.Enqueue(new SeamSend(clock.Now, message));
-        if (Noted(SendFault?.Invoke(message.DocumentNo)) is { } fault)
+        if (WhileCalled is { } called)
         {
-            return Task.FromException<EInvoiceSendResult>(fault);
+            await called(message.DocumentNo, cancellationToken);
+        }
+
+        if (SendFault?.Invoke(message.DocumentNo) is { } fault)
+        {
+            throw Noted(fault);
         }
 
         if (Reject?.Invoke(message) is { } problem)
         {
-            return Task.FromResult(EInvoiceSendResult.Refused(problem));
+            Noted(null);
+            return EInvoiceSendResult.Refused(problem);
         }
 
-        if (_accepted.TryGetValue(message.MessageKey, out var known))
+        var already = _accepted.TryGetValue(message.MessageKey, out var id);
+        if (!already)
         {
-            return Task.FromResult(EInvoiceSendResult.Ok(known, alreadySent: true));
+            id = _accepted.GetOrAdd(message.MessageKey, _ => MessageId(_accepted.Count + 1));
+            _delivered.Enqueue((message.DocumentNo, message.MessageKey));
         }
 
-        return Task.FromResult(EInvoiceSendResult.Ok(_accepted.GetOrAdd(message.MessageKey, _ => MessageId(_accepted.Count + 1))));
+        if (LoseAnswer?.Invoke(message.DocumentNo) is { } lost)
+        {
+            throw Noted(lost);
+        }
+
+        Noted(null);
+        return EInvoiceSendResult.Ok(id!, already);
     }
 
-    public Task<EInvoiceDeliveryReport?> GetStatusAsync(EInvoiceChannelAccount account, string messageId, CancellationToken cancellationToken = default) =>
-        Task.FromResult<EInvoiceDeliveryReport?>(null);
+    public Task<EInvoiceDeliveryReport?> GetStatusAsync(EInvoiceChannelAccount account, string messageId, CancellationToken cancellationToken = default)
+    {
+        _asked.Enqueue(messageId);
+        return Task.FromResult(Report?.Invoke(messageId));
+    }
 
-    public Task<bool> IsReceiverAsync(EInvoiceChannelAccount account, EInvoiceParty buyer, CancellationToken cancellationToken = default)
+    public async Task<bool> IsReceiverAsync(EInvoiceChannelAccount account, EInvoiceParty buyer, CancellationToken cancellationToken = default)
     {
         ArgumentNullException.ThrowIfNull(buyer);
         _checks.Enqueue(new SeamCheck(clock.Now, buyer));
-        return Noted(CheckFault?.Invoke(buyer)) is { } fault ? Task.FromException<bool>(fault) : Task.FromResult(Receives(buyer));
+        if (WhileCalled is { } called)
+        {
+            await called(buyer.RegistrationNumber, cancellationToken);
+        }
+
+        if (CheckFault?.Invoke(buyer) is { } fault)
+        {
+            throw Noted(fault);
+        }
+
+        Noted(null);
+        return Receives(buyer);
     }
 
     public Task<IReadOnlyList<EInvoiceInboundMessage>> FetchAsync(EInvoiceChannelAccount account, CancellationToken cancellationToken = default) =>
         Task.FromResult<IReadOnlyList<EInvoiceInboundMessage>>([.. Inbox]);
 
+    [return: NotNullIfNotNull(nameof(fault))]
     private Exception? Noted(Exception? fault)
     {
         _answers.Enqueue((clock.Now, fault is EInvoiceChannelUnavailableException));
@@ -234,6 +281,36 @@ public sealed class FaultyStateStore(IStateStore inner, Func<StreamId, bool> bro
     public Task<long?> LastNumberAsync(TenantId tenant, CompanyId company, string series, CancellationToken cancellationToken = default) => inner.LastNumberAsync(tenant, company, series, cancellationToken);
 }
 
+/// <summary>A kernel that cannot store some plans, as a database that goes away right after the operator answered.</summary>
+public sealed class UnstorableKernel(IKernel inner, Func<CommandPlan, bool> broken) : IKernel
+{
+    /// <summary>How many plans were not stored.</summary>
+    public int Faults { get; private set; }
+
+    public Task<ExecutionResult> SimulateAsync(CommandContext context, CommandPlan plan, CancellationToken cancellationToken = default) =>
+        inner.SimulateAsync(context, plan, cancellationToken);
+
+    public Task<ExecutionResult> ExecuteAsync(CommandContext context, CommandPlan plan, CancellationToken cancellationToken = default)
+    {
+        if (broken(plan))
+        {
+            Faults++;
+            return Task.FromException<ExecutionResult>(new IOException("The connection to the database was lost."));
+        }
+
+        return inner.ExecuteAsync(context, plan, cancellationToken);
+    }
+}
+
+/// <summary>An event log that cannot be read while <see cref="Broken"/>.</summary>
+public sealed class FaultyLog(IStreamLog inner) : IStreamLog
+{
+    public bool Broken { get; set; } = true;
+
+    public Task<IReadOnlyList<RecordedEvent>> ReadStreamAsync(TenantId tenant, StreamId stream, CancellationToken cancellationToken = default) =>
+        Broken ? Task.FromException<IReadOnlyList<RecordedEvent>>(new IOException("The log could not be read.")) : inner.ReadStreamAsync(tenant, stream, cancellationToken);
+}
+
 /// <summary>A format that cannot write any e-invoice, as a defect in it would.</summary>
 public sealed class BrokenFormat : IEInvoiceFormat
 {
@@ -338,6 +415,7 @@ public sealed class SendRig
     private readonly EInvoiceProviderSet _providers;
     private readonly IStateStore _state;
     private readonly IKernel _workerKernel;
+    private readonly IStreamLog _log;
 
     public SendRig(
         InMemoryKernel kernel,
@@ -348,7 +426,8 @@ public sealed class SendRig
         IStateStore? state = null,
         IKernel? workerKernel = null,
         IEInvoiceWaitStore? waiting = null,
-        IEInvoiceReceiverStore? receivers = null)
+        IEInvoiceReceiverStore? receivers = null,
+        IStreamLog? log = null)
     {
         Kernel = kernel;
         Clock = clock;
@@ -362,6 +441,7 @@ public sealed class SendRig
         _providers = providers ?? EInvoiceProviders.Of(modules);
         _state = state ?? kernel;
         _workerKernel = workerKernel ?? kernel;
+        _log = log ?? kernel;
         Render = new DocumentRenderWorker(kernel, kernel, new FakePdfRenderer(), Content, TemplateSelector.SystemTemplatesOf(modules), Tenant);
         Restart();
     }
@@ -398,7 +478,7 @@ public sealed class SendRig
     {
         Pause = new EInvoiceCallPause(Clock);
         Worker = new EInvoiceOutboundWorker(_workerKernel, _state, Content, _providers, channels ?? [Channel], Tenant, _options, receivers: Receivers, pause: Pause);
-        Deliveries = new EInvoiceDeliveries(Worker, Kernel, Tenant, Waiting, new EInvoiceRetries(), Clock);
+        Deliveries = new EInvoiceDeliveries(Worker, _log, Tenant, Waiting, new EInvoiceRetries(), Clock);
     }
 
     /// <summary>The subscriber hands over one event.</summary>

@@ -39,6 +39,7 @@ public sealed class SendWaitPropertyTests
         SendByHand,
         ChannelDown,
         ChannelUp,
+        AnswersLost,
         SyncWorks,
         SyncFails,
         Restart,
@@ -54,6 +55,7 @@ public sealed class SendWaitPropertyTests
             (2, Gen.Const(Step.SendByHand)),
             (3, Gen.Const(Step.ChannelDown)),
             (2, Gen.Const(Step.ChannelUp)),
+            (2, Gen.Const(Step.AnswersLost)),
             (1, Gen.Const(Step.SyncWorks)),
             (1, Gen.Const(Step.SyncFails)),
             (1, Gen.Const(Step.Restart)),
@@ -129,6 +131,12 @@ public sealed class SendWaitPropertyTests
                     break;
                 case Step.ChannelUp:
                     Channel.ComeUp();
+                    Channel.LoseAnswer = null;
+                    break;
+                case Step.AnswersLost:
+                    // The operator takes what it is sent and the answer does not arrive, until the channel is up again.
+                    Channel.ComeUp();
+                    Channel.LoseAnswer = _ => new EInvoiceChannelUnavailableException("timeout after 120 s");
                     break;
                 case Step.SyncWorks or Step.SyncFails when Channel is RegisterChannel register:
                     register.ListFault = step == Step.SyncFails ? () => new EInvoiceChannelUnavailableException("down") : null;
@@ -369,8 +377,9 @@ public sealed class SendWaitPropertyTests
                 AssertGivenUpInTime(world);
                 Assert.DoesNotContain(world.Rows(), r => waiting.Contains((r.Stream, r.Version)));
 
-                // Every document was sent once at most, and an unreachable channel was left alone for a minute (decision 11).
+                // Every document was sent and delivered once at most, also when answers were lost (ES29m), and an unreachable channel was left alone for a minute (decision 11).
                 Assert.Equal(Logged<EInvoiceSent>(world.Kernel).Count, Logged<EInvoiceSent>(world.Kernel).Select(s => s.DocumentNo).Distinct(StringComparer.Ordinal).Count());
+                Assert.Equal(world.Channel.Delivered.Count, world.Channel.Delivered.Select(d => d.DocumentNo).Distinct(StringComparer.Ordinal).Count());
                 var calls = world.Channel.Answers;
                 for (var i = 1; i < calls.Count; i++)
                 {

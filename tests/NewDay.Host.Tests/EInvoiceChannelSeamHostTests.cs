@@ -6,6 +6,7 @@ using Microsoft.AspNetCore.Builder;
 using Microsoft.AspNetCore.Hosting;
 using Microsoft.AspNetCore.TestHost;
 using Microsoft.Extensions.DependencyInjection;
+using Microsoft.Extensions.Logging;
 using NewDay.Host.EInvoicing;
 using NewDay.Host.Identity;
 using NewDay.Host.Tests.Identity;
@@ -35,7 +36,7 @@ namespace NewDay.Host.Tests;
 /// host's clock is a fake one that the test moves; timers stay real, so what waits a minute by a timer passes too, only
 /// slower. A poll cycle runs at every start, so "the next cycle" is the next start of the server.
 /// </summary>
-public sealed class EInvoiceChannelSeamHostTests(Postgres postgres) : IClassFixture<Postgres>
+public sealed partial class EInvoiceChannelSeamHostTests(Postgres postgres) : IClassFixture<Postgres>
 {
     private const string Fake = "fake";
     private const string Other = "other";
@@ -323,7 +324,11 @@ public sealed class EInvoiceChannelSeamHostTests(Postgres postgres) : IClassFixt
     // ---- The server ------------------------------------------------------------------------------------------------------------
 
     /// <summary>What outlives a start of the server: its database, its files and the time.</summary>
-    private sealed record Server(string Database, string Blobs, ManualClock Clock);
+    private sealed record Server(string Database, string Blobs, ManualClock Clock)
+    {
+        /// <summary>Everything the server logs, when a test wants to read it.</summary>
+        public EverythingLogged? Logs { get; init; }
+    }
 
     private async Task<Server> ServerAsync() =>
         new(await postgres.CreateDatabaseAsync(), Path.Combine(Path.GetTempPath(), "newday-e-invoice-seams-" + Guid.NewGuid().ToString("N")), new ManualClock(DateTimeOffset.UtcNow));
@@ -346,6 +351,11 @@ public sealed class EInvoiceChannelSeamHostTests(Postgres postgres) : IClassFixt
         builder.WebHost.UseTestServer();
         builder.Services.AddSingleton<TimeProvider>(server.Clock);
         builder.Services.AddSingleton<IPdfRenderer>(new FakePdf());
+        if (server.Logs is { } logs)
+        {
+            builder.Logging.AddProvider(logs);
+        }
+
         foreach (var channel in channels)
         {
             builder.Services.AddSingleton(channel);
@@ -564,6 +574,9 @@ public sealed class EInvoiceChannelSeamHostTests(Postgres postgres) : IClassFixt
 
         public bool ChecksOut { get; set; }
 
+        /// <summary>What every send throws; null when it gets through.</summary>
+        public Func<Exception>? Fault { get; set; }
+
         /// <summary>How long a send takes.</summary>
         public TimeSpan Takes { get; init; }
 
@@ -598,6 +611,11 @@ public sealed class EInvoiceChannelSeamHostTests(Postgres postgres) : IClassFixt
             Called();
             _tried.Enqueue((message.DocumentNo, message.MessageKey));
             await Task.Delay(Takes, cancellationToken);
+            if (Fault is { } fault)
+            {
+                throw fault();
+            }
+
             if (Out.ContainsKey(message.DocumentNo))
             {
                 throw new EInvoiceChannelUnavailableException("connection refused");
@@ -647,12 +665,20 @@ public sealed class EInvoiceChannelSeamHostTests(Postgres postgres) : IClassFixt
         /// <summary>The list cannot be read.</summary>
         public bool ListOut { get; set; }
 
+        /// <summary>What a listing throws; null when it gets through.</summary>
+        public Func<Exception>? ListFault { get; set; }
+
         public int Lists => _lists;
 
         public Task<IReadOnlyList<string>> ListReceiversAsync(CancellationToken cancellationToken = default)
         {
             Called();
             Interlocked.Increment(ref _lists);
+            if (ListFault is { } fault)
+            {
+                throw fault();
+            }
+
             return ListOut ? throw new EInvoiceChannelUnavailableException("connection refused") : Task.FromResult(Listed);
         }
 

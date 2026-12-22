@@ -185,6 +185,14 @@ public static class WaitStoreChecks
         Assert.Equal([other], await store.ListAsync(tenantB, Ct));
         Assert.Equal([early, middle, late], await store.ListAsync(Tenant, Ct));
 
+        // A row says which environment it was made for (ES29k).
+        var test = Row(Tenant, "SI-7") with { NextAt = Start.AddHours(3), Environment = "test" };
+        await store.AddAsync(test, Ct);
+        Assert.Equal([early, middle, late, test], await store.ListAsync(Tenant, Ct));
+        await store.SaveAsync(test with { Failures = 2 }, Ct);
+        Assert.Equal([early, middle, late, test with { Failures = 2 }], await store.ListAsync(Tenant, Ct));
+        await store.RemoveAsync(Tenant, test.Stream, test.Version, Ct);
+
         // Saved again, a row changes in place and keeps its first failure.
         await store.SaveAsync(late with { FirstFailureAt = Start.AddHours(5), NextAt = Start.AddMinutes(2), Failures = 6, LastError = "again" }, Ct);
         var changed = late with { NextAt = Start.AddMinutes(2), Failures = 6, LastError = "again" };
