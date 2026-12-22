@@ -343,11 +343,13 @@ internal static partial class ReadEndpoints
             return TooManyRows(http, e);
         }
 
-        if (snapshot is null
-            || services.GetRequiredService<IReadAccessPolicy>().CheckContents(caller, snapshot.Stream, [snapshot.Values]) is not null)
+        var policy = services.GetRequiredService<IReadAccessPolicy>();
+        if (snapshot is null || policy.CheckContents(caller, snapshot.Stream, [snapshot.Values]) is not null)
         {
             return RecordNotFound();
         }
+
+        snapshot = snapshot with { Values = OldRunErrors.Shown(snapshot.Values, caller, policy) };
 
         // The view, redacted by its type for a reader that does not see untrusted text (spec agent-redaction decisions 4, 10).
         var viewType = snapshot.Values.GetType();
@@ -548,7 +550,8 @@ internal static partial class ReadEndpoints
 
         if (caller.SeesUntrustedText)
         {
-            return Json(new JsonArray(page.Rows.Select(r => (JsonNode)Row(r)).ToArray()));
+            var policy = services.GetRequiredService<IReadAccessPolicy>();
+            return Json(new JsonArray(page.Rows.Select(r => (JsonNode)Row(OldRunErrors.Shown(r, caller, policy))).ToArray()));
         }
 
         // Each row redacted by its type; the header names the row type's hidden paths (spec agent-redaction decision 10).

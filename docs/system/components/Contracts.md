@@ -276,6 +276,9 @@ Testing):
 one record: every state of a history, the view of `GET /records/...`, a state or an event a command answers with, or one step
 of an approval or a plan (spec [identity](../../specs/slice-2/identity.md), I61). The routes answer a refusal of the last two
 exactly as a record that does not exist. The last two let everything through unless a policy says otherwise.
+`MayReadErrorText` is about one thing: a schedule run stored before #741 holds the text of its errors. `OldRunErrors` shows an
+error whose text the caller may not read by its codes, and leaves out whole a text that joins such an error with others, in the
+history of the runs, the run list and the schedule's view ([currencies](../../specs/slice-2/currencies.md) 8.10).
 
 **What a command answers with** (`CommandResult.From`, `readable`) is about more than the contents, so a refusal of
 `CheckContents` hides only those, the same on REST and MCP, for a run, a retry and a simulation. The gateway asks about each
