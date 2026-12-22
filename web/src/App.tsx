@@ -27,6 +27,8 @@ const VatPeriodPage = vatPage('VatPeriodPage');
 const AnnualReportPage = lazy(() => import('./annualReport/pages').then((m) => ({ default: m.AnnualReportPage })));
 // Setup → System and modules loads on first use too (spec system-modules §5).
 const SystemModulesPage = lazy(() => import('./system/SystemModulesPage').then((m) => ({ default: m.SystemModulesPage })));
+// Setup → Company logo loads on first use too (spec invoice-logo-and-address B, #503).
+const CompanyLogoPage = lazy(() => import('./company/CompanyLogoPage').then((m) => ({ default: m.CompanyLogoPage })));
 // Manufacturing shop floor terminal and planning board (spec shop-floor-planning-board #154).
 const manufacturingPage = (name: 'ShopFloorPage' | 'PlanningBoardPage') =>
   lazy(() => import('./manufacturing/pages').then((m) => ({ default: m[name] })));
@@ -89,6 +91,8 @@ function routes(apiBaseUrl: string) {
         <Route path="vat-returns/:returnCode/:periodStart" element={<Loading><VatPeriodPage /></Loading>} />
         {/* Setup → System and modules (spec system-modules section 5). */}
         <Route path="setup/system" element={<Loading><SystemModulesPage /></Loading>} />
+        {/* Setup → Company logo (spec invoice-logo-and-address B, #503). */}
+        <Route path="setup/company-logo" element={<Loading><CompanyLogoPage /></Loading>} />
         {/* Manufacturing → Shop floor terminal and Planning board (spec shop-floor-planning-board #154). */}
         <Route path="manufacturing/shop-floor" element={<Loading><ShopFloorPage /></Loading>} />
         <Route path="manufacturing/planning-board" element={<Loading><PlanningBoardPage /></Loading>} />

@@ -163,6 +163,30 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/documents/logo": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * The company's logo
+         * @description The stored bytes of the company's current logo, under the media type decided from the bytes when it was uploaded. For persons only.
+         */
+        get: operations["get_company_logo"];
+        put?: never;
+        /**
+         * Upload the company's logo
+         * @description Checks one PNG or JPEG file by its bytes, stores it and makes it the logo that sales documents issued from now on print. The current logo again changes nothing. With simulate true nothing is stored or written. Only a person may call it.
+         */
+        post: operations["upload_company_logo"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/reports": {
         parameters: {
             query?: never;
@@ -1706,6 +1730,26 @@ export interface components {
             fileName: string;
             /** Duplicate */
             duplicate: boolean;
+        };
+        CompanyLogoUploaded: {
+            /** Sha 256 */
+            sha256: string;
+            /** Length */
+            length: number;
+            /** Media type */
+            mediaType: string;
+            /** Width */
+            width: number;
+            /** Height */
+            height: number;
+            /** Changed */
+            changed: boolean;
+            /**
+             * Approval id
+             * Format: uuid
+             * @default null
+             */
+            approvalId: string | null;
         };
         ReportCatalogEntry: {
             /**
@@ -4077,6 +4121,179 @@ export interface operations {
                 };
             };
             /** @description Every upload slot stayed taken (upload.busy, with Retry-After). */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+        };
+    };
+    get_company_logo: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The image. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "image/png": string;
+                    "image/jpeg": string;
+                };
+            };
+            /** @description No company is named (auth.company-required). */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Not signed in (auth.unauthenticated). */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description The caller may not read the company, or is not a person (auth.not-permitted, read.untrusted-content). */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description The company has no logo (company-logo.not-set). */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description The stored bytes are missing or damaged (company-logo.content-damaged). */
+            500: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+        };
+    };
+    upload_company_logo: {
+        parameters: {
+            query?: {
+                /** @description true checks the file and simulates the change; nothing is written. */
+                simulate?: boolean;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "multipart/form-data": {
+                    /**
+                     * Format: binary
+                     * @description The file, at most 262144 bytes.
+                     */
+                    file: string;
+                    /** Reason */
+                    reason?: string | null;
+                };
+            };
+        };
+        responses: {
+            /** @description The logo, and whether it changed. HTTP 202 with changed false and the approvalId when the company's policy makes the change wait for an approval (200 when simulated). */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["CompanyLogoUploaded"];
+                };
+            };
+            /** @description No company is named (auth.company-required), no file (company-logo.no-file), an empty file (company-logo.empty), simulate is not true or false, the reason is not valid or the multipart body is malformed (contract.invalid-payload). */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Not signed in (auth.unauthenticated). */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description The caller may not change the logo (auth.missing-scope, auth.not-permitted), or is not a person (company-logo.needs-person). */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description The file is larger than 256 KB (company-logo.too-large). */
+            413: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description By its bytes the file is not a PNG or an RGB or grey JPEG image (company-logo.type-not-allowed). */
+            415: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description The image is damaged (company-logo.unreadable) or too large in pixels (company-logo.dimensions-invalid), or the change was refused (the command's errors). */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description The store has a damaged copy of this image (company-logo.content-damaged); nothing was changed. */
+            500: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description No kernel is configured on this server (contract.kernel-unavailable), or every upload slot stayed taken (upload.busy, with Retry-After). */
             503: {
                 headers: {
                     [name: string]: unknown;
