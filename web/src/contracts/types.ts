@@ -765,10 +765,11 @@ export interface CommandResult {
    */
   alsoRan?: string[];
   /**
-   * The HTTP status of a refusal the server gave before the command reached the kernel (review 3 of #871): only the
-   * kernel's refusals are 422 (CommandGateway), so any other status is one of the gateway's checks, which run before the
-   * kernel looks at the command id: a payload the contract does not take (400), access or a feature (403, 404), or a
-   * check that could not run now (503, e.g. `tenant.check-unavailable`). Absent on the kernel's own answers.
+   * The HTTP status of a refusal the server gave before the command reached the kernel, other than 422 (review 3 of
+   * #871): one of the gateway's checks, which run before the kernel looks at the command id: a payload the contract does
+   * not take (400), access or a feature (403, 404), or a check that could not run now (503, e.g.
+   * `tenant.check-unavailable`). Absent on the kernel's own answers, and on the gateway's one 422, `approval.not-found`
+   * (#921): an approval never disappears, so that answer too means that nothing was committed under the id.
    */
   gatewayStatus?: number;
   commandId: string;

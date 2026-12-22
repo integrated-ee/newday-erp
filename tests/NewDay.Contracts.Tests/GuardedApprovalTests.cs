@@ -1,4 +1,5 @@
 using System.Net;
+using System.Security.Claims;
 using System.Text.Json;
 using System.Text.Json.Nodes;
 using Microsoft.AspNetCore.Hosting;
@@ -13,9 +14,10 @@ using static NewDay.Contracts.Tests.ToyHost;
 namespace NewDay.Contracts.Tests;
 
 /// <summary>
-/// Spec docs/specs/slice-2/identity.md, I61, with docs/specs/slice-4/policy-engine.md, decision 13, at the gateway: what the person who
-/// approves must be allowed to run. Every step of the approval; a command the policy calls guarded wherever the approval carries it; no
-/// other follow-up and no other step of a schedule. With real people and roles: <c>GuardedPlansTests</c>.
+/// Spec docs/specs/slice-2/identity.md, I61, with docs/specs/slice-4/policy-engine.md, decisions 13 and 16, at the gateway: what the person
+/// who approves, and whoever asked for a plan that approves another one, must be allowed to run. Every step of the approval; a command the
+/// policy calls guarded wherever the approval carries it; no other follow-up and no other step of a schedule. With real people and roles:
+/// <c>GuardedPlansTests</c>.
 /// </summary>
 public sealed class GuardedApprovalTests
 {
@@ -24,6 +26,9 @@ public sealed class GuardedApprovalTests
     private const string DepositMoney = "toy.deposit";
 
     private const string Issue = "toy.issue-invoice";
+
+    /// <summary>A command only a route runs, for a person with the operation <see cref="StampModule.Upload"/>.</summary>
+    private const string Stamp = "stamp.set";
 
     private static readonly TypedError Hidden = new("test.hidden", "Hidden by the test policy.");
 
@@ -78,6 +83,30 @@ public sealed class GuardedApprovalTests
         Assert.Empty(await RefusedForAsync(Approval([Step(Open)], [Step(Issue)]), [], [Open], Hidden));
     }
 
+    [Theory]
+    [InlineData("stamp.upload toy.deposit", "stamp.upload toy.deposit", "")]
+    [InlineData("toy.deposit", "stamp.upload toy.deposit", "stamp.upload")]
+    [InlineData("stamp.upload", "stamp.upload toy.deposit", "toy.deposit")]
+    [InlineData("stamp.upload toy.deposit", "toy.deposit", "asker:stamp.set")]
+    [InlineData("stamp.upload toy.deposit", "stamp.upload", "asker:toy.deposit")]
+    [InlineData("toy.deposit", "stamp.upload", "stamp.upload asker:toy.deposit")]
+    [InlineData("", "", "stamp.upload toy.deposit")]
+    public async Task I61_PE103_a_routes_command_and_its_guarded_follow_up_are_both_asked_of_the_approver_and_of_the_asker(string approver, string asker, string refused)
+    {
+        // [SCENARIO] I61 with PE103: the route's command by its operation, the guarded one by its name, also when both are guarded
+        // follow-ups. What an asker may not run is named as the command. An asker lacks it by their role now or by their scopes then.
+        string[] approverMay = [Open, .. Words(approver)], askerMay = [Open, .. Words(asker)], everything = [Open, StampModule.Upload, DepositMoney];
+
+        foreach (var inner in new[] { Approval([Step(Stamp)], [Step(DepositMoney)]), Approval([Step(Open)], [Step(DepositMoney), Step(Stamp)]) })
+        {
+            var outer = Approval([new ProposedStep("approval.approve", JsonSerializer.SerializeToElement(new { commandId = Guid.NewGuid(), approvalId = inner.ApprovalId }))], []);
+            string[] guarded = [DepositMoney, Stamp];
+
+            Assert.Equal(Words(refused), await RefusedForAsync(outer with { Scopes = everything }, guarded, approverMay, inner: inner, askerMay: askerMay));
+            Assert.Equal(Words(refused), await RefusedForAsync(outer with { Scopes = askerMay }, guarded, approverMay, inner: inner, askerMay: everything));
+        }
+    }
+
     private static string[] Words(string text) => text.Split(' ', StringSplitOptions.RemoveEmptyEntries);
 
     private static ProposedStep Step(string command) => new(command, JsonElement.Parse("{}"));
@@ -91,13 +120,19 @@ public sealed class GuardedApprovalTests
         new PolicyDecision(AutonomyLevel.ApprovalRequired, "test", 1, false, null, null), FollowUps: followUps);
 
     /// <summary>
-    /// The commands (or codes) the approver is refused for, simulated and executed; none when the gateway lets the approval through to
+    /// What the approver is refused for (<see cref="Named"/>), simulated and executed; nothing when the gateway lets the approval through to
     /// the kernel, whatever that says of these stored steps, which have no input.
     /// </summary>
-    private static async Task<string[]> RefusedForAsync(ApprovalRequested approval, string[] guarded, string[] allowed, TypedError? hidden = null)
+    private static async Task<string[]> RefusedForAsync(
+        ApprovalRequested approval, string[] guarded, string[] allowed, TypedError? hidden = null, ApprovalRequested? inner = null, string[]? askerMay = null)
     {
-        IModule[] modules = [new ToyModule(), new PolicyModule(), new SchedulerModule()];
-        var kernel = new InMemoryKernel(modules).Seed(Approvals.Stream(FakeCallerContext.Company, approval.ApprovalId), approval);
+        IModule[] modules = [new ToyModule(), new PolicyModule(), new SchedulerModule(), new StampModule()];
+        var kernel = new InMemoryKernel(modules);
+        foreach (var waiting in new[] { approval, inner }.OfType<ApprovalRequested>())
+        {
+            kernel.Seed(Approvals.Stream(FakeCallerContext.Company, waiting.ApprovalId), waiting);
+        }
+
         var policy = new Policy([.. allowed, "approval.approve"], guarded, hidden);
         var approver = new CommandContext(
             FakeCallerContext.Tenant, FakeCallerContext.Company, new Actor("approver", ActorKind.Person), Provenance: new Provenance(Payloads.Reason), SignedInAt: DateTimeOffset.UtcNow);
@@ -106,6 +141,8 @@ public sealed class GuardedApprovalTests
         builder.Services.AddSingleton<IKernel>(kernel);
         builder.Services.AddSingleton<ICommandAccessPolicy>(policy);
         builder.Services.AddSingleton<IReadAccessPolicy>(policy);
+        builder.Services.AddSingleton<ISchedulePrincipals>(new Askers(askerMay ?? []));
+        builder.Services.AddSingleton<ICommandAccess>(new OwnScopes());
         builder.Services.AddSingleton<ICallerContext>(new FakeCallerContext(_ => new Caller(approver, FakeCallerContext.Scopes("toy.accounting", "approval.decide"))));
         await using var app = builder.Build();
         app.MapNewDay();
@@ -125,7 +162,7 @@ public sealed class GuardedApprovalTests
             }
 
             var errors = (JsonSerializer.Deserialize<ErrorResponse>(body, ContractJson.Options) ?? throw new InvalidOperationException("JSON null body.")).Errors;
-            answers.Add([.. errors.Select(e => e.Rule?.StartsWith("scope:", StringComparison.Ordinal) == true ? e.Rule["scope:".Length..] : e.Code)]);
+            answers.Add([.. errors.Select(Named)]);
             Assert.Equal(log, kernel.Log.Count);
         }
 
@@ -133,11 +170,41 @@ public sealed class GuardedApprovalTests
         return answers[0];
     }
 
+    /// <summary>The right the approver lacks, the command an asker may not run (<c>asker:</c>), or the code of any other refusal.</summary>
+    private static string Named(TypedError error) => error switch
+    {
+        { Rule: { } rule } when rule.StartsWith("scope:", StringComparison.Ordinal) => rule["scope:".Length..],
+        { Code: ApprovalErrorCodes.AskerNotPermitted } => "asker:" + error.Args?["command"],
+        _ => error.Code,
+    };
+
+    /// <summary>What whoever asked for a plan may run now.</summary>
+    private sealed class Askers(string[] allowed) : ISchedulePrincipals
+    {
+        public Task<AccessDecision> AuthorizeAsync(TenantId tenant, CompanyId company, Actor runAs, Actor? onBehalfOf, string contractName, CancellationToken cancellationToken = default) =>
+            Task.FromResult(allowed.Contains(contractName, StringComparer.Ordinal)
+                ? AccessDecision.Allow(new CommandContext(tenant, company, runAs, OnBehalfOf: onBehalfOf))
+                : AccessDecision.Deny(AccessDenial.Forbidden, AllowOnlyPolicy.Refusal(contractName)));
+    }
+
+    /// <summary>Every right is a scope of its own name.</summary>
+    private sealed class OwnScopes : ICommandAccess
+    {
+        public string? RequiredScope(string contractName) => contractName;
+
+        public bool IsVisible(ClaimsPrincipal caller, string contractName) => true;
+
+        public Task<AccessDecision> AuthorizeAsync(ClaimsPrincipal caller, string contractName, CompanyId? company, CancellationToken cancellationToken = default) =>
+            throw new NotSupportedException();
+    }
+
     /// <summary>What the approver may run, what is guarded, and what they are told when they may not see an approval; null: they may.</summary>
     private sealed class Policy(string[] allowed, string[] guarded, TypedError? hidden) : ICommandAccessPolicy, IReadAccessPolicy
     {
-        public TypedError? Check(Caller caller, CommandContract command) =>
-            allowed.Contains(command.Name, StringComparer.Ordinal) ? null : AllowOnlyPolicy.Refusal(command.Name);
+        public TypedError? Check(Caller caller, CommandContract command) => CheckOperation(caller, command.Name);
+
+        public TypedError? CheckOperation(Caller caller, string operation) =>
+            allowed.Contains(operation, StringComparer.Ordinal) ? null : AllowOnlyPolicy.Refusal(operation);
 
         public bool IsGuarded(string command) => guarded.Contains(command, StringComparer.Ordinal);
 

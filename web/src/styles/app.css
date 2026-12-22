@@ -2834,6 +2834,26 @@ td.annual-report-hash {
   gap: var(--space-2);
 }
 
+/* Setup → Company logo (#503): the pictures on white, as on the printed page, within the box the documents give them. */
+.company-logo,
+.company-logo-chosen {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: var(--space-3);
+}
+
+.company-logo .form-actions {
+  align-self: stretch;
+  flex-wrap: wrap;
+}
+
+.company-logo-picture {
+  max-width: 180pt;
+  max-height: 48pt;
+  background: var(--color-surface);
+}
+
 /* ---------- Approval card (spec approval-review-card, #116) ---------- */
 
 /* One column to read from top to bottom. A wide table scrolls in its own frame and never widens the page. */

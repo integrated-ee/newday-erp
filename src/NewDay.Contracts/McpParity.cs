@@ -93,6 +93,10 @@ public static class McpParity
             "The commands and route operations the caller may use; for MCP that is tools/list, filtered by the same checks (U60)."),
         new("GET", "/inbox/{itemId}/content", McpParityHost.Always,
             "Untrusted content: always refused to MCP callers (agent-redaction decision 9)."),
+        new("GET", "/documents/logo", McpParityHost.Always,
+            "Untrusted content: always refused to MCP callers (agent-redaction decision 9)."),
+        new("POST", "/documents/logo", McpParityHost.Always,
+            "Person-only by rule: the logo printed on documents is seller data."),
         new("POST", "/mcp", McpParityHost.Always, "The MCP endpoint itself."),
 
         new("GET", "/connect/authorize", McpParityHost.IdentityHost, OAuth),

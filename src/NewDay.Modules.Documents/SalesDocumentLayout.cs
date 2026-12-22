@@ -76,8 +76,9 @@ public static class SalesDocumentLayout
     /// change to <see cref="Css"/>, the body or a label of any shipped template, a country module's included
     /// (<see cref="SystemTemplate.Version"/>), so a stored PDF says which content made it.
     /// 2: the line table's columns keep a clear gap and its headings stay on one line (#503).
+    /// 3: the company's logo above the seller's name, when the document was issued with one (#503).
     /// </summary>
-    public const long Version = 2;
+    public const long Version = 3;
 
     /// <summary>
     /// The style sheet of the shipped templates (A4, the module's embedded font). The gaps of the line table are wider
@@ -118,6 +119,13 @@ public static class SalesDocumentLayout
         .draft { position: fixed; top: 40%; left: 0; right: 0; text-align: center; font-size: 54pt; font-weight: 700; color: #e3e3e3; transform: rotate(-30deg); z-index: -1; }
         """;
 
+    /// <summary>
+    /// The logo, at most 48 pt high and 180 pt wide in its own proportions. It stands on the line of the seller's name and
+    /// carries its own style, so a page without a logo is the same, byte for byte, as before there were logos (#503).
+    /// </summary>
+    private const string Logo =
+        """{% if document.company.logo %}<img src="{{ document.company.logo }}" alt="{{ document.company.name }}" style="display:block;max-height:48pt;max-width:180pt;margin-bottom:6pt">{% endif %}""";
+
     /// <summary>The template of a posted sales invoice.</summary>
     /// <param name="labels">The words to print.</param>
     public static TemplateContent Invoice(SalesDocumentLabels labels) => new(Body(labels, creditMemo: false), Css: Css);
@@ -155,7 +163,7 @@ public static class SalesDocumentLayout
             {% if render.is_draft %}<div class="draft">{{{l.Draft}}}</div>{% endif %}
             <table class="head"><tr>
             <td class="seller">
-            <div class="seller-name">{{ document.company.name }}</div>
+            {{{Logo}}}<div class="seller-name">{{ document.company.name }}</div>
             {% if document.company.address %}<div>{{ document.company.address }}</div>{% endif %}
             {% if document.company.registration_number %}<div>{{{l.RegistrationNumber}}} {{ document.company.registration_number }}</div>{% endif %}
             {% if document.company.vat_number %}<div>{{{l.VatNumber}}} {{ document.company.vat_number }}</div>{% endif %}

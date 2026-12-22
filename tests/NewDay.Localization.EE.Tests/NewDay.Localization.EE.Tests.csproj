@@ -14,6 +14,8 @@
   <ItemGroup>
     <!-- "The same final state" of the auto pack update spec (#505), shared with the finance tests. -->
     <Compile Include="..\NewDay.Modules.Finance.Tests\AutoPackUpdates\PackFinalState.cs" Link="PackHistory\PackFinalState.cs" />
+    <!-- The logo files of the company logo tests (docs/specs/invoice-logo-and-address.md B, #503). -->
+    <Compile Include="..\NewDay.Modules.Documents.Tests\LogoFiles.cs" Link="Documents\LogoFiles.cs" />
     <!-- Posts exactly the lines a test gives (the annual report's givens, #89), shared with the reporting tests. -->
     <Compile Include="..\NewDay.Modules.Reporting.Tests\TestJournalModule.cs" Link="AnnualReports\TestJournalModule.cs" />
   </ItemGroup>
