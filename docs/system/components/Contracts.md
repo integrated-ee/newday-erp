@@ -185,7 +185,8 @@ approves must be allowed, scope and role, every stored command of the approval, 
 approves that one must be allowed its commands too: the scopes stored with their plan, and their role now through
 `ISchedulePrincipals.RefusalOfAsync`. One refusal per command in run order, 403: the policy's own for the caller,
 `approval.asker-not-permitted` for an asker, `auth.askers-not-checkable` without that service; a missing approval is 422
-`approval.not-found` here, before the kernel; #921);
+`approval.not-found` here, before the kernel; #921. An internal command is refused, unless it declares an
+`ApproverOperation`: then the approver and every asker need that route operation, #503);
 copy the token's scopes into the context and refuse plan steps outside them;
 call `IKernel`. A plan of one `ICreatesCompany` command runs in the new company's context. Results: 200 with
 `CommandResult` (plan id, mode, committed, duplicate, steps with events, journal entries with account names, numbers,

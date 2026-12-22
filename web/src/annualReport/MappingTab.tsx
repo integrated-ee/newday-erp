@@ -7,7 +7,7 @@ import { labelIn, money, periodText } from '../vatReturns/format';
 import { oneId, outcomeOf, spendsIds, useBoundIds } from '../views/commandIds';
 import { ApprovalNotice } from '../widgets/ApprovalNotice';
 import { NO_AUTOFILL } from '../widgets/noAutofill';
-import { ConfirmDialog, lineLabels, MessageList, SET_MAPPING, takesAmounts } from './common';
+import { ConfirmDialog, FailureNotice, failureOf, lineLabels, MessageList, SET_MAPPING, takesAmounts, type Failure } from './common';
 
 /*
  * The mapping of the accounts to the report's lines (spec docs/specs/annual-report.md AR63): every account with its line,
@@ -66,7 +66,7 @@ export function MappingTab({
   const { client: commands, company, permitted } = useSession();
   const filterId = useId();
   const [mapping, setMapping] = useState<AnnualReportMapping | null>(null);
-  const [loadFailed, setLoadFailed] = useState(false);
+  const [loadFailure, setLoadFailure] = useState<Failure | null>(null);
   const [reads, setReads] = useState(0);
   const [changes, setChanges] = useState<Readonly<Record<string, string | null>>>({});
   const [unmappedOnly, setUnmappedOnly] = useState(false);
@@ -86,7 +86,7 @@ export function MappingTab({
 
   useEffect(() => {
     const abort = new AbortController();
-    setLoadFailed(false);
+    setLoadFailure(null);
     client.getAnnualReportMapping(definition, start, company.id, abort.signal).then(
       (read) => {
         if (abort.signal.aborted) return;
@@ -102,7 +102,7 @@ export function MappingTab({
           ),
         );
       },
-      () => !abort.signal.aborted && setLoadFailed(true),
+      (error: unknown) => !abort.signal.aborted && setLoadFailure(failureOf(error)),
     );
     return () => abort.abort();
   }, [client, company.id, definition, start, reads]);
@@ -130,13 +130,7 @@ export function MappingTab({
     return (account: AnnualReportMappingAccount) => (INCOME_STATEMENT.includes(account.category) ? change : balance);
   }, [preview.statements, locale]);
 
-  if (loadFailed) {
-    return (
-      <p className="notice notice-danger" role="alert">
-        {t('annualReport.failed')}
-      </p>
-    );
-  }
+  if (loadFailure !== null) return <FailureNotice failure={loadFailure} />;
   if (mapping === null) return <p className="muted">{t('app.loading')}</p>;
 
   const nameOf = (line: string | null) => (line === null ? t('annualReport.mapping.noLine') : (names.get(line) ?? line));
