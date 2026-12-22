@@ -1,5 +1,5 @@
 {
-  "version": "sha256:550c8f5493db9229",
+  "version": "sha256:2ff20a0ce73e5d9c",
   "languages": [
     "en",
     "et"
@@ -12865,6 +12865,48 @@
           "options": null
         }
       ],
+      "scopes": [
+        "documents.admin"
+      ]
+    },
+    {
+      "name": "documents.clear-company-logo",
+      "module": "documents",
+      "tool": "documents_clear_company_logo",
+      "labels": {
+        "en": "Remove company logo",
+        "et": "Eemalda ettevõtte logo"
+      },
+      "hints": {},
+      "schema": {
+        "title": "Remove company logo",
+        "x-contract": "documents.clear-company-logo",
+        "x-module": "documents",
+        "type": "object",
+        "properties": {
+          "commandId": {
+            "title": "Command id",
+            "description": "Idempotency key: a new UUID for each intent, reused unchanged when the same command is retried.",
+            "type": "string",
+            "format": "uuid",
+            "x-labels": {
+              "en": "Command id"
+            },
+            "x-hints": {
+              "en": "Idempotency key: a new UUID for each intent, reused unchanged when the same command is retried."
+            }
+          }
+        },
+        "required": [
+          "commandId"
+        ],
+        "additionalProperties": false,
+        "x-labels": {
+          "en": "Remove company logo",
+          "et": "Eemalda ettevõtte logo"
+        }
+      },
+      "fields": [],
       "scopes": [
         "documents.admin"
       ]
@@ -66692,6 +66734,50 @@
               "en": "Tax categories",
               "et": "Maksukategooriad"
             }
+          },
+          "logo": {
+            "title": "Logo",
+            "type": [
+              "object",
+              "null"
+            ],
+            "properties": {
+              "sha256": {
+                "title": "SHA-256",
+                "type": "string",
+                "x-labels": {
+                  "en": "SHA-256",
+                  "et": "SHA-256"
+                }
+              },
+              "length": {
+                "title": "Length",
+                "type": "integer",
+                "x-labels": {
+                  "en": "Length",
+                  "et": "Pikkus"
+                }
+              },
+              "mediaType": {
+                "title": "Media type",
+                "type": "string",
+                "x-labels": {
+                  "en": "Media type",
+                  "et": "Meediatüüp"
+                }
+              }
+            },
+            "required": [
+              "sha256",
+              "length",
+              "mediaType"
+            ],
+            "additionalProperties": false,
+            "default": null,
+            "x-labels": {
+              "en": "Logo",
+              "et": "Logo"
+            }
           }
         },
         "required": [
@@ -117373,6 +117459,13 @@
               }
             },
             {
+              "value": "documents.clear-company-logo",
+              "label": {
+                "en": "Remove company logo",
+                "et": "Eemalda ettevõtte logo"
+              }
+            },
+            {
               "value": "documents.define-template",
               "label": {
                 "en": "Define document template",
@@ -120533,7 +120626,7 @@
               "value": "pending",
               "label": {
                 "en": "Waiting for a person",
-                "et": "Ootab inimese kinnitust"
+                "et": "Ootab kinnitamist"
               }
             }
           ]
@@ -123551,7 +123644,7 @@
               "value": "pending",
               "label": {
                 "en": "Waiting for confirmation",
-                "et": "Ootab kinnitust"
+                "et": "Ootab kinnitamist"
               }
             }
           ]
@@ -123637,7 +123730,7 @@
               "value": "pending",
               "label": {
                 "en": "Waiting for a person",
-                "et": "Ootab inimese kinnitust"
+                "et": "Ootab kinnitamist"
               }
             }
           ]
@@ -139456,11 +139549,11 @@
       "approval.command-already-pending": {
         "message": {
           "en": "This action already waits for approval ({approvalId}).",
-          "et": "See toiming ootab juba kinnitust ({approvalId})."
+          "et": "See toiming ootab juba kinnitamist ({approvalId})."
         },
         "nextStep": {
           "en": "Wait for the approval, or give the action a new id.",
-          "et": "Oota kinnitust või anna toimingule uus tunnus."
+          "et": "Oota kinnitamist või anna toimingule uus tunnus."
         }
       },
       "approval.facts-changed": {
@@ -140287,6 +140380,60 @@
         "message": {
           "en": "The calendar needs at least one working weekday, each named once.",
           "et": "Kalendris peab olema vähemalt üks tööpäev, igaüks üks kord."
+        }
+      },
+      "company-logo.content-damaged": {
+        "message": {
+          "en": "The stored copy of this image cannot be read. Save the picture as a new file and upload that.",
+          "et": "Selle pildi salvestatud koopiat ei saa lugeda. Salvesta pilt uue failina ja laadi see üles."
+        }
+      },
+      "company-logo.dimensions-invalid": {
+        "message": {
+          "en": "The logo can be at most 2,000 pixels wide and high.",
+          "et": "Logo võib olla kuni 2000 pikslit lai ja kõrge."
+        }
+      },
+      "company-logo.empty": {
+        "message": {
+          "en": "The file is empty.",
+          "et": "Fail on tühi."
+        }
+      },
+      "company-logo.needs-person": {
+        "message": {
+          "en": "Only a person can change the logo.",
+          "et": "Logo saab muuta ainult inimene."
+        }
+      },
+      "company-logo.no-file": {
+        "message": {
+          "en": "Choose an image file.",
+          "et": "Vali pildifail."
+        }
+      },
+      "company-logo.not-set": {
+        "message": {
+          "en": "The company has no logo.",
+          "et": "Ettevõttel pole logo."
+        }
+      },
+      "company-logo.too-large": {
+        "message": {
+          "en": "The logo can be at most 256 KB.",
+          "et": "Logo võib olla kuni 256 KB."
+        }
+      },
+      "company-logo.type-not-allowed": {
+        "message": {
+          "en": "The logo must be a PNG or an RGB or grey JPEG image.",
+          "et": "Logo peab olema PNG-pilt või RGB- või hallskaalas JPEG-pilt."
+        }
+      },
+      "company-logo.unreadable": {
+        "message": {
+          "en": "The image is damaged, incomplete or has extra data after the picture. Save it as a new file and upload that.",
+          "et": "Pilt on vigane, poolik või on faili lõpus liigseid andmeid. Salvesta pilt uue failina ja laadi see üles."
         }
       },
       "company.address-street-required": {
@@ -141667,6 +141814,12 @@
           "et": "Väljasta kreeditarve süsteemist, kus algne arve väljastati."
         }
       },
+      "document.logo-unavailable": {
+        "message": {
+          "en": "The logo this document was issued with cannot be read.",
+          "et": "Logo, millega dokument väljastati, ei ole loetav."
+        }
+      },
       "document.reason-required": {
         "message": {
           "en": "A new version of the document needs a reason.",
@@ -142247,8 +142400,12 @@
       },
       "extensions.defaulter-not-allowed": {
         "message": {
-          "en": "An extension may not fill in values on {command}: it runs exactly as it was sent.",
-          "et": "Laiendus ei tohi käsu {command} väärtusi täita: käsk käivitub täpselt nii, nagu see saadeti."
+          "en": "An extension may not fill in values on {command}.",
+          "et": "Laiendus ei tohi käsu {command} väärtusi täita."
+        },
+        "nextStep": {
+          "en": "Ask the publisher for a corrected version of the extension.",
+          "et": "Küsi laienduse väljaandjalt parandatud versiooni."
         }
       },
       "extensions.digest-mismatch": {
@@ -143549,6 +143706,16 @@
         "message": {
           "en": "The policy figures of {command:command} could not be computed ({facts}). Nothing was saved.",
           "et": "Käsu {command:command} poliitika näitajaid ei õnnestunud arvutada ({facts}). Midagi ei salvestatud."
+        }
+      },
+      "kernel.provider-answer-invalid": {
+        "message": {
+          "en": "The module {provider} gave an answer that cannot be used ({slot}).",
+          "et": "Mooduli {provider} vastust ei saa kasutada ({slot})."
+        },
+        "nextStep": {
+          "en": "Update or remove the module {provider}.",
+          "et": "Uuenda moodulit {provider} või eemalda see."
         }
       },
       "kernel.provider-dropped-answer": {
@@ -145103,6 +145270,10 @@
         "message": {
           "en": "Plugin {plugin} returned invalid output from {function}.",
           "et": "Plugin {plugin} tagastas funktsioonist {function} vigase väljundi."
+        },
+        "nextStep": {
+          "en": "Ask the publisher for a corrected version of the extension.",
+          "et": "Küsi laienduse väljaandjalt parandatud versiooni."
         }
       },
       "plugin.load-failed": {

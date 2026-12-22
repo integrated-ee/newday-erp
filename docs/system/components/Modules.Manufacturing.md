@@ -236,15 +236,19 @@ What is built of increment M2 (spec [manufacturing](../../specs/manufacturing.md
 - **`ProductionCostingWorker`** (actor `manufacturing.costing`; hosted by `ProductionCostingService`, which
   `ManufacturingServer` registers through `IHostedModule` when the PostgreSQL kernel runs, the way the inventory
   costing worker is hosted: event subscriber and lease `manufacturing.costing`, `ProductionCosting:PollInterval`,
-  default 100 ms, the kernel's explain service, transient failures retried 3 times, others skipped and logged): on every order event and on `cost.applied` that
+  default 100 ms, the kernel's explain service, transient failures retried 3 times, others skipped and logged; before every
+  command it asks through `BeforeStep` whether its server still has the lease, and when that is gone it stops, also between
+  two orders, until it has the lease again, #906): on every order event and on `cost.applied` that
   notified an order, sends `production.adjust-cost` with ids derived from the order and the range (rows) or the notice
   run, in the sequence below; on `production.fixed-overhead-settled` it runs the
   orders of the rule's month; on `period.opened`, `period.soft-closed` and `period.reopened` it runs every order with
   cost pending (a batch refused `period.not-open` may run now). When an event reaches several orders, one that throws does
   not leave the others uncosted: each has its turn, then the failures are thrown together, each naming its order (#879).
-  The host logs what was sent for the others either way, refusals included. Only a database that cannot be reached ends
-  the work at once. Npgsql marks a command or lock timeout transient as well, just like a lost connection, so after a
-  transient error the worker asks the database for nothing, and goes on while it answers. With its optional `Explain`
+  The host logs what was sent for the others either way, refusals included. An order that fails just as the server stops or
+  the lease is lost is no attempt: the others had no turn, so the event counts as not delivered, and whoever has the lease
+  next gets it again (#906). Only a database that cannot be reached ends the work at once. Npgsql marks a command or lock
+  timeout transient as well, just like a lost connection, so after a transient error the worker asks the database for
+  nothing, and goes on while it answers. With its optional `Explain`
   service set, after every command outside manufacturing it
   re-reads `production.fixed-overhead-actual` and settles a settled month in an open period again when F_actual
   changed (decision 83; id derived from rule, month, H and F_actual, normalised, and the number of settlements so
@@ -289,7 +293,7 @@ What is built of increment M2 (spec [manufacturing](../../specs/manufacturing.md
   `production.cost-pending` blocker (`ProductionCloseBlockers.PendingDate`). An order, overhead rule or company that is
   refused or throws does not stop the pass (#879): the rest has its turn, and the failures are thrown at the end as on an
   event; the host logs them, and the settlements that were sent. `ProductionCostingService` runs it while
-  it holds its lease, at startup and every `ProductionCosting:PeriodEndPassInterval` (default 15 minutes; zero: no
+  it holds its lease, when it gets it and then every `ProductionCosting:PeriodEndPassInterval` (default 15 minutes; zero: no
   pass at all), with the host's `TimeProvider` and each company's today in its time zone (`CompanyTime`), for every
   tenant it serves (`TenancyGuard`) or has seen. So a long-running standard order no longer holds
   `production.variance-unsettled` on every month close until it closes. Demo-data test hosts run with the interval at

@@ -24,7 +24,9 @@
 
 - **`Command`** (`Contracts.cs`): `abstract record Command(Guid CommandId)`. Modules declare `sealed record`s with
   `[ContractName("module.verb-noun")]`; the name is the REST route, MCP tool, schema and stored type and never changes.
-  `CommandId` is the idempotency key. `[InternalCommand]` marks commands only the platform issues.
+  `CommandId` is the idempotency key. `[InternalCommand]` marks commands only the platform issues. With
+  `ApproverOperation` it names the route operation a person needs to approve the command when it waits for an approval
+  (#503: `documents.set-company-logo` only, `ApproverOperationTests` lists them); without it nobody can approve it.
 - **Partner contracts (`PartnerContracts.cs`, #552):** `PartnerCommand`, `PartnerEvent`, `PartnerRecordState`,
   `PartnerFieldDefinition`, `PartnerRecordMigration` / `PartnerRecordMigrator` (deterministic sequential schema upcast),
   and `PartnerCommandDefinition` / `PartnerEventDefinition` / `PartnerRecordDefinition` let sandboxed partner modules
@@ -205,7 +207,8 @@ Definitions the read surface and the web app are generated from (`ReadSurface.cs
   ledger, one per line) can page through `PageAsync` with its query-bound cursor.
 - `IReadModelRows<TRow>`, `IReadModelStore`, `ReadModelStatus`.
 - `JournalLineQuery`, `JournalReadBatch`, `PeriodBalanceQuery` and their rows (the balance projection reads).
-- `IExplainService`, `IRecordHistory`, `ExplainRequest` with targets `BalanceTarget` (also `BalanceTarget.Stock`: an
+- `IExplainService`, `IRecordHistory` (`HistoryRequest.IncludeFreeText`: the commands' reasons, and the reason and source labels
+  an approval keeps of its plan), `ExplainRequest` with targets `BalanceTarget` (also `BalanceTarget.Stock`: an
   account's lines of one stock reference; `BalanceTarget.CostObject`: the lines of one cost object, ADR 0039; `BalanceTarget.CommandId`: the entries
   one command posted, erratum E86), `EntryTarget`,
   `JournalLineTarget`, `DocumentTarget`, the `Explanation` model, `ILineExplainer`. `LineExplainContext.DescribeSlot`

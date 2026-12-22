@@ -133,9 +133,11 @@ flowchart TD
    `EventSubscriber`, which delivers events below the high-water mark (`pg_snapshot_xmin`) in (transaction id,
    position) order and keeps a cursor in `subscriber_position`. Because the kernel takes every lock before its first
    write, that order is commit order for any two commands that touch a common stream, series or setting. Shipped
-   subscribers: `documents.render`, the email sender, `e-invoicing.send`, `e-invoicing.inbox`, `tax-returns.filing`
-   and the inbox hand-on services; each holds a `SubscriberLease` (advisory lock) so one replica delivers. The lock ends
-   with its database connection; so far only `e-invoicing.send` notices that and stops (#906). Other
+   subscribers: `inventory.costing`, `manufacturing.costing`, `number-series.index`, `documents.render`, `documents.email`,
+   `bank.inbox`, `e-invoicing.inbox`, `e-invoicing.send` and `tax-returns.filing`; each holds a `SubscriberLease` (advisory
+   lock) so one replica delivers. The lock ends with its database connection, so each asks in every round and before every
+   step whether it still has it; when it is gone the worker stops, and takes it again by itself (#906,
+   [Host](components/Host.md)). Other
    workers run on timers: `ScheduleWorker` (every `Scheduler:TickSeconds`, default 60 s) runs due schedules as their
    principals through the normal `IKernel`; `PersonalDataMaintenanceWorker` (every 24 h by default). Asynchronous read
    models are caught up on read (`CatchUpReadModelStore`), not by a background projector.

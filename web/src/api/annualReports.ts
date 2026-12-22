@@ -70,7 +70,7 @@ export interface AnnualReportsClient {
   getAnnualReportMapping(definition: string, fiscalYearStart: string, companyId: string, signal?: AbortSignal): Promise<AnnualReportMapping>;
 }
 
-/** A read the server refused with typed errors (400, 403 or 404). */
+/** A read the server refused with typed errors (400, 403, 404, or 503 when it cannot read). */
 export class AnnualReportRequestError extends Error {
   constructor(
     message: string,

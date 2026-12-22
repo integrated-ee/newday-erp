@@ -1,5 +1,5 @@
 {
-  "version": "sha256:0635f9e056910ce0",
+  "version": "sha256:0ae0d4e09e3da2a1",
   "languages": [
     "en",
     "de",
@@ -1083,11 +1083,11 @@
       "approval.command-already-pending": {
         "message": {
           "en": "This action already waits for approval ({approvalId}).",
-          "et": "See toiming ootab juba kinnitust ({approvalId})."
+          "et": "See toiming ootab juba kinnitamist ({approvalId})."
         },
         "nextStep": {
           "en": "Wait for the approval, or give the action a new id.",
-          "et": "Oota kinnitust või anna toimingule uus tunnus."
+          "et": "Oota kinnitamist või anna toimingule uus tunnus."
         }
       },
       "approval.facts-changed": {
@@ -1426,6 +1426,16 @@
         "message": {
           "en": "The policy figures of {command:command} could not be computed ({facts}). Nothing was saved.",
           "et": "Käsu {command:command} poliitika näitajaid ei õnnestunud arvutada ({facts}). Midagi ei salvestatud."
+        }
+      },
+      "kernel.provider-answer-invalid": {
+        "message": {
+          "en": "The module {provider} gave an answer that cannot be used ({slot}).",
+          "et": "Mooduli {provider} vastust ei saa kasutada ({slot})."
+        },
+        "nextStep": {
+          "en": "Update or remove the module {provider}.",
+          "et": "Uuenda moodulit {provider} või eemalda see."
         }
       },
       "kernel.provider-dropped-answer": {

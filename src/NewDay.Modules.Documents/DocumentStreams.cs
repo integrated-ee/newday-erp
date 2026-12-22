@@ -20,6 +20,9 @@ public static class DocumentStreams
     /// <summary>Record category of the company's document profile.</summary>
     public const string CompanyProfileCategory = "documents.company-profile";
 
+    /// <summary>Record category of the company's logo.</summary>
+    public const string CompanyLogoCategory = "documents.company-logo";
+
     /// <summary>Stream category of a posted document's rendering.</summary>
     public const string DocumentCategory = "documents.document";
 
@@ -65,6 +68,10 @@ public static class DocumentStreams
     /// <param name="documentNo">The document number.</param>
     public static StreamId Issued(CompanyId company, string documentType, string documentNo) =>
         StreamId.For(IssuedCategory, Key(company, documentType, documentNo));
+
+    /// <summary><c>documents.company-logo/{company}</c>.</summary>
+    /// <param name="company">The company.</param>
+    public static StreamId CompanyLogo(CompanyId company) => StreamId.For(CompanyLogoCategory, company.ToString());
 
     /// <summary><c>documents.attachments/{company}:{escaped record stream}</c>.</summary>
     /// <param name="company">The company.</param>
@@ -356,4 +363,54 @@ public static class DocumentErrors
     [Text("en", "The server is receiving many files right now. Try again in a moment.")]
     [Text("et", "Server võtab praegu vastu palju faile. Proovi hetke pärast uuesti.")]
     public const string UploadBusy = "upload.busy";
+
+    /// <summary>The logo upload has no file in the multipart field <c>file</c> (HTTP 400).</summary>
+    [Text("en", "Choose an image file.")]
+    [Text("et", "Vali pildifail.")]
+    public const string LogoNoFile = "company-logo.no-file";
+
+    /// <summary>The logo file is empty (HTTP 400, field <c>file</c>).</summary>
+    [Text("en", "The file is empty.")]
+    [Text("et", "Fail on tühi.")]
+    public const string LogoEmpty = "company-logo.empty";
+
+    /// <summary>The logo file is larger than <see cref="CompanyLogoImages.MaxBytes"/> (HTTP 413, field <c>file</c>).</summary>
+    [Text("en", "The logo can be at most 256 KB.")]
+    [Text("et", "Logo võib olla kuni 256 KB.")]
+    public const string LogoTooLarge = "company-logo.too-large";
+
+    /// <summary>By its bytes the logo file is no PNG and no JPEG of an accepted kind (HTTP 415, field <c>file</c>).</summary>
+    [Text("en", "The logo must be a PNG or an RGB or grey JPEG image.")]
+    [Text("et", "Logo peab olema PNG-pilt või RGB- või hallskaalas JPEG-pilt.")]
+    public const string LogoTypeNotAllowed = "company-logo.type-not-allowed";
+
+    /// <summary>The logo file is not one whole, sound image (HTTP 422, field <c>file</c>).</summary>
+    [Text("en", "The image is damaged, incomplete or has extra data after the picture. Save it as a new file and upload that.")]
+    [Text("et", "Pilt on vigane, poolik või on faili lõpus liigseid andmeid. Salvesta pilt uue failina ja laadi see üles.")]
+    public const string LogoUnreadable = "company-logo.unreadable";
+
+    /// <summary>A side of the logo is not 1 to <see cref="CompanyLogoImages.MaxPixels"/> pixels (HTTP 422, field <c>file</c>).</summary>
+    [Text("en", "The logo can be at most 2,000 pixels wide and high.")]
+    [Text("et", "Logo võib olla kuni 2000 pikslit lai ja kõrge.")]
+    public const string LogoDimensionsInvalid = "company-logo.dimensions-invalid";
+
+    /// <summary>An agent or a plugin tried to change the logo, also when it acts for a person (rule <c>person-required</c>).</summary>
+    [Text("en", "Only a person can change the logo.")]
+    [Text("et", "Logo saab muuta ainult inimene.")]
+    public const string LogoNeedsPerson = "company-logo.needs-person";
+
+    /// <summary>The stored bytes of the logo are missing or do not match their hash (HTTP 500).</summary>
+    [Text("en", "The stored copy of this image cannot be read. Save the picture as a new file and upload that.")]
+    [Text("et", "Selle pildi salvestatud koopiat ei saa lugeda. Salvesta pilt uue failina ja laadi see üles.")]
+    public const string LogoContentDamaged = "company-logo.content-damaged";
+
+    /// <summary>The company has no logo (HTTP 404).</summary>
+    [Text("en", "The company has no logo.")]
+    [Text("et", "Ettevõttel pole logo.")]
+    public const string LogoNotSet = "company-logo.not-set";
+
+    /// <summary>The logo in a document's issue snapshot is missing from the content store or damaged there, so the document is not rendered.</summary>
+    [Text("en", "The logo this document was issued with cannot be read.")]
+    [Text("et", "Logo, millega dokument väljastati, ei ole loetav.")]
+    public const string LogoUnavailable = "document.logo-unavailable";
 }

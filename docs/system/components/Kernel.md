@@ -331,7 +331,9 @@ consume them; no module reacts to them.
 - **`ExplainService`**: `IExplainService` (explain a balance, entry, line or document: entries, lines with facts from
   `ILineExplainer`s, which get the catalog's `DescribeSlot` on their context for rule provider titles (#549), the
   command trace with actor, provenance and read set) and `IRecordHistory` (a record's versions
-  as field changes). Account names come from `AccountNameFold`, as the account stood when the entry was posted:
+  as field changes; the reason and source labels an approval keeps of its plan are left out of its states and fields
+  unless free text is asked for, as a command's own are,
+  [ADR 0005](../../adr/0005-record-and-explain-ui.md) decision 2). Account names come from `AccountNameFold`, as the account stood when the entry was posted:
   every target (entry, line, balance, document) cuts a posting's names off with `AccountNameCutoff.ForStep`, the
   rule a retried command's stored result uses on PostgreSQL, so explain, the result and a retry name a line alike
   (spec [kernel-ids-audit §3](../../specs/kernel-ids-audit.md), K20–K22, #259, #270;
@@ -354,6 +356,12 @@ consume them; no module reacts to them.
   index (erratum E86). Explain reads the page first and, when it holds every matching entry (a first page, not
   truncated), totals it in memory instead of running the aggregate as well, so a small explanation reads each entry
   once (E93).
+- **`CarriedCommands`**: the contract names of the commands an approval (its steps and follow-ups) or a schedule (its
+  steps) carries, from its state, its view or the command and event that make it. One stored step, and a command, count
+  themselves. A `schedule.create` or `schedule.update` counts with the steps of the schedule it saves, stored or not. Null when
+  they cannot be told: a type it does not know, or a stored schedule command that no longer reads. Pure; who may read such a
+  record is the host's to say
+  ([Host](Host.md#records-about-access-and-personal-data), spec [identity](../../specs/slice-2/identity.md), I61).
 - **Balances** (`BalanceReads`, `PostgresKernel.Balances.cs`): a range is split into whole months, answered from
   `account_period_balance`, and the partial months at its ends, answered from journal lines; G/L detail pages along
   `journal_line_by_account` and `account_cost_object_balance` (migration 18, #538: O(1) primary-ledger referenced vs unreferenced balance per `(company, account)`). `RebuildAccountBalancesAsync` rebuilds all three from the journal; `EntryQuery.WithoutCostObject` filters to lines with `cost_object_kind IS NULL`.
