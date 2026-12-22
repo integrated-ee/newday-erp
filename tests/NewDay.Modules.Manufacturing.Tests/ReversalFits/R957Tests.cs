@@ -184,7 +184,7 @@ public sealed class R957Tests
     {
         foreach (var e in k.Journal) Assert.Equal(0m, e.Entry.Lines.Where(l => l.Ledger is null).Sum(l => l.Amount.Amount));
         var ledger = k.Journal.SelectMany(e => e.Entry.Lines).Where(l => l.Ledger is null && l.Stock is not null && l.Account is InventoryAccount or FinishedGoods).Where(l => l.Stock is not null)
-            .GroupBy(l => (l.Stock!.Value.Item, l.Stock!.Value.Location)).ToDictionary(g => g.Key, g => g.Sum(l => l.Amount.Amount));
+            .GroupBy(l => (l.Stock!.Item, l.Stock!.Location)).ToDictionary(g => g.Key, g => g.Sum(l => l.Amount.Amount));
         foreach (var s in k.Streams().Values.Select(s => s.State).OfType<StockState>())
         {
             Assert.Equal(s.Value, ledger.GetValueOrDefault((s.ItemNo, s.LocationCode)));
