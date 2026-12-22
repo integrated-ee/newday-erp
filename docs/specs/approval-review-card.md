@@ -203,8 +203,8 @@ hide a real change:
 - Only a whole token is replaced: no letter or digit stands directly before or after it. The longest number goes first.
   So SI-1 is not found in SI-10.
 - Only in the keys of streams and records; in fields that hold a document number (text members named `no` or `number`, or
-  whose name ends in `No`); in the descriptions of journal lines, which often start with the document number; and in the
-  texts of warnings and errors.
+  whose name ends in `No`); in the descriptions of journal entries and of their lines, which often start with the document
+  number; and in the texts of warnings and errors and in their `args`.
 - `numbers` itself is compared by its series and order, not by sequence and value.
 - Never in `account` or another field that holds an account, never in an amount, a quantity or a date, and never inside a
   UUID. So the document number 1200 leaves account 1200 as it is.
@@ -281,7 +281,7 @@ follows that Peeter may approve R1 and Mari may not.
 | RV45 | The follow-ups or the policy facts changed | The card is opened | T27 with `approval.follow-ups-changed` or `approval.facts-changed` and its next step |
 | RV46 | R1 open for Peeter and Anne | Anne approves, then Peeter presses *Approve*; the same with Anne rejecting | His simulation is refused `approval.not-pending`, and the card reads the request again: T28 with Anne's name, or T29 with her name and reason, and not T27; no actions; T30. The invoice exists once, or not at all |
 | RV47 | R1; the right is taken away while the card is open | *Approve* | The server's 403 text; nothing is approved |
-| RV48 | R1 open with the number SI-1 in its effect, also in a journal line's description, and another document SI-10 named in a text; another invoice took SI-1. The same with the number 1200, and an entry on account 1200 | *Approve* | It is approved: only the drawn number differs. SI-10 and account 1200 were compared as they are |
+| RV48 | R1 open with the number SI-1 in its effect, also in the description of the journal entry and of a line and in the `args` of a warning, and another document SI-10 named in a text; another invoice took SI-1. The same with the number 1200, and an entry on account 1200 | *Approve* | It is approved: only the drawn number differs. SI-10 and account 1200 were compared as they are |
 | RV49 | As RV48, and the entry's account 1200 is another account now; or the text names SI-11 | *Approve* | Nothing is sent; T26 with that field, before and now |
 
 ### No answer (A2)
@@ -535,7 +535,7 @@ The Estonian texts say *kinnitama* and never *heaks kiitma* (#887).
 
 ## Errata to A2
 
-*Chosen by the test author, 22 Dec 2026*, while the tests were written; for the orchestrator to confirm or change.
+*Decided by the orchestrator, 22 Dec 2026*, while the tests and the code were written.
 
 - **RVA20.** The approval's own step (the first of the answer, with the card's command id) is not shown in the effect, not
   marked T11 and not counted in T13. {steps} counts every other step, those that run along included.
@@ -548,6 +548,10 @@ The Estonian texts say *kinnitama* and never *heaks kiitma* (#887).
 - **RVA24.** The queue names no person an agent acts for, so *From* (RV10) shows the person the agent is registered for, as
   `GET /principals/{id}` answers.
 - **RVA25.** When the last simulation before the approval gets no answer, nothing was sent: T18 or T34 is shown.
+- **RVA26.** The number is also replaced in a journal entry's own description and in the `args` of a warning or an error, by
+  the same rule for whole tokens (RV48).
+- **RVA27.** The contracts have only English labels for the members of events and records. In Estonian the card takes the
+  label of a command's field with the same name if there is one, else the English label.
 
 ## Known limits
 
