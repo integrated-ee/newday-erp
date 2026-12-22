@@ -183,6 +183,10 @@ public sealed record CostApplied(
     /// <summary>The layers whose forwarding continues in a later batch (1,000 takes per batch), and an average stream's passes (500 lines per batch), after this one.</summary>
     public IReadOnlyList<CostForwarding> Forwarding { get; init; } = [];
 
+    /// <summary>An average stream: the last movement with a costed line that this batch changed, or null (<see cref="CostState.ChangedTo"/>).</summary>
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public long? ChangedTo { get; init; }
+
     /// <summary>An average stream: the new <see cref="CostState.BackListedFrom"/>; null when the batch did not change it.</summary>
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
     public long? BackListedFrom { get; init; }
@@ -219,7 +223,26 @@ public sealed record CostForwarding(long Version, int Line, DateOnly Date)
     [AgentVisible(TrustReasons.CompanyText)]
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
     public string? Note { get; init; }
+
+    /// <summary>An average stream: the quantity on hand before the next line, once it is known (#923).</summary>
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public decimal? OnHand { get; init; }
+
+    /// <summary>
+    /// An average stream whose lines were costed before #923: the search for that quantity is not done. It goes on from here, and the
+    /// late part is worked out again only after it.
+    /// </summary>
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public CostQuantitySearch? Search { get; init; }
 }
+
+/// <summary>
+/// How far the quantity on hand before a line was searched for: forward to the next line that recorded it, or to the pool.
+/// </summary>
+/// <param name="Version">The stock version to go on with.</param>
+/// <param name="Line">The line to go on with.</param>
+/// <param name="Quantity">The sum of the signed quantities of the lines passed.</param>
+public sealed record CostQuantitySearch(long Version, int Line, decimal Quantity);
 
 /// <summary>An event that may have sent cost notices to stock streams: the costing worker wakes those streams.</summary>
 public interface ICostDependants
@@ -270,6 +293,13 @@ public sealed record CostState(
     /// </summary>
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
     public long? BackListedFrom { get; init; }
+
+    /// <summary>
+    /// An average stream: the last movement with a line that a late cost changed after it was costed. A cycle's settlement reads the
+    /// changed cost (<see cref="CostLineState"/>) of the lines up to it. Null when there was none since #923.
+    /// </summary>
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public long? ChangedTo { get; init; }
 }
 
 /// <summary>The cost of one movement line (row <c>inventory.cost-movement</c>), written once by the batch that costed it.</summary>

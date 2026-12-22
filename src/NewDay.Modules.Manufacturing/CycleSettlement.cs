@@ -287,7 +287,7 @@ internal static class CycleSettlement
 
     /// <summary>
     /// The names a page touches besides its base (decision 99), counted exactly and without reading a value: for each line
-    /// its <c>cost-movement</c> and <c>cost-cycle-line</c> rows (2), for a sale its COGS adjustment record (1), and for each
+    /// its <c>cost-movement</c> and <c>cost-cycle-line</c> rows (2), its <c>cost-line</c> row when a late cost may have changed it (1), for a sale its COGS adjustment record (1), and for each
     /// distinct production order its lines name its notice row (1) plus its inbox when the base does not hold it.
     /// </summary>
     internal sealed class PageNames(CompanyId company, CountingReads reads)
@@ -298,11 +298,11 @@ internal static class CycleSettlement
 
         /// <summary>What adding a line would add.</summary>
         public int Line(CycleSystem.LineInput line) =>
-            2 + (IsSale(line.Line) ? 1 : 0) + (OrderOf(line.Line) is { } order && !_orders.Contains(order) ? OrderNames(order) : 0);
+            2 + (line.Changed ? 1 : 0) + (IsSale(line.Line) ? 1 : 0) + (OrderOf(line.Line) is { } order && !_orders.Contains(order) ? OrderNames(order) : 0);
 
         public void Add(CycleSystem.LineInput line)
         {
-            Count += 2 + (IsSale(line.Line) ? 1 : 0);
+            Count += 2 + (line.Changed ? 1 : 0) + (IsSale(line.Line) ? 1 : 0);
             if (OrderOf(line.Line) is { } order)
             {
                 Order(order);
@@ -973,7 +973,7 @@ internal static class CycleSettlement
             }
 
             var take = later.Quantity == quantity ? value
-                : own ? Math.Min(Math.Abs(later.Line.Value), value)
+                : own ? Math.Min(Math.Abs(later.Line.Value) + later.Late, value)
                 : ManufacturingRules.Round(value * later.Quantity / quantity, decimals);
             var diff = take - later.Current;
             value -= take;

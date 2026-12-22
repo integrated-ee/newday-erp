@@ -336,8 +336,11 @@ postings of the same item and location serialise.
     - *Unchanged:* late cost rule 1, standard items, and members of a production cycle, whose settlement works out
       their pools with notices as base value.
     - *Books of before #923.* Nothing is corrected. The value in a pool is base, and a missing member means no late part. For a
-      line without `OnHand` the quantity is worked out from the next line that has it, or from the pool. That reads the
-      movements in between, and is not limited to 500 lines: a late cost on an old receipt reads what was booked since.
+      line without `OnHand` the quantity is worked out from the next line that has it, or from the pool (`CostWork.Before`).
+      The lines read for that count towards the batch's 500: the search waits in the pass (`CostForwarding.Search`) and goes on in
+      the next batch, and the quantity found stays in it (`CostForwarding.OnHand`). The next late cost on such a receipt searches again.
+    - *A line changed after it was costed.* `CostState.ChangedTo` is the last movement with such a line, so that the cycle settlement
+      reads `CostLineState` only up to there. Null for changes made before #923.
   - **Notice numbering.** Several notices to one inbox in one command (one per date) are numbered together
     (`CostNotices.SendAll`); production costing uses it too, so two output dates no longer share a number.
 - **Close and pending.** `cost.pending` also blocks for an unapplied notice in the stream's inbox (args `item`,

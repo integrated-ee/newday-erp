@@ -113,6 +113,7 @@ internal static class CostFolds
             Forwarding = applied.Forwarding,
             PoolLate = applied.PoolLate is { } late ? (late == 0m ? null : late) : state?.PoolLate,
             BackListedFrom = applied.BackListedFrom ?? state?.BackListedFrom,
+            ChangedTo = applied.ChangedTo is { } changed && changed > (state?.ChangedTo ?? 0) ? changed : state?.ChangedTo,
         };
     }
 

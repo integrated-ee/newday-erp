@@ -1,5 +1,5 @@
 {
-  "version": "sha256:11ea663541fbf463",
+  "version": "sha256:12ab29ee6ffeb2fe",
   "languages": [
     "en",
     "et"
@@ -64978,6 +64978,55 @@
                   "x-labels": {
                     "en": "Note"
                   }
+                },
+                "onHand": {
+                  "title": "On hand",
+                  "type": [
+                    "number",
+                    "null"
+                  ],
+                  "x-labels": {
+                    "en": "On hand"
+                  }
+                },
+                "search": {
+                  "title": "Search",
+                  "type": [
+                    "object",
+                    "null"
+                  ],
+                  "properties": {
+                    "version": {
+                      "title": "Version",
+                      "type": "integer",
+                      "x-labels": {
+                        "en": "Version"
+                      }
+                    },
+                    "line": {
+                      "title": "Line",
+                      "type": "integer",
+                      "x-labels": {
+                        "en": "Line"
+                      }
+                    },
+                    "quantity": {
+                      "title": "Quantity",
+                      "type": "number",
+                      "x-labels": {
+                        "en": "Quantity"
+                      }
+                    }
+                  },
+                  "required": [
+                    "version",
+                    "line",
+                    "quantity"
+                  ],
+                  "additionalProperties": false,
+                  "x-labels": {
+                    "en": "Search"
+                  }
                 }
               },
               "required": [
@@ -64989,6 +65038,16 @@
             },
             "x-labels": {
               "en": "Forwarding"
+            }
+          },
+          "changedTo": {
+            "title": "Changed to",
+            "type": [
+              "integer",
+              "null"
+            ],
+            "x-labels": {
+              "en": "Changed to"
             }
           },
           "backListedFrom": {

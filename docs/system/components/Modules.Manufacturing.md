@@ -559,6 +559,12 @@ average items (a standard item cuts every loop through it); its key is the lowes
   build it this way; the fingerprint hashes the same text as before (a line valued `none` as 0), so no settlement
   committed before goes stale. `CycleSettlementOptions.ReadAllLineValues` (a registration option for tests only, MF339)
   reads every value as the build before #788 did.
+- **A line's current value and late costs** (`CycleSystem.ValueOf`, #923, COST135). The current value of goods that left is what they
+  took out of the pool: as costed, plus what late costs changed on the line since (`CostLineState`), plus the late part a transfer-out or a
+  transfer sent back passed on in a notice. `CostLineState` is read for the lines before the period when their values are, and otherwise only up to
+  the stream's `CostState.ChangedTo`; such a line counts one name more in a page. A notice that names an arrival of the period from another
+  member, or a cancelled one, is a part of that line's value and not of the stream's known value, because the late part is in the
+  other line already. The re-take takes a reversed arrival at its own value plus its late part.
 - **Pages** (decision 99, replaces decision 67's 1,000 changes per run). The valued lines are the lines with a target
   (outbound lines, member transfer-ins and follows lines, cycle outputs and charges), streams in stream order and each
   stream's lines by (date, version, line). A run counts its base B, the distinct names it read before its first line

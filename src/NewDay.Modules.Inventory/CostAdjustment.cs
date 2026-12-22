@@ -511,6 +511,7 @@ internal static class CostAdjustment
         private readonly long _position;
         private readonly decimal _lateBefore;
         private readonly long? _backListedBefore;
+        private long? _changedTo;
         private long? _backListedFrom;
         private decimal _poolQuantity;
 
@@ -1660,6 +1661,8 @@ internal static class CostAdjustment
         {
             Date = one.Date > other.Date ? one.Date : other.Date,
             Origin = other.Origin ?? one.Origin,
+            OnHand = other.OnHand ?? one.OnHand,
+            Search = other.Search ?? one.Search,
             Note = CostNotes.Join(new[] { one.Note, other.Note }.OfType<string>().SelectMany(CostNotes.Chains)),
         };
 
@@ -1670,7 +1673,7 @@ internal static class CostAdjustment
             {
                 if (SameStream(follower, _item.No, _location) && follower.Version <= _position)
                 {
-                    Pass(pass with { Version = follower.Version, Line = follower.Line });
+                    Pass(pass with { Version = follower.Version, Line = follower.Line, OnHand = null, Search = null });
                 }
             }
         }
@@ -1687,7 +1690,11 @@ internal static class CostAdjustment
                 var pass = _passes.Values[0];
                 _passes.RemoveAt(0);
                 var (version, number) = (pass.Version, pass.Line);
-                var (onHand, late) = Before(version, number);
+                if (Before(pass, ref left) is not (var onHand, var late))
+                {
+                    return;
+                }
+
                 for (var same = false; !same && version <= _position;)
                 {
                     if (Row(new StockLineRef(_item.No, _location, version, 1)) is not { } row || number > row.Lines.Count)
@@ -1702,7 +1709,7 @@ internal static class CostAdjustment
                         pass = Joined(pass, joined);
                     }
 
-                    pass = pass with { Version = version, Line = number };
+                    pass = pass with { Version = version, Line = number, OnHand = onHand, Search = null };
                     if (left-- == 0)
                     {
                         Pass(pass);
@@ -1799,15 +1806,18 @@ internal static class CostAdjustment
                 LateBeyond = beyond == 0m && known?.LateBeyond is null ? null : beyond,
             };
             _costLinesChanged.Add((self.Version, self.Line));
+            ChangedAt(self.Version);
             PassFollowers(self, pass);
         }
 
         /// <summary>
         /// What was on hand, and its late part, before a costed line: as the line before it left them. Lines costed before #923 do not
-        /// say the quantity; it is then worked out back from the next line that does, or from the pool.
+        /// say the quantity; it is then worked out back from the next line that does, or from the pool. Null when the batch has no
+        /// line <paramref name="left"/> for that search: it goes on in the next one.
         /// </summary>
-        private (decimal OnHand, decimal Late) Before(long version, int number)
+        private (decimal OnHand, decimal Late)? Before(CostForwarding pass, ref int left)
         {
+            var (version, number) = (pass.Version, pass.Line);
             StockLineRef? previous = number > 1 ? new StockLineRef(_item.No, _location, version, number - 1)
                 : version > 1 && Row(new StockLineRef(_item.No, _location, version - 1, 1)) is { Lines.Count: > 0 } row ? new StockLineRef(_item.No, _location, version - 1, row.Lines.Count)
                 : null;
@@ -1817,18 +1827,25 @@ internal static class CostAdjustment
             }
 
             var late = PoolLateOf(previous);
-            if (CostedRow(previous).OnHand is { } known)
+            if ((pass.OnHand ?? CostedRow(previous).OnHand) is { } known)
             {
                 return (known, late);
             }
 
-            var since = 0m;
-            for (var v = version; v <= _position; v++)
+            var from = pass.Search ?? new CostQuantitySearch(version, number, 0m);
+            var since = from.Quantity;
+            for (var v = from.Version; v <= _position; v++)
             {
                 ReadAhead(v);
                 var lines = Row(new StockLineRef(_item.No, _location, v, 1))?.Lines ?? [];
-                for (var n = v == version ? number : 1; n <= lines.Count; n++)
+                for (var n = v == from.Version ? from.Line : 1; n <= lines.Count; n++)
                 {
+                    if (left-- == 0)
+                    {
+                        Pass(pass with { Search = new CostQuantitySearch(v, n, since) });
+                        return null;
+                    }
+
                     since += lines[n - 1].Valuation is StockValuation.Stated or StockValuation.Follows or StockValuation.Outbound or StockValuation.Fixed ? lines[n - 1].Quantity : 0m;
                     if (CostedRow(new StockLineRef(_item.No, _location, v, n)).OnHand is { } after)
                     {
@@ -2123,6 +2140,15 @@ internal static class CostAdjustment
             var row = CurrentLine(new StockLineRef(_item.No, _location, version, line));
             _costLines[(version, line)] = row with { Actual = row.Actual with { Material = row.Actual.Material + delta }, Later = row.Later + delta };
             _costLinesChanged.Add((version, line));
+            ChangedAt(version);
+        }
+
+        private void ChangedAt(long version)
+        {
+            if (_average && version > (_changedTo ?? 0))
+            {
+                _changedTo = version;
+            }
         }
 
         /// <summary>
@@ -2234,6 +2260,7 @@ internal static class CostAdjustment
                 Forwarding = [.. _passes.Values, .. _pending],
                 PoolLate = _late == _lateBefore ? null : _late,
                 BackListedFrom = _backListedFrom == _backListedBefore ? null : _backListedFrom,
+                ChangedTo = _changedTo,
             };
 
         /// <summary>Adds the rows the batch changed and its notices (per target, one per date) to a decision.</summary>
