@@ -245,7 +245,9 @@ slot. The existing slots (VAT code, electronic address) stay as they are.
 11a. **A pending request without a row gets one again** *(22 Dec, #925)*, each time the send loop starts, that is when a server
     gets the lease. A row can be lost with its table, or was never written because an older version ran for a while.
     - **The row is as after a first failure now:** due at once, 24 hours from now, under the key of the request, so the operator
-      can tell a repeat from a second invoice. Its environment is the one the request was asked in, never the one the channel
+      can tell a repeat from a second invoice. When a try may have reached the channel, the 24 hours count from the request
+      instead *(23 Dec, review of #1010)*: such a try came after it, so the row ends no later than one that was never lost, and
+      nothing is sent after the channel may have forgotten the key. Its environment is the one the request was asked in, never the one the channel
       has at that moment. A row that is there stays as it is, so starting again does not start the 24 hours again.
     - **A request made more than 24 hours ago that a try may have reached the channel with** is not sent again by itself
       *(23 Dec, review of #971)*: it becomes `e-invoice.send-failed` with `e-invoice.channel-unavailable`, and the text says
@@ -255,10 +257,10 @@ slot. The existing slots (VAT code, electronic address) stay as they are.
       `e-invoice.send-failed` with `e-invoice.channel-unavailable`. The text says that the environment was not recorded and that
       it is not known whether the e-invoice arrived. A person then sends it again with a reason (N29), after asking the operator
       or the buyer. The same holds when the log delivers such a request for the first time. One that has a row goes by the row.
-    - **A request that cannot be looked at now, for a reason that may pass** (the database, the network, a time limit, a
-      conflict), is logged and looked for again a minute later *(23 Dec, review of #971)*. **One that can never be read** (its
-      event is not in the log, or this version cannot read it) is logged once and left out until the next start. The others
-      get their rows.
+    - **Only two requests are left out until the next start,** each logged once: one whose stream has no send request, and
+      one whose stream holds an event of a module that is not installed *(23 Dec, review of #971)*. **A request that cannot be
+      looked at for any other reason,** also one nobody foresaw, is looked for again after 1, 2, 4 and 8 minutes and then every
+      15; its failure is logged the first time only *(23 Dec, review of #1010)*. The others get their rows.
     - An automatic send that was not requested yet and lost its row is not found: nothing tells it from a buyer who is not a
       receiver.
 12. **After 24 hours, counted from the first failure, it is given up visibly.** This happens at a try that fails again,
@@ -550,7 +552,7 @@ command scenario is also simulated: same events and errors, nothing written, the
 | ES29p | The operator accepts; storing that fails 8 times; or from T + 23 h 50 min to T + 26 h | Deliveries and rounds | Never `e-invoice.send-failed`. In the end `e-invoice.sent`; one key; no row |
 | ES29p1 | A send breaks 5 times in the channel with an unexpected error | Deliveries | Failed; the text says that the document may have arrived |
 | ES29p2 | The operator accepts SI-1, or refuses it, and storing that fails; from T + 1 min it cannot be reached, or its connector breaks each time | Rounds; a restart at T + 1 h and SI-1 delivered again 6 times; rounds up to T + 30 h; then the operator answers | Never given up; the deliveries call nobody and throw nothing. In the end `e-invoice.sent`, or `e-invoice.send-failed` with the operator's own code and text; one key; no row |
-| ES29q | A send, or a receiver check, that does not return, whether or not the connector heeds the cancellation; a time limit of 200 ms | The subscriber gets SI-1, and SI-2 a minute later | SI-1: `Waiting`, and the channel is paused; SI-2 goes on |
+| ES29q | A send, or a receiver check, that does not return, whether or not the connector heeds the cancellation; a time limit of *(#1010)* 3 s | The subscriber gets SI-1, and SI-2 a minute later | SI-1: `Waiting`, and the channel is paused; SI-2 goes on |
 | ES29q1 | A delivery status that does not come; a time limit of 200 ms | `RefreshStatusesAsync`; again after 2 minutes, when it comes | `EInvoiceChannelUnavailableException`, nothing recorded and the lease given back; then the status is recorded |
 | ES29q2 | Copy {A, B}; the list does not come, whether or not the connector heeds the cancellation; a time limit of 200 ms | Sync; again when it comes | `Failed` with `e-invoice.channel-unavailable`, the copy is {A, B}; then `Completed` |
 | ES29r | A row whose event is not in the log; one whose event cannot be read because the log fails | Rounds up to T + 23 h 59 min; from T + 24 h | Both stay; the first is removed with one Error in the log, the second stays. Other rows go on |
@@ -575,7 +577,7 @@ command scenario is also simulated: same events and errors, nothing written, the
 | ES29v9 | SI-1 requested; the renderer cannot be reached, so nothing is recorded; it answers again after 3 hours | The subscriber gets the request; rounds | *(#971)* The first delivery gives a row with T, due at once; no request for the PDF; then sent once with version 1, the only one |
 | ES29v10 | ES29v9; the renderer never answers | Rounds up to T + 24 h and one pause | `requested` until T + 24 h; then `e-invoice.send-failed` with `e-invoice.pdf-required`, "not sent" and that the PDF is missing; no call, no row |
 | ES29w | Channel `local`, `test`, `live` | `e-invoice.send`, also simulated; an automatic send | `e-invoice.send-requested` has that environment |
-| ES29w1 | SI-1 waits after a lost answer; its row is lost; *(#971)* 3 hours pass | The server starts; a round | A row with now as its first failure, due at once, the environment of the request; then the same file under the same key; the buyer gets one document |
+| ES29w1 | SI-1 waits after a lost answer; its row is lost; *(#971)* 3 hours pass | The server starts; a round | A row with *(#1010)* the request's time as its first failure, due at once, the environment of the request; then the same file under the same key; the buyer gets one document |
 | ES29w2 | After a rollback: SI-1 pending without a row, SI-2 pending with one, SI-3 sent, SI-4 failed, SI-5 never requested, SI-6 pending in attempt 2 without a row | The send loop starts; a round | Rows for SI-1 and SI-6 (attempt 2) only; SI-2's row is unchanged; the two are sent |
 | ES29w3 | ES29w1, the channel unreachable; the server is started again every 6 hours | Rounds up to T + 24 h and one pause | Given up once, 24 hours after the first start |
 | ES29w4 | SI-1 requested in `test`, never tried; the channel is `live` now; and the other way round | The send loop starts, or the log delivers it; rounds | No call; `e-invoice.send-failed` with `e-invoice.channel-unavailable` and both environments in the text |
@@ -686,9 +688,14 @@ sent without the PDF.
 
 - A request made more than 24 hours ago that a try may have reached the channel with is not sent again by itself (ES29w1a).
   Without such a try it gets its row at any age (ES29w1b). ES29w1 now says 3 hours.
-- A request that cannot be looked at for a reason that may pass leaves the search unfinished: it is logged (4921), and the
-  send loop looks again a minute later (ES29w10). One that can never be read is logged once (4924) and left out until the
-  server starts again (ES29w11).
+- Only two requests are left out until the server starts again, logged once (4924): one whose stream has no send request,
+  and one whose stream holds an event of a module that is not installed (ES29w11). Any other failure to look at a request,
+  also one nobody foresaw, leaves the search unfinished; it is logged the first time (4921), not at each look after it, and
+  the send loop looks again after 1, 2, 4 and 8 minutes and then every 15 (ES29w10). A listing that fails is logged the
+  same way (4922) and waits the same.
+- A request whose try may have reached the channel and that is found within the 24 hours gets a row whose 24 hours count
+  from the request, not from now (ES29w1, ES29w1c). Else a request found after 23 hours could be tried until the 47th, when
+  the channel need no longer know its key.
 - The pending requests are read page by page, and only their stream and attempt are kept. Finding them without reading every
   sent invoice is #982.
 - They are looked for once the log has delivered what it had when the server got the lease, again each time it gets the lease,
@@ -703,8 +710,9 @@ failed, not only once it was sent (ES7a).
 since it started, or has waiting rows of. Outside Development and Testing a database with more than one tenant serves none
 (#449); then only the last two count.
 
-Changed rows: ES29a, ES29f and ES29v9 (a row at the first delivery) and ES29w1 (3 hours). The rows below were written with the
-code. ES29a5 and ES29w12 to ES29w14 are on the server and PostgreSQL, with a clock that stands still unless the test moves it.
+Changed rows: ES29a, ES29f and ES29v9 (a row at the first delivery) and ES29w1 (3 hours, and the first failure at the time
+of the request). ES29q has a time limit of 3 s: with 200 ms, the call that does return could miss it on a loaded machine.
+The rows below were written with the code. ES29a5 and ES29w12 to ES29w14 are on the server and PostgreSQL, with a clock that stands still unless the test moves it.
 
 | # | Given | When | Then |
 | --- | --- | --- | --- |
@@ -717,7 +725,9 @@ code. ES29a5 and ES29w12 to ES29w14 are on the server and PostgreSQL, with a clo
 | ES29v12 | An earlier version sent SI-1 without a PDF and lost the answer; the PDF is never there | Rounds up to T + 24 h and one pause | As ES29v11 |
 | ES29w1a | ES29w1, but 30 hours pass | The server starts | `e-invoice.send-failed` with `e-invoice.channel-unavailable`; it is not known whether it arrived; no row and no call |
 | ES29w1b | SI-1 requested and never tried; it has no row; 30 hours pass | The server starts; a round | A row with now as its first failure; then sent |
-| ES29w10 | SI-1 to SI-3 without rows; reading SI-2 fails: an I/O error, a time limit, the database, a conflict, a transient result, one of these inside another error, or several | The send loop starts; again; then when SI-2 can be read | SI-1 and SI-3 get rows; unfinished twice, logged twice (4921); then SI-2's row |
+| ES29w1c | ES29w1, but the server starts 23 hours after the request; the channel cannot be reached | Rounds up to T + 24 h and one pause | A row with T as its first failure; tried for an hour; then `e-invoice.send-failed` with `e-invoice.channel-unavailable`; it is not known whether it arrived; no further call |
+| ES29w4a | SI-1 requested in `test`; its row says `live`; the channel is `live` now | Rounds | As ES29w4: the request's environment counts, not the row's; no call |
+| ES29w10 | SI-1 to SI-3 without rows; reading SI-2 fails: an I/O error, a time limit, the database, a conflict, a transient result, one of these inside another error, several, or a failure nobody foresaw | The send loop starts; again; then when SI-2 can be read | SI-1 and SI-3 get rows; unfinished twice, logged once (4921); then SI-2's row |
 | ES29w11 | SI-1 to SI-3 without rows; SI-2's event is of a module that is not installed, or its stream has no send request | The send loop starts; again; then the server starts again | Finished; logged once (4924); SI-2 is not read again; after the start it gets its row |
 | ES29w12 | SI-1 lost its row; a transaction that began before SI-2's posting is still open | The server starts; rounds pass; the transaction ends | SI-1 is not offered until the log has delivered SI-2's posting; then it is sent once, under its key |
 | ES29w13 | The start gave SI-1, which had lost its row, a row; SI-1 loses it again | Rounds pass; the lease connection is cut | No round offers SI-1; once the same server has the lease again, it is sent once, under its key |

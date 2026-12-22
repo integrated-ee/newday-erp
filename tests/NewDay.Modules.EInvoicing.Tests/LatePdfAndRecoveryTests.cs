@@ -13,8 +13,9 @@ namespace NewDay.Modules.EInvoicing.Tests;
 /// docs/specs/e-invoice-channel-seams.md, the erratum of 23 Dec 2026 (the review of #971), written with the code. A PDF that is
 /// not there yet waits in a row from the first try and is tried again within seconds (ES29a1 to ES29a4). A send given up
 /// without its PDF says that it may have arrived when a try of it reached the channel (ES29v11, ES29v12). A recovery that fails
-/// for a reason that may pass runs again; a request that can never be read is logged once and left out (ES29w10, ES29w11). An
-/// attempt shows the environment it was asked in (ES7a). And one property over lost rows, lost answers, starts and environments.
+/// runs again, its failure logged once, for any reason but two; a request that cannot be looked at until the next start is
+/// logged once and left out (ES29w10, ES29w11, changed by the review of #1010). An attempt shows the environment it was asked in
+/// (ES7a). And one property over lost rows, lost answers, starts and environments.
 /// </summary>
 public sealed class LatePdfAndRecoveryTests
 {
@@ -229,7 +230,7 @@ public sealed class LatePdfAndRecoveryTests
     /// <summary>A database failure, as a driver reports it.</summary>
     private sealed class DatabaseFailure(string message) : DbException(message);
 
-    public static TheoryData<string> Passing => ["io", "timeout", "database", "conflict", "transient", "wrapped", "several"];
+    public static TheoryData<string> Passing => ["io", "timeout", "database", "conflict", "transient", "wrapped", "several", "unforeseen"];
 
     private static Exception PassingFailure(string kind) => kind switch
     {
@@ -239,6 +240,7 @@ public sealed class LatePdfAndRecoveryTests
         "conflict" => new KernelConflictException("The plan kept conflicting."),
         "transient" => new TransientResultException("The result is not known yet."),
         "wrapped" => new InvalidOperationException("Reading the log failed.", new IOException("The connection was reset.")),
+        "unforeseen" => new InvalidOperationException("Something nobody foresaw."),
         _ => new AggregateException(new TimeoutException("The database did not answer in time.")),
     };
 
@@ -257,7 +259,8 @@ public sealed class LatePdfAndRecoveryTests
     [MemberData(nameof(Passing))]
     public async Task ES29w10_a_recovery_that_fails_for_a_reason_that_may_pass_is_incomplete_and_finds_the_request_later(string kind)
     {
-        // [SCENARIO] ES29w10: the server runs the recovery again a minute later while it is incomplete.
+        // [SCENARIO] ES29w10: the server runs the recovery again, after a wait that grows, while it is incomplete. The review of
+        // #1010: only the two failures of ES29w11 leave a request out, and the failure is logged once, not at every look.
         var (rig, log, logger) = BrokenRig(() => PassingFailure(kind));
 
         var first = await rig.Deliveries.RecoverAllAsync(Ct);
@@ -266,7 +269,8 @@ public sealed class LatePdfAndRecoveryTests
         var again = await rig.Deliveries.RecoverAllAsync(Ct);
         Assert.False(again.Complete);
         Assert.Empty(again.Outcomes);
-        Assert.Equal(2, logger.Entries.Count(e => e.EventId.Id == 4921));
+        Assert.Equal(2, log.Reads);
+        Assert.Single(logger.Entries, e => e.EventId.Id == 4921);
 
         log.Broken = false;
         var last = await rig.Deliveries.RecoverAllAsync(Ct);

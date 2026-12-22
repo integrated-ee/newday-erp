@@ -73,7 +73,8 @@ public sealed class SendRecoveryTests
     public async Task ES29w1_a_request_that_lost_its_row_is_sent_again_under_the_same_key()
     {
         // [SCENARIO] ES29w1: the operator took the document and the answer was lost, so only the key keeps the buyer from
-        // getting it twice. Changed by the review of #971: 3 hours pass, not 30; after 30 it is ES29w1a.
+        // getting it twice. Changed by the review of #971: 3 hours pass, not 30; after 30 it is ES29w1a. Changed by the review
+        // of #1010: a try reached the channel, so the row's 24 hours count from the request (ES29w1c).
         var rig = Rig(posted: 1, requested: 1);
         var request = Request(rig.Kernel);
         rig.Channel.LoseAnswer = _ => new EInvoiceChannelUnavailableException("timeout after 120 s");
@@ -91,7 +92,7 @@ public sealed class SendRecoveryTests
         Assert.Equal((EInvoiceOutcomeKind.Waiting, Si, "SI-1"), (recovered.Kind, recovered.DocumentType, recovered.DocumentNo));
         Assert.Single(rig.Channel.Sends); // the round sends, not the recovery
         var row = Assert.Single(await rig.RowsAsync());
-        Assert.Equal((request.Stream, request.Version, now, EInvoiceEnvironments.Local, false), (row.Stream, row.Version, row.FirstFailureAt, row.Environment, row.Answered));
+        Assert.Equal((request.Stream, request.Version, request.CommittedAt, EInvoiceEnvironments.Local, false), (row.Stream, row.Version, row.FirstFailureAt, row.Environment, row.Answered));
         Assert.True(row.NextAt <= now, "The request is due at once.");
 
         Assert.Equal(EInvoiceOutcomeKind.Sent, Assert.Single(await rig.RoundAsync()).Kind);
@@ -126,6 +127,42 @@ public sealed class SendRecoveryTests
         Assert.Empty(await rig.RowsAsync());
         Assert.Empty(await rig.RoundAsync());
         Assert.Single(rig.Channel.Sends);
+    }
+
+    [Fact]
+    public async Task ES29w1c_a_request_that_lost_its_row_after_a_try_keeps_the_24_hours_of_the_request()
+    {
+        // [SCENARIO] ES29w1c (review of #1010, written with the code): found 23 hours after the request, it is tried in the hour
+        // that is left, not for another 24. The channel knows a key for 24 hours after the first failure and until the next try,
+        // and the first failure cannot have come before the request.
+        var rig = Rig(posted: 1, requested: 1);
+        var request = Request(rig.Kernel);
+        rig.Channel.LoseAnswer = _ => new EInvoiceChannelUnavailableException("timeout after 120 s");
+        Assert.Equal(EInvoiceOutcomeKind.Waiting, (await rig.DeliverAsync(request)).Kind);
+        await LoseRowAsync(rig, request);
+        rig.Clock.Advance(TimeSpan.FromHours(23));
+        rig.Channel.LoseAnswer = null;
+        rig.Channel.GoDown();
+        rig.Restart();
+
+        Assert.Equal(EInvoiceOutcomeKind.Waiting, Assert.Single(await rig.Deliveries.RecoverAsync(Ct)).Kind);
+        Assert.Equal(request.CommittedAt, Assert.Single(await rig.RowsAsync()).FirstFailureAt);
+        var before = rig.Channel.Sends.Count;
+        await rig.RoundsUntilAsync(request.CommittedAt + TimeSpan.FromHours(24) - Minutes(1));
+
+        Assert.True(rig.Channel.Sends.Count > before + 1, "It is tried again in the hour that is left.");
+        Assert.Empty(Logged<EInvoiceSendFailed>(rig.Kernel));
+
+        await rig.RoundsUntilAsync(request.CommittedAt + TimeSpan.FromHours(24) + Minutes(16));
+
+        var failed = Assert.Single(Logged<EInvoiceSendFailed>(rig.Kernel));
+        Assert.Equal(ChannelUnavailable, failed.Code);
+        Assert.Contains("It is not known whether the e-invoice arrived.", failed.Message, StringComparison.Ordinal);
+        Assert.Empty(await rig.RowsAsync());
+        var sends = rig.Channel.Sends.Count;
+        await rig.RoundsUntilAsync(request.CommittedAt + TimeSpan.FromHours(30));
+        Assert.Equal(sends, rig.Channel.Sends.Count);
+        Assert.Single(rig.Channel.Delivered);
     }
 
     [Fact]
@@ -230,6 +267,29 @@ public sealed class SendRecoveryTests
         Assert.Equal(("SI-1", ChannelUnavailable), (failed.DocumentNo, failed.Code));
         Assert.Matches($@"\b{asked}\b", failed.Message);
         Assert.Matches($@"\b{now}\b", failed.Message);
+    }
+
+    [Fact]
+    public async Task ES29w4a_a_request_goes_by_the_environment_it_was_asked_in_not_by_its_row()
+    {
+        // [SCENARIO] ES29w4a (review of #1010, written with the code): the row says `live`, and so does the channel now, but the
+        // request was asked in `test`. A test invoice must not go to a buyer.
+        var rig = Rig(posted: 1, requested: 1, EInvoiceEnvironments.Test);
+        var request = Request(rig.Kernel);
+        var channel = new SeamChannel(rig.Clock, EInvoiceEnvironments.Live);
+        rig.Restart([channel]);
+        await rig.Waiting.SaveAsync(
+            new EInvoiceWaiting(Tenant, request.Stream, request.Version, T, T + Minutes(1), 1, "connection refused", EInvoiceEnvironments.Live), Ct);
+
+        await rig.RoundsUntilAsync(T + Minutes(20));
+
+        Assert.Empty(channel.Calls);
+        Assert.Empty(rig.Channel.Calls);
+        Assert.Empty(await rig.RowsAsync());
+        var failed = Assert.Single(Logged<EInvoiceSendFailed>(rig.Kernel));
+        Assert.Equal(("SI-1", ChannelUnavailable), (failed.DocumentNo, failed.Code));
+        Assert.Matches(@"\btest\b", failed.Message);
+        Assert.Matches(@"\blive\b", failed.Message);
     }
 
     // ---- Older requests ----------------------------------------------------------------------------------------------------------------
