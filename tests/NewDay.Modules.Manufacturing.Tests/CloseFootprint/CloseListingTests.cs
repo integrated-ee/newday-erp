@@ -315,6 +315,103 @@ public sealed class CloseListingTests
         Close(h, Nov1);
     }
 
+    [Theory]
+    [InlineData(K)]
+    [InlineData(T)]
+    public void F5_an_order_closed_reopened_and_cancelled_without_postings_blocks_until_its_rows_are_costed(string item)
+    {
+        // [SCENARIO] F5: the worker saw nothing of the order. Its close (6 Nov) and reopen (2 Dec) are movement rows to cost,
+        // which its cancellation does not undo: cancelled, it blocks from the close row's date, then from the reopen row's,
+        // and is read no more once both are costed.
+        var h = NewHarness();
+        h.Stop();
+        var order = OrderNo(h.Run(CreateOrder(item, 4m, Nov(2))));
+        h.Run(Release(order, Nov(2)));
+        h.Run(CloseOrder(order, Nov(6)));
+        h.Run(ReopenOrder(order, Dec(2)));
+        AssertBlocks(h, Nov1, Cost(order, Nov(6)));
+
+        h.Run(new CancelProductionOrder(Id(), order));
+
+        Assert.Equal(ProductionOrderStatus.Cancelled, Order(h.Kernel, order)!.Status);
+        AssertBlocks(h, Nov1, Cost(order, Nov(6)));
+        AssertBlocks(h, Dec1, Cost(order, Nov(6)));
+
+        if (item == K)
+        {
+            CostNextRow(h, order); // the release row, which carries no cost
+            AssertBlocks(h, Nov1, Cost(order, Nov(6)));
+            CostNextRow(h, order); // the close row
+            AssertBlocks(h, Nov1);
+            AssertBlocks(h, Dec1, Cost(order, Dec(2)));
+            CostNextRow(h, order); // the reopen row
+        }
+        else
+        {
+            h.Start();
+        }
+
+        AssertBlocks(h, Nov1);
+        AssertBlocks(h, Dec1);
+        Assert.Empty(NamesOf(h, Nov1, order));
+        Assert.Empty(NamesOf(h, Dec1, order));
+        h.Start();
+        Close(h, Nov1);
+        Close(h, Dec1);
+    }
+
+    [Fact]
+    public void F8_a_closed_order_costed_only_before_515_does_not_block_and_is_not_read_after_its_next_cost_batch()
+    {
+        // [SCENARIO] F8: the order's cost row is the record that versions before #515 saved, up to its close row, and its
+        // cost stream has no event. The record, and the inbox whose notices it has applied, are what the current code computes
+        // for the same commands in a second company.
+        static (ManufacturingHarness H, string Kit) ClosedKit(bool costed)
+        {
+            var h = NewHarness(LateCostRule(2, Nov(1)));
+            if (!costed)
+            {
+                h.StopProduction();
+            }
+
+            var kit = GK(h).Order;
+            h.Run(CloseOrder(kit, Nov(30)));
+            return (h, kit);
+        }
+
+        var (today, sameKit) = ClosedKit(costed: true);
+        var (h, kit) = ClosedKit(costed: false);
+        Assert.Equal(sameKit, kit);
+        Assert.Empty(NamesOf(today, Dec1, kit));
+        AssertBlocks(h, Dec1, Cost(kit, Nov(2)));
+
+        h.Kernel.SeedRecord(ProductionStreams.LegacyCost(Company, kit), CostOf(today.Kernel, kit)!);
+        Assert.Equal((Inbox(h, kit).Counter, Inbox(h, kit).Counter), (Inbox(today, kit).Counter, Inbox(today, kit).Applied));
+        h.Kernel.SeedRecord(InventoryM2Streams.CostInbox(Company, InventoryM2Streams.ProductionTarget(kit)), Inbox(today, kit));
+
+        // Costed: it does not block. Listed: nothing has told the close's rows so, and the close reads the old record to see it.
+        Assert.Null(CostOf(h.Kernel, kit));
+        AssertBlocks(h, Nov1);
+        AssertBlocks(h, Dec1);
+        Assert.Contains(ProductionStreams.LegacyCost(Company, kit).ToString(), NamesOf(h, Dec1, kit));
+
+        h.Run(LatePrice(h, Dec(5)));
+        AssertBlocks(h, Nov1);
+        AssertBlocks(h, Dec1, Cost(kit, Dec(5)));
+
+        // The batch that applies the notice starts the order's cost stream from the old record: from then on it is not read.
+        ApplyNextNotice(h, kit);
+        Assert.Equal(CostOf(today.Kernel, kit)!.Position, CostOf(h.Kernel, kit)!.Position);
+        AssertBlocks(h, Nov1);
+        AssertBlocks(h, Dec1);
+        Assert.Empty(NamesOf(h, Nov1, kit));
+        Assert.Empty(NamesOf(h, Dec1, kit));
+
+        h.StartProduction();
+        Close(h, Nov1);
+        Close(h, Dec1);
+    }
+
     [Fact]
     public void F5_a_partly_run_cost_adjustment_blocks_from_the_first_row_that_is_left()
     {
