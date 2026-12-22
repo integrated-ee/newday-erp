@@ -12,11 +12,18 @@ import { newId } from './formValues';
  *
  * - binds the ids to the payload (without its ids, with its reason) when an execute goes out;
  * - simulates and executes exactly that payload with those ids, and any other payload with new ids;
- * - after an ordinary refusal, unbinds them: nothing was kept under them, so a corrected retry keeps them (as before);
+ * - after an ordinary refusal of a first send, unbinds them: nothing was kept under them, so a corrected retry keeps them
+ *   (as before);
+ * - after a refusal of a retry (sent again after no answer, or while it waits for approval), keeps them bound: the gateway
+ *   refuses a lost right before the kernel looks at the id, so the refusal says nothing of what the first send left on
+ *   the server (review 2 of #871);
  * - after `approval.rejected` or `kernel.command-id-reused` (or a plan step `approval.command-already-pending`),
  *   unbinds them for good: they are spent, and the next send takes new ids;
  * - after a commit, unbinds them: the next identical entry is a new one, with new ids;
  * - after a hold for approval, or no answer at all, keeps them bound.
+ *
+ * Other content after no answer is a second command, so a screen that posts documents first looks the unanswered one up
+ * (`lookUpUnanswered`): committed, it is shown and nothing else is sent (review 2 of #871).
  *
  * `key` is any text that is equal exactly when the payloads are: usually `JSON.stringify` of the payload without its
  * ids (and with the reason, when the screen asks for one: a corrected reason alone is a new payload).
@@ -53,6 +60,12 @@ interface Binding<T> {
   /** Held for approval (the approval id, when the answer named one); a held binding waits until a later answer. */
   held: boolean;
   approvalId: string | undefined;
+  /** Sent again while bound (a retry after no answer, or while it waits): a refusal of it keeps the binding. */
+  again: boolean;
+  /** What the first execute sent under the ids, when the screen gave it: what `lookUpUnanswered` simulates. */
+  sent: unknown;
+  /** Looked up after no answer and not found committed, and other content was accepted since: not looked up again. */
+  checked: boolean;
 }
 
 /** The ids of one screen's command (or plan): the ones bound to sent payloads, and the working ids for any other. */
@@ -71,12 +84,18 @@ export class BoundIds<T> {
     return this.#bound.get(key)?.ids ?? this.#working;
   }
 
-  /** An execute of this payload goes out now: its ids are bound to it, and any other payload gets new ones. */
-  send(key: string): T {
+  /**
+   * An execute of this payload goes out now: its ids are bound to it, and any other payload gets new ones. `sent` is what
+   * goes out (the payload with its ids), for the lookup after no answer; sent again, the binding is marked a retry.
+   */
+  send(key: string, sent?: unknown): T {
     const bound = this.#bound.get(key);
-    if (bound) return bound.ids;
+    if (bound) {
+      this.#bound.set(key, { ...bound, again: true });
+      return bound.ids;
+    }
     const ids = this.#working;
-    this.#bound.set(key, { ids, held: false, approvalId: undefined });
+    this.#bound.set(key, { ids, held: false, approvalId: undefined, again: false, sent, checked: false });
     this.#working = this.#fresh();
     return ids;
   }
@@ -93,10 +112,12 @@ export class BoundIds<T> {
       return;
     }
     if (!bound) return;
+    // A refusal of what waits for approval, or of a retry, says nothing of what an earlier send left on the server (the
+    // gateway refuses a lost right before the kernel looks at the id): the ids stay bound to the payload.
+    if (outcome === 'refused' && (bound.held || bound.again)) return;
     this.#bound.delete(key);
-    // An ordinary refusal keeps nothing under the ids: a corrected retry sends them again, as before (never ids a hold
-    // tied to an approval).
-    if (outcome === 'refused' && !bound.held) this.#working = bound.ids;
+    // An ordinary refusal of a first send keeps nothing under the ids: a corrected retry sends them again, as before.
+    if (outcome === 'refused') this.#working = bound.ids;
   }
 
   /** A simulation or execute of `key` was answered with a refusal that spends its ids: the next send takes new ones. */
@@ -119,6 +140,63 @@ export class BoundIds<T> {
   isBound(key: string): boolean {
     return this.#bound.has(key);
   }
+
+  /**
+   * The payloads other than `key` whose execute went out with `sent` and was never answered (no answer, or only refusals
+   * of retries), not known to wait for approval and not looked up yet: what `lookUpUnanswered` looks up.
+   */
+  unanswered(key: string): { key: string; sent: unknown }[] {
+    return [...this.#bound].filter(([k, b]) => k !== key && !b.held && !b.checked && b.sent !== undefined).map(([k, b]) => ({ key: k, sent: b.sent }));
+  }
+
+  /** An unanswered payload was looked up and not found committed, and other content was accepted since: not looked up again. */
+  check(key: string): void {
+    const bound = this.#bound.get(key);
+    if (bound) this.#bound.set(key, { ...bound, checked: true });
+  }
+
+  /**
+   * The screen starts a new entry over this payload (the shop floor after a hold, once an input is touched, review 2 of
+   * #871): what was sent stays as it is on the server, and the same payload sent again is a new command with new ids.
+   */
+  release(key: string): void {
+    this.#bound.delete(key);
+  }
+}
+
+/** A simulation answered as a duplicate carries what the commit under its ids stored: that commit, as its execute answers it. */
+export function storedCommit(result: CommandResult): CommandResult {
+  return { ...result, status: 'committed', numbers: result.numbers.map((n) => ({ ...n, preview: false })) };
+}
+
+/** What the lookup of payloads sent without an answer found (`lookUpUnanswered`). */
+export type UnansweredLookup =
+  /** One of them committed: that commit, as its execute would have answered it. Nothing else is to be sent. */
+  | { found: CommandResult }
+  /** None committed. `mayWait`: the keys of those that may still wait for a person's approval. */
+  | { mayWait: string[] };
+
+/**
+ * Before other content goes out after no answer (review 2 of #871): the unanswered payload may have been committed, and
+ * the other content would then be a second document. Each one is simulated under its own ids (`simulate(sent)`), which
+ * the server answers from what it keeps under them: a duplicate is a commit (`found`; its binding is settled), a rejected
+ * approval (or ids used otherwise) spends its ids, and any other answer means nothing committed under them, although it
+ * may wait for approval (a retry of what waits is simulated as any payload is): `mayWait`. The screen tells that with
+ * the answer of what it sends next, and once that is accepted calls `check` for each. A lookup that fails throws: then
+ * nothing is to be sent.
+ */
+export async function lookUpUnanswered<T>(ids: BoundIds<T>, key: string, simulate: (sent: unknown) => Promise<CommandResult>): Promise<UnansweredLookup> {
+  const mayWait: string[] = [];
+  for (const earlier of ids.unanswered(key)) {
+    const answer = await simulate(earlier.sent);
+    if (answer.duplicate === true && answer.status !== 'refused') {
+      ids.settle(earlier.key, 'committed');
+      return { found: storedCommit(answer) };
+    }
+    if (answer.status === 'refused' && spendsIds(answer.errors)) ids.spend(earlier.key);
+    else mayWait.push(earlier.key);
+  }
+  return { mayWait };
 }
 
 /** A screen's bound ids, kept for as long as the screen is open. */

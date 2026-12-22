@@ -35,14 +35,14 @@ import { widgetFor } from './catalog';
 import { mapErrorsToFields, normalizeFieldPath } from './errors';
 import { debitCreditBlock, debitCreditChild, debitCreditOf, debitCreditTotals, hasBoth, withDebitCredit } from './debitCredit';
 import { buildPayload, CREDIT_KEY, DEBIT_KEY, emptyLine, givenRows, initialValues, newId, openingValues, ROW_KEY, type FormValues } from './formValues';
-import { namedIds, outcomeOf, spendsIds, useBoundIds, type NamedIds } from './commandIds';
+import { lookUpUnanswered, namedIds, outcomeOf, spendsIds, useBoundIds, type NamedIds } from './commandIds';
 import { layoutForm, type LayoutItem } from './layout';
 import { isVisibleField } from './layoutAlgorithm';
 import type { FormRendererProps } from './rendererTypes';
 import { applyFieldHints } from './fieldHints';
 import { resolveLookupFilter } from './lookupFilter';
 import { lineColumns } from './lineColumns';
-import { landingAfterCommit, savedLanding, type CommitLanding } from '../shell/landing';
+import { landingAfterCommit, savedLanding, withEarlierMayWait, type CommitLanding } from '../shell/landing';
 import { DRAFT_ID, DRAFT_VERSION, validateView, type ViewDefinition, type ViewTotal, type ViewPreviewList } from './viewDefinition';
 
 /** The options a line-number picker reads to show a prefilled line: the lookup's most (LookupDefinition.MaxLimit). */
@@ -109,14 +109,17 @@ interface Unlinked {
   number: string;
   /** The files not linked: refused or failed (`reason`), or held for a person's approval (`waiting`, its approval id). */
   failures: { item: StoredUpload; reason: string; waiting?: string | undefined }[];
+  /** An earlier post of the form got no answer and may still wait for approval (review 2 of #871): told when it finishes. */
+  earlierMayWait: boolean;
 }
 
 /**
  * The last post, or *Save draft* (`kind`), a policy rule held for a person's approval (#812, policy-engine decision 5):
  * nothing was committed, so the form stays with what was sent. `key` is the payload's (its ids bound to it,
  * commandIds.ts); `values` and `reason` as sent (no longer unsaved, the approval holds them); `earlier`: other approvals
- * of the same command sent from this form that still wait; `shown` counts the hold answers, so each one brings the
- * notice into view.
+ * sent from this form (a post or a draft save) that still wait; `lostMayWait`: an earlier post got no answer, was not
+ * found committed and may wait too (review 2 of #871); `shown` counts the hold answers, so each one brings the notice
+ * into view.
  */
 interface Held {
   kind: 'post' | 'draft';
@@ -125,6 +128,7 @@ interface Held {
   values: string;
   reason: string;
   earlier: number;
+  lostMayWait: boolean;
   shown: number;
 }
 
@@ -281,6 +285,8 @@ export function FormRenderer({
   const [reason, setReason] = useState('');
   const [submitting, setSubmitting] = useState(false);
   const [committed, setCommitted] = useState<CommandResult | null>(null);
+  /** The commit was sent after an earlier post got no answer and was not found committed: that one may still wait. */
+  const [earlierMayWait, setEarlierMayWait] = useState(false);
   const [held, setHeld] = useState<Held | null>(null);
   // Where a commit goes instead of its result page (U50): the record it made or changed.
   const [landing, setLanding] = useState<CommitLanding | null>(null);
@@ -519,26 +525,41 @@ export function FormRenderer({
             return;
           }
         }
-        postIds.send(key);
-        const result = await client.execute(command.name, asksReason ? { ...payload, provenance: { reason: given } } : payload, companyId);
+        // Other content than a post that got no answer (review 2 of #871): that post may have been committed, and this one
+        // would then be a second document. It is looked up first, under its own ids (commandIds.ts): committed, it is
+        // what the form shows, and nothing else is sent; otherwise this goes, and the form says the earlier one may still
+        // wait for approval. A lookup that fails sends nothing (the catch below).
+        const lookup = await lookUpUnanswered(postIds, key, (earlier) => client.simulate(command.name, earlier as Record<string, unknown>, companyId));
+        if ('found' in lookup) {
+          setHeld(null);
+          await committedPost(lookup.found);
+          return;
+        }
+        const body = asksReason ? { ...payload, provenance: { reason: given } } : payload;
+        postIds.send(key, body);
+        const result = await client.execute(command.name, body, companyId);
         postIds.settle(key, outcomeOf(result), result.approvalId);
+        const mayWait = lookup.mayWait.length > 0;
+        // Told with this answer: the earlier ones are not looked up again.
+        if (result.status === 'committed' || result.status === 'pending-approval') for (const told of lookup.mayWait) postIds.check(told);
         if (result.status === 'committed') {
-          clearExactOptions();
-          // The files are linked only to a committed posting (FU37, FU38), each with its own command id.
-          const stored = takesFiles ? uploads.stored : [];
-          const failures = stored.length > 0 ? await linkFiles(result, stored) : [];
-          if (failures.length > 0) {
-            setErrors([]);
-            setUnlinked({ result, number: postedNumber(result), failures });
-          } else {
-            finishCommit(result);
-          }
+          await committedPost(result, mayWait);
         } else if (result.status === 'pending-approval') {
           // Held for approval (#812): not done. No result page, no landing on a record that does not exist, no onDone;
-          // the form keeps its values and says where the approval waits, and whether an earlier one still waits too.
+          // the form keeps its values and says where the approval waits, and whether an earlier post or draft save of
+          // the form still waits too.
           clearExactOptions();
           setErrors([]);
-          setHeld((before) => ({ kind: 'post', result, key, values: snapshot(sent), reason: given, earlier: postIds.waitingBesides(key).length, shown: (before?.shown ?? 0) + 1 }));
+          setHeld((before) => ({
+            kind: 'post',
+            result,
+            key,
+            values: snapshot(sent),
+            reason: given,
+            earlier: postIds.waitingBesides(key).length + draftIds.waitingBesides().length,
+            lostMayWait: mayWait,
+            shown: (before?.shown ?? 0) + 1,
+          }));
         } else {
           // A rejected approval no longer waits; any other earlier one still does, and its notice stays.
           setHeld((before) => (before && !stillHeld(before) ? null : before));
@@ -551,6 +572,22 @@ export function FormRenderer({
     } finally {
       submittingRef.current = false;
       setSubmitting(false);
+    }
+  };
+
+  /**
+   * A committed posting, as its execute answered it or as the lookup after a lost answer found it (review 2 of #871): its
+   * files are linked (FU37, FU38, each with its own command id), then the form finishes.
+   */
+  const committedPost = async (result: CommandResult, mayWait = false) => {
+    clearExactOptions();
+    const stored = takesFiles ? uploads.stored : [];
+    const failures = stored.length > 0 ? await linkFiles(result, stored) : [];
+    if (failures.length > 0) {
+      setErrors([]);
+      setUnlinked({ result, number: postedNumber(result), failures, earlierMayWait: mayWait });
+    } else {
+      finishCommit(result, null, mayWait);
     }
   };
 
@@ -588,10 +625,19 @@ export function FormRenderer({
     if (!found || lostSave.current !== lost) return true;
     lostSave.current = null;
     opening.current = openingValues(command, lost.values, given);
-    // That save made the draft: its ids are spent, and the next save takes new ones.
+    // That save made the draft (also one held for approval and approved since): its ids are spent, the next save takes
+    // new ones, and its notice goes.
     draftIds.settle(lost.key, 'committed');
+    setHeld((before) => (before && !stillHeld(before) ? null : before));
     update({ ...valuesRef.current, [DRAFT_ID]: { id: found.id, label: found.id }, [DRAFT_VERSION]: found.version });
     return true;
+  };
+
+  /** A save whose draft may exist without the form knowing (no answer, or held for approval): what `settleLostSave` looks up. */
+  const lostSaveOf = (draft: CommandMeta, payload: Record<string, unknown>, key: string, values: FormValues) => {
+    const idField = draft.fields.find((f) => f.type === 'id')?.name;
+    const id = idField ? payload[idField] : undefined;
+    return typeof id === 'string' ? { id, key, values, isNew: draftIdOf(values) === undefined } : null;
   };
 
   /**
@@ -635,13 +681,17 @@ export function FormRenderer({
           // Held for approval (#812): nothing is saved yet. No landing; the form keeps its values and says where it waits.
           clearExactOptions();
           setErrors([]);
+          // A new draft's id is the save's command id: a post or save from the form while it waits looks it up first, so
+          // a draft approved meanwhile is the one the posting closes (review 2 of #871), as after a lost answer.
+          lostSave.current = lostSaveOf(draft, payload, key, values);
           setHeld((before) => ({
             kind: 'draft',
             result,
             key,
             values: snapshot(values),
             reason: reason.trim(),
-            earlier: draftIds.waitingBesides(key).length,
+            earlier: draftIds.waitingBesides(key).length + postIds.waitingBesides().length,
+            lostMayWait: false,
             shown: (before?.shown ?? 0) + 1,
           }));
         } else {
@@ -650,9 +700,7 @@ export function FormRenderer({
           setErrors(toFormLines(draft, own, result.errors));
         }
       } catch {
-        const idField = draft.fields.find((f) => f.type === 'id')?.name;
-        const id = idField ? payload[idField] : undefined;
-        lostSave.current = typeof id === 'string' ? { id, key, values, isNew: draftIdOf(values) === undefined } : null;
+        lostSave.current = lostSaveOf(draft, payload, key, values);
         setErrors([{ code: 'client.request-failed', message: t('form.requestFailed') }]);
       }
     } finally {
@@ -710,9 +758,11 @@ export function FormRenderer({
    * The end of a commit: the result page, or the landing on the record (U50). `otherwise`: where a commit none of whose
    * events names a record lands (a draft saved unchanged lands on the draft, DR74a).
    */
-  const finishCommit = (result: CommandResult, otherwise: CommitLanding | null = null) => {
+  const finishCommit = (result: CommandResult, otherwise: CommitLanding | null = null, mayWait = false) => {
     setErrors([]);
-    const landed = onLanding ? (landingAfterCommit(result, records ?? [], companyId, landingOrigin) ?? otherwise) : null;
+    const found = onLanding ? (landingAfterCommit(result, records ?? [], companyId, landingOrigin) ?? otherwise) : null;
+    const landed = found && mayWait ? withEarlierMayWait(found) : found;
+    setEarlierMayWait(mayWait);
     // The landing carries the warnings and the labels of the fields they name (spec command-warnings decision 14).
     setLanding(landed && result.warnings.length > 0 ? { ...landed, warnings: result.warnings, fieldLabels: warningFieldLabels(formCommand.fields, result.warnings) } : landed);
     setCommitted(result);
@@ -732,7 +782,7 @@ export function FormRenderer({
         setUnlinked({ ...unlinked, failures });
       } else {
         setUnlinked(null);
-        finishCommit(unlinked.result);
+        finishCommit(unlinked.result, null, unlinked.earlierMayWait);
       }
     } finally {
       submittingRef.current = false;
@@ -825,6 +875,7 @@ export function FormRenderer({
     update(fresh);
     setReason('');
     setCommitted(null);
+    setEarlierMayWait(false);
     setHeld(null);
     setLanding(null);
     setErrors([]);
@@ -1438,7 +1489,7 @@ export function FormRenderer({
         {committed && landing ? (
           <p className="muted">{t('app.loading')}</p>
         ) : committed ? (
-          <CommittedResult result={committed} onNew={startNew} records={records ?? []} onOpenRecord={onOpenRecord} warningLabel={warningLabel} commandLabel={commandLabel} />
+          <CommittedResult result={committed} earlierMayWait={earlierMayWait} onNew={startNew} records={records ?? []} onOpenRecord={onOpenRecord} warningLabel={warningLabel} commandLabel={commandLabel} />
         ) : (
           <form ref={formRef} className="form" noValidate onSubmit={submit} onKeyDown={onKeyDown} onBlur={onFieldLeft} aria-label={title}>
             {held && (
@@ -1447,6 +1498,7 @@ export function FormRenderer({
                 message={changedSinceHold ? t('approval.earlierWaiting') : undefined}
                 details={[
                   ...(held.earlier > 0 && !changedSinceHold ? [t('approval.earlierToo')] : []),
+                  ...(held.lostMayWait && !changedSinceHold ? [t('approval.lostMayWait')] : []),
                   ...(held.kind === 'post' && filesNotAttached.length > 0 ? [t('approval.filesNotAttached', { names: filesNotAttached.join(', ') })] : []),
                 ]}
                 focusKey={held.shown}
@@ -1480,9 +1532,9 @@ export function FormRenderer({
                 onOpenPosted={() => {
                   // A lasting refusal (FU44): go to the posted record, where the file can be added on its Attachments tab.
                   if (!unlinked) return;
-                  const result = unlinked.result;
+                  const { result, earlierMayWait: mayWait } = unlinked;
                   setUnlinked(null);
-                  finishCommit(result);
+                  finishCommit(result, null, mayWait);
                 }}
               />
             )}
@@ -1966,6 +2018,7 @@ function identity(value: unknown): unknown {
 
 function CommittedResult({
   result,
+  earlierMayWait = false,
   onNew,
   records,
   onOpenRecord,
@@ -1973,6 +2026,8 @@ function CommittedResult({
   commandLabel,
 }: {
   result: CommandResult;
+  /** Sent after an earlier post got no answer and was not found committed: that one may still wait (review 2 of #871). */
+  earlierMayWait?: boolean;
   onNew: () => void;
   records: readonly RecordMeta[];
   onOpenRecord: ((entity: string, id: string) => void) | undefined;
@@ -2010,6 +2065,9 @@ function CommittedResult({
           </strong>
         ))}
       </p>
+      {/* An answer from what the server keeps (a retry of what was committed before): nothing new was done. */}
+      {result.duplicate === true && <p className="muted">{t('result.duplicate')}</p>}
+      {earlierMayWait && <p className="notice notice-warning">{t('form.earlierMayWait')}</p>}
       {/* What the commit was accepted despite, every step's in order (spec command-warnings CW79-CW81). */}
       <WarningList warnings={result.warnings} label={warningLabel} {...(commandLabel ? { commandLabel } : {})} />
       {result.events.some((e) => e.type !== 'record.saved') && (

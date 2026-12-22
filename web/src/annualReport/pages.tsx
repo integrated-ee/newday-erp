@@ -372,8 +372,10 @@ function YearReport({
     clearMessages();
     const body = { definition, fiscalYearStart: start, on, expectedHash: file.sha256 };
     // Recording the same filing again while it waits for approval (or after no answer), also after leaving the page, is
-    // the same command: the same id, so the server answers the same approval and never records it twice (#812).
-    const key = JSON.stringify(body);
+    // the same command: the same id, so the server answers the same approval and never records it twice (#812). The
+    // filings recorded so far are part of it: once one more is recorded, recording the same file again is a new filing,
+    // with a new id (review 2 of #871).
+    const key = JSON.stringify([body, filings.length]);
     const payload = { commandId: filingIds.for(key), ...body };
     setBusy(true);
     try {

@@ -8,10 +8,12 @@ import { fakeClient, result } from '../test/fixtures';
 import { renderIn } from '../test/render';
 import { ShopFloorPage } from './ShopFloorPage';
 
-// #812, review of #871 (major 4): a shop floor booking held for approval. Posting the same booking again while it waits
-// (or after no answer) is the same command, with the same id, so the server answers the same approval; after a commit
-// the next identical booking is a new one, with a new id; a changed booking is a new command. From the reviewer's probe
-// (Probe.shop.test.tsx) with its assertions turned to the wanted behaviour.
+// #812, review of #871 (major 4): a shop floor booking held for approval. Posting the same booking again after no answer
+// is the same command, with the same id, so the server answers the same approval; after a commit the next identical
+// booking is a new one, with a new id; a changed booking is a new command. From the reviewer's probe
+// (Probe.shop.test.tsx) with its assertions turned to the wanted behaviour. The second review of #871 (major 2) changed
+// what follows a hold: Post stays off until an input is touched, and the booking after that is a new one
+// (ShopFloorPage.heldTouched.test.tsx); the first and last case here say so now.
 
 const session: { value: Session | null } = { value: null };
 vi.mock('../shell/session', () => ({ useSession: () => session.value }));
@@ -79,10 +81,11 @@ function setup(hold = true) {
 
 type User = ReturnType<typeof renderIn>['user'];
 
+/** Posts and waits until the answer is in (the button says "Post time" again; after a hold it stays off). */
 async function postTime(user: User, client: ReturnType<typeof fakeClient>, executes: number) {
   await user.click(screen.getByRole('button', { name: 'Post time' }));
   await waitFor(() => expect(client.execute).toHaveBeenCalledTimes(executes));
-  await waitFor(() => expect(screen.getByRole('button', { name: 'Post time' })).toBeEnabled());
+  await screen.findByRole('button', { name: 'Post time' });
 }
 
 async function twoHoursOnAssembly(user: User) {
@@ -94,18 +97,14 @@ async function twoHoursOnAssembly(user: User) {
 const WAITING = /Waiting for approval/;
 
 describe('#812 a shop floor booking held for approval', () => {
-  it('Post pressed again on the same booking while it waits: the same id and payload, the same approval', async () => {
+  it('held: Post stays off while it waits, until an input is touched (review 2 of #871)', async () => {
     const { client, server, user } = setup();
     await twoHoursOnAssembly(user);
     await postTime(user, client, 1);
     expect(await screen.findByText(WAITING)).toBeInTheDocument();
 
-    await postTime(user, client, 2);
-
-    const [a, b] = server.executedIds();
-    expect(b).toBe(a);
-    expect(server.executedBodies()[1]).toBe(server.executedBodies()[0]);
-    expect(await server.answers()).toEqual(['approval-1', 'approval-1']);
+    expect(screen.getByRole('button', { name: 'Post time' })).toBeDisabled();
+    expect(await server.answers()).toEqual(['approval-1']);
     expect(server.approvals.size).toBe(1);
   });
 
@@ -153,20 +152,18 @@ describe('#812 a shop floor booking held for approval', () => {
     expect(await server.answers()).toEqual(['no answer', 'approval-1']);
   });
 
-  it('rejected, then posted again: the refusal is told once, and the next post is a new command', async () => {
+  it('rejected, then the same work entered again: a new command, never the rejected id (review 2 of #871)', async () => {
     const { client, server, user } = setup();
     await twoHoursOnAssembly(user);
     await postTime(user, client, 1);
     await screen.findByText(WAITING);
     server.rejectAll();
 
+    await user.click(screen.getByRole('button', { name: '+2 h' }));
     await postTime(user, client, 2);
-    expect(await screen.findByText('Refused: approval.rejected')).toBeInTheDocument();
-    await postTime(user, client, 3);
 
-    const [a, b, c] = server.executedIds();
-    expect(b).toBe(a);
-    expect(c).not.toBe(a);
-    expect(await server.answers()).toEqual(['approval-1', 'approval.rejected', 'approval-2']);
+    const [a, b] = server.executedIds();
+    expect(b).not.toBe(a);
+    expect(await server.answers()).toEqual(['approval-1', 'approval-2']);
   });
 });

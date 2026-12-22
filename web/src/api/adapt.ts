@@ -803,9 +803,13 @@ export function adaptResult(raw: unknown, fallback: CommandResult['status'], com
         ? 'refused'
         : fallback;
   const approvalId = status === 'pending-approval' ? str(body.approvalId) : undefined;
+  // An answer from what the server keeps under the id (review 2 of #871): the plan-shaped body says so, a flat one too.
+  // Only a commit is kept so: what waits for approval, or was refused, is never a duplicate.
+  const duplicate = (status === 'committed' || status === 'simulated') && original.duplicate === true;
   return {
     status,
     ...(approvalId !== undefined ? { approvalId } : {}),
+    ...(duplicate ? { duplicate } : {}),
     commandId: str(body.commandId) ?? commandId,
     events: (Array.isArray(body.events) ? body.events : []).filter(isObject).map((e) => ({
       type: str(e.type) ?? '',

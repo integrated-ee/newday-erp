@@ -714,6 +714,12 @@ export interface CommandResult {
   status: 'committed' | 'simulated' | 'refused' | 'pending-approval';
   /** The approval the held command waits for (the queue item's id), only with `pending-approval`. */
   approvalId?: string;
+  /**
+   * True when the server answered from what it keeps (kernel idempotency, ADR 0001 point 6): this command id, or plan id,
+   * committed before with the same payload, and the answer is that commit's (a simulation's too, with the stored steps).
+   * Nothing ran again. A retry of what waits for approval is not a duplicate (review 2 of #871).
+   */
+  duplicate?: boolean;
   commandId: string;
   events: EventSummary[];
   journalLines: JournalLine[];

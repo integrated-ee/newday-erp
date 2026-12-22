@@ -21,11 +21,14 @@ export interface HeldCommand {
  * measured them on the kernel: a command id is kept with the payload it was executed with (without its provenance); the
  * same id with another payload is refused (`kernel.command-id-reused`) by simulate and execute; a rejected approval
  * refuses its command (`approval.rejected`); while it waits, simulate answers as usual and execute answers the same
- * approval; once approved, execute answers committed, and so does a retry of a committed command. A new id with the same
- * payload is a new command: a second approval.
+ * approval (no duplicate); once approved, execute answers committed, and so does a retry of a committed command, both
+ * from what the server keeps: `duplicate`, and a simulation of a committed id too (review 2 of #871). A new id with the
+ * same payload is a new command: a second approval.
  *
  * `hold` says which executes a policy rule holds (all, by default); the others commit with `committed`.
- * `failNextExecute` makes the next execute get no answer at all (a network failure).
+ * `failNextExecute` makes the next execute get no answer at all (a network failure before the server got it);
+ * `loseNextAnswer` lets the server do it and loses the answer on the way back; `failNextSimulate` fails the next
+ * simulation (review 2 of #871).
  */
 export function approvalServer(
   client: Client,
@@ -38,6 +41,8 @@ export function approvalServer(
   const approvals = new Map<string, HeldCommand>();
   const done = new Map<string, { payload: string; result: CommandResult }>();
   let failNext = false;
+  let loseNext = false;
+  let failNextSimulation = false;
   const bare = (payload: CommandPayload) => {
     const { provenance: _omitted, ...rest } = payload as Record<string, unknown>;
     return JSON.stringify(rest);
@@ -58,21 +63,35 @@ export function approvalServer(
     return null;
   };
 
-  client.simulate.mockImplementation(
-    async (command, payload) =>
-      check(payload) ?? options.simulated?.(command, payload) ?? result({ status: 'simulated', commandId: String(payload.commandId) }),
-  );
-  client.execute.mockImplementation(async (command, payload) => {
-    if (failNext) {
-      failNext = false;
+  /** What a person's approval committed (the approval runs the command; the result is kept from then on). */
+  const approvedCommit = (command: string, payload: CommandPayload) => {
+    const id = String(payload.commandId);
+    const kept = done.get(id);
+    if (kept) return kept.result;
+    const committed = options.committed?.(command, payload) ?? result({ status: 'committed', commandId: id });
+    done.set(id, { payload: bare(payload), result: committed });
+    return committed;
+  };
+  client.simulate.mockImplementation(async (command, payload) => {
+    if (failNextSimulation) {
+      failNextSimulation = false;
       throw new TypeError('Failed to fetch');
     }
     const refused = check(payload);
     if (refused) return refused;
     const id = String(payload.commandId);
+    const kept = done.get(id)?.result ?? (approvals.get(id)?.status === 'approved' ? approvedCommit(command, payload) : undefined);
+    if (kept) return { ...kept, status: 'simulated', duplicate: true, numbers: kept.numbers.map((n) => ({ ...n, preview: true })) };
+    return options.simulated?.(command, payload) ?? result({ status: 'simulated', commandId: id });
+  });
+  const answer = (command: string, payload: CommandPayload): CommandResult => {
+    const refused = check(payload);
+    if (refused) return refused;
+    const id = String(payload.commandId);
     const kept = done.get(id);
-    if (kept) return kept.result;
+    if (kept) return { ...kept.result, duplicate: true };
     const approval = approvals.get(id);
+    if (approval?.status === 'approved') return { ...approvedCommit(command, payload), duplicate: true };
     if (approval?.status === 'pending') return result({ status: 'pending-approval', commandId: id, approvalId: approval.id });
     if (!approval && (options.hold?.(command, payload) ?? true)) {
       const held: HeldCommand = {
@@ -89,15 +108,40 @@ export function approvalServer(
     const committed = options.committed?.(command, payload) ?? result({ status: 'committed', commandId: id });
     done.set(id, { payload: bare(payload), result: committed });
     return committed;
+  };
+  client.execute.mockImplementation(async (command, payload) => {
+    if (failNext) {
+      failNext = false;
+      throw new TypeError('Failed to fetch');
+    }
+    const answered = answer(command, payload);
+    if (loseNext) {
+      loseNext = false;
+      throw new TypeError('Failed to fetch');
+    }
+    return answered;
   });
 
-  const decide = (status: 'approved' | 'rejected') => approvals.forEach((a) => a.status === 'pending' && (a.status = status));
+  // A person's approval runs the command then (the kernel commits it as the approver decides), so what it does is there
+  // before anyone sends it again.
+  const decide = (status: 'approved' | 'rejected') =>
+    approvals.forEach((a) => {
+      if (a.status !== 'pending') return;
+      a.status = status;
+      if (status === 'approved') approvedCommit(a.command, JSON.parse(a.payload) as CommandPayload);
+    });
   return {
     approvals,
     approveAll: () => decide('approved'),
     rejectAll: () => decide('rejected'),
     failNextExecute: () => {
       failNext = true;
+    },
+    loseNextAnswer: () => {
+      loseNext = true;
+    },
+    failNextSimulate: () => {
+      failNextSimulation = true;
     },
     /** The command id of each execute, in order. */
     executedIds: () => client.execute.mock.calls.map(([, payload]) => String(payload.commandId)),

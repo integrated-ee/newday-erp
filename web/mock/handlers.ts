@@ -697,10 +697,11 @@ export class MockServer {
       if (sent !== undefined && sent !== fingerprintOf(companyId, name, payload)) return { status: 422, body: result('refused', commandId, { errors: [reusedIdError(commandId)] }) };
       const waiting = this.held.get(commandId);
       if (waiting?.status === 'rejected') return { status: 422, body: result('refused', commandId, { errors: [rejectedError(waiting.reason ?? 'other')] }) };
-      // A committed command id answers with what it committed, a simulation too (as a duplicate, nothing runs again).
+      // A committed command id answers with what it committed, a simulation too: a duplicate, nothing runs again. A retry
+      // of what waits answers the same approval, and is no duplicate (the kernel's Retried: nothing is kept yet).
       const done = this.committed.get(commandId);
-      if (done) return { status: 200, body: simulate ? { ...done, status: 'simulated' } : done };
-      if (!simulate && waiting?.status === 'pending') return { status: 200, body: { ...waiting.answer, duplicate: true } };
+      if (done) return { status: 200, body: simulate ? { ...done, status: 'simulated', duplicate: true } : { ...done, duplicate: true } };
+      if (!simulate && waiting?.status === 'pending') return { status: 200, body: { ...waiting.answer, duplicate: false } };
       const elsewhere = this.pendingElsewhere(commandId, commandId);
       if (elsewhere) return { status: 422, body: result('refused', commandId, { errors: [elsewhere] }) };
 
@@ -885,7 +886,7 @@ export class MockServer {
     const done = this.committedPlans.get(planId);
     if ((held && held.key !== key) || (done && done.key !== key)) return refuse([reusedIdError(planId)]);
     if (held?.status === 'rejected') return refuse([rejectedError(held.reason ?? 'other')]);
-    if (held?.status === 'pending') return { status: 200, body: { ...held.answer, mode, duplicate: !simulate } };
+    if (held?.status === 'pending') return { status: 200, body: { ...held.answer, mode, duplicate: false } };
     if (done) return { status: 200, body: { ...done.answer, mode, committed: !simulate, duplicate: true } };
 
     // Every committed command id is a key too (as in the kernel): a plan of steps that all committed answers with them;

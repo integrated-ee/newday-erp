@@ -44,10 +44,34 @@ export function landingAfterCommit(
   const target = (origin && !drew && targets.find((x) => x.entity === origin.entity && x.id === origin.id)) || targets[0];
   if (!target) return null;
   const number = result.numbers.find((n) => !n.preview)?.number;
+  // An answer from what the server keeps (a retry of what an earlier send, or an approval, committed): it says that
+  // nothing new was done (review 2 of #871).
+  if (result.duplicate === true) return { ...savedLanding(target.entity, target.id), notice: duplicateNotice(number, result.journalLines.length > 0) };
   if (!number) return savedLanding(target.entity, target.id);
   const notice: LocalizedText =
     result.journalLines.length > 0 ? { en: `Posted ${number}`, et: `Kinnitatud ${number}` } : { en: `Saved ${number}`, et: `Salvestatud ${number}` };
   return { ...savedLanding(target.entity, target.id), notice };
+}
+
+/** The notice of a commit the server answered from what it keeps: done before, nothing new now. */
+function duplicateNotice(number: string | undefined, posted: boolean): LocalizedText {
+  if (number && posted) return { en: `Already posted as ${number}; nothing new was posted`, et: `Juba kinnitatud numbriga ${number}; uut ei kinnitatud` };
+  if (number) return { en: `Already saved as ${number}; nothing new was saved`, et: `Juba salvestatud numbriga ${number}; uut ei salvestatud` };
+  return { en: 'Already saved; nothing new was saved', et: 'Juba salvestatud; uut ei salvestatud' };
+}
+
+/**
+ * The landing of a commit sent after an earlier send of the same form got no answer and was not found committed (review 2
+ * of #871): its notice adds that the earlier one may still wait for a person's approval.
+ */
+export function withEarlierMayWait(landing: CommitLanding): CommitLanding {
+  return {
+    ...landing,
+    notice: {
+      en: `${landing.notice.en}. What you sent before, whose answer was lost, may still wait for approval: see the queue`,
+      et: `${landing.notice.et}. Varem saadetu, mille vastus kadus, võib veel kinnitamist oodata: vaata töölauda`,
+    },
+  };
 }
 
 /**

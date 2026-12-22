@@ -126,8 +126,10 @@ export function VatPeriodView({ detail, onReread }: { detail: TaxPeriodDetail; o
       ...(needsConfirmation ? { confirmedWarnings: confirmKeys } : {}),
     };
     // Filing the same return again while it waits for approval (or after no answer) is the same command: the same id,
-    // so the server answers the same approval instead of a second filing (#812, commandIds.ts).
-    const key = JSON.stringify([name, body]);
+    // so the server answers the same approval instead of a second filing (#812, commandIds.ts). The filings recorded so
+    // far are part of it: once one more is recorded (a filing approved, then rejected by the authority), filing the same
+    // file again is a new filing, with a new id (review 2 of #871).
+    const key = JSON.stringify([name, body, detail.filings.length]);
     const payload = { commandId: filingIds.for(key), ...body };
     setRefusal(null);
     setWaiting(null);
