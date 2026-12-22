@@ -229,9 +229,10 @@ of an audit record for each subject the step names (the subjects whose `person-d
 PD13) and seals data of, with the **key kind of the data the step itself seals** for that subject: the document key when
 it seals document data (a posting, a document), else the master key (orchestrator decision of 2 Dec: no key is created
 and no key fetched for a reason alone, PD12, PD63); associated data `{kind}:{id}/provenance.reason`
-(`provenance.sources[i].label`). With several subjects it seals under each in turn (subjects ordered by kind, then id,
-ordinal), so erasing any of them makes the text unreadable; the audit trail of a posted correction thus follows the
-posting's own retention. **Journal party exception (re-review M-C):** a step that posts a journal line whose party is
+(`provenance.sources[i].label`). With several subjects it seals the text once with a key they share (subjects ordered
+by kind, then id, ordinal; the `pd2:` form of [provenance-shared-key](provenance-shared-key.md), #811, erratum; before
+it, under each in turn), so erasing any of them makes the text unreadable; the audit trail of a posted correction thus
+follows the posting's own retention. **Journal party exception (re-review M-C):** a step that posts a journal line whose party is
 a subject seals its reason and labels with that subject's **document key** even when it seals no data of the subject
 (a manual `journal.post` with a party line, a payment, a refund): the line keeps the posting in the subject's retention.
 A step that seals nothing of anyone and posts to no subject's party keeps its reason in plaintext: it is
@@ -278,7 +279,9 @@ text and the file stays the source. **Reason text**: a reason made only of white
 characters (U+200B–U+200D, U+2060, U+FEFF) counts as no reason, in the kernel and on the wire; control characters other
 than line breaks and tabs, and bidirectional embedding, override and isolate controls (U+202A–U+202E, U+2066–U+2069), are
 refused on the wire (`provenance.invalid-reason`, rule `plain-text`); a reason must also hold at least one letter or digit
-(on the wire; the kernel counts a reason without one as none).
+(on the wire; the kernel counts a reason without one as none). A reason that has a sealed form (`pd1:` or `pd2:`) is
+refused too (`provenance.invalid-reason`, rule `plain-text`), on REST, MCP, uploads, reason members and schedules; a
+label that has one is stored `[erased]` (erratum, [provenance-shared-key](provenance-shared-key.md) decision 3, #811).
 
 | # | Given | When | Then |
 | --- | --- | --- | --- |
