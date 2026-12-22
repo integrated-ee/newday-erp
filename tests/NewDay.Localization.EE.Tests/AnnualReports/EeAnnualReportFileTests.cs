@@ -209,4 +209,62 @@ public sealed class EeAnnualReportFileTests
         Assert.Null(result.File);
         Assert.Equal([EeAnnualReportTests.RegistryCodeInvalid], Codes(result.Errors));
     }
+
+    [Fact]
+    public async Task A_fiscal_year_from_july_to_june_is_named_by_the_year_it_ends_in_and_keeps_its_own_dates()
+    {
+        var year = new AnnualReportYear(new DateOnly(2026, 7, 1), new DateOnly(2027, 6, 30));
+
+        var result = Write(Input(await OfferedDefinition(), Ee2Mapped, Ee2Mapped, year: year), TestPortal);
+
+        Assert.Empty(Codes(result.Errors));
+        Assert.NotNull(result.File);
+        Assert.Equal("aastaaruanne-12345678-2027.xbrl", result.File.FileName);
+        Assert.Equal(
+            ["CY 2026-07-01 2027-06-30", "CY_END 2027-06-30", "PY 2025-07-01 2026-06-30", "PY_END 2026-06-30"],
+            XDocument.Parse(result.File.Content).Root!.Elements(Xbrli + "context")
+                .Select(c => $"{(string?)c.Attribute("id")} {string.Join(' ', c.Element(Xbrli + "period")!.Elements().Select(e => e.Value))}")
+                .Order(StringComparer.Ordinal));
+    }
+
+    [Fact]
+    public async Task Spaces_around_a_registry_code_are_not_written()
+    {
+        var result = Write(Input(await OfferedDefinition(), Ee2Mapped, registryCode: " 12345678 "), TestPortal);
+
+        Assert.Empty(Codes(result.Errors));
+        Assert.NotNull(result.File);
+        Assert.Equal("aastaaruanne-12345678-2026.xbrl", result.File.FileName);
+        var identifiers = XDocument.Parse(result.File.Content, LoadOptions.PreserveWhitespace).Descendants(Xbrli + "identifier").ToArray();
+        Assert.Equal(2, identifiers.Length);
+        Assert.All(identifiers, i => Assert.Equal("12345678", i.Value));
+    }
+
+    [Theory]
+    [InlineData(null, EeAnnualReportTests.RegistryCodeRequired, "registry-code-required")]
+    [InlineData("", EeAnnualReportTests.RegistryCodeRequired, "registry-code-required")]
+    [InlineData("   ", EeAnnualReportTests.RegistryCodeRequired, "registry-code-required")]
+    [InlineData("1234567", EeAnnualReportTests.RegistryCodeInvalid, "registry-code-valid")]
+    [InlineData("1234567X", EeAnnualReportTests.RegistryCodeInvalid, "registry-code-valid")]
+    public async Task EE4_a_blank_registry_code_is_missing_and_each_error_has_its_rule(string? registryCode, string code, string rule)
+    {
+        // [SCENARIO] EE4, the rules and the blank codes.
+        var result = Write(Input(await OfferedDefinition(), Ee2Mapped, registryCode: registryCode), TestPortal);
+
+        Assert.Null(result.File);
+        var error = Assert.Single(result.Errors);
+        Assert.Equal((code, "registrationNumber", rule), (error.Code, error.Field, error.Rule));
+    }
+
+    [Fact]
+    public async Task EE12_missing_portal_values_are_separated_by_a_comma_and_a_space()
+    {
+        // [SCENARIO] EE12, with two of the three values missing, in the spec's order.
+        var result = Write(Input(await OfferedDefinition(), Ee2Mapped), new EstonianAnnualReportPortalValues("", "application/xml", ""));
+
+        Assert.Null(result.File);
+        var error = Assert.Single(result.Errors);
+        Assert.Equal(EeAnnualReportTests.FormatUnconfirmed, error.Code);
+        Assert.Equal("entity-scheme, extension", Arg(error, "missing"));
+    }
 }
