@@ -1,8 +1,9 @@
 // The live environment's apps: `server` (NewDay.Server: REST, MCP, token service) at api.live.newdayerp.com,
 // `web` (the static web app behind nginx) at live.newdayerp.com, `gotenberg` (PDF rendering, reachable
-// only from the other apps), the `migrate` job that brings the database up to date as the owner role and
-// the `dbinit` job that gives the app role its rights in the key database. Secrets are Key Vault
-// references read by each workload's own managed identity.
+// only from the other apps), the `migrate` job that brings the database up to date as the owner role,
+// the `dbinit` job that gives the app role its rights in the key database, and two jobs about projections:
+// `check-new-projections`, which a release asks, and `rebuild-projections`, which a person runs. Secrets are
+// Key Vault references read by each workload's own managed identity.
 param location string
 param tags object
 param environmentName string
@@ -20,7 +21,7 @@ param ownerLogin string
 param databaseName string
 param keysDatabaseName string
 
-@description('Image of the server and the migration job, e.g. <registry>/newday-server:<sha>.')
+@description('Image of the server and of the jobs that run a mode of it, e.g. <registry>/newday-server:<sha>.')
 param serverImage string
 
 @description('Image of the web app, e.g. <registry>/newday-web:<sha>.')
@@ -421,6 +422,109 @@ resource dbinit 'Microsoft.App/jobs@2024-03-01' = {
       ]
     }
   }
+}
+
+// The two projection jobs run a mode of the server's image that signs in as the app role, like the server
+// (#826, src/NewDay.Host/ProjectionModes.cs). They get only the settings their mode reads. So an older image,
+// which knows neither mode and would start the server instead, stops at once for want of the token service's
+// certificates, before it opens a connection: it cannot pass for an answer.
+var appRoleSecrets = [
+  { name: 'db-app-password', keyVaultUrl: '${kvSecret}db-app-password', identity: migrateIdentityId }
+]
+var appRoleEnv = [
+  { name: 'ASPNETCORE_ENVIRONMENT', value: 'Staging' }
+  { name: 'ConnectionStrings__newday', value: '${database};Username=${appRole}' }
+  { name: 'PGPASSWORD', secretRef: 'db-app-password' }
+]
+
+// Would the first start of a new version build a projection or a list index on this database? release.sh asks
+// before it starts one, because the old server must stop first if so (infra/README.md, live, "New
+// projections"). Only reads. No retries: one run, one answer.
+resource checkNewProjections 'Microsoft.App/jobs@2024-03-01' = {
+  name: 'check-new-projections'
+  location: location
+  tags: tags
+  identity: {
+    type: 'UserAssigned'
+    userAssignedIdentities: { '${migrateIdentityId}': {} }
+  }
+  properties: {
+    environmentId: environment.id
+    workloadProfileName: 'Consumption'
+    configuration: {
+      triggerType: 'Manual'
+      manualTriggerConfig: { parallelism: 1, replicaCompletionCount: 1 }
+      replicaTimeout: 600
+      replicaRetryLimit: 0
+      registries: [ { server: registryServer, identity: migrateIdentityId } ]
+      secrets: appRoleSecrets
+    }
+    template: {
+      containers: [
+        {
+          name: 'check-new-projections'
+          image: serverImage
+          args: [ 'check-new-projections' ]
+          resources: { cpu: json('0.5'), memory: '1Gi' }
+          env: concat(appRoleEnv, [
+            // Azure shows a job's log only while the job runs: it stays up this long after its answer, so that
+            // release.sh gets to read it.
+            { name: 'CheckNewProjections__HoldSeconds', value: '60' }
+          ])
+        }
+      ]
+    }
+  }
+}
+
+// Builds every projection and list index again from the books, after an old server committed beside a new one.
+// Run by hand while the server is stopped (infra/README.md, live, "New projections"); release.sh never runs it.
+// It starts the kernel as the server does, so it needs the erasure log, which expects one writer. A rebuild
+// holds the whole event log in memory: twice the server's.
+resource rebuildProjections 'Microsoft.App/jobs@2024-03-01' = {
+  name: 'rebuild-projections'
+  location: location
+  tags: tags
+  identity: {
+    type: 'UserAssigned'
+    userAssignedIdentities: { '${migrateIdentityId}': {} }
+  }
+  properties: {
+    environmentId: environment.id
+    workloadProfileName: 'Consumption'
+    configuration: {
+      triggerType: 'Manual'
+      manualTriggerConfig: { parallelism: 1, replicaCompletionCount: 1 }
+      replicaTimeout: 3600
+      replicaRetryLimit: 0
+      registries: [ { server: registryServer, identity: migrateIdentityId } ]
+      secrets: appRoleSecrets
+    }
+    template: {
+      containers: [
+        {
+          name: 'rebuild-projections'
+          image: serverImage
+          args: [ 'rebuild-projections' ]
+          resources: { cpu: json('1.0'), memory: '2Gi' }
+          env: concat(appRoleEnv, [
+            { name: 'PersonalData__ErasureLogDirectory', value: '/data/erasure-log' }
+          ])
+          volumeMounts: [ { volumeName: 'erasure-log', mountPath: '/data/erasure-log' } ]
+        }
+      ]
+      volumes: [
+        {
+          name: 'erasure-log'
+          storageType: 'AzureFile'
+          storageName: 'erasure-log'
+          // As app.bicep mounts it into the server.
+          mountOptions: 'uid=${appUserId},gid=${appUserId},dir_mode=0700,file_mode=0600,nobrl,mfsymlinks,cache=strict'
+        }
+      ]
+    }
+  }
+  dependsOn: [ shares ]
 }
 
 output apiUrl string = apiOrigin

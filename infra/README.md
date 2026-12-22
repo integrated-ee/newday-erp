@@ -323,9 +323,10 @@ Everything is in `rg-newdayerp-live-ne` (North Europe), apart from the DNS recor
 Log Analytics (30 days, 1 GB/day cap), Key Vault (RBAC, purge protection), a storage account (ZRS) with two
 file shares, a Recovery Services vault that backs the shares up, the Container Apps environment
 `cae-newdayerp-live` (consumption), a container registry (ACR Basic, separate from dev's), one managed
-identity per workload, PostgreSQL, the container apps `server`, `web` and `gotenberg`, the jobs `migrate`
-and `dbinit`, managed certificates and a monthly budget; with `privateNetwork`, also a virtual network
-and a private DNS zone.
+identity per workload, PostgreSQL, the container apps `server`, `web` and `gotenberg`, the jobs `migrate`,
+`dbinit`, `check-new-projections` and `rebuild-projections` (the last two with `migrate`'s identity),
+managed certificates and a monthly budget; with `privateNetwork`, also a virtual network and a private DNS
+zone.
 
 The region and the group's name are `location` and `resourceGroupName` in `main.bicepparam`, and the
 scripts read them from that file too (`infra/live/place.sh`), so they are said once. Both are fixed once
@@ -335,7 +336,7 @@ the environment is deployed: nothing moves between regions.
   35 days of point-in-time restore, patching from Saturday 22:00 UTC (Sunday 00:00 or 01:00 in Tallinn).
   Always on. Two databases: `newday` (the books and the identity store) and `newday_keys` (the
   personal-data key store). B1ms allows 50 connections, 35 of them for the apps; the server holds about
-  14 when idle, and during a release two server processes overlap for a short time. If
+  14 when idle, and during most releases two server processes overlap for a short time. If
   `53300 too many clients` ever shows in the logs, set `postgresSku = 'Standard_B2s'` in
   `main.bicepparam` and deploy (a restart of about a minute, about 39 more a month: B2s is 52.6 in North
   Europe).
@@ -453,8 +454,8 @@ deployed yet (then run it from a clean checkout of a commit that passed CI on `m
 and files git does not know are refused, `main.bicepparam` included) or when the registry cannot fetch a
 third-party image itself (below). It deploys the base, creates any missing secret and certificate in Key
 Vault (never printed), imports the third-party images, deploys the rest with the images that are running
-(or `SERVER_IMAGE`/`WEB_IMAGE`), and runs `release.sh` (migrations, key database rights, rollout, health
-check). On the very first deployment the database and the jobs are created and migrated before the
+(or `SERVER_IMAGE`/`WEB_IMAGE`), and runs `release.sh` (migrations, key database rights, the question about
+new projections, rollout, health check). On the very first deployment the database and the jobs are created and migrated before the
 server is: the server cannot start without its role and tables. Lasting choices (`location`,
 `resourceGroupName`, `privateNetwork`, `postgresSku`, `postgresServerName`, `serverMinReplicas`,
 `allowedIpRanges`) go in `main.bicepparam`.
@@ -480,7 +481,117 @@ bash infra/live/release.sh <server-image> <web-image>
 ```
 
 `release.sh` prints the time just before it migrates: the point to restore to if the release goes wrong.
-It fails unless the new revisions are the ones running.
+It fails unless the new revisions are the ones running. It needs the `containerapp` extension of `az`
+(`az extension add --name containerapp`) and says so when that is missing.
+
+### New projections
+
+The server keeps tables that are computed from the books (projections and list indexes). When a version adds
+one, its first start builds it, once. What an old server saves after that is missing from it, and nothing
+notices (#826). Most versions add none, and then the old server answers until the new one is ready. So after
+the migration `release.sh` asks the new version what its first start would build, with the job
+`check-new-projections`:
+
+| Answer | What `release.sh` does |
+| --- | --- |
+| Nothing | Rolls over without interruption |
+| Names | Prints them, stops the old server, waits until it is gone and starts the new one. The API does not answer in between; how long that takes is not measured yet |
+| It cannot tell | Ends there, with nothing stopped or rolled |
+
+The job signs in as the server's role and only reads. `deploy.sh` creates it, so the first release that asks
+goes through `deploy.sh`.
+
+**It cannot tell** when the job fails or its whole answer cannot be read from its log; the script prints what
+it could read. The database is migrated by then, and if that raised its schema, the old server cannot start
+again after it next sleeps. So do not leave it there: run the release again, or run it without the question.
+It then always stops the old server first:
+
+```
+bash infra/live/release.sh --stop-old-server <server-image> <web-image>
+```
+
+Use this option also for a version that removes a projection, and for going back to an older version: the
+question does not see those (#877).
+
+**A release that fails after the old server stopped** leaves the books without a server until one runs again.
+The script then prints both ways out:
+
+- **Go on**: put right what failed and run the same release again. Every step can be repeated, and a server of
+  the new version that already runs is not stopped. If the script says that the live apps are stopped, start
+  `server` first ("Stop and tear down" below).
+- **Go back**: `release.sh --stop-old-server` with the two images that ran before; the script prints them. The
+  older version's migration refuses a database whose schema is already newer. Then only going on helps, or
+  a restore ("Restore" below).
+
+**Building everything again by hand.** If an old server did save something beside a new one, for example
+after a release made in some other way, the job `rebuild-projections` builds every projection and list index
+again from the books. It is one transaction, so a run that fails changes nothing. Nothing else may write
+meanwhile (the erasure log expects one writer too), so `server` is stopped for it:
+
+```
+rg=rg-newdayerp-live-ne
+az_() { az "$@" --subscription "$AZURE_SUBSCRIPTION_ID"; }
+server() { az rest --method post --url "https://management.azure.com/subscriptions/$AZURE_SUBSCRIPTION_ID/resourceGroups/$rg/providers/Microsoft.App/containerApps/server/$1?api-version=2024-03-01"; }
+
+image="$(az_ containerapp show -n server -g $rg --query "properties.template.containers[0].image" -o tsv)"
+az_ containerapp job update -n rebuild-projections -g $rg --image "$image" -o none    # the version that runs
+server stop
+run="$(az_ containerapp job start -n rebuild-projections -g $rg --query name -o tsv)"
+az_ containerapp job execution show -n rebuild-projections -g $rg --job-execution-name "$run" --query properties.status -o tsv
+server start
+```
+
+Repeat the last but one until it says `Succeeded`. If it says `Failed`, the reason is in Log Analytics; the
+projections are as they were, and `server` can start all the same.
+
+**None of this has run on Azure yet.** The scripts' logic is tested against a fake `az` only
+(`tools/test-release-projections.sh`, `tools/test-release-projection-steps.sh`), and the template with the two
+jobs has not even been compiled. So before the first live release that asks, it is tried on dev, by Villem or
+on Villem's word. dev's template has no such job (#877), so it is made by hand and removed afterwards. In
+bash, from a checkout of the version to try, while dev's database runs ("Office hours" above):
+
+```
+az bicep build -f infra/live/main.bicep --stdout > /dev/null && echo "the template compiles"
+
+rg=rg-newdayerp-dev sub="$AZURE_SUBSCRIPTION_ID"
+az_() { az "$@" --subscription "$sub"; }
+bash infra/dev/build-images.sh <tag>                    # prints the server image, then the web image
+server_image=<server-image> web_image=<web-image>
+az_ containerapp job update -n migrate -g $rg --image "$server_image" -o none
+az_ containerapp job start -n migrate -g $rg -o none    # wait until it has succeeded
+
+identity="$(az_ identity show -n id-newdayerp-dev-migrate -g $rg --query id -o tsv)"
+vault="$(az_ keyvault list -g $rg --query "[0].name" -o tsv)"
+database="$(az_ containerapp show -n server -g $rg --query "properties.template.containers[0].env[?name=='ConnectionStrings__newday'].value | [0]" -o tsv)"
+az_ containerapp job create -n check-new-projections -g $rg --environment cae-newdayerp-dev \
+  --trigger-type Manual --parallelism 1 --replica-completion-count 1 --replica-retry-limit 0 --replica-timeout 600 \
+  --image "$server_image" --args check-new-projections --cpu 0.5 --memory 1Gi \
+  --mi-user-assigned "$identity" --registry-identity "$identity" --registry-server "${server_image%%/*}" \
+  --secrets "db-app-password=keyvaultref:https://$vault.vault.azure.net/secrets/db-app-password,identityref:$identity" \
+  --env-vars ASPNETCORE_ENVIRONMENT=Staging "ConnectionStrings__newday=$database" \
+    PGPASSWORD=secretref:db-app-password CheckNewProjections__HoldSeconds=60 -o none
+
+# The steps of release.sh themselves, on dev:
+eval "$(sed -nE '/^(new_projections|projection_answer|old_server_revisions|stop_old_server)\(\)/,/^}/p' infra/live/release.sh)"
+new_projections "$server_image"; echo "answer $?"
+stop_old_server; echo "stopped $?"
+az_ containerapp show -n server -g $rg --query properties.runningStatus -o tsv
+bash infra/dev/release.sh "$server_image" "$web_image"
+new_projections "$server_image"; echo "answer $?"
+
+az_ containerapp job delete -n check-new-projections -g $rg --yes
+```
+
+What it has to show, because `release.sh` relies on it and only Azure can tell:
+
+1. The first question prints names and `answer 3`, when dev ran a version from before a new projection: the
+   job's log can be read while the job runs, the answer is in it in one piece, and a job whose program ends
+   with 3 counts as `Failed`. The second prints `answer 0`.
+2. `stopped 0`: the only active revision can be deactivated, and the number of its replicas then falls to 0.
+3. The app is not `Stopped` after that; otherwise `release.sh` would refuse to go on after a failure.
+4. dev's own release then brings up the new version, although no revision was active.
+5. `az containerapp revision activate` starts a deactivated revision again. That is how going back works when
+   the new version never came up; try it between the stop and dev's release.
 
 ### Restore
 
