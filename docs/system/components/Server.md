@@ -110,9 +110,9 @@ and no configuration key changes the clock. The demo company seed now asks the h
   them again from the books, and refuses to delete one that its version does not know. What they print and which other
   settings they read is in [Host](Host.md) (`ProjectionModes`). `infra/live/release.sh` asks the new image after its
   migration, and stops the old server before it starts the new one when the answer is 3, because what an old server
-  commits after such a build is missing from it. It asks again once the new server answers; then nothing may be left. A
-  person runs the rebuild, with the server stopped, when an old server did commit beside a new one, or when the first
-  build takes longer than Azure waits for a server to answer
+  commits after such a build is missing from it. It asks again once the new server answers; then nothing may be left, and
+  after every release no old server may run any more. A person runs the rebuild, with the server stopped, when an old
+  server did commit beside a new one, or when the first build takes longer than Azure waits for a server to answer
   ([infra/README.md](../../../infra/README.md), live, "New projections").
 - **Docker** (`src/NewDay.Server/Dockerfile`, build context the repository root): .NET 10 SDK publish, then the
   `aspnet:10.0` runtime image as the non-root `app` user on port 8080. `dotnet NewDay.Server.dll migrate` runs the

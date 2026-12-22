@@ -69,7 +69,8 @@ number) or a second read the UI asks separately (wrong: agents would not see it 
    (`PostgresKernel.PendingProjectionBuildsAsync`). Nothing: the old server answers until the new one is ready.
    Something: the old server stops before the new one starts. No clear answer: the release ends with nothing stopped or
    rolled. Once the new server answers, the release asks again and nothing may be left to build, because an old server
-   that starts after it forgets what it does not know (ADR 0015 item 4). Where an old server did save beside a new one,
+   that starts after it forgets what it does not know (ADR 0015 item 4). Then no old server may run any more, also after
+   a release that built nothing. Where an old server did save beside a new one,
    run `NewDay.Server rebuild-projections`
    (`RebuildProjectionsAsync`) after the last old server has stopped; it refuses to forget what its own version does not
    know, so an older image started by mistake does no harm. The question does not see a projection that a

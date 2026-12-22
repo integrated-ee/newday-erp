@@ -508,8 +508,15 @@ the migration `release.sh` asks the new version what its first start would build
 | Names | Prints them, stops the old server, waits until it is gone (that can take five minutes) and starts the new one. The API does not answer in between; how long that takes is not measured yet |
 | It cannot tell | Ends there, with nothing stopped or rolled |
 
-Once the new server answers, the script asks again, and then nothing may be left to build. If something is, an
-old server has started after the new one and removed it. The release then fails and says what to do.
+Once the new server answers, every release checks two more things. If one is wrong, or the script cannot tell,
+the release fails and says what to do. The new server goes on answering meanwhile.
+
+- **Nothing is left to build.** The script asks the new version again. If something is left, an old server has
+  started after the new one and removed it.
+- **No old server runs.** The new revision must be the only active one. Azure deactivates an old one by itself
+  when the script did not stop it, and gets five minutes for that. When one stays active, the way on depends on
+  what may be missing: `--stop-old-server` (below) if the new version built nothing, and otherwise the rebuild
+  by hand (also below).
 
 The job signs in as the server's role and only reads. `deploy.sh` creates it, so the first release that asks
 goes through `deploy.sh` with the new images ("Deploy or update" above).
@@ -525,7 +532,9 @@ bash infra/live/release.sh --stop-old-server <server-image> <web-image>
 
 Use this option also for a version that removes a projection, and for going back to an older version: the
 question does not see those (#877). And use it for a version whose migration fills a table from the books:
-otherwise the old server still saves while that runs, and the table can miss it (#877 names the tables).
+otherwise the old server still saves while that runs, and the table can miss it (#877 names the tables). An
+image from before #826 cannot answer the question that comes at the end; with this option the script then only
+warns.
 
 **A release that fails or is interrupted after the old server stopped** leaves the books without a server
 until one runs again. The script then prints both ways out, also after Ctrl-C:
@@ -625,7 +634,7 @@ az_ containerapp job create -n check-new-projections -g $rg --environment cae-ne
     PGPASSWORD=secretref:db-app-password CheckNewProjections__HoldSeconds=60 -o none
 
 # The steps of release.sh themselves, on dev:
-own="" worked="" old_server_image=""
+keep="" worked=""
 on_signal_exit() { :; }
 eval "$(sed -nE '/^(server_revisions|old_server_revisions|stop_old_server|ask_image|new_projections|projection_answer)\(\)/,/^}/p' infra/live/release.sh)"
 ready() { az_ containerapp show -n server -g $rg --query properties.latestReadyRevisionName -o tsv; }
@@ -640,6 +649,11 @@ new_projections "$server_image"; echo "answer $?"
 stop_old_server; echo "stopped $?"                      # the new one now: dev's images are named by a tag
 az_ containerapp revision activate -n server -g $rg --revision <the revision it just deactivated> -o none
 curl --max-time 60 https://api.dev.newdayerp.com/health # repeat until it answers
+
+# A new revision while the old one runs, as in most releases; then the setting is taken away again:
+az_ containerapp update -n server -g $rg --set-env-vars TRY_826=1 -o none
+ready; server_revisions                                 # repeat until only the new one is True: how long does it take?
+az_ containerapp update -n server -g $rg --remove-env-vars TRY_826 -o none
 
 az_ containerapp job delete -n check-new-projections -g $rg --yes
 ```
@@ -662,6 +676,9 @@ What it has to show, because `release.sh` relies on it and only Azure can tell:
    relies on it to tell which server worked last.
 6. A deactivated revision answers again after `revision activate`. `release.sh` needs that to go back when the
    new version never came up.
+7. When nothing is stopped, the old revision is `False` within five minutes after `ready` names the new one. If
+   Azure takes longer, every release on live ends with "An old server runs beside the new one", although nothing
+   is wrong.
 
 ### Restore
 

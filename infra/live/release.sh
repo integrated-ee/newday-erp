@@ -14,7 +14,8 @@
 # commits after that is missing from it (#826). So after the migration the new image is asked what its
 # first start would build. If anything, the old server stops before the new one starts: a short
 # interruption. If the image cannot tell, nothing is stopped or rolled (infra/README.md, live, "New
-# projections"). Once the new server answers, its image is asked again: then nothing may be left to build.
+# projections"). Once the new server answers, its image is asked again: then nothing may be left to build. And
+# no old server may run any more, whether this script stopped it or left that to Azure.
 # --stop-old-server stops the old server before the migration, because that may fill tables too (#877).
 #
 # These are the real books. PostgreSQL keeps 35 days of point-in-time restore, so the state just before a
@@ -96,10 +97,11 @@ image_of() { az_ containerapp show -n "$1" -g "$rg" --query "properties.template
 
 stage=start      # start, migrating, rolling, then answers: the new server does
 stopping=false   # the old server is stopped or may be, by this run or by one before it
-runs_again=""    # old revisions that are active after a stop
+others=""        # the old revisions that were active beside the new one at the last look
 released=false   # everything is done
-told=false       # that Azure listed no revision
 worked="" old_server_image="" old_web_image=""   # the revision that worked last, and the images from before
+newest=""        # the server's newest revision at the start
+keep=""          # the same if it is of this very version: then only the others are old
 go_on="put right what failed and run the same release again. Every step can be repeated."
 
 on_signal_exit() { trap 'exit 129' HUP; trap 'exit 130' INT; trap 'exit 143' TERM; }
@@ -111,7 +113,7 @@ explain() {
   local now server_before="$old_server_image" web_before="$old_web_image" named=""
   if [ "$stage" = answers ]; then
     now="The new server answers at $api, but this release is not finished."
-  elif $stopping && [ -z "$runs_again" ]; then
+  elif $stopping && [ -z "$others" ]; then
     now="The old server is stopped, or may be, and no new one is known to work: $api may not answer."
   elif [ "$stage" = rolling ]; then
     now="The new version is not known to work. The old one may still be the one that answers."
@@ -144,25 +146,19 @@ END
 
 # ---- the server's revisions ---------------------------------------------------------------------------------
 
-# An image named by a tag may have changed under the same name, so a revision counts as the new version's own
-# only when both name the same digest.
-own=""
-case "$server_image" in *@sha256:*) own="$server_image" ;; esac
-
 # Every revision of the server: "<name> <active> <replicas> <image>", one a line, with tabs between.
 server_revisions() {
   az_ containerapp revision list -n server -g "$rg" --all -o tsv \
     --query "[].[name, properties.active, properties.replicas, properties.template.containers[0].image]" < /dev/null | tr -d '\r'
 }
 
-# Those that run another image than the new one and are active or may still have a replica: "<name> <active>
-# <replicas>". A missing number of replicas is not zero, and an empty list of revisions is an error, because
-# the server has at least one.
+# The old ones that are active or may still have a replica: "<name> <active> <replicas>". A missing number of
+# replicas is not zero, and an empty list of revisions is an error, because the server has at least one.
 old_server_revisions() {
   local revisions
   revisions="$(server_revisions)" || return 1
   [ -n "$revisions" ] || return 1
-  awk -F '\t' -v own="$own" '$4 != own && (tolower($2) != "false" || $3 != "0") { print $1, tolower($2), $3 }' <<< "$revisions"
+  awk -F '\t' -v keep="$keep" '$1 != keep && (tolower($2) != "false" || $3 != "0") { print $1, tolower($2), $3 }' <<< "$revisions"
 }
 
 # Stops the old server, and with it its workers: deactivates its revisions, also a sleeping one, which the
@@ -175,7 +171,7 @@ stop_old_server() {
   left="$(old_server_revisions)" || { echo "Cannot tell which revisions of the server run." >&2; return 1; }
   old="$(awk '{ print $1 }' <<< "$left")"
   # A run before this one may have stopped it: then the list does not have it any more.
-  if [ -n "$worked" ] && [ "$old_server_image" != "$own" ]; then old="$(sort -u <<< "$old"$'\n'"$worked" | grep .)"; fi
+  if [ -n "$worked" ] && [ "$worked" != "$keep" ]; then old="$(sort -u <<< "$old"$'\n'"$worked" | grep .)"; fi
   if [ -z "$old" ]; then return 0; fi
   while read -r revision active _; do
     if [ -n "$revision" ] && [ "$active" != "false" ]; then
@@ -203,48 +199,58 @@ stop_old_server() {
 }
 
 stop_first() {
-  if $stopping; then echo "Making sure that no old server runs" >&2; else echo "Stopping the old server: $api does not answer until the new one is ready" >&2; fi
+  if $stopping || { [ -n "$keep" ] && [ "$worked" = "$keep" ]; }; then
+    echo "Making sure that no old server runs" >&2
+  else
+    echo "Stopping the old server: $api does not answer until the new one is ready" >&2
+  fi
   echo "Waiting until its last replica is gone can take five minutes." >&2
   stopping=true  # before it is done: a stop that fails halfway may have stopped it
   stop_old_server || { echo "The old server is not known to have stopped, so no new one is started." >&2; exit 1; }
 }
 
-# After a stop, no old revision may be active again: Azure keeps one active until the next is ready, and might
-# take back the one that ran. Returns 0 when none is, 1 when one is, 2 when it cannot tell. An empty list is no
-# answer, unless Azure did not list the server at the start either: then that was said, and this warns.
-still_stopped() {
+# Does an old server run beside the new one? Puts the active old revisions in others. Returns 0 when there is
+# none, 1 when there is one, and 2 when it cannot tell: Azure gives no list, or one without the new revision.
+beside_new() {
   local revisions
-  if ! $stopping; then return 0; fi
+  others=""
   revisions="$(server_revisions)" || return 2
-  if [ -z "$revisions" ]; then
-    if [ -n "$worked" ]; then return 2; fi
-    $told || echo "WARNING: Azure lists no revision of the server, not even the new one. Look for an old one that is active." >&2
-    told=true
-    return 0
-  fi
-  runs_again="$(awk -F '\t' -v new="$new_revision" -v own="$own" \
-    '$1 != new && $4 != own && tolower($2) != "false" { printf "%s%s", sep, $1; sep = ", " }' <<< "$revisions")"
-  if [ -z "$runs_again" ]; then return 0; fi
-  echo "An old server runs again beside the new one ($runs_again). What it saves is missing from the projections" >&2
-  echo "that the new version has built, and nothing notices." >&2
-  go_on="deactivate $runs_again, stop the server and run the job rebuild-projections
+  others="$(awk -F '\t' -v new="$new_revision" \
+    '$1 != "" && $1 != new && tolower($2) != "false" { printf "%s%s", sep, $1; sep = ", " }' <<< "$revisions")"
+  if [ -n "$others" ]; then return 1; fi
+  awk -F '\t' -v new="$new_revision" '$1 == new { listed = 1 } END { exit !listed }' <<< "$revisions" || return 2
+}
+
+# Says that one does, and what to do about it. The rebuild is left out only when no projection can miss anything:
+# the new version built nothing, and the old server is the one from before, with no other version started since.
+runs_beside() {
+  echo "An old server runs beside the new one ($others)." >&2
+  if ! $stopping && [ "$others" = "$worked" ] && [ "$others" = "$newest" ]; then
+    echo "The new version built nothing, so no projection misses what the old one saves. But only one server may" >&2
+    echo "run at a time: the workers and the erasure log expect that." >&2
+    go_on="bash infra/live/release.sh --stop-old-server $server_image $web_image
+            This stops the old server first and then makes the same release again."
+  else
+    echo "What that one saves is missing from the projections that it does not know, and nothing notices." >&2
+    go_on="deactivate $others, stop the server and run the job rebuild-projections
             ($by_hand). Then run the same release again."
-  return 1
+  fi
 }
 
 # ---- the question -------------------------------------------------------------------------------------------
 
 # Asks an image what its first start would build on the database: the job check-new-projections, which signs
 # in as the server does and writes nothing. Prints the names of the projections and list indexes; returns 0
-# when there are none, 3 when there are some, and anything else when it cannot tell: 2 when the job ended well
-# but Azure gave an empty log, without an error, at every look, and otherwise 1. Azure shows a job's log only
-# while the job runs, so the job stays up for a minute after its answer (apps.bicep) and the log is read at
-# every look. The answer counts only when the job then ends the way the answer says.
+# when there are none, 3 when there are some, and anything else when it cannot tell: 2 when the image may not
+# know the question, and otherwise 1. An image from before #826 starts as a server in this job and fails, and an
+# environment from before it has no such job. Azure shows a job's log only while the job runs, so the job stays
+# up for a minute after its answer (apps.bicep) and the log is read at every look. The answer counts only when
+# the job then ends the way the answer says.
 ask_image() {  # <server-image>
   local job="check-new-projections" run execution status="" seen log="" problem="" names answer=0
   on_signal_exit  # it runs in $(...), which does not have the script's traps
   run="release-$(date -u +%Y%m%d%H%M%S)-$RANDOM"  # tells this answer from any other
-  az_ containerapp job update -n "$job" -g "$rg" --image "$1" --set-env-vars "CheckNewProjections__Run=$run" -o none || return 1
+  az_ containerapp job update -n "$job" -g "$rg" --image "$1" --set-env-vars "CheckNewProjections__Run=$run" -o none || return 2
   execution="$(az_ containerapp job start -n "$job" -g "$rg" --query name -o tsv)" || return 1
   for _ in $(seq 1 90); do
     if ! grep -q " run=$run .* end" <<< "$log"; then
@@ -262,7 +268,7 @@ ask_image() {  # <server-image>
   esac
   echo "Job $job ($execution) ended ${status:-unknown}, without an answer that fits. What could be read of its log:" >&2
   sed 's/^/  /' <<< "${log:-nothing. $problem}" >&2
-  if [ "$status" = Succeeded ] && [ -z "$log$problem" ]; then return 2; fi
+  if [ "$status" = Failed ] && ! grep -q "newday-check-new-projections " <<< "$log"; then return 2; fi
   return 1
 }
 
@@ -314,11 +320,15 @@ roll() {
 # An old revision that was not stopped keeps answering until the new one is ready, and for good if the new
 # one never is: a healthy answer alone would not show which of them gave it.
 settled() {  # <app> <image> : the newest revision is the ready one and runs this image
-  local app="$1" image="$2" seen="" latest ready current stopped
+  local app="$1" image="$2" seen="" latest ready current beside
   for _ in $(seq 1 30); do
-    stopped=0
-    still_stopped || stopped=$?
-    if [ "$stopped" = 1 ]; then return 1; fi  # 2, cannot tell: the last look at the end decides
+    # After a stop no old revision may be active, not even for a moment: Azure keeps one active until the next
+    # is ready, and might take back the one that ran.
+    if $stopping; then
+      beside=0
+      beside_new || beside=$?
+      if [ "$beside" = 1 ]; then runs_beside; return 1; fi  # 2, cannot tell: the last look at the end decides
+    fi
     seen="$(az_ containerapp show -n "$app" -g "$rg" -o tsv --query \
       "join(' ', [properties.latestRevisionName, properties.latestReadyRevisionName || 'none', properties.template.containers[0].image])")"
     read -r latest ready current <<< "$seen"
@@ -341,6 +351,9 @@ if ! $database_only; then
   worked="$(az_ containerapp show -n server -g "$rg" --query properties.latestReadyRevisionName -o tsv | tr -d '\r')" || worked=""
   line="$(server_revisions | awk -F '\t' -v worked="$worked" 'worked != "" && $1 == worked { print tolower($2), $4 }')" || line=""
   read -r active old_server_image <<< "$line"
+  newest="$(az_ containerapp show -n server -g "$rg" --query properties.latestRevisionName -o tsv | tr -d '\r')"
+  # An image named by a tag may have changed under the same name, so only a digest shows the same version.
+  case "$server_image" in *@sha256:*) if [ "$named_image" = "$server_image" ]; then keep="$newest"; fi ;; esac
   trap explain EXIT
   on_signal_exit
   case "$active $old_server_image" in
@@ -433,26 +446,30 @@ answer=0
 missing="$(ask_image "$server_image")" || answer=$?
 case "$answer" in
   0) ;;
-  2) echo "The job ended well, though, which it does only when nothing is left." >&2 ;;
   3) echo "The new server runs, but the database does not have these projections and list indexes of its version:" >&2
      sed 's/^/  /' <<< "$missing" >&2
      echo "An old server has started after it and removed them. Nobody should work in it before they are built again." >&2
      go_on="stop the server, with any old revision that is active, and run the job rebuild-projections
             ($by_hand). Then run the same release again."
      exit 1 ;;
-  *) if $ask; then echo "It cannot tell." >&2; exit 1; fi
-     echo "WARNING: it cannot tell. An image from before #826 does not know the question." >&2 ;;
+  *) if $ask || [ "$answer" != 2 ]; then echo "It cannot tell whether anything is left to build." >&2; exit 1; fi
+     echo "WARNING: it cannot tell. An image from before #826 does not know the question. If this one is newer, run the same release again." >&2 ;;
 esac
 
-for _ in $(seq 1 6); do
-  stopped=0
-  still_stopped || stopped=$?
-  if [ "$stopped" != 2 ]; then break; fi
+# An old server that was stopped may not run again. One that was not gets five minutes: Azure deactivates it by
+# itself, some time after the new one is ready.
+echo "Looking for an old server that still runs" >&2
+for _ in $(seq 1 30); do
+  beside=0
+  beside_new || beside=$?
+  if [ "$beside" = 0 ]; then break; fi
+  if [ "$beside" = 1 ] && $stopping; then break; fi
   sleep 10
 done
-case "$stopped" in
-  1) exit 1 ;;
-  2) echo "Cannot tell whether an old server runs beside the new one." >&2; exit 1 ;;
+case "$beside" in
+  0) ;;
+  1) runs_beside; exit 1 ;;
+  *) echo "Cannot tell whether an old server runs beside the new one." >&2; exit 1 ;;
 esac
 
 if $same; then echo "Done. The same images as before run again: no new version." >&2; else echo "Released: $server_image $web_image" >&2; fi

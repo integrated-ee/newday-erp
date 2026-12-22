@@ -8,7 +8,7 @@
 # with Azure's answers, not that Azure gives them: what still has to be seen there is listed in infra/README.md, live, "New
 # projections".
 #
-# Run from a clone: bash tools/test-release-projection-steps.sh        (needs git and sed; also runs in bash 3.2)
+# Run from a clone: bash tools/test-release-projection-steps.sh        (needs git, perl and sed; also runs in bash 3.2)
 set -euo pipefail
 cd "$(git rev-parse --show-toplevel)"
 
@@ -36,7 +36,8 @@ cat > "$tmp/bin/az" <<'EOF'
 # lines starting with "= " say what happened), revisions (the server's: name, active, replicas, image; the last is the
 # newest), ready (the server's revision that became ready last), web (the web app's image), log and ends (the job's log,
 # @RUN@ for the run it was asked for, and how the job ends), later-log and later-ends (the same once the new server has
-# answered; without them: nothing left to build), and one file a setting.
+# answered; without them: nothing left to build), and one file a setting, such as lingers: at how many looks at
+# the revisions an old one is still active after an update.
 set -eu
 all=" $* " name="" query="" image="" revision="" settings=""
 while [ $# -gt 0 ]; do
@@ -80,6 +81,11 @@ case "$all" in
   " containerapp revision list "*)
     if [ -f list-fails ]; then echo "ERROR: (ServiceUnavailable)" >&2; exit 1; fi
     if [ -f list-is-empty ]; then exit 0; fi
+    if [ -f lingering ]; then
+      left=$(( $(cat lingering) - 1 )); echo "$left" > lingering
+      if [ "$left" -eq 0 ]; then rm lingering; replace -v r="$(newest 1)" '$1 != r { $2 = "False"; $3 = 0 } { print }'; say "Azure deactivates the old server"; fi
+    fi
+    if [ -f list-lacks-the-new ] && [ -f answered ]; then sed '$d' revisions; exit 0; fi
     sed "s/\$/$(printf '\r')/" revisions
     if [ -f leaving ]; then
       left=$(( $(cat leaving) - 1 )); echo "$left" > leaving
@@ -98,7 +104,7 @@ case "$all" in
   " containerapp revision restart "*) say "restart $name"; if [ "$name" = server ]; then starts; fi ;;
   " containerapp update -n server "*)
     say "update server $image"
-    replace '{ $2 = "False"; $3 = 0; print }'
+    if [ -f lingers ]; then mv lingers lingering; else replace '{ $2 = "False"; $3 = 0; print }'; fi
     if [ -f revive ]; then replace -v r="$(cat revive)" '$1 == r { $2 = "True"; $3 = 1 } { print }'; fi
     if [ -f list-fails-later ]; then touch list-fails; fi
     if [ -f list-is-empty-later ]; then touch list-is-empty; fi
@@ -129,6 +135,7 @@ EOF
 cat > "$tmp/bin/sleep" <<'EOF'
 #!/usr/bin/env bash
 # Does not wait, except in a case that interrupts the release: there the 40 seconds last two.
+echo "$1" >> waits
 if [ "$1" = 40 ]; then
   echo "= wait 40 seconds" >> calls
   if [ -f slow ]; then exec /bin/sleep 2; fi
@@ -149,7 +156,7 @@ case_() {  # <what> : a fresh live environment, the old server awake on its seco
 answers() { printf '%s\n' "2026-12-22T10:00:00Z Database not reachable yet; retrying." "$1" > log; echo "$2" > ends; }  # <log line> <how the job ends>
 answers_later() { echo "$1" > later-log; echo "$2" > later-ends; }  # the same for the question after the new server answered
 marker() { echo "newday-check-new-projections run=${3:-@RUN@} exit=$1 count=$( [ -z "$2" ] && echo 0 || tr ',' '\n' <<< "$2" | grep -c .) names=$2 end"; }  # <exit> <names> [<run>]
-start() { rm -f answered; code=0; out="$PWD/out"; : > calls; }
+start() { rm -f answered; code=0; out="$PWD/out"; : > calls; : > waits; }
 release() {  # <release.sh arguments> : sets $code, and $out to the file with what it said; the state stays as it leaves it
   start
   AZURE_SUBSCRIPTION_ID=00000000-0000-0000-0000-000000000826 PATH="$tmp/bin:$PATH" \
@@ -158,9 +165,11 @@ release() {  # <release.sh arguments> : sets $code, and $out to the file with wh
 interrupted() {  # <signal> <to the script alone, or to its group> <after what has happened> <release.sh arguments> : like release
   local signal=$1 to=$2 after=$3 pid; shift 3
   start; touch slow
-  set -m  # a process group of its own, and no ignored SIGINT
+  # A process group of its own, and the signals as in a terminal: when this test itself runs in the background or with
+  # nohup, some are ignored, which a script cannot undo for what it starts.
+  set -m
   AZURE_SUBSCRIPTION_ID=00000000-0000-0000-0000-000000000826 PATH="$tmp/bin:$PATH" \
-    "$BASH" "$script" "$@" > "$out" 2>&1 < /dev/null & pid=$!
+    perl -e '@SIG{qw(HUP INT TERM)} = ("DEFAULT") x 3; exec @ARGV' "$BASH" "$script" "$@" > "$out" 2>&1 < /dev/null & pid=$!
   for _ in $(seq 1 200); do if grep -qFx "= $after" calls; then break; fi; /bin/sleep 0.1; done
   if [ "$to" = group ]; then kill "-$signal" -- "-$pid"; else kill "-$signal" "$pid"; fi
   wait "$pid" 2>/dev/null || code=$?
@@ -198,6 +207,7 @@ expect "it says what answers meanwhile" says "Nothing: the old server answers un
 expect "it says whose restore point counts" says "the restore point and the images that the first one printed count"
 expect "it names what it released" says "Released: $new $new_web"
 expect "a release that went well explains no way out" silent "Go on"
+expect "it waits for the answers only" test "$(sort -u waits)" = 5
 done_
 
 case_ "the answer is found with what a log puts around it: a time stamp, JSON, a carriage return, twice"
@@ -217,6 +227,7 @@ expect "only the active revision is deactivated, gone before the update, and gon
 expect "it stops after the migration, which the question needs" before "start migrate" "deactivate server--2"
 expect "it names toy-credit.used" says "  toy-credit.used"
 expect "it names toy-customer-directory" says "  toy-customer-directory"
+expect "it says that nothing answers meanwhile" says "does not answer until the new one is ready"
 expect "it says how long the wait can take" says "can take five minutes"
 expect "a release that went well explains no way out" silent "Go on"
 done_
@@ -383,6 +394,7 @@ release "$new" "$new_web"
 expect "the release succeeds" succeeds
 expect "it says that the old server is stopped" says "The server that worked last is stopped"
 expect "it does not say that it answers" silent "answers until"
+expect "nor that it stops one that does" silent "does not answer until"
 expect "it looks whether it is gone, and does not stop the new version's own revision" steps "$ask${gone}restart server;restart web;$after"
 done_
 
@@ -476,7 +488,7 @@ echo server--2 > revive
 release "$new" "$new_web"
 expect "the release fails" fails
 expect "at the first look, before anything else" steps "$ask$stop$roll_new"
-expect "it names the revision" says "An old server runs again beside the new one (server--2)."
+expect "it names the revision" says "An old server runs beside the new one (server--2)."
 expect "it does not say that the old server is stopped as well" silent "The old server is stopped"
 expect "the way on is the rebuild, not only the release again" says "Go on:    deactivate server--2, stop the server and run the job rebuild-projections"
 done_
@@ -487,20 +499,90 @@ echo server--2 > revive-later
 release "$new" "$new_web"
 expect "the release fails" fails
 expect "the new server is known to answer" says "The new server answers at"
-expect "it names the revision" says "An old server runs again beside the new one (server--2)."
+expect "it names the revision" says "An old server runs beside the new one (server--2)."
 expect "the way on is the rebuild, not only the release again" says "Go on:    deactivate server--2, stop the server and run the job rebuild-projections"
 expect "it does not say that it released something" silent "Released:"
 done_
 
-for broken in list-fails list-is-empty; do
-  case_ "whether an old revision is active cannot be read any more after the roll ($broken)"
-  answers "$(marker 3 toy-credit.used)" Failed
-  touch "$broken-later"
+case_ "a release that stops nothing: Azure takes its time to deactivate the old revision, and the release waits for it"
+answers "$(marker 0 "")" Succeeded
+echo 5 > lingers
+release "$new" "$new_web"
+expect "the release succeeds" succeeds
+expect "it does not stop the old server itself" steps "$ask$roll_new${after}Azure deactivates the old server;"
+expect "it names what it released" says "Released: $new $new_web"
+done_
+
+case_ "  ... but when the old revision stays active, the release fails"
+answers "$(marker 0 "")" Succeeded
+echo 1000 > lingers
+release "$new" "$new_web"
+expect "the release fails" fails
+expect "it stops nothing" steps "$ask$roll_new$after"
+expect "the new server is known to answer" says "The new server answers at"
+expect "it names the revision" says "An old server runs beside the new one (server--2)."
+expect "the way on stops it" says "Go on:    bash infra/live/release.sh --stop-old-server $new $new_web"
+expect "nothing was built, so there is no word of a rebuild" silent "rebuild"
+expect "it says how to go back" says "$back $old $old_web"
+expect "it does not say that it released something" silent "Released:"
+done_
+
+what="  ... and that way on stops the old server, leaves the new one alone and ends well"
+rm lingering
+release --stop-old-server "$new" "$new_web"
+expect "the release succeeds" succeeds
+expect "only the old revision is deactivated" steps "${stop}restart server;restart web;$after"
+expect "it does not say that the API stops answering" silent "does not answer until"
+done_
+
+# The new version has built nothing in this run. But it, or another version, was there before, and may have built.
+while IFS='|' read -r who image; do
+  case_ "an old revision stays active, and $who had started after it: only the rebuild is safe"
+  answers "$(marker 0 "")" Succeeded
+  printf 'server--2\tTrue\t1\t%s\nserver--3\tFalse\t0\t%s\n' "$old" "$image" > revisions
+  echo 1000 > lingers
   release "$new" "$new_web"
   expect "the release fails" fails
-  expect "it says why" says "Cannot tell whether an old server runs beside the new one."
+  expect "it names the revision" says "An old server runs beside the new one (server--2)."
+  expect "the way on is the rebuild, not only the release again" says "Go on:    deactivate server--2, stop the server and run the job rebuild-projections"
+  expect "it does not say that it released something" silent "Released:"
   done_
-done
+done <<EOF
+this version|$new
+another one|$third
+EOF
+
+case_ "  ... and so when it is not the one that answered before"
+answers "$(marker 0 "")" Succeeded
+printf 'server--1\tTrue\t1\t%s\nserver--2\tTrue\t1\t%s\n' "$third" "$old" > revisions
+echo server--1 > revive
+release "$new" "$new_web"
+expect "the release fails" fails
+expect "the way on is the rebuild, not only the release again" says "Go on:    deactivate server--1, stop the server and run the job rebuild-projections"
+done_
+
+# What Azure lists of the server's revisions says nothing: it fails, is empty, or does not have the new one.
+while IFS='|' read -r when answer ends file; do
+  case_ "whether an old server runs cannot be told, $when ($file)"
+  answers "$(marker "$answer" "$( [ "$answer" = 0 ] || echo toy-credit.used)")" "$ends"
+  touch "$file"
+  release "$new" "$new_web"
+  expect "the release fails" fails
+  expect "the new server is known to answer" says "The new server answers at"
+  expect "it says why" says "Cannot tell whether an old server runs beside the new one."
+  expect "every step can be repeated" says "Go on:    put right what failed and run the same release again."
+  expect "it does not say that it released something" silent "Released:"
+  done_
+done <<EOF
+after a stop|3|Failed|list-fails-later
+after a stop|3|Failed|list-is-empty-later
+after a stop|3|Failed|list-lacks-the-new
+after a release that stops nothing|0|Succeeded|list-fails-later
+after a release that stops nothing|0|Succeeded|list-is-empty-later
+after a release that stops nothing|0|Succeeded|list-lacks-the-new
+neither before the roll nor after it|0|Succeeded|list-fails
+neither before the roll nor after it|0|Succeeded|list-is-empty
+EOF
 
 case_ "something is missing again after the roll: an old server has started after the new one"
 answers "$(marker 0 "")" Succeeded
@@ -522,20 +604,33 @@ expect "it says that the new server answers" says "The new server answers at"
 expect "every step can be repeated" says "Go on:    put right what failed and run the same release again."
 done_
 
-case_ "the job's log cannot be read after the roll, although the job ended well"
-answers "$(marker 0 "")" Succeeded
-touch later-silent
-release "$new" "$new_web"
-expect "the release fails" fails
-expect "it says that the new server answers" says "The new server answers at"
-done_
+# --stop-old-server forgives a job that fails without a word: the image may not know the question. One that ends the
+# job well does.
+while IFS='|' read -r ends why file option; do
+  case_ "after the roll the job ends $ends and its log $why: no answer${option:+, also with $option}"
+  answers "$(marker 0 "")" Succeeded
+  touch "$file"; echo "$ends" > later-ends
+  release ${option:+"$option"} "$new" "$new_web"
+  expect "the release fails" fails
+  expect "it says that the new server answers" says "The new server answers at"
+  expect "it says what it does not know" says "It cannot tell whether anything is left to build."
+  expect "every step can be repeated" says "Go on:    put right what failed and run the same release again."
+  expect "it does not say that it released something" silent "Released:"
+  done_
+done <<EOF
+Failed|cannot be read|later-silent|
+Failed|is empty|later-empty|
+Succeeded|cannot be read|later-silent|
+Succeeded|cannot be read|later-silent|--stop-old-server
+Succeeded|is empty|later-empty|--stop-old-server
+Succeeded|is empty|later-empty|
+EOF
 
-case_ "  ... but when Azure gives an empty log without an error, the job's good end is the answer"
-answers "$(marker 0 "")" Succeeded
-touch later-empty
+what="  ... and the same release again, once the log can be read, ends well"
+rm later-empty
 release "$new" "$new_web"
 expect "the release succeeds" succeeds
-expect "it says why it goes on" says "which it does only when nothing is left"
+expect "the new server only restarts" steps "${ask}restart server;restart web;$after"
 done_
 
 # ---- without the question ----------------------------------------------------------------------------------------------
@@ -551,7 +646,28 @@ expect "stopped, then rolled to the old images" steps "deactivate server--3;old 
 expect "it is stopped before the migration" before "replicas of server--3" "start migrate"
 done_
 
-case_ "  ... to an image, or in an environment, from before the two jobs: warned, not refused"
+while IFS='|' read -r why line; do
+  case_ "  ... to an image from before the question, whose job fails $why: warned, not refused"
+  answers_later "$line" Failed
+  if [ -z "$line" ]; then rm later-log; touch later-silent; fi
+  release --stop-old-server "$new" "$new_web"
+  expect "the release succeeds" succeeds
+  expect "it warns that nothing was answered" says "WARNING: it cannot tell. An image from before #826 does not know the question."
+  expect "it names what it released" says "Released: $new $new_web"
+  done_
+done <<EOF
+with something else in its log|Unhandled exception. System.InvalidOperationException: no signing certificate
+before its log can be read|
+EOF
+
+case_ "  ... but not when the image knows the question and cannot tell"
+answers_later "$(marker 1 "")" Failed
+release --stop-old-server "$new" "$new_web"
+expect "the release fails" fails
+expect "it says what it does not know" says "It cannot tell whether anything is left to build."
+done_
+
+case_ "  ... in an environment from before the two jobs: warned, not refused"
 touch no-extension no-job
 release --stop-old-server "$new" "$new_web"
 expect "the release succeeds" succeeds
