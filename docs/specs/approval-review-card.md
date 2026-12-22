@@ -544,6 +544,9 @@ The Estonian texts say *kinnitama* and never *heaks kiitma* (#887).
   the card says so.
 - **RVA10.** `commandId` is null when the input is withheld as `not-permitted`, and when what was stored has none. The id of
   an `email` source recorded before such ids were hashed is shown as its hash, to a person too (agent-redaction decision 8).
+- **RVA11** (*#960*). The rule for the inputs of a request also holds where a saved schedule is read: its record, its history
+  and command results (agent-redaction decision 6, AR49). In the history of a request, as in a schedule's, a redacted reader
+  gets the change of the field `steps` when none of its commands has something to hide.
 
 ## Known limits
 
