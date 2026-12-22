@@ -18,7 +18,9 @@ must stay readable. The kernel already refuses commands of a feature that is off
 2. **Exemptions by attribute, kernel commands only.** `[AllowedInArchivedCompany]` marks the two archive commands and
    the two personal-data commands a person sends; the catalog refuses the attribute on a module's command.
    One exemption is by content, in the gate itself (#885): the answer to an approval that waits for exactly
-   `company.unarchive`, since a company whose policy holds that command could otherwise never be unarchived.
+   `company.unarchive`, since a company whose policy holds that command could otherwise never be unarchived. The hooks
+   that modules register on `approval.approve` and `approval.reject` run for such an answer too, so a hook on these two
+   must not take it for granted that the company is not archived.
 3. **The system actor is not gated.** Workers that follow events finish what was committed before the archive (a
    refused follow-up is never retried after an unarchive). Work the system starts on its own leaves archived companies
    out itself: the scheduler, the country pack update run, the e-invoice poll and status refresh, the mailbox poll and

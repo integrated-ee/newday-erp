@@ -98,7 +98,8 @@ request, so the company stayed archived for good. The approval rule stays; the g
 - While a company is archived, `approval.approve` and `approval.reject` pass the gate when the approval they name waits
   in that company and its plan is exactly one command, `company.unarchive`. Any other approval is refused
   `company.archived` as before: one that holds anything beside it, one that approves another approval (even one to
-  unarchive), one that is already answered, and one that does not exist.
+  unarchive), one that is already answered, and one that does not exist. That also holds for a request asked for while
+  the company is archived: whoever wants it unarchived asks for the unarchiving alone.
 - The two commands do not carry `[AllowedInArchivedCompany]`; the list of CA26 is unchanged. `policy.update` stays
   refused. The gate reads the approval through the read context, so an answer given at the same moment reruns the decision.
 - Everything else about an approval holds: the approver's rights (policy-engine decision 16), four eyes, and that both the
@@ -109,9 +110,10 @@ request, so the company stayed archived for good. The approval rule stays; the g
 | --- | --- | --- | --- |
 | CA65 | A's policy holds `company.unarchive`; A is archived; Ann asks to unarchive it, and it waits | Ben approves | A is unarchived, simulated and executed alike; the approval is approved. The same command again is a duplicate. The policy still holds the command: the next time it waits again |
 | CA66 | as CA65 | Ben rejects; Ann asks again and Ben approves | Rejected, A still archived; then unarchived |
-| CA67 | A request asked for before A was archived: `company.unarchive` with a memo after or before it, twice `company.unarchive`, a memo alone, or a plan that approves a waiting request to unarchive and writes a memo | Ben approves it / rejects it | `company.archived` (args `command` the command sent); nothing changes. After A is unarchived it can be rejected |
-| CA68 | as CA65 | Ann approves her own / an agent approves / Ben with no known sign-in time approves | `approval.self-approval` / `approval.person-required` / `company.unarchive-needs-person`; A stays archived |
+| CA67 | A request asked for before A was archived: `company.unarchive` with a memo after or before it, twice `company.unarchive`, a memo alone, or a plan that approves a waiting request to unarchive and writes a memo | Ben approves it / rejects it | `company.archived` (args `command` the command sent); nothing changes. After A is unarchived it can be rejected. The same for `company.unarchive` with a memo after it, asked for while A is archived; a request for `company.unarchive` alone is then approved |
+| CA68 | as CA65 | Ann approves her own / an agent approves / Ben with no known sign-in time approves | `approval.self-approval` / `approval.person-required` / `company.unarchive-needs-person`; A stays archived. An agent that rejects it: `approval.person-required`. Ann may withdraw her own (`approval.reject`) |
 | CA69 | as CA65, approved; then A is archived again | That approval is approved or rejected once more | `company.archived`; A stays archived |
+| CA69a | as CA65; Ben's approval has been decided but not committed (PostgreSQL) | Cy's rejection commits first | Ben's is decided again and refused `company.archived`; the request is rejected and A stays archived |
 | CA70 | as CA65 | Ben approves, and then writes a memo, in one plan; the memo first | Both run; `company.archived` for the memo |
 | CA71 | as CA65 | A person who may approve but not unarchive approves, over REST, simulated and executed; then one who may do both | 403, the access policy's error naming `company.unarchive`, and A stays archived; then A is unarchived |
 

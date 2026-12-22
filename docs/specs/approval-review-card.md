@@ -172,7 +172,9 @@ From top to bottom. One column at every width; no cards inside cards.
 18. **Rejecting needs a typed reason;** none is preselected, since the reasons are used later to judge the agent. The note
     is optional, except with *Another reason*.
 19. **A request that can no longer be carried out can still be rejected.** *Reject* never waits for the effect. The
-    exception is an archived company: nothing in it can be changed, so the card has no actions.
+    exception is an archived company: nothing in it can be changed, so the card has no actions. *(Erratum #885: a waiting
+    request of exactly `company.unarchive` can be answered there, so its card has the effect and the actions of any other;
+    company-archive CA65–CA68.)*
 
 ### Later increments
 
@@ -268,6 +270,7 @@ follows that Peeter may approve R1 and Mari may not.
 | RV32 | R1; `GET /me/commands` does not name the two commands for Jaan | He opens it | The request, T22, no actions; no simulation is sent |
 | RV33 | A command in the request needs a recent sign-in; Peeter signed in 20 minutes ago | He opens it | The server's text, then T23; no *Approve*; *Reject* works. After signing out and in he sees the effect |
 | RV34 | The company is archived | Peeter opens R1; Mari opens it | The server's `company.archived` text in the effect for him, T20 for her; no actions for either, not even *Reject* or *Withdraw* |
+| RV34a | The company is archived; Mari asked to unarchive it, a request of exactly `company.unarchive` (erratum #885) | Peeter opens it and approves; Mari opens it | As for a company that is not archived: he sees the effect, *Approve* and *Reject*, and the company is unarchived; she sees T20 and *Withdraw* |
 
 ### Approving (A2)
 

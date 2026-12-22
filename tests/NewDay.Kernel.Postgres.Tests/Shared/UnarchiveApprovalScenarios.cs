@@ -12,21 +12,28 @@ namespace NewDay.Kernel.Postgres.Tests;
 public abstract class UnarchiveApprovalScenarios(IKernelFactory factory, PolicyClock clock, PropertyBudget budget)
 {
     /// <summary>The company of the tests; persons need approval to unarchive it and to write a memo.</summary>
-    private async Task<IKernelUnderTest> StartAsync()
+    private Task<IKernelUnderTest> StartAsync()
     {
         clock.Now = At;
-        var kernel = await factory.StartAsync(new PayTestModule(), new MemoTestModule(), new CompanyArchiveModule());
+        return StartAsync(factory);
+    }
+
+    protected static IModule[] Modules() => [new PayTestModule(), new MemoTestModule(), new CompanyArchiveModule()];
+
+    protected static async Task<IKernelUnderTest> StartAsync(IKernelFactory factory)
+    {
+        var kernel = await factory.StartAsync(Modules());
         await kernel.SetPolicyAsync(
             Rule("unarchive", ActorKind.Person, "company.unarchive", AutonomyLevel.ApprovalRequired),
             Rule("memo", ActorKind.Person, "memo-test.write", AutonomyLevel.ApprovalRequired));
         return kernel;
     }
 
-    private static Task ArchiveAsync(IKernelUnderTest kernel) => kernel.GivenAsync(Ann, new ArchiveCompany(Id()));
+    protected static Task ArchiveAsync(IKernelUnderTest kernel) => kernel.GivenAsync(Ann, new ArchiveCompany(Id()));
 
     private static WriteMemo Memo(string key = "m") => new(Id(), key, "memo");
 
-    private static Task<Guid> AskAsync(IKernelUnderTest kernel, params Command[] commands) => AskAsync(kernel, Ann, commands);
+    protected static Task<Guid> AskAsync(IKernelUnderTest kernel, params Command[] commands) => AskAsync(kernel, Ann, commands);
 
     private static async Task<Guid> AskAsync(IKernelUnderTest kernel, CommandContext who, params Command[] commands)
     {
@@ -35,13 +42,13 @@ public abstract class UnarchiveApprovalScenarios(IKernelFactory factory, PolicyC
         return asked.Policy?.ApprovalId ?? throw new Xunit.Sdk.XunitException($"Given: the plan must wait for approval, got {Canon.Json(asked.Errors)}.");
     }
 
-    private static Command Answer(bool approve, Guid approval) =>
+    protected static Command Answer(bool approve, Guid approval) =>
         approve ? new ApproveApproval(Id(), approval) : new RejectApproval(Id(), approval, RejectionReason.NotNeeded);
 
-    private static async Task<bool> ArchivedAsync(IKernelUnderTest kernel) =>
+    protected static async Task<bool> ArchivedAsync(IKernelUnderTest kernel) =>
         (await kernel.StateAsync<CompanyArchiveState>(CompanyArchive.RecordOf(Ctx.Company)))?.Archived == true;
 
-    private static async Task<ApprovalStatus?> StatusAsync(IKernelUnderTest kernel, Guid approval) =>
+    protected static async Task<ApprovalStatus?> StatusAsync(IKernelUnderTest kernel, Guid approval) =>
         (await kernel.StateAsync<ApprovalState>(Approvals.Stream(Ctx.Company, approval)))?.Status;
 
     /// <summary>Simulates, then executes; the two agree, and the simulation wrote nothing.</summary>
@@ -72,7 +79,7 @@ public abstract class UnarchiveApprovalScenarios(IKernelFactory factory, PolicyC
         return Assert.Single(result.Errors);
     }
 
-    private static void IsArchived(TypedError error, Command command) => Assert.Equal(
+    protected static void IsArchived(TypedError error, Command command) => Assert.Equal(
         (CompanyArchiveErrorCodes.Archived, "company-not-archived", ContractNameAttribute.Of(command.GetType())),
         (error.Code, error.Rule, error.Args?["command"]));
 
@@ -148,6 +155,26 @@ public abstract class UnarchiveApprovalScenarios(IKernelFactory factory, PolicyC
         await CommitsAsync(kernel, Cy, Answer(false, other));
     }
 
+    [Fact]
+    public async Task CA67_a_request_asked_for_while_archived_that_holds_more_than_the_unarchiving_stays_refused_and_one_for_it_alone_is_the_way_out()
+    {
+        // [SCENARIO] CA67
+        await using var kernel = await StartAsync();
+        await ArchiveAsync(kernel);
+        var both = await AskAsync(kernel, new UnarchiveCompany(Id()), Memo());
+
+        foreach (var approve in new[] { true, false })
+        {
+            var answer = Answer(approve, both);
+            IsArchived(await RefusedAsync(kernel, Ben, answer), answer);
+            Assert.Equal(ApprovalStatus.Pending, await StatusAsync(kernel, both));
+        }
+
+        Assert.True(await ArchivedAsync(kernel));
+        await CommitsAsync(kernel, Ben, Answer(true, await AskAsync(kernel, new UnarchiveCompany(Id()))));
+        Assert.False(await ArchivedAsync(kernel));
+    }
+
     [Theory]
     [InlineData("asker", ApprovalErrorCodes.SelfApproval)]
     [InlineData("agent", ApprovalErrorCodes.PersonRequired)]
@@ -164,6 +191,22 @@ public abstract class UnarchiveApprovalScenarios(IKernelFactory factory, PolicyC
 
         Assert.True(await ArchivedAsync(kernel));
         Assert.Equal(ApprovalStatus.Pending, await StatusAsync(kernel, approval));
+    }
+
+    [Fact]
+    public async Task CA68_an_agent_does_not_reject_it_and_the_asker_withdraws_it()
+    {
+        // [SCENARIO] CA68
+        await using var kernel = await StartAsync();
+        await ArchiveAsync(kernel);
+        var approval = await AskAsync(kernel, new UnarchiveCompany(Id()));
+
+        Assert.Equal(ApprovalErrorCodes.PersonRequired, (await RefusedAsync(kernel, Bot2, Answer(false, approval))).Code);
+        Assert.Equal(ApprovalStatus.Pending, await StatusAsync(kernel, approval));
+
+        await CommitsAsync(kernel, Ann, Answer(false, approval));
+        Assert.Equal(ApprovalStatus.Rejected, await StatusAsync(kernel, approval));
+        Assert.True(await ArchivedAsync(kernel));
     }
 
     [Theory]
@@ -248,5 +291,30 @@ public sealed class PostgresUnarchiveApprovalScenarios(PostgresServer server)
     {
         clock = new PolicyClock();
         return new PostgresKernelFactory(server, new PostgresKernelOptions { Time = clock });
+    }
+
+    [Fact]
+    public async Task CA69a_an_approval_decided_before_another_person_rejects_the_request_is_rerun_and_refused()
+    {
+        // [SCENARIO] CA69a: Ben's approval is decided, Cy's rejection commits first on another server, then Ben's commits.
+        var clock = new PolicyClock { Now = At };
+        var interference = new Interference();
+        await using var kernel = await StartAsync(new PostgresKernelFactory(server, new PostgresKernelOptions { Time = clock, Hooks = interference.Hooks }));
+        var postgres = (PostgresUnderTest)kernel;
+        await using var other = await PostgresKernel.CreateAsync(postgres.ConnectionString, Modules(), new PostgresKernelOptions { Time = clock }, Ct);
+        await ArchiveAsync(kernel);
+        var approval = await AskAsync(kernel, new UnarchiveCompany(Id()));
+        var approve = Answer(true, approval);
+        var reruns = postgres.Inner.Reruns;
+        interference.Target = approve.CommandId;
+        interference.Action = async ct => Assert.True((await other.ExecuteAsync(Cy, CommandPlan.Of(Answer(false, approval)), ct)).Committed);
+
+        var result = await kernel.Kernel.ExecuteAsync(Ben, CommandPlan.Of(approve), Ct);
+
+        Assert.False(result.Committed);
+        IsArchived(Assert.Single(result.Errors), approve);
+        Assert.True(postgres.Inner.Reruns > reruns, "The approval read in phase 1 changed before phase 2, so the plan must rerun.");
+        Assert.Equal(ApprovalStatus.Rejected, await StatusAsync(kernel, approval));
+        Assert.True(await ArchivedAsync(kernel));
     }
 }
