@@ -60,24 +60,25 @@ internal static class OpenApiDocument
             var marked = command.RequiresReason;
             paths["/commands/" + command.Name] = new JsonObject
             {
-                ["post"] = WithReason(Operation(
+                ["post"] = WithPersonOnly(WithReason(Operation(
                     command.ToolName,
                     command.Title,
                     (command.Description ?? command.Title + ".") + " Executes and commits the command."
-                        + (marked ? " A reason is required: give provenance.reason." : ""),
+                        + (marked ? " A reason is required: give provenance.reason." : "")
+                        + (command.PersonOnly ? McpTools.PersonOnlyNote : ""),
                     command.Module,
                     Ref(command.Name),
-                    "Executed (or the stored result of an earlier execution with the same commandId)."), marked),
+                    "Executed (or the stored result of an earlier execution with the same commandId)."), marked), command.PersonOnly),
             };
             paths["/commands/" + command.Name + "/simulate"] = new JsonObject
             {
-                ["post"] = WithReason(Operation(
+                ["post"] = WithPersonOnly(WithReason(Operation(
                     command.ToolName + "_simulate",
                     command.Title + " (simulate)",
                     "Simulates the command: the same result an execution would give now. Nothing is written; numbers are previewed, not consumed.",
                     command.Module,
                     Ref(command.Name),
-                    "Simulated; nothing was written."), marked),
+                    "Simulated; nothing was written."), marked), command.PersonOnly),
             };
         }
 
@@ -236,6 +237,20 @@ internal static class OpenApiDocument
         if (marked)
         {
             operation["x-requires-reason"] = true;
+        }
+
+        return operation;
+    }
+
+    /// <summary>
+    /// Marks the operation of a command only a person signed in now may run (<c>x-person-only</c>, #813): the kernel refuses
+    /// it, in simulate as in execute, to anyone else.
+    /// </summary>
+    private static JsonObject WithPersonOnly(JsonObject operation, bool personOnly)
+    {
+        if (personOnly)
+        {
+            operation["x-person-only"] = true;
         }
 
         return operation;

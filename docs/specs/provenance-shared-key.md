@@ -337,8 +337,8 @@ normally, then replaces the stored texts with ones made by `PersonalDataCipher.S
 | --- | --- | --- | --- |
 | PSK29 | A database as before the release: two approvals waiting, each naming P (billed) and Q (noted) with a reason and a label, all copies in the old nested form (PostgreSQL) | Start the new kernel; read both states, events and audit records; Cy approves one and rejects the other; read; erase Q; read | As written before and after the decisions. The approved command commits, with the stored reason in its audit record, in the new form; both states are now in the new form, both events still in the old. After the erasure every one of them reads `[erased]` |
 | PSK30 | X, a copied ciphertext: the stored label (`provenance.sources[0].label`) of an earlier command naming only P. As `sources[0].label` of (a) a command naming only P, (b) a toy command that reads P's subject stream but seals nothing, (c) a proposal naming P that waits for approval and is approved; the same with a `pd2:` value for P and Q, and with a copied sealed reason as the reason of an in-process caller (REST and MCP refuse it, PSK27) (both kernels) | Execute; read as a person | Each commits. The label (or reason) reads `[erased]` everywhere: audit record, approval state, event, the approved command. PostgreSQL: `[erased]` is what is stored, unsealed; the other texts of the same provenance are sealed and read as written |
-| PSK31 | A row an old server stored for (a) of PSK30: X sealed once more for P (PostgreSQL) | Read | `[erased]`; today it reads as the text behind X |
-| PSK32 | A `pd2:` text of P and Q with one changed character in the body; one whose letters are `dd` where the list says `d`, `m`; one with three letters for two people (PostgreSQL) | Read it in an audit record; in a waiting approval | `[erased]`; `PersonalDataKeyMissingException` |
+| PSK31 | A row an old server stored for (a) of PSK30: X sealed once more for P; an approval it stored whose proposal names nobody (an empty `provenanceSealedFor`), with X pasted as the reason (PostgreSQL) | Read; read every copy of the approval | `[erased]`; today it reads as the text behind X. The approval's reason `[erased]` in every copy, its label as written; today X itself (erratum, review of #866) |
+| PSK32 | A `pd2:` text of P and Q with one changed character in the body; one whose letters are `dd` where the list says `d`, `m`; a valid text of three people read against a list of two (erratum: three letters written over two shares is not the form, PSK4) (PostgreSQL) | Read it in an audit record; in a waiting approval | `[erased]`; `PersonalDataKeyMissingException` |
 
 ### Vectors (PSK1)
 
@@ -369,6 +369,11 @@ An architecture test (a lint) finds the internal overload with given shares call
 - **Copied ciphertext in audit rows stored before this release.** An audit record knows only candidates. If an old row's
   command read P but sealed nothing for P, and somebody had planted P's ciphertext in it, it still opens. New rows cannot
   hold one (decision 3).
+- **A damaged form that no longer parses is shown as written.** Decision 3 tells the forms apart by their own parsers,
+  never by guessing, so a stored value that was changed until it is no longer exactly the form (a share cut short,
+  letters written over the wrong number of shares) is plain text: every read shows it as written, neither `[erased]`
+  nor a fault. Only a value that is still the form and does not open is (decision 6). Such a value can come only from
+  writing to the database, and it opens for nobody (erratum, review of #866).
 - The time bound of PSK20 catches growth that is not linear. It is not a measurement of speed; nothing was measured for
   this spec.
 - **The time to commit near the limit of 5,000 names is unproven.** The size there is known (65 characters per person and

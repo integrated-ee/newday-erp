@@ -68,6 +68,9 @@ day.
    of AES-256-GCM-SIV with an all-zero nonce, associated data `{kind}:{id}/{memberPath}` (the camel-case JSON path of
    the text within its stored type, `[]` for collection elements), plaintext padded to 16-byte buckets (0x80 then
    zeros). Deterministic (no randomness in the write path, identical replays, retries compared on sealed payloads).
+   *Erratum (#811, [provenance-shared-key](../provenance-shared-key.md)):* the format list gains `pd2:{kinds}:{body}:{shares}`,
+   the form of a provenance reason or label of two or more people, sealed once with a key they share; its shares are
+   random, drawn in the commit, so "deterministic" holds for `pd1:` only.
    **No personal plaintext outside sealed members:** list-index sort keys and partitions built from personal data keep
    only `PersonalDataSortKey.Prefix` (3 characters, upper-cased); the kernel refuses an entry containing a longer piece
    of a sealed text of its state, case-insensitively (`personal-data.in-list-index`). A partition is searched whole,

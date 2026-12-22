@@ -355,7 +355,7 @@
     {
       "name": "annual_report_record_filing",
       "title": "Record annual report filing",
-      "description": "Record annual report filing. Calling this tool executes and commits the command. Call the 'simulate' tool with this command first to preview its events, journal lines and numbers. Give provenance.reason with every call: why you run the command (an agent's call without a reason is refused); name the records and inputs it is based on in provenance.sources.",
+      "description": "Record annual report filing. Calling this tool executes and commits the command. Call the 'simulate' tool with this command first to preview its events, journal lines and numbers. Give provenance.reason with every call: why you run the command (an agent's call without a reason is refused); name the records and inputs it is based on in provenance.sources. Only a person who is signed in can run this command: it is refused to an agent, a plugin, a schedule and a follow-up of another command, in a simulation too.",
       "inputSchema": {
         "title": "Record annual report filing",
         "type": "object",
@@ -46139,7 +46139,7 @@
     {
       "name": "vat_amend_return",
       "title": "Amend tax return",
-      "description": "Amend tax return. Calling this tool executes and commits the command. Call the 'simulate' tool with this command first to preview its events, journal lines and numbers. Give provenance.reason with every call: why you run the command (an agent's call without a reason is refused); name the records and inputs it is based on in provenance.sources.",
+      "description": "Amend tax return. Calling this tool executes and commits the command. Call the 'simulate' tool with this command first to preview its events, journal lines and numbers. Give provenance.reason with every call: why you run the command (an agent's call without a reason is refused); name the records and inputs it is based on in provenance.sources. Only a person who is signed in can run this command: it is refused to an agent, a plugin, a schedule and a follow-up of another command, in a simulation too.",
       "inputSchema": {
         "title": "Amend tax return",
         "type": "object",
@@ -46306,7 +46306,7 @@
     {
       "name": "vat_file_return",
       "title": "File tax return",
-      "description": "File tax return. Calling this tool executes and commits the command. Call the 'simulate' tool with this command first to preview its events, journal lines and numbers. Give provenance.reason with every call: why you run the command (an agent's call without a reason is refused); name the records and inputs it is based on in provenance.sources.",
+      "description": "File tax return. Calling this tool executes and commits the command. Call the 'simulate' tool with this command first to preview its events, journal lines and numbers. Give provenance.reason with every call: why you run the command (an agent's call without a reason is refused); name the records and inputs it is based on in provenance.sources. Only a person who is signed in can run this command: it is refused to an agent, a plugin, a schedule and a follow-up of another command, in a simulation too.",
       "inputSchema": {
         "title": "File tax return",
         "type": "object",
@@ -46473,7 +46473,7 @@
     {
       "name": "vat_set_first_period",
       "title": "Set first VAT period",
-      "description": "Set first VAT period. Calling this tool executes and commits the command. Call the 'simulate' tool with this command first to preview its events, journal lines and numbers. Give provenance.reason with every call: why you run the command (an agent's call without a reason is refused); name the records and inputs it is based on in provenance.sources.",
+      "description": "Set first VAT period. Calling this tool executes and commits the command. Call the 'simulate' tool with this command first to preview its events, journal lines and numbers. Give provenance.reason with every call: why you run the command (an agent's call without a reason is refused); name the records and inputs it is based on in provenance.sources. Only a person who is signed in can run this command: it is refused to an agent, a plugin, a schedule and a follow-up of another command, in a simulation too.",
       "inputSchema": {
         "title": "Set first VAT period",
         "type": "object",
@@ -49132,7 +49132,7 @@
     {
       "name": "year_end_hard_close",
       "title": "Hard-close fiscal year",
-      "description": "Person only. Makes a closed fiscal year final: the year and its periods can never be reopened. Calling this tool executes and commits the command. Call the 'simulate' tool with this command first to preview its events, journal lines and numbers. Give provenance.reason with every call: why you run the command (an agent's call without a reason is refused); name the records and inputs it is based on in provenance.sources. A reason is required: give provenance.reason.",
+      "description": "Person only. Makes a closed fiscal year final: the year and its periods can never be reopened. Calling this tool executes and commits the command. Call the 'simulate' tool with this command first to preview its events, journal lines and numbers. Give provenance.reason with every call: why you run the command (an agent's call without a reason is refused); name the records and inputs it is based on in provenance.sources. A reason is required: give provenance.reason. Only a person who is signed in can run this command: it is refused to an agent, a plugin, a schedule and a follow-up of another command, in a simulation too.",
       "inputSchema": {
         "title": "Hard-close fiscal year",
         "description": "Person only. Makes a closed fiscal year final: the year and its periods can never be reopened.",
@@ -49278,7 +49278,7 @@
     {
       "name": "year_end_reopen",
       "title": "Reopen fiscal year",
-      "description": "Person only. Reopens a closed fiscal year: its last period opens again and its closing entry is reversed on the same date. Calling this tool executes and commits the command. Call the 'simulate' tool with this command first to preview its events, journal lines and numbers. Give provenance.reason with every call: why you run the command (an agent's call without a reason is refused); name the records and inputs it is based on in provenance.sources. A reason is required: give provenance.reason.",
+      "description": "Person only. Reopens a closed fiscal year: its last period opens again and its closing entry is reversed on the same date. Calling this tool executes and commits the command. Call the 'simulate' tool with this command first to preview its events, journal lines and numbers. Give provenance.reason with every call: why you run the command (an agent's call without a reason is refused); name the records and inputs it is based on in provenance.sources. A reason is required: give provenance.reason. Only a person who is signed in can run this command: it is refused to an agent, a plugin, a schedule and a follow-up of another command, in a simulation too.",
       "inputSchema": {
         "title": "Reopen fiscal year",
         "description": "Person only. Reopens a closed fiscal year: its last period opens again and its closing entry is reversed on the same date.",

@@ -680,6 +680,7 @@ public sealed partial class ModuleCatalog
         catalog.CheckFeatures();
         catalog.CheckArchiveExemptions();
         catalog.CheckReasonMembers();
+        catalog.BuildPersonOnly();
         catalog.CheckEndpointCommands();
         catalog.CheckPolicyFacts();
         catalog.BuildRules();

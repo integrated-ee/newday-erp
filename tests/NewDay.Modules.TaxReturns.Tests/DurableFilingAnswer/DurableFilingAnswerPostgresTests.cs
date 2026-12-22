@@ -18,7 +18,7 @@ public sealed class DurableFilingAnswerPostgresTests(TaxReturnsPostgres postgres
 
     private static async Task<ExecutionResult> ExecAsync(PostgresKernel kernel, Command command, CommandContext? context = null)
     {
-        var result = await kernel.ExecuteAsync(context ?? TestContexts.Default, CommandPlan.Of(command), Ct);
+        var result = await kernel.ExecuteAsync(context ?? DefaultContext, CommandPlan.Of(command), Ct);
         Assert.True(result.Committed && result.Succeeded, $"{ContractNameAttribute.Of(command.GetType())} must commit, but got {Json(result.Errors)}");
         return result;
     }

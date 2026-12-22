@@ -335,7 +335,7 @@ public abstract class JournalPartySealingScenarios(IPdKernelFactory factory)
     private Task<ExecutionResult> EraseAsync(PdKernel kernel, Guid person) =>
         kernel.Under.ExecuteAsync(PdData.Person(_clock) with { Provenance = new Provenance("Erasure request by the data subject") }, PdData.Erase(person));
 
-    /// <summary>No audit record's reason or source label is ever ciphertext (the <c>pd1:</c> format, ADR 0024).</summary>
+    /// <summary>No audit record's reason or source label is ever ciphertext (the <c>pd1:</c> format, ADR 0024, or <c>pd2:</c>, #811).</summary>
     private static async Task AssertNoCiphertextAsync(PdKernel kernel)
     {
         var log = await kernel.Under.History.FindActivityAsync(Ctx.Tenant, Ctx.Company, ActivityQuery.All, ActivityQuery.MaxLimit, null, Ct);
@@ -343,6 +343,8 @@ public abstract class JournalPartySealingScenarios(IPdKernelFactory factory)
         {
             Assert.False(entry.Audit.Provenance.Reason?.StartsWith("pd1:", StringComparison.Ordinal) ?? false, $"{entry.Audit.CommandName}'s reason reads as ciphertext.");
             Assert.All(entry.Audit.Provenance.Sources, s => Assert.False(s.Label?.StartsWith("pd1:", StringComparison.Ordinal) ?? false));
+            Assert.False(entry.Audit.Provenance.Reason?.StartsWith("pd2:", StringComparison.Ordinal) ?? false, $"{entry.Audit.CommandName}'s reason reads as ciphertext.");
+            Assert.All(entry.Audit.Provenance.Sources, s => Assert.False(s.Label?.StartsWith("pd2:", StringComparison.Ordinal) ?? false));
         }
     }
 
