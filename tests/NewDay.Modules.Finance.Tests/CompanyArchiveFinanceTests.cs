@@ -19,11 +19,14 @@ public sealed class CompanyArchiveFinanceTests
 
     private static Command Of(string name) => name == "company.archive" ? new ArchiveCompany(Id()) : new UnarchiveCompany(Id());
 
+    // Only a person signed in now may unarchive a company (#859), so every scenario here runs as one.
+
     [Theory]
     [MemberData(nameof(Commands))]
     public void CA8_a_company_that_was_never_created_cannot_be_archived_or_unarchived(string command)
     {
         var result = FinanceScenario()
+            .As(TestContexts.SignedInNow)
             .When(Of(command))
             .ThenRefused(FinanceErrors.CompanyNotFound);
 
@@ -36,7 +39,7 @@ public sealed class CompanyArchiveFinanceTests
     [Fact]
     public void CA8_control_a_created_company_is_archived_and_unarchived()
     {
-        var result = WithCompany().When(new ArchiveCompany(Id()), new UnarchiveCompany(Id()));
+        var result = WithCompany().As(TestContexts.SignedInNow).When(new ArchiveCompany(Id()), new UnarchiveCompany(Id()));
 
         Assert.True(result.Executed.Committed, Json(result.Executed.Errors));
         Assert.Equal([true, false], Versions(result.Kernel, Company).Select(v => ((CompanyArchiveState)v.State).Archived));
@@ -47,7 +50,7 @@ public sealed class CompanyArchiveFinanceTests
     public void CA7_with_finance_installed_an_empty_company_gets_only_the_kernels_company_required(string command)
     {
         var result = FinanceScenario()
-            .As(TenantLevel)
+            .As(TestContexts.SignedIn(DateTimeOffset.UtcNow, TenantLevel))
             .When(Of(command))
             .ThenRefused(AccessErrorCodes.CompanyRequired, field: "companyId");
 

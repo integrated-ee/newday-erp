@@ -4,6 +4,7 @@ import type { TypedError } from '../contracts/types';
 import { useI18n } from '../i18n';
 import { localizeError, ServerTextContext } from '../i18n/serverText';
 import { newId } from '../views/formValues';
+import { ApprovalNotice } from '../widgets/ApprovalNotice';
 
 /** The command that links stored content to a record (spec documents D28, file-upload FU21). */
 export const ATTACHMENT_ADD = 'attachment.add';
@@ -45,7 +46,7 @@ const ACCEPT = [
 ].join(',');
 
 /** Where one chosen file stands. */
-export type UploadPhase = 'waiting' | 'uploading' | 'linking' | 'stored' | 'attached' | 'already-listed' | 'refused' | 'upload-failed' | 'link-failed';
+export type UploadPhase = 'waiting' | 'uploading' | 'linking' | 'stored' | 'attached' | 'already-listed' | 'held' | 'refused' | 'upload-failed' | 'link-failed';
 
 /** One chosen file. */
 export interface UploadItem {
@@ -64,10 +65,12 @@ export interface UploadItem {
   error?: TypedError;
   /** The name a refusal is told under: the chosen name before storing, the stored name after. */
   shownName?: string;
+  /** For `held`: the approval the link waits for (#812), when the answer named one. */
+  approvalId?: string | undefined;
 }
 
-/** An `attachment.add` outcome. A transport failure throws. */
-export type LinkOutcome = { ok: true } | { ok: false; error: TypedError };
+/** An `attachment.add` outcome: linked, refused, or held for a person's approval (#812). A transport failure throws. */
+export type LinkOutcome = { ok: true } | { ok: false; error: TypedError } | { ok: false; held: true; approvalId: string | undefined };
 
 /** A stored file with its content. */
 export type StoredUpload = UploadItem & { content: UploadedContent };
@@ -150,6 +153,8 @@ export function useFileUploads({ documents, companyId, link, onLinked, dedupe = 
         if (outcome.ok) {
           update(item.key, { phase: 'attached' });
           linked?.();
+        } else if ('held' in outcome) {
+          update(item.key, { phase: 'held', approvalId: outcome.approvalId, shownName: content.fileName });
         } else {
           update(item.key, { phase: 'refused', error: outcome.error, shownName: content.fileName });
         }
@@ -357,6 +362,11 @@ export function UploadList({ items, onRetry, onRemove }: { items: readonly Uploa
       {moving.map((item) => (
         <UploadProgress key={item.key} item={item} />
       ))}
+      {items
+        .filter((item) => item.phase === 'held')
+        .map((item) => (
+          <ApprovalNotice key={item.key} approvalId={item.approvalId} message={t('upload.waiting', { name: item.shownName ?? item.file.name })} />
+        ))}
       {problems.map((item) =>
         item.phase === 'refused' && item.error ? (
           <div key={item.key} className="notice notice-danger" role="alert">

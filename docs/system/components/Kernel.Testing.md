@@ -23,7 +23,10 @@
 - **`KernelProperties`**: random sequences of plans with the kernel invariants checked after each one. With
   `warnings:` (a `WarningRule` table, #324) every simulated and executed result's warnings must be listed with an arg
   of each listed kind (`ShippedWarnings.Violation`) and have their texts in every language
-  (`WarningAssert.EveryWarningIsListedWithItsTexts`).
+  (`WarningAssert.EveryWarningIsListedWithItsTexts`). With `context:` (a function of the kernel, asked before each plan)
+  the plans run as that caller. Without it they run as `TestContexts.Default`, whose sign-in time is not known, and a
+  command declared `[RequiresSignedInPerson]` or `[RequiresRecentSignIn]` fails the property: it would always be refused
+  and never checked. Such a property passes `kernel => TestContexts.SignedIn(kernel.UtcNow)` (#859).
 - **`ShippedWarnings`** (#324): the table of every warning code the shipped modules emit with each arg's
   `WarningArgKind` (spec command-warnings section 8): warnings name parties by kind, id and number only, never by name.
   Planning P3 adds `planning.proposal-skipped` (`id` a code, `reason` `no-vendor` or `depends-on-skipped`). Contracts §9
@@ -191,9 +194,10 @@ exist in `tests/`.
 
 **Property tests** (the invariants). `KernelProperties.Check(newKernel, commandGen, invariant)` or
 `CheckSequences(newKernel, sequencesGen, invariant)` runs random sequences of plans (default 200 iterations, up to 25
-plans of up to 3 commands). For each plan: simulate equals execute, a refused plan changes nothing, one audit record
-per committed step (none for simulations, refusals and duplicates), and every refusal that suggests a command has a
-next step in every language (`NextStepAssert`). At the end: every journal entry is audited (`AuditAssert`), every entry
+plans of up to 3 commands). For each plan: simulate equals execute (every step's command, events, journal entries,
+numbers, saved records, errors, warnings and read set), a refused plan changes nothing, one audit record per committed
+step (none for simulations, refusals and duplicates), and every refusal that suggests a command has a next step in
+every language (`NextStepAssert`). At the end: every journal entry is audited (`AuditAssert`), every entry
 balances and the trial balance is zero (`LedgerAssert`), replaying the log rebuilds identical state (`ReplayAssert`),
 then the module's own `invariant` (e.g. receivables account = sum of open items). CsCheck shrinks a failure and prints
 a seed. Examples: `tests/NewDay.Kernel.Tests/PropertyTests.cs`, `tests/NewDay.Modules.Payments.Tests/RefundPropertyTests.cs`.
@@ -209,7 +213,8 @@ the results, e.g. `tests/NewDay.Modules.Payments.Tests/PaymentsPostgresTests.cs`
 The helpers are the invariants' proof for every module: `LedgerAssert.Balanced`, `ReplayAssert.RebuildsIdenticalState`,
 `AuditAssert.EveryEntryAudited`, `NextStepAssert.EveryRefusalWithASuggestionHasANextStep`, and simulate-equals-execute
 in `Scenario.SimulateThenExecute`. The kit itself is tested in `tests/NewDay.Kernel.Tests` (`ScenarioTests`,
-`PropertyTests.The_property_helper_catches_a_projection_that_does_not_replay`, `NextStepRuntimeCheckTests`,
+`PropertyTests.The_property_helper_…`: a projection that does not replay, a commit that reads, saves or warns something
+else than its simulation, the caller of each plan; `NextStepRuntimeCheckTests`,
 `PostgresFixtureTests`, `PostgresFixturePruningTests`).
 
 ## Versioned projection rows (#151)

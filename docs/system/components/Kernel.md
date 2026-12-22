@@ -190,8 +190,9 @@ whose module or type carries `[Feature]` is refused `feature.not-enabled` before
 
 **Archiving a company** (#699, [company-archive](../../specs/company-archive.md), ADR 0043): `company.archive` and
 `company.unarchive` (reason required, no company id: they act on the context's company) save the record
-`company-archive/{company}` only when the value changes, so a repeat saves nothing. `company.unarchive` by anyone but a
-person is refused `company.unarchive-needs-person` (rule `person-required`); either command with an empty company is
+`company-archive/{company}` only when the value changes, so a repeat saves nothing. `company.unarchive` is declared
+`[RequiresSignedInPerson]` (#859, below): by anyone but a person signed in now it is refused
+`company.unarchive-needs-person` (rule `person-required`) before its handler. Either command with an empty company is
 refused `auth.company-required` (field `companyId`). `record.restore-version` on the category is refused
 `company.archive-restore-not-supported`. **The gate:** in `PlanRunner.RunStep`, after the feature gate and before
 defaulters, custom fields, validators and the handler, a step whose context names a company is refused
@@ -470,6 +471,7 @@ search index is an Error, event id 4 `LeftOutOfSearchIndex` ([below](#search-ind
 | Read models apply every event exactly once | `ReadModelProjectorTests.Two_projectors_catching_up_at_once_and_a_small_batch_size_still_apply_each_event_once` |
 | One audit record per committed command | `AuditAssert`; the batch check in `WriteAsync` |
 | Only a person commits a command's person rule (a number series member or continued series); an agent's or plugin's simulation is a person's plus the warning (RDN215) | `NumberingPersonPropertyTests`, `NumberingPersonTests` (Orders.Tests), `NumberSeriesPersonScenarios` (both kernels) |
+| Only a person signed in now runs a command declared `[RequiresSignedInPerson]`, whatever the route; a refusal writes nothing and simulate decides as execute (#813, #859) | `PersonOnlyCommandScenarios` and `PersonOnlyProperties` (both kernels), `PersonOnlyScheduleTests`; the seven commands of #859 with their real modules: `SignedInPersonOnlyCommandTests` (a base class in Kernel.Tests, also compiled into the banking, inbox and purchasing tests) |
 
 Tests live in `tests/NewDay.Kernel.Tests` (in memory, toy modules in `Toy/`) and `tests/NewDay.Kernel.Postgres.Tests`
 (Testcontainers).
@@ -753,15 +755,14 @@ section 9 (RDN96–RDN105), invariant RDN215.
 
 ## Commands only a person signed in now may run (#813, ADR 0063)
 
-Decisions: the orchestrator's on #813 (logged on #194); [ADR 0063](../../adr/0063-person-only-commands.md).
+Decisions: the orchestrator's on #813, the decision lead's and the orchestrator's on #859 (all logged on #194);
+[ADR 0063](../../adr/0063-person-only-commands.md).
 
 - **Declared by the command.** `[RequiresSignedInPerson(Code, Rule)]` ([Kernel.Abstractions](Kernel.Abstractions.md));
   `ModuleCatalog.Build` reads the declarations once (`ModuleCatalog.PersonOnly.cs`: by command type for the plan
   runner, by contract name for the scheduler). A declared `[InternalCommand]` and a code that is not an error code are
-  catalog problems. Declared today: `vat.file-return`, `vat.amend-return`, `vat.set-first-period`
-  (`vat.person-required`, rule `file-by-person`), `annual-report.record-filing` (`annual-report.person-required`, rule
-  `file-by-person`), `year-end.reopen`, `year-end.hard-close` (`year-end.person-only`, field `start`, rule
-  `person-only`); the modules' own checks are gone.
+  catalog problems. Thirteen commands declare it today (the table below); the modules' own person checks for them are
+  gone.
 - **Checked per step by `PlanRunner.Decide`** (`PersonOnly`), in simulate and execute alike, after the step-up rule and
   before the reason checks and the step's hooks: a follow-up at any depth is refused `kernel.person-only-in-follow-up`
   (rule `person-only-not-follow-up`, no args) and nothing of the plan commits; any other step passes only for a
@@ -770,7 +771,28 @@ Decisions: the orchestrator's on #813 (logged on #194); [ADR 0063](../../adr/006
   approver is a person signed in now; an approval stored before the flag (null) is refused with the command's code and
   stays pending. Asking for approval decides the plan first, so an agent's or an unsigned person's proposal is refused
   and stores nothing. The idempotency check comes first: a retry of a committed id returns its stored result.
+- **Before anything is read.** The refusal is the only error, and it does not say whether the vendor, payment file or
+  pending import the caller named exists (#859).
+- **Step-up first.** For a declared command that also needs a recent sign-in, a person with no known sign-in time gets
+  `kernel.recent-sign-in-required` and a follow-up `kernel.step-up-in-follow-up`; an agent, a plugin and the system get
+  the command's own code.
 - **Schedules** never run such a command (above); `ScheduleRunner` clears `SignedInAt` from the principal's context.
+
+| Declared command | Code | Rule | Field | Step-up too |
+|---|---|---|---|---|
+| `vat.file-return`, `vat.amend-return`, `vat.set-first-period` | `vat.person-required` | `file-by-person` | | |
+| `annual-report.record-filing` | `annual-report.person-required` | `file-by-person` | | |
+| `year-end.reopen` | `year-end.person-only` | `person-only` | `start` | |
+| `year-end.hard-close` | `year-end.person-only` | `person-only` | `start` | yes |
+| `payment-file.create`, `payment-file.regenerate` (#859) | `payment-file.needs-person` | `payment-file-by-person` | | yes |
+| `bank-import.confirm` (#859) | `bank-import.needs-person` | `import-confirmed-by-person` | `proposalId` | |
+| `vendor.confirm-bank-account-change` (#859) | `vendor.bank-account-change-needs-person` | `confirm-by-person` | | yes |
+| `vendor.record-bank-account-callback` (#859) | `vendor.callback-needs-person` | `callback-by-person` | | |
+| `vendor.set-callback-phone` (#859) | `vendor.callback-phone-needs-person` | `callback-phone-by-person` | `phone` | yes |
+| `company.unarchive` (#859) | `company.unarchive-needs-person` | `person-required` | | |
+
+`PersonOnlyCommandTests` (Architecture.Tests) pins these commands with their codes, rules and fields, and the commands
+decided to keep their module's or the kernel's own check (listed in the ADR).
 
 ## Derived policy facts (#566)
 

@@ -231,7 +231,9 @@ server has the app registration's client id, the one allowed directory and the r
 - **The sign-in time (`auth_time`).** The ID token carries three optional claims: `email`, `xms_edov` and
   `auth_time`, the time the person signed in at Microsoft. The server uses that time for step-up and for
   the commands only a person signed in may run: filing a VAT return or an annual report, and reopening
-  or hard-closing a fiscal year (#813, ADR 0063). Without it, everyone who signs in with Microsoft is
+  or hard-closing a fiscal year (#813, ADR 0063); creating or regenerating a payment file, confirming a
+  bank import, setting a vendor's callback phone, recording the callback, confirming the bank account
+  change and unarchiving a company (#859). Without it, everyone who signs in with Microsoft is
   refused those, and the server logs a warning (event 4622) once per directory. `entra.sh` gives a new
   registration the three claims and adds those an existing one lacks, so run it again on a registration
   made before #813, **before deploying a server with #813**. To check it, sign in with Microsoft and call

@@ -11,8 +11,9 @@ public sealed record PaymentFileLine(
 
 /// <summary>
 /// Generates a payment file (spec docs/specs/slice-3/bank.md §5) from payments made from one bank account on one
-/// execution date, each to a vendor bank account in effect (confirmed) now. A person only, with a sign-in within 15
-/// minutes. The file id is the caller's; the message id is derived from it.
+/// execution date, each to a vendor bank account in effect (confirmed) now. Only a person signed in now (B59; the kernel
+/// refuses anyone else, #859), with a sign-in within 15 minutes. The file id is the caller's; the message id is derived
+/// from it.
 /// </summary>
 /// <param name="CommandId">The idempotency key.</param>
 /// <param name="FileId">The new file's id; unique in the company.</param>
@@ -23,6 +24,7 @@ public sealed record PaymentFileLine(
 [Keywords("en", "new payment file")]
 [Keywords("et", "uus maksefail")]
 [RequiresRecentSignIn]
+[RequiresSignedInPerson(BankErrors.FileNeedsPerson, "payment-file-by-person")]
 [Label("en", "Create payment file")]
 [Label("et", "Loo maksefail")]
 public sealed record CreatePaymentFile(
@@ -34,13 +36,15 @@ public sealed record CreatePaymentFile(
 
 /// <summary>
 /// Generates a payment file again with a new message id (spec B61, B62), e.g. after the bank refused an upload: the same
-/// lines, each IBAN checked to be still in effect. A person only, with a recent sign-in, and a reason.
+/// lines, each IBAN checked to be still in effect. Only a person signed in now (the kernel refuses anyone else, #859),
+/// with a recent sign-in, and a reason.
 /// </summary>
 /// <param name="CommandId">The idempotency key.</param>
 /// <param name="FileId">The file.</param>
 /// <param name="Reason">Why; required.</param>
 [ContractName("payment-file.regenerate")]
 [RequiresRecentSignIn]
+[RequiresSignedInPerson(BankErrors.FileNeedsPerson, "payment-file-by-person")]
 [Label("en", "Regenerate payment file")]
 [Label("et", "Loo maksefail uuesti")]
 public sealed record RegeneratePaymentFile(

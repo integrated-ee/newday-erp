@@ -40,7 +40,7 @@ public sealed class PersonOnlyContractModule : IModule
 }
 
 /// <summary>
-/// Issue #813 (the orchestrator's decision: the declaration is "generated into contracts"): a command declared
+/// Issues #813 and #859 (the orchestrator's decision: the declaration is "generated into contracts"): a command declared
 /// <see cref="RequiresSignedInPersonAttribute"/> carries <c>personOnly: true</c> in the UI metadata, <c>x-person-only: true</c>
 /// on its OpenAPI operations (execute and simulate), and a generated sentence in its MCP tool's description, so a web form,
 /// a REST client and an agent all know before calling. Exactly the declared commands do (design rule 5: one definition,
@@ -52,9 +52,16 @@ public sealed class PersonOnlyContractTests
     private static readonly string[] Declared =
     [
         "annual-report.record-filing",
+        "bank-import.confirm",
+        "company.unarchive",
+        "payment-file.create",
+        "payment-file.regenerate",
         "vat.amend-return",
         "vat.file-return",
         "vat.set-first-period",
+        "vendor.confirm-bank-account-change",
+        "vendor.record-bank-account-callback",
+        "vendor.set-callback-phone",
         "year-end.hard-close",
         "year-end.reopen",
     ];

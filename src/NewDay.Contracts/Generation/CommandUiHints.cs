@@ -9,7 +9,8 @@ namespace NewDay.Contracts;
 /// <summary>
 /// The UI hints of a command form, read from attributes on the command record (spec
 /// <c>docs/specs/slice-4/ui-hints.md</c>, #199) and written into its schema: <c>x-money</c>, <c>x-currency-field</c>,
-/// <c>x-ui</c> (group, importance, widget, hidden) and <c>x-new-id</c> on the members, <c>x-groups</c> at the root.
+/// <c>x-ui</c> (group, importance, widget, hidden; hidden also from a list's <see cref="HiddenItemMembersAttribute"/>),
+/// <c>x-new-id</c> and <c>x-required-unless</c> (#468) on the members, <c>x-groups</c> at the root.
 /// Only set keys are written. Misuse (money on a non-decimal, an undeclared group, a widget that cannot show the
 /// member, ...) is a generation problem naming <c>{Type}.{Member}</c> and the attribute.
 /// </summary>
@@ -19,6 +20,7 @@ internal static class CommandUiHints
     internal const string CurrencyField = "x-currency-field";
     internal const string Ui = "x-ui";
     internal const string NewId = "x-new-id";
+    internal const string RequiredUnless = "x-required-unless";
     internal const string Groups = "x-groups";
 
     private static readonly HashSet<Type> Numbers =
@@ -38,7 +40,7 @@ internal static class CommandUiHints
             .GroupBy(g => g.Id, StringComparer.Ordinal)
             .ToDictionary(g => g.Key, g => g.ToList(), StringComparer.Ordinal);
         var used = new List<string>();
-        Members(schema, commandType, commandType, declared, used, nestedMoney, problems, depth: 0);
+        Members(schema, commandType, commandType, declared, used, nestedMoney, problems, depth: 0, hiddenItems: null);
 
         foreach (var (id, labels) in declared)
         {
@@ -74,7 +76,8 @@ internal static class CommandUiHints
         List<string> used,
         NestedMoney nestedMoney,
         List<string> problems,
-        int depth)
+        int depth,
+        HashSet<string>? hiddenItems)
     {
         if (depth > 16 || schema["properties"] is not JsonObject properties)
         {
@@ -83,6 +86,9 @@ internal static class CommandUiHints
 
         var required = (schema["required"] as JsonArray)?.Select(r => r?.GetValue<string>()).ToHashSet(StringComparer.Ordinal) ?? [];
         var info = ContractJson.Options.GetTypeInfo(type);
+
+        // The JSON name of each member by its C# name: what [RequiredUnless] and [HiddenItemMembers] name (nameof).
+        var jsonNames = info.Properties.ToDictionary(ClrName, p => p.Name, StringComparer.Ordinal);
         foreach (var property in info.Properties)
         {
             if (properties[property.Name] is not JsonObject member)
@@ -91,7 +97,7 @@ internal static class CommandUiHints
             }
 
             var attributes = SchemaGenerator.MemberAttributes(property);
-            var name = $"{type.Name}.{(property.AttributeProvider as MemberInfo)?.Name ?? property.Name}";
+            var name = $"{type.Name}.{ClrName(property)}";
             var clr = ValueType(property.PropertyType);
             var reference = attributes.OfType<ReferenceAttribute>().Any();
 
@@ -170,15 +176,37 @@ internal static class CommandUiHints
                 }
             }
 
-            if (attributes.OfType<HiddenAttribute>().Any())
+            // Hidden on the member itself, or by the list it is an item of in this command (#468).
+            var hiddenByList = hiddenItems?.Contains(ClrName(property)) == true;
+            if (attributes.OfType<HiddenAttribute>().Any() || hiddenByList)
             {
                 if (required.Contains(property.Name))
                 {
-                    problems.Add($"{name} has [Hidden] but the contract requires it; a form could never send it.");
+                    problems.Add(hiddenByList
+                        ? $"{name} is hidden by [HiddenItemMembers] in {root.Name} but the contract requires it; a form could never send it."
+                        : $"{name} has [Hidden] but the contract requires it; a form could never send it.");
                 }
                 else
                 {
                     ui["hidden"] = true;
+                }
+            }
+
+            // Required while none of the named members of the same record has a value (#468).
+            if (attributes.OfType<RequiredUnlessAttribute>().FirstOrDefault() is { } unless)
+            {
+                var unknown = unless.Members.Where(m => !jsonNames.ContainsKey(m) || m == ClrName(property)).ToList();
+                if (required.Contains(property.Name))
+                {
+                    problems.Add($"{name} has [RequiredUnless] but the contract requires it; it is required always.");
+                }
+                else if (unknown.Count > 0)
+                {
+                    problems.Add($"{name} has [RequiredUnless] naming {string.Join(", ", unknown.Select(m => $"'{m}'"))}, which is not another member of {type.Name}.");
+                }
+                else
+                {
+                    member[RequiredUnless] = new JsonArray([.. unless.Members.Select(m => (JsonNode)jsonNames[m])]);
                 }
             }
 
@@ -203,22 +231,46 @@ internal static class CommandUiHints
                 }
             }
 
-            // Members of nested records and of list items.
+            // Members of nested records and of list items; a list may hide members of its items in this command (#468).
+            var hideItems = attributes.OfType<HiddenItemMembersAttribute>().FirstOrDefault();
             var nested = ContractJson.Options.GetTypeInfo(clr);
+            var listOfRecords = false;
             if (nested.Kind == JsonTypeInfoKind.Object && member["properties"] is JsonObject)
             {
-                Members(member, clr, root, declared, used, nestedMoney, problems, depth + 1);
+                Members(member, clr, root, declared, used, nestedMoney, problems, depth + 1, hiddenItems: null);
             }
             else if (nested.Kind == JsonTypeInfoKind.Enumerable && nested.ElementType is { } element && member["items"] is JsonObject items)
             {
                 var item = Nullable.GetUnderlyingType(element) ?? element;
-                if (ContractJson.Options.GetTypeInfo(item).Kind == JsonTypeInfoKind.Object)
+                var itemInfo = ContractJson.Options.GetTypeInfo(item);
+                if (itemInfo.Kind == JsonTypeInfoKind.Object)
                 {
-                    Members(items, item, root, declared, used, nestedMoney, problems, depth + 1);
+                    listOfRecords = true;
+                    HashSet<string>? hidden = null;
+                    if (hideItems is not null)
+                    {
+                        var itemMembers = itemInfo.Properties.Select(ClrName).ToHashSet(StringComparer.Ordinal);
+                        foreach (var unknown in hideItems.Members.Where(m => !itemMembers.Contains(m)))
+                        {
+                            problems.Add($"{name} has [HiddenItemMembers] naming '{unknown}', which is not a member of {item.Name}.");
+                        }
+
+                        hidden = [.. hideItems.Members];
+                    }
+
+                    Members(items, item, root, declared, used, nestedMoney, problems, depth + 1, hidden);
                 }
+            }
+
+            if (hideItems is not null && !listOfRecords)
+            {
+                problems.Add($"{name} has [HiddenItemMembers] but is not a list of records.");
             }
         }
     }
+
+    /// <summary>The C# name of a member (what <c>nameof</c> gives), else its JSON name.</summary>
+    private static string ClrName(JsonPropertyInfo property) => (property.AttributeProvider as MemberInfo)?.Name ?? property.Name;
 
     /// <summary>Why <paramref name="widget"/> cannot show a member of <paramref name="type"/>, or null when it can.</summary>
     private static string? WidgetProblem(FieldWidget widget, Type type, bool reference)

@@ -280,9 +280,10 @@ export function AppFrame() {
       { id: 'nav.home', kind: 'navigation', label: both('nav.home'), keywords: { et: [MESSAGES.et['home.title']], en: [MESSAGES.en['home.title']] }, run: () => navigate('/') },
     ];
     // Views and commands the user may run (the session's permitted, ui-permissions U68), each form once; the widget
-    // catalog in development only (E22–E25).
+    // catalog in development only (E22–E25); not a command whose id nobody can pick here (the catalogue's lookups, #799).
     const scopes = userScopes ?? [...new Set(catalog.commands.flatMap((c) => c.scopes ?? []))];
-    for (const { to, ...entry } of paletteEntries({ views, commands: catalog.commands, userScopes: scopes, developer: import.meta.env.DEV, ...(permitted ? { permitted } : {}) })) {
+    const source = { views, commands: catalog.commands, userScopes: scopes, developer: import.meta.env.DEV, ...(permitted ? { permitted } : {}), ...(catalog.lookups ? { lookups: catalog.lookups } : {}) };
+    for (const { to, ...entry } of paletteEntries(source)) {
       list.push({ ...entry, run: () => navigate(to) });
     }
     for (const c of companies) {
@@ -301,7 +302,7 @@ export function AppFrame() {
       { id: 'setting:sign-out', kind: 'setting', label: both('auth.signOut'), run: () => navigate('/signout') },
     );
     return list;
-  }, [views, catalog.commands, userScopes, permitted, companies, navigate, switchCompany, setLocale]);
+  }, [views, catalog.commands, catalog.lookups, userScopes, permitted, companies, navigate, switchCompany, setLocale]);
 
   return (
     <ServerTextContext.Provider value={catalog.messages ?? null}>
