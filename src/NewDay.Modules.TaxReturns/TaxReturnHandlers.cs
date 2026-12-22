@@ -554,11 +554,10 @@ internal static partial class TaxReturnHandlers
     }
 
     /// <summary>
-    /// The company and the definition of a period, or the problems found: no company, a return not offered to it
-    /// (<see cref="TaxReturnErrors.ReturnUnknown"/>), a date that starts no period or a period before the definition
-    /// applies. With problems of the period only, the company and the definition are returned with them.
+    /// The company and the versions of a return offered to it, or the problem found: no company, or a return not offered to
+    /// it (<see cref="TaxReturnErrors.ReturnUnknown"/>, field <c>returnCode</c>; the company is returned with it).
     /// </summary>
-    internal static (CompanyState? Company, TaxReturnDefinition? Definition, IReadOnlyList<TypedError> Errors) ResolveDefinition(string returnCode, DateOnly periodStart, IReadContext reads)
+    internal static (CompanyState? Company, TaxReturnVersionSet? Set, IReadOnlyList<TypedError> Errors) ResolveReturn(string returnCode, IReadContext reads)
     {
         var company = reads.Get<CompanyState>(FinanceStreams.Company(reads.Context.Company));
         if (company is null)
@@ -572,13 +571,26 @@ internal static partial class TaxReturnHandlers
 
         var returns = TaxReturnVersions.Returns(reads.Provide(TaxReturnSlots.Definitions, new TaxReturnDefinitionRequest(reads.Context.Company, company.Country)));
         var set = returns.FirstOrDefault(r => string.Equals(r.Code, returnCode, StringComparison.Ordinal));
-        if (set is null)
-        {
-            return (company, null, [new TypedError(
+        return set is not null
+            ? (company, set, [])
+            : (company, null, [new TypedError(
                 TaxReturnErrors.ReturnUnknown,
                 $"No tax return '{returnCode}' is offered to a company in {company.Country}; returns offered: {string.Join(", ", returns.Select(r => r.Code))}.",
                 "returnCode",
                 "return-offered")]);
+    }
+
+    /// <summary>
+    /// The company and the definition of a period, or the problems found: no company, a return not offered to it
+    /// (<see cref="TaxReturnErrors.ReturnUnknown"/>), a date that starts no period or a period before the definition
+    /// applies. With problems of the period only, the company and the definition are returned with them.
+    /// </summary>
+    internal static (CompanyState? Company, TaxReturnDefinition? Definition, IReadOnlyList<TypedError> Errors) ResolveDefinition(string returnCode, DateOnly periodStart, IReadContext reads)
+    {
+        var (company, set, problems) = ResolveReturn(returnCode, reads);
+        if (company is null || set is null)
+        {
+            return (company, null, problems);
         }
 
         // The period's version (spec vat-returns-history decision 1); before the first period, the first version.

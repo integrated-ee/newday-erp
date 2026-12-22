@@ -354,6 +354,24 @@ public static partial class TaxReturnErrors
     public const string ReconciliationUnavailable = "vat.reconciliation-unavailable";
 
     /// <summary>
+    /// The range of a VAT reconciliation ends before it starts or starts before 1 January 1900 (spec standard-reports,
+    /// <i>Errors</i>). Field <c>from</c> in both cases, rule <c>reconciliation-range</c>.
+    /// </summary>
+    [Text("en", "The range must not start before 1 January 1900 or end before it starts.")]
+    [Text("et", "Vahemik ei tohi alata enne 1. jaanuari 1900 ega lõppeda enne algust.")]
+    public const string ReconciliationRangeInvalid = "vat.reconciliation-range-invalid";
+
+    /// <summary>
+    /// The range of a VAT reconciliation has more periods than one read holds (spec standard-reports section 5). Field
+    /// <c>to</c>, rule <c>reconciliation-at-most-24-periods</c>, args <c>max</c>.
+    /// </summary>
+    [Text("en", "The range has more than {max} periods.")]
+    [Text("et", "Vahemikus on rohkem kui {max} perioodi.")]
+    [NextStep("en", "Read a shorter range.")]
+    [NextStep("et", "Vali lühem vahemik.")]
+    public const string ReconciliationRangeTooLong = "vat.reconciliation-range-too-long";
+
+    /// <summary>
     /// Preview warning (spec issued-numbers-and-annex-warnings IN30): a party that is not known to be a natural person reaches
     /// an annex's threshold, but the annex leaves it out because it has no registration number matching the annex's pattern.
     /// Only for an annex whose <see cref="TaxReturnAnnexDefinition.MissingIdentifier"/> is

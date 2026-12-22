@@ -172,6 +172,12 @@ internal static class TaxReturnPreviews
         return warnings;
     }
 
+    /// <summary>What <paramref name="taxReturn"/> declares for <paramref name="rule"/>: its boxes times their factors, at the currency's precision.</summary>
+    public static decimal Declared(TaxReconciliationRule rule, TaxReturn taxReturn, int decimals) => decimal.Round(
+        rule.Boxes.Sum(t => t.Factor * (taxReturn.Boxes.FirstOrDefault(b => string.Equals(b.Code, t.Box, StringComparison.Ordinal))?.Amount ?? 0m)),
+        decimals,
+        MidpointRounding.AwayFromZero);
+
     /// <summary>
     /// The declared and booked sides of each rule: the boxes times their factors; the tax the period's lines booked on the
     /// rule's accounts times its sign; the allowance as the settlement guard's (one unit per taxed document line behind
@@ -184,10 +190,7 @@ internal static class TaxReturnPreviews
         [
             .. rules.Select(rule =>
             {
-                var declared = decimal.Round(
-                    rule.Boxes.Sum(t => t.Factor * (taxReturn.Boxes.FirstOrDefault(b => string.Equals(b.Code, t.Box, StringComparison.Ordinal))?.Amount ?? 0m)),
-                    decimals,
-                    MidpointRounding.AwayFromZero);
+                var declared = Declared(rule, taxReturn, decimals);
                 var mine = booked.Where(b => rule.Accounts.Contains(b.Account, StringComparer.Ordinal)).ToArray();
                 var allowance = unit * mine.DistinctBy(b => (b.DocumentKind, b.DocumentNo, b.Line)).Sum(b => b.DocumentLines * (b.ForeignCurrency ? 2 : 1));
                 return new TaxReconciliationBase(rule, declared, rule.AccountSign * mine.Sum(b => b.Amount), allowance);

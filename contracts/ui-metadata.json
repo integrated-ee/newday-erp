@@ -1,5 +1,5 @@
 {
-  "version": "sha256:5b02effb832ddcd6",
+  "version": "sha256:27cbe78afe6fea4b",
   "languages": [
     "en",
     "et"
@@ -145852,6 +145852,22 @@
         "nextStep": {
           "en": "Find the entries on these accounts that are not from documents.",
           "et": "Leia nendel kontodel kanded, mis ei ole dokumentidest."
+        }
+      },
+      "vat.reconciliation-range-invalid": {
+        "message": {
+          "en": "The range must not start before 1 January 1900 or end before it starts.",
+          "et": "Vahemik ei tohi alata enne 1. jaanuari 1900 ega lõppeda enne algust."
+        }
+      },
+      "vat.reconciliation-range-too-long": {
+        "message": {
+          "en": "The range has more than {max} periods.",
+          "et": "Vahemikus on rohkem kui {max} perioodi."
+        },
+        "nextStep": {
+          "en": "Read a shorter range.",
+          "et": "Vali lühem vahemik."
         }
       },
       "vat.reconciliation-unavailable": {

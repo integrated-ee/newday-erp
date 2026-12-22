@@ -67,6 +67,36 @@ public static class TaxReturnVersions
     internal static int Step(TaxReturnVersionSet set, DateOnly start) => Math.Max(1, At(set, start).PeriodMonths);
 
     /// <summary>
+    /// The periods of <paramref name="set"/> whose first day is in [<paramref name="from"/>, <paramref name="to"/>], none
+    /// before the return's first period, oldest first and at most <paramref name="most"/> of them. A period that ends on the
+    /// calendar's last day (31 December 9999) is left out: its end is counted back from a day that does not exist.
+    /// </summary>
+    internal static IReadOnlyList<TaxPeriodDates> PeriodsBetween(TaxReturnVersionSet set, DateOnly from, DateOnly to, int most)
+    {
+        var periods = new List<TaxPeriodDates>();
+        var earliest = from > set.FirstPeriod ? from : set.FirstPeriod;
+        var start = PeriodStartOf(set, earliest);
+        while (start <= to && periods.Count < most)
+        {
+            var version = At(set, start);
+            var step = Step(set, start);
+            if (start > DateOnly.MaxValue.AddMonths(-step))
+            {
+                break;
+            }
+
+            if (start >= earliest && TaxReturnCalculator.IsPeriodStart(version, start))
+            {
+                periods.Add(new TaxPeriodDates(start, TaxReturnCalculator.PeriodEnd(version, start)));
+            }
+
+            start = start.AddMonths(step);
+        }
+
+        return periods;
+    }
+
+    /// <summary>
     /// The conformance problems of a set of definitions (decision 3): the versions of one code with different
     /// <see cref="TaxReturnDefinition.PeriodMonths"/>, a <see cref="TaxReturnDefinition.ValidFrom"/> that is not the
     /// first day of a period of that length, or two versions with the same <see cref="TaxReturnDefinition.ValidFrom"/>.
@@ -111,6 +141,11 @@ public static class TaxReturnVersions
 /// <param name="FirstPeriod">The earliest <see cref="TaxReturnDefinition.ValidFrom"/> of its versions.</param>
 /// <param name="Versions">Its versions, oldest first.</param>
 public sealed record TaxReturnVersionSet(string Code, DateOnly FirstPeriod, IReadOnlyList<TaxReturnDefinition> Versions);
+
+/// <summary>The first and the last day of a period.</summary>
+/// <param name="Start">The first day.</param>
+/// <param name="End">The last day.</param>
+internal readonly record struct TaxPeriodDates(DateOnly Start, DateOnly End);
 
 /// <summary>A conformance problem of a return's versions (decision 3).</summary>
 /// <param name="Code">The return code.</param>
