@@ -32,6 +32,12 @@ public static class SalesReadNames
 
     /// <summary>The lookup of a shipment's lines not yet invoiced (filter <c>shipmentNo</c>); the orders module provides it.</summary>
     public const string ShipmentLineToInvoice = "sales-shipment-line-to-invoice";
+
+    /// <summary>The sales invoice draft record (<c>/records/sales-invoice-draft/{draftId}</c>).</summary>
+    public const string InvoiceDraft = "sales-invoice-draft";
+
+    /// <summary>The open sales invoice drafts of the company, newest first (saving date, descending); rows <see cref="SalesInvoiceDraftListRow"/>, filter <c>customerId</c>.</summary>
+    public const string InvoiceDraftList = "sales.invoice-draft-list";
 }
 
 /// <summary>A customer as its record shows it (<c>GET /records/customer/{customerId}</c>).</summary>
@@ -299,3 +305,98 @@ public sealed record SalesCreditMemoListRow(
     [Label("en", "Currency"), Label("et", "Valuuta")] string Currency,
     [Label("en", "Total"), Label("et", "Kokku"), Money("currency"), ExplainDocument("number")] decimal Total,
     [Label("en", "Issued no."), Label("et", "Väljastatud nr"), Searchable] string? IssuedNo = null);
+
+/// <summary>One line of a sales invoice draft as its record shows it: the draft line's members, as saved, and its amount.</summary>
+/// <param name="Description">What is sold, or null.</param>
+/// <param name="Quantity">How many, or null.</param>
+/// <param name="UnitPrice">Price of one unit, without tax, or null.</param>
+/// <param name="ProductGroup">The product posting group, or null.</param>
+/// <param name="TaxCategory">The tax category, or null.</param>
+/// <param name="Dimensions">Dimension values, or null.</param>
+/// <param name="ShipmentNo">The shipment the line invoices, or null.</param>
+/// <param name="ShipmentLineNo">The shipment line the line invoices, or null.</param>
+/// <param name="SupplyDate">The line's own delivery date, or null.</param>
+/// <param name="Amount">Quantity × unit price, rounded to the draft's net currency; null unless both are given (never 0 for "not yet").</param>
+[Label("en", "Line")]
+[Label("et", "Rida")]
+[AgentVisible(TrustReasons.CompanyText)]
+public sealed record SalesInvoiceDraftLineView(
+    [Label("en", "Description"), Label("et", "Kirjeldus")] string? Description,
+    [Label("en", "Quantity"), Label("et", "Kogus"), Scale(6)] decimal? Quantity,
+    [Label("en", "Unit price"), Label("et", "Ühikuhind"), Money("netCurrency")] decimal? UnitPrice,
+    [Label("en", "Product posting group"), Label("et", "Toote konteerimisgrupp")] string? ProductGroup,
+    [Label("en", "Tax category"), Label("et", "Maksukategooria")] string? TaxCategory,
+    [Label("en", "Dimensions"), Label("et", "Dimensioonid")] IReadOnlyList<DimensionValueRef>? Dimensions,
+    [Label("en", "Shipment no."), Label("et", "Lähetuse nr")] string? ShipmentNo,
+    [Label("en", "Shipment line no."), Label("et", "Lähetuse rea nr")] int? ShipmentLineNo,
+    [Label("en", "Supply date"), Label("et", "Tarne kuupäev")] DateOnly? SupplyDate,
+    [Label("en", "Amount"), Label("et", "Summa"), Money("netCurrency")] decimal? Amount);
+
+/// <summary>
+/// A sales invoice draft as its record shows it (<c>GET /records/sales-invoice-draft/{draftId}</c>,
+/// docs/specs/sales-invoice-drafts.md "Reads"): the content as saved, so what the record returns can be sent back as it
+/// is (DR107), and no VAT or total, which do not exist before posting.
+/// </summary>
+/// <param name="Id">The draft id.</param>
+/// <param name="Status"><c>draft</c> while open, then <c>posted</c> or <c>discarded</c>.</param>
+/// <param name="Customer">The customer, with the name stored at the last save that changed something (decision 14).</param>
+/// <param name="SavedOn">The UTC date of that save.</param>
+/// <param name="PostingDate">The posting date the person set, or null: decided at posting.</param>
+/// <param name="DocumentDate">The invoice date, or null.</param>
+/// <param name="SupplyDate">The delivery or service date, or null.</param>
+/// <param name="DueDate">The due date, or null.</param>
+/// <param name="Currency">The currency as saved; null when none was given (decided at posting, decision 17).</param>
+/// <param name="NetCurrency">The currency the amounts are rounded and shown in: <paramref name="Currency"/> or the base currency.</param>
+/// <param name="Reference">The customer's reference, or null.</param>
+/// <param name="QuoteId">The quote the invoice comes from, or null.</param>
+/// <param name="IssuedNo">The number the invoice was issued under elsewhere, or null.</param>
+/// <param name="Custom">The custom field values, without those of fields the company has removed since (decision 9); not shown, a source for the invoice form only.</param>
+/// <param name="Lines">The lines as saved, each with its amount.</param>
+/// <param name="Net">The sum of the line amounts.</param>
+/// <param name="InvoiceNo">The invoice the draft became, once posted; null otherwise.</param>
+[Label("en", "Invoice draft")]
+[Label("et", "Arve mustand")]
+[AgentVisible(TrustReasons.CompanyText)]
+public sealed record SalesInvoiceDraftView(
+    [Hidden] string Id,
+    [Label("en", "Status"), Label("et", "Olek"),
+     Option("draft", "en", "Draft"), Option("draft", "et", "Mustand"),
+     Option("posted", "en", "Posted"), Option("posted", "et", "Kinnitatud"),
+     Option("discarded", "en", "Discarded"), Option("discarded", "et", "Loobutud")] string Status,
+    [Label("en", "Customer"), Label("et", "Klient"), Reference(SalesReadNames.Customer), Importance(FieldImportance.Primary)] RecordRef Customer,
+    [Label("en", "Saved on"), Label("et", "Salvestatud"), Importance(FieldImportance.Primary)] DateOnly SavedOn,
+    [Label("en", "Posting date"), Label("et", "Kande kuupäev")] DateOnly? PostingDate,
+    [Label("en", "Document date"), Label("et", "Dokumendi kuupäev")] DateOnly? DocumentDate,
+    [Label("en", "Supply date"), Label("et", "Tarne kuupäev")] DateOnly? SupplyDate,
+    [Label("en", "Due date"), Label("et", "Maksetähtaeg")] DateOnly? DueDate,
+    [Label("en", "Currency"), Label("et", "Valuuta")] string? Currency,
+    [Label("en", "Net currency"), Label("et", "Neto valuuta"), Hidden] string NetCurrency,
+    [Label("en", "Reference"), Label("et", "Viide")] string? Reference,
+    [Label("en", "Quote"), Label("et", "Pakkumine"), Reference("sales-quote")] string? QuoteId,
+    [Label("en", "Issued no."), Label("et", "Väljastatud nr")] string? IssuedNo,
+    [AgentVisible("custom field values a principal of the company entered")] [Label("en", "Custom fields"), Label("et", "Lisaväljad"), Hidden] CustomValues? Custom,
+    [Label("en", "Lines"), Label("et", "Read")] IReadOnlyList<SalesInvoiceDraftLineView> Lines,
+    [Label("en", "Net"), Label("et", "Neto"), Money("netCurrency"), Importance(FieldImportance.Primary)] decimal Net,
+    [Label("en", "Invoice"), Label("et", "Arve"), Reference(SalesReadNames.Invoice)] RecordRef? InvoiceNo);
+
+/// <summary>A row of <see cref="SalesReadNames.InvoiceDraftList"/>: an open draft.</summary>
+/// <param name="Id">The draft id (the record id).</param>
+/// <param name="CustomerId">The customer id (filter).</param>
+/// <param name="CustomerName">The customer's name stored with the draft.</param>
+/// <param name="SavedOn">The UTC date of the last save that changed something.</param>
+/// <param name="PostingDate">The posting date the person set, or null.</param>
+/// <param name="Reference">The customer's reference, or null.</param>
+/// <param name="Currency">The currency of the net: the draft's, or the base currency when it has none (never empty).</param>
+/// <param name="Net">The sum of the line amounts.</param>
+[Label("en", "Invoice drafts")]
+[Label("et", "Arvete mustandid")]
+[AgentVisible(TrustReasons.CompanyText)]
+public sealed record SalesInvoiceDraftListRow(
+    [Hidden] string Id,
+    [Label("en", "Customer"), Label("et", "Klient"), Hidden, Filter] string CustomerId,
+    [Label("en", "Customer"), Label("et", "Klient"), Searchable, Sortable] string CustomerName,
+    [Label("en", "Saved on"), Label("et", "Salvestatud"), Sortable(SortOrder.Descending)] DateOnly SavedOn,
+    [Label("en", "Posting date"), Label("et", "Kande kuupäev")] DateOnly? PostingDate,
+    [Label("en", "Reference"), Label("et", "Viide"), Searchable] string? Reference,
+    [Label("en", "Currency"), Label("et", "Valuuta")] string Currency,
+    [Label("en", "Net"), Label("et", "Neto"), Money("currency")] decimal Net);

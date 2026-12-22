@@ -214,7 +214,8 @@ and `FormRendererProps.documents`.
 - Preview of attachments other than the rendered PDF; image thumbnails.
 - Office documents and ZIP archives, HEIC and WebP photos, e-mail files (`.eml`, `.msg`) (open question 3).
 - Virus scanning; a retention sweep of unlinked bytes; encrypting stored files (personal-data increment 2).
-- Checking that the record named in `attachment.add` exists (documents decision 16; open question 7).
+- ~~Checking that the record named in `attachment.add` exists~~: done in #407, by the handler (documents decision 16;
+  open question 7).
 - An MCP tool for the upload: agents call the same HTTP route (as `POST /files`), then `attachment_add`.
 
 ## Open questions (choices made)
@@ -241,10 +242,11 @@ and `FormRendererProps.documents`.
    `text/plain`; it now links it as `text/csv` (an allowed type for `.txt`), which keeps what the property proves
    (replay rebuilds the attachment state). Changing it needs `villem-approved` on the PR. No shipped caller uses
    another type with `upload`.
-7. **Record existence** is still not checked by `attachment.add` (the route does not know the record; documents
-   decision 16 put the check in "the upload route", which with two steps does not exist). An attachment naming a
-   record that does not exist is listed by nothing. Follow-up if it matters: a read-surface check in the REST gateway
-   for `attachment.add`.
+7. **Record existence** is checked by the handler of `attachment.add` since #407 (PR #848), the same for REST, MCP, the
+   web and simulate. The record's category must take attachments (rule `attachable-record`), and the record must exist
+   as the plan sees it (rule `record-exists`); otherwise `attachment.record-not-found` (`record`, documents decision
+   16). This spec first left the check out and proposed one in the REST gateway as the follow-up. Decision 4 still
+   holds: the check cannot see that a number drawn in the same plan went to another posting's document (#856).
 8. **One upload at a time** in the web, in the order chosen: progress is readable, the server is not swamped, and
    linking follows the same order.
 9. **Remove asks for an optional reason** (the command's `reason` is optional).

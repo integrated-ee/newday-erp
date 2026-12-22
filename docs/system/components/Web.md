@@ -18,6 +18,7 @@
 [generated-module-routes](../../specs/generated-module-routes.md) (GR27–GR28, the generated route types),
 [command-warnings](../../specs/command-warnings.md) (section 9, warnings in the web),
 [company-archive](../../specs/company-archive.md) (section 6, archived companies in the web),
+[sales-invoice-drafts](../../specs/sales-invoice-drafts.md) (section 6, *Save draft* and the field type `custom`),
 [slice-1](../../specs/slice-1.md) (acceptance test).
 **ADRs:** [0004 web UI shell](../../adr/0004-web-ui-shell.md),
 [0005 record and explain UI](../../adr/0005-record-and-explain-ui.md),
@@ -229,7 +230,12 @@ the test `reports.generatedTypes.test.ts` run it. Used by `src/api/reports.ts`, 
 5. **Records** (`RecordView`, `/records/:entity/:id`): header, details, lines, journal entries, related lists, the
    History tab (`/history`), attachments and issued documents; amounts with an explain hint open the explain panel
    (`/explain`). `/records/:entity/:id/do/:command` opens a command offered on the record, prefilled from it and
-   simulated at once (e.g. credit a posted invoice).
+   simulated at once (e.g. credit a posted invoice). The record page opens it with `?expected=` (the version on screen,
+   `actionSearch`), so an action checks against what the person saw there. An action that prefills the record's content
+   (a prefill source naming a record field, `prefillsContent`: every *Edit*, *Open in the invoice form*) shows the content
+   loaded on its own page, so it sends that content's version and ignores `?expected=`: after a version conflict,
+   reloading the page shows the new content and the next try is checked against it (review of #876). An action without
+   content (*Discard draft*, a restore, *Accept VAT treatment*) keeps the version from the address.
    **Lists on change forms (#360, #391, #358).** `buildPayload` compares with what the form opened with
    (`openingValues`: the start values without the lists its caller did not give). An optional list the form opened
    without (a blank Ctrl+K *Change project*, *Change contract* or *Change recurring journal*) is left out while it has
@@ -636,6 +642,59 @@ names a receipt, a return or a charge; the standalone credit memo has no receipt
 `[HiddenItemMembers]`). Proven by `FormRenderer.purchaseAccount.test.tsx` and
 `FormRenderer.purchaseAccountReturnCharge.test.tsx`.
 
+## Drafts of a form (#350)
+
+Spec [sales-invoice-drafts](../../specs/sales-invoice-drafts.md) *Contracts* and *Web*, DR70–DR84. Nothing in the web
+knows invoices: a form view names its draft command, and the shipped view `sales.invoice` names
+`sales.save-invoice-draft`.
+
+- **View member `draft`** (`ViewDefinition.draft`). `validateView` refuses it on a view that is not a form, or as
+  anything but a command name (`view.invalid-shape`), an unknown command (`view.unknown-command`), and a form or draft
+  command without both members `draftId` and `draftVersion` (`DRAFT_MEMBERS`, `view.unknown-field`), each at path
+  `draft`. The rule is the members, not the name.
+- **The page gives the draft command.** `CommandPage`, `ViewPage` and `RecordActionPage` pass `FormRenderer` the draft
+  command's metadata (`draftCommand`) only when the session permits it (`draftCommandOf` in `shell/pages.tsx`).
+  `FormRenderer` checks its view with the commands it was given, so without the prop it drops `draft` before the check
+  (as it drops a query preview without queries) and is still the designed form, without *Save draft* (DR79).
+- ***Save draft*** / *Salvesta mustand* (`saveDraft`), beside Post. Input that does not parse stops it as it stops a
+  posting (`inputSettled`, shared with Post). Only the draft command's own required fields are marked when empty, and
+  then nothing is sent (DR77). The payload is built from the draft command's metadata (`valuesFor`): each of its fields
+  takes the form's value of the same name; a line keeps the cells the draft's lines have and nested lists such as
+  dimensions, not cells only the form's command has (a sales line's person text). Blank lines are left out, and its
+  partial custom field slot (`nullClears`) sends a field emptied since opening as null and leaves out one empty all
+  along (DR82). It has command ids of its own (`draftIds`), kept for a retry after a refusal or a lost answer and
+  renewed by a commit (DR74, DR16). They are made when the draft command comes, also after the form (the commands of
+  a company just switched to arrive later), so a retry never makes a second draft.
+- **A lost answer** (review of #876). The form remembers the save whose answer was lost (`lostSave`: its command id,
+  what it sent, the values then). A retry with the same content goes under the same ids, which the server answers once;
+  other content takes new ids, never a used one. On a new form the save may have made the draft, whose id is the save's
+  command id: before the next *Save draft* or Post the form looks it up (`settleLostSave`, `getRecord`). Found, the form
+  continues as opened from it: the draft's id and version go into the values, so a save changes that draft and a
+  posting closes it, and what the save sent counts as what the form opened with (an emptied custom field is cleared).
+  When the lookup fails, the form says the request failed and sends nothing.
+- **The posting date.** A field the view's `$today` default filled when the form opened (`todayDefaultsOf`) is left
+  out of the draft unless the person has since entered something in it (any change or a typed commit of the field, even
+  the same date: `entered`), DR70, DR71, DR73a. Post still sends it. On a form with a draft command such an entry is a
+  change even when the date is the same (`todayEntered`): *Save draft* turns on and leaving asks first.
+- **The currency.** A new form fills the base currency and saves it (DR83). A form opened from a draft (a prefilled
+  `draftId`) fills none: the field stays empty, null is sent by Post and by *Save draft*, and amounts and the preview
+  totals show no currency code.
+- **On a form that holds a draft** (opened from it, or found after a lost answer: a `draftId` in the values) *Save
+  draft* is off until a value differs from what the form opened with. *Save draft* and Post share one guard
+  (`submittingRef`), so of two clicks in the same tick only the first is sent. A save lands on the
+  draft's record with *Saved* / *Salvestatud* (the form is clean, so the leave question is not asked); a commit without
+  events (nothing differed on the server, DR74a) lands on the draft the form was opened from (`savedLanding` in
+  `shell/landing.ts`). A refusal shows on the form; one on the hidden `draftId` or `draftVersion` (the version conflict,
+  DR76) as an error of the whole form. Posting from a draft lands on the invoice as before (it drew a number).
+- **Field type `custom`.** A record view's custom field values (`custom` in the UI metadata, always hidden, no
+  `fields`) are never shown; they only prefill a form: the record action's prefill copies the object, and
+  `initialValues` spreads it over the form's `custom.<name>` fields, a link field's value as a reference labelled with
+  its id. `defaultWidgetFor` gives it the text widget as a stand-in.
+- **Mock.** `mock/invoiceDrafts.ts` serves the three commands' draft parts (save, discard, the draft check and closing of
+  `sales.post-invoice`), the record and the list with the server's codes and texts, once the generated contracts have
+  the draft query; `mock/data.ts` then adds `draft` to the invoice form and the list view *Invoice drafts*.
+  `e2e/invoice-drafts.spec.ts` runs save, list, open, change, post, discard, the leave question and a lost answer.
+
 ## Known limits and follow-ups
 
 - The widget catalog is a Slice 1 subset of the design doc's ~30 widgets.
@@ -646,3 +705,4 @@ names a receipt, a return or a charge; the standalone credit memo has no receipt
 - The mock server imitates the policy engine for persons and `approval-required` only (#812); conditions, agents and
   the auto-run levels are the real server's. The mock's dev users' tokens carry no `approval.decide`, so `GET
   /me/commands` does not list `approval.approve` or `approval.reject` for them; the mock API takes both from any person.
+- Custom field values are not shown on record pages; a draft's only prefill the form.

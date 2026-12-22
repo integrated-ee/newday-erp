@@ -34,6 +34,9 @@ public static class SalesStreams
     /// </summary>
     public const string IssuedNoCategory = "sales.issued-no";
 
+    /// <summary>Category of sales invoice draft streams (docs/specs/sales-invoice-drafts.md).</summary>
+    public const string InvoiceDraftCategory = "sales.invoice-draft";
+
     /// <summary>The party kind of a customer on journal lines.</summary>
     public const string CustomerPartyKind = "customer";
 
@@ -52,6 +55,11 @@ public static class SalesStreams
     /// <param name="company">The company.</param>
     /// <param name="creditMemoNo">The credit memo number, e.g. <c>SC-1</c>.</param>
     public static StreamId CreditMemo(CompanyId company, string creditMemoNo) => StreamId.For(CreditMemoCategory, Key(company, DocumentKey(creditMemoNo)));
+
+    /// <summary>A sales invoice draft's stream.</summary>
+    /// <param name="company">The company.</param>
+    /// <param name="draftId">The draft.</param>
+    public static StreamId InvoiceDraft(CompanyId company, Guid draftId) => StreamId.For(InvoiceDraftCategory, Key(company, draftId.ToString("D")));
 
     /// <summary>The party a customer's journal lines name, e.g. on the receivables line: kind <c>customer</c>, the id in "D" format.</summary>
     /// <param name="customerId">The customer.</param>

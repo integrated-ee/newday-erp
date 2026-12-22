@@ -423,7 +423,17 @@ internal static class ReadMetadata
         var reference = member.Get<ReferenceAttribute>();
         var money = member.Get<MoneyAttribute>();
         var options = member.All<OptionAttribute>().ToArray();
-        var itemType = ItemType(clr);
+
+        // Custom field values (docs/specs/sales-invoice-drafts.md, Contracts): a type of their own, not lines of key and
+        // value, and without fields. The web app shows none yet and only prefills a form from them, so the member must be
+        // [Hidden].
+        var custom = clr == typeof(CustomValues);
+        if (custom && !member.Has<HiddenAttribute>())
+        {
+            problems.Add($"{owner.Name}.{property.Name} holds custom field values (CustomValues) but is not [Hidden]; the web app has no display for them.");
+        }
+
+        var itemType = custom ? null : ItemType(clr);
         var untrustedText = member.Has<UntrustedTextAttribute>();
 
         // A column of contract names (spec provenance-and-activity-log section 5): its options are the installed commands
@@ -447,7 +457,11 @@ internal static class ReadMetadata
         }
 
         string type;
-        if (reference is not null || clr == typeof(RecordRef))
+        if (custom)
+        {
+            type = "custom";
+        }
+        else if (reference is not null || clr == typeof(RecordRef))
         {
             type = "reference";
         }

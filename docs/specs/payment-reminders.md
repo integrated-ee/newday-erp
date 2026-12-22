@@ -8,9 +8,9 @@ company claims them, late interest and the fixed compensation for recovery costs
 localization supplies (Estonia: Võlaõigusseadus § 113 and § 113¹). An agent, once one exists, only proposes, through
 the same command.
 
-**Status.** Draft, 22 Dec 2026, from issue #110 ("Propose and send reminders for overdue invoices. Reminder levels;
-tone per customer; uses document pipeline and email"). Revised the same day after `code-reviewer`'s review of PR #829;
-the orchestrator decided the choices the review left open. Not approved.
+**Status.** Approved spec on `main` (PR #829, 22 Dec 2026), from issue #110 ("Propose and send reminders for overdue
+invoices. Reminder levels; tone per customer; uses document pipeline and email"). Revised before the merge after
+`code-reviewer`'s review; the orchestrator decided the choices the review left open.
 
 **Issues.** #110 is split (orchestrator, 22 Dec 2026): increments A to J2 (section 13) close it, and none of them needs
 a language model or a mailbox. The agent (K) and customer replies (L) get issues of their own, outlined in section 14;
@@ -976,8 +976,9 @@ shown to the step that decides.
 **M. Automatic sending** (deferred; orchestrator, 22 Dec 2026). A scheduled input for a "send today's reminders" step
 running as the schedule's person, sending exactly the built-in proposals. Refused occurrences are recorded as today.
 
-**N. Booking charges and consumer collection costs** (only if question 2 is answered that way). An interest invoice
-that books claimed interest and fees, and § 113² collection costs for consumers within its caps.
+**N. Booking charges and consumer collection costs** (not planned: under question 2 charges are never booked, and the
+40 € is for businesses only; revisit when a customer asks). An interest invoice that books claimed interest and
+fees, and § 113² collection costs for consumers within its caps.
 
 ## Changes to other specs
 
@@ -1048,21 +1049,34 @@ updates the citations in the templates and the code comments.
 
 ## Questions for Villem
 
-Everything else is decided above so that the work can go on, and any of it can be changed.
+Everything else is decided above so that the work can go on, and any of it can be changed. Questions 1 and 2 are
+decided; question 3 waits for Villem.
 
 1. **How far may a policy rule lift agents and apps for `collections.send-reminder` in release 1?** By default an
    agent's or outside app's reminder is only a suggestion. In this spec a policy rule naming the command can raise it
    to approval required but no further, so every reminder an agent or app sends waits for a person. Should a rule be
    able to lift it to auto-run (with notice, or silent), as for other commands? A reminder is a formal claim sent in
    the company's name. *Recommendation:* approval required at most in release 1; revisit with the pilots' experience.
+
+   **Decision** (decided by the decision lead on Villem's delegation, 22 Dec 2026, open to Villem's review; [comment on #194](https://github.com/integrated-ee/newday-erp/issues/194#issuecomment-7948927507)):
+   a policy rule can lift an agent or app to *approval required* at most in release 1. A reminder is a claim in the
+   company's name, and the design doc starts it in suggest-only mode.
 2. **Late interest and the 40 € compensation.** Both are off by default. When a company turns them on, they are shown
    from level 2 as a claim computed from the books and never booked. Interest is at the statutory rate, or at a
    contract rate the company puts on a customer's terms. The 40 € goes only to business obligors, never to natural
    persons (sole traders marked as natural persons included), although § 113² allows small capped fees from consumers.
    No charges are claimed while the customer has unapplied payments. *Recommendation:* as written. Book interest (an
    interest invoice) and add consumer fees later, only when a customer asks.
+
+   **Decision** (decided by the decision lead on Villem's delegation, 22 Dec 2026, open to Villem's review; [comment on #194](https://github.com/integrated-ee/newday-erp/issues/194#issuecomment-7948927507)):
+   as this spec says. Interest and the 40 € are off by default, shown but never booked, and the 40 € is for businesses
+   only. Nothing is claimed unless a company turns it on.
 3. **A paid lawyer review of the letters.** The shipped wording is neutral: the final reminder says the company may
    take further steps, and it names no agency, court or extra cost. Charges are off by default. Should we pay a lawyer
    to review the Estonian and English letters before release? *Recommendation:* no paid review for release 1. You
    review the wording in the PRs of H1 and H2, and companies that want other wording define their own template.
    Revisit when a pilot company turns charges on.
+
+   **Waiting for Villem** (left open by the decision lead, 22 Dec 2026; [comment on #194](https://github.com/integrated-ee/newday-erp/issues/194#issuecomment-7948927507)).
+   It holds back no increment: H1 and H2 are built with the neutral wording above. If the answer is yes, the review
+   comes before release 1 ships and may change the letters.

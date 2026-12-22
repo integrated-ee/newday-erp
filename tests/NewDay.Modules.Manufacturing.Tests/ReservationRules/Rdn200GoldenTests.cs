@@ -21,6 +21,12 @@ namespace NewDay.Modules.Manufacturing.Tests.ReservationRules;
 /// the world, a tab, the JSON record. The test author never read the reservation code; the commands made the data.
 /// </para>
 /// <para>
+/// CULTURE (#828): a read set names the values a command read, and a record's <c>ToString()</c> writes dates and numbers in
+/// the current culture. The file was recorded where dates are <c>dd.MM.yyyy</c>, so the comparison failed on every machine
+/// that writes them otherwise. The text is now always in <see cref="TextCulture"/>. In the file only the period's
+/// <c>Start</c> and <c>End</c> (943 of each) were rewritten, as <c>yyyy-MM-dd</c>; the rest is as recorded before #549.
+/// </para>
+/// <para>
 /// REGENERATING: <c>NEWDAY_UPDATE_RDN200_GOLDEN=1 dotnet test tests/NewDay.Modules.Manufacturing.Tests --filter RDN200_golden</c>
 /// rewrites the file. It refuses once Manufacturing declares <c>manufacturing.reserve-material</c>: from then on the golden
 /// data is the reference, and regenerating it from the implementation under test would prove nothing. CI never sets the
@@ -36,6 +42,9 @@ public sealed class Rdn200GoldenTests
     private const string Slot = PendingReservation.SlotName;
 
     private static readonly string[] Recorded = ["production.material-reserved", "stock.reservation-changed"];
+
+    /// <summary>The culture of a read set's text (#828): the invariant one with ISO dates, whatever the machine's culture is.</summary>
+    private static readonly CultureInfo TextCulture = new(string.Empty) { DateTimeFormat = { ShortDatePattern = "yyyy-MM-dd" } };
 
     private static string GoldenPath => Path.Combine(RepoRoot(), "tests", "NewDay.Modules.Manufacturing.Tests", "ReservationRules", "Golden", "rdn200-pre-549.txt.gz");
 
@@ -89,8 +98,20 @@ public sealed class Rdn200GoldenTests
         return record.ToJsonString();
     }
 
-    private static string[] ReadSet(ExecutionResult result) =>
-        [.. result.Steps.SelectMany(s => s.Reads).Select(r => r.ToString()!).Distinct(StringComparer.Ordinal).Order(StringComparer.Ordinal)];
+    private static string[] ReadSet(ExecutionResult result)
+    {
+        // Only the text is written in TextCulture: the commands ran in the machine's culture, which must change nothing.
+        var culture = CultureInfo.CurrentCulture;
+        CultureInfo.CurrentCulture = TextCulture;
+        try
+        {
+            return [.. result.Steps.SelectMany(s => s.Reads).Select(r => r.ToString()!).Distinct(StringComparer.Ordinal).Order(StringComparer.Ordinal)];
+        }
+        finally
+        {
+            CultureInfo.CurrentCulture = culture;
+        }
+    }
 
     private static List<WorldStep> Run(int seed) => ReservationWorlds.Play(ReservationWorlds.Fresh(), seed);
 
