@@ -78,4 +78,44 @@ public sealed class EarlierGoodsPassTests
         Assert.Equal((30m * 8.01m, (20m * 8.01m) + 11.50m), (StockBalance(h.Kernel, InventoryAccount, W, Plant), Balance(h.Kernel, Adjustment) - adjustment));
         await AssertSettledAsync(h, (W, Plant));
     }
+
+    [Fact]
+    public async Task With_the_fifo_opening_the_goods_of_an_earlier_purchase_receipt_left_first()
+    {
+        // GR-5 and GR-6 bring 10 each at 8.00. MO-2 consumes 8, then 4 are issued: 2 of them, and 8 in stock, are GR-6's.
+        var h = NewHarness([
+            .. Widgets(), Po(V1, Nov(3), Plant, PoLine(W, 10m, 8.00m)), IssuePo("PO-5"), Receive("PO-5", Nov(3), RcLine(1, 10m)), .. OrderAtPlant()]);
+        var adjustment = Balance(h.Kernel, Adjustment);
+        Post(h, [Consume("MO-2", Dec(10), Unplanned(W, 8m)), Issue(Dec(11), 4m, Plant), ToFifo(Jan1, OpeningValueBasis.Fifo)]);
+
+        h.Run(ChargeInvoice(V4, "F-1", Jan(5), "GR-6", 1, 10.00m));
+
+        Assert.Equal((64.00m, 34.00m, 72.00m), (WipOf(h, "MO-2"), Balance(h.Kernel, Adjustment) - adjustment, StockBalance(h.Kernel, InventoryAccount, W, Plant)));
+        await AssertSettledAsync(h, (W, Plant));
+    }
+
+    [Fact]
+    public async Task With_the_fifo_opening_the_goods_of_an_earlier_output_left_first()
+    {
+        // MO-2 gives back 4 SPENT at 1.00 (a returned output: only such an output can be average), then GR-6 brings 10 at 1.00. MO-1
+        // consumes 4, then 3 are issued: those 3, and the 7 in stock, are GR-6's.
+        const string Coat = AverageLateCost.AverageLateCostKit.Coat;
+        var h = NewHarness([
+            .. Widgets(), Item(CycData.Solvent, "Solvent", "L", Goods, CostingMethod.Average), Item(CycData.Spent, "Spent solvent", "L", Goods, CostingMethod.Average),
+            Item(Coat, "Coat", "PCS", Products, CostingMethod.Fifo),
+            CoBom(Coat, V1Code, Oct(1), [Line(CycData.Solvent, 10m)], [new BomOutput(Coat, 1m), CycData.ReturnedOutput(CycData.Spent, 4m, CycData.Solvent, null)], new BomAllocation(AllocationMethod.Physical)), Certify(Coat, V1Code),
+            StockIn(Nov(3), Shop, RLine(CycData.Solvent, 10m, 1.00m)), new CreateProductionOrder(Id(), Coat, Shop, Nov(20), 0m).WithBatches(1m), Release("MO-2", Nov(20)),
+            Consume("MO-2", Nov(27), Comp(1, 10m)), OutputLines("MO-2", Dec(1), OutLine(2, 4m)),
+            Po(V1, Dec(2), Shop, PoLine(CycData.Spent, 10m, 1.00m)), IssuePo("PO-5"), Receive("PO-5", Dec(2), RcLine(1, 10m))]);
+        var adjustment = Balance(h.Kernel, Adjustment);
+        Post(h, [Consume(Mo1, Dec(10), Unplanned(CycData.Spent, 4m)), Issue(Dec(11), 3m, item: CycData.Spent), ToFifo(Jan1, OpeningValueBasis.Fifo, CycData.Spent)]);
+
+        h.Run(ChargeInvoice(V4, "F-1", Jan(5), "GR-6", 1, 10.00m));
+
+        Assert.Equal((4.00m, 6.00m, 14.00m), (WipOf(h, Mo1), Balance(h.Kernel, Adjustment) - adjustment, StockBalance(h.Kernel, InventoryAccount, CycData.Spent, Shop)));
+        await AssertSettledAsync(h, (CycData.Spent, Shop));
+    }
+
+    private static decimal WipOf(ManufacturingHarness h, string order) =>
+        JournalOf(h).SelectMany(e => e.Lines).Where(l => l.Ledger is null && l.Account == Wip && l.CostObject?.Id == order).Sum(l => l.Amount.Amount);
 }

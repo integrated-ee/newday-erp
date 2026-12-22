@@ -299,10 +299,11 @@ method.** All of it stayed on the price-difference account, although the goods w
    With one booked in between the reversal is refused, `item.moved-since-method-change`, as after any other booking; also when it was
    credited. No other pair of methods has earlier goods: the method then changes only while the item has never moved.
 7. **A customer's return from before the change, reversed after it** (found in the review of #923, decided by the orchestrator): the
-   returned goods' share, which the average rules noted on the return, moves from the item's adjustment account to the shipment's
-   account, at most what the posting of the reversal put on the adjustment account. In #923's review example (10 at 2.00, 4 shipped,
-   6 issued, 1 returned, freight 5.00) that is 2.00 for the shipment and 15.00 on 4000, at every point of the freight. So #929's
-   rule (#923, point 3) also holds across the change, wherever the late cost is booked.
+   shipment's account gets back what the return cost at the change, late costs included, and what the layers the reversal takes the
+   goods from have got in late costs for those units since; at most what the goods cost now. The rest of the reversal's cost is on the
+   item's adjustment account. In #923's review example (10 at 2.00, 4 shipped, 6 issued, 1 returned, freight 5.00) that is 2.00 for the
+   shipment and 15.00 on 4000, at every point of the freight and however far behind costing was. So #929's rule (#923, point 3) also
+   holds across the change.
 8. **A transfer from before the change, sent back after it** (case 13): the share travels back with the goods to the layer they make, by
    quantity. What was issued at the other location in between keeps its share there. The freight can be booked before or after that.
    Sent back *before* the change, it follows the average rules (point 1): it has no share of a late cost that comes afterwards
