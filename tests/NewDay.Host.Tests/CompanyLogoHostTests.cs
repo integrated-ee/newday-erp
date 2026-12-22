@@ -787,6 +787,20 @@ public sealed class CompanyLogoHostTests(Postgres postgres) : IClassFixture<Post
     }
 
     [Fact]
+    public async Task CL40_the_person_who_uploaded_the_picture_reads_it_too()
+    {
+        // The spec's section on #920: who may see it is who may approve it (E2), "except that the person who uploaded it may
+        // see it too". UploadAsync uploads as s.Person.
+        await using var s = await StartAsync();
+        var approval = await WaitingUploadAsync(s, P2);
+
+        using var own = await GetWaitingAsync(s, approval, s.Person);
+
+        Assert.Equal(HttpStatusCode.OK, own.StatusCode);
+        Assert.Equal(P2, await own.Content.ReadAsByteArrayAsync(Ct));
+    }
+
+    [Fact]
     public async Task CL41_an_approval_that_is_unknown_of_another_company_or_without_a_logo_is_not_found()
     {
         // [SCENARIO] CL41: three times the same answer, so it does not say what else waits, or where.
