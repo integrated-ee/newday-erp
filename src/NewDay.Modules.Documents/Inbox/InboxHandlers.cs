@@ -81,9 +81,11 @@ internal static class InboxHandlers
         var company = reads.Context.Company;
         if (command.Record is { } record && !InboxRules.IsRecordOf(record, company))
         {
+            // The text names no category (#407): its earlier example was a category no module has, and agents copied it
+            // into attachment.add. The record's name is the stream its record read returns.
             return Decision.Refuse(new TypedError(
                 InboxErrors.RecordInvalid,
-                "The record must be a stream of this company in category/key form, e.g. purchase.invoice/{company}:PI-1.",
+                "The record must be a stream of this company in category/key form: the stream its record read returns (GET /records/{entity}/{id}, or get_record).",
                 "record",
                 "record-of-company"));
         }

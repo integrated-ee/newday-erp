@@ -12,16 +12,11 @@ internal static class AnnualReportFilings
 {
     /// <summary>
     /// Records that a person uploaded the file: computes the report again from the ledger balances and refuses unless it has
-    /// no errors and its file is the one the person names by hash. Locks nothing.
+    /// no errors and its file is the one the person names by hash. Locks nothing. Only a person signed in now records it:
+    /// the kernel refuses anyone else before this runs (<see cref="RequiresSignedInPersonAttribute"/>, #813).
     /// </summary>
     public static Decision Record(RecordAnnualReportFiling command, IReadContext reads)
     {
-        if (reads.Context.Actor.Kind != ActorKind.Person)
-        {
-            return Decision.Refuse(new TypedError(
-                AnnualReportErrors.PersonRequired, "Only a signed-in person can record that an annual report was filed.", rule: "file-by-person"));
-        }
-
         var company = reads.Context.Company;
         var setup = AnnualReportPreparation.Load(reads, company, command.Definition, command.FiscalYearStart, command.On, toFile: true);
         if (setup.Refusals.Count > 0)

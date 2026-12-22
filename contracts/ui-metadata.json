@@ -1,5 +1,5 @@
 {
-  "version": "sha256:6550c94d77f63edb",
+  "version": "sha256:5b02effb832ddcd6",
   "languages": [
     "en",
     "et"
@@ -561,7 +561,8 @@
       ],
       "scopes": [
         "annual-report.file"
-      ]
+      ],
+      "personOnly": true
     },
     {
       "name": "annual-report.set-comparatives",
@@ -1098,10 +1099,15 @@
         "properties": {
           "record": {
             "title": "Record",
+            "description": "The record's stream, exactly as its record read returns it in the field stream (GET /records/{entity}/{id}, or get_record); never build it by hand. Only a record type whose entry in describe_read (kind record) or GET /contracts has attachments true.",
             "type": "string",
             "x-labels": {
               "en": "Record",
               "et": "Kirje"
+            },
+            "x-hints": {
+              "en": "The record's stream, exactly as its record read returns it in the field stream (GET /records/{entity}/{id}, or get_record); never build it by hand. Only a record type whose entry in describe_read (kind record) or GET /contracts has attachments true.",
+              "et": "Kirje voog täpselt nii, nagu kirje lugemine selle väljal stream tagastab (GET /records/{entity}/{id} või get_record); ära koosta seda käsitsi. Ainult kirjetüüp, mille kirjel describe_read'is (kind record) või GET /contracts vastuses on attachments true."
             }
           },
           "sha256": {
@@ -1187,7 +1193,10 @@
             "en": "Record",
             "et": "Kirje"
           },
-          "hints": {},
+          "hints": {
+            "en": "The record's stream, exactly as its record read returns it in the field stream (GET /records/{entity}/{id}, or get_record); never build it by hand. Only a record type whose entry in describe_read (kind record) or GET /contracts has attachments true.",
+            "et": "Kirje voog täpselt nii, nagu kirje lugemine selle väljal stream tagastab (GET /records/{entity}/{id} või get_record); ära koosta seda käsitsi. Ainult kirjetüüp, mille kirjel describe_read'is (kind record) või GET /contracts vastuses on attachments true."
+          },
           "scale": null,
           "options": null
         },
@@ -55299,7 +55308,8 @@
       ],
       "scopes": [
         "vat.file"
-      ]
+      ],
+      "personOnly": true
     },
     {
       "name": "vat.file-return",
@@ -55469,7 +55479,8 @@
       ],
       "scopes": [
         "vat.file"
-      ]
+      ],
+      "personOnly": true
     },
     {
       "name": "vat.set-first-period",
@@ -55557,7 +55568,8 @@
       ],
       "scopes": [
         "vat.file"
-      ]
+      ],
+      "personOnly": true
     },
     {
       "name": "vendor.accept-vat-treatment",
@@ -58691,7 +58703,8 @@
         "setup.admin"
       ],
       "requiresReason": true,
-      "reasonField": "reason"
+      "reasonField": "reason",
+      "personOnly": true
     },
     {
       "name": "year-end.reopen",
@@ -58792,7 +58805,8 @@
         "setup.admin"
       ],
       "requiresReason": true,
-      "reasonField": "reason"
+      "reasonField": "reason",
+      "personOnly": true
     }
   ],
   "events": [
@@ -136520,6 +136534,12 @@
           "et": "Kirje, millele faili lisatakse, ei sobi või kuulub teisele ettevõttele."
         }
       },
+      "attachment.record-not-found": {
+        "message": {
+          "en": "The record to attach the file to does not exist or does not take attachments.",
+          "et": "Kirjet, millele faili lisatakse, ei ole olemas või sellele ei saa faile lisada."
+        }
+      },
       "attachment.rendered-document": {
         "message": {
           "en": "A document's PDF cannot be removed.",
@@ -140414,6 +140434,12 @@
           "et": "Ükski paigaldatud moodul ei paku seda, mida see käsk vajab."
         }
       },
+      "kernel.person-only-in-follow-up": {
+        "message": {
+          "en": "Only a signed-in person can do this, so it cannot run as a follow-up of another command.",
+          "et": "Seda saab teha ainult sisse loginud inimene, seega ei saa see käivituda teise käsu järeltoiminguna."
+        }
+      },
       "kernel.plan-too-large": {
         "message": {
           "en": "{command} needs more than {limit} records at once, the most one plan may touch. Nothing was saved.",
@@ -140502,6 +140528,12 @@
         "nextStep": {
           "en": "Choose another provider or the built-in rule.",
           "et": "Vali teine pakkuja või sisseehitatud reegel."
+        }
+      },
+      "kernel.signed-in-person-required": {
+        "message": {
+          "en": "Only a person who is signed in can do this.",
+          "et": "Seda saab teha ainult sisse loginud inimene."
         }
       },
       "kernel.step-up-in-follow-up": {
@@ -146388,8 +146420,8 @@
       },
       "year-end.person-only": {
         "message": {
-          "en": "Only a person can do this with the fiscal year {from:date}–{to:date}.",
-          "et": "Seda saab majandusaastaga {from:date}–{to:date} teha ainult inimene."
+          "en": "Only a person who is signed in can reopen or hard-close a fiscal year.",
+          "et": "Majandusaastat saab uuesti avada või lukustada ainult sisse loginud inimene."
         },
         "nextStep": {
           "en": "Ask a person with setup rights to do it.",

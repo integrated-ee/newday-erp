@@ -4,15 +4,79 @@ using System.Text.Json.Nodes;
 namespace NewDay.Kernel;
 
 /// <summary>
-/// Personal data in a stored provenance (spec docs/specs/provenance-and-activity-log.md sections 6 and 7, #51): the reason
-/// and every source label are free text that may name a person, so they are sealed for each subject the step names (the
-/// subject streams its read set reads, PD13) and seals data of, with the key kind of that data (a step that seals only
-/// master data seals its reason with the master key), one subject after another (ordered by kind, then id, ordinal), so
-/// erasing any of them makes the text unreadable. No key is created and no key fetched for a reason alone. A step that
-/// seals nothing of anyone keeps its texts as written (unattributed). Kinds, ids and hashes are never personal data.
+/// Personal data in a stored provenance (spec docs/specs/provenance-and-activity-log.md sections 6 and 7, #51; spec
+/// docs/specs/provenance-shared-key.md, #811): the reason and every source label are free text that may name a person, so
+/// they are sealed for each subject the step names (the subject streams its read set reads, PD13) and seals data of, with
+/// the key kind of that data (a step that seals only master data seals its reason with the master key), in sealing order
+/// (by kind, then id, ordinal). Each text is handed to sealing and opening once, with its whole list: one person seals it
+/// in the <c>pd1:</c> form, two or more in the <c>pd2:</c> form (a key of its own, shared by them), so erasing any of them
+/// makes the text unreadable. No key is created and no key fetched for a reason alone. A step that seals nothing of anyone
+/// keeps its texts as written (unattributed). A text that already has a sealed form is never sealed or stored: it is
+/// stored as <c>[erased]</c> (<see cref="WithoutSealedForms"/>). Kinds, ids and hashes are never personal data.
 /// </summary>
 public static class ProvenanceSealing
 {
+    /// <summary>
+    /// The provenance with each text (reason, every label) sealed once for everybody in <paramref name="seals"/>: calls
+    /// <paramref name="seal"/> once per text, not for an <c>[erased]</c> one, and not at all without seals.
+    /// </summary>
+    /// <param name="provenance">The provenance as given.</param>
+    /// <param name="seals">The people and key kinds, in sealing order.</param>
+    /// <param name="seal">Seals one text for its whole list.</param>
+    public static Provenance Seal(Provenance provenance, IReadOnlyList<ProvenanceSeal> seals, Func<SharedPersonalText, string> seal)
+    {
+        ArgumentNullException.ThrowIfNull(provenance);
+        ArgumentNullException.ThrowIfNull(seals);
+        ArgumentNullException.ThrowIfNull(seal);
+        var people = Holders(seals);
+        return people.Count == 0 ? provenance : Map(provenance, (path, text) =>
+            text == ErasedPersonalData.Placeholder ? text : seal(new SharedPersonalText(path, text, people)));
+    }
+
+    /// <summary>
+    /// The provenance as an ordinary read shows it: calls <paramref name="open"/> once per text that has a sealed form, at
+    /// most; a text that still has one after it, or has no candidates, is <c>[erased]</c>. Plain texts are kept.
+    /// </summary>
+    /// <param name="provenance">The provenance as stored.</param>
+    /// <param name="candidates">The people it may be sealed for, in sealing order.</param>
+    /// <param name="open">Opens one text with the candidates.</param>
+    public static Provenance Open(Provenance provenance, IReadOnlyList<PersonalDataSubject> candidates, Func<SharedPersonalText, string> open)
+    {
+        ArgumentNullException.ThrowIfNull(provenance);
+        ArgumentNullException.ThrowIfNull(candidates);
+        ArgumentNullException.ThrowIfNull(open);
+        IReadOnlyList<PersonalTextHolder> people = [.. candidates.Select(c => new PersonalTextHolder(c, null))];
+        return Map(provenance, (path, text) =>
+        {
+            if (!HasSealedForm(text))
+            {
+                return text;
+            }
+
+            // Decision 3: what comes out is never opened again, and ciphertext is never shown (PV104).
+            return people.Count == 0 || open(new SharedPersonalText(path, text, people)) is not { } opened || HasSealedForm(opened)
+                ? ErasedPersonalData.Placeholder
+                : opened;
+        });
+    }
+
+    /// <summary>
+    /// The provenance with every reason or label that has a sealed form (<c>pd1:</c> or <c>pd2:</c>) replaced by
+    /// <c>[erased]</c> (decision 3): called where a provenance becomes a stored one, so the kernel never seals or stores a
+    /// copied ciphertext, and so never opens one for whoever gave it. The same instance when there is none.
+    /// </summary>
+    /// <param name="provenance">The provenance as given.</param>
+    public static Provenance WithoutSealedForms(Provenance provenance)
+    {
+        ArgumentNullException.ThrowIfNull(provenance);
+        return Map(provenance, (_, text) => HasSealedForm(text) ? ErasedPersonalData.Placeholder : text);
+    }
+
+    /// <summary>True when the whole value has either sealed form: <c>pd1:</c> (<see cref="PersonalDataCipher"/>) or <c>pd2:</c> (<see cref="PersonalDataSharedCipher"/>).</summary>
+    /// <param name="value">Any text.</param>
+    internal static bool HasSealedForm(string? value) =>
+        PersonalDataCipher.SealedWith(value) is not null || PersonalDataSharedCipher.SealedWith(value) is not null;
+
     /// <summary>The member path of the reason, bound as associated data.</summary>
     public const string ReasonPath = "provenance.reason";
 
@@ -76,64 +140,6 @@ public static class ProvenanceSealing
     }
 
     /// <summary>
-    /// The provenance with its reason and labels sealed for each subject in turn; unchanged when there is none or no text.
-    /// <paramref name="seal"/> seals one text with one subject's key (the placeholder when it cannot).
-    /// </summary>
-    /// <param name="provenance">The provenance as given.</param>
-    /// <param name="seals">The subjects and key kinds, in sealing order.</param>
-    /// <param name="seal">Seals one text.</param>
-    public static Provenance Seal(Provenance provenance, IReadOnlyList<ProvenanceSeal> seals, Func<PersonalText, string?> seal)
-    {
-        ArgumentNullException.ThrowIfNull(provenance);
-        ArgumentNullException.ThrowIfNull(seals);
-        ArgumentNullException.ThrowIfNull(seal);
-        var texts = Texts(seals);
-        return texts.Count == 0 ? provenance : Map(provenance, (path, text) => Chain(texts, path, text, seal));
-    }
-
-    /// <summary>
-    /// The provenance as an ordinary read shows it: each sealed layer opened by the subject it was sealed for, tried in
-    /// reverse sealing order among <paramref name="candidates"/> (a candidate it was not sealed for is skipped); the
-    /// placeholder as soon as a layer cannot be opened (an erased or restricted subject). A text that is not sealed is kept.
-    /// </summary>
-    /// <param name="provenance">The provenance as stored.</param>
-    /// <param name="candidates">The subjects it may be sealed for, in sealing order.</param>
-    /// <param name="open">Opens one layer for one subject: the text, the placeholder, or null when it was not sealed for that subject.</param>
-    public static Provenance Open(Provenance provenance, IReadOnlyList<PersonalDataSubject> candidates, Func<PersonalText, string?> open)
-    {
-        ArgumentNullException.ThrowIfNull(provenance);
-        ArgumentNullException.ThrowIfNull(candidates);
-        ArgumentNullException.ThrowIfNull(open);
-        return Map(provenance, (path, text) =>
-        {
-            // One layer per subject at most: each layer opens only with the subject it was sealed for. A layer none of the
-            // candidates opens (its key shredded, or a subject no longer named) reads as the placeholder, never as
-            // ciphertext.
-            for (var layer = 0; layer <= candidates.Count && PersonalDataCipher.SealedWith(text) is { } kind; layer++)
-            {
-                string? opened = null;
-                foreach (var candidate in candidates)
-                {
-                    if (open(new PersonalText(candidate, kind, path, text)) is { } result)
-                    {
-                        opened = result;
-                        break;
-                    }
-                }
-
-                if (opened is null || opened == ErasedPersonalData.Placeholder)
-                {
-                    return ErasedPersonalData.Placeholder;
-                }
-
-                text = opened;
-            }
-
-            return PersonalDataCipher.SealedWith(text) is null ? text : ErasedPersonalData.Placeholder;
-        });
-    }
-
-    /// <summary>
     /// The provenance as an ordinary read shows it in a kernel that keeps texts in plaintext and hides them on read: the
     /// placeholder when any subject's text would be hidden (<paramref name="hide"/> answers the placeholder).
     /// </summary>
@@ -145,37 +151,49 @@ public static class ProvenanceSealing
         ArgumentNullException.ThrowIfNull(provenance);
         ArgumentNullException.ThrowIfNull(seals);
         ArgumentNullException.ThrowIfNull(hide);
-        var texts = Texts(seals);
-        return texts.Count == 0 ? provenance : Map(provenance, (path, text) =>
-            texts.Any(s => hide(new PersonalText(s.Subject, s.Key, path, text)) == ErasedPersonalData.Placeholder)
+        var people = Holders(seals);
+        return people.Count == 0 ? provenance : Map(provenance, (path, text) =>
+            people.Any(s => hide(new PersonalText(s.Subject, s.Key ?? PersonalDataKeyKind.Master, path, text)) == ErasedPersonalData.Placeholder)
                 ? ErasedPersonalData.Placeholder
                 : text);
     }
 
     /// <summary>
-    /// Walks the provenance of a stored <see cref="IProvenanceCarrier"/> (its JSON) for <see cref="PersonalDataInventory"/>:
-    /// each text goes through <paramref name="replace"/> once per subject it is sealed for, in sealing order when it is
-    /// plaintext (sealing, hiding, masking) and in reverse order when it is sealed (opening). True when anything changed.
+    /// Walks the provenance of a stored <see cref="IProvenanceCarrier"/> (its JSON) for <see cref="PersonalDataInventory"/>
+    /// (decision 9): with <paramref name="shared"/>, each text goes to it once with the carrier's whole list (sealing,
+    /// opening, the fingerprints); without it, <paramref name="replace"/> is asked for each person of the list with the
+    /// text as stored (hiding, masking, listing): <c>[erased]</c> from anyone wins, else the first answer. An
+    /// <c>[erased]</c> text is never handed over. A carrier whose list names nobody (missing, empty, or no subject that
+    /// parses) kept its texts as written; of those only a text that has a sealed form goes to <paramref name="shared"/>,
+    /// with no people, so opening reads it as <c>[erased]</c> rather than showing ciphertext (PV104: a copied ciphertext an
+    /// old server stored before decision 3 refused one), and sealing keeps it (a text is sealed for its people only).
+    /// True when anything changed.
     /// </summary>
     /// <param name="node">The carrier's JSON object.</param>
-    /// <param name="replace">The replacement of one text (null: kept).</param>
-    internal static bool WalkCarrier(JsonObject node, Func<PersonalText, string?> replace)
+    /// <param name="replace">The replacement of one text for one person (null: kept).</param>
+    /// <param name="shared">The replacement of one text for its whole list (null: kept), or null to ask each person.</param>
+    /// <exception cref="InvalidOperationException">An answer of <paramref name="replace"/> has a sealed form: these forms cannot seal.</exception>
+    internal static bool WalkCarrier(JsonObject node, Func<PersonalText, string?> replace, Func<SharedPersonalText, string?>? shared)
     {
-        if (node["provenance"] is not JsonObject provenance || node["provenanceSealedFor"] is not JsonArray seals || seals.Count == 0)
+        if (node["provenance"] is not JsonObject provenance)
         {
             return false;
         }
 
-        var texts = new List<(PersonalDataSubject Subject, PersonalDataKeyKind Key)>();
-        foreach (var seal in seals.OfType<JsonObject>())
+        var people = new List<PersonalTextHolder>();
+        if (node["provenanceSealedFor"] is JsonArray seals)
         {
-            if (PersonalDataLedgers.Parse(seal["subject"]?.GetValue<string>()) is { } subject)
+            foreach (var seal in seals.OfType<JsonObject>())
             {
-                texts.Add((subject, string.Equals(seal["key"]?.GetValue<string>(), "master", StringComparison.Ordinal) ? PersonalDataKeyKind.Master : PersonalDataKeyKind.Document));
+                if (PersonalDataLedgers.Parse(seal["subject"]?.GetValue<string>()) is { } subject)
+                {
+                    people.Add(new PersonalTextHolder(subject, string.Equals(seal["key"]?.GetValue<string>(), "master", StringComparison.Ordinal) ? PersonalDataKeyKind.Master : PersonalDataKeyKind.Document));
+                }
             }
         }
 
-        if (texts.Count == 0)
+        // Nobody to ask: hiding, masking and listing leave the texts as written.
+        if (people.Count == 0 && shared is null)
         {
             return false;
         }
@@ -183,10 +201,11 @@ public static class ProvenanceSealing
         var changed = false;
         void Replace(JsonObject owner, string member, string path)
         {
-            if (owner[member] is JsonValue value && value.TryGetValue<string>(out var text))
+            if (owner[member] is JsonValue value && value.TryGetValue<string>(out var text) && text != ErasedPersonalData.Placeholder
+                && (people.Count > 0 || HasSealedForm(text)))
             {
-                var next = Chain(texts, path, text, replace);
-                if (!string.Equals(next, text, StringComparison.Ordinal))
+                var next = shared is not null ? shared(new SharedPersonalText(path, text, people)) : EachPerson(people, path, text, replace);
+                if (next is not null && !string.Equals(next, text, StringComparison.Ordinal))
                 {
                     owner[member] = next;
                     changed = true;
@@ -209,25 +228,36 @@ public static class ProvenanceSealing
         return changed;
     }
 
-    private static List<(PersonalDataSubject Subject, PersonalDataKeyKind Key)> Texts(IReadOnlyList<ProvenanceSeal> seals) =>
-        [.. seals.Select(s => (Subject: PersonalDataLedgers.Parse(s.Subject), s.Key)).Where(s => s.Subject is not null).Select(s => (s.Subject!.Value, s.Key))];
+    /// <summary>The people of a list of seals, in its order (a subject that does not parse is left out).</summary>
+    private static List<PersonalTextHolder> Holders(IReadOnlyList<ProvenanceSeal> seals) =>
+        [.. seals.Select(s => (Subject: PersonalDataLedgers.Parse(s.Subject), s.Key)).Where(s => s.Subject is not null).Select(s => new PersonalTextHolder(s.Subject!.Value, s.Key))];
 
-    /// <summary>One text through every subject: forward while it is plaintext (sealing), backward while it is sealed (opening).</summary>
-    private static string Chain(List<(PersonalDataSubject Subject, PersonalDataKeyKind Key)> seals, string path, string text, Func<PersonalText, string?> replace)
+    /// <summary>
+    /// One text through a replacement asked for each person with the text as stored: <c>[erased]</c> from anyone wins, else
+    /// the first answer; null when nobody answers.
+    /// </summary>
+    private static string? EachPerson(IReadOnlyList<PersonalTextHolder> people, string path, string text, Func<PersonalText, string?> replace)
     {
-        var opening = PersonalDataCipher.SealedWith(text) is not null;
-        for (var n = 0; n < seals.Count; n++)
+        string? first = null;
+        var erased = false;
+        foreach (var person in people)
         {
-            if (text == ErasedPersonalData.Placeholder)
+            if (replace(new PersonalText(person.Subject, person.Key ?? PersonalDataKeyKind.Master, path, text)) is not { } answer)
             {
-                break;
+                continue;
             }
 
-            var (subject, key) = seals[opening ? seals.Count - 1 - n : n];
-            text = replace(new PersonalText(subject, opening ? PersonalDataCipher.SealedWith(text) ?? key : key, path, text)) ?? text;
+            if (HasSealedForm(answer))
+            {
+                throw new InvalidOperationException(
+                    $"A provenance text at '{path}' was answered with a sealed form for {person.Subject}: a text of several people is sealed once for all of them (the walk with a shared replacement), never person by person.");
+            }
+
+            erased |= answer == ErasedPersonalData.Placeholder;
+            first ??= answer;
         }
 
-        return text;
+        return erased ? ErasedPersonalData.Placeholder : first;
     }
 
     private static IReadOnlyList<PersonalDataSubject> Order(IEnumerable<PersonalDataSubject> subjects) =>

@@ -103,7 +103,7 @@ public sealed class TaxReturnUpgradeTests(TaxReturnsPostgres postgres) : IClassF
 {
     private static async Task<ExecutionResult> ExecAsync(PostgresKernel kernel, Command command)
     {
-        var result = await kernel.ExecuteAsync(TestContexts.Default, CommandPlan.Of(command), Ct);
+        var result = await kernel.ExecuteAsync(DefaultContext, CommandPlan.Of(command), Ct);
         Assert.True(result.Committed && result.Succeeded, $"{ContractNameAttribute.Of(command.GetType())} must commit, but got {Json(result.Errors)}");
         return result;
     }

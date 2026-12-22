@@ -10,12 +10,13 @@
 
 **Specs:** [slice-3/e-invoicing](../../specs/slice-3/e-invoicing.md) (N1–N123), [slice-4/inbound-channels](../../specs/slice-4/inbound-channels.md),
 [slice-4/inbox-hand-on](../../specs/slice-4/inbox-hand-on.md), [slice-4/company-time-zone](../../specs/slice-4/company-time-zone.md),
-[slice-4/seller-master-data](../../specs/slice-4/seller-master-data.md), [slice-4/period-close](../../specs/slice-4/period-close.md) (PC53),
+[slice-4/seller-master-data](../../specs/slice-4/seller-master-data.md), [slice-4/period-close](../../specs/slice-4/period-close.md) (PC53–PC55; decisions 17 and 19, the open set, #773),
 [documents-as-posted](../../specs/documents-as-posted.md), [issued-numbers-and-annex-warnings](../../specs/issued-numbers-and-annex-warnings.md) (IN26–IN28),
 [standalone-credit-memos](../../specs/standalone-credit-memos.md) (SCM45), [annex-internal-pairs](../../specs/annex-internal-pairs.md) (decisions 3, 5),
 [list-usability-2](../../specs/list-usability-2.md) (LV41, LV42), [e-invoice-channel-seams](../../specs/e-invoice-channel-seams.md) (decision 30, #339).
 **ADRs:** [0016](../../adr/0016-ui-texts-as-code-attributes.md) (error texts as attributes),
-[0018](../../adr/0018-multi-key-sync-projections.md), [0028](../../adr/0028-provenance-envelope-and-activity-log.md).
+[0018](../../adr/0018-multi-key-sync-projections.md), [0028](../../adr/0028-provenance-envelope-and-activity-log.md),
+[0045](../../adr/0045-state-aware-projection-keys.md) (state-aware keys of the open set, #773).
 **Reference:** [commands and events](../reference/e-invoicing.md) (generated; the internal commands below are not listed there).
 
 ## Concepts
@@ -44,10 +45,28 @@
 | Inbound | `e-invoicing.inbound/{company}:{inboundId}` | `InboundEInvoiceState` (status, received event, vendor, proposal, purchase invoice no., discard reason, `DuplicateOf`), folded by `FoldInbound` |
 | By file hash | `e-invoicing.inbound-by-hash/{company}:{sha256}` | `InboundIndexRow`: the inbound that received this file (received or duplicate) |
 | By seller number | `e-invoicing.inbound-by-number/{company}:{sha256(seller key + number)}` | `InboundIndexRow`: e-invoices that took the number (received or accepted duplicate, never a recorded duplicate) |
-| By month | `e-invoicing.inbound-by-month/{company}:{yyyy-MM}` | `InboundMonthRow`: inbound ids by invoice issue date, for close blockers |
+| By month | `e-invoicing.inbound-by-month/{company}:{yyyy-MM}` | `InboundMonthRow`: inbound ids by invoice issue date; read by nothing since #773 (the close warning read it), still registered, removal is a follow-up |
+| Open set | `e-invoicing.inbound-open/{company}:{bucket}` | `InboundOpenRow`: the bucket's open inbound e-invoices (id, issue date, number), in ordinal order of the id; for the close warning (#773) |
 
 The three index rows are synchronous projections (ADR 0018): two receives of one file or one seller number change
-the same row and conflict like one stream. Read model `e-invoicing.inbound-order` (v3) orders inbound e-invoices by
+the same row and conflict like one stream.
+
+**The open set (#773).** `e-invoicing.inbound-open` holds the inbound e-invoices that are open now and nothing else:
+a parsed invoice, status neither `converted` nor `discarded`. A file that needs attention, a credit note and a recorded
+duplicate are open, as the close warning has always counted them; an unreadable file never is. It is a synchronous
+projection with ADR 0045's state-aware keys: the key function sees the inbound state before and after the event and
+gives the bucket's key only when the e-invoice enters or leaves the set or its date or number changes (received or
+recorded as a duplicate with a parsed invoice, discarded, reopened, converted), so discarding an unreadable file
+writes no row. Accepting a duplicate, assigning a vendor and proposing lines are not folded at all: none of them changes
+whether an e-invoice is open or its date and number (a duplicate is accepted only while it is a duplicate, which is
+open exactly when the accepted e-invoice is, with the same received invoice). 16 buckets per company, as the
+projects' close rows (period-close decision 19): the unsigned 64-bit FNV-1a hash of the id's "D" text modulo 16, two
+digits `00` to `15`; changing it is a refold. The fold keeps each row as an immutable list in id order, so within a
+plan an e-invoice entering or leaving costs a binary search and one insert or removal, not a copy of the row. Buckets
+rather than one row because a discard or a reopen locks only its inbound e-invoice today and a receive only its file,
+number and month rows, so one company row would make them wait for each other; each such command touches one
+e-invoice, so the open set adds one name to its plan. Existing databases
+build the rows on first use (the kernel folds a category that is not yet built); no migration. Read model `e-invoicing.inbound-order` (v3) orders inbound e-invoices by
 received time and status for the inbound list.
 
 ## Commands
@@ -99,9 +118,10 @@ Nothing here posts to the ledger. A purchase invoice that books an inbound e-inv
 |---|---|
 | `e-invoice.send-requested` | outbound worker (serialize, store, attach PDF, call the channel) |
 | `sales.invoice-posted`, `sales.credit-memo-posted` (Sales) | outbound worker: auto-send when marked |
-| `e-invoice.received`, `e-invoice.duplicate-received` | hash, number and month rows; inbound order read model |
-| `e-invoice.duplicate-accepted` | number row (names the row key it takes) |
-| `e-invoice.inbound-converted` | inbound state; close blockers stop listing it |
+| `e-invoice.received`, `e-invoice.duplicate-received` | hash, number and month rows; the open set (with a parsed invoice); inbound order read model |
+| `e-invoice.duplicate-accepted` | number row (names the row key it takes); not folded into the open set (an e-invoice with a parsed invoice is open before and after, one without is open neither time) |
+| `e-invoice.inbound-discarded`, `e-invoice.inbound-reopened` | inbound state; the open set (it leaves, it comes back) |
+| `e-invoice.inbound-converted` | inbound state; it leaves the open set, so the close warning stops listing it |
 | others | this module's folds and read model only |
 
 ## Read side
@@ -156,7 +176,10 @@ with the demo company and customers as receivers. No real operator connection ex
 
 **Close blockers.** `EInvoicingCloseBlockers` fills `PeriodSlots.CloseBlockers`: each inbound e-invoice issued in the
 period that is neither converted nor discarded gives a **warning** `e-invoice.not-posted` (args `inboundId`, `number`,
-`date`; suggestion `purchase.post-invoice`). The period still closes.
+`date`; suggestion `purchase.post-invoice`), in ordinal order of the id. The period still closes. Since #773 it reads
+the company's 16 `e-invoicing.inbound-open` rows and no inbound stream, so converted and discarded e-invoices cost the
+close nothing; the rows are in the close's read set, so an e-invoice that enters or leaves the set while the close is
+decided makes it rerun.
 
 ## Invariants
 
@@ -171,7 +194,10 @@ period that is neither converted nor discarded gives a **warning** `e-invoice.no
 | Leases across instances | `PollingAcrossInstancesTests`, `PollLeaseRenewalTests`, `StatusRefreshAcrossInstancesTests`, `StatusRefreshPostgresTests` |
 | Not sent: issued elsewhere, standalone credit memo | `IssuedElsewhereTests`, `StandaloneCreditMemoNotIssuedTests` |
 | A credit note carries the seller's accounts printed on the credit memo's own snapshot; without any account an e-arve send is refused (simulated alike) and an automatic one records the refusal | `EArveAccountSendTests`, `EInvoiceModelTests` (N8) |
-| Close warning | `PeriodCloseInboundTests` (PC53) |
+| Close warning | `PeriodCloseInboundTests` (PC53), `InboundCloseOpenSetTests` (PC53–PC55 on the open set) |
+| The open set holds exactly the open inbound e-invoices, each once, as they leave it and come back; replay rebuilds it; the warning from it equals the full scan for any period; the close reads no converted, discarded, unreadable or out-of-period e-invoice; assigning a vendor or proposing lines writes no row (#773) | `InboundCloseOpenSetPropertyTests` (`The_open_set_equals_the_fold_over_all_events_and_the_close_reads_no_other_inbound_e_invoice`, `The_close_warning_equals_the_full_scan_for_any_period`); `InboundCloseOpenSetTests` |
+| The close's footprint does not grow with closed e-invoices: 300 discarded add at most 2 names; on PostgreSQL a month with 200 discarded closes under a limit of 150 | `InboundCloseOpenSetTests.Three_hundred_discarded_e_invoices_in_the_period_add_nothing_to_the_close_footprint`; `InboundCloseOpenSetPostgresTests.A_month_with_hundreds_of_discarded_e_invoices_closes_under_a_small_footprint_limit` |
+| On PostgreSQL the open set and the warnings are the in-memory kernel's; a database written without the open set gets it before its first command; an e-invoice received, converted, discarded or reopened between the close's phases makes it rerun | `InboundCloseOpenSetPostgresTests` |
 
 ## Person item name (#508)
 
@@ -231,3 +257,4 @@ send, receiving an inbound message, recording a duplicate) or record nothing (de
 - E-mail delivery to buyers outside the receiver register (#93); the matching agent (#109).
 - Parties have a one-line address, so it goes into the first address line. A format that needs the city separately
   (e-arve) leaves such an address out of the file until #503.
+- `e-invoicing.inbound-by-month` is no longer read since #773; it stays registered until a follow-up removes it.

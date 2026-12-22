@@ -169,8 +169,16 @@ public static class PlanningReads
         public TValue Use<TState, TValue>(StreamId stream, Func<TState?, TValue> select)
             where TState : class => select(Get<TState>(stream));
 
+        // A stream exists when it is one of the loaded states, as Get answers it: every other stream reads as absent.
+        public bool Exists(StreamId stream) => Get<object>(stream) is not null;
+
         public TResult Provide<TRequest, TResult>(ProviderSlot<TRequest, TResult> slot, TRequest request) =>
             inner is null ? default! : inner.Provide(slot, request);
+
+        // Catalog configuration: from inner. Without it this context knows no record reads, and says so as the
+        // interface's default does rather than answer a "no" it does not know.
+        public bool TakesAttachments(string category) =>
+            inner?.TakesAttachments(category) ?? throw new NotSupportedException("This read context knows no record reads.");
     }
 
     // ---- the plan queries --------------------------------------------------------------------------------------------------

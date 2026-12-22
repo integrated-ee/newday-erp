@@ -329,7 +329,10 @@ tables). In outline:
 
 Personal texts are sealed with per-subject keys kept outside the database (`PostgresPersonalDataKeyStore`, by default
 database `{tenant database}_keys`, created by the `migrate` job, or by the server only with migration on); erasure shreds the keys and appends to a file-based erasure log
-(`PersonalData:ErasureLogDirectory`). The identity store (EF Core, schema `identity`) and module tables such as the
+(`PersonalData:ErasureLogDirectory`). A text of one person is stored `pd1:` (sealed with that person's key); a provenance
+reason or label of two or more people is sealed once as `pd2:`, with a random key split into one share per person
+(`PersonalDataSharedCipher`, [provenance-shared-key](../specs/provenance-shared-key.md), #811, kernel schema 21), so it
+grows linearly with the people it names and erasing any of them makes it unreadable. The identity store (EF Core, schema `identity`) and module tables such as the
 e-invoicing poll leases live in the same database. Business data is written only by the kernel (design rule 1).
 
 ## Multi-tenancy today

@@ -298,7 +298,11 @@ Entra sign-in (`EntraSignIn`) checks the issuer per directory (`iss` = template 
 directories outside `AllowedTenants` (`identity.unknown-tenant`), finds the person by issuer and `oid` (never by email),
 and accepts an invitation through `identity.accept-invitation`. Step-up (`prompt=login` or a `max_age` older than the
 session) signs the person in again (bank spec B98). Sign-out asks for confirmation unless an `id_token_hint` is given
-(logout CSRF).
+(logout CSRF). The session's sign-in time is the ID token's `auth_time` (the local fake stamps the host clock). An ID token
+without it leaves the person with no sign-in time, so step-up and the commands only a person signed in may run (#813,
+[ADR 0063](../../adr/0063-person-only-commands.md)) are refused to them; the host then logs warning 4622 naming the
+issuer (the directory, never the person), once per process and issuer (`EntraRuntime.IssuersWithoutAuthTime`). The
+live registration gets the optional claim from `infra/live/entra.sh`.
 
 **Invite links** (`InvitationLinkEndpoint`, #264): `POST /api/identity/invitations/{invitationId}/link` makes a key from
 the CSPRNG at the edge, issues `identity.issue-invitation-link` with only its hash, and returns the link

@@ -64,7 +64,10 @@ public sealed class TaxFilingHostTests(Postgres postgres) : IClassFixture<Postgr
     /// <summary>A company of a fresh tenant files KMD November through the electronic channel (a nil return).</summary>
     private static async Task<CommandContext> FileAsync(PostgresKernel kernel)
     {
-        var context = new CommandContext(new TenantId(Guid.NewGuid()), new CompanyId(Guid.NewGuid()), new Actor("person-1", ActorKind.Person));
+        // A person signed in (a fixed time): filing runs only for a person signed in now (#813).
+        var context = new CommandContext(
+            new TenantId(Guid.NewGuid()), new CompanyId(Guid.NewGuid()), new Actor("person-1", ActorKind.Person),
+            SignedInAt: new DateTimeOffset(2026, 12, 1, 8, 0, 0, TimeSpan.Zero));
         Command[] commands =
         [
             new CreateCompany(Guid.NewGuid(), context.Company.Value, "Demo OÜ", "12345678", "EUR", "EE", new DateOnly(2026, 1, 1)),

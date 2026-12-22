@@ -18,6 +18,7 @@ public sealed class CommandContract
         CommandType = commandType;
         Feature = feature;
         RequiresReason = requiresReason || NewDay.Kernel.ReasonRules.IsMarked(commandType);
+        PersonOnly = NewDay.Kernel.RequiresSignedInPersonAttribute.IsOn(commandType);
         ToolName = McpToolSchema.ToolName(name);
         Labels = labels;
         Hints = hints;
@@ -53,6 +54,12 @@ public sealed class CommandContract
 
     /// <summary>True when callers must give a reason (<see cref="NewDay.Kernel.RequiresReasonAttribute"/> or partner manifest <c>requiresReason</c>).</summary>
     public bool RequiresReason { get; }
+
+    /// <summary>
+    /// True when only a person signed in now may run the command (<see cref="NewDay.Kernel.RequiresSignedInPersonAttribute"/>,
+    /// #813): the kernel refuses an agent, a plugin, the system, a schedule and a follow-up. Partner commands never are.
+    /// </summary>
+    public bool PersonOnly { get; }
 
     /// <summary>Labels by language; always has <see cref="ContractSet.DefaultLanguage"/>.</summary>
     public IReadOnlyDictionary<string, string> Labels { get; }

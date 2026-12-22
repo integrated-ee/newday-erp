@@ -264,6 +264,15 @@ public sealed class PlanRunner
                     break;
                 }
 
+                // A command only a person signed in now may run (#813), after the step-up rule and before the reason checks
+                // and the step's hooks, in simulate as in execute: never a follow-up, and otherwise only for a person whose
+                // sign-in time is known (for a command an approval runs: asked for by one and approved by one).
+                if (PersonOnly(context, command, placement.FollowUp, origin) is { } personOnly)
+                {
+                    steps.Add(Refused(command, [], personOnly));
+                    break;
+                }
+
                 // A marked command's reason member becomes the audit's reason (PV46), so it follows the rules of provenance.reason
                 // (#201): refused in execute and simulate alike, before the hooks, as no run could keep it. Every step, follow-ups
                 // and approval runs included.
@@ -882,7 +891,7 @@ public sealed class PlanRunner
                 return ([], null, new TypedError(KernelErrorCodes.InvalidPlan, $"The stored {stored.Command} is empty."), null);
             }
 
-            commands.Add((command, new ApprovedStep(audit with { Provenance = null }, approver, new StepOrigin(audit, decisions, command))));
+            commands.Add((command, new ApprovedStep(audit with { Provenance = null }, approver, new StepOrigin(audit, decisions, command), approval.RequestedBySignedInPerson == true)));
         }
 
         return (commands, approval.FollowUps, null, approval.Facts);
@@ -979,8 +988,12 @@ public sealed class PlanRunner
     private static bool IsExemptSave(Command command, string category) =>
         AddOnlyExemptRecords.Contains(category) && command is DefineNumberSeries;
 
-    /// <summary>How a command an approval runs is run: its context, the approver's context for the step-up, its audit origin.</summary>
-    private sealed record ApprovedStep(CommandContext Run, CommandContext Approver, StepOrigin Origin);
+    /// <summary>
+    /// How a command an approval runs is run: its context, the approver's context for the step-up and the person-only
+    /// rule, its audit origin, and whether a person signed in asked for it (#813; false for an approval stored before
+    /// the flag was recorded).
+    /// </summary>
+    private sealed record ApprovedStep(CommandContext Run, CommandContext Approver, StepOrigin Origin, bool RequestedBySignedInPerson);
 
     private static StepResult Refused(Command command, IReadOnlyList<RecordedRead> reads, params TypedError[] errors) =>
         new(command, [], [], [], errors, reads);
@@ -1046,6 +1059,32 @@ public sealed class PlanRunner
         return context.Actor.Kind != ActorKind.Person || RequiresRecentSignInAttribute.IsRecent(context, now)
             ? null
             : RequiresRecentSignInAttribute.Refusal(name, context);
+    }
+
+    /// <summary>
+    /// The person-only rule (#813), checked before any hook runs: a command marked <see cref="RequiresSignedInPersonAttribute"/>
+    /// never runs as a sync reactor's follow-up (<see cref="KernelErrorCodes.PersonOnlyInFollowUp"/>), and otherwise only
+    /// for a person signed in now (<see cref="RequiresSignedInPersonAttribute.IsSignedInPerson"/>); anyone else is refused
+    /// with the command's own code. A command an approval runs needs a request a person signed in made (the stored flag)
+    /// and an approver signed in now. Null when the command may run.
+    /// </summary>
+    private TypedError? PersonOnly(CommandContext context, Command command, bool followUp, ApprovedStep? origin)
+    {
+        if (_catalog.PersonOnly(command.GetType()) is not { } declaration)
+        {
+            return null;
+        }
+
+        var name = _catalog.CommandNameOf(command) ?? ContractNameAttribute.Of(command.GetType()) ?? command.GetType().Name;
+        if (followUp)
+        {
+            return RequiresSignedInPersonAttribute.FollowUpRefusal(name);
+        }
+
+        var signedIn = origin is null
+            ? RequiresSignedInPersonAttribute.IsSignedInPerson(context)
+            : origin.RequestedBySignedInPerson && RequiresSignedInPersonAttribute.IsSignedInPerson(origin.Approver);
+        return signedIn ? null : declaration.Refusal(name);
     }
 
     private StepResult RunStep(

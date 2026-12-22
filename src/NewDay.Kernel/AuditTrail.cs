@@ -8,6 +8,31 @@ namespace NewDay.Kernel;
 /// </summary>
 public static class AuditTrail
 {
+    /// <summary>
+    /// The provenance a step's audit record keeps: its context's (the approval's for a command an approval ran), with the
+    /// command's own reason member when the context gave none (spec provenance-and-activity-log PV46); a reason or label
+    /// that already has a sealed form (a copied ciphertext) as <c>[erased]</c>, never sealed or opened again (spec
+    /// provenance-shared-key decision 3).
+    /// </summary>
+    /// <param name="context">The context the plan ran in.</param>
+    /// <param name="step">The step.</param>
+    /// <param name="origins">As for <see cref="Build"/>.</param>
+    internal static Provenance ProvenanceOf(CommandContext context, StepResult step, IReadOnlyDictionary<Guid, StepOrigin>? origins = null)
+    {
+        ArgumentNullException.ThrowIfNull(context);
+        ArgumentNullException.ThrowIfNull(step);
+        var actor = origins?.GetValueOrDefault(step.Command.CommandId)?.Context ?? context;
+
+        // When both are given the context's reason is recorded and the member stays on the command.
+        var provenance = actor.Provenance ?? Provenance.None;
+        if (provenance.Reason is null && ReasonRules.MemberReason(step.Command) is { } memberReason)
+        {
+            provenance = new Provenance(memberReason, provenance.Sources) { Vouched = provenance.Vouched };
+        }
+
+        return ProvenanceSealing.WithoutSealedForms(provenance);
+    }
+
     /// <summary>One audit record per step of a committed plan, in step order.</summary>
     /// <param name="context">The context the plan ran in (actor, on-behalf-of, provenance).</param>
     /// <param name="planId">The plan's id.</param>
@@ -44,14 +69,7 @@ public static class AuditTrail
                 ?? throw new ArgumentException($"Command {step.Command.GetType().Name} is not registered.", nameof(steps));
             var origin = origins?.GetValueOrDefault(step.Command.CommandId);
             var actor = origin?.Context ?? context;
-
-            // A command's own reason member is the reason when the context gave none (spec provenance-and-activity-log PV46);
-            // when both are given the context's is recorded and the member stays on the command.
-            var provenance = actor.Provenance ?? Provenance.None;
-            if (provenance.Reason is null && ReasonRules.MemberReason(step.Command) is { } memberReason)
-            {
-                provenance = new Provenance(memberReason, provenance.Sources) { Vouched = provenance.Vouched };
-            }
+            var provenance = ProvenanceOf(context, step, origins);
 
             records[i] = new AuditRecord(
                 planId,
