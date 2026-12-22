@@ -68,6 +68,9 @@ public abstract class PersonOnlyCommandScenarios(IKernelFactory factory, PolicyC
             Assert.Equal(rule, error.Rule);
         }
 
+        // The kernel's refusals carry no args and suggest nothing: signing in is not a command.
+        Assert.Empty(error.Args ?? new Dictionary<string, string>());
+        Assert.Null(error.Suggestion);
         Assert.Equal(Canon.Json(executed.Errors), Canon.Json(simulated.Errors));
         Assert.Equal(before, await Canon.StateAsync(kernel));
         Assert.Empty(await kernel.History.FindAuditAsync(Ctx.Tenant, [.. commands.Select(c => c.CommandId)], Ct));
