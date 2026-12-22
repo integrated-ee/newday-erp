@@ -23,13 +23,13 @@ namespace NewDay.Modules.Banking;
 /// moves by one and no count changes.
 /// </para>
 /// <para>
-/// An entry the row never counted can still be cleared: an app server of the previous release, still running beside
-/// this one during a rolling deploy, imports a statement without writing the counts (ADR 0023 item 7; the release order
-/// is #826). Clearing such an entry commits and leaves the row no further off than it was. If its bank account has no
-/// count for its date, nothing changes. If it has one, of entries the row did count, the fold takes one off it, since
-/// counts do not tell entries apart, and that count stays one short of the open entries, as it was while the entry was
-/// open. No count goes below one and no other count changes. The warning undercounts that bank account until
-/// <c>RebuildProjectionsAsync</c> folds the row again from the log, as for every projection.
+/// An app server of the previous release, still running beside this one during a rolling deploy (ADR 0023 item 7; the
+/// release order is #826), commits without writing the counts: an entry it imports is not counted, and an entry it
+/// clears is not taken off. Clearing here an entry the row never counted still commits. Counts do not tell entries
+/// apart: if its bank account has a count for its date, the fold takes one off it, and at one the date leaves the row;
+/// if not, nothing changes. No count goes below one and no other count changes. So until
+/// <c>RebuildProjectionsAsync</c> folds the row again from the log, as for every projection, a count can be too low
+/// (or gone, and the warning with it) or too high, also after such an entry is cleared here.
 /// </para>
 /// <para>
 /// One row, not buckets (period-close decision 19 buckets a row only where one company row would be a hot spot):

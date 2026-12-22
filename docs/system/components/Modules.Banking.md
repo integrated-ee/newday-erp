@@ -116,24 +116,28 @@ projects' close rows (period-close decision 19):
 
 The fold keeps the counts as an immutable list by bank account and date, built once from the row as read and handed
 from fold to fold within the plan: an entry entering or leaving costs a binary search and one change of a count. The
-row is read and written whole once per plan, and it is small (Known limits).
+row is read and written whole once per plan; it holds one count per bank account and booking date with open entries
+(Known limits).
 
-**An entry the row never counted.** An app server of the previous release that still runs beside this one during a
-rolling deploy (ADR 0023 item 7) imports entries without writing the counts. Clearing such an entry here commits and
-leaves the row no further off than it was. If its bank account has no count for its date, nothing changes
-(`BankOpenCountsTests`, the entry the row never counted). If it has one, of entries the row did count, the fold takes
-one off it, since counts do not tell entries apart, and that count stays one short of the open entries, as it was
-while the entry was open. No count goes below one and no other count changes. Until `RebuildProjectionsAsync` folds
-the row again from the log, as for every projection, the close warns about fewer entries than are open.
+**Entries an old server imports or clears.** An app server of the previous release that still runs beside this one
+during a rolling deploy (ADR 0023 item 7, #826) commits without writing the counts: an entry it imports is not counted,
+and an entry it clears is not taken off. Clearing here an entry the row never counted still commits. Counts do not tell
+entries apart: if its bank account has a count for its date, the fold takes one off it, and at one the date leaves the
+row (`BankOpenCountsEdgeTests`); if not, nothing changes (`BankOpenCountsTests`). No count goes below one and no other
+count changes. So until `RebuildProjectionsAsync` folds the row again from the log, as for every projection, a count
+can be too low or too high, also after such an entry is cleared here: the close warns about fewer or more entries than
+are open, or not at all for a bank account with open entries (`BankOpenCountsEdgePostgresTests`).
 
 **Upgrade (#867).** The counts have a category name of their own, `bank.open-entry-counts`, not #773's
 `bank.open-entries`. A database of that release lists `bank.open-entries` as folded, so under that name the counts
 would never be folded from the log, and its row of entries could not be read as counts. Under the new name the kernel
 folds the counts on first use, before the first command or read (a category not listed in `sync_projection`), and
 forgets `bank.open-entries` and its rows, which no module registers any more. No migration and no manual step. A
-version that adds a projection category must be released as #826 says: an old server that still commits after the new
-one built the row leaves it short, and writes a `bank.open-entries` row again that only old servers read, until
-`RebuildProjectionsAsync` folds every row again as the catalog has them.
+version that adds a projection category must be released as #826 says. An old server that still commits after the new
+one built the row leaves counts too low or too high, for the entries it imports and for those it clears, and writes a
+`bank.open-entries` row again that only old servers read, until `RebuildProjectionsAsync` folds every row again as the
+catalog has them. A #773 server still running also loses its own close warnings once the new one has started, because
+the new one removed the `bank.open-entries` rows it reads (#826).
 
 List indexes (`BankReads`): `bank.entry-list` (v2; by booking date per company, status, bank account, statement; by
 amount; open entries per statement and per account), `bank.proposal-list` (open entries with a standing proposal, per
@@ -189,7 +193,8 @@ structured reference 2,010; the void of a 500-line part 505. Each is one name mo
 open-set row (`bank.open-entry-counts` since #867, the same one name). Time per 500-line part on the PostgreSQL kernel (Testcontainers, PostgreSQL 17, developer
 laptop, 16 Dec 2026): 0.7–1.1 s, so a 5,000-line file uploads in about 8 s and a 50,000-line file in about 80 s,
 holding its upload slot meanwhile. Each part also reads and rewrites the company's open-set row once; since #867 that
-row holds counts per bank account and booking date, so its cost does not grow with the open entries (Known limits).
+row holds counts per bank account and booking date, so its size grows with the booking dates that have open entries,
+not with the entries. What the row costs a part at 20,000 and 50,000 open entries is not measured yet (Known limits).
 
 `bank-statement.void` — compensating command. Needs a reason (`reason-required`); refuses `not-found`,
 `already-void`, and statements with matched or posted entries (`has-matched-entries`, suggests unmatch or reverse).
@@ -469,9 +474,11 @@ the id as a GUID, so the key-form probe finds them by any spelling of it, in "D"
 | The open set holds exactly the open entries, counted per bank account and booking date (#867), as they leave it and come back; replay rebuilds it; the close warning from it equals the full scan for any period; the close reads no matched, posted, void, duplicate or out-of-period entry; an event that moves no entry writes no row (#773) | `BankCloseOpenSetPropertyTests` (`The_open_set_equals_the_fold_over_all_events_and_the_close_reads_no_other_entry`, `The_close_warning_equals_the_full_scan_for_any_period`); `BankCloseOpenSetTests` |
 | The close's footprint does not grow with cleared entries: 500 add at most 2 names; on PostgreSQL a month with a 500-line statement voided and 40 entries posted closes under a limit of 150 | `BankCloseOpenSetTests.Five_hundred_cleared_entries_in_the_period_add_nothing_to_the_close_footprint`; `BankCloseOpenSetPostgresTests.A_month_with_hundreds_of_cleared_entries_closes_under_a_small_footprint_limit` |
 | On PostgreSQL the open set and the warning are the in-memory kernel's; a database written without the open set gets it before its first command; an entry opened or cleared between the close's phases makes it rerun | `BankCloseOpenSetPostgresTests` |
-| No count below one and no other count moved: a date keeps its count while one of its entries is open; voiding a statement takes nothing off for a duplicate on the same date; an entry imported again on another date takes nothing off its old date; clearing an entry the row never counted commits and changes no count; counts are per company | `BankOpenCountsTests` |
+| No count below one and no other count moved: a date keeps its count while one of its entries is open; voiding a statement takes nothing off for a duplicate on the same date; an entry imported again on another date takes nothing off its old date; clearing an entry the row never counted commits and changes no count when its bank account has none for its date; counts are per company | `BankOpenCountsTests` |
+| Clearing an entry the row never counted takes one off the count its bank account has for its date (at one the date leaves the row); no count goes below one and no other count changes | `BankOpenCountsEdgeTests` |
 | The row's version moves once for each entry that opens or clears (plus at most one per voided duplicate) and for nothing else; retries move nothing; 1,000 more entries on the same 28 dates leave 28 counts; footprints stay at 1,010, 2,010 and 505 | `BankOpenCountsTests`; `BankOpenCountsPropertyTests` (random histories crowded on two dates) |
 | A database of the #773 release, with its row of entries, has the counts before its first command, the same warnings and no `bank.open-entries` rows; posts and reversals of one date's entries in parallel on two servers each move its count by one | `BankOpenCountsPostgresTests` |
+| On PostgreSQL: the rows of entries of two companies become each company's own counts, with no old row left; voided duplicates take nothing off and an entry imported again on another date moves its count (the full scan's counts and warning, the version bound, replay); counts an old server left too low or too high stay so until `RebuildProjectionsAsync` | `BankOpenCountsEdgePostgresTests` |
 | A statement whose every line is a duplicate leaves the open-set row's version as it was; an entry voided and imported again in another month of a two-month period is counted once by that period's close (the month rows read before #773 counted it twice) | `BankOpenSetEdgeTests` |
 | Person-only and step-up rules | `BankAccountPersonOnlyTests`, `BankPostgres.Step_up_is_checked_on_postgres_too` |
 
@@ -507,6 +514,10 @@ refused with `QuotesOutsideText()`, and the upload answer goes through `Contract
 - Only the first installed payment file format is used for downloads.
 - `bank.open-entry-counts` is one row per company, so every plan that opens or clears an entry reads and rewrites it
   whole. It holds one count per bank account and booking date with open entries, so it grows with the open booking
-  dates, not with the entries (#867; #773's row of entries grew by 98 bytes an entry, and a single post took about 4 ms
-  more per 1,000 open entries).
+  dates, not with the entries: 1,000 more entries on the same 28 dates make its JSON at most 56 characters longer
+  (`BankOpenCountsTests`).
+- Not measured yet: what the counts row costs a command at 20,000 and 50,000 open entries. The #867 benchmark puts its
+  figures here: fee lines imported in 500-line parts, then 20 single `bank-entry.post` commands, with the row and with
+  it not registered, on the PostgreSQL kernel. It replaces #773's figures for the row of entries: that row grew by 98
+  bytes an entry, and a single post took about 4 ms more per 1,000 open entries.
 - `bank.entry-month` is no longer read since #773; it stays registered until a follow-up removes it.
