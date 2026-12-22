@@ -114,7 +114,7 @@ public sealed class SendRecoveryTests
         RunOk(rig.Kernel, Send("SI-6"));
         RunOk(rig.Kernel, SetupAndSendTests.Failed(1) with { DocumentNo = "SI-6" });
         RunOk(rig.Kernel, Send("SI-6", reason: "Try again"));
-        var waits = await rig.GivenRowAsync(Request(rig.Kernel, "SI-2"), T - TimeSpan.FromHours(3), T + TimeSpan.FromHours(1), failures: 12);
+        var waits = await rig.GivenRowAsync(Request(rig.Kernel, "SI-2"), T - TimeSpan.FromHours(3), T + TimeSpan.FromMinutes(10), failures: 12);
         var logged = rig.Kernel.Log.Count;
 
         var recovered = await rig.Deliveries.RecoverAsync(Ct);
