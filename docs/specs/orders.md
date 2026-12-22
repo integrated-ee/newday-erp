@@ -911,17 +911,24 @@ reversal. Part A2 is transfers, bin moves and counts. Part B is costing: FIFO, a
   puts its share of a late cost on the price-difference account with the vendor. Taken apart, goods returned after an invoice at a
   higher price would get the same amount on each account with opposite signs, although nothing is open (OR208). Now:
   1. **One account.** Everything a `cost.adjust` entry changes on a purchase return, its base cost and its share of late
-     costs, goes to the item's price-difference account (4020 in the Estonian pack).
+     costs, goes to the item's price-difference account (4020 in the Estonian pack), but for what point 3 says.
   2. **The party is the vendor the goods went back to,** never the carrier who invoiced the freight. This is also so when the
      return takes from a layer another vendor delivered.
   3. **What stays on the adjustment account:** the difference made when the return is posted, because the stock holds less
-     than the goods are worth (*Returns (O3)*), and everything on a receipt reversal.
+     than the goods are worth (*Returns (O3)*), and everything on a receipt reversal. When the base cost of that return is then
+     found, costing first clears what the posting put on the adjustment account; only the rest goes to the price-difference account
+     (OR215). A share of a late cost clears nothing: it is no part of that difference.
   4. **What was posted comes back out of the account it was posted to.** When the return is reversed or the late cost credited,
      costing reads the account and party from what it posted, and does not work them out again. So in books from before this change an old
      share, or an old base adjustment, leaves the adjustment account, and the price-difference account does not move. Nothing
-     is migrated, and nothing is corrected by itself.
+     is migrated, and nothing is corrected by itself. When a return has shares on both accounts and a credit takes back only
+     some of them, the newest share goes first (OR216): a credit names the receipt line, not the freight invoice.
   5. **Average items: only a late cost after the return has a share for it.** An average return leaves at its receipt value and has no
      adjustment, on purpose: freight that was in the pool before stays with the goods that are left (OR211).
+  6. **Open, not covered here.** (a) An average item, the freight, the return, then the freight credited: the return had none of the
+     freight and takes its part of the credit. The −1.50 on 4020 (V1) is accepted for now; that stock then stands at
+     15.50 and not at 14.00 is another fault. (b) Whether goods that were never invoiced should take a share of the invoice difference of
+     the others (OR209 follows the formula as it is).
 
   10 at 2.00 from V1 (GR-5), late-cost rule 2. A return is 3 of them; freight is 5.00 on GR-5 from the carrier V4. In OR210,
   10 more at 3.00 come from V3 (GR-6). The results are the same whether costing keeps up or is behind.
@@ -936,6 +943,8 @@ reversal. Part A2 is transfers, bin moves and counts. Part B is costing: FIFO, a
   | OR212 | FIFO | GR-6 as well; 8 issued; GR-5 reversed | Posted at 20.00, cost 28.00: 4000 +8.00, 4020 0.00, stock 6.00 |
   | OR213 | Average | 3 at 1.00 and 1 at 100.00 received, 1 issued; the 100.00 returned | Posted at 77.25: 4000 −22.75, 4020 0.00 |
   | OR214 | Both | PostgreSQL, books costed before this change: returns with their 1.50 of freight, with 3.00 of another layer, and of invoiced goods | Returns reversed or the freight credited: the amount leaves 4000, 4020 does not move. A second freight goes to 4020; the reversal then takes 1.50 from each |
+  | OR215 | FIFO | OR213's goods. (a) The 100.00 returned. (b) Then the return reversed. (c) (a), then freight of 5.00 on it | (a) Posted at 77.25 with −22.75 on 4000; costing finds 100.00 and clears it: 4000 and 4020 0.00, stock 2.00. (b) 0.00 on both, stock 102.00. (c) 4020 +5.00 (V1), 4000 0.00, stock 2.00 |
+  | OR216 | FIFO | OR214's books, a return with 1.50 on 4000; after the change a freight of 10.00, 3.00 of it on 4020. Then 5.00 is credited and then 10.00, or the other way round | 5.00: 4020 −1.50, then 10.00: 4020 −1.50 and 4000 −1.50. The other way: 4020 −3.00, then 4000 −1.50. Stock 14.00 at the end |
 - **C2. `revalue` under FIFO. Still needed.** The actual share is round(D × left / in) of the named inbound line's
   layer when costing reaches the movement, never below −left value, and it is added to that layer. Under average the
   actual equals the provisional, so "average adjustments are zero" stays true.
