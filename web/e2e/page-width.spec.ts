@@ -3,9 +3,10 @@ import { expect, test, type Page } from '@playwright/test';
 
 // #935 against the mock API (npm run test:e2e): no page scrolls sideways on a 320 px screen, in English and in Estonian,
 // with a wide fallback font as on the Linux runner. It opens every command's form, every list, every record type with its
-// tabs and its actions, and every report and other page, so a new page is checked without a change here. The lists and
-// records the mock has no data for are made up from the contract. A table wider than the screen scrolls in its own box. The
-// failure lists every page that is too wide.
+// tabs and its actions, every report, and every route of App.tsx. A new route without a parameter is opened without a change
+// here; one with a parameter fails the test until it has a sample address in SAMPLES. The lists and records the mock has no
+// data for are made up from the contract. A table wider than the screen scrolls in its own box. The failure lists every page
+// that is too wide, that shows nothing or is still loading after 5 seconds, and that shows only a load error.
 
 const WIDTH = 320;
 
@@ -25,8 +26,23 @@ interface Metadata {
 }
 const METADATA = JSON.parse(readFileSync(new URL('../../contracts/ui-metadata.json', import.meta.url), 'utf8')) as Metadata;
 
-/** The pages with their own route (App.tsx); the views, records, reports and VAT periods are found from the app itself. */
-const ROUTES = ['/', '/reports', '/reports/gl-detail', '/reports/aged/receivables', '/reports/aged/payables', '/bank/statements/upload', '/annual-report', '/vat-returns', '/setup/system', '/manufacturing/shop-floor', '/manufacturing/planning-board', '/crm/follow-ups', '/catalog', '/no-such-page']; // prettier-ignore
+const source = (path: string) => readFileSync(new URL(`../src/${path}`, import.meta.url), 'utf8');
+
+/** Every route of App.tsx, as `/reports/aged/:kind`; the home page has `index` instead of a path. */
+const APP_ROUTES = ['/', ...[...source('App.tsx').matchAll(/<Route\s+path="([^"]+)"/g)].map((m) => `/${m[1]!.replace(/^\//, '')}`)];
+
+/** The pages a page view can name (APP_PAGES). */
+const APP_PAGES = [...(/APP_PAGES[^=]*=\s*Object\.freeze\(\{([^}]*)\}/.exec(source('views/viewDefinition.ts'))?.[1] ?? '').matchAll(/:\s*'([^']+)'/g)].map((m) => m[1]!);
+
+/** Routes outside the app's frame: they sign in or out. */
+const SIGN_IN = ['/signin', '/signin-callback', '/signout'];
+
+/** Addresses of the routes with a parameter, or of any address, that the app's own lists do not lead to. */
+const SAMPLES = ['/reports/aged/receivables', '/reports/aged/payables', '/no-such-page'];
+
+/** Whether `path` is an address of `route`; the last route, `*`, takes what no other does. */
+const isOf = (route: string, path: string) => new RegExp(`^${route.replace(/:[^/]+/g, '[^/]+')}$`).test(path.split('?')[0]!);
+const hasParameter = (route: string) => /[:*]/.test(route);
 
 /** A value of the contract's type, long enough to look like a real one. */
 function sample(field: Field): unknown {
@@ -47,6 +63,9 @@ const sampleRow = (fields: Field[]) => Object.fromEntries(fields.map((f) => [f.n
 
 /** Pages with nothing but a notice: a wrong address, and a report the mock lists without its figures. */
 const EMPTY = ['/no-such-page', '/reports/run/PL'];
+
+/** Pages that show only that they could not be loaded: the mock has no data for them, so their layout is not checked. */
+const LOAD_ERRORS: string[] = [];
 
 /** Sales invoices: a record type the mock has none of at the start. */
 async function seed(page: Page) {
@@ -124,11 +143,11 @@ async function signIn(page: Page) {
   await expect(page.locator('h1.page-title')).toBeVisible();
 }
 
-/** Waits until nothing is loading and the page has not changed for a moment. */
-async function settled(page: Page) {
-  await page.evaluate(
+/** Waits until nothing is loading and the page has not changed for a moment; false when that takes more than 5 seconds. */
+async function settled(page: Page): Promise<boolean> {
+  return page.evaluate(
     () =>
-      new Promise<void>((resolve) => {
+      new Promise<boolean>((resolve) => {
         const state = window as unknown as { pendingFetches: number };
         const start = performance.now();
         let last = start;
@@ -140,23 +159,24 @@ async function settled(page: Page) {
           if (!quiet && now - start < 5000) return;
           clearInterval(timer);
           observer.disconnect();
-          resolve();
+          resolve(quiet);
         }, 20);
       }),
   );
 }
 
 /** Opens a page inside the running app: loading the app again for each page would take minutes. */
-async function open(page: Page, path: string) {
+async function open(page: Page, path: string): Promise<boolean> {
   await page.evaluate((to) => {
     // The state the router keeps for its own pages, so that it takes this one as its own.
     const state = { usr: null, key: to, idx: ((window.history.state as { idx?: number } | null)?.idx ?? 0) + 1 };
     window.history.pushState(state, '', to);
     window.dispatchEvent(new PopStateEvent('popstate', { state }));
   }, path);
-  await settled(page);
+  const complete = await settled(page);
   // The fields behind "More fields" count too.
   await page.evaluate(() => document.querySelectorAll('main details').forEach((d) => d.setAttribute('open', '')));
+  return complete;
 }
 
 /** What is wrong with the page at this width: how wide it is, and controls that are outside the screen, cut or too small. */
@@ -182,6 +202,15 @@ async function problems(page: Page): Promise<string[]> {
   }, WIDTH);
 }
 
+/** True when the page (in English) says that it could not be loaded and shows nothing else. */
+async function onlyLoadError(page: Page): Promise<boolean> {
+  return page.evaluate(() => {
+    const main = document.querySelector('main')!;
+    const failed = [...main.querySelectorAll('[role=alert]')].some((a) => /could not (be )?load/i.test(a.textContent ?? ''));
+    return failed && main.querySelector('table, form, dl, [role=tab]') === null;
+  });
+}
+
 /** How many tabs of the browser share the pages. */
 const TABS = 4;
 
@@ -193,12 +222,15 @@ test(`#935 no page is wider than a ${WIDTH} px screen, in English and in Estonia
   const checked = new Set<string>();
   const tooWide: string[] = [];
   const notOpened: string[] = [];
+  const loadErrors: string[] = [];
+  const opened = new Set<string>();
   /** One record of each type, found in the lists. */
   const records = new Map<string, string>();
 
   /** Checks the open page in English, then in Estonian (the top bar's switch, much faster than opening it again). */
   const check = async (page: Page, what: string) => {
     checked.add(what);
+    if (await onlyLoadError(page)) loadErrors.push(what);
     for (const [language, other] of [['en', 'ET'], ['et', 'EN']] as const) {
       const found = await problems(page);
       if (found.length > 0) tooWide.push(`${what} (${language}): ${found.slice(0, 4).join('; ')}`);
@@ -211,7 +243,8 @@ test(`#935 no page is wider than a ${WIDTH} px screen, in English and in Estonia
   const links = (page: Page, start: string) => page.locator(`main a[href^="${start}"]`).evaluateAll((all) => all.map((a) => a.getAttribute('href')!));
   /** The page, then each of its tabs; notes the records it links to. */
   const visit = async (page: Page, path: string) => {
-    await open(page, path);
+    opened.add(path);
+    if (!(await open(page, path))) notOpened.push(`${path} (still loading after 5 s)`);
     await check(page, path);
     if (!EMPTY.includes(path) && (await page.locator('main h1').count()) === 0) notOpened.push(path);
     // The lists, not the reports: those name customers the mock does not have.
@@ -223,7 +256,7 @@ test(`#935 no page is wider than a ${WIDTH} px screen, in English and in Estonia
     for (let i = 1; i < (await tabs.count()); i++) {
       const name = (await tabs.nth(i).textContent()) ?? '';
       await tabs.nth(i).click();
-      await settled(page);
+      if (!(await settled(page))) notOpened.push(`${path} (${name}) (still loading after 5 s)`);
       await check(page, `${path} (${name})`);
     }
   };
@@ -248,7 +281,8 @@ test(`#935 no page is wider than a ${WIDTH} px screen, in English and in Estonia
     await open(pages[0]!, start);
     found.push(...(await links(pages[0]!, `${start}/`)));
   }
-  await visitAll([...ROUTES, ...found, ...views.map((v) => `/views/${v.id}`)]);
+  const own = APP_ROUTES.filter((route) => !hasParameter(route) && !SIGN_IN.includes(route));
+  await visitAll([...own, ...APP_PAGES, ...SAMPLES, ...found, ...views.map((v) => `/views/${v.id}`)]);
   const actual = records.size;
   for (const { entity } of METADATA.records) if (!records.has(entity)) records.set(entity, `/records/${entity}/SAMPLE-1`);
   await visitAll(records.values());
@@ -258,6 +292,31 @@ test(`#935 no page is wider than a ${WIDTH} px screen, in English and in Estonia
   // Which pages were seen: every command, list and record type, and records of the mock itself.
   expect(checked.size).toBeGreaterThan(METADATA.commands.length + METADATA.queries.length + METADATA.records.length);
   expect(actual).toBeGreaterThan(15);
-  expect.soft(notOpened, 'pages that show nothing').toEqual([]);
+  expect(APP_PAGES.length).toBeGreaterThan(5);
+  const unseen = APP_ROUTES.filter((route) => route !== '/*' && !SIGN_IN.includes(route) && ![...opened].some((path) => isOf(route, path)));
+  expect.soft(unseen, 'routes of App.tsx that were not opened: add a sample address to SAMPLES').toEqual([]);
+  expect.soft(APP_PAGES.filter((path) => !APP_ROUTES.includes(path)), 'APP_PAGES without a route in App.tsx').toEqual([]);
+  expect.soft(notOpened, 'pages that show nothing, or are not complete').toEqual([]);
+  expect.soft(loadErrors.sort(), 'pages that show only a load error').toEqual(LOAD_ERRORS);
   expect(tooWide.sort(), `${tooWide.length} of ${checked.size} pages:\n${tooWide.join('\n')}\n`).toEqual([]);
+});
+
+test(`#935 the shop floor's touch buttons stay 44 px high on a ${WIDTH} px screen`, async ({ page }) => {
+  await page.setViewportSize({ width: WIDTH, height: 740 });
+  await seed(page);
+  await signIn(page);
+  await open(page, '/manufacturing/shop-floor?order=MO-1');
+  const tabs = page.locator('.shop-floor-tabs').getByRole('tab');
+  await expect(tabs).toHaveCount(3);
+  const heights: Record<string, number> = {};
+  for (let i = 0; i < 3; i++) {
+    await tabs.nth(i).click();
+    await settled(page);
+    for (const button of await page.locator('main').locator('.shop-floor-submit, .shop-floor-quick-btn').all()) {
+      heights[`${await tabs.nth(i).textContent()}: ${await button.textContent()}`] = (await button.boundingBox())!.height;
+    }
+  }
+  // A submit button on each tab, and the quick hours.
+  expect(Object.keys(heights).length).toBeGreaterThan(3);
+  expect(Object.entries(heights).filter(([, height]) => height < 44)).toEqual([]);
 });
