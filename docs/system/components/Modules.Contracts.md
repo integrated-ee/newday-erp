@@ -172,8 +172,10 @@ billing ledger. The credited period is then billed again only with `contract.bil
 - **Record `contract`** (`/records/contract/{code}`, `ContractView`): the contract with customer name, interval and
   timing in kebab case, lines, indexations and the billing ledger (`Periods`, linking invoice and credit memo). History
   on. `BillingProblem` (`ContractBillingProblemView`, "Billing problem"): the open refusal's period, first and latest
-  billing date and errors (code, field, rule, args, suggested command), null without one. The record returns the
-  refusal's data; the web app does not render it yet (#748, with the catalogue's text and next step per code). Record actions: `contract.update` (pre-filled code, description,
+  billing date and errors (code, field, rule, args, suggested command), null without one. Its `Errors` carry
+  `[StoredErrors]`, so the UI metadata types `billingProblem` as an `object` with its fields and the errors as lines with
+  hint `storedErrors`; the web shows the refusal above the details with each error's catalogue text and next step,
+  filled from its args in the reader's language, and the period and dates (#748, spec C54 and C68's record parts). Record actions: `contract.update` (pre-filled code, description,
   expected version), `contract.index-prices`, `contract.bill-period` (billing date = today).
 - **Home queue** (`GET /queue`, MCP `get_queue`): `ContractBillingQueueSource`, an `IQueueSource` registered by the
   module's `IHostedModule.AddServices`, gives one item per contract with an open refusal from the read model
