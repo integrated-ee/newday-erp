@@ -92,10 +92,10 @@ the sender, recipient, message id, raw message SHA-256 and authentication (SPF, 
 
 | # | Given | When | Then |
 | --- | --- | --- | --- |
-| IN10 | IN1 | `inbox.complete` item, record `purchase.invoice/{company}:PI-1` | `inbox.item-completed` (item, record); status `done` |
+| IN10 | IN1 | `inbox.complete` item, record `purchasing.invoice/{company}:PI-1`: the `stream` that PI-1's record read returns (`GET /records/purchase-invoice/PI-1`, `get_record`) | `inbox.item-completed` (item, record); status `done` |
 | IN11 | IN1 | `inbox.dismiss` item, reason "spam" | `inbox.item-dismissed` (item, reason); status `dismissed` |
 | IN12 | IN10 or IN11 | `inbox.reopen` item, reason "wrong item" | `inbox.item-reopened` (item, reason); status `new`, record and reason cleared |
-| IN13 | — / IN10 / IN1 | Complete or dismiss an unknown item; complete or dismiss a done item; reopen a new item; dismiss or reopen with a blank reason; complete naming another company's record or no `category/key` | `inbox.item-not-found` (`itemId`); `inbox.item-not-new` (`itemId`, suggesting `inbox.reopen`); `inbox.item-already-new` (`itemId`); `inbox.reason-required` (`reason`); `inbox.record-invalid` (`record`) |
+| IN13 | — / IN10 / IN1 | Complete or dismiss an unknown item; complete or dismiss a done item; reopen a new item; dismiss or reopen with a blank reason; complete naming a record that is not `category/key` (`PI-1`, `purchasing.invoice/`) or is another company's (`purchasing.invoice/{other company}:PI-1`) | `inbox.item-not-found` (`itemId`); `inbox.item-not-new` (`itemId`, suggesting `inbox.reopen`); `inbox.item-already-new` (`itemId`); `inbox.reason-required` (`reason`); `inbox.record-invalid` (`record`) |
 
 ## 3. The inbox list and record (views as data)
 

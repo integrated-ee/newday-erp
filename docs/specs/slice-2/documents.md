@@ -335,8 +335,14 @@ the local store just never deletes). Golden *image* tests of PDFs.
 15. **Golden files.** Golden HTML files are created by the implementer once (`NEWDAY_ACCEPT_GOLDEN=1` writes
     `*.received.html` next to the missing file to approve) and reviewed with the PR; CI never writes them. The
     content assertions of D34–D38a are written independently of them.
-16. **Attachment target existence.** The handler checks the record's company and form but not that the record
-    exists (the kernel has no type-free read). The upload route checks it through the read surface.
+16. **Attachment target existence** (changed by #407, PR #848). After the record's company and form, the handler of
+    `attachment.add` checks two things itself, and refuses with `attachment.record-not-found` (`record`):
+    - rule `attachable-record`: the record's category takes attachments (`RecordReadDefinition.Attachments`, which
+      each module sets on its own record reads). It is decided before anything is read;
+    - rule `record-exists`: the record exists as the plan sees it, through the type-free read `IReadContext.Exists`.
+
+    Before #407 the kernel had no type-free read, so the handler did not check that the record exists, and this
+    decision left the check to the upload route.
 
 ## Implementation decisions (10 Nov 2026)
 
