@@ -54,7 +54,7 @@ public static class ManufacturingServer
 /// version and notice number. The worker gets the kernel's explain service, so a changed actual fixed overhead settles again.
 /// While it holds the lease it also runs the period-end variance pass (#597) at startup and every
 /// <see cref="ManufacturingServer.PeriodEndPassIntervalKey"/>: for every tenant it serves and every company with a
-/// <c>production-variance-pending</c> entry, <see cref="ProductionCostingWorker.SettleEndedPeriodsAsync(DateTimeOffset, IReadOnlyCollection{CompanyId}, CancellationToken)"/>
+/// <c>production-variance-pending</c> entry, <see cref="ProductionCostingWorker.SettleEndedPeriodsAsync(DateTimeOffset, IReadOnlyCollection{CompanyId}, List{ProductionCostBatchAttempt}, CancellationToken)"/>
 /// with each company's today in its time zone. The settlements' ids are derived, so a repeated pass is a duplicate.
 /// </summary>
 internal sealed partial class ProductionCostingService(IServiceProvider services, ILogger<ProductionCostingService> logger) : BackgroundService
@@ -160,17 +160,17 @@ internal sealed partial class ProductionCostingService(IServiceProvider services
         foreach (var tenant in tenants)
         {
             var worker = _workers.GetOrAdd(tenant, t => new ProductionCostingWorker(kernel, kernel, t) { Explain = explain });
-            IReadOnlyList<ProductionCostBatchAttempt> attempts;
+            var attempts = new List<ProductionCostBatchAttempt>();
             try
             {
                 var companies = await VarianceCompaniesAsync(kernel, tenant, cancellationToken).ConfigureAwait(false);
-                attempts = await worker.SettleEndedPeriodsAsync(now, companies, cancellationToken).ConfigureAwait(false);
+                await worker.SettleEndedPeriodsAsync(now, companies, attempts, cancellationToken).ConfigureAwait(false);
             }
             catch (Exception e) when (!cancellationToken.IsCancellationRequested)
             {
-                // One tenant's failure must not hold the others until the next tick; its settlements' ids are derived.
+                // One tenant's failure must not hold the others until the next tick; its settlements' ids are derived. Within a
+                // tenant one order's failure does not hold the others either (#879): what they did is in the attempts.
                 LogPeriodEndFailed(logger, e);
-                continue;
             }
 
             foreach (var attempt in attempts)
@@ -275,6 +275,7 @@ internal sealed partial class ProductionCostingService(IServiceProvider services
     private static bool IsTransient(Exception exception) => exception switch
     {
         KernelConflictException or TransientResultException or NpgsqlException => true,
+        AggregateException several => several.InnerExceptions.Any(IsTransient),
         { InnerException: { } inner } when !ReferenceEquals(inner, exception) => IsTransient(inner),
         _ => false,
     };

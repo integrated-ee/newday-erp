@@ -1,5 +1,5 @@
 {
-  "version": "sha256:1d20d721ec10cdc3",
+  "version": "sha256:6996efb4c284b88f",
   "languages": [
     "en",
     "et"
@@ -144364,6 +144364,16 @@
         "message": {
           "en": "A posting cannot be dated before the order's start date.",
           "et": "Kanne ei saa olla enne tellimuse alguskuupäeva."
+        }
+      },
+      "production.posting-not-costed": {
+        "message": {
+          "en": "Posting {posting} of order {order} is not costed yet, so cost notice {notice} cannot be applied.",
+          "et": "Tellimuse {order} kande {posting} kulu on veel töötlemata, seega ei saa kuluteadet {notice} rakendada."
+        },
+        "nextStep": {
+          "en": "Cost the order's own postings first: adjust the cost of order {order} with the notice run left empty.",
+          "et": "Töötle kõigepealt tellimuse enda kannete kulu: korrigeeri tellimuse {order} kulu, jättes teadete vahemiku tühjaks."
         }
       },
       "production.posting-not-found": {

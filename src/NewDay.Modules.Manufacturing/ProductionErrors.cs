@@ -239,6 +239,13 @@ public static class ProductionErrors
     [NextStep("et", "Rakenda kõigepealt tellimuse kuluteated.")]
     public const string SourcePending = "production.source-pending";
 
+    /// <summary>A cost notice names a posting of the order that is not costed yet (field <c>sources</c>, args <c>order</c>, <c>posting</c>, <c>notice</c>; #814).</summary>
+    [Text("en", "Posting {posting} of order {order} is not costed yet, so cost notice {notice} cannot be applied.")]
+    [Text("et", "Tellimuse {order} kande {posting} kulu on veel töötlemata, seega ei saa kuluteadet {notice} rakendada.")]
+    [NextStep("en", "Cost the order's own postings first: adjust the cost of order {order} with the notice run left empty.")]
+    [NextStep("et", "Töötle kõigepealt tellimuse enda kannete kulu: korrigeeri tellimuse {order} kulu, jättes teadete vahemiku tühjaks.")]
+    public const string PostingNotCosted = "production.posting-not-costed";
+
     /// <summary>An earlier period of the order is not settled.</summary>
     [Text("en", "Settle the variances of {order} for {period} first.")]
     [Text("et", "Arvelda tellimuse {order} hälbed kõigepealt perioodiks {period}.")]
