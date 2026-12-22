@@ -1,9 +1,11 @@
 import { screen, waitFor, within } from '@testing-library/react';
 import type { AuthUser } from '../auth/auth';
+import { en, et } from '../i18n/messages';
 import type { Session } from '../shell/session';
 import { AR40, AR_FILE_NAME, AR_ON, arFile, arGivens, arLatePosting, arNextFiling, arUnmapped, type ArWorld } from '../test/annualReportFixtures';
 import { annualReportClient, FILER_SCOPES, NOT_DOWNLOADED, renderAnnualReport, sessionWith, UPLOADED } from '../test/annualReportPages';
 import { deferred, result, UUID } from '../test/fixtures';
+import { UNAVAILABLE, unavailableServer } from '../test/unavailableServer';
 import { blobText, captureDownloads, rowOf, rowTexts, userWith } from '../test/vatReturnPages';
 import { APP_PAGES } from '../views/viewDefinition';
 
@@ -592,5 +594,28 @@ describe('AR73 in Estonian', () => {
 
     expect(screen.getByText(/Kontol 1700 Equipment on aruandeaastal 100,00, kuid see ei lähe ühelegi reale\./)).toBeInTheDocument();
     expect(screen.getByRole('button', { name: 'Laadi alla' })).toHaveAccessibleDescription('Faili saab alla laadida, kui aruandes pole vigu.');
+  });
+});
+
+describe('a server that cannot read right now (503 read.not-available, #95)', () => {
+  it.each([
+    ['the list of years', 'en'],
+    ['the list of years', 'et'],
+    ['the report', 'en'],
+    ['the report', 'et'],
+    ['the mapping', 'en'],
+    ['the mapping', 'et'],
+  ] as const)('%s says so in the UI language (%s)', async (read, locale) => {
+    const client = given();
+    const server = unavailableServer();
+    if (read === 'the list of years') client.listAnnualReports.mockImplementation((...args) => server.listAnnualReports(...args));
+    if (read === 'the report') client.getAnnualReport.mockImplementation((...args) => server.getAnnualReport(...args));
+    if (read === 'the mapping') client.getAnnualReportMapping.mockImplementation((...args) => server.getAnnualReportMapping(...args));
+    const { user } = renderAnnualReport(locale);
+    if (read === 'the mapping') await user.click(await screen.findByRole('tab', { name: locale === 'et' ? et['annualReport.tab.mapping'] : en['annualReport.tab.mapping'] }));
+
+    // The page's own errors of an unmapped account may stand above: the reason is one notice of its own.
+    await waitFor(() => expect(screen.getAllByRole('alert').map((a) => a.textContent)).toContain(UNAVAILABLE[locale]));
+    expect(screen.queryByRole('table')).not.toBeInTheDocument();
   });
 });

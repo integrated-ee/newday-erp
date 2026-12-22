@@ -161,7 +161,9 @@ Routes it reads: `/contracts`, `/views`, `/companies?includeArchived=true` (comp
 `/attachments/{id}/content`, `/documents/{type}/{number}`; it posts plans to `/simulate` and `/plans`.
 
 A report read that the server refuses with typed errors (400, 403, 404, or 503 when it is busy or cannot read) rejects
-with `ReportRequestError`, for a 503 with the seconds of the `Retry-After` header (`retryAfterSeconds`, #95). A VAT
+with `ReportRequestError`, for a 503 with the seconds of the `Retry-After` header (`retryAfterSeconds`, #95). An
+annual report read (the years, a report, its mapping) refused the same way rejects with `AnnualReportRequestError`, and
+the page and its *Mapping* tab show the server's reason (`FailureNotice` in `src/annualReport/common.tsx`). A VAT
 period read rejects with `VatReturnsRequestError` for the same statuses. The pages show the reason in the UI language;
 any other failure is *Could not load …*.
 

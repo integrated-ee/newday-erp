@@ -1,7 +1,8 @@
 import * as Dialog from '@radix-ui/react-dialog';
 import { useId, type ReactNode } from 'react';
 import { useNavigate } from 'react-router';
-import type { AnnualReportPreview, AnnualReportStatement } from '../api/annualReports';
+import { AnnualReportRequestError, type AnnualReportPreview, type AnnualReportStatement } from '../api/annualReports';
+import { ApiError } from '../api/http';
 import type { Locale, SuggestedCommand, TypedError } from '../contracts/types';
 import { formatDate } from '../format/date';
 import { useI18n } from '../i18n';
@@ -13,7 +14,7 @@ import { labelIn, periodText } from '../vatReturns/format';
 
 /*
  * What the parts of the Annual report page share (spec docs/specs/annual-report.md section 7, #89): the names of lines,
- * the errors and warnings with their next step, and the dialog that confirms a simulated command.
+ * the errors and warnings with their next step, why a read failed, and the dialog that confirms a simulated command.
  */
 
 export const SET_MAPPING = 'annual-report.set-mapping';
@@ -107,6 +108,34 @@ export function MessageList({
           );
         })}
       </ul>
+    </div>
+  );
+}
+
+/** Why the report or its mapping could not be shown. */
+export type Failure = { kind: 'forbidden' } | { kind: 'refused'; errors: TypedError[] } | { kind: 'failed' };
+
+export function failureOf(error: unknown): Failure {
+  if (error instanceof AnnualReportRequestError) return error.status === 403 ? { kind: 'forbidden' } : { kind: 'refused', errors: error.errors };
+  if (error instanceof ApiError && error.status === 403) return { kind: 'forbidden' };
+  return { kind: 'failed' };
+}
+
+/** Why a read failed: the server's reason in the UI language when it gave one (also 503 `read.not-available`), or that it could not be loaded. */
+export function FailureNotice({ failure }: { failure: Failure }) {
+  const { t, locale } = useI18n();
+  const { catalog } = useSession();
+  if (failure.kind === 'forbidden') return <p className="notice notice-warning">{t('annualReport.noPermission')}</p>;
+  return (
+    <div className="notice notice-danger" role="alert">
+      {failure.kind === 'failed' ? (
+        <p>{t('annualReport.failed')}</p>
+      ) : (
+        failure.errors.map((error, i) => {
+          const shown = localizeWarning(error, catalog.messages, locale);
+          return <p key={`${error.code}-${i}`}>{[shown.message, shown.nextStep].filter(Boolean).join(' ')}</p>;
+        })
+      )}
     </div>
   );
 }
