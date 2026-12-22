@@ -309,12 +309,17 @@ public sealed class ReversedOutputCostingTests
 
     // --- MF374 --------------------------------------------------------------------------------------------------------------
 
-    [Fact]
-    public async Task MF374_a_standard_by_product_in_the_same_posting_keeps_only_its_own_rounding()
+    /// <summary>MF374 (a): the price of the 4 kits the reversal takes, and what they cost beyond the 3.47 posted.</summary>
+    public static TheoryData<decimal, decimal> KitPrices() => new() { { 2.00m, 4.53m }, { 0.865m, -0.01m } };
+
+    [Theory]
+    [MemberData(nameof(KitPrices))]
+    public async Task MF374_a_standard_by_product_in_the_same_posting_keeps_only_its_own_rounding(decimal price, decimal beyond)
     {
         // [SCENARIO] MF374 (a): example C with NUT, a standard item of 0.333333, as by-product at that value. MP-2 puts out 4 kits
         // (3.47) and 4 nuts (1.33); the kits are issued, 4 are bought for 8.00, and 1 nut is received. The reversal takes 4 of the 5
         // nuts at 1.67 − 0.33 = 1.34: the cent is NUT's own and goes to 4000. What the kits cost more, 8.00 − 3.47, is the order's.
+        // Bought for 3.46, the kits cost a cent less: the entry would balance without the two cents, but each is still posted.
         var h = Harness(
             CoBom(K, "V3", Nov(2), [Line(ScrewF, 10m).WithAbnormalTolerance(10000m)], [new BomOutput(K, 1m), new BomOutput(Nut, 1m, BomOutputRole.ByProduct, FixedValue: 0.333333m)], new BomAllocation(AllocationMethod.Physical)),
             Certify(K, "V3"));
@@ -323,22 +328,22 @@ public sealed class ReversedOutputCostingTests
         h.Run(Consume(order, Nov(2), Comp(1, 100m)));
         var both = PostingNo(h.Run(OutputLines(order, Nov(3), OutLine(1, 4m), OutLine(2, 4m))));
         h.Run(IssueKits(Nov(4), 4m));
-        BuyKits(h, Nov(5), 4m, 2.00m);
+        BuyKits(h, Nov(5), 4m, price);
         h.Run(StockIn(Nov(5), Plant, RLine(Nut, 1m, null)));
 
         h.RunSimulated(ReversePosting(both, Nov(6)));
 
-        Assert.Equal(new Balances(-10.00m + 0.33m, 10.00m + 4.53m, 0.00m, 3.47m - 0.34m + 0.01m, 0.00m), Of(h));
+        Assert.Equal(new Balances(-10.00m + 0.33m, 10.00m + beyond, 0.00m, 3.47m - 0.34m + 0.01m, 0.00m), Of(h));
         var cost = CostOf(h.Kernel, order)!;
-        Assert.Equal((4.53m, 0.00m), (Reversed(cost, K).ReversalDifference, Reversed(cost, Nut).ReversalDifference));
+        Assert.Equal((beyond, 0.00m), (Reversed(cost, K).ReversalDifference, Reversed(cost, Nut).ReversalDifference));
         await AssertAtRestAsync(h);
 
         h.Run(StockOut(Nov(7), Plant, ILine(Nut, 1m)));
         h.Run(OutputLines(order, Nov(7), OutLine(1, 10m), OutLine(2, 10m)));
         h.Run(CloseOrder(order, Nov(10)));
 
-        Assert.Equal(new Balances(-10.00m + 3.33m, 0.00m, 6.67m, 3.47m, 4.53m), Of(h));
-        Assert.Equal(4.53m, ByOrder(h.Kernel, CostDifference, order));
+        Assert.Equal(new Balances(-10.00m + 3.33m, 0.00m, 6.67m, 3.47m, beyond), Of(h));
+        Assert.Equal(beyond, ByOrder(h.Kernel, CostDifference, order));
         await AssertAtRestAsync(h);
         AssertASecondRunPostsNothing(h);
     }
