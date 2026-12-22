@@ -582,6 +582,18 @@ implements `ICostDependants` (a `production.cost-applied` that sent notices to o
 names. It reads committed state only and takes no locks; redelivery, a second worker or a
 crash end only in skips, duplicates and stale refusals.
 
+**Reads per batch (#786).** `cost.adjust`, the worker's own read and `CostCloseBlockers.Pending` name the streams they
+nearly always read ahead (`IReadContext.Prefetch`, [ADR 0047](../../adr/0047-prefetch-hint.md)): company, item, location,
+cost stream, cost inbox, period calendar and the batch's first movement rows; the blocker pages its directory by 200.
+`StockPostings.Prefetch` does the same for the items, locations and stock streams of a posting. After a committed batch of
+movements that left nothing to cost (it reached the newest movement the worker's read found, below the 500th; that read
+found no notice and no forwarding page; the batch left no forwarding page and sent its own stream no notice), the worker
+does not read the item and location again, and it does not read when that batch's own `cost.applied` arrives. This is safe
+because everything that can give it new work (a movement, a notice, a period event) commits an event of its own, which
+the subscriber delivers after the batch and which is read for. The memory is one command id per item and location, in the
+process only: after a restart, or for any other `cost.applied`, the worker reads as before. `ForgetCaughtUp()` drops it for
+a host that needs the next event of a stream, whichever it is, to find a notice another worker just sent (the demo tool).
+
 **Failures (review of PR #480, M1).** A `cost.adjust` that throws never holds the subscriber. `CostingService`
 counts failed attempts per event (stream and version, in memory, like the documents worker's `RenderRetries`): a
 transient failure (`KernelConflictException` or `NpgsqlException`, also wrapped) is delivered again after a backoff, at

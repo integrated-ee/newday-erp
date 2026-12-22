@@ -70,8 +70,20 @@ public sealed partial class ProductionCostingWorker
 
     private Guid _lastChecked;
 
+    /// <summary>The fixed rules' expense accounts per company as the current pass read them; null outside a pass.</summary>
+    private Dictionary<Guid, string[]>? _passAccounts;
+
     /// <summary>The companies the worker has handled an event of, for the period-end pass.</summary>
     private readonly SortedSet<Guid> _companies = [];
+
+    /// <summary>
+    /// Starts a pass over events that are all committed already: until the next call the worker reads the fixed overhead
+    /// rules' expense accounts once per company instead of once per command handled. A host that hands on a batch calls it
+    /// before each batch; one that never calls it has them read for every command. A rule set after the read is first seen
+    /// in the next pass, as if this pass's commands, which had all committed before it, had been handled just before it was
+    /// set; settling a month later reads the whole actual overhead, their postings included (decision 83).
+    /// </summary>
+    public void BeginPass() => _passAccounts = [];
 
     /// <summary>Handles one committed event: sends production.adjust-cost for what it leaves unprocessed.</summary>
     /// <param name="recorded">The event.</param>
@@ -608,7 +620,8 @@ public sealed partial class ProductionCostingWorker
         CompanyId company, IExplainService explain, Guid commandId, bool full, List<ProductionCostBatchAttempt> attempts, CancellationToken cancellationToken)
     {
         var context = new CommandContext(Tenant, company, Actor);
-        var accounts = await Reads.ReadCommittedAsync(
+        var pass = _passAccounts;
+        var accounts = !full && pass?.GetValueOrDefault(company.Value) is { } known ? known : await Reads.ReadCommittedAsync(
             context,
             reads => (reads.Get<RecordKeys>(ManufacturingStreams.OverheadRuleDirectory(company))?.Keys ?? [])
                 .Select(key => reads.Get<OverheadRuleState>(StreamId.For(ManufacturingStreams.OverheadRuleCategory, key)))
@@ -619,6 +632,7 @@ public sealed partial class ProductionCostingWorker
                 .Order(StringComparer.Ordinal)
                 .ToArray(),
             cancellationToken).ConfigureAwait(false);
+        pass?[company.Value] = accounts;
         if (accounts.Length == 0)
         {
             return;
