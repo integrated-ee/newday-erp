@@ -206,8 +206,9 @@ public sealed class EInvoicePdfWaits(TimeProvider time)
 /// <summary>What a recovery at the start of the send loop did (spec e-invoice-channel-seams, decision 11a).</summary>
 /// <param name="Outcomes">One per pending request that got a row or failed.</param>
 /// <param name="Complete">
-/// False when a request could not be looked at for a reason that may pass, such as a database that did not answer: the server
-/// runs the recovery again a minute later. A request that can never be read does not make it incomplete.
+/// False when a request could not be looked at, for any reason but the two that never pass by themselves (its stream has no send
+/// request, or holds an event of a module that is not installed): the server runs the recovery again after a wait that grows.
+/// Those two do not make it incomplete.
 /// </param>
 public sealed record EInvoiceRecovery(IReadOnlyList<EInvoiceOutcome> Outcomes, bool Complete);
 
@@ -242,10 +243,16 @@ public sealed class EInvoiceDeliveries(EInvoiceOutboundWorker worker, IStreamLog
     private static readonly TimeSpan FarAhead = TimeSpan.FromMinutes(30);
 
     /// <summary>
-    /// The pending requests that could not be looked at for a reason that does not pass, by stream and attempt: each was logged
-    /// once, and the recoveries leave it out until the server starts again (decision 11a as changed on 23 Dec 2026).
+    /// The pending requests that cannot be looked at until the server starts again, by stream and attempt: each was logged once,
+    /// and the recoveries leave it out (decision 11a as changed on 23 Dec 2026).
     /// </summary>
     private readonly ConcurrentDictionary<(StreamId Stream, int Attempt), bool> _leftOut = new();
+
+    /// <summary>
+    /// The pending requests whose last look failed for another reason, by stream and attempt: the first failure was logged, and the
+    /// next ones are not, until the request has been looked at.
+    /// </summary>
+    private readonly ConcurrentDictionary<(StreamId Stream, int Attempt), bool> _notRecovered = new();
 
     /// <summary>
     /// Taken for one event from the log or one waiting row at a time, so the two never run side by side and a round through
@@ -285,9 +292,15 @@ public sealed class EInvoiceDeliveries(EInvoiceOutboundWorker worker, IStreamLog
     /// gets its row at any age.
     /// <para>
     /// The row is as after a first failure now, under the request's own key, so the operator can tell a repeat from a second
-    /// invoice. A row that is there stays as it is, so starting again does not start the 24 hours again. A request that cannot be
-    /// looked at for a reason that may pass is logged and makes the recovery incomplete; one that can never be read is logged once
-    /// and left out until the server starts again. The others go on. A failure to list the requests is thrown.
+    /// invoice. When a try may have reached the channel, its 24 hours count from the request instead: no try of it comes later
+    /// than one of a row that was never lost. A row that is there stays as it is, so starting again does not start the 24 hours
+    /// again.
+    /// </para>
+    /// <para>
+    /// Only two requests are left out until the server starts again, each logged once: one whose stream has no send request, and
+    /// one whose stream holds an event of a module that is not installed. Any other failure to look at a request, also one nobody
+    /// foresaw, makes the recovery incomplete, so the server looks again after a wait that grows; it is logged the first time
+    /// only. The others go on. A failure to list the requests is thrown.
     /// </para>
     /// </summary>
     /// <param name="cancellationToken">Cancels the work.</param>
@@ -314,17 +327,22 @@ public sealed class EInvoiceDeliveries(EInvoiceOutboundWorker worker, IStreamLog
                 {
                     outcomes.Add(outcome);
                 }
+
+                _notRecovered.TryRemove((stream, attempt), out _);
             }
             catch (Exception e) when (e is not OperationCanceledException || !cancellationToken.IsCancellationRequested)
             {
-                if (MayPass(e))
+                if (IsOfAModuleNotInstalled(e))
                 {
-                    complete = false;
-                    worker.LogNotRecovered(stream, EInvoiceCause.ForLog(e));
+                    LeaveOut(stream, attempt, EInvoiceCause.ForLog(e));
                 }
                 else
                 {
-                    LeaveOut(stream, attempt, EInvoiceCause.ForLog(e));
+                    complete = false;
+                    if (_notRecovered.TryAdd((stream, attempt), true))
+                    {
+                        worker.LogNotRecovered(stream, EInvoiceCause.ForLog(e));
+                    }
                 }
             }
         }
@@ -541,7 +559,8 @@ public sealed class EInvoiceDeliveries(EInvoiceOutboundWorker worker, IStreamLog
         }
 
         var now = time.GetUtcNow();
-        if (now - recorded.CommittedAt >= GiveUpAfter && await worker.MayHaveBeenCalledAsync(recorded, cancellationToken).ConfigureAwait(false))
+        var mayHaveBeenCalled = await worker.MayHaveBeenCalledAsync(recorded, cancellationToken).ConfigureAwait(false);
+        if (mayHaveBeenCalled && now - recorded.CommittedAt >= GiveUpAfter)
         {
             // Its file may have reached the channel more than a day ago, for the pin that holds it is never older than the request
             // and keeps no time of its own (decision 11a as changed on 23 Dec 2026). The channel may no longer know the key.
@@ -549,7 +568,11 @@ public sealed class EInvoiceDeliveries(EInvoiceOutboundWorker worker, IStreamLog
             return failed.Kind == EInvoiceOutcomeKind.AlreadyRecorded ? null : failed;
         }
 
-        await waiting.AddAsync(new EInvoiceWaiting(tenant, recorded.Stream, recorded.Version, now, now, 1, NoRow, environment), cancellationToken).ConfigureAwait(false);
+        // A try that may have reached the channel came after the request, so the 24 hours count from the request: the channel
+        // knows a key for 24 hours after the first failure and until the next try, and this row ends no later than one that was
+        // never lost. Without such a try they count from now.
+        var first = mayHaveBeenCalled && recorded.CommittedAt < now ? recorded.CommittedAt : now;
+        await waiting.AddAsync(new EInvoiceWaiting(tenant, recorded.Stream, recorded.Version, first, now, 1, NoRow, environment), cancellationToken).ConfigureAwait(false);
         return Waits(recorded);
     }
 
@@ -619,15 +642,17 @@ public sealed class EInvoiceDeliveries(EInvoiceOutboundWorker worker, IStreamLog
             or EInvoicePdfNotReadyException;
 
     /// <summary>
-    /// A failure of the moment, also when wrapped or one of several: the database or the content store did not answer, a
-    /// conflict, a time limit. A recovery that meets one is run again; any other failure is the request's own.
+    /// The failure to read a stream that holds an event of a type no installed module registers, also when wrapped, or when each
+    /// of several is that. It does not pass until the server starts with the module. The kernel's event store says it in these
+    /// words; any other failure may pass.
     /// </summary>
-    internal static bool MayPass(Exception failure) => failure switch
+    internal static bool IsOfAModuleNotInstalled(Exception failure) => failure switch
     {
-        System.Data.Common.DbException or IOException or TimeoutException or OperationCanceledException
-            or NewDay.Kernel.Postgres.KernelConflictException or TransientResultException => true,
-        AggregateException several => several.InnerExceptions.Any(MayPass),
-        { InnerException: { } inner } when !ReferenceEquals(inner, failure) => MayPass(inner),
+        InvalidOperationException { Message: { } message }
+            when message.StartsWith("Stored event type '", StringComparison.Ordinal)
+                && message.EndsWith("' is not registered by any installed module.", StringComparison.Ordinal) => true,
+        AggregateException several => several.InnerExceptions.Count > 0 && several.InnerExceptions.All(IsOfAModuleNotInstalled),
+        { InnerException: { } inner } when !ReferenceEquals(inner, failure) => IsOfAModuleNotInstalled(inner),
         _ => false,
     };
 

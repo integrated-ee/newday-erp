@@ -393,8 +393,12 @@ loop knows this when a poll finds nothing after every event the log had could be
   the attempt of each (`EInvoiceStates.KeepAsync`), and reads that attempt's `e-invoice.send-requested` from the log. It still
   reads every outbound record; an index of the pending ones is #982.
 - A request that has a row keeps it as it is, so starting again does not start the 24 hours again (ES29w3).
-- One without a row gets the row of a first failure now, due at once, under the request's own key, with the environment it was
-  asked in. The round right after sends it, and the operator recognises the key (ES29w1).
+- One without a row gets the row of a first failure, due at once, under the request's own key, with the environment it was
+  asked in. The round right after sends it, and the operator recognises the key (ES29w1). When its attempt is pinned, so that
+  a try may have reached the channel, the row's 24 hours count from the request, not from now: no try comes later than one of
+  a row that was never lost, which keeps within what a channel promises about keys (`IEInvoiceChannel`). Found 23 hours after
+  the request, it is tried for an hour and then fails, and the text says that it is not known whether it arrived (ES29w1c).
+  Without a pin they count from now.
 - Except a request made more than 24 hours ago whose attempt is pinned, so that a try may have reached the channel: it is not
   sent again by itself but fails with `e-invoice.channel-unavailable`, and the text says that it is not known whether it
   arrived and that the operator or the buyer should be asked first (ES29w1a, #971). One without a pin gets its row at any age
@@ -402,14 +406,15 @@ loop knows this when a poll finds nothing after every event the log had could be
 - An older request without a row fails as above, without a call.
 - Each request is handled in turn with the log and the rounds. Before its row is written the worker asks again whether it has
   one and whether it is still pending. Two servers that start at once give each request one row (ES29w6).
-- A request that cannot be looked at or given its row for a reason that may pass (`EInvoiceDeliveries.MayPass`: a database,
-  I/O or time-out error, a cancellation, a kernel conflict or a transient answer, also inside another exception) makes the
-  recovery unfinished (`EInvoiceRecovery.Complete` false): it is logged (4921), and the server runs the recovery again a minute
-  later, until it is finished; the others get their rows (ES29w8, ES29w10, #971).
-- A request that can never be read (its send request is not in the stream, or the stream holds an event no installed module
-  registers) is logged once (4924) and left out until the server starts again (ES29w11).
-- When the requests of a tenant cannot be listed, the server logs it (4922) and looks again a minute later, until it has
-  (ES29w14).
+- Only two requests are left out until the server starts again, each logged once (4924): one whose stream has no send
+  request, and one whose stream holds an event no installed module registers (`EInvoiceDeliveries.IsOfAModuleNotInstalled`,
+  which knows the kernel's event store's words for it, also inside another exception) (ES29w11).
+- Any other failure to look at a request or give it its row, also one nobody foresaw, makes the recovery unfinished
+  (`EInvoiceRecovery.Complete` false); the others get their rows (ES29w8, ES29w10, #971). It is logged the first time (4921)
+  and not again until the request has been looked at.
+- When the requests of a tenant cannot be listed, that is logged the first time (4922).
+- While the recovery is unfinished, the server runs it again after 1, 2, 4 and 8 minutes and then every 15
+  (`EInvoiceDeliveries.Pause`), until it is finished (ES29w14).
 - The recovery waits for the log (ES29w12) and runs again each time the server gets the lease, also in the same process
   (ES29w13). While one event cannot be delivered, the log goes no further and the recovery does not
   run; the rounds go on, and each failed delivery is logged (4902). The first failure before the recovery also says this

@@ -456,7 +456,10 @@ public sealed class EInvoiceOutboundWorker
         && EInvoicingStreams.CompanyOf(recorded.Stream.Key) is { } company
         && await IsPendingAsync(company, request, cancellationToken).ConfigureAwait(false);
 
-    /// <summary>Logs a pending send request that could not get its waiting row now, for a reason that may pass.</summary>
+    /// <summary>
+    /// Logs a pending send request that could not get its waiting row now, for a reason that may pass: once, at the first such
+    /// failure, not at each look after it.
+    /// </summary>
     /// <param name="stream">The request's stream.</param>
     /// <param name="cause">Why (<see cref="EInvoiceCause.ForLog"/>).</param>
     internal void LogNotRecovered(StreamId stream, string cause)
@@ -467,7 +470,10 @@ public sealed class EInvoiceOutboundWorker
         }
     }
 
-    /// <summary>Logs, once, a pending send request that cannot be read, so the recoveries leave it out until the server starts again.</summary>
+    /// <summary>
+    /// Logs, once, a pending send request that cannot be looked at until the server starts again (its stream has no send request,
+    /// or holds an event of a module that is not installed), so the recoveries leave it out.
+    /// </summary>
     /// <param name="stream">The request's stream.</param>
     /// <param name="cause">Why (<see cref="EInvoiceCause.ForLog"/>).</param>
     internal void LogLeftOut(StreamId stream, string cause)
@@ -1226,10 +1232,10 @@ internal static partial class EInvoiceWorkerLog
     [LoggerMessage(EventId = 4917, Level = LogLevel.Error, Message = "E-invoicing: {Stream}@{Version} waited 24 hours to be sent and is not in the event log; nothing is sent, and no document shows it")]
     public static partial void EventMissing(ILogger logger, StreamId stream, long version);
 
-    [LoggerMessage(EventId = 4921, Level = LogLevel.Error, Message = "E-invoicing: the pending send request in {Stream} has no waiting row and could not be given one now; it is looked for again in a minute: {Cause}")]
+    [LoggerMessage(EventId = 4921, Level = LogLevel.Error, Message = "E-invoicing: the pending send request in {Stream} has no waiting row and could not be given one now; it is looked for again after 1, 2, 4 and 8 minutes and then every 15, and this is not logged again until it has been looked at: {Cause}")]
     public static partial void NotRecovered(ILogger logger, StreamId stream, string cause);
 
-    [LoggerMessage(EventId = 4924, Level = LogLevel.Error, Message = "E-invoicing: the pending send request in {Stream} has no waiting row and cannot be read; it is left out until the server starts again: {Cause}")]
+    [LoggerMessage(EventId = 4924, Level = LogLevel.Error, Message = "E-invoicing: the pending send request in {Stream} has no waiting row and cannot be looked at until the server starts again; it is left out until then: {Cause}")]
     public static partial void LeftOut(ILogger logger, StreamId stream, string cause);
 }
 

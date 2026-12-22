@@ -418,8 +418,9 @@ internal sealed partial class EInvoicingWorker(IServiceProvider services, ILogge
     /// <para>
     /// Once the log has delivered what it had at the start (<paramref name="caughtUp"/>), the pending send requests without a
     /// row get one again, and a round follows at once (spec e-invoice-channel-seams, decision 11a). So this happens each time the
-    /// instance gets the lease. When the requests cannot be listed, or one could not be looked at for a reason that may pass,
-    /// they are looked for again a minute later.
+    /// instance gets the lease. When the requests cannot be listed, or one could not be looked at
+    /// (<see cref="EInvoiceRecovery.Complete"/>), they are looked for again after a wait that grows: 1, 2, 4 and 8 minutes and
+    /// then every 15 (<see cref="EInvoiceDeliveries.Pause"/>). A failure is logged the first time, not at each look after it.
     /// </para>
     /// </summary>
     private async Task GoThroughWaitingAsync(PostgresKernel kernel, PostgresEInvoiceWaitStore waiting, TimeSpan interval, Task caughtUp, CancellationToken held)
@@ -429,15 +430,18 @@ internal sealed partial class EInvoicingWorker(IServiceProvider services, ILogge
         DateTimeOffset? last = null;
         var recovered = false;
         DateTimeOffset? notListed = null;
+        var unfinished = 0;
         while (!held.IsCancellationRequested)
         {
-            var recover = !recovered && caughtUp.IsCompleted && (notListed is not { } failed || (clock.GetUtcNow() - failed).Duration() >= RoundInterval);
+            var recover = !recovered && caughtUp.IsCompleted
+                && (notListed is not { } failed || (clock.GetUtcNow() - failed).Duration() >= EInvoiceDeliveries.Pause(unfinished));
             if (recover || last is not { } ended || (clock.GetUtcNow() - ended).Duration() >= RoundInterval)
             {
                 await EnsureLeaseInTurnAsync(held).ConfigureAwait(false);
                 if (recover)
                 {
-                    recovered = await RecoverAsync(kernel, waiting, held).ConfigureAwait(false);
+                    recovered = await RecoverAsync(kernel, waiting, logFailure: unfinished == 0, held).ConfigureAwait(false);
+                    unfinished = recovered ? 0 : unfinished + 1;
                     notListed = recovered ? null : clock.GetUtcNow();
                 }
 
@@ -457,10 +461,10 @@ internal sealed partial class EInvoicingWorker(IServiceProvider services, ILogge
     /// <summary>
     /// Gives every pending send request without a waiting row one again (spec e-invoice-channel-seams, decision 11a), in the
     /// tenants this instance serves (<see cref="TenancyGuard"/>), has worked for, or has waiting sends of. False when the requests
-    /// of a tenant could not be listed, or one of them could not be looked at for a reason that may pass
-    /// (<see cref="EInvoiceRecovery.Complete"/>).
+    /// of a tenant could not be listed, or one of them could not be looked at (<see cref="EInvoiceRecovery.Complete"/>). A failure
+    /// to list them is logged when <paramref name="logFailure"/> says so: the first time, not again while it goes on.
     /// </summary>
-    private async Task<bool> RecoverAsync(PostgresKernel kernel, PostgresEInvoiceWaitStore waiting, CancellationToken cancellationToken)
+    private async Task<bool> RecoverAsync(PostgresKernel kernel, PostgresEInvoiceWaitStore waiting, bool logFailure, CancellationToken cancellationToken)
     {
         var tenants = new HashSet<TenantId>(_workers.Keys);
         try
@@ -474,7 +478,11 @@ internal sealed partial class EInvoicingWorker(IServiceProvider services, ILogge
         }
         catch (Exception e) when (!cancellationToken.IsCancellationRequested)
         {
-            LogRecoveryFailed(logger, EInvoiceCause.ForLog(e));
+            if (logFailure)
+            {
+                LogRecoveryFailed(logger, EInvoiceCause.ForLog(e));
+            }
+
             return false;
         }
 
@@ -493,7 +501,11 @@ internal sealed partial class EInvoicingWorker(IServiceProvider services, ILogge
             }
             catch (Exception e) when (!cancellationToken.IsCancellationRequested)
             {
-                LogRecoveryFailed(logger, EInvoiceCause.ForLog(e));
+                if (logFailure)
+                {
+                    LogRecoveryFailed(logger, EInvoiceCause.ForLog(e));
+                }
+
                 complete = false;
             }
         }
@@ -750,7 +762,7 @@ internal sealed partial class EInvoicingWorker(IServiceProvider services, ILogge
     private static partial void LogRefused(ILogger logger, EInvoiceOutcomeKind kind, string? documentType, string? documentNo, string codes);
 
     // 4920 and 4921 are EInvoiceWorkerLog's.
-    [LoggerMessage(EventId = 4922, Level = LogLevel.Error, Message = "E-invoicing: the send requests without a waiting row could not be looked for; they are looked for again in a minute: {Cause}")]
+    [LoggerMessage(EventId = 4922, Level = LogLevel.Error, Message = "E-invoicing: the send requests without a waiting row could not be looked for; they are looked for again after 1, 2, 4 and 8 minutes and then every 15, and this is not logged again until they have been found: {Cause}")]
     private static partial void LogRecoveryFailed(ILogger logger, string cause);
 
     [LoggerMessage(EventId = 4923, Level = LogLevel.Warning, Message = "E-invoicing: the event log is held up at a point it cannot get past. Until it gets past it, nothing later in the log is sent, and the send requests without a waiting row are not looked for")]
