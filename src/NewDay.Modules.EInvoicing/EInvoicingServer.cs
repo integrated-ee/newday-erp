@@ -1,4 +1,5 @@
 using System.Collections.Concurrent;
+using System.Globalization;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.DependencyInjection;
@@ -19,11 +20,13 @@ namespace NewDay.Modules.EInvoicing;
 
 /// <summary>
 /// The e-invoicing module's server edge (spec docs/specs/slice-3/e-invoicing.md; reached through <see cref="IHostedModule"/>,
-/// spec docs/specs/platform-hooks-invites.md): with a database, a hosted service runs the outbound worker as a subscriber of the event log (send requests, auto-send) and,
-/// every <see cref="PollIntervalKey"/>, polls each set-up company's channel and refreshes delivery statuses. Polls and
+/// spec docs/specs/platform-hooks-invites.md): with a database, a hosted service runs the outbound worker as a subscriber of the event log (send requests, auto-send),
+/// goes through the sends that wait once a minute and, every <see cref="PollIntervalKey"/>, syncs the receiver lists that are
+/// due, polls each set-up company's channel and refreshes delivery statuses. Polls and
 /// refreshes each take a lease of their own kind in the database (<see cref="PostgresEInvoicePollLeases"/>), so one
 /// instance polls or refreshes a company at a time and the limits hold across instances (#290, #307). The I/O of a
-/// channel (<see cref="IEInvoiceChannel"/>) is registered by the composition root, so the host never names a country.
+/// channel (<see cref="IEInvoiceChannel"/>) is registered by the composition root, so the host never names a country. A server
+/// whose channels or settings are not what they may be does not start (spec docs/specs/e-invoice-channel-seams.md, decision 3).
 /// </summary>
 public static class EInvoicingServer
 {
@@ -33,8 +36,15 @@ public static class EInvoicingServer
     /// <summary>Configuration key of the subscriber's wait between empty polls of the event log (default 2 s).</summary>
     public const string SubscriberIntervalKey = "EInvoicing:SubscriberInterval";
 
-    /// <summary>Configuration key of the deliveries of one send request before it is recorded as failed (default 5).</summary>
+    /// <summary>
+    /// Configuration key of how often one event may fail unexpectedly before it is given up (default 5): a send request is
+    /// recorded as failed, an automatic send as refused. A channel that cannot be reached does not count: the event waits for
+    /// it, up to 24 hours (<see cref="EInvoiceDeliveries"/>).
+    /// </summary>
     public const string MaxAttemptsKey = "EInvoicing:MaxAttempts";
+
+    /// <summary>Configuration key of the time of day at which the receiver lists are synced (UTC, <c>HH:mm</c>; default 00:30).</summary>
+    public const string RegisterSyncAtKey = "EInvoicing:RegisterSyncAt";
 
     /// <summary>
     /// The delivery-status refresh interval the hosted worker uses for a poll interval (spec N121, open question 46): half
@@ -44,6 +54,66 @@ public static class EInvoicingServer
     /// <param name="pollInterval">The time between polls (<see cref="PollIntervalKey"/>).</param>
     public static TimeSpan StatusRefreshInterval(TimeSpan pollInterval) =>
         pollInterval / 2 < EInvoiceWorkerOptions.DefaultStatusRefreshInterval ? EInvoiceWorkerOptions.DefaultStatusRefreshInterval : pollInterval / 2;
+
+    /// <summary>The daily time of <see cref="RegisterSyncAtKey"/>; a value that is no time of day stops the start.</summary>
+    /// <param name="configuration">The server's settings.</param>
+    /// <exception cref="InvalidOperationException">The value is no time of day.</exception>
+    internal static TimeOnly RegisterSyncAt(IConfiguration? configuration)
+    {
+        var text = configuration?[RegisterSyncAtKey];
+        if (string.IsNullOrWhiteSpace(text))
+        {
+            return new TimeOnly(0, 30);
+        }
+
+        return TimeOnly.TryParseExact(text.Trim(), ["H:mm", "H:mm:ss"], CultureInfo.InvariantCulture, DateTimeStyles.None, out var at)
+            ? at
+            : throw new InvalidOperationException($"The setting {RegisterSyncAtKey} is '{text}', which is not a time of day. Write it as HH:mm in UTC, for example 00:30.");
+    }
+
+    /// <summary>The value of <see cref="EInvoiceRegisterSync.SmallestRegisterKey"/>, or null; a value that is no whole number stops the start.</summary>
+    /// <param name="configuration">The server's settings.</param>
+    /// <exception cref="InvalidOperationException">The value is no whole number.</exception>
+    internal static int? SmallestRegister(IConfiguration? configuration)
+    {
+        var text = configuration?[EInvoiceRegisterSync.SmallestRegisterKey];
+        if (string.IsNullOrWhiteSpace(text))
+        {
+            return null;
+        }
+
+        return int.TryParse(text.Trim(), NumberStyles.None, CultureInfo.InvariantCulture, out var smallest)
+            ? smallest
+            : throw new InvalidOperationException($"The setting {EInvoiceRegisterSync.SmallestRegisterKey} is '{text}', which is not a whole number. Write the number of receivers a list must have to be accepted, for example 400.");
+    }
+
+    /// <summary>
+    /// Throws when the server must not start with these channels (spec e-invoice-channel-seams, decision 3): one in an
+    /// environment that nobody knows, a live one that <see cref="EInvoiceLiveGuard"/> does not allow, or two connections for
+    /// one channel.
+    /// </summary>
+    /// <param name="channels">The channels' I/O implementations.</param>
+    /// <param name="allowLive">The value of <see cref="EInvoiceLiveGuard.AllowLiveKey"/>.</param>
+    /// <param name="hostEnvironment">The host environment's name.</param>
+    /// <exception cref="InvalidOperationException">The server must not start; the message says why.</exception>
+    internal static void CheckChannels(IReadOnlyCollection<IEInvoiceChannel> channels, bool allowLive, string hostEnvironment)
+    {
+        foreach (var channel in channels)
+        {
+            if (!EInvoiceEnvironments.IsKnown(channel.Environment))
+            {
+                throw new InvalidOperationException(
+                    $"The connection of the e-invoice channel '{channel.Code}' names the environment '{channel.Environment}'. It must be {EInvoiceEnvironments.Local}, {EInvoiceEnvironments.Test} or {EInvoiceEnvironments.Live}.");
+            }
+
+            EInvoiceLiveGuard.Check(channel.Environment, allowLive, hostEnvironment);
+        }
+
+        if (channels.GroupBy(c => c.Code, StringComparer.Ordinal).FirstOrDefault(g => g.Skip(1).Any()) is { } twice)
+        {
+            throw new InvalidOperationException($"The e-invoice channel '{twice.Key}' has more than one connection on this server. Configure one, so that it is certain which one sends.");
+        }
+    }
 
     /// <summary>Registers the e-invoicing worker when a database is configured.</summary>
     /// <param name="services">The services.</param>
@@ -58,8 +128,8 @@ public static class EInvoicingServer
 
         services.AddSingleton(new InstalledEInvoiceProviders(EInvoiceProviders.Of(modules), modules.Any(m => m.Name == DocumentsModule.ModuleName)));
 
-        // The lease table is the host's (open question 37): a deployment creates it beforehand (NewDayDatabase.MigrateAsync);
-        // locally it is created while the host starts, with the other migrations and before the worker (N103).
+        // The tables are the host's (open question 37): a deployment creates them beforehand (NewDayDatabase.MigrateAsync);
+        // locally they are created while the host starts, with the other migrations and before the worker (N103).
         if (NewDayHost.MigratesOnStartup(context.Configuration))
         {
             services.AddHostedService<EInvoicePollLeaseTableStartup>();
@@ -79,7 +149,7 @@ public static class EInvoicingServer
     public const string InboxSubscriberName = "e-invoicing.inbox";
 }
 
-/// <summary>Creates the poll lease table while the host starts (<c>Database:MigrateOnStartup</c> on, spec N103).</summary>
+/// <summary>Creates the e-invoicing tables while the host starts (<c>Database:MigrateOnStartup</c> on, spec N103).</summary>
 internal sealed class EInvoicePollLeaseTableStartup(NpgsqlDataSource dataSource) : IHostedService
 {
     public Task StartAsync(CancellationToken cancellationToken) => EInvoicePollLeaseSchema.MigrateAsync(dataSource, cancellationToken);
@@ -93,12 +163,14 @@ internal sealed class EInvoicePollLeaseTableStartup(NpgsqlDataSource dataSource)
 public sealed record InstalledEInvoiceProviders(EInvoiceProviderSet Providers, bool Documents);
 
 /// <summary>
-/// The hosted e-invoicing worker. One instance sends at a time (a subscriber lease, like the render worker). Every failure
-/// of an event is counted (<see cref="EInvoiceRetries"/>): after <see cref="EInvoicingServer.MaxAttemptsKey"/> deliveries
-/// (30 while the PDF is still being rendered) a send request is recorded as failed and a posting is not sent
-/// automatically, so one poison event never blocks the event log.
+/// The hosted e-invoicing worker. Before anything starts it checks the channels and the settings. One instance sends at a
+/// time (a subscriber lease, like the render worker): it follows the event log and, once a minute, goes through the sends
+/// that wait (<see cref="EInvoiceDeliveries"/>), never both at once. A failure that is not "the channel cannot be reached" is
+/// counted per event (<see cref="EInvoiceRetries"/>): after <see cref="EInvoicingServer.MaxAttemptsKey"/> tries (30 while
+/// the PDF is still being rendered) a send request is recorded as failed and an automatic send as refused, so one poison
+/// event never blocks the event log. Every instance polls; leases and locks in the database keep two from doing the same.
 /// </summary>
-internal sealed partial class EInvoicingWorker(IServiceProvider services, ILogger<EInvoicingWorker> logger) : BackgroundService
+internal sealed partial class EInvoicingWorker(IServiceProvider services, ILogger<EInvoicingWorker> logger) : BackgroundService, IHostedLifecycleService
 {
     /// <summary>The subscriber's name: its position in the event log is kept under it.</summary>
     public const string SubscriberName = "e-invoicing.send";
@@ -109,10 +181,42 @@ internal sealed partial class EInvoicingWorker(IServiceProvider services, ILogge
     /// </summary>
     private const int PdfAttempts = 30;
 
-    private readonly ConcurrentDictionary<TenantId, (EInvoiceOutboundWorker Outbound, EInvoiceInboundWorker Inbound)> _workers = new();
+    /// <summary>The time from the end of one round through the waiting sends to the next one (spec e-invoice-channel-seams, decision 11).</summary>
+    private static readonly TimeSpan RoundInterval = TimeSpan.FromMinutes(1);
+
+    private readonly ConcurrentDictionary<TenantId, (EInvoiceOutboundWorker Outbound, EInvoiceInboundWorker Inbound, EInvoiceDeliveries Deliveries)> _workers = new();
 
     /// <summary>This instance's name in the poll leases (for diagnostics).</summary>
     private readonly string _holder = $"{Environment.MachineName}:{Environment.ProcessId}:{Guid.NewGuid():N}";
+
+    /// <summary>The pause after an unreachable answer: the channel is the same for every tenant, so there is one per process.</summary>
+    private readonly EInvoiceCallPause _pause = new(ClockOf(services));
+
+    /// <summary>Held for one event of the log or one waiting send at a time. Never disposed: it holds nothing, and a loop that is still stopping may use it.</summary>
+    private readonly SemaphoreSlim _turn = new(1, 1);
+
+    /// <summary>Stops the start, before any worker or the web server runs, when a channel or a setting is not what it may be. Calls no channel.</summary>
+    /// <param name="cancellationToken">Not used: nothing is waited for.</param>
+    public Task StartingAsync(CancellationToken cancellationToken)
+    {
+        var configuration = services.GetService<IConfiguration>();
+        EInvoicingServer.CheckChannels(
+            [.. services.GetServices<IEInvoiceChannel>()],
+            configuration?.GetValue<bool?>(EInvoiceLiveGuard.AllowLiveKey) ?? false,
+            services.GetRequiredService<IHostEnvironment>().EnvironmentName);
+        _ = EInvoicingServer.RegisterSyncAt(configuration);
+        _ = EInvoicingServer.SmallestRegister(configuration);
+        return Task.CompletedTask;
+    }
+
+    /// <inheritdoc />
+    public Task StartedAsync(CancellationToken cancellationToken) => Task.CompletedTask;
+
+    /// <inheritdoc />
+    public Task StoppingAsync(CancellationToken cancellationToken) => Task.CompletedTask;
+
+    /// <inheritdoc />
+    public Task StoppedAsync(CancellationToken cancellationToken) => Task.CompletedTask;
 
     protected override async Task ExecuteAsync(CancellationToken stoppingToken)
     {
@@ -121,8 +225,8 @@ internal sealed partial class EInvoicingWorker(IServiceProvider services, ILogge
             return;
         }
 
-        // Without a channel connection the send loop still runs: a send request is recorded as failed
-        // (e-invoice.channel-unavailable), never left pending. Only polling needs a channel.
+        // Without a channel connection the send loop still runs: a send request is recorded as failed and an automatic send
+        // as refused (e-invoice.channel-unavailable), never left pending. Only polling needs a channel.
         if (!services.GetServices<IEInvoiceChannel>().Any())
         {
             LogNoChannel(logger);
@@ -133,39 +237,18 @@ internal sealed partial class EInvoicingWorker(IServiceProvider services, ILogge
         await Task.WhenAll(SendLoopAsync(stoppingToken), PollLoopAsync(stoppingToken)).ConfigureAwait(false);
     }
 
+    /// <summary>What only the instance with the subscriber's lease does: follow the event log and go through the sends that wait.</summary>
     private async Task SendLoopAsync(CancellationToken stoppingToken)
     {
         var kernel = (PostgresKernel)services.GetRequiredService<IKernel>();
-        var configuration = services.GetService<IConfiguration>();
         var dataSource = services.GetRequiredService<NpgsqlDataSource>();
-        var subscriber = kernel.Subscriber(SubscriberName);
-        var interval = configuration?.GetValue<TimeSpan?>(EInvoicingServer.SubscriberIntervalKey) ?? TimeSpan.FromSeconds(2);
-        var retries = new EInvoiceRetries(Math.Max(1, configuration?.GetValue<int?>(EInvoicingServer.MaxAttemptsKey) ?? new EInvoiceWorkerOptions().MaxAttempts), PdfAttempts);
+        var interval = services.GetService<IConfiguration>()?.GetValue<TimeSpan?>(EInvoicingServer.SubscriberIntervalKey) ?? TimeSpan.FromSeconds(2);
         try
         {
             await using var lease = await SubscriberLease.AcquireAsync(dataSource, SubscriberName, interval, stoppingToken).ConfigureAwait(false);
-            var failures = 0;
-            while (!stoppingToken.IsCancellationRequested)
-            {
-                try
-                {
-                    await subscriber.RunAsync(
-                        async (recorded, ct) =>
-                        {
-                            await HandleAsync(kernel, recorded, retries, ct).ConfigureAwait(false);
-                            failures = 0;
-                        },
-                        interval,
-                        stoppingToken).ConfigureAwait(false);
-                }
-                catch (Exception e) when (!stoppingToken.IsCancellationRequested)
-                {
-                    // A background service that lets an exception out stops the host: log, back off, deliver the event again.
-                    failures++;
-                    LogFailed(logger, failures, e);
-                    await Task.Delay(RenderRetries.Backoff(interval, failures), stoppingToken).ConfigureAwait(false);
-                }
-            }
+            await Task.WhenAll(
+                SubscribeAsync(kernel, interval, stoppingToken),
+                GoThroughWaitingAsync(kernel, new PostgresEInvoiceWaitStore(dataSource), interval, stoppingToken)).ConfigureAwait(false);
         }
         catch (OperationCanceledException) when (stoppingToken.IsCancellationRequested)
         {
@@ -173,7 +256,34 @@ internal sealed partial class EInvoicingWorker(IServiceProvider services, ILogge
         }
     }
 
-    private async Task HandleAsync(PostgresKernel kernel, RecordedEvent recorded, EInvoiceRetries retries, CancellationToken cancellationToken)
+    private async Task SubscribeAsync(PostgresKernel kernel, TimeSpan interval, CancellationToken stoppingToken)
+    {
+        var subscriber = kernel.Subscriber(SubscriberName);
+        var failures = 0;
+        while (!stoppingToken.IsCancellationRequested)
+        {
+            try
+            {
+                await subscriber.RunAsync(
+                    async (recorded, ct) =>
+                    {
+                        await HandleAsync(kernel, recorded, ct).ConfigureAwait(false);
+                        failures = 0;
+                    },
+                    interval,
+                    stoppingToken).ConfigureAwait(false);
+            }
+            catch (Exception e) when (!stoppingToken.IsCancellationRequested)
+            {
+                // A background service that lets an exception out stops the host: log, back off, deliver the event again.
+                failures++;
+                LogFailed(logger, failures, e);
+                await Task.Delay(RenderRetries.Backoff(interval, failures), stoppingToken).ConfigureAwait(false);
+            }
+        }
+    }
+
+    private async Task HandleAsync(PostgresKernel kernel, RecordedEvent recorded, CancellationToken cancellationToken)
     {
         if (recorded.Event is not (EInvoiceSendRequested or NewDay.Modules.Sales.SalesInvoicePosted or NewDay.Modules.Sales.SalesCreditMemoPosted))
         {
@@ -186,11 +296,63 @@ internal sealed partial class EInvoicingWorker(IServiceProvider services, ILogge
             return; // every committed command has an audit record; without one the tenant is unknown
         }
 
-        var (outbound, _) = Workers(kernel, audit[0].Tenant);
-
-        // A failure is rethrown (the event is delivered again after a pause) until the event's attempts are used up.
-        var outcome = await retries.HandleAsync(outbound, recorded, cancellationToken).ConfigureAwait(false);
+        // What cannot be sent now waits and the log goes on. Another failure is rethrown (the event is delivered again after
+        // a pause) until the event's attempts are used up.
+        var outcome = await Workers(kernel, audit[0].Tenant).Deliveries.HandleAsync(recorded, cancellationToken).ConfigureAwait(false);
         LogOutcome(logger, outcome.Kind, outcome.DocumentType, outcome.DocumentNo);
+    }
+
+    /// <summary>
+    /// A round through the waiting sends at the start and then a minute after the last one ended. The minute is the server's
+    /// clock's (<see cref="TimeProvider"/>), which is looked at every second; a clock that was set back does not stop the rounds.
+    /// </summary>
+    private async Task GoThroughWaitingAsync(PostgresKernel kernel, PostgresEInvoiceWaitStore waiting, TimeSpan interval, CancellationToken stoppingToken)
+    {
+        var clock = ClockOf(services);
+        var look = interval < TimeSpan.FromSeconds(1) ? interval : TimeSpan.FromSeconds(1);
+        DateTimeOffset? last = null;
+        while (!stoppingToken.IsCancellationRequested)
+        {
+            if (last is not { } ended || (clock.GetUtcNow() - ended).Duration() >= RoundInterval)
+            {
+                await RoundAsync(kernel, waiting, stoppingToken).ConfigureAwait(false);
+                last = clock.GetUtcNow();
+            }
+
+            await Task.Delay(look, stoppingToken).ConfigureAwait(false);
+        }
+    }
+
+    /// <summary>
+    /// One round for every tenant that has a waiting send. Like the event log, and unlike the poll, this is not held back by
+    /// <see cref="TenancyGuard"/>: a row is there only for an event the subscriber was given (spec tenancy, #449).
+    /// </summary>
+    private async Task RoundAsync(PostgresKernel kernel, PostgresEInvoiceWaitStore waiting, CancellationToken cancellationToken)
+    {
+        IReadOnlyList<TenantId> tenants = [];
+        try
+        {
+            tenants = await waiting.TenantsAsync(cancellationToken).ConfigureAwait(false);
+        }
+        catch (Exception e) when (!cancellationToken.IsCancellationRequested)
+        {
+            LogRoundFailed(logger, e);
+        }
+
+        foreach (var tenant in tenants)
+        {
+            try
+            {
+                foreach (var outcome in await Workers(kernel, tenant).Deliveries.RetryDueAsync(cancellationToken).ConfigureAwait(false))
+                {
+                    LogOutcome(logger, outcome.Kind, outcome.DocumentType, outcome.DocumentNo);
+                }
+            }
+            catch (Exception e) when (!cancellationToken.IsCancellationRequested)
+            {
+                LogRoundFailed(logger, e);
+            }
+        }
     }
 
     private async Task PollLoopAsync(CancellationToken stoppingToken)
@@ -217,69 +379,122 @@ internal sealed partial class EInvoicingWorker(IServiceProvider services, ILogge
         }
     }
 
-    /// <summary>Every tenant's set-up companies: received e-invoices, then delivery statuses.</summary>
+    /// <summary>The receiver lists that are due, then every tenant's set-up companies: received e-invoices, then delivery statuses.</summary>
     private async Task PollAllAsync(CancellationToken cancellationToken)
     {
         var kernel = (PostgresKernel)services.GetRequiredService<IKernel>();
         // None while the identity store holds more than one tenant outside Development and Testing (#449).
         var tenants = await services.GetRequiredService<TenancyGuard>().TenantsToServeAsync("The e-invoicing poll", cancellationToken).ConfigureAwait(false);
 
+        // Every setup, page by page to the end (spec N95): statuses of all, received e-invoices of those that receive.
+        // An archived company is left out: the operator is not asked on its behalf (spec company-archive CA42), and it does
+        // not count as using a channel (spec e-invoice-channel-seams, decision 8).
+        var companies = new List<(TenantId Tenant, CompanyId Company, EInvoicingSetup Setup)>();
         foreach (var tenant in tenants.Select(t => new TenantId(t)))
         {
-            var (outbound, inbound) = Workers(kernel, tenant);
+            var setups = await EInvoiceStates.SetupsAsync(kernel, tenant, cancellationToken).ConfigureAwait(false);
+            var active = await CompanyArchive.LeaveArchivedOutAsync(kernel, tenant, setups, s => s.Company, cancellationToken).ConfigureAwait(false);
+            companies.AddRange(active.Select(s => (tenant, s.Company, s.Setup)));
+        }
 
-            // Every setup, page by page to the end (spec N95): statuses of all, received e-invoices of those that receive.
-            // An archived company is left out: the operator is not asked on its behalf (spec company-archive CA42).
-            var setups = await EInvoiceInboundWorker.SetupsAsync(kernel, tenant, cancellationToken).ConfigureAwait(false);
-            foreach (var (company, receive) in await CompanyArchive.LeaveArchivedOutAsync(kernel, tenant, setups, s => s.Company, cancellationToken).ConfigureAwait(false))
+        await SyncRegistersAsync(companies.Select(c => c.Setup.Channel).ToHashSet(StringComparer.Ordinal), cancellationToken).ConfigureAwait(false);
+
+        foreach (var (tenant, company, setup) in companies)
+        {
+            var (outbound, inbound, _) = Workers(kernel, tenant);
+
+            // A failed poll stops neither the company's refresh nor the other companies, nor the other way round (N119).
+            try
             {
-                // A failed poll stops neither the company's refresh nor the other companies, nor the other way round (N119).
-                try
+                foreach (var outcome in setup.Receive ? await inbound.PollAsync(company, cancellationToken).ConfigureAwait(false) : [])
                 {
-                    foreach (var outcome in receive ? await inbound.PollAsync(company, cancellationToken).ConfigureAwait(false) : [])
-                    {
-                        LogReceived(logger, outcome.Kind, outcome.MessageId, outcome.Errors is { Count: > 0 } errors ? errors[0].Message : null);
-                    }
+                    LogReceived(logger, outcome.Kind, outcome.MessageId, outcome.Errors is { Count: > 0 } errors ? errors[0].Message : null);
                 }
-                catch (Exception e) when (!cancellationToken.IsCancellationRequested)
-                {
-                    LogPollFailed(logger, company.ToString(), e);
-                }
+            }
+            catch (Exception e) when (!cancellationToken.IsCancellationRequested)
+            {
+                LogPollFailed(logger, company.ToString(), e);
+            }
 
-                try
+            try
+            {
+                foreach (var outcome in await outbound.RefreshStatusesAsync(company, cancellationToken).ConfigureAwait(false))
                 {
-                    foreach (var outcome in await outbound.RefreshStatusesAsync(company, cancellationToken).ConfigureAwait(false))
-                    {
-                        LogOutcome(logger, outcome.Kind, outcome.DocumentType, outcome.DocumentNo);
-                    }
+                    LogOutcome(logger, outcome.Kind, outcome.DocumentType, outcome.DocumentNo);
                 }
-                catch (Exception e) when (!cancellationToken.IsCancellationRequested)
-                {
-                    LogRefreshFailed(logger, company.ToString(), e);
-                }
+            }
+            catch (Exception e) when (!cancellationToken.IsCancellationRequested)
+            {
+                LogRefreshFailed(logger, company.ToString(), e);
             }
         }
     }
 
-    private (EInvoiceOutboundWorker Outbound, EInvoiceInboundWorker Inbound) Workers(PostgresKernel kernel, TenantId tenant) =>
+    /// <summary>
+    /// Syncs the receiver list of every channel in use that has one and is due (spec e-invoice-channel-seams, decision 8). The
+    /// list is the operator's and is kept once per server, so a channel is synced once, whoever uses it. A failure stops
+    /// neither the other lists nor the polls.
+    /// </summary>
+    private async Task SyncRegistersAsync(HashSet<string> used, CancellationToken cancellationToken)
+    {
+        var configuration = services.GetService<IConfiguration>();
+        var syncAt = EInvoicingServer.RegisterSyncAt(configuration);
+        var sync = new EInvoiceRegisterSync(
+            new PostgresEInvoiceReceiverStore(services.GetRequiredService<NpgsqlDataSource>()), ClockOf(services), EInvoicingServer.SmallestRegister(configuration))
+        {
+            Logger = logger,
+        };
+        foreach (var channel in services.GetServices<IEInvoiceChannel>().Where(c => c is IEInvoiceReceiverRegister && used.Contains(c.Code)))
+        {
+            try
+            {
+                switch (await sync.RunIfDueAsync(channel, syncAt, cancellationToken).ConfigureAwait(false))
+                {
+                    case { Kind: EInvoiceRegisterSyncKind.Completed } completed:
+                        LogRegisterSynced(logger, channel.Code, channel.Environment, completed.Count);
+                        break;
+                    case { Error: { } error }:
+                        LogRegisterNotSynced(logger, channel.Code, channel.Environment, error.Code, error.Message);
+                        break;
+                    default:
+                        break; // not due, or another instance is at it
+                }
+            }
+            catch (Exception e) when (!cancellationToken.IsCancellationRequested)
+            {
+                LogRegisterSyncFailed(logger, channel.Code, channel.Environment, e);
+            }
+        }
+    }
+
+    private (EInvoiceOutboundWorker Outbound, EInvoiceInboundWorker Inbound, EInvoiceDeliveries Deliveries) Workers(PostgresKernel kernel, TenantId tenant) =>
         _workers.GetOrAdd(tenant, t =>
         {
             var installed = services.GetRequiredService<InstalledEInvoiceProviders>();
             var channels = services.GetServices<IEInvoiceChannel>().ToArray();
             var content = services.GetRequiredService<ContentStore>();
+            var dataSource = services.GetRequiredService<NpgsqlDataSource>();
+            var clock = ClockOf(services);
 
-            var leases = new PostgresEInvoicePollLeases(services.GetRequiredService<NpgsqlDataSource>());
+            var leases = new PostgresEInvoicePollLeases(dataSource);
 
             // PDFs are attached when something renders them; without a renderer a send never waits for one. Statuses are
             // refreshed under a lease, at most once per company per half poll interval across every instance (N121).
             var options = new EInvoiceWorkerOptions(
                 AttachPdf: installed.Documents && services.GetService<IPdfRenderer>() is not null,
+                Time: clock,
                 StatusRefreshInterval: EInvoicingServer.StatusRefreshInterval(PollInterval()),
                 Logger: logger);
+            var maxAttempts = services.GetService<IConfiguration>()?.GetValue<int?>(EInvoicingServer.MaxAttemptsKey) ?? options.MaxAttempts;
+            var outbound = new EInvoiceOutboundWorker(
+                kernel, kernel, content, installed.Providers, channels, t, options, leases, _holder, new PostgresEInvoiceReceiverStore(dataSource), _pause);
             return (
-                new EInvoiceOutboundWorker(kernel, kernel, content, installed.Providers, channels, t, options, leases, _holder),
-                new EInvoiceInboundWorker(kernel, kernel, content, installed.Providers, channels, t, services.GetService<TimeProvider>(), leases, _holder));
+                outbound,
+                new EInvoiceInboundWorker(kernel, kernel, content, installed.Providers, channels, t, clock, leases, _holder),
+                new EInvoiceDeliveries(outbound, kernel, t, new PostgresEInvoiceWaitStore(dataSource), new EInvoiceRetries(Math.Max(1, maxAttempts), PdfAttempts), clock) { Turn = _turn });
         });
+
+    private static TimeProvider ClockOf(IServiceProvider services) => services.GetService<TimeProvider>() ?? TimeProvider.System;
 
     /// <summary>The time between polls: <see cref="EInvoicingServer.PollIntervalKey"/>, never under the limit.</summary>
     private TimeSpan PollInterval()
@@ -294,7 +509,7 @@ internal sealed partial class EInvoicingWorker(IServiceProvider services, ILogge
     [LoggerMessage(EventId = 4902, Level = LogLevel.Error, Message = "E-invoicing: sending failed ({Failures} in a row); the event is delivered again after a pause")]
     private static partial void LogFailed(ILogger logger, int failures, Exception exception);
 
-    [LoggerMessage(EventId = 4903, Level = LogLevel.Warning, Message = "E-invoicing: no channel is configured, so e-invoices are not received and send requests are recorded as failed")]
+    [LoggerMessage(EventId = 4903, Level = LogLevel.Warning, Message = "E-invoicing: no channel is configured, so e-invoices are not received, send requests are recorded as failed and automatic sends as refused")]
     private static partial void LogNoChannel(ILogger logger);
 
     [LoggerMessage(EventId = 4904, Level = LogLevel.Information, Message = "E-invoicing: received {Kind} {MessageId} {Error}")]
@@ -305,4 +520,17 @@ internal sealed partial class EInvoicingWorker(IServiceProvider services, ILogge
 
     [LoggerMessage(EventId = 4906, Level = LogLevel.Error, Message = "E-invoicing: refreshing delivery statuses of {Company} failed; they are asked again on the next tick")]
     private static partial void LogRefreshFailed(ILogger logger, string company, Exception exception);
+
+    // 4907 to 4911 are EInvoiceWorkerLog's.
+    [LoggerMessage(EventId = 4912, Level = LogLevel.Error, Message = "E-invoicing: going through the sends that wait failed; it is tried again in a minute")]
+    private static partial void LogRoundFailed(ILogger logger, Exception exception);
+
+    [LoggerMessage(EventId = 4913, Level = LogLevel.Information, Message = "E-invoicing: the receiver list of {Channel} ({Environment}) was read, {Count} receivers")]
+    private static partial void LogRegisterSynced(ILogger logger, string channel, string environment, int count);
+
+    [LoggerMessage(EventId = 4914, Level = LogLevel.Warning, Message = "E-invoicing: the receiver list of {Channel} ({Environment}) was not taken over ({Code}): {Error}")]
+    private static partial void LogRegisterNotSynced(ILogger logger, string channel, string environment, string code, string error);
+
+    [LoggerMessage(EventId = 4915, Level = LogLevel.Error, Message = "E-invoicing: storing the receiver list of {Channel} ({Environment}) failed; it is tried again on the next tick")]
+    private static partial void LogRegisterSyncFailed(ILogger logger, string channel, string environment, Exception exception);
 }

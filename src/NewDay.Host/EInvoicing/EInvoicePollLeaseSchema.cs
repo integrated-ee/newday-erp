@@ -3,19 +3,35 @@ using Npgsql;
 namespace NewDay.Host.EInvoicing;
 
 /// <summary>
-/// The host's own table of e-invoicing poll leases (spec e-invoicing N93, open question 37): schema
-/// <see cref="Schema"/> with <see cref="Table"/>, one row per tenant, company and lease kind (#307, open question 46:
-/// <see cref="InboundKind"/> for polling received e-invoices, <see cref="DeliveryStatusKind"/> for refreshing delivery
-/// statuses), created like the identity tables by <see cref="NewDayDatabase.MigrateAsync(Npgsql.NpgsqlDataSource, DatabaseAppRole?, System.Threading.CancellationToken)"/> (and by the server on startup while
-/// <c>Database:MigrateOnStartup</c> is on), never by a kernel migration. The e-invoicing module's lease store reads and writes it.
+/// The host's own e-invoicing tables in the schema <see cref="Schema"/>, created like the identity tables by
+/// <see cref="NewDayDatabase.MigrateAsync(Npgsql.NpgsqlDataSource, DatabaseAppRole?, System.Threading.CancellationToken)"/> (and by the server on startup while
+/// <c>Database:MigrateOnStartup</c> is on), never by a kernel migration. The e-invoicing module's stores read and write them.
+/// They hold no business data (spec e-invoice-channel-seams, decision 5), and a backup covers them.
+/// <list type="bullet">
+/// <item><see cref="Table"/>: the poll leases (spec e-invoicing N93, open question 37), one row per tenant, company and lease
+/// kind (#307, open question 46: <see cref="InboundKind"/> for polling received e-invoices, <see cref="DeliveryStatusKind"/>
+/// for refreshing delivery statuses).</item>
+/// <item><see cref="ReceiverTable"/> and <see cref="ReceiverSyncTable"/>: the copy of each channel's receiver list and where it
+/// stands, per channel and environment. The list is the operator's, so it is kept once, without a tenant.</item>
+/// <item><see cref="SendWaitTable"/>: the sends that wait for their next try, per tenant and event.</item>
+/// </list>
 /// </summary>
 public static class EInvoicePollLeaseSchema
 {
     /// <summary>The schema.</summary>
     public const string Schema = "e_invoicing";
 
-    /// <summary>The table, qualified.</summary>
+    /// <summary>The table of poll leases, qualified.</summary>
     public const string Table = Schema + "." + TableName;
+
+    /// <summary>The table of the registration numbers a channel's receiver list holds, qualified.</summary>
+    public const string ReceiverTable = Schema + ".receiver";
+
+    /// <summary>The table that says where each copy of a receiver list stands, qualified.</summary>
+    public const string ReceiverSyncTable = Schema + ".receiver_sync";
+
+    /// <summary>The table of the sends that wait for their next try, qualified.</summary>
+    public const string SendWaitTable = Schema + ".send_wait";
 
     /// <summary>The <c>kind</c> of an inbound poll's lease; every row from before #307 is one.</summary>
     public const string InboundKind = "inbound";
@@ -30,9 +46,9 @@ public static class EInvoicePollLeaseSchema
     private const long SchemaLock = 0x6E642D706F6C6C;
 
     /// <summary>
-    /// Creates the schema and the table when they are missing, and adds the <c>kind</c> key column to a table created
-    /// before #307 (its rows become <see cref="InboundKind"/>); safe to run repeatedly and concurrently. Run as the role
-    /// that owns (or will own) the tables.
+    /// Creates the schema and the tables when they are missing, and adds the <c>kind</c> key column to a table of poll leases
+    /// created before #307 (its rows become <see cref="InboundKind"/>); what is in the tables stays. Safe to run repeatedly
+    /// and concurrently. Run as the role that owns (or will own) the tables.
     /// </summary>
     /// <param name="owner">The database as the owner role.</param>
     /// <param name="cancellationToken">Cancels the call.</param>
@@ -52,6 +68,7 @@ public static class EInvoicePollLeaseSchema
         // token and expires: the lease while a poll runs, null once it ended.
         // A table from before #307 has no kind: it gains the column (existing rows are inbound leases) and the column
         // joins the key. The check runs first so a current table is never altered (no exclusive lock on every start).
+        // send_wait: stream and version name the event in the log; the 24 hours count from first_failure_at.
         const string Ddl = $"""
             CREATE SCHEMA IF NOT EXISTS {Schema};
             CREATE TABLE IF NOT EXISTS {Table} (
@@ -83,6 +100,32 @@ public static class EInvoicePollLeaseSchema
                 END IF;
             END
             $migrate$;
+            CREATE TABLE IF NOT EXISTS {ReceiverTable} (
+                channel text NOT NULL,
+                environment text NOT NULL,
+                registration_number text NOT NULL,
+                PRIMARY KEY (channel, environment, registration_number)
+            );
+            CREATE TABLE IF NOT EXISTS {ReceiverSyncTable} (
+                channel text NOT NULL,
+                environment text NOT NULL,
+                last_success_at timestamptz NULL,
+                last_attempt_at timestamptz NOT NULL,
+                receiver_count integer NOT NULL,
+                error_code text NULL,
+                error_message text NULL,
+                PRIMARY KEY (channel, environment)
+            );
+            CREATE TABLE IF NOT EXISTS {SendWaitTable} (
+                tenant uuid NOT NULL,
+                stream text NOT NULL,
+                version bigint NOT NULL,
+                first_failure_at timestamptz NOT NULL,
+                next_at timestamptz NOT NULL,
+                failures integer NOT NULL,
+                last_error text NOT NULL,
+                PRIMARY KEY (tenant, stream, version)
+            );
             """;
         await using (var create = new NpgsqlCommand(Ddl, connection, transaction))
         {

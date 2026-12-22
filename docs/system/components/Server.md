@@ -65,7 +65,7 @@ The server fills the provider slots that need concrete, environment-dependent im
 
 | Slot | Registered | Rule |
 |---|---|---|
-| `IEInvoiceChannel` | `LocalOperatorChannel` with the demo company (`12345678`) and demo customers in its receiver register | In Development, or with `EInvoicing:UseLocalOperator=true` (which the AppHost sets). Otherwise none: the e-invoicing worker logs that no channel exists. |
+| `IEInvoiceChannel` | `LocalOperatorChannel` with the demo company (`12345678`) and demo customers as its receivers | In Development unless `EInvoicing:UseLocalOperator=false` (#84), elsewhere only with `EInvoicing:UseLocalOperator=true` (which the AppHost sets). Otherwise none: the e-invoicing worker logs that no channel exists. |
 | `ITaxFilingChannel` | `LocalEmtaFilingChannel` | In Development and Testing, or with `TaxFiling:UseLocalAuthority=true`. Otherwise none, so a filing is recorded as failed with `channel-unavailable`. |
 | `IScheduledInput` for the rate import | `ExchangeRateImportInput` over `Distribution.ExchangeRateSources` | `ExchangeRates:Ecb:Url` set → `EcbExchangeRateSource` (daily feed plus `eurofxref-hist-90d.xml`, HTTP client with 30 s timeout and a size cap). Else in Development or with `ExchangeRates:UseFixed=true` → fixed local rates recorded with source `fixed`, never `ECB`. Else start-up fails. Checked at start-up, so a bad URL stops the server. |
 | `IScheduledInput` | `RecurringJournalInput` | always |

@@ -69,7 +69,7 @@ public sealed record RecordEInvoiceSent(
     [AgentVisible(TrustReasons.CompanyText)] [Label("en", "File name"), Label("et", "Faili nimi")] string FileName,
     [Label("en", "Message id"), Label("et", "Sõnumi tunnus")] string MessageId,
     [Label("en", "Already sent"), Label("et", "Juba saadetud")] bool AlreadySent = false,
-    [Label("en", "Environment"), Label("et", "Keskkond")] string? Environment = null) : Command(CommandId); // stub for tests (#84): the handler does not record Environment yet
+    [Label("en", "Environment"), Label("et", "Keskkond")] string? Environment = null) : Command(CommandId);
 
 /// <summary>Records that an attempt failed for good (spec N26, N27). Only the outbound worker runs it.</summary>
 /// <param name="CommandId">The idempotency key.</param>

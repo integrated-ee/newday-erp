@@ -88,15 +88,18 @@ public interface IEInvoiceChannel
     /// <param name="cancellationToken">Cancels the call.</param>
     Task<IReadOnlyList<EInvoiceInboundMessage>> FetchAsync(EInvoiceChannelAccount account, CancellationToken cancellationToken = default);
 
-    /// <summary>The environment the channel talks to (<see cref="EInvoiceEnvironments"/>); <c>local</c> unless the channel says otherwise.</summary>
-    string Environment => throw new NotImplementedException(); // stub for tests (#84): "local"
+    /// <summary>
+    /// The environment the channel talks to (<see cref="EInvoiceEnvironments"/>); <c>local</c> unless the channel says otherwise.
+    /// It never changes while the server runs: the live guard asks it once, at start.
+    /// </summary>
+    string Environment => EInvoiceEnvironments.Local;
 
     /// <summary>Whether the channel reports deliveries; true unless the channel says otherwise.</summary>
-    bool ReportsStatus => throw new NotImplementedException(); // stub for tests (#84): true
+    bool ReportsStatus => true;
 
     /// <summary>The id the channel wants the document to have in the file, or null for none.</summary>
     /// <param name="request">The document.</param>
-    string? DocumentId(EInvoiceDocumentIdRequest request) => throw new NotImplementedException(); // stub for tests (#84): null
+    string? DocumentId(EInvoiceDocumentIdRequest request) => null;
 }
 
 /// <summary>A delivery status a channel reports.</summary>
@@ -104,11 +107,17 @@ public interface IEInvoiceChannel
 /// <param name="Detail">The channel's detail, or null.</param>
 public sealed record EInvoiceDeliveryReport(EInvoiceDeliveryState Status, string? Detail);
 
-/// <summary>A channel cannot be reached now; nothing was recorded and the call can be repeated.</summary>
+/// <summary>
+/// A channel cannot be reached now; nothing was recorded and the call can be repeated. Its message is the cause: it is kept
+/// with a waiting send and shown on the document when sending is given up, so a channel puts one short sentence there, such as
+/// "timeout after 120 s", and never credentials, headers or a request's address with its query. <see cref="EInvoiceCause"/>
+/// cuts and cleans it all the same.
+/// </summary>
 public sealed class EInvoiceChannelUnavailableException : Exception
 {
     /// <summary>Creates the exception.</summary>
     public EInvoiceChannelUnavailableException()
+        : this("The channel could not be reached.")
     {
     }
 

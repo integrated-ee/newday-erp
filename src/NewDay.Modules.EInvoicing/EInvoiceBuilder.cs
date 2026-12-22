@@ -15,7 +15,7 @@ public sealed record EInvoiceBuildContext(
     IReadOnlyDictionary<string, EInvoiceVatCode> VatCodes,
     EInvoiceElectronicAddress? SellerAddress = null,
     EInvoiceElectronicAddress? BuyerAddress = null,
-    string? BuyerCountry = null); // stub for tests (#84): nothing reads BuyerCountry yet
+    string? BuyerCountry = null);
 
 /// <summary>
 /// Builds the EN 16931 model from the documents module's model of a posted document (spec §2), so the e-invoice says
@@ -88,21 +88,37 @@ public static class EInvoiceBuilder
             [.. document.Notes]);
     }
 
-    /// <summary>The buyer's country (spec N6, open question 4): the VAT number's prefix (EL is GR), else the seller's country.</summary>
+    /// <summary>
+    /// The buyer's country for the electronic address (spec N6, open question 4): the VAT number's prefix (EL is GR), else the
+    /// seller's country. The e-invoice's address takes the posted snapshot's country first (<see cref="KnownBuyerCountry"/>).
+    /// </summary>
     /// <param name="vatNumber">The buyer's VAT number, or null.</param>
     /// <param name="sellerCountry">The seller's country.</param>
-    public static string BuyerCountry(string? vatNumber, string sellerCountry)
+    public static string BuyerCountry(string? vatNumber, string sellerCountry) => VatCountry(vatNumber) ?? sellerCountry;
+
+    /// <summary>
+    /// The buyer's country when it is known (spec e-invoice-channel-seams, decisions 9 and 9a): the posted snapshot's when it is
+    /// two capital letters (an old snapshot can hold any text), else the VAT number's prefix (EL is GR). Null when neither says
+    /// it: then a registration number may belong to a company in another country.
+    /// </summary>
+    /// <param name="snapshotCountry">The country in the posted snapshot of the buyer, or null.</param>
+    /// <param name="vatNumber">The buyer's VAT number, or null.</param>
+    public static string? KnownBuyerCountry(string? snapshotCountry, string? vatNumber) =>
+        snapshotCountry is [>= 'A' and <= 'Z', >= 'A' and <= 'Z'] ? snapshotCountry : VatCountry(vatNumber);
+
+    /// <summary>The country a VAT number's prefix names, or null without a prefix.</summary>
+    private static string? VatCountry(string? vatNumber)
     {
         var vat = vatNumber?.Trim();
-        if (vat is { Length: >= 2 } && char.IsAsciiLetter(vat[0]) && char.IsAsciiLetter(vat[1]))
+        if (vat is not { Length: >= 2 } || !char.IsAsciiLetter(vat[0]) || !char.IsAsciiLetter(vat[1]))
         {
-            var prefix = vat[..2].ToUpperInvariant();
-
-            // Greece's VAT prefix is EL, its ISO 3166 code GR (VAT directive, article 215).
-            return prefix == "EL" ? "GR" : prefix;
+            return null;
         }
 
-        return sellerCountry;
+        var prefix = vat[..2].ToUpperInvariant();
+
+        // Greece's VAT prefix is EL, its ISO 3166 code GR (VAT directive, article 215).
+        return prefix == "EL" ? "GR" : prefix;
     }
 
     /// <summary>The VAT category of a tax category on the document; a category the slot did not answer is standard rated.</summary>
@@ -124,7 +140,7 @@ public static class EInvoiceBuilder
         customer.Name,
         Text(customer.RegistrationNumber),
         Text(customer.VatNumber),
-        Text(customer.Address) is { } address ? new EInvoiceAddress(address, null, null, BuyerCountry(customer.VatNumber, context.SellerCountry)) : null,
+        Text(customer.Address) is { } address ? new EInvoiceAddress(address, null, null, KnownBuyerCountry(context.BuyerCountry, customer.VatNumber) ?? context.SellerCountry) : null,
         context.BuyerAddress);
 
     private static EInvoiceLine[] Lines(IReadOnlyList<DocumentLine> lines, EInvoiceBuildContext context, decimal sign) =>

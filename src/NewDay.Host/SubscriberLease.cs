@@ -3,8 +3,9 @@ using Npgsql;
 namespace NewDay.Host;
 
 /// <summary>
-/// A PostgreSQL session advisory lock named after a subscriber, held on its own connection while the subscriber runs.
-/// Acquiring waits (polling) while another instance holds it; disposing releases it (closing the connection does too).
+/// A PostgreSQL session advisory lock named after a subscriber (or another job that one instance does at a time), held on its
+/// own connection while the work runs. <see cref="AcquireAsync"/> waits (polling) while another instance holds it,
+/// <see cref="TryAcquireAsync"/> does not; disposing releases it (closing the connection does too).
 /// </summary>
 public sealed class SubscriberLease : IAsyncDisposable
 {
@@ -29,28 +30,53 @@ public sealed class SubscriberLease : IAsyncDisposable
     /// <param name="cancellationToken">Stops waiting.</param>
     public static async Task<SubscriberLease> AcquireAsync(NpgsqlDataSource dataSource, string name, TimeSpan poll, CancellationToken cancellationToken)
     {
+        ArgumentNullException.ThrowIfNull(dataSource);
         var key = KeyOf(name);
         var connection = await dataSource.OpenConnectionAsync(cancellationToken).ConfigureAwait(false);
         try
         {
-            while (true)
+            while (!await TryLockAsync(connection, key, cancellationToken).ConfigureAwait(false))
             {
-                await using (var command = new NpgsqlCommand("SELECT pg_try_advisory_lock($1)", connection) { Parameters = { new() { Value = key } } })
-                {
-                    if (await command.ExecuteScalarAsync(cancellationToken).ConfigureAwait(false) is true)
-                    {
-                        return new SubscriberLease(connection, key);
-                    }
-                }
-
                 await Task.Delay(poll, cancellationToken).ConfigureAwait(false);
             }
+
+            return new SubscriberLease(connection, key);
         }
         catch
         {
             await connection.DisposeAsync().ConfigureAwait(false);
             throw;
         }
+    }
+
+    /// <summary>Takes the lock when it is free; null, without waiting, while another instance holds it.</summary>
+    /// <param name="dataSource">The database.</param>
+    /// <param name="name">What the lock is for.</param>
+    /// <param name="cancellationToken">Cancels the call.</param>
+    public static async Task<SubscriberLease?> TryAcquireAsync(NpgsqlDataSource dataSource, string name, CancellationToken cancellationToken)
+    {
+        ArgumentNullException.ThrowIfNull(dataSource);
+        var key = KeyOf(name);
+        var connection = await dataSource.OpenConnectionAsync(cancellationToken).ConfigureAwait(false);
+        var held = false;
+        try
+        {
+            held = await TryLockAsync(connection, key, cancellationToken).ConfigureAwait(false);
+            return held ? new SubscriberLease(connection, key) : null;
+        }
+        finally
+        {
+            if (!held)
+            {
+                await connection.DisposeAsync().ConfigureAwait(false);
+            }
+        }
+    }
+
+    private static async Task<bool> TryLockAsync(NpgsqlConnection connection, long key, CancellationToken cancellationToken)
+    {
+        await using var command = new NpgsqlCommand("SELECT pg_try_advisory_lock($1)", connection) { Parameters = { new() { Value = key } } };
+        return await command.ExecuteScalarAsync(cancellationToken).ConfigureAwait(false) is true;
     }
 
     /// <summary>Releases the lock and closes its connection.</summary>

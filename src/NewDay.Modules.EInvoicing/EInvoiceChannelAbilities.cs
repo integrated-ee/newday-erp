@@ -1,4 +1,5 @@
-// stub for tests (#84): the exceptions and records are complete, no behaviour is.
+using NewDay.Host.Identity;
+
 namespace NewDay.Modules.EInvoicing;
 
 /// <summary>The environments a channel can talk to (spec docs/specs/e-invoice-channel-seams.md, decision 2).</summary>
@@ -12,6 +13,10 @@ public static class EInvoiceEnvironments
 
     /// <summary>An operator's live service.</summary>
     public const string Live = "live";
+
+    /// <summary>Whether <paramref name="environment"/> is one of the three, exactly. A server does not start with a channel that says anything else.</summary>
+    /// <param name="environment">The name a channel gives.</param>
+    public static bool IsKnown(string? environment) => environment is Local or Test or Live;
 }
 
 /// <summary>What a channel needs to give a document its id in the file.</summary>
@@ -70,6 +75,7 @@ public sealed class EInvoiceCallPausedException : Exception
 {
     /// <summary>Creates the exception.</summary>
     public EInvoiceCallPausedException()
+        : this("The channel could not be reached a moment ago, so it was not called.")
     {
     }
 
@@ -94,6 +100,7 @@ public sealed class EInvoiceReceiversUnknownException : Exception
 {
     /// <summary>Creates the exception.</summary>
     public EInvoiceReceiversUnknownException()
+        : this("The channel's receiver list was never read.")
     {
     }
 
@@ -119,9 +126,34 @@ public static class EInvoiceLiveGuard
     /// <summary>The server setting that allows a live channel.</summary>
     public const string AllowLiveKey = "EInvoicing:AllowLive";
 
-    /// <summary>Throws when a channel of this environment may not be used on this server.</summary>
+    /// <summary>
+    /// Throws when a channel of this environment may not be used on this server: a live one without the setting, and any live
+    /// one on a Development or Testing host. A name that is neither <see cref="EInvoiceEnvironments.Local"/> nor
+    /// <see cref="EInvoiceEnvironments.Test"/> is treated as live, so a misspelt name never gets past the guard.
+    /// </summary>
     /// <param name="channelEnvironment">The channel's environment (<see cref="EInvoiceEnvironments"/>).</param>
     /// <param name="allowLive">The value of <see cref="AllowLiveKey"/>.</param>
     /// <param name="hostEnvironment">The host environment's name.</param>
-    public static void Check(string channelEnvironment, bool allowLive, string hostEnvironment) => throw new NotImplementedException(); // stub for tests (#84)
+    /// <exception cref="InvalidOperationException">The channel may not be used here; the message names <see cref="AllowLiveKey"/>.</exception>
+    public static void Check(string channelEnvironment, bool allowLive, string hostEnvironment)
+    {
+        ArgumentNullException.ThrowIfNull(channelEnvironment);
+        ArgumentNullException.ThrowIfNull(hostEnvironment);
+        if (channelEnvironment is EInvoiceEnvironments.Local or EInvoiceEnvironments.Test)
+        {
+            return;
+        }
+
+        if (OneTenantPerDatabase.IsDevelopmentLike(hostEnvironment))
+        {
+            throw new InvalidOperationException(
+                $"An e-invoice channel in the environment '{channelEnvironment}' is never used when the host environment is {hostEnvironment}, whatever {AllowLiveKey} says: it would send real invoices. Use the channel's test environment.");
+        }
+
+        if (!allowLive)
+        {
+            throw new InvalidOperationException(
+                $"An e-invoice channel in the environment '{channelEnvironment}' sends real invoices, so the server uses it only when the setting {AllowLiveKey} is true. Set it on the live server only.");
+        }
+    }
 }

@@ -6,14 +6,14 @@
 > inbound record that a person turns into a purchase invoice. Formats (e-arve, Peppol BIS) and channels (the Estonian
 > operator and its local fake) live in `Localization.EE` and `Localization.EU`. People send, assign, discard and
 > book through the web; agents may propose a purchase invoice; two system workers send, receive and poll. Depends on
-> Kernel, Host (poll lease table, content store), Modules.Finance, Sales, Purchasing, Documents (and its Inbox), Payments.
+> Kernel, Host (the `e_invoicing` tables, content store), Modules.Finance, Sales, Purchasing, Documents (and its Inbox), Payments.
 
 **Specs:** [slice-3/e-invoicing](../../specs/slice-3/e-invoicing.md) (N1–N123), [slice-4/inbound-channels](../../specs/slice-4/inbound-channels.md),
 [slice-4/inbox-hand-on](../../specs/slice-4/inbox-hand-on.md), [slice-4/company-time-zone](../../specs/slice-4/company-time-zone.md),
 [slice-4/seller-master-data](../../specs/slice-4/seller-master-data.md), [slice-4/period-close](../../specs/slice-4/period-close.md) (PC53–PC55; decisions 17 and 19, the open set, #773),
 [documents-as-posted](../../specs/documents-as-posted.md), [issued-numbers-and-annex-warnings](../../specs/issued-numbers-and-annex-warnings.md) (IN26–IN28),
 [standalone-credit-memos](../../specs/standalone-credit-memos.md) (SCM45), [annex-internal-pairs](../../specs/annex-internal-pairs.md) (decisions 3, 5),
-[list-usability-2](../../specs/list-usability-2.md) (LV41, LV42), [e-invoice-channel-seams](../../specs/e-invoice-channel-seams.md) (decision 30, #339).
+[list-usability-2](../../specs/list-usability-2.md) (LV41, LV42), [e-invoice-channel-seams](../../specs/e-invoice-channel-seams.md) (decisions 1–14, ES1–ES29j, #84; decision 30, #339).
 **ADRs:** [0016](../../adr/0016-ui-texts-as-code-attributes.md) (error texts as attributes),
 [0018](../../adr/0018-multi-key-sync-projections.md), [0028](../../adr/0028-provenance-envelope-and-activity-log.md),
 [0045](../../adr/0045-state-aware-projection-keys.md) (state-aware keys of the open set, #773).
@@ -24,7 +24,7 @@
 - **Setup**: per company, one channel, one format, `autoSend` and `receive` flags.
 - **Outbound e-invoice**: one per sales document (`sales-invoice` or `sales-credit-memo`); a list of **attempts**,
   each `requested`, then `sent` or `failed`, then possibly `delivered` or `receiver-rejected`. `refused` when an
-  automatic send broke a rule before any attempt.
+  automatic send ended without an attempt and the document says why (see "When a document is not sent").
 - **Auto-send marker**: `e-invoice.auto-send-requested`, written in the posting's own commit when the setup the
   posting read had `autoSend` on. Only a marked posting is ever sent automatically.
 - **Inbound e-invoice**: a received file, stored by SHA-256, parsed into typed fields only. Status `received`,
@@ -34,6 +34,12 @@
   (BT-1). One open inbound e-invoice holds it; a later file with the same seller number is a **duplicate**.
 - **Poll lease**: a row per tenant, company and kind in `e_invoicing.poll_lease`, so one instance at a time polls a
   company's channel and no more often than the operator allows.
+- **Environment** of a channel: `local` (a stand-in that delivers nothing), `test` (an operator's test service) or `live`.
+- **Receiver register**: the operator's list of the registration numbers a channel reaches. The server keeps a copy, and
+  automatic sending asks the copy, not the operator.
+- **Waiting send**: a send request or a marked posting that could not be handled now because its channel could not be
+  reached or its receiver register was never read. It has a row in `e_invoicing.send_wait` until it ends, at most about
+  24 hours.
 
 ## Streams and state
 
@@ -74,10 +80,10 @@ received time and status for the inbound list.
 | Command | Who | What it does | Main refusals |
 |---|---|---|---|
 | `e-invoice.set-up` | anyone (reason required) | Saves the setup; same values: no-op. | `e-invoice.channel-unknown`, `e-invoice.format-unknown`, `e-invoice.format-not-supported` (channel does not carry the format) |
-| `e-invoice.send` | anyone; the outbound worker for auto-send | Builds the EN 16931 model from the posted document **as issued** (`documents.document-issued` seller and tax texts, else the current seller), runs `EInvoiceRules.Check` and the format's `Validate`, and emits `e-invoice.send-requested` (attempt n+1, channel, format, reason, model, the company's time zone). A resend needs a reason. | `e-invoice.unknown-document-type`, `e-invoice.not-set-up`, `e-invoice.credit-memo-not-issued`, `e-invoice.internal-correction-marked`, `e-invoice.unknown-document`, `e-invoice.issued-elsewhere`, `e-invoice.send-pending`, `e-invoice.reason-required`, `e-invoice.business-rule` (one per broken rule id, e.g. `BR-CO-15`) |
-| `e-invoice.record-sent` | internal, outbound worker | Records the channel's acceptance (hash, size, file name, message id, already sent). | `e-invoice.attempt-not-pending` |
+| `e-invoice.send` | anyone; the outbound worker for auto-send | Builds the EN 16931 model from the posted document **as issued** (`documents.document-issued` seller and tax texts, else the current seller), runs `EInvoiceRules.Check` and the format's `Validate`, and emits `e-invoice.send-requested` (attempt n+1, channel, format, reason, model, the company's time zone). A resend needs a reason. When nobody knows the buyer's country, a person gets the warning `e-invoice.buyer-country-missing` (field `documentNo`) and an agent or a plugin is refused. | `e-invoice.unknown-document-type`, `e-invoice.not-set-up`, `e-invoice.credit-memo-not-issued`, `e-invoice.internal-correction-marked`, `e-invoice.unknown-document`, `e-invoice.issued-elsewhere`, `e-invoice.send-pending`, `e-invoice.reason-required`, `e-invoice.business-rule` (one per broken rule id, e.g. `BR-CO-15`), last `e-invoice.needs-person` (buyer's country unknown, not a person) |
+| `e-invoice.record-sent` | internal, outbound worker | Records the channel's acceptance (hash, size, file name, message id, already sent, the channel's environment). | `e-invoice.attempt-not-pending` |
 | `e-invoice.record-send-failure` | internal | Records a failed attempt (code, message, field, rule). | `e-invoice.attempt-not-pending` |
-| `e-invoice.record-auto-send-refusal` | internal | Records the problems of an automatic send the rules refused (status `refused`). | `e-invoice.send-pending` if an attempt exists |
+| `e-invoice.record-auto-send-refusal` | internal | Records why a marked posting was not sent automatically (status `refused`): the broken rules, or one problem from the table below. | `e-invoice.send-pending` if an attempt exists |
 | `e-invoice.record-delivery-status` | internal | `delivered` or `receiver-rejected` for a sent attempt; same status and detail: no-op. | `e-invoice.attempt-not-sent` |
 | `e-invoice.receive` | internal, inbound worker or inbox hand-on | Records a received file. Invoice notes are dropped (design rule 7). Computes problems and per-line suggested tax categories. A hand-on from the inbox uses channel `inbox`, the item's id as message id and a derived inbound id, and completes the inbox item in the same commit; an item whose sender is not authenticated gets no vendor and a `e-invoice.sender-not-authenticated` problem. | `e-invoice.field-invalid`, `e-invoice.inbound-exists`, `e-invoice.duplicate-file`, `e-invoice.duplicate-number`, `e-invoice.vendor-not-found`, `e-invoice.vendor-mismatch`, `e-invoice.sender-not-authenticated`, inbox hand-on mismatches |
 | `e-invoice.record-duplicate` | internal | Records a file whose seller number another open inbound holds, status `duplicate`, `DuplicateOf` = the holder. | `e-invoice.not-a-duplicate`, `e-invoice.duplicate-file`, `e-invoice.inbound-exists` |
@@ -108,7 +114,12 @@ Nothing here posts to the ledger. A purchase invoice that books an inbound e-inv
 | Invoice or credit memo of a pair marked an internal correction | refused `e-invoice.internal-correction-marked` | the worker's send is refused; nothing recorded |
 | Posting without the marker (setup absent or `autoSend` off when it posted) | allowed | ignored, whatever the setup says now |
 | Buyer not a receiver on the channel | allowed (the channel decides) | nothing recorded (`NotAReceiver`) |
-| Model breaks an EN 16931 or format rule | refused `e-invoice.business-rule` | refusal recorded, status `refused` |
+| Buyer's country unknown: the posted customer has no country of two capital letters and the VAT number no prefix | a person is warned and sends; an agent or a plugin is refused `e-invoice.needs-person` | channel with a receiver register: refusal `e-invoice.buyer-country-missing` when the copy has the number, nothing recorded when it has not; other channels: sent |
+| The channel's receiver register was never read | not asked | waits; after 24 hours refusal `e-invoice.receiver-check-unavailable` |
+| The channel cannot be reached | the request waits; after 24 hours the attempt fails, `e-invoice.channel-unavailable` | channel without a register: waits, then the same refusal as above |
+| No connection to the channel on this server | the attempt fails at once, `e-invoice.channel-unavailable` | refusal `e-invoice.channel-unavailable` |
+| It keeps failing for another reason (5 tries, 30 for a PDF that is not rendered) | the attempt fails, `e-invoice.channel-rejected` | refusal `e-invoice.channel-rejected` |
+| Model breaks an EN 16931 or format rule, or the format is no longer installed | refused `e-invoice.business-rule`, `e-invoice.format-unknown` | refusal recorded, status `refused` |
 | An attempt is pending | refused `e-invoice.send-pending` | ignored (an outbound state exists) |
 | Sent before | needs a reason | ignored |
 
@@ -130,7 +141,7 @@ Nothing here posts to the ledger. A purchase invoice that books an inbound e-inv
 |---|---|---|
 | `inbound-e-invoice` | record | Received e-invoice with history and attachments; actions: create purchase invoice (prefilled vendor, number, dates, currency, lines), assign vendor, propose, discard (while not converted), reopen (when discarded), receive duplicate anyway (when duplicate). |
 | `e-invoice.inbound-list` | query + grid view | Newest or oldest received first, filter by status; from the `e-invoicing.inbound-order` read model, status checked on each row. |
-| `outbound-e-invoice` | record | Attempts and status with history. |
+| `outbound-e-invoice` | record | Attempts and status with history. An attempt shows the environment it was sent in; one recorded before #84 has none. |
 | `e-invoice.outbound-list` | query | Outbound e-invoices of the company (in-memory filter over at most 5000 states). |
 | Sales record extensions | `sales-invoice`, `sales-credit-memo` | Related list "E-invoice" and a "Send e-invoice" action (for a credit memo only when it credits an invoice). |
 
@@ -153,26 +164,50 @@ A format implements `IEInvoiceFormat` (recognize, validate, serialize, parse); a
 `IEInvoiceChannel` (send, delivery status, receiver check, fetch) and is registered in DI by the host. The module is
 also an `IInboundClassifierSource`: each installed format classifies inbox files as kind `e-invoice`.
 
+What a channel can say about itself, all with a default, so a channel written before #84 needs no change:
+
+| Member | Default | Use |
+|---|---|---|
+| `IEInvoiceChannel.Environment` | `local` | see "Channels" below; fixed while the server runs |
+| `IEInvoiceChannel.ReportsStatus` | true | nothing reads it yet (ES60, next increment of #84) |
+| `IEInvoiceChannel.DocumentId(request)` | null | nothing reads it yet (ES61, next increment of #84) |
+| `IEInvoiceReceiverRegister` (a second interface on the channel) | not implemented | `ListReceiversAsync`: every number the channel reaches; `NumberOf(buyer)`: the number the list would have for this buyer, or null when the register cannot reach the buyer (pure) |
+
+A channel throws `EInvoiceChannelUnavailableException` when it cannot be reached (nothing is recorded, the call is
+repeated) and `EInvoiceChannelRefusedException` with the operator's code and text when the operator answered no. Their
+messages are kept and shown, so they hold no credentials, headers or addresses with a query.
+
 ## Workers and integrations
 
 Hosted by `EInvoicingServer` only with a PostgreSQL kernel.
 
 | Worker | Trigger and schedule | Notes |
 |---|---|---|
-| Outbound send loop (`EInvoicingWorker`, subscriber `e-invoicing.send`, actor `e-invoicing.send`) | Event subscriber under a subscriber lease; interval `EInvoicing:SubscriberInterval` (default 2 s) | Handles `e-invoice.send-requested` and marked sales postings. Command ids and the channel's message key are derived from the triggering event, so a redelivery is a retry; the same request serializes to the same bytes (file date = request commit instant in the recorded time zone). Failures are redelivered with backoff; after `EInvoicing:MaxAttempts` (default 5; 30 while the PDF is not rendered yet) a request is recorded failed (`channel-unavailable` or `channel-rejected`); an auto-send is dropped. Without any channel registered, every request is recorded failed. |
-| Poll loop | `PeriodicTimer`, `EInvoicing:PollInterval` (default 10 min, at least 2 min) over every tenant (from the host's `TenancyGuard`: none while the one-tenant-per-database check fails, #449) and every company with a setup | Inbound poll (`EInvoiceInboundWorker`, actor `e-invoicing.receive`) for setups with `receive`; delivery-status refresh for all. A failure of one company stops neither the other step nor other companies. |
+| Outbound send loop (`EInvoicingWorker`, subscriber `e-invoicing.send`, actor `e-invoicing.send`) | Event subscriber under a subscriber lease; interval `EInvoicing:SubscriberInterval` (default 2 s) | Handles `e-invoice.send-requested` and marked sales postings. Command ids and the channel's message key are derived from the triggering event, so a redelivery is a retry; the same request serializes to the same bytes (file date = request commit instant in the recorded time zone). What cannot be sent now waits in a table and the log goes on (below). Any other failure is redelivered with backoff; after `EInvoicing:MaxAttempts` (default 5; 30 while the PDF is not rendered yet, counted apart) a request is recorded failed and a marked posting refused. |
+| Rounds through the waiting sends (the same worker, under the same lease) | At the start, then a minute after the last round ended, by the server's clock (`TimeProvider`) | `EInvoiceDeliveries.RetryDueAsync` for every tenant with a waiting send, the one due longest first. Follows events, so like the send loop it is not held back by `TenancyGuard` and goes on for an archived company. |
+| Poll loop | `PeriodicTimer`, `EInvoicing:PollInterval` (default 10 min, at least 2 min) over every tenant (from the host's `TenancyGuard`: none while the one-tenant-per-database check fails, #449) and every company with a setup that is not archived | First the receiver registers that are due (`EInvoiceRegisterSync`), then the inbound poll (`EInvoiceInboundWorker`, actor `e-invoicing.receive`) for setups with `receive` and the delivery-status refresh for all. A failure of one register or company stops neither the other step nor the others. |
 | Inbound poll | Lease kind `inbound`: one instance per company, at most once per 2 min, lease 5 min renewed before each message | Stores file and PDF first, parses (a format that throws makes it `unreadable`), matches a vendor by registration then VAT number (never by name, only when unique and not contradicted), runs `e-invoice.receive`; a refused duplicate number becomes `e-invoice.record-duplicate`. A message already recorded is skipped (the channel has no "mark as read"). |
 | Delivery-status refresh | Lease kind `delivery-status`, interval max(poll interval / 2, 2 min) | Asks only about sent attempts not final, or final within 30 days of their last status change; renews the lease before each question and after each answer, and drops an answer if the lease was lost. |
 | Inbox hand-on (`EInvoiceInboxWorker`, subscriber `e-invoicing.inbox`, actor `e-invoicing.inbox`) | Inbox items of kind `e-invoice` (when the Inbox module is installed) | Parses the item and runs `e-invoice.receive` on channel `inbox`. |
 
-Leases: `PostgresEInvoicePollLeases` grants with one `INSERT … ON CONFLICT DO UPDATE` on `e_invoicing.poll_lease`
-(key tenant, company, kind) using the database clock; the table is created by `EInvoicePollLeaseSchema.MigrateAsync`
-at host start (or by deployment migration). `InMemoryEInvoicePollLeases` serves single-process tests.
+**Tables.** The module's tables are the host's (schema `e_invoicing`, no kernel migration, no business data).
+`EInvoicePollLeaseSchema.MigrateAsync` creates them at host start or in the deployment migration, on a new database and on
+one in use.
 
-**Channels and their local fakes.** `LocalOperatorChannel` (`Localization.EE`, code `ee-operator`) keeps a receiver
-register and one in-memory mailbox per tenant and registry code; the same message key twice answers "already sent".
-`NewDay.Server` registers it only in Development or with `EInvoicing:UseLocalOperator=true` (set by `aspire run`),
-with the demo company and customers as receivers. No real operator connection exists.
+| Table | Key | Store |
+|---|---|---|
+| `poll_lease` | tenant, company, kind | `PostgresEInvoicePollLeases`: grants with one `INSERT … ON CONFLICT DO UPDATE`, using the database clock |
+| `receiver` | channel, environment, registration number | `PostgresEInvoiceReceiverStore`: the copy of each receiver register. No tenant: the list is the operator's and the same for everybody |
+| `receiver_sync` | channel, environment | the same store: last success, last attempt, number of receivers, last error |
+| `send_wait` | tenant, stream, version (the event) | `PostgresEInvoiceWaitStore`: first failure, next try, number of failures, last cause |
+
+`InMemoryEInvoicePollLeases`, `InMemoryEInvoiceReceiverStore` and `InMemoryEInvoiceWaitStore` serve single-process tests.
+
+**Channels and their local fakes.** `LocalOperatorChannel` (`Localization.EE`, code `ee-operator`, environment `local`)
+keeps the numbers it knows as receivers and one in-memory mailbox per tenant and registry code; the same message key twice
+answers "already sent". It is no `IEInvoiceReceiverRegister`, so it is asked about each buyer. `NewDay.Server` registers it
+in Development unless `EInvoicing:UseLocalOperator=false`, and elsewhere only with `EInvoicing:UseLocalOperator=true` (set
+by `aspire run`), with the demo company and customers as receivers. No real operator connection exists.
 
 **Close blockers.** `EInvoicingCloseBlockers` fills `PeriodSlots.CloseBlockers`: each inbound e-invoice issued in the
 period that is neither converted nor discarded gives a **warning** `e-invoice.not-posted` (args `inboundId`, `number`,
@@ -180,6 +215,60 @@ period that is neither converted nor discarded gives a **warning** `e-invoice.no
 the company's 16 `e-invoicing.inbound-open` rows and no inbound stream, so converted and discarded e-invoices cost the
 close nothing; the rows are in the close's read set, so an e-invoice that enters or leaves the set while the close is
 decided makes it rerun.
+
+## Channels: environments, receiver registers and sends that wait (#84)
+
+Spec [e-invoice-channel-seams](../../specs/e-invoice-channel-seams.md), decisions 1–14.
+
+**Environment.** `e-invoice.sent` and the attempt keep the channel's environment, so an e-invoice that a test service
+accepted never looks like one the buyer got. A message received through a `test` channel is stored under `test:{id}`, and
+its command and inbound ids are derived from that, so it never hides a live message with the same id.
+
+**Start guard.** `EInvoicingWorker.StartingAsync` runs before every worker and the web server and calls no channel. The
+start fails with an `InvalidOperationException` that names the cause when
+
+- a channel names an environment other than the three;
+- a channel is `live` and `EInvoicing:AllowLive` is not true, or the host environment is Development or Testing, whatever
+  the setting says (`EInvoiceLiveGuard`);
+- two connections have the same channel code;
+- `EInvoicing:RegisterSyncAt` is no time of day or `EInvoicing:SmallestRegister` no whole number.
+
+**Receiver register.** `EInvoiceRegisterSync` replaces the copy of a channel's list in one transaction, or leaves it as it is
+and records a failed sync: the operator cannot be reached or says no, the listing throws anything else
+(`e-invoice.channel-rejected`), the list is empty (`e-invoice.register-empty`, whatever the settings say), or it has less
+than half of a copy of 1,000 or more numbers (`e-invoice.register-incomplete`). `EInvoicing:SmallestRegister` accepts a list
+that really halved: one with at least that many numbers. A copy belongs to a channel and an environment, so a test list
+never counts for a live channel. The poll cycle syncs the channels that a company's setup names and that have a register;
+an archived company does not count. Until the first success a sync is due in every cycle, then once a day at
+`EInvoicing:RegisterSyncAt` (UTC, default 00:30), and one hour after a failure. An advisory lock per channel and environment
+(`SubscriberLease.TryAcquireAsync`) keeps two instances from fetching one list at the same time.
+
+**Automatic send on a channel with a register.** The copy decides; the operator is not asked. In this order: a document that
+already has an attempt or a refusal is done; without a connection to the channel it is refused; `NumberOf(buyer)` gives the
+number to look for (none: not a receiver); without a successful sync the posting waits; a number that is not in the copy is
+no receiver; a listed buyer whose country nobody knows is refused, because the number may belong to a company in another
+country; else `e-invoice.send` runs. The country is known (`EInvoiceBuilder.KnownBuyerCountry`) when the posted customer has
+a country of two capital letters, or else a VAT number with a country prefix. The buyer's address in the e-invoice has that
+country, or the company's own when it is unknown.
+
+**Sends that wait.** `EInvoiceDeliveries` handles the subscriber's events. When the channel cannot be reached, is paused, or
+its register was never read, the event gets a row in `send_wait` and counts as delivered, so one document does not hold up
+the others.
+
+- A row is tried again 1, 2, 4, 8 and then every 15 minutes after a failure. The rounds and the event log take turns
+  event by event, never both at once.
+- An unreachable answer pauses the channel for a minute (`EInvoiceCallPause`, in memory, per channel) and ends the round for
+  the rows of that channel; the rows of other channels go on. An outage costs one call a minute, however many documents
+  wait. The pause is asked right before the call, so what needs no call still ends.
+- A row that has waited 24 hours is given up at its next failure, whatever that is, also when its channel is paused: a
+  request as `e-invoice.channel-unavailable`, with a text that says it is not known whether the e-invoice arrived, so a
+  resend needs a reason; a posting as `e-invoice.receiver-check-unavailable`.
+- An event that the log delivers again leaves its row as it is. A row whose event cannot be read stays, moves to its next
+  try and is logged.
+
+**What is kept of a cause.** A row, the register's status and the document keep one line of at most 200 characters
+(`EInvoiceCause`), without control characters, credentials, header values or what an address holds after its host and port.
+Of an exception nobody expected only the type is kept; the log has the rest.
 
 ## Invariants
 
@@ -191,6 +280,13 @@ decided makes it rerun.
 | Polling any listing in any order records each number once | `EInvoicingPropertyTests.Polling_any_listing_in_any_order_records_each_number_once`, `DuplicatePropertyTests` |
 | Retrying the whole outbound flow from the log changes nothing | `EInvoicingPropertyTests.Retrying_the_whole_outbound_flow_from_the_log_changes_nothing` |
 | Auto-send decided at posting | `AutoSendAtPostingTests` (N104–N111) |
+| No automatic send is lost and nothing blocks: for any history of postings, outages, syncs, hand sends, crashes and restarts a marked posting ends as requested, as no receiver or as a refusal, or it has a row; nothing waits longer than 24 hours, one pause and one round; no document is sent twice; an unreachable channel is left alone for a minute | `SendWaitPropertyTests.No_automatic_send_is_lost_and_nothing_blocks` (with and without a register), `SendWaitTests` (ES20–ES29h) |
+| An outage ends a round for its own channel only; a redelivered event leaves its row as it is; companies and tenants wait apart | `ChannelOutageTests` (ES26a, ES29, ES29i, ES29j), `SendWaitStoreTests`, `ChannelSeamPostgresTests` (ES29b) |
+| The copy of a register is exactly the last accepted list and is never seen half replaced; a failed sync changes nothing | `ReceiverRegisterTests.The_register_is_always_exactly_the_last_accepted_list`, `RegisterListingFaultTests` (ES12a, ES13b), `ChannelSeamPostgresTests.A_replaced_copy_is_never_seen_half_way` |
+| No stranger: on a channel with a register no automatic send, and on any channel no agent's send, goes to a buyer whose country is unknown | `AutoSendFromRegisterTests.No_stranger_an_automatic_send_or_an_agents_send_never_goes_to_a_buyer_whose_country_is_unknown` |
+| A test message never hides a live one; an attempt shows where it was sent | `ChannelEnvironmentTests` (ES1–ES7) |
+| What is kept of a cause is one short line without secrets | `FailureCauseTests` (ES28b) |
+| A server does not start with a channel or a setting it must not have, nor without the tables when it may not create them | `EInvoiceChannelSeamHostTests` (ES4, ES5), `EInvoiceServerStartTests` (ES4a, ES16a), `EInvoiceTablesMigrationTests` |
 | Leases across instances | `PollingAcrossInstancesTests`, `PollLeaseRenewalTests`, `StatusRefreshAcrossInstancesTests`, `StatusRefreshPostgresTests` |
 | Not sent: issued elsewhere, standalone credit memo | `IssuedElsewhereTests`, `StandaloneCreditMemoNotIssuedTests` |
 | A credit note carries the seller's accounts printed on the credit memo's own snapshot; without any account an e-arve send is refused (simulated alike) and an automatic one records the refusal | `EArveAccountSendTests`, `EInvoiceModelTests` (N8) |
@@ -226,7 +322,9 @@ The record title and the duplicate-of label are the invoice number alone. The "C
 ## Archived companies (#699)
 
 [company-archive](../../specs/company-archive.md) CA42: `EInvoicingServer.PollAllAsync` leaves archived companies out of the poll for received e-invoices and of the
-status refresh, so the operator is not asked on their behalf. Sending, which follows a committed event, is not stopped.
+status refresh, so the operator is not asked on their behalf, and an archived company does not count as using a channel when
+the receiver registers are synced (#84). Sending, which follows a committed event, is not stopped; that holds for a send
+that waits as well.
 
 ## Credit notes carry the seller's accounts (#339)
 
@@ -249,8 +347,12 @@ send, receiving an inbound message, recording a duplicate) or record nothing (de
 
 ## Known limits and follow-ups
 
-- Only the local fake operator exists; the real Estonian operator connection (signing, certificates, receiver sync)
-  is not built. No Peppol access point: Peppol UBL is parsed and serialized but not sent.
+- Only the local fake operator exists, and it has no receiver register: the sync, and a posting that waits for the first
+  list, happen only with a channel that has one. A real operator's connection is not part of this repository (spec
+  e-invoice-channel-seams, amendment). No Peppol access point: Peppol UBL is parsed and serialized but not sent.
+- Where a register's copy stands and what waits is in the tables and the log; no screen or query shows it. Received messages
+  do not show the channel's own message id and environment yet (next increment of #84).
+- The pause after an unreachable answer is per server process, in memory; only one instance sends at a time.
 - No XSD or Schematron validation against official artefacts at run time; the rules are the module's own check. The
   e-arve output is checked against the official XSD in tests only, when a local copy is given (Localization.EE, #840).
 - A received credit note cannot be converted; an e-invoice with document-level allowances cannot be linked.
