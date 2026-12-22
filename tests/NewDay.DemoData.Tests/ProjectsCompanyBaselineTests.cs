@@ -22,7 +22,11 @@ public sealed class ProjectsCompanyBaselineTests(SmallRunFixture fixture)
         // 9bc9e10255500c2da341f49f724900d79cf67262cd67ab5087792a0c9ebac279 (main 6fff2a91); with v22 it is the value below.
         // Was 054c407a7ada52c492b3666c90731041ea4427e7f7616543bee850990ff96d8b, then 0c954012507f8a31fa51732be7e92514bd09f7a778bba8fd66654cc15840a552
         // before #58 (see Plan).
-        State: "ccb6a94f4f23c31275882227922da673a50b59b7d33a10c1d07a034f940ba395");
+        // Re-pinned for #503 (the buyer's address): a customer's record gains street2 and region, and the party snapshot of a
+        // posted document gains both and printedAddress, the line the document prints. Plan and ledger unchanged; with only
+        // these members left out of the JSON, #503 gives the old value exactly.
+        // Was ccb6a94f4f23c31275882227922da673a50b59b7d33a10c1d07a034f940ba395.
+        State: "04879dcfde7fd477e74a6a7ee08483e5818aa1d46dd4b5a3a3a92642cc279eb7");
 
     [Fact]
     public void DD87_projects_company_2_s_fingerprints_equal_the_baseline_of_main_23ea3a50()
