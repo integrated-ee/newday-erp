@@ -416,7 +416,7 @@ Spec [global-search](../../specs/global-search.md), the route and decisions 7, 9
   `title`, `detail`, `match`: `exact`, `prefix` or `word`) and `more`. There is no paging and no total. A group with no `hits` and `more` true says that
   the search of the type stopped before it found a match, not that there is none. The descriptions of the route and of the
   tool say what helps: another word of the name, the record's whole number, a legal person's whole registration or VAT
-  number, or the type's list with the same `q`, read to its last page. A longer text alone does not, because personal terms are looked up by their first three characters (spec erratum 2).
+  number, or the type's list with the same `q`, read to its last page (it does not search e-mail addresses). A longer text alone does not, because personal terms are looked up by their first three characters (spec erratum 2).
 - **Order of checks:** caller (401), read access (403, or 400 without a company), then the request, all 400: an unknown
   parameter `query.unknown-filter`, one given twice `query.repeated-filter`, a bad limit `query.invalid-paging`, then the
   `search.*` codes of the text and the types.

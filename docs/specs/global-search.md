@@ -509,7 +509,7 @@ Decided by the orchestrator. Where an erratum and the text above differ, the err
    A record that matches `q` has an entry in **every** one of these groups: where the term holds the whole of `q`, it
    holds each later word too, at a word start. So one finished group, of either step, has shown every match: the
    answer is complete, and this type's read counts as not stopped. When none is finished, it stopped. A group that gives
-   exactly its 500 rows is not known to have ended, so it counts as not finished. The matches found on the way are kept in
+   exactly its 500 rows is not known to have ended, so it counts as not finished, unless erratum 9 finishes it. The matches found on the way are kept in
    every case. A legal person's registration or VAT number found through `Exact` changes none of this: while its group is
    not finished, `more` stays true. There is no new index entry, layout version or rebuild. **Row bound** of a type with personal terms:
    3 × 4 × (`limit` + 1) + `PersonalBudget` + `WordBudget` × min(`WordGroups`, the number of different groups of the later
@@ -529,6 +529,8 @@ Decided by the orchestrator. Where an erratum and the text above differ, the err
      every record, and finds a natural person's code too. It does not search e-mail addresses.
    A whole e-mail address is **not** looked up exactly. It is found when its first three characters, or those of a later
    word of it (its domain), are shared by few entries.
+   A natural person's code typed with spaces (`480 0101 0007`) is not found: a personal term is matched as it is stored, and
+   only the party number index drops spaces. The type then has no group, or an empty one with `more` if its read stopped.
 3. **A source declares its personal terms**: `SearchDefinition.PersonalTerms` (`bool`, `init`, false by default) decides
    which types get the three-character read, not the sealed members of the state. A card that returns a personal term
    without the declaration is a fault of the source, refused as in GS57: the search would never read that term's group.
