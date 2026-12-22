@@ -265,6 +265,10 @@ before a message goes out, the inbox hand-on before its command or its refusal. 
 everything it needs was read, and never between a call and the record of its answer. When the lease is gone nothing is made,
 sent or recorded and no attempt is counted; the work comes again, to whoever has the lease then.
 
+**They follow the events of every tenant**, and find whose one is with `PostgresKernel.FindTenantAsync`; so do the search for
+requested e-mails and `SellerDetailsUpgrade`. It does not restore the stored command, so one that this version cannot read holds
+up no document, message or item (#998, WL28).
+
 **`DocumentRenderWorker`** (actor `documents.render`, system). For each trigger it builds the model from the issue
 snapshot (or the current seller when no snapshot exists), selects the template, renders HTML at the commit time in the
 company time zone, converts it to PDF and stores it in the content store, then sends `documents.record-rendering`.

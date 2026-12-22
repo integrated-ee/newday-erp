@@ -252,8 +252,7 @@ internal sealed partial class CostingService(IServiceProvider services, ILogger<
             return;
         }
 
-        var audit = await kernel.FindAuditAsync(default, [recorded.CommandId], cancellationToken).ConfigureAwait(false);
-        if (audit.Count == 0)
+        if (await kernel.FindTenantAsync(recorded.CommandId, cancellationToken).ConfigureAwait(false) is not { } tenant)
         {
             LogNoAudit(logger, recorded.ContractName, recorded.Stream.ToString(), recorded.CommandId);
             return;
@@ -262,7 +261,7 @@ internal sealed partial class CostingService(IServiceProvider services, ILogger<
         var attempts = new List<CostBatchAttempt>();
         try
         {
-            await WorkerOf(kernel, audit[0].Tenant).HandleAsync(recorded, attempts, cancellationToken).ConfigureAwait(false);
+            await WorkerOf(kernel, tenant).HandleAsync(recorded, attempts, cancellationToken).ConfigureAwait(false);
             _failures.TryRemove((recorded.Stream, recorded.Version), out _);
         }
         catch (Exception e) when (!(e is OperationCanceledException && cancellationToken.IsCancellationRequested))

@@ -492,15 +492,13 @@ internal sealed partial class DocumentsWorker(IServiceProvider services, ILogger
             return;
         }
 
-        var audit = await kernel.FindAuditAsync(default, [recorded.CommandId], cancellationToken).ConfigureAwait(false);
-        if (audit.Count == 0)
+        if (await kernel.FindTenantAsync(recorded.CommandId, cancellationToken).ConfigureAwait(false) is not { } tenant)
         {
             // Every committed command has an audit record; without one the tenant (and so the content's container) is unknown.
             LogNoAudit(logger, recorded.ContractName, recorded.Stream.ToString(), recorded.CommandId);
             return;
         }
 
-        var tenant = audit[0].Tenant;
         var worker = _workers.GetOrAdd(tenant, t => new DocumentRenderWorker(
             kernel,
             kernel,

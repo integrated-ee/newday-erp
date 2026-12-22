@@ -595,6 +595,33 @@ in-memory kernel; the others are on PostgreSQL.
 | WL15 | The work on an event fails on a bug just as the server stops, which ends the work as a lost lease does. Production costing: the event reaches three orders and the first fails. An inbox worker: the last attempt at an item has failed, and recording that fails | The next server starts | The event is not skipped, as it is after a bug at another time (MF346, IN95). It comes again: all three orders are costed, and the item gets its `inbox.hand-on-failed`. COST116 says the same for item costing |
 | WL16 | An inbox worker: the last attempt at an item has failed, and the database cannot record that at the moment: the connection is lost, a failover ends the session, conflicts do not end, or the lock table is full. Or it refuses the record each time | The database can again; or it never takes the record | The event is not skipped. It comes again, the attempts it had still count, and the item gets its `inbox.hand-on-failed`. A refusal that would come each time is logged instead, and the worker goes on to the next item, as before |
 
+### Erratum, 23 Dec 2026: whose event it is (#998)
+
+*Decided by the orchestrator, 23 Dec 2026.* All tenants of a database share one event log, and an event does not say whose it
+is. A worker finds that through the command that made the event. For that the workers restored the whole stored command: its
+type, its content, who gave it and why. A command of a type that this version no longer knows cannot be restored. Its event then
+came again without end, and the worker stood still for every tenant. The tenant has a column of its own, and the workers need
+nothing else.
+
+**The rule.** Whoever works for every tenant reads that column only (`PostgresKernel.FindTenantAsync`): each of the nine workers
+above for an event, the search for e-mails that wait, the pass over the pending items, and the upgrade of seller details. A
+command that cannot be restored has its tenant all the same, so it holds up nobody. An id that no command has gives no tenant,
+and that event or company is left out, as before.
+
+**Only they may ask.** The question names no tenant, so the answer may be another tenant's id; it says nothing else of the
+command. No interface of the kernel has it. REST, the MCP tools, the modules' queries and the plugins do not call it.
+
+**The limits.** What shows a command to people still restores it: explain, the activity log, and who asked for an e-mail. One that
+cannot be restored fails there, for whoever looks at it. Production costing explains a posting on an account of a fixed overhead
+rule. When that fails, the event is skipped and logged (5405), and the month's overhead is settled again only after another
+posting there or a change of its hours or its period. An event that itself cannot be read still stops every worker, because the
+kernel cannot deliver it.
+
+| # | Given | When | Then |
+| --- | --- | --- | --- |
+| WL28 | The nine workers; from the first command on, no stored command can be restored, because this version does not know its type | Two units of work come for each worker | Every unit is done once. The read alone: the tenant of such a command is found, also with two tenants in the database, while restoring it fails; an id that no command has gives none |
+| WL29 | The product's code | It is scanned | Whoever follows the event log restores no stored command, and finds the tenant with `FindTenantAsync`. Only hosted workers and the upgrade of seller details call that, and it is on no interface of the kernel |
+
 ### 4. Receiving
 
 Now is 5 Nov 2026 12:00 UTC unless stated.

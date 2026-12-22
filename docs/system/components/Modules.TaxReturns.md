@@ -335,8 +335,8 @@ The channel's I/O is `ITaxFilingChannel`, registered as a service by the composi
 
 `TaxFilingService` (hosted only with a database): subscriber `tax-returns.filing` over the event log, one instance at
 a time (`SubscriberLease`), poll interval `TaxFiling:PollInterval` (default 2 s), back-off interval × failures, at
-most one minute. For each `vat.return-filed`/`vat.return-amended` it finds the tenant from the command's audit
-record and runs `TaxFilingWorker.HandleAsync`:
+most one minute. For each `vat.return-filed`/`vat.return-amended` it finds the tenant of the command that made
+the event (`PostgresKernel.FindTenantAsync`, which does not restore the command, #998) and runs `TaxFilingWorker.HandleAsync`:
 
 1. Skip unless the filing is still `Pending` in committed state (manual filings and redeliveries do nothing).
 2. No channel implementation for the code → `Failed`, problem `channel-unavailable`.

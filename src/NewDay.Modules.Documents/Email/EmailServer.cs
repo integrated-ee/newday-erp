@@ -190,14 +190,13 @@ internal sealed partial class EmailWorkerService(IServiceProvider services, ILog
             return;
         }
 
-        var audit = await loop.Kernel.FindAuditAsync(default, [recorded.CommandId], cancellationToken).ConfigureAwait(false);
-        if (audit.Count == 0)
+        if (await loop.Kernel.FindTenantAsync(recorded.CommandId, cancellationToken).ConfigureAwait(false) is not { } tenant)
         {
             LogNoAudit(logger, recorded.Stream.ToString(), recorded.CommandId);
             return;
         }
 
-        await TryAsync(loop, new Waiting(audit[0].Tenant, recorded, 0, DateTimeOffset.MinValue), cancellationToken).ConfigureAwait(false);
+        await TryAsync(loop, new Waiting(tenant, recorded, 0, DateTimeOffset.MinValue), cancellationToken).ConfigureAwait(false);
     }
 
     /// <summary>Tries the messages waiting whose time has come; first looks for requested messages nobody is trying.</summary>
@@ -278,16 +277,15 @@ internal sealed partial class EmailWorkerService(IServiceProvider services, ILog
                         continue;
                     }
 
-                    var audit = await loop.Kernel.FindAuditAsync(default, [id], cancellationToken).ConfigureAwait(false);
-                    if (audit.Count == 0)
+                    if (await loop.Kernel.FindTenantAsync(id, cancellationToken).ConfigureAwait(false) is not { } tenant)
                     {
                         continue;
                     }
 
-                    var events = await loop.Kernel.ReadStreamAsync(audit[0].Tenant, EmailStreams.Message(new CompanyId(company), id), cancellationToken).ConfigureAwait(false);
+                    var events = await loop.Kernel.ReadStreamAsync(tenant, EmailStreams.Message(new CompanyId(company), id), cancellationToken).ConfigureAwait(false);
                     if (events.FirstOrDefault(e => e.Event is DocumentEmailRequested) is { } request)
                     {
-                        _waiting[id] = new Waiting(audit[0].Tenant, request, 0, DateTimeOffset.MinValue);
+                        _waiting[id] = new Waiting(tenant, request, 0, DateTimeOffset.MinValue);
                     }
                 }
             }

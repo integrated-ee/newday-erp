@@ -466,6 +466,9 @@ worker's lease*, WL1 to WL16):
   the same, and nothing more is done.
 - What the question throws is no failure of the event. No attempt is counted and nothing is recorded; the event comes again,
   to whoever has the lease then.
+- It asks the kernel whose event it has with `PostgresKernel.FindTenantAsync`, which reads the tenant of the command and
+  nothing else. A stored command that this version cannot restore therefore stops no worker (#998, *whose event it is*, WL28,
+  WL29). An event that itself cannot be read stops them all.
 
 A machine or a network that fails closes no connection. For a lease of `RunWhileHeldAsync` PostgreSQL therefore ends the
 session, and the lease with it, after about a minute without an answer (`tcp_keepalives_idle`, `_interval` and `_count`,

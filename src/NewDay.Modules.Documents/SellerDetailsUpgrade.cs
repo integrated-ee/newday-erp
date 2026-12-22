@@ -59,8 +59,8 @@ public static class SellerDetailsUpgradeHost
         ArgumentOutOfRangeException.ThrowIfLessThan(options.PageSize, 1);
         ArgumentOutOfRangeException.ThrowIfLessThan(options.Attempts, 1);
 
-        // Every company, page by page (the company streams, one per company.created), with its tenant from the audit
-        // record of the command that created it (as the render worker finds an event's tenant).
+        // Every company, page by page (the company streams, one per company.created), with the tenant of the command that
+        // created it (as the render worker finds an event's tenant).
         var companies = new List<(TenantId Tenant, CompanyId Company)>();
         string? after = null;
         while (true)
@@ -74,10 +74,9 @@ public static class SellerDetailsUpgradeHost
                 }
 
                 var created = (await kernel.ReadStreamAsync(default, row.Stream, cancellationToken).ConfigureAwait(false)).FirstOrDefault(e => e.Event is CompanyCreated);
-                var audit = created is null ? [] : await kernel.FindAuditAsync(default, [created.CommandId], cancellationToken).ConfigureAwait(false);
-                if (audit.Count > 0)
+                if (created is not null && await kernel.FindTenantAsync(created.CommandId, cancellationToken).ConfigureAwait(false) is { } tenant)
                 {
-                    companies.Add((audit[0].Tenant, new CompanyId(company.CompanyId)));
+                    companies.Add((tenant, new CompanyId(company.CompanyId)));
                 }
             }
 

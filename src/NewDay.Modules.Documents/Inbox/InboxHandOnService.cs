@@ -164,13 +164,11 @@ public sealed partial class InboxHandOnService : BackgroundService
             return;
         }
 
-        var audit = await kernel.FindAuditAsync(default, [recorded.CommandId], cancellationToken).ConfigureAwait(false);
-        if (audit.Count == 0)
+        if (await kernel.FindTenantAsync(recorded.CommandId, cancellationToken).ConfigureAwait(false) is not { } tenant)
         {
             return; // every committed command has an audit record; without one the tenant is unknown
         }
 
-        var tenant = audit[0].Tenant;
         var worker = _workers.GetOrAdd(tenant, t => _create(_services, kernel, t, EnsureLeaseAsync));
         var key = (recorded.Stream, recorded.Version);
         try
