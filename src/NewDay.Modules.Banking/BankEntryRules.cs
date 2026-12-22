@@ -395,17 +395,19 @@ public static class BankProposalFacts
                 foreach (var vendor in VendorBankAccountLookups.VendorsWithIbanInEffect(company, iban, reads).OrderBy(v => v.VendorId.ToString("D"), StringComparer.Ordinal))
                 {
                     var documents = reads.Get<VendorInvoiceIndex>(BankStreams.VendorInvoices(company, vendor.VendorId))?.DocumentNos ?? [];
-                    foreach (var page in documents.Where(no => !string.IsNullOrWhiteSpace(no)).Distinct(StringComparer.Ordinal).Chunk(IReadContext.MaxPrefetch))
+                    var items = new List<BankOpenItemCandidate>();
+                    foreach (var page in documents.Chunk(IReadContext.MaxPrefetch))
                     {
-                        reads.Prefetch([.. page.Select(no => PaymentStreams.OpenItem(company, no))]);
+                        // Each page is read before the next is named: a vendor's documents have no cap, and the plan's
+                        // footprint limit stops the reads, so at most one page is ever loaded past it.
+                        reads.Prefetch([.. page.Where(no => !string.IsNullOrWhiteSpace(no)).Select(no => PaymentStreams.OpenItem(company, no))]);
+                        items.AddRange(page
+                            .Select(no => OpenItems.Find(company, no, reads))
+                            .OfType<OpenItemState>()
+                            .Where(IsOpen)
+                            .Select(Candidate));
                     }
 
-                    var items = documents
-                        .Select(no => OpenItems.Find(company, no, reads))
-                        .OfType<OpenItemState>()
-                        .Where(IsOpen)
-                        .Select(Candidate)
-                        .ToArray();
                     vendors.Add(new BankVendorCandidate(vendor.VendorId, PurchaseStreams.Party(vendor.VendorId), items));
                 }
             }
@@ -433,7 +435,9 @@ public static class BankProposalFacts
     /// <summary>
     /// Names, ahead of the lines of a statement being imported (docs/adr/0047-prefetch-hint.md), the rows their own text
     /// leads to whatever the books hold: the bank reference, a credit's structured reference, a debit's payment and the
-    /// counterparty's IBAN. What those rows lead to is known only once they are read.
+    /// counterparty's IBAN. What those rows lead to is known only once they are read. Bounded, though every page is named
+    /// before any is read: the handler has refused more than <see cref="BankStatementParts.MaxLines"/> (500) lines by then,
+    /// and a line names at most three rows.
     /// </summary>
     internal static void Prefetch(string bankAccount, IReadOnlyList<BankStatementLine> lines, IReadContext reads)
     {
