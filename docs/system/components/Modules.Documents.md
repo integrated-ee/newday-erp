@@ -35,7 +35,9 @@
   current master data (spec documents-as-posted).
 - **Rendered version**: each render of a document is a numbered version with the SHA-256 of its HTML and the PDF stored
   as an attachment with source `Rendered`.
-- **Attachment**: a file linked to any record (`{kind}:{key}`), stored once per company by content hash.
+- **Attachment**: a file linked to a record, stored once per company by content hash. The record is named by its
+  stream (`{category}/{key}`), exactly as its record read returns it in `stream`. Since #407 only a record that exists
+  and whose record read takes attachments (see [Attachable records](#attachable-records-407)).
 - **Inbox item**: one received file with its channel (`Mailbox`, `FileDrop`, `Upload`), kind (`e-invoice`,
   `bank-statement`, `other`, `unreadable`, `too-large`), provenance and status.
 
@@ -76,13 +78,13 @@ The error codes per command are in the reference pages. The main rules:
 | `documents.request-render` | Asks for a new rendered version of a posted document. | `document.unknown-document`, `document.credit-memo-not-issued` (standalone credit memo not posted), `document.render-pending`, `document.reason-required` (a version already exists) |
 | `documents.record-rendering` (internal) | Records a finished render: `documents.document-rendered` plus `attachment.added` (source `Rendered`). | `document.already-rendered`, `attachment.sha256-invalid`, length over 50 MiB |
 | `documents.record-render-failure` (internal) | Records a failed render. | |
-| `attachment.add` | Links a stored file to a record. The attachment id is the command id. | `attachment.sha256-invalid`, `.file-name-invalid`, `.media-type-invalid`, `.media-type-not-allowed`, `.length-invalid` (1 to 52,428,800 bytes), `.record-invalid`, `.source-reserved` (`Rendered`), `.duplicate` |
+| `attachment.add` | Links a stored file to a record that exists and takes attachments. The attachment id is the command id. | `attachment.sha256-invalid`, `.file-name-invalid`, `.media-type-invalid`, `.media-type-not-allowed`, `.length-invalid` (1 to 52,428,800 bytes), `.record-invalid`, `.source-reserved` (`Rendered`), then `.record-not-found` (rules `attachable-record`, `record-exists`, #407), then `.duplicate` |
 | `attachment.remove` | Compensating command for `attachment.add`. | `attachment.not-found`, `attachment.rendered-document` |
 | `email.send` | Queues a rendered document for email. Persons only. | `email.person-only`, `document.unknown-document`, `email.document-not-rendered`, `email.recipient-required`, `email.address-invalid`, `email.address-suppressed`, `email.message-too-long` (2000 characters) |
 | `email.record-sent`, `email.record-failure`, `email.record-delivery-status` (internal) | Record what the email worker or a provider reported. | |
 | `email.clear-address-flag` | Clears a flag on a recipient address. Needs a reason. | `email.address-not-flagged` |
 | `inbox.receive` | Records a received file. The item id is derived from tenant, company and SHA-256. | `inbox.duplicate`, `inbox.sha256-invalid`, `.length-invalid`, `.file-name-invalid`, `.media-type-not-allowed`, `.received-at-invalid`, `.provenance-invalid`, `.classification-invalid` |
-| `inbox.complete` | Marks the item done and links the record made from it. | `inbox.record-invalid` |
+| `inbox.complete` | Marks the item done and links the record made from it. The record must be a stream of the company; it is not checked to exist (#846). | `inbox.record-invalid` (the message names no category, #407) |
 | `inbox.dismiss` | Dismisses an item. Needs a reason. | |
 | `inbox.reopen` | Compensating command for complete and dismiss. | `inbox.item-already-new` |
 | `inbox.assign-address` | Sets the company's inbound address once. | `inbox.address-assigned` |
@@ -284,6 +286,32 @@ channel: mailbox, file-drop or upload). Inbound mail and the hand-on store the e
 [company-archive](../../specs/company-archive.md) CA42: `InboxMailboxService.PollAllAsync` does not read an archived company's mailbox, and
 `InboxMailboxes.AssignMissingAsync` assigns no address to an archived company. Workers that follow events (rendering,
 email, inbox hand-on) and the seller details upgrade run as the system and are not gated.
+
+## Attachable records (#407)
+
+Scenarios: issue [#407](https://github.com/integrated-ee/newday-erp/issues/407) (`AttachmentRecordExistsTests`,
+`AttachmentRecordTests`, `AttachmentRecordPostgresTests`, `AttachmentRecordContractTests`). Before #407 `attachment.add`
+linked a file to any stream of the company, so a guessed category (`purchase.invoice/...` for the stream
+`purchasing.invoice/...`) committed a file nobody could see. After the field checks above, the handler checks the record
+in this order and refuses with `attachment.record-not-found` on field `record`:
+
+1. **`attachable-record`**: the record's category is one that a record read of an installed module marks
+   `Attachments` (`IReadContext.TakesAttachments`, answered by `ModuleCatalog.TakesAttachments`). Each module sets it on
+   its own record reads; Documents and the core hold no list. Today: customer, sales invoice and credit memo (Sales);
+   vendor, purchase invoice and credit memo (Purchasing); general journal (Ledger); project entry (Projects); inbound
+   e-invoice (E-invoicing). It is decided from the catalog before anything is read, so a stream of another category (a
+   number index row, an open item, an attachment list) is never read and is refused the same whether it exists or not.
+2. **`record-exists`**: the stream has state as the plan sees it (`IReadContext.Exists`). A record that an earlier step
+   of the same plan creates or posts counts; a record whose state says archived counts. The read is a predicate (a
+   `ValueRead` of "exists"), not the record's version, so a concurrent change to the record (a new event or version)
+   does not conflict with the attach; a stream an earlier step of the plan wrote is recorded at its committed version,
+   as `Use` does.
+
+Both refusals tell where the name comes from (the `stream` of `GET /records/{entity}/{id}` or `get_record`) and carry
+no suggestion (no command resolves them, explain-palette E28) and no record content. The `record` field has the same
+hint in en and et. `inbox.complete`'s `inbox.record-invalid` message no longer gives `purchase.invoice/...` as its
+example (the spec's IN10 and IN13 still use it, #845); `inbox.complete` still does not check that the record exists
+(#846).
 
 ## Transient kernel answers (#318)
 

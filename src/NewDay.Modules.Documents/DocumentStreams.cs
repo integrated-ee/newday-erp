@@ -291,6 +291,16 @@ public static class DocumentErrors
     [Text("et", "Kirje, millele faili lisatakse, ei sobi või kuulub teisele ettevõttele.")]
     public const string AttachmentRecordInvalid = "attachment.record-invalid";
 
+    /// <summary>
+    /// The record is a stream of the company, but no installed module's record read of its category shows attachments
+    /// (rule <c>attachable-record</c>, decided before anything is read), or there is no such record (rule
+    /// <c>record-exists</c>) (#407). Field <c>record</c>; no suggestion: the record's name is the <c>stream</c> its record
+    /// read returns.
+    /// </summary>
+    [Text("en", "The record to attach the file to does not exist or does not take attachments.")]
+    [Text("et", "Kirjet, millele faili lisatakse, ei ole olemas või sellele ei saa faile lisada.")]
+    public const string AttachmentRecordNotFound = "attachment.record-not-found";
+
     /// <summary>The source <see cref="AttachmentSource.Rendered"/> is reserved for the render worker.</summary>
     [Text("en", "Only the system adds the PDF of a document.")]
     [Text("et", "Dokumendi PDF-i lisab ainult süsteem.")]

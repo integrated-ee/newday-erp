@@ -1,5 +1,5 @@
 {
-  "version": "sha256:b1dc0ad7e6842f69",
+  "version": "sha256:bdaf1db92dafbdff",
   "languages": [
     "en",
     "et"
@@ -1098,10 +1098,15 @@
         "properties": {
           "record": {
             "title": "Record",
+            "description": "The record's stream, exactly as its record read returns it in the field stream (GET /records/{entity}/{id}, or get_record); never build it by hand. Only a record that takes attachments: one whose page has an Attachments tab.",
             "type": "string",
             "x-labels": {
               "en": "Record",
               "et": "Kirje"
+            },
+            "x-hints": {
+              "en": "The record's stream, exactly as its record read returns it in the field stream (GET /records/{entity}/{id}, or get_record); never build it by hand. Only a record that takes attachments: one whose page has an Attachments tab.",
+              "et": "Kirje voog täpselt nii, nagu kirje lugemine selle väljal stream tagastab (GET /records/{entity}/{id} või get_record); ära koosta seda käsitsi. Ainult kirje, millele saab faile lisada: selle lehel on vahekaart Manused."
             }
           },
           "sha256": {
@@ -1187,7 +1192,10 @@
             "en": "Record",
             "et": "Kirje"
           },
-          "hints": {},
+          "hints": {
+            "en": "The record's stream, exactly as its record read returns it in the field stream (GET /records/{entity}/{id}, or get_record); never build it by hand. Only a record that takes attachments: one whose page has an Attachments tab.",
+            "et": "Kirje voog täpselt nii, nagu kirje lugemine selle väljal stream tagastab (GET /records/{entity}/{id} või get_record); ära koosta seda käsitsi. Ainult kirje, millele saab faile lisada: selle lehel on vahekaart Manused."
+          },
           "scale": null,
           "options": null
         },
@@ -136473,6 +136481,12 @@
         "message": {
           "en": "The record to attach the file to is not valid or belongs to another company.",
           "et": "Kirje, millele faili lisatakse, ei sobi või kuulub teisele ettevõttele."
+        }
+      },
+      "attachment.record-not-found": {
+        "message": {
+          "en": "The record to attach the file to does not exist or does not take attachments.",
+          "et": "Kirjet, millele faili lisatakse, ei ole olemas või sellele ei saa faile lisada."
         }
       },
       "attachment.rendered-document": {

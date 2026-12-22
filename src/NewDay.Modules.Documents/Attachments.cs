@@ -35,10 +35,13 @@ public static class RetentionClasses
 /// one of <see cref="AttachmentUploads.AllowedMediaTypes"/> (<c>attachment.media-type-not-allowed</c>), the length is not 1 to 52,428,800 bytes (<c>attachment.length-invalid</c>),
 /// the record is not <c>category/key</c> with a key of the context's company (<c>attachment.record-invalid</c>), the
 /// source is <see cref="AttachmentSource.Rendered"/> (<c>attachment.source-reserved</c>), or the same hash is already
-/// attached to the record (<c>attachment.duplicate</c>).
+/// attached to the record (<c>attachment.duplicate</c>). After those checks the record must take attachments (a record
+/// read of its category says <see cref="RecordReadDefinition.Attachments"/>; rule <c>attachable-record</c>, decided
+/// before anything is read) and exist, a record created by an earlier step of the plan included (rule
+/// <c>record-exists</c>): otherwise <c>attachment.record-not-found</c> (#407).
 /// </summary>
 /// <param name="CommandId">The idempotency key; also the attachment id.</param>
-/// <param name="Record">The record's stream, e.g. <c>sales.invoice/{company}:SI-1</c>.</param>
+/// <param name="Record">The record's stream as its record read returns it (<c>stream</c>), e.g. <c>sales.invoice/{company}:SI-1</c>.</param>
 /// <param name="Sha256">Lowercase hex SHA-256 of the content (<see cref="ContentStore"/>).</param>
 /// <param name="Length">The content's length in bytes.</param>
 /// <param name="FileName">The file name shown and used on download.</param>
@@ -49,7 +52,10 @@ public static class RetentionClasses
 [Label("et", "Lisa manus")]
 public sealed record AddAttachment(
     Guid CommandId,
-    [Label("en", "Record"), Label("et", "Kirje")] string Record,
+    [Label("en", "Record"), Label("et", "Kirje")]
+    [Hint("en", "The record's stream, exactly as its record read returns it in the field stream (GET /records/{entity}/{id}, or get_record); never build it by hand. Only a record that takes attachments: one whose page has an Attachments tab.")]
+    [Hint("et", "Kirje voog täpselt nii, nagu kirje lugemine selle väljal stream tagastab (GET /records/{entity}/{id} või get_record); ära koosta seda käsitsi. Ainult kirje, millele saab faile lisada: selle lehel on vahekaart Manused.")]
+    string Record,
     [Label("en", "SHA-256"), Label("et", "SHA-256")] string Sha256,
     [Label("en", "Size (bytes)"), Label("et", "Suurus (baiti)")] long Length,
     [UntrustedText("an uploaded, mailed or imported file: its name as the sender gave it")] [Label("en", "File name"), Label("et", "Faili nimi")] string FileName,

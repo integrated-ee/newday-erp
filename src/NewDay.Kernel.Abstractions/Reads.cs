@@ -82,6 +82,20 @@ public interface IReadContext
         where TState : class;
 
     /// <summary>
+    /// True when <paramref name="stream"/> has a state as this command sees it, earlier steps of the plan included: a
+    /// record or document exists once its stream has folded state, also when that state says it is archived or removed
+    /// (#407). Needs no state type. Recorded as a predicate, a <see cref="ValueRead"/> of "exists" as
+    /// <see cref="Use{TState, TValue}"/> records one, not as the stream's version: a later event in the stream or a new
+    /// version of the record leaves the decision valid; only the stream appearing or disappearing invalidates it. A stream
+    /// an earlier step of the plan changed is recorded at its committed version instead, as <see cref="Use{TState, TValue}"/>
+    /// does (that step's own write depends on the same version). The kernel's contexts answer false for a category no
+    /// installed module stores state under, and record nothing; a context that does not implement it reads through
+    /// <see cref="Use{TState, TValue}"/>.
+    /// </summary>
+    /// <param name="stream">The stream.</param>
+    bool Exists(StreamId stream) => Use<object, bool>(stream, static state => state is not null);
+
+    /// <summary>
     /// Asks the providers registered for <paramref name="slot"/> for a result: the one provider of an
     /// exclusive slot, or every provider of a chained slot in registration order. Providers read
     /// through this same context, so their reads are recorded with the handler's.
@@ -100,6 +114,15 @@ public interface IReadContext
     /// </summary>
     /// <param name="name">The slot name, e.g. <c>planning.sourcing</c>.</param>
     SlotDescription? DescribeSlot(string name) => null;
+
+    /// <summary>
+    /// True when a record read of an installed module shows attachments on records of <paramref name="category"/>
+    /// (<see cref="RecordReadDefinition.Attachments"/>): the records a file may be attached to (#407). Each module says it
+    /// for its own record types; there is no list in the core. Part of the catalog, not of the state: reading it records
+    /// nothing. A context without a catalog knows no such category (false).
+    /// </summary>
+    /// <param name="category">A stream category, e.g. the category of a record read's <c>stream</c>.</param>
+    bool TakesAttachments(string category) => false;
 
     /// <summary>
     /// True when the actor is a person who signed in within <see cref="RequiresRecentSignInAttribute.Window"/> of the

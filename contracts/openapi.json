@@ -2,7 +2,7 @@
   "openapi": "3.1.0",
   "info": {
     "title": "New Day ERP",
-    "version": "sha256:b1dc0ad7e6842f69",
+    "version": "sha256:bdaf1db92dafbdff",
     "description": "Every state change is a typed command. Each command can be simulated before it is executed; both return the same result shape."
   },
   "paths": {
@@ -59273,10 +59273,15 @@
         "properties": {
           "record": {
             "title": "Record",
+            "description": "The record's stream, exactly as its record read returns it in the field stream (GET /records/{entity}/{id}, or get_record); never build it by hand. Only a record that takes attachments: one whose page has an Attachments tab.",
             "type": "string",
             "x-labels": {
               "en": "Record",
               "et": "Kirje"
+            },
+            "x-hints": {
+              "en": "The record's stream, exactly as its record read returns it in the field stream (GET /records/{entity}/{id}, or get_record); never build it by hand. Only a record that takes attachments: one whose page has an Attachments tab.",
+              "et": "Kirje voog täpselt nii, nagu kirje lugemine selle väljal stream tagastab (GET /records/{entity}/{id} või get_record); ära koosta seda käsitsi. Ainult kirje, millele saab faile lisada: selle lehel on vahekaart Manused."
             }
           },
           "sha256": {

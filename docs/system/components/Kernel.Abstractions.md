@@ -71,6 +71,13 @@
   read), `Provide(slot, request)`, `Context`; recorded as `VersionRead`, `ValueRead`, `NumberRead`. `GetWithVersion` lets a
   handler compare a version an earlier read saw without folding a counter into the state (a counter added to a fold later
   would be missing from states already stored, so stored and replayed states would differ).
+  `Exists(stream)` (#407): whether the stream has state as the command sees it, earlier steps of the plan included,
+  without a state type; recorded as a `ValueRead` of the predicate "exists", not the version (a stream an earlier step
+  wrote is recorded at its committed version, as `Use` does); a category no module stores state under is false and
+  records nothing. `TakesAttachments(category)` (#407): whether a record read of an installed module marks the category
+  `RecordReadDefinition.Attachments`; catalog configuration like `DescribeSlot`, so it records nothing. Both have
+  defaults, so other implementations of `IReadContext` keep compiling (`Exists` reads through `Use`; `TakesAttachments`
+  answers false without a catalog).
   `ICommittedReads.ReadCommittedAsync` runs a read function over committed state outside a command.
 
 ## Streams and state
