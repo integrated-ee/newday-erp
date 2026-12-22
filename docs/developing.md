@@ -58,6 +58,28 @@ working, run the tests of the project you touched (`dotnet test tests/<Project>`
 `tools/local-ci.sh --fast <commit>` is the gate for a pull request and `tools/main-ci.sh` is the full run on main
 ([process.md](process.md)).
 
+### Tests on GitHub's runners
+
+`tools/remote-test.sh` runs tests of a pushed branch on GitHub's standard runners instead of this machine (free for
+the public repository, 20 jobs at a time; Villem, 22 Dec 2026), waits for the run and prints what failed:
+
+```
+tools/remote-test.sh <branch> NewDay.Modules.Sales.Tests --filter "FullyQualifiedName~CreditMemo"
+tools/remote-test.sh <branch>                # every test project, and the build and package checks
+tools/remote-test.sh <branch> none --web     # only the web build, unit tests, mock e2e and acceptance test
+```
+
+It starts `.github/workflows/ci.yml` by hand on the branch (`gh workflow run ci.yml --ref <branch> -f projects=...
+-f filter=... -f web=true` does the same without waiting). Each test project runs in a job of its own: built in
+Release with warnings as errors with the .NET SDK band the team builds with (10.0.1xx), tested with the trx logger,
+PostgreSQL in Docker on the runner. With no project named, every test project of every solution runs (NewDay.slnx and
+the spikes), with a job that builds every solution and runs the vulnerable-package, system reference and third-party
+notices checks. The script prints a line per job, the failed tests of a failed test job (from the `summary.txt` it
+uploads beside its `.trx`) and the end of the log of any other failed job, and exits 1 when anything failed. A job
+that ran no test fails (#455), so `--filter` needs named projects: a named project in which the filter selects no test
+fails. A run of every project takes about 16 minutes, none of it on this machine. The run tests the branch's head on
+GitHub with the branch's own `ci.yml`, and posts no commit status: the merge gate still takes local CI.
+
 Performance targets (e.g. simulate p95 under 100 ms) are tests with the trait
 `Category=Performance`. They are skipped in the normal run, which keeps only lenient smoke bounds.
 Run them on a quiet machine:
