@@ -254,7 +254,8 @@ public sealed class ProvenanceHostTests(Postgres postgres) : IClassFixture<Postg
         Assert.Equal(("customer", CustomerC.ToString("D")), (Str(source["kind"]), Str(source["id"])));
         Assert.Equal("customer/" + created.ToString("D"), Str(row["record"]));
         Assert.Equal(commandId.ToString("D"), Str(Obj(all[0])["id"]));
-        Assert.Contains(all, r => Str(Obj(r)["actorKind"]) == "system");
+        // The seed's own rows: the number series index's row is the system's too, and is always there now (#956).
+        Assert.Contains(all, r => Str(Obj(r)["actorKind"]) == "system" && Str(Obj(r)["actorId"]) == "seed");
         Assert.DoesNotContain(all, r => Str(Obj(r)["record"]) == "customer/" + CustomerD.ToString("D"));
     }
 

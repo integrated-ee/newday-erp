@@ -11,8 +11,8 @@ namespace NewDay.Host.Tests;
 /// <para>
 /// Some tests compare the whole activity log, count every row the kernel writes, or take the newest row of the log, before
 /// and after the step they test. Those tests call this first. Then the comparison sees only that step, and it stays as strict
-/// as before: any row the step writes still shows. Once a company is indexed the index writes nothing more there, until a
-/// company is created or a series defined.
+/// as before: any row the step writes still shows. Once a company is indexed the index writes nothing more there: the
+/// service passes over an indexed company, and defining a series keeps the record indexed.
 /// </para>
 /// </summary>
 internal static class NumberSeriesIndexWait
