@@ -182,6 +182,8 @@ Spec [invoice-logo-and-address](../../specs/invoice-logo-and-address.md), increm
   carry the same line after the customer has moved.
 - `street2` and `region` are personal data like `city`: sealed in the commands, the customer's record and the snapshot
   (`PrintedAddress` with it), part of the export, and `[erased]` after an erasure.
+- `customer.create` leaves `street2` and `region` out of its JSON while they are null, so a command without them keeps its
+  canonical JSON and fingerprint.
 - Nothing was migrated. An event stored before #503 reads without a line and prints its `address` alone, as it did, also
   when its snapshot has a city.
 - The records show the parts: `street2` and `region` on the customer, `customerStreet2` and `customerRegion` on the

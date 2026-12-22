@@ -1,3 +1,4 @@
+using System.Text.Json.Serialization;
 using NewDay.Kernel;
 using NewDay.Modules.Finance;
 
@@ -25,7 +26,10 @@ namespace NewDay.Modules.Sales;
 /// <param name="LanguageCode">The language, ISO 639-1 (e.g. <c>en</c>); optional, stored lower case.</param>
 /// <param name="Custom">The company's custom field values of the customer (spec slice-4/custom-fields); defaults fill what is left out.</param>
 /// <param name="NaturalPerson">True for a natural person (a sole trader with a registration number), false for a legal person; null: derived (no registration or VAT number means a natural person). Decides whether the customer can be erased (spec personal-data decision 1).</param>
-/// <param name="Street2">The second address line; optional (spec docs/specs/invoice-logo-and-address.md decision A1).</param>
+/// <param name="Street2">
+/// The second address line; optional (spec docs/specs/invoice-logo-and-address.md decision A1). Left out of the JSON while
+/// null, like <paramref name="Region"/>, so the fingerprint of a command without them does not change.
+/// </param>
 /// <param name="Region">The region; optional (spec docs/specs/invoice-logo-and-address.md decision A1).</param>
 [ContractName("customer.create")]
 [ConsequenceClass(ConsequenceClass.PaymentTerms)]
@@ -55,8 +59,8 @@ public sealed record CreateCustomer(
     [Label("en", "Language"), Label("et", "Keel"), Hint("en", "Two-letter ISO language code, e.g. en."), Hint("et", "Kahetäheline ISO keelekood, nt en.")] string? LanguageCode = null,
     [AgentVisible("custom field values a principal of the company entered")] [UnattributedPersonalData("custom field values (spec slice-4/custom-fields): JSON values the company defines, so they can hold a person's data, but the inventory does not walk them yet; erasure and export do not reach them (a later increment)")] [Label("en", "Custom fields"), Label("et", "Lisaväljad"), CustomFields("customer")] CustomValues? Custom = null,
     [Label("en", "Natural person"), Label("et", "Füüsiline isik"), Hint("en", "Left empty, a customer without a registration or VAT number is a natural person (its data is personal data). Set it for a sole trader."), Hint("et", "Tühjaks jättes on registri- ja KMKR numbrita klient füüsiline isik (tema andmed on isikuandmed). Märgi füüsilisest isikust ettevõtjale.")] bool? NaturalPerson = null,
-    [PersonalData("customer", nameof(CustomerId))] [Label("en", "Address line 2"), Label("et", "Aadressi 2. rida")] string? Street2 = null,
-    [PersonalData("customer", nameof(CustomerId))] [Label("en", "Region"), Label("et", "Maakond")] string? Region = null) : Command(CommandId);
+    [PersonalData("customer", nameof(CustomerId))] [Label("en", "Address line 2"), Label("et", "Aadressi 2. rida")] [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] string? Street2 = null,
+    [PersonalData("customer", nameof(CustomerId))] [Label("en", "Region"), Label("et", "Maakond")] [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] string? Region = null) : Command(CommandId);
 
 /// <summary>Defaults of the sales module until a sales setup record holds them per company (ADR 0009 item 6).</summary>
 public static class SalesDefaults
