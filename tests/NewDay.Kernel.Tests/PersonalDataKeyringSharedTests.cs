@@ -140,20 +140,25 @@ public sealed class PersonalDataKeyringSharedTests
     public async Task Decision_6_a_body_that_does_not_open_or_letters_that_do_not_match_the_list_are_a_fault_with_the_exact_list_and_erased_with_candidates()
     {
         // [UNIT] Decision 6 (PSK32 at the keyring): one changed body character; the letters dd where the list says d, m;
-        // three letters for two people.
+        // a valid text of three people against a list of two. (Three letters written over two shares is not the pd2 form,
+        // so it is plain text under decision 3: see PersonalDataSharedCipherTests.NotTheForm.)
         var store = await StoreAsync();
         var sealedPq = Keyring(store).SealShared(Exact("Refund agreed with Mari and Jaan", (P, D), (Q, M)));
         var parts = sealedPq.Split(':');
         var body = parts[2];
         var changedBody = $"pd2:dm:{body[..5]}{(body[5] == 'A' ? 'B' : 'A')}{body[6..]}:{parts[3]}";
         var wrongLetters = $"pd2:dd:{body}:{parts[3]}";
-        var threeLetters = $"pd2:ddm:{body}:{parts[3]}";
 
-        foreach (var value in new[] { changedBody, wrongLetters, threeLetters })
+        foreach (var value in new[] { changedBody, wrongLetters })
         {
             Assert.Throws<PersonalDataKeyMissingException>(() => Keyring(store).OpenShared(Exact(value, (P, D), (Q, M))));
             Assert.Equal(Erased, Keyring(store).OpenShared(Candidates(value, P, Q, N)));
         }
+
+        var threePeople = Keyring(store).SealShared(Exact("A text of three people", (P, D), (Q, M), (N, D)));
+        Assert.Throws<PersonalDataKeyMissingException>(() => Keyring(store).OpenShared(Exact(threePeople, (P, D), (Q, M))));
+        Assert.Equal(Erased, Keyring(store).OpenShared(Candidates(threePeople, P, Q)));
+        Assert.Equal("A text of three people", Keyring(store).OpenShared(Candidates(threePeople, P, Q, N)));
     }
 
     [Fact]
