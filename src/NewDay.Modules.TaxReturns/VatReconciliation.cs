@@ -398,9 +398,10 @@ public sealed partial class TaxReturnReader
 
     /// <summary>
     /// The figures of the range's periods, and the last lines of <paramref name="journal"/>. One scan of the company's period
-    /// states, a few at a time: a period of the range is computed while its state is at hand and only its figures are kept, so
-    /// what is in memory does not grow with the range or with the years filed. The same scan gives the settlements: a
-    /// settlement and its entry commit together and the journal was read before, so each settlement line in it is known as one.
+    /// states, a few at a time: the periods of the range among them are computed before the next ones are read and only their
+    /// figures are kept, so what is in memory does not grow with the range or with the years filed. The same scan gives the
+    /// settlements: a settlement and its entry commit together and the journal was read before, so each settlement line in it
+    /// is known as one.
     /// </summary>
     private async Task<PeriodRow[]> ReadPeriodsAsync(string returnCode, IReadOnlyList<TaxPeriodDates> periods, RangeJournal journal, CancellationToken cancellationToken)
     {
@@ -412,17 +413,29 @@ public sealed partial class TaxReturnReader
 
         var read = new PeriodRow?[periods.Count];
         var settlements = new SettlementEntries();
-        await ScanAsync(
-            TaxReturnStreams.PeriodCategory,
-            async state =>
-            {
-                settlements.Add(state.State);
-                if (places.TryGetValue(state.Stream, out var place))
+        var due = new Queue<(int Place, StreamSnapshot State)>();
+        string? after = null;
+        do
+        {
+            after = await ScanPageAsync(
+                TaxReturnStreams.PeriodCategory,
+                after,
+                row =>
                 {
-                    read[place] = await ReadPeriodAsync(returnCode, periods[place], new StreamSnapshot(state.State, state.Version), cancellationToken).ConfigureAwait(false);
-                }
-            },
-            cancellationToken).ConfigureAwait(false);
+                    settlements.Add(row.State);
+                    if (places.TryGetValue(row.Stream, out var place))
+                    {
+                        due.Enqueue((place, new StreamSnapshot(ForFigures(row.State), row.Version)));
+                    }
+                },
+                cancellationToken).ConfigureAwait(false);
+            while (due.TryDequeue(out var next))
+            {
+                read[next.Place] = await ReadPeriodAsync(returnCode, periods[next.Place], next.State, cancellationToken).ConfigureAwait(false);
+            }
+        }
+        while (after is not null);
+
         for (var i = 0; i < periods.Count; i++)
         {
             read[i] ??= await ReadPeriodAsync(returnCode, periods[i], StreamSnapshot.Empty, cancellationToken).ConfigureAwait(false);
@@ -436,7 +449,33 @@ public sealed partial class TaxReturnReader
         return read!;
     }
 
-    /// <summary>One period's figures, by the parts <see cref="PeriodAsync"/> uses, with the period's state as the scan read it.</summary>
+    /// <summary>
+    /// What <see cref="TaxReturnPreviews.Figures"/> needs of a period's state: its filings and the return that counts. The files
+    /// and the returns that no longer count are left out, so they are not in memory while the period's documents are read.
+    /// </summary>
+    private static object ForFigures(object state)
+    {
+        if (state is not TaxPeriodState period)
+        {
+            return state;
+        }
+
+        var counting = TaxReturnFolds.Counting(period);
+        return period with
+        {
+            Filings =
+            [
+                .. period.Filings.Select(f => f with
+                {
+                    File = f.File with { Content = string.Empty },
+                    Return = ReferenceEquals(f, counting) ? f.Return : f.Return with { Boxes = [], Annexes = [] },
+                    Difference = null,
+                }),
+            ],
+        };
+    }
+
+    /// <summary>One period's figures, by the parts <see cref="PeriodAsync"/> uses, with what <see cref="ForFigures"/> left of its state.</summary>
     private async Task<PeriodRow> ReadPeriodAsync(string returnCode, TaxPeriodDates period, StreamSnapshot state, CancellationToken cancellationToken)
     {
         // The streams its figures need, loaded up front so the pure read does not stop once for each of them.

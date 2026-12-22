@@ -410,35 +410,30 @@ public sealed partial class TaxReturnReader
     }
 
     /// <summary>Calls <paramref name="each"/> for every state of the company in <paramref name="category"/>, a page at a time; nothing is kept.</summary>
-    private Task ScanAsync(string category, Action<StateRow> each, CancellationToken cancellationToken) =>
-        ScanAsync(
-            category,
-            row =>
-            {
-                each(row);
-                return Task.CompletedTask;
-            },
-            cancellationToken);
-
-    /// <summary>Awaits <paramref name="each"/> for every state of the company in <paramref name="category"/>, a page at a time; nothing is kept.</summary>
-    private async Task ScanAsync(string category, Func<StateRow, Task> each, CancellationToken cancellationToken)
+    private async Task ScanAsync(string category, Action<StateRow> each, CancellationToken cancellationToken)
     {
         string? after = null;
-        while (true)
+        do
         {
-            var page = await _scope.State.ListStatesAsync(_scope.Tenant, category, _scope.CompanyPrefix, after, StatePage, cancellationToken).ConfigureAwait(false);
-            foreach (var row in page)
-            {
-                await each(row).ConfigureAwait(false);
-            }
-
-            if (page.Count < StatePage)
-            {
-                return;
-            }
-
-            after = page[^1].Stream.Key;
+            after = await ScanPageAsync(category, after, each, cancellationToken).ConfigureAwait(false);
         }
+        while (after is not null);
+    }
+
+    /// <summary>
+    /// Calls <paramref name="each"/> for the next page of the company's states in <paramref name="category"/>. The page is let go
+    /// when this returns: what the caller reads next shares the memory only with what <paramref name="each"/> kept.
+    /// </summary>
+    /// <returns>The key after which the next page starts, or null after the last page.</returns>
+    private async Task<string?> ScanPageAsync(string category, string? after, Action<StateRow> each, CancellationToken cancellationToken)
+    {
+        var page = await _scope.State.ListStatesAsync(_scope.Tenant, category, _scope.CompanyPrefix, after, StatePage, cancellationToken).ConfigureAwait(false);
+        foreach (var row in page)
+        {
+            each(row);
+        }
+
+        return page.Count < StatePage ? null : page[^1].Stream.Key;
     }
 
     /// <summary>
