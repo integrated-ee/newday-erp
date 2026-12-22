@@ -76,7 +76,11 @@ day.
    query declares: sort columns `|sort:{column}` (`[Sortable]`), filter names `|{name}:` (`[Filter]`, `[RangeFilter]`)
    and a filter's value when it is one of that filter's option codes (`[Option]`); an undeclared word in those positions,
    and any other value of a declared filter, is searched like any text (docs/specs/list-usability-2.md LV70-LV74,
-   LV78, LV79, ADR 0026 item 9). The check is a safety net for trusted in-process modules, not a boundary against
+   LV78, LV79, ADR 0026 item 9). **Search indexes (amended 22 Dec 2026, #122, docs/specs/global-search.md decision 3 and
+   errata 3 and 8):** in a `search.*` index the keys built from terms the card declares not personal are left out of the
+   check (they come from members that are not sealed); every other key is compared folded, in windows of four runes; a card
+   with a personal term its source does not declare is refused with the same code. The check of a search index also runs
+   when the index is rebuilt: the state is then left out of it and logged, and start goes on. The check is a safety net for trusted in-process modules, not a boundary against
    adversarial plugin code (an encoded or reversed text gets past it); it applies no Unicode normalisation, and a whole
    name of three letters or fewer may appear (the prefix allowance). **Ledger texts carry no personal
    data:** a journal line names its party by `PartyRef` and the read side renders the name at read time; the kernel
@@ -493,7 +497,8 @@ moment holds a given four-digit code in about one entry in 600, at random.
     `CheckListIndex` (GUIDs, closed runs, declared labels and codes, declared non-personal search terms). When both
     have landed, #753's decision 3 is amended to say so: a document number in a search key is written with
     `ListKeys.Number` and so carries the marks; GS3's sentinel sweep and decision 14's share one sentinel fixture.
-    Whichever lands second makes that change.
+    Whichever lands second makes that change. **Done (22 Dec 2026):** global-search erratum 8; its keys are folded texts,
+    not `ListKeys.Number`, and are left out of the check as a whole.
 
 **Not changed (known limits).**
 - A filter value is not typed: `ListKeys.Filter` lower-cases it (`|invoice:si-10115`), and the partition is searched

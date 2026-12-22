@@ -282,7 +282,7 @@ company may read every record type, as for `GET /records` today, so the shipped 
 | GS40 | A | The test data | Read every entry of `search.customer` and `search.vendor` (both kernels); on PostgreSQL every row of `list_index_entry` | Personal terms appear only as three-rune prefixes. C1's registration and VAT numbers are found by the party number index's hashed rows (GS15), which hold no natural person's number (personal-data decision 12 (w)) |
 | GS41 | A | C3 with nothing posted | `person-data.erase` C3 (by an administrator); then `q=mari`, `q=maa`, `q=48001010007`, `q=mari@example.com`, `q=c-0003` | In the erasing commit every `search.customer` entry of C3 goes (both kernels). None of the searches finds C3: a card whose title reads `[erased]` lists nowhere, and an erased personal term is dropped (decision 10) |
 | GS42 | B | C3 with SI-5 posted and paid; retention running | `person-data.erase` C3; `q=si-5`; `q=mari` | C3 is gone as in GS41. SI-5 is still found by its number, its detail reads `[erased]` (as its record does); `q=mari` finds nothing |
-| GS43 | A | C1 | `customer.update` renames it *Lõuna Puit OÜ*; then `q=pohja`, `q=louna` | `pohja` finds only C2; `louna` finds C1 with its new title: read your writes, from the commit of the change |
+| GS43 | A | C1 without its e-mail address (erratum 5) | `customer.update` renames it *Lõuna Puit OÜ*; then `q=pohja`, `q=louna` | `pohja` finds only C2; `louna` finds C1 with its new title: read your writes, from the commit of the change |
 | GS44 | A | C1 | `customer.update` `naturalPerson` true; `q=10000001` | C1 is still found (`exact`), now from its three-character group, not from the party number index, which no longer holds its numbers (PD77) |
 | GS45 | A | — | Create natural-person customers named *Codes Starts* and *Words* | Accepted and searchable: the labels of the search partitions (`\|codes`, `\|starts`, and `\|words` as today) are masked before the kernel looks for a person's text in a partition |
 | GS46 | A | A search with `q=48001010007` over REST | Read the host's log output at every level (through the host's logger factory) and the trace of the request (the ASP.NET Core instrumentation's activity) | No log message or structured value holds `48001010007`: the host's redacting logger factory (`LogRedaction`, which already masks invite link keys) also masks the value of `q` on read routes. The trace's `url.query` holds no `q` value: `NewDay.ServiceDefaults` redacts it in the ASP.NET Core instrumentation's request enrichment, whatever the instrumentation's own default. Nothing about a search is stored (no history, no audit record). A test checks both |
@@ -298,7 +298,7 @@ company may read every record type, as for `GET /records` today, so the shipped 
 | GS54 | A | A database of a version before this feature, with customers and vendors | Start | Every `search.*` index is built from the stored states at start; the first search finds everything |
 | GS55 | A | — | Two `customer.create` commands committed at once (PostgreSQL) | Both commit and both are found (entries of different states do not conflict, L11) |
 | GS56 | A | A customer whose number and registration number are both `10000001`; a part whose code and name are both *DOOR* | Commit; rebuild | Accepted, one entry per partition and key (the kernel deduplicates); each found once |
-| GS57 | A | A toy source whose card wrongly puts a personal term's whole text where three runes belong (it declares the term personal but builds the key itself), and a database holding such a state | Commit a new such state; start (rebuild) | The commit is refused `personal-data.in-list-index` as for any list index. At start the state's entries are not written to that index and the state is left out of it; one error naming the index and the stream (no text) is logged; start goes on and every other state is listed (decision 3) |
+| GS57 | A | A toy source with `PersonalTerms` false whose card returns a personal term (errata 3 and 6), and a database holding such a state | Commit a new such state; start (rebuild) | The commit is refused `personal-data.in-list-index` as for any list index. At start the state's entries are not written to that index and the state is left out of it; one error naming the index and the stream (no text) is logged; start goes on and every other state is listed (decision 3) |
 
 ## 6. The contract
 
@@ -306,7 +306,7 @@ company may read every record type, as for `GET /records` today, so the shipped 
 | --- | --- | --- | --- | --- |
 | GS60 | A | Toy parts P-1, P-10, P-100 *Puit plank* | `GET /search?q=p-1&limit=2` | 200 `{"groups":[{"entity":"toy-part","hits":[{"id":"P-1","title":"P-1","detail":"Puit plank","match":"exact"},{"id":"P-10","title":"P-10","detail":"Puit plank","match":"prefix"}],"more":true}]}`; no paging headers |
 | GS61 | A | The test data | The MCP `search` tool with `{q, types, limit}` and `GET /search` with the same values, the same caller | The same answer, refusals included (mcp-parity MP101 style). `tools/list` lists `search` after the other generic read tools. The input schema is generated from `SearchReadInput`; the description of `types` lists the catalog's searchable entities, as a typed target lists its names (mcp-parity decision 2); `match` is an enum `exact`, `prefix`, `word` |
-| GS62 | A | — | Regenerate the contracts | `contracts/openapi.json` has `GET /search` (operation id `search`) with its refusals, generated from `ReadRoutes`; the web's generated types have `SearchResponse` and `SearchMatch`; no hand-written copy of the contract anywhere |
+| GS62 | A | — | Regenerate the contracts | `contracts/openapi.json` has `GET /search` (operation id `search`) with its refusals, generated from `ReadRoutes`; (increment C, erratum 7) the web's generated types have `SearchResponse` and `SearchMatch`; no hand-written copy of the contract anywhere |
 | GS63 | B | A journal numbered `2026/GJ 1` | `q=2026/gj` | `general-journal` hit id `2026/GJ 1` (unescaped, as `RecordLink.Of` gives it); `GET /records/general-journal/2026%2FGJ%201` opens it |
 
 ## 7. The palette (increment C)
@@ -476,3 +476,33 @@ None is edited by this PR; each is made by the PRs of #122 under this spec's app
    (`log_statement`, `log_min_duration_statement`) can record the prefixes a search reads. Recommend: a follow-up that
    extends GS46's masking to every read route's query string and keeps statement logging off or parameter-free in
    production.
+
+## Errata (22 Dec 2026, from the review of increment A)
+
+Decided by the orchestrator. Where an erratum and the text above differ, the erratum holds.
+
+1. **One three-character group per search** (*Reading one type*, decision 5). A type with personal terms is read by the
+   first three runes of the whole search text, in `|starts` and `|words`; the groups of its later words are not read. A
+   term matches when it, or its text from a word start, starts with the whole of `q`, so a match is always in that one
+   group. The later words only used up `PersonalBudget`: `acme oü` read every company named *… OÜ*.
+2. **A type whose read stopped without a match is in the answer** (*Ranking*, decision 11): a group with no hits and
+   `more` true, after the groups with hits, by entity name. The record looked for may exist; the caller narrows the text. A type
+   read to its end without a match has no group. A read that ends exactly at its bound counts as stopped, so `more` may
+   promise a record there is not, never hide one. A type the reader may not read has no empty group either (GS34).
+3. **A source declares its personal terms**: `SearchDefinition.PersonalTerms` (`bool`, `init`, false by default) decides
+   which types get the three-character read, not the sealed members of the state. A card that returns a personal term
+   without the declaration is a fault of the source, refused as in GS57: the search would never read that term's group.
+   GS3 also checks that each shipped source declares them exactly when its cards return them. `customer` and `vendor`
+   declare them; in increment B `contact` and `resource` must.
+4. **A source's version is 1 to 999** (GS1). The index's version is `LayoutVersion × 1000 + version`, so version 1000
+   would equal version 0 of the next layout.
+5. **GS43** starts from C1 without its e-mail address: `info@pohjapuit.ee` starts with *pohja* at a word, so after the
+   renaming `pohja` would still, rightly, find C1.
+6. **GS57's fault is the undeclared personal term** (erratum 3). A source cannot build a key itself, the kernel builds
+   them from the card, so the fault as first written cannot be made. The outcome of the row is unchanged.
+7. **GS62's half about the web's types moves to increment C.** The web's contract generator writes only the paths it is
+   told to (GR28 of generated-module-routes); increment C, the first to use the route there, lets it write `/search` and
+   amends GR28.
+8. **Decision 3 and #752.** #752 landed first, so this change states how the two masks meet (personal-data decision 16):
+   the keys of terms declared not personal are left out of the check of a `search.*` index as a whole, whatever they
+   hold; the marks of `ListKeys.Number` play no part, because a search key is the folded text.

@@ -112,5 +112,5 @@ Spec `docs/specs/global-search.md`, decisions 1 and 3.
     kernel registers the list index `search.{entity}` over the source's category and builds its entries from the source's
     card. The catalog refuses a module's own list index with that prefix. The definition version of such an index is
     `GlobalSearch.LayoutVersion × 1000 + version of the source`, so a change of the layout or of the card rebuilds it at
-    the next start (item 4). At a rebuild a state whose entries would hold a person's text is left out of that index and
+    the next start (item 4); a source's version is 1 to 999, so it never reaches the next layout's. At a rebuild a state whose entries would hold a person's text is left out of that index and
     logged; start goes on.
