@@ -44,6 +44,7 @@ import { adaptKeyFigures, KeyFiguresRequestError, type KeyFigures, type KeyFigur
 import { adaptTaxPeriodDetail, adaptTaxPeriodList, VatReturnsRequestError, type TaxPeriodDetail, type TaxPeriodSummary, type VatReturnsClient } from './vatReturns';
 import { adaptVatReconciliation, vatReconciliationPath, type VatReconciliationClient, type VatReconciliationParams, type VatReconciliationReport } from './vatReconciliation';
 import { serializeCommand, serializeExplainRequest } from './serialize';
+import type { CompanyLogoClient, CompanyLogoRead, CompanyLogoUpload, CompanyLogoUploaded } from './companyLogo';
 import { adaptSystemModules, type SystemClient, type SystemModules } from './system';
 
 export interface HttpApiClientOptions {
@@ -94,6 +95,9 @@ export const QUERY_SUMMARY_HEADER = 'X-Query-Summary';
 /** The upload route's refusal of a file over its limit (spec file-upload FU3). */
 const UPLOAD_TOO_LARGE = 'attachment.too-large';
 
+/** The answer of GET /documents/logo for a company without a logo. */
+const LOGO_NOT_SET = 'company-logo.not-set';
+
 /** The refusal of a command whose preview feature the tenant has not turned on. */
 const FEATURE_NOT_ENABLED = 'feature.not-enabled';
 
@@ -103,7 +107,7 @@ function changesContracts(command: string): boolean {
 }
 
 /** The ApiClient over HTTP. Routes: see docs/adr/0004-web-ui-shell.md. */
-export class HttpApiClient implements ApiClient, DocumentsClient, ReportsClient, BankClient, DownloadClient, VatReturnsClient, VatReconciliationClient, AnnualReportsClient, KeyFiguresClient, SystemClient, PlanClient {
+export class HttpApiClient implements ApiClient, DocumentsClient, ReportsClient, BankClient, DownloadClient, VatReturnsClient, VatReconciliationClient, AnnualReportsClient, KeyFiguresClient, SystemClient, PlanClient, CompanyLogoClient {
   private catalog: ContractCatalog | undefined;
   private readonly fetchImpl: typeof fetch;
 
@@ -193,8 +197,9 @@ export class HttpApiClient implements ApiClient, DocumentsClient, ReportsClient,
     if (result.errors.length > 0) {
       // The view this client holds is stale: someone switched the feature off (spec feature-flags FF43).
       if (result.errors.some((e) => e.code === FEATURE_NOT_ENABLED)) await this.refreshContracts();
-      // Only the kernel's refusals are 422 (CommandGateway): any other status refused the call before the kernel looked at
-      // the command id, so it says nothing of what is kept under it (review 3 of #871).
+      // A 422 is the kernel's refusal, or the gateway's `approval.not-found` (#921), which is as sure an answer: an approval
+      // never disappears, so nothing was committed under this id for one that does not exist. Any other status refused the
+      // call before the kernel looked at the command id, so it says nothing of what is kept under it (review 3 of #871).
       return { ...result, status: 'refused', ...(status !== 422 ? { gatewayStatus: status } : {}) };
     }
     throw new ApiError(`POST ${path} failed (${status}).`, status);
@@ -346,6 +351,50 @@ export class HttpApiClient implements ApiClient, DocumentsClient, ReportsClient,
     }
     if (!response.ok) throw new ApiError(`GET ${path} failed (${response.status}).`, response.status);
     return { blob: await response.blob(), fileName: fileNameFromDisposition(response.headers.get('Content-Disposition')) };
+  }
+
+  /** GET /documents/logo (spec invoice-logo-and-address B, #503): only the answer `company-logo.not-set` means "no logo". */
+  async getCompanyLogo(companyId: string): Promise<CompanyLogoRead> {
+    const response = await this.companyLogo('GET', companyId);
+    if (response.ok) return { ok: true, logo: await response.blob() };
+    const error = await this.refusalOf(response, 'GET /documents/logo');
+    return error.code === LOGO_NOT_SET ? { ok: true, logo: null } : { ok: false, error };
+  }
+
+  /** POST /documents/logo (spec invoice-logo-and-address B, #503): 202, a change that waits for approval, is an answer too. */
+  async uploadCompanyLogo(file: File, companyId: string): Promise<CompanyLogoUpload> {
+    const form = new FormData();
+    form.append('file', file, file.name);
+    const response = await this.companyLogo('POST', companyId, form);
+    if (response.ok) return { ok: true, uploaded: (await response.json()) as CompanyLogoUploaded };
+    return { ok: false, error: await this.refusalOf(response, 'POST /documents/logo') };
+  }
+
+  /** The logo route. No Content-Type: the browser writes the multipart boundary itself. */
+  private async companyLogo(method: 'GET' | 'POST', companyId: string, body?: FormData): Promise<Response> {
+    const headers: Record<string, string> = { [COMPANY_HEADER]: companyId };
+    const token = await this.options.getToken();
+    if (token) headers.Authorization = `Bearer ${token}`;
+    const response = await this.fetchImpl(`${this.options.baseUrl}/documents/logo`, { method, headers, body });
+    if (response.status === 401) {
+      this.options.onUnauthorized?.();
+      throw new ApiError('Not signed in.', 401);
+    }
+    return response;
+  }
+
+  /** The first typed error of a refused answer, of any status; an answer without one rejects. */
+  private async refusalOf(response: Response, what: string): Promise<TypedError> {
+    let body: unknown = null;
+    try {
+      body = JSON.parse(await response.text());
+    } catch {
+      // Not our answer (a proxy's page, say): the status is all there is.
+    }
+    const errors = typeof body === 'object' && body !== null ? (body as { errors?: unknown }).errors : undefined;
+    const error = Array.isArray(errors) ? adaptError(errors[0]) : null;
+    if (error) return error;
+    throw new ApiError(`${what} failed (${response.status}).`, response.status);
   }
 
   /**
