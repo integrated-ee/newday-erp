@@ -573,7 +573,7 @@ public sealed class ScheduledApprovalSurfaceTests
             (6, Gen.Const(Turn.NextDay)), (2, Gen.Const(Turn.Poll)), (6, Gen.Const(Turn.Approve)), (3, Gen.Const(Turn.Reject)),
             (2, Gen.Const(Turn.SendAgain)), (2, Gen.Const(Turn.Pause)), (3, Gen.Const(Turn.Resume))),
         Gen.Int[0, 5],
-        Gen.Int[0, 3]).Array[4, 16];
+        Gen.Int[0, 3]).Array[10, 30];
 
     /// <summary>A run of a story: its approval, and whether its answer is recorded in the schedule.</summary>
     private sealed record Run(int Day, Guid Approval)
@@ -670,8 +670,9 @@ public sealed class ScheduledApprovalSurfaceTests
             Assert.Equal(expected, w.Runs(code));
             Assert.Equal(runs.Count(r => r.Status == ApprovalStatus.Approved), w.Deposits - deposits);
             Assert.All(runs, r => Assert.Equal(r.Status, w.Status(r.Approval)));
-        }, iter: 60, threads: 1);
+        }, iter: 100, threads: 1);
 
+        // So many stories of such a length reach each number at least twice over.
         Assert.True(
             approved > 20 && late > 5 && paused > 3 && again > 3 && answered > 3,
             $"The stories must reach every answer: {approved} approved, {late} of them after later runs; {paused} while paused; {again} sent again; {answered} answered before.");
