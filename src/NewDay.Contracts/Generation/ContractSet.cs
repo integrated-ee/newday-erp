@@ -632,7 +632,7 @@ public sealed partial class ContractSet
         {
             ["version"] = Version,
             ["languages"] = new JsonArray(languages.Select(l => (JsonNode)l).ToArray()),
-            ["commands"] = new JsonArray(Commands.Where(c => !c.Internal).Select(c => (JsonNode)new JsonObject
+            ["commands"] = new JsonArray(Commands.Where(c => !c.Internal).Select(c => (JsonNode)WithPartner(c.CommandType, new JsonObject
             {
                 ["name"] = c.Name,
                 ["module"] = c.Module,
@@ -641,15 +641,15 @@ public sealed partial class ContractSet
                 ["hints"] = SchemaGenerator.ToJson(c.Hints),
                 ["schema"] = c.Schema(),
                 ["fields"] = new JsonArray(c.Fields.Select(f => (JsonNode)f.ToJson()).ToArray()),
-            }).Select(WithFeature).Select(WithGroups).Select(WithScopes).Select(WithKeywords).Select(WithReason).Select(WithPersonOnly).ToArray()),
-            ["events"] = new JsonArray(Events.Select(e => (JsonNode)new JsonObject
+            })).Select(WithFeature).Select(WithGroups).Select(WithScopes).Select(WithKeywords).Select(WithReason).Select(WithPersonOnly).ToArray()),
+            ["events"] = new JsonArray(Events.Select(e => (JsonNode)WithPartner(e.EventType, new JsonObject
             {
                 ["name"] = e.Name,
                 ["module"] = e.Module,
                 ["labels"] = SchemaGenerator.ToJson(e.Labels),
                 ["hints"] = SchemaGenerator.ToJson(e.Hints),
                 ["schema"] = e.Schema(),
-            }).ToArray()),
+            })).ToArray()),
         };
         metadata["rules"] = JsonNode.Parse(_rules)!["rules"]!.DeepClone();
 
@@ -687,6 +687,20 @@ public sealed partial class ContractSet
         // kernel's own number in its place.
         metadata["limits"] = new JsonObject { ["planMaxSteps"] = CommandPlan.DefaultMaxSteps };
         return metadata;
+    }
+
+    /// <summary>
+    /// Adds <c>"partner": true</c> to the UI metadata of a command or an event that a partner module declares (spec
+    /// approval-review-card RVA9): its labels are that module's words, which a client may say but not lend to the product's own.
+    /// </summary>
+    private static JsonObject WithPartner(Type type, JsonObject contract)
+    {
+        if (type == typeof(PartnerCommand) || type == typeof(PartnerEvent))
+        {
+            contract["partner"] = true;
+        }
+
+        return contract;
     }
 
     /// <summary>Adds <c>"feature"</c> to a command's UI metadata when it belongs to a preview feature.</summary>
