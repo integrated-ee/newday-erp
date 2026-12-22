@@ -2075,7 +2075,7 @@ next command (CLAUDE.md). Arguments are in brackets.
 | `standard-cost.too-many-items` | `itemNos` | At most 500 items per roll-up | — |
 | `item.specific-needs-tracking` | `costingMethod` | `specific` needs lot or serial tracking | — |
 | `item.standard-cost-missing` | `lines[i].itemNo` or `orderNo` | A standard item has an active standard | `standard-cost.activate` |
-| `item.cycle-method` | `costingMethod` (args `cycle`) | A cycle member stays `average` | — |
+| `item.cycle-method` | `costingMethod`; `to` for `item.change-costing-method` (args `item`, `cycle`) | A cycle member stays `average` | — |
 | `item.method-change-not-supported` | `to` (args `from`, `to`) | Only average → FIFO | — |
 | `item.moved-since-method-change` | `itemNo` | The change is reversed only before the next movement | — |
 | `item.lot-attributes-need-lots` | `lotAttributes` | Lot attributes need lot tracking | — |
