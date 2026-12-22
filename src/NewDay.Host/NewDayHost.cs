@@ -133,7 +133,7 @@ public static partial class NewDayHost
                 .WithOrigins(origins)
                 .AllowAnyMethod()
                 .AllowAnyHeader()
-                .WithExposedHeaders(HeaderNames.WWWAuthenticate, HeaderNames.Location, ReadPaths.NextPageHeader, ReadPaths.QuerySummaryHeader)
+                .WithExposedHeaders(HeaderNames.WWWAuthenticate, HeaderNames.Location, HeaderNames.RetryAfter, ReadPaths.NextPageHeader, ReadPaths.QuerySummaryHeader)
                 .SetPreflightMaxAge(TimeSpan.FromHours(1))));
         }
 
