@@ -70,7 +70,7 @@ internal static class ProjectHandlers
             0m,
             0m,
             1);
-        CheckContent(draft, currency, checkTasks: true, checkBudget: true, checkPlan: true, checkPrices: true, checkDimensions: true, reads, errors);
+        CheckContent(draft, stored: null, currency, checkTasks: true, checkBudget: true, checkPlan: true, checkPrices: true, checkDimensions: true, reads, errors);
 
         if (codeValid && reads.Use<ProjectState, bool>(ProjectStreams.Project(company, c.ProjectCode), s => s is not null))
         {
@@ -130,6 +130,7 @@ internal static class ProjectHandlers
         };
         CheckContent(
             next,
+            state,
             currency,
             checkTasks: c.Tasks is not null,
             checkBudget: c.Budget is not null || c.Tasks is not null,
@@ -267,9 +268,17 @@ internal static class ProjectHandlers
         }
     }
 
-    /// <summary>Checks a project's tasks, budget, billing plan, resource prices, dates and dimensions.</summary>
+    /// <summary>
+    /// Checks a project's tasks, budget, billing plan, resource prices, dates and dimensions. On a change (<paramref name="stored"/>
+    /// given) a line is checked only when it changed against the stored ones (#360 item 2, <see cref="Changed{T}"/>): a line
+    /// sent back as stored is not checked again, so a resource or dimension value that no longer exists does not refuse an
+    /// Edit that never touched it. What holds for a list as a whole is always checked: at least one task, unique task and plan
+    /// line codes, one price per resource, a dimension once, the plan by billing method, and every budget line's task among
+    /// the project's tasks.
+    /// </summary>
     private static void CheckContent(
         ProjectState p,
+        ProjectState? stored,
         Currency currency,
         bool checkTasks,
         bool checkBudget,
@@ -287,6 +296,7 @@ internal static class ProjectHandlers
             }
 
             var codes = new HashSet<string>(StringComparer.Ordinal);
+            var changed = Changed(p.Tasks, stored?.Tasks);
             for (var i = 0; i < p.Tasks.Count; i++)
             {
                 var task = p.Tasks[i];
@@ -297,7 +307,7 @@ internal static class ProjectHandlers
                     continue;
                 }
 
-                if (!ProjectRules.IsCode(task.Code))
+                if (changed[i] && !ProjectRules.IsCode(task.Code))
                 {
                     errors.Add(new TypedError(ProjectErrors.TaskCodeInvalid, $"'{task.Code}' is not a valid task code.", path + ".code", "code-format"));
                 }
@@ -306,7 +316,7 @@ internal static class ProjectHandlers
                     errors.Add(new TypedError(ProjectErrors.TaskDuplicate, $"Task {task.Code} is given twice.", path + ".code", "task-unique"));
                 }
 
-                if (ProjectRules.IsBlank(task.Name))
+                if (changed[i] && ProjectRules.IsBlank(task.Name))
                 {
                     errors.Add(new TypedError(ProjectErrors.TaskNameRequired, "A task needs a name.", path + ".name", "name-required"));
                 }
@@ -316,6 +326,7 @@ internal static class ProjectHandlers
         if (checkBudget)
         {
             var tasks = p.Tasks.Where(t => t is not null).Select(t => t.Code).ToHashSet(StringComparer.Ordinal);
+            var changed = Changed(p.Budget, stored?.Budget);
             for (var i = 0; i < p.Budget.Count; i++)
             {
                 var line = p.Budget[i];
@@ -326,9 +337,15 @@ internal static class ProjectHandlers
                     continue;
                 }
 
+                // The project's own tasks, on every line: a task removed by this change takes its budget lines with it.
                 if (!tasks.Contains(line.TaskCode ?? ""))
                 {
                     errors.Add(new TypedError(ProjectErrors.BudgetTaskNotFound, $"The project has no task '{line.TaskCode}'.", path + ".taskCode", "budget-task-exists"));
+                }
+
+                if (!changed[i])
+                {
+                    continue;
                 }
 
                 if (line.ResourceId is { } resource && !ProjectRules.ResourceExists(resource, reads))
@@ -373,11 +390,12 @@ internal static class ProjectHandlers
             }
 
             var codes = new HashSet<string>(StringComparer.Ordinal);
+            var changed = Changed(p.BillingPlan, stored?.BillingPlan);
             for (var i = 0; i < p.BillingPlan.Count; i++)
             {
                 var line = p.BillingPlan[i];
                 var path = FormattableString.Invariant($"billingPlan[{i}]");
-                if (line is null || !ProjectRules.IsCode(line.Code))
+                if (line is null || (changed[i] && !ProjectRules.IsCode(line.Code)))
                 {
                     errors.Add(new TypedError(ProjectErrors.PlanLineCodeInvalid, $"'{line?.Code}' is not a valid plan line code.", path + ".code", "code-format"));
                     continue;
@@ -386,6 +404,11 @@ internal static class ProjectHandlers
                 if (!codes.Add(line.Code))
                 {
                     errors.Add(new TypedError(ProjectErrors.PlanLineDuplicate, $"Plan line {line.Code} is given twice.", path + ".code", "plan-line-unique"));
+                }
+
+                if (!changed[i])
+                {
+                    continue;
                 }
 
                 if (ProjectRules.IsBlank(line.Description))
@@ -407,6 +430,7 @@ internal static class ProjectHandlers
         if (checkPrices)
         {
             var seen = new HashSet<Guid>();
+            var changed = Changed(p.ResourcePrices, stored?.ResourcePrices);
             for (var i = 0; i < p.ResourcePrices.Count; i++)
             {
                 var price = p.ResourcePrices[i];
@@ -420,12 +444,12 @@ internal static class ProjectHandlers
                 {
                     errors.Add(new TypedError(ProjectErrors.ResourcePriceDuplicate, $"Resource {price.ResourceId:D} has two prices.", path + ".resourceId", "resource-price-unique"));
                 }
-                else if (!ProjectRules.ResourceExists(price.ResourceId, reads))
+                else if (changed[i] && !ProjectRules.ResourceExists(price.ResourceId, reads))
                 {
                     errors.Add(ProjectRules.ResourceNotFound(price.ResourceId, path + ".resourceId"));
                 }
 
-                if (!ProjectRules.IsUnitAmount(price.UnitPrice))
+                if (changed[i] && !ProjectRules.IsUnitAmount(price.UnitPrice))
                 {
                     errors.Add(new TypedError(ProjectErrors.ResourcePriceInvalid, "A unit price must be 0 or more, with at most 6 decimals.", path + ".unitPrice", "unit-price-valid"));
                 }
@@ -439,8 +463,53 @@ internal static class ProjectHandlers
 
         if (checkDimensions && p.Dimensions.Count > 0)
         {
-            errors.AddRange(DimensionSets.Resolve(reads.Context.Company, p.Dimensions, "dimensions", reads).Errors);
+            // The set is resolved whole; what it says about a value sent back as stored (its dimension or value no longer
+            // exists) is left out. A dimension given twice is the set's, whichever value changed.
+            var changed = Changed(p.Dimensions, stored?.Dimensions);
+            errors.AddRange(DimensionSets.Resolve(reads.Context.Company, p.Dimensions, "dimensions", reads).Errors
+                .Where(e => e.Code == FinanceErrors.DimensionSetDuplicateDimension || LineIndex(e.Field, "dimensions") is not { } i || i >= changed.Length || changed[i]));
         }
+    }
+
+    /// <summary>
+    /// Which of the <paramref name="lines"/> changed against the <paramref name="stored"/> ones (#360 item 2): a line equal in
+    /// value to a stored line not matched yet is unchanged; any other line (edited, added, or a second copy of a stored line)
+    /// changed. Lines are records of values, so 40 equals 40.00, and a line keeps counting as unchanged when another line is
+    /// removed before it or the lines are reordered. Without stored lines (a new project) every line changed.
+    /// </summary>
+    private static bool[] Changed<T>(IReadOnlyList<T> lines, IReadOnlyList<T>? stored)
+        where T : class
+    {
+        var unmatched = new List<T>(stored ?? []);
+        var changed = new bool[lines.Count];
+        for (var i = 0; i < lines.Count; i++)
+        {
+            var at = lines[i] is { } line ? unmatched.IndexOf(line) : -1;
+            if (at < 0)
+            {
+                changed[i] = true;
+            }
+            else
+            {
+                unmatched.RemoveAt(at);
+            }
+        }
+
+        return changed;
+    }
+
+    /// <summary>The line index in an error's field <c>{list}[{index}]…</c>, or null for a field that names no line of the list.</summary>
+    private static int? LineIndex(string? field, string list)
+    {
+        if (field is null || !field.StartsWith(list + "[", StringComparison.Ordinal))
+        {
+            return null;
+        }
+
+        var end = field.IndexOf(']', list.Length + 1);
+        return end > list.Length + 1 && int.TryParse(field.AsSpan(list.Length + 1, end - list.Length - 1), NumberStyles.None, CultureInfo.InvariantCulture, out var index)
+            ? index
+            : null;
     }
 
     private static ProjectState WithTotals(ProjectState p, Currency currency) => p with
