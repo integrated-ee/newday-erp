@@ -16,6 +16,7 @@
 #      between): the merge is tried again and goes through. git 2.43 (as in the dotnet/sdk:10.0 image) says
 #      "Unable to write index" there, exits 1 and leaves a MERGE_HEAD without having merged anything, which the
 #      script before #892 took for a merge and committed without main's changes; 2.50 refuses the merge outright.
+#      The script undoes that MERGE_HEAD with git merge --abort and says so; when git left none, it aborts nothing.
 #   4. Another git command takes index.lock while the contracts regenerate and lets go 2 s later: git add waits.
 #   5. index.lock stays: with MERGE_MAIN_LOCK_WAIT=2 the script stops after 2 s with the merge in progress, names
 #      the lock and leaves it where it is.
@@ -24,6 +25,16 @@
 #   7. main deleted a toy snapshot that its generator no longer writes and that the branch changed: it is removed
 #      (git rm); a generated file with a space in its name is taken from main.
 #   8. A conflict outside the generated files: listed, the merge left in progress, nothing regenerated or built.
+#   9. A person's merge of another branch lands while git merge waits for index.lock (it is made under the lock with
+#      its own index, which then takes the place of the worktree's): the script stops, says that a merge it did not
+#      start is in progress, and leaves that merge as it is. The script before this check took it for its own merge
+#      of main, committed it and exited 0.
+#  10. git merge loses index.lock to a person's git merge (a fake git stands between): of another branch, or of the
+#      same main commit with the conflicts resolved, so that only the staged files tell it from git 2.43's MERGE_HEAD.
+#      The script never aborts it: it stops and says so. The script before this check aborted it with
+#      git merge --abort, which throws away what the merge staged, and committed its own merge.
+#  11. --no-build, then a run with --push: main is already merged, so that run builds before it pushes, and does not
+#      push when the build fails. Before this check it pushed the merge unbuilt.
 # Run from a clone: bash tools/test-merge-main.sh [merge-main.sh to check, default tools/merge-main.sh]
 # (an older copy, e.g. git show <commit>:tools/merge-main.sh > /some/file, shows how that version fared).
 set -euo pipefail
@@ -66,7 +77,8 @@ bin="$tmp/bin"
 mkdir -p "$bin"
 # dotnet: --list-sdks for the script's .NET root; the contract drift tests write contracts/ from src/ and the toy
 # snapshots, as the real ones do (NEWDAY_UPDATE_CONTRACTS=1), or check them; FAKE_HOLD_LOCK=<seconds>|stay makes the writing run take index.lock as
-# another git command would, and let go after that many seconds or never; the build only records that it ran.
+# another git command would, and let go after that many seconds or never; the build records that it ran and fails
+# when FAKE_BUILD_FAIL is set.
 cat > "$bin/dotnet" <<'EOF'
 #!/usr/bin/env bash
 set -euo pipefail
@@ -89,7 +101,9 @@ case "${1:-}" in
       done
     fi
     echo "Passed: 3" ;;
-  build) echo "Build succeeded." ;;
+  build)
+    [ -z "${FAKE_BUILD_FAIL:-}" ] || { echo "error CS0001: the fake build fails"; exit 1; }
+    echo "Build succeeded." ;;
   *) echo "fake dotnet: unexpected: $*" >&2; exit 2 ;;
 esac
 EOF
@@ -195,6 +209,8 @@ merged() {
   [ "$code" -eq 0 ] || want "exit code $code, expected 0"
   if git -C "$w" rev-parse -q --verify MERGE_HEAD > /dev/null; then want "the merge is still in progress"; fi
   [ "$(git -C "$w" rev-parse -q --verify HEAD^2 || true)" = "$(git -C "$w" rev-parse origin/main)" ] || want "HEAD is not a merge of origin/main"
+  [ "$(git -C "$w" log -1 --format=%s)" = "Merge remote-tracking branch 'origin/main' into feature" ] \
+    || want "the merge's message is not the usual one: $(git -C "$w" log -1 --format=%s)"
   [ "$(git -C "$w" show HEAD:src/a.txt)" = "a: feature" ] || want "the branch's src/a.txt is lost"
   [ "$(git -C "$w" show HEAD:src/b.txt)" = "b: main" ] || want "main's src/b.txt is missing"
   for f in openapi ui-metadata mcp-tools; do
@@ -247,6 +263,7 @@ if [ "${1:-}" = merge ] && [ "${2:-}" = --no-ff ] && [ ! -e "$FAKE_RACE_DONE" ];
   lock="$("$REAL_GIT" rev-parse --git-path index).lock"
   : > "$lock"
   "$REAL_GIT" "$@" && code=0 || code=$?
+  if "$REAL_GIT" rev-parse -q --verify MERGE_HEAD > /dev/null; then : > "$FAKE_RACE_DONE.stray"; fi
   rm -f "$lock"
   exit "$code"
 fi
@@ -261,7 +278,14 @@ case_env=""
 [ -e "$d/race-done" ] || want "the fake git never took the lock"
 merged "$d"
 grep -q 'git merge waits for it' "$d/out" || want "it did not say that git merge waited for the lock"
-report "index.lock taken just as git merge starts: the merge is tried again (git 2.43's MERGE_HEAD undone) and goes through" "$d"
+if [ -e "$d/race-done.stray" ]; then
+  stray="git left a MERGE_HEAD, undone and said"
+  grep -q 'undoing that with git merge --abort' "$d/out" || want "git left a MERGE_HEAD and the script did not say that it undid it"
+else
+  stray="git left no MERGE_HEAD, nothing aborted"
+  if grep -q 'git merge --abort' "$d/out"; then want "git left no MERGE_HEAD, yet the script aborted a merge"; fi
+fi
+report "index.lock taken just as git merge starts: the merge is tried again and goes through ($stray)" "$d"
 
 # 4.
 d="$tmp/lock-while-regenerating"
@@ -335,5 +359,127 @@ grep -qx '  src/a.txt' "$d/out" || want "it did not list src/a.txt"
 git -C "$d/wt" rev-parse -q --verify MERGE_HEAD > /dev/null || want "the merge is not left in progress"
 if grep -qE '^dotnet (test|build)' "$d/calls"; then want "it regenerated or built"; fi
 report "a conflict outside the generated files: listed, merge left in progress, nothing regenerated or built" "$d"
+
+# person_branch <dir>: the branch "other" in <dir>/wt, feature plus other.txt, made without touching that worktree.
+person_branch() {
+  git -C "$1/wt" worktree add -q -b other "$1/other" feature
+  echo 'other: person' > "$1/other/other.txt"
+  git -C "$1/other" add other.txt
+  git -C "$1/other" commit -q -m "other adds other.txt"
+  git -C "$1/wt" worktree remove "$1/other"
+}
+# left_alone <dir> <head> <merge head>: the script stopped with code 1, said that a merge it did not start is in
+# progress, committed and built nothing, and that merge is still in progress.
+left_alone() {
+  local w="$1/wt"
+  [ "$code" -eq 1 ] || want "exit code $code, expected 1"
+  grep -q 'a merge that this script did not start is in progress' "$1/out" || want "it did not say that a merge it did not start is in progress"
+  [ "$(git -C "$w" rev-parse HEAD)" = "$2" ] || want "HEAD moved: $(git -C "$w" log -1 --format=%s)"
+  [ "$(git -C "$w" rev-parse -q --verify MERGE_HEAD || true)" = "$3" ] || want "the person's merge is no longer in progress"
+  if built "$1"; then want "it built"; fi
+}
+
+# 9.
+d="$tmp/person-merges-during-wait"
+new_sandbox "$d"
+person_branch "$d"
+w="$d/wt"
+head_before=$(git -C "$w" rev-parse HEAD)
+lock=$(lock_of "$w")
+: > "$lock"
+(
+  sleep 2
+  # The person's git merge holds index.lock: it writes a new index and puts it in place of the old one, then lets go.
+  cp "${lock%.lock}" "$d/person.index" \
+    && (cd "$w" && GIT_INDEX_FILE="$d/person.index" git merge -q --no-ff --no-commit other) > "$d/person.out" 2>&1 \
+    && mv "$d/person.index" "${lock%.lock}" \
+    || echo "the person's merge failed" > "$d/person.failed"
+  rm -f "$lock"
+) &
+person=$!
+case_env="MERGE_MAIN_LOCK_WAIT=30"
+run "$d"
+case_env=""
+wait "$person" || true
+[ ! -e "$d/person.failed" ] || want "the person's merge failed: $(cat "$d/person.out")"
+grep -q 'git merge waits for it' "$d/out" || want "it did not say that git merge waited for the lock"
+left_alone "$d" "$head_before" "$(git -C "$w" rev-parse other)"
+git -C "$w" diff --cached --name-only | grep -qx 'other.txt' || want "what the person's merge staged is gone"
+report "a person's merge of another branch lands while git merge waits for index.lock: stops, leaves that merge alone" "$d"
+
+# 10.
+# The first "git merge --no-ff" loses index.lock to a person's git merge of $FAKE_PERSON_MERGES (with -X $FAKE_PERSON_X
+# when set), which still holds the lock for a second after the merge fails on it, as git 2.50 fails; every other call
+# goes to the real git.
+person_git() {
+  mkdir -p "$1/gitbin"
+  cat > "$1/gitbin/git" <<'EOF'
+#!/usr/bin/env bash
+if [ "${1:-}" = merge ] && [ "${2:-}" = --no-ff ] && [ ! -e "$FAKE_RACE_DONE" ]; then
+  "$REAL_GIT" merge -q --no-ff --no-commit ${FAKE_PERSON_X:+-X "$FAKE_PERSON_X"} "$FAKE_PERSON_MERGES" > "$FAKE_RACE_DONE" 2>&1
+  lock="$("$REAL_GIT" rev-parse --git-path index).lock"
+  : > "$lock"
+  (sleep 1; rm -f "$lock") > /dev/null 2>&1 < /dev/null &
+  echo "fatal: Unable to write index." >&2
+  exit 128
+fi
+exec "$REAL_GIT" "$@"
+EOF
+  chmod +x "$1/gitbin/git"
+}
+d="$tmp/person-merges-other-at-merge"
+new_sandbox "$d"
+person_branch "$d"
+person_git "$d"
+w="$d/wt"
+head_before=$(git -C "$w" rev-parse HEAD)
+case_path="$d/gitbin:"
+case_env="REAL_GIT=$(command -v git) FAKE_RACE_DONE=$d/race-done FAKE_PERSON_MERGES=other"
+run "$d"
+case_path=""
+case_env=""
+[ -e "$d/race-done" ] || want "the fake git never ran the person's merge"
+left_alone "$d" "$head_before" "$(git -C "$w" rev-parse other)"
+git -C "$w" diff --cached --name-only | grep -qx 'other.txt' || want "what the person's merge staged is gone"
+if grep -q 'undoing that' "$d/out"; then want "it said that it aborts the merge"; fi
+report "git merge loses index.lock to a person's merge of another branch: not aborted, stops, leaves it alone" "$d"
+
+d="$tmp/person-merges-main-at-merge"
+new_sandbox "$d"
+person_git "$d"
+w="$d/wt"
+head_before=$(git -C "$w" rev-parse HEAD)
+case_path="$d/gitbin:"
+case_env="REAL_GIT=$(command -v git) FAKE_RACE_DONE=$d/race-done FAKE_PERSON_MERGES=origin/main FAKE_PERSON_X=theirs"
+run "$d"
+case_path=""
+case_env=""
+[ -e "$d/race-done" ] || want "the fake git never ran the person's merge"
+left_alone "$d" "$head_before" "$(git -C "$w" rev-parse origin/main)"
+[ -z "$(git -C "$w" ls-files -u)" ] || want "the person's merge left unmerged files: the case is not the one meant"
+git -C "$w" diff --cached --name-only | grep -qx 'src/b.txt' || want "what the person's merge staged is gone"
+if grep -q 'undoing that' "$d/out"; then want "it said that it aborts the merge"; fi
+report "git merge loses index.lock to a person's resolved merge of the same main commit: not aborted, stops" "$d"
+
+# 11.
+d="$tmp/no-build-then-push"
+new_sandbox "$d"
+run "$d" --no-build
+merged "$d"
+if built "$d"; then want "the --no-build run built"; fi
+: > "$d/calls"
+case_env="FAKE_BUILD_FAIL=1"
+run "$d" --push
+case_env=""
+[ "$code" -eq 1 ] || want "with a failing build: exit code $code, expected 1"
+built "$d" || want "with a failing build: it did not build"
+if git -C "$d/origin.git" rev-parse -q --verify refs/heads/feature > /dev/null; then want "with a failing build: it pushed"; fi
+: > "$d/calls"
+run "$d" --push
+[ "$code" -eq 0 ] || want "exit code $code, expected 0"
+built "$d" || want "it did not build before the push"
+[ "$(git -C "$d/origin.git" rev-parse -q --verify refs/heads/feature || true)" = "$(git -C "$d/wt" rev-parse HEAD)" ] \
+  || want "the merge is not pushed"
+report "--no-build, then --push: built before the push, and not pushed when the build fails" "$d"
 
 if [ "$failures" -eq 0 ]; then echo "test-merge-main: all passed"; else echo "test-merge-main: $failures failed"; exit 1; fi

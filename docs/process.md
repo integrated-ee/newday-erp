@@ -129,9 +129,12 @@ too. It pushes only with `--push`. `.gitattributes` marks the generated files `m
 built-in git driver; no local configuration needed), so git never writes conflict markers into
 them. `--no-build` does all of that except the Release build, for when the machine must stay quiet:
 it commits the merge, says at the end that the build is still to do, and never pushes
-(`--no-build --push` is refused); build, then push. Its git commands that write the index wait
-while another git command holds `index.lock`, for up to `MERGE_MAIN_LOCK_WAIT` seconds (default
-60), then stop and name the lock; the script never removes a lock (#892).
+(`--no-build --push` is refused); a later run with `--push` finds main merged and builds before it
+pushes. Its git commands that write the index wait while another git command holds `index.lock`,
+for up to `MERGE_MAIN_LOCK_WAIT` seconds (default 60), then stop and name the lock; the script never
+removes a lock (#892). It merges the commit `origin/main` named when it fetched, and a merge it did
+not start (a person's, another agent's) is never taken for its own, committed or aborted: it stops
+and leaves it as it is.
 `tools/test-merge-main.sh` checks the script on throwaway repositories with fake `dotnet`, `npm`
 and `python3`.
 
