@@ -150,8 +150,9 @@ What is built of increment M2 (spec [manufacturing](../../specs/manufacturing.md
   opposites, output out as `fixed`; an output whose serial has left stock is refused `stock.insufficient` on
   `documentNo` with arg `serial`; when the fixed take's value V differs from the posted X, the difference X − V posts
   to WIP with the order's reference and is an extra cost line, no item and no output, on the reversal's movement row,
-  so the order's WIP stays charged minus attributed: review M4, spec erratum E18; it is decided per line: a standard
-  item's line differs only by its own rounding, which goes to the item's adjustment account (MF374); the row also says what
+  so the order's WIP stays charged minus attributed: review M4, spec erratum E18; it is decided per line, so parts
+  that add up to zero are posted too: a standard item's line differs only by its own rounding, which goes to the item's
+  adjustment account (MF374); the row also says what
   each stock line took, `StockValues`, #910). The posting record keeps its non-inventory journal lines as `ProductionEntryLine`s
   (account, amount, dimensions, description, cost object) so the reversal negates them exactly. Each posting appends `production.posted` to the order stream, saves the posting
   record and the next **production movement row** (`production-movement/{company}:{order}:{version}`) and its

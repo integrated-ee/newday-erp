@@ -797,9 +797,10 @@ internal static class ProductionPostings
         var inventory = moved?.Lines.Select(l => l.InventoryLine(posting.DocumentNo, currency)).ToList() ?? [];
         var difference = -(entry.Sum(l => l.Amount.Amount) + inventory.Sum(l => l.Amount.Amount));
         IReadOnlyList<ProductionPostedLine> rowLines = negated;
-        if (difference != 0m && moved is { Lines.Count: > 0 })
+        if (moved is { Lines.Count: > 0 })
         {
-            // Decided per line. A standard line differs by its own rounding, which goes to its item's adjustment account.
+            // Decided per line, not on the total: parts that add up to zero are posted too. A standard line differs by its own
+            // rounding, which goes to its item's adjustment account.
             foreach (var rounding in moved.Lines.Where(l => l.Difference != 0m && l.AdjustmentAccount != wip).GroupBy(l => l.AdjustmentAccount, StringComparer.Ordinal))
             {
                 var amount = rounding.Sum(l => l.Difference);
