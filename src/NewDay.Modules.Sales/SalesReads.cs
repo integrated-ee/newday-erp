@@ -130,8 +130,10 @@ internal static class SalesReads
                             ["registrationNumber"] = "registrationNumber",
                             ["vatNumber"] = "vatNumber",
                             ["address"] = "address",
+                            ["street2"] = "street2",
                             ["postalCode"] = "postalCode",
                             ["city"] = "city",
+                            ["region"] = "region",
                             ["countryCode"] = "countryCode",
                             ["email"] = "email",
                             ["phone"] = "phone",
@@ -268,7 +270,9 @@ internal static class SalesReads
             customer.City,
             customer.CountryCode,
             customer.LanguageCode,
-            customer.Blocked));
+            customer.Blocked,
+            customer.Street2,
+            customer.Region));
     }
 
     private static async Task<RecordSnapshot?> ReadInvoiceAsync(ReadScope scope, string id, CancellationToken cancellationToken)
@@ -305,7 +309,9 @@ internal static class SalesReads
             i.Customer?.City,
             i.Customer?.CountryCode,
             i.IssuedNo,
-            i.DueDateRule));
+            i.DueDateRule,
+            i.Customer?.Street2,
+            i.Customer?.Region));
     }
 
     private static async Task<RecordSnapshot?> ReadCreditMemoAsync(ReadScope scope, string id, CancellationToken cancellationToken)
@@ -350,7 +356,9 @@ internal static class SalesReads
             invoiceIssuedNo,
             m.OriginalInvoiceNo,
             m.OriginalInvoiceDate,
-            state.ReversedOn));
+            state.ReversedOn,
+            m.Customer?.Street2,
+            m.Customer?.Region));
     }
 
     private static async Task<QueryPage> CustomerListAsync(ReadScope scope, QueryRequest request, CancellationToken cancellationToken)

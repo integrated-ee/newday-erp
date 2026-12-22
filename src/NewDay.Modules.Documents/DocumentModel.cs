@@ -1,3 +1,4 @@
+using NewDay.Kernel;
 using NewDay.Modules.Finance;
 using NewDay.Modules.Sales;
 
@@ -51,7 +52,7 @@ public sealed record DocumentBankAccount(string Iban, string? BankName, string? 
 /// <param name="City">The city, or null.</param>
 /// <param name="Region">The region, or null.</param>
 /// <param name="CountryCode">The country (ISO 3166-1 alpha-2), or null.</param>
-public sealed record DocumentAddress(string? Street, string? Street2, string? PostalCode, string? City, string? Region, string? CountryCode); // stub for tests (#503)
+public sealed record DocumentAddress(string? Street, string? Street2, string? PostalCode, string? City, string? Region, string? CountryCode);
 
 /// <summary>
 /// The buyer on a document: the party snapshot the posted document carries (spec <c>docs/specs/party-snapshot.md</c>),
@@ -62,11 +63,11 @@ public sealed record DocumentAddress(string? Street, string? Street2, string? Po
 /// <param name="Name">The name as posted.</param>
 /// <param name="RegistrationNumber">The registry code at posting, or null.</param>
 /// <param name="VatNumber">The VAT number at posting, or null.</param>
-/// <param name="Address">The address at posting, or null.</param>
+/// <param name="Address">The address at posting, as one text to print: the line composed then, else the address as entered; or null.</param>
 /// <param name="Version">The customer record version the snapshot was taken from, or null without a snapshot.</param>
 /// <param name="AddressParts">The address by its parts, or null when the snapshot has no address value besides the street, or is erased.</param>
 public sealed record DocumentParty(Guid Id, string Name, string? RegistrationNumber, string? VatNumber, string? Address, long? Version,
-    DocumentAddress? AddressParts = null); // stub for tests (#503)
+    DocumentAddress? AddressParts = null);
 
 /// <summary>One line of a sales document, in the document currency.</summary>
 /// <param name="LineNo">The position, from 1.</param>
@@ -328,7 +329,29 @@ public static partial class SalesDocumentModels
     /// <summary>The buyer from the posted snapshot; without one (posted before #247) the posted name and nothing else.</summary>
     private static DocumentParty Party(Guid customerId, string postedName, PartySnapshot? snapshot) => snapshot is null
         ? new DocumentParty(customerId, postedName, null, null, null, null)
-        : new DocumentParty(customerId, snapshot.Name, Text(snapshot.RegistrationNumber), Text(snapshot.VatNumber), Text(snapshot.Address), snapshot.Version);
+        : new DocumentParty(
+            customerId,
+            snapshot.Name,
+            Text(snapshot.RegistrationNumber),
+            Text(snapshot.VatNumber),
+            Text(snapshot.PrintedAddress) ?? Text(snapshot.Address),
+            snapshot.Version,
+            AddressParts(snapshot));
+
+    /// <summary>
+    /// The buyer's address by its parts, or null when the street line is its only value (docs/specs/invoice-logo-and-address.md
+    /// decision A9). Also null when any text of the address reads as erased (decision A11): each erased part would read
+    /// "[erased]", so what is built from the parts would repeat it; the one text says it once.
+    /// </summary>
+    private static DocumentAddress? AddressParts(PartySnapshot snapshot)
+    {
+        var parts = new DocumentAddress(
+            Text(snapshot.Address), Text(snapshot.Street2), Text(snapshot.PostalCode), Text(snapshot.City), Text(snapshot.Region), Text(snapshot.CountryCode));
+        string?[] besidesTheStreet = [parts.Street2, parts.PostalCode, parts.City, parts.Region, parts.CountryCode];
+        return besidesTheStreet.All(p => p is null) || besidesTheStreet.Append(parts.Street).Append(snapshot.PrintedAddress).Contains(ErasedPersonalData.Placeholder)
+            ? null
+            : parts;
+    }
 
     private static DocumentLine[] Lines(IReadOnlyList<PostedSalesLine> lines, decimal sign) =>
         [.. lines.Select(l => new DocumentLine(l.LineNo, SalesLineText.Display(l.Description, l.PersonText), sign * l.Quantity, l.UnitPrice, sign * l.Amount, l.TaxCategory, l.TaxRate, sign * l.TaxAmount, l.PersonText is null ? null : l.Description, l.PersonText))];

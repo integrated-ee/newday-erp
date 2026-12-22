@@ -95,8 +95,8 @@ public sealed record CustomerView(
     [Label("en", "Country"), Label("et", "Riik")] string? CountryCode = null,
     [Label("en", "Language"), Label("et", "Keel")] string? LanguageCode = null,
     [Label("en", "Blocked"), Label("et", "Blokeeritud")] bool Blocked = false,
-    string? Street2 = null, // stub for tests (#503)
-    string? Region = null); // stub for tests (#503)
+    [Label("en", "Address line 2"), Label("et", "Aadressi 2. rida")] string? Street2 = null,
+    [Label("en", "Region"), Label("et", "Maakond")] string? Region = null);
 
 /// <summary>One line of a posted sales document as its record shows it.</summary>
 /// <param name="LineNo">The line's position, from 1.</param>
@@ -141,7 +141,7 @@ public sealed record SalesDocumentLineView(
 /// <param name="TotalAccounting">The total in the base currency (the receivables line).</param>
 /// <param name="CustomerRegistrationNumber">The customer's registration number as the document names it (its party snapshot); null when it had none or the document was posted before snapshots (shown as "—").</param>
 /// <param name="CustomerVatNumber">The customer's VAT number as the document names it; null when none or no snapshot.</param>
-/// <param name="CustomerAddress">The customer's address as the document names it; null when none or no snapshot.</param>
+/// <param name="CustomerAddress">The customer's address (the street line, or the whole address as one text) as the document names it; null when none or no snapshot.</param>
 /// <param name="CustomerVersion">The customer record's version the snapshot was taken from; null when no snapshot.</param>
 /// <param name="CustomerPostalCode">The customer's postal code as the document names it (its party snapshot); null when none or no snapshot (spec slice-4/parties decision 6).</param>
 /// <param name="CustomerCity">The customer's city as the document names it; null when none or no snapshot.</param>
@@ -179,8 +179,8 @@ public sealed record SalesInvoiceView(
     [Label("en", "Customer country"), Label("et", "Kliendi riik")] string? CustomerCountryCode = null,
     [Label("en", "Issued no."), Label("et", "Väljastatud nr"), Importance(FieldImportance.Primary)] string? IssuedNo = null,
     [Label("en", "Due date rule"), Label("et", "Maksetähtaja reegel"), Hidden] string? DueDateRule = null,
-    string? CustomerStreet2 = null, // stub for tests (#503)
-    string? CustomerRegion = null); // stub for tests (#503)
+    [Label("en", "Customer address line 2"), Label("et", "Kliendi aadressi 2. rida")] string? CustomerStreet2 = null,
+    [Label("en", "Customer region"), Label("et", "Kliendi maakond")] string? CustomerRegion = null);
 
 /// <summary>A posted sales credit memo as its record shows it (<c>GET /records/sales-credit-memo/{number}</c>).</summary>
 /// <param name="Number">The credit memo number, e.g. SC-1.</param>
@@ -197,7 +197,7 @@ public sealed record SalesInvoiceView(
 /// <param name="TotalAccounting">The total in the base currency.</param>
 /// <param name="CustomerRegistrationNumber">The customer's registration number as the document names it (its party snapshot); null when it had none or the document was posted before snapshots (shown as "—").</param>
 /// <param name="CustomerVatNumber">The customer's VAT number as the document names it; null when none or no snapshot.</param>
-/// <param name="CustomerAddress">The customer's address as the document names it; null when none or no snapshot.</param>
+/// <param name="CustomerAddress">The customer's address (the street line, or the whole address as one text) as the document names it; null when none or no snapshot.</param>
 /// <param name="CustomerVersion">The customer record's version the snapshot was taken from; null when no snapshot.</param>
 /// <param name="Status"><c>posted</c>, or <c>reversed</c> once a standalone credit memo is reversed: the record's status tag (docs/specs/ui-polish.md U16).</param>
 /// <param name="Reason">Why the invoice was credited, as given with the command; null when none (U13).</param>
@@ -241,8 +241,8 @@ public sealed record SalesCreditMemoView(
     [Label("en", "Original invoice no."), Label("et", "Algse arve nr")] string? OriginalInvoiceNo = null,
     [Label("en", "Original invoice date"), Label("et", "Algse arve kuupäev")] DateOnly? OriginalInvoiceDate = null,
     [Label("en", "Reversed on"), Label("et", "Tühistatud")] DateOnly? ReversedOn = null,
-    string? CustomerStreet2 = null, // stub for tests (#503)
-    string? CustomerRegion = null); // stub for tests (#503)
+    [Label("en", "Customer address line 2"), Label("et", "Kliendi aadressi 2. rida")] string? CustomerStreet2 = null,
+    [Label("en", "Customer region"), Label("et", "Kliendi maakond")] string? CustomerRegion = null);
 
 /// <summary>A row of <see cref="SalesReadNames.CustomerList"/>.</summary>
 /// <param name="Id">The customer id.</param>

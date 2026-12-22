@@ -13,7 +13,7 @@ namespace NewDay.Modules.Finance;
 /// <param name="Name">The party's name.</param>
 /// <param name="RegistrationNumber">The business register code, or null when the party had none.</param>
 /// <param name="VatNumber">The VAT (tax) registration number, or null when the party had none.</param>
-/// <param name="Address">The postal address as one text, as the party record holds it, or null.</param>
+/// <param name="Address">The party record's address: the street line, or an old address in one text; or null.</param>
 /// <param name="Version">The party record's version the values come from.</param>
 /// <param name="PostalCode">The party's postal code, or null when it had none or the document was posted before structured addresses (spec docs/specs/slice-4/parties.md decision 6).</param>
 /// <param name="City">The party's city, or null.</param>
@@ -23,9 +23,12 @@ namespace NewDay.Modules.Finance;
 /// null when it was not set (derived for personal data) or the document was posted before it was recorded (spec
 /// docs/specs/issued-numbers-and-annex-warnings.md IN44). A tax return annex treats only true as a natural person.
 /// </param>
-/// <param name="Street2">The buyer's second address line, or null (spec docs/specs/invoice-logo-and-address.md decision A2).</param>
-/// <param name="Region">The buyer's region, or null.</param>
-/// <param name="PrintedAddress">The address line the document prints, composed at posting; null when <paramref name="Address"/> alone is printed.</param>
+/// <param name="Street2">The buyer's second address line, or null; always null for a vendor, which has none (spec docs/specs/invoice-logo-and-address.md decision A2).</param>
+/// <param name="Region">The buyer's region, or null; always null for a vendor.</param>
+/// <param name="PrintedAddress">
+/// The buyer's address line as the document prints it, composed once at posting (<see cref="BuyerAddresses.Printed"/>); null
+/// when <paramref name="Address"/> alone is printed, for a vendor, and for a document posted before it was kept.
+/// </param>
 [AgentVisible(TrustReasons.CompanyText)]
 public sealed record PartySnapshot(
     [Label("en", "Name"), Label("et", "Nimi")] string Name,
@@ -37,9 +40,9 @@ public sealed record PartySnapshot(
     [Label("en", "City"), Label("et", "Linn")] string? City = null,
     [Label("en", "Country"), Label("et", "Riik")] string? CountryCode = null,
     [Label("en", "Natural person"), Label("et", "Füüsiline isik")] bool? NaturalPerson = null,
-    string? Street2 = null, // stub for tests (#503)
-    string? Region = null, // stub for tests (#503)
-    string? PrintedAddress = null); // stub for tests (#503)
+    [Label("en", "Address line 2"), Label("et", "Aadressi 2. rida")] string? Street2 = null,
+    [Label("en", "Region"), Label("et", "Maakond")] string? Region = null,
+    [Label("en", "Printed address"), Label("et", "Trükitud aadress")] string? PrintedAddress = null);
 
 /// <summary>
 /// Explain fact codes for the party snapshot of a posted document, cited on the document's party line
@@ -63,7 +66,7 @@ public static class PartySnapshotFacts
     [Text("en", "Party VAT number"), Text("et", "Osapoole KMKR number")]
     public const string VatNumber = "party.vat-number";
 
-    /// <summary>The address at posting.</summary>
+    /// <summary>The address at posting, as the document prints it: the composed line, else the address as entered.</summary>
     [FactKind(FactKind.Text)]
     [Text("en", "Party address"), Text("et", "Osapoole aadress")]
     public const string Address = "party.address";
@@ -89,7 +92,7 @@ public static class PartySnapshotFacts
         var facts = new List<ExplainFact> { new(Name, Label(Name), snapshot.Name, document) };
         Add(RegistrationNumber, snapshot.RegistrationNumber);
         Add(VatNumber, snapshot.VatNumber);
-        Add(Address, snapshot.Address);
+        Add(Address, snapshot.PrintedAddress ?? snapshot.Address);
         facts.Add(new(Version, Label(Version), snapshot.Version.ToString(System.Globalization.CultureInfo.InvariantCulture), document));
         return facts;
 

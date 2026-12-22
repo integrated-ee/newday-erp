@@ -2,7 +2,7 @@
   "openapi": "3.1.0",
   "info": {
     "title": "New Day ERP",
-    "version": "sha256:3d35976786639514",
+    "version": "sha256:0f3543817dfc3ba3",
     "description": "Every state change is a typed command. Each command can be simulated before it is executed; both return the same result shape."
   },
   "paths": {
@@ -64882,6 +64882,30 @@
               "et": "Tühjaks jättes on registri- ja KMKR numbrita klient füüsiline isik (tema andmed on isikuandmed). Märgi füüsilisest isikust ettevõtjale."
             }
           },
+          "street2": {
+            "title": "Address line 2",
+            "type": [
+              "string",
+              "null"
+            ],
+            "default": null,
+            "x-labels": {
+              "en": "Address line 2",
+              "et": "Aadressi 2. rida"
+            }
+          },
+          "region": {
+            "title": "Region",
+            "type": [
+              "string",
+              "null"
+            ],
+            "default": null,
+            "x-labels": {
+              "en": "Region",
+              "et": "Maakond"
+            }
+          },
           "commandId": {
             "title": "Command id",
             "description": "Idempotency key: a new UUID for each intent, reused unchanged when the same command is retried.",
@@ -65383,6 +65407,32 @@
               "en": "Left empty, a customer without a registration or VAT number is a natural person (its data is personal data). Set it for a sole trader.",
               "et": "Tühjaks jättes on registri- ja KMKR numbrita klient füüsiline isik (tema andmed on isikuandmed). Märgi füüsilisest isikust ettevõtjale."
             },
+            "x-null-clears": true
+          },
+          "street2": {
+            "title": "Address line 2",
+            "type": [
+              "string",
+              "null"
+            ],
+            "x-labels": {
+              "en": "Address line 2",
+              "et": "Aadressi 2. rida"
+            },
+            "description": "Left out, the stored value is kept; null clears it.",
+            "x-null-clears": true
+          },
+          "region": {
+            "title": "Region",
+            "type": [
+              "string",
+              "null"
+            ],
+            "x-labels": {
+              "en": "Region",
+              "et": "Maakond"
+            },
+            "description": "Left out, the stored value is kept; null clears it.",
             "x-null-clears": true
           },
           "commandId": {

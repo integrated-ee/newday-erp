@@ -10296,6 +10296,20 @@
               "null"
             ]
           },
+          "street2": {
+            "title": "Address line 2",
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "region": {
+            "title": "Region",
+            "type": [
+              "string",
+              "null"
+            ]
+          },
           "commandId": {
             "title": "Command id",
             "description": "Idempotency key: a new UUID for each intent, reused unchanged when the same command is retried.",
@@ -11043,6 +11057,22 @@
               "boolean",
               "null"
             ]
+          },
+          "street2": {
+            "title": "Address line 2",
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "Left out, the stored value is kept; null clears it."
+          },
+          "region": {
+            "title": "Region",
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "Left out, the stored value is kept; null clears it."
           },
           "commandId": {
             "title": "Command id",

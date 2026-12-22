@@ -20,7 +20,8 @@
 (reporting date, party treatment, K27–K57), [company-time-zone](../../specs/slice-4/company-time-zone.md),
 [seller-master-data](../../specs/slice-4/seller-master-data.md), [parties](../../specs/slice-4/parties.md),
 [personal-data](../../specs/slice-4/personal-data.md), [registration-normalisation](../../specs/registration-normalisation.md),
-[party-snapshot](../../specs/party-snapshot.md), [kernel-ids-audit](../../specs/kernel-ids-audit.md) (K3, K4),
+[party-snapshot](../../specs/party-snapshot.md), [invoice-logo-and-address](../../specs/invoice-logo-and-address.md) (A3–A7),
+[kernel-ids-audit](../../specs/kernel-ids-audit.md) (K3, K4),
 [explain-palette-et](../../specs/explain-palette-et.md), [ui-polish](../../specs/ui-polish.md) (U40–U48),
 [list-usability-2](../../specs/list-usability-2.md), [system-modules](../../specs/system-modules.md),
 [auto-pack-updates](../../specs/auto-pack-updates.md) (#505),
@@ -323,6 +324,17 @@ registration number*, *Party VAT number*, *Party address*, *Party record version
 `PartySnapshotFacts.Of` reads it with `CodeTexts.Of`, so the explain fact over the kernel, REST and MCP and the UI's
 `messages.facts` catalogue name a fact the same (`docs/specs/party-snapshot.md` S22–S23, #636).
 
+**The buyer's printed address (#503).** Spec [invoice-logo-and-address](../../specs/invoice-logo-and-address.md),
+decisions A3–A7. `PartySnapshot` also holds a buyer's `Street2`, `Region` and `PrintedAddress`, the address line its
+document prints.
+`BuyerAddresses.Printed` composes the line once, at posting, so a later change of the customer or of the order never
+changes an issued document. The order is the seller's (`CompanySellers.AddressLine`: street, second line, postal code and
+city, region; blank parts left out), then the customer's country code when it differs from the company's country.
+`PrintedAddress` is null, and the document prints `Address` as entered, when there is no other part or when every other
+part already stands in `Address` as whole pieces between commas (a comparison that ignores case; nothing is parsed out of
+the text). It is null for a vendor and for a document posted before #503. `party.address` cites the line the document
+prints: `PrintedAddress`, else `Address`.
+
 **Record existence probe (#745).** Two records declare `RecordReadDefinition.Locate`: `accounting-period` (a row of the
 company's period calendar, a stream outside the record's category: `PeriodAsync`, shared with the read) and
 `tax-treatment-mapping` (only `eu` and `non-eu` are records; a domestic mapping row is not). The other finance records
@@ -440,6 +452,7 @@ Pure helpers other modules call inside their handlers:
 | Fiscal-year period ids are injective over tenant, company and start (K4) | `FiscalYearPeriodIdTests` |
 | The most specific mapping row of the line's direction wins | `TaxCategoryDefaultTests.Invariant_the_most_specific_row_…` |
 | `RegistrationNumbers.Compact`: spacing and casing variants give one form, compacting twice changes nothing, other characters keep their order | `RegistrationNumberCompactTests` |
+| A buyer's printed line is the parts in one order, or the address as entered, and every part can be found in what prints; the seller's line has the same order and no country (#503) | `BuyerAddressTests` |
 | The core names no country | `NewDay.Architecture.Tests/CountryNeutralityTests` |
 
 Scenario tests by area: `CompanyTests`, `CompanyTimeZoneTests` (Z-series), `CompanyDetailsTests` and

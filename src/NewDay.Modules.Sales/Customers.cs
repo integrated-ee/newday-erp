@@ -14,7 +14,7 @@ namespace NewDay.Modules.Sales;
 /// <param name="PaymentTermsDays">Days from the document date to the due date, 0–999; 0 means due on the document date. Left out (null), the customer gets <see cref="SalesDefaults.PaymentTermsDays"/>.</param>
 /// <param name="RegistrationNumber">The business register code; optional.</param>
 /// <param name="VatNumber">The VAT (tax) registration number; optional.</param>
-/// <param name="Address">The postal address as one text; optional.</param>
+/// <param name="Address">The street line of the address, or the whole address as one text; optional. Documents print it followed by the other address parts, unless it already holds them (<see cref="BuyerAddresses.Printed"/>).</param>
 /// <param name="VatTreatment">The VAT treatment; required (the contract requires it; null is refused with <see cref="SalesErrors.CustomerVatTreatmentRequired"/>, spec vat-from-item decision 5). <see cref="PartyVatTreatment.Eu"/> needs a VAT number (T5-T7).</param>
 /// <param name="Email">The e-mail address (one); optional (spec slice-4/parties decision 2).</param>
 /// <param name="Phone">The phone number; optional.</param>
@@ -55,8 +55,8 @@ public sealed record CreateCustomer(
     [Label("en", "Language"), Label("et", "Keel"), Hint("en", "Two-letter ISO language code, e.g. en."), Hint("et", "Kahetäheline ISO keelekood, nt en.")] string? LanguageCode = null,
     [AgentVisible("custom field values a principal of the company entered")] [UnattributedPersonalData("custom field values (spec slice-4/custom-fields): JSON values the company defines, so they can hold a person's data, but the inventory does not walk them yet; erasure and export do not reach them (a later increment)")] [Label("en", "Custom fields"), Label("et", "Lisaväljad"), CustomFields("customer")] CustomValues? Custom = null,
     [Label("en", "Natural person"), Label("et", "Füüsiline isik"), Hint("en", "Left empty, a customer without a registration or VAT number is a natural person (its data is personal data). Set it for a sole trader."), Hint("et", "Tühjaks jättes on registri- ja KMKR numbrita klient füüsiline isik (tema andmed on isikuandmed). Märgi füüsilisest isikust ettevõtjale.")] bool? NaturalPerson = null,
-    string? Street2 = null, // stub for tests (#503)
-    string? Region = null) : Command(CommandId); // stub for tests (#503)
+    [PersonalData("customer", nameof(CustomerId))] [Label("en", "Address line 2"), Label("et", "Aadressi 2. rida")] string? Street2 = null,
+    [PersonalData("customer", nameof(CustomerId))] [Label("en", "Region"), Label("et", "Maakond")] string? Region = null) : Command(CommandId);
 
 /// <summary>Defaults of the sales module until a sales setup record holds them per company (ADR 0009 item 6).</summary>
 public static class SalesDefaults
@@ -78,7 +78,7 @@ public static class SalesDefaults
 /// <param name="PaymentTermsDays">The new payment terms in days (0–999); null for the default of 14 days; left out to keep them.</param>
 /// <param name="RegistrationNumber">The new registration number; null or empty to clear it; left out to keep it.</param>
 /// <param name="VatNumber">The new VAT number; null or empty to clear it; left out to keep it.</param>
-/// <param name="Address">The new address; null or empty to clear it; left out to keep it.</param>
+/// <param name="Address">The new street line, or the whole address as one text; null or empty to clear it; left out to keep it.</param>
 /// <param name="ExpectedVersion">The version the caller edited; when given and not the current one, the command is refused. Null skips the check.</param>
 /// <param name="VatTreatment">The VAT treatment; null (or left out) keeps it. <see cref="PartyVatTreatment.Eu"/> needs a VAT number (spec vat-from-item T5-T7).</param>
 /// <param name="Email">The new e-mail address; null or empty to clear it; left out to keep it (spec slice-4/parties decision 2).</param>
@@ -123,8 +123,8 @@ public sealed record UpdateCustomer(
     [Label("en", "Blocked"), Label("et", "Blokeeritud"), Hint("en", "A blocked customer gets no new invoices; credit memos and payments still work."), Hint("et", "Blokeeritud kliendile ei saa uusi arveid teha; kreeditarved ja maksed toimivad.")] bool? Blocked = null,
     [AgentVisible("custom field values a principal of the company entered")] [UnattributedPersonalData("custom field values (spec slice-4/custom-fields): JSON values the company defines, so they can hold a person's data, but the inventory does not walk them yet; erasure and export do not reach them (a later increment)")] [Label("en", "Custom fields"), Label("et", "Lisaväljad"), CustomFields("customer", Partial = true)] CustomValues? Custom = null,
     [Label("en", "Natural person"), Label("et", "Füüsiline isik"), Hint("en", "Left empty, a customer without a registration or VAT number is a natural person (its data is personal data). Set it for a sole trader."), Hint("et", "Tühjaks jättes on registri- ja KMKR numbrita klient füüsiline isik (tema andmed on isikuandmed). Märgi füüsilisest isikust ettevõtjale.")] Optional<bool?>? NaturalPerson = null,
-    Optional<string?>? Street2 = null, // stub for tests (#503)
-    Optional<string?>? Region = null) : Command(CommandId); // stub for tests (#503)
+    [PersonalData("customer", nameof(CustomerId))] [Label("en", "Address line 2"), Label("et", "Aadressi 2. rida")] Optional<string?>? Street2 = null,
+    [PersonalData("customer", nameof(CustomerId))] [Label("en", "Region"), Label("et", "Maakond")] Optional<string?>? Region = null) : Command(CommandId);
 
 /// <summary>
 /// Sets a customer's master data back to an earlier version, by command: the result is a new version
@@ -159,7 +159,7 @@ public sealed record RestoreCustomerVersion(
 /// <param name="PaymentTermsDays">Payment terms in days.</param>
 /// <param name="RegistrationNumber">The registration number, or null.</param>
 /// <param name="VatNumber">The VAT number, or null.</param>
-/// <param name="Address">The address, or null.</param>
+/// <param name="Address">The street line, or the whole address as one text; or null.</param>
 /// <param name="Version">1 after creation, plus one per change.</param>
 /// <param name="VatTreatment">The VAT treatment in effect; null for a state stored before treatments existed, or for a customer created by an agent, a plugin or the system until a person accepts its proposal: no treatment, never read as domestic (spec vat-from-item decision 5, T35; vat-treatment-person-only decision 4).</param>
 /// <param name="PendingVatTreatment">A proposed treatment awaiting a person's <c>customer.accept-vat-treatment</c>, or null when nothing is pending (spec vat-treatment-person-only decision 9). Never used for posting.</param>
@@ -199,8 +199,8 @@ public sealed record CustomerState(
     bool Blocked = false,
     [AgentVisible("custom field values a principal of the company entered")] [UnattributedPersonalData("custom field values (spec slice-4/custom-fields): JSON values the company defines, so they can hold a person's data, but the inventory does not walk them yet; erasure and export do not reach them (a later increment)")] CustomValues? Custom = null,
     bool? NaturalPerson = null,
-    string? Street2 = null, // stub for tests (#503)
-    string? Region = null) // stub for tests (#503)
+    [PersonalData("customer", nameof(CustomerId))] string? Street2 = null,
+    [PersonalData("customer", nameof(CustomerId))] string? Region = null)
 {
     /// <summary>The customer as the tax category defaulter sees it (spec vat-from-item decisions 11 and 12).</summary>
     public TaxParty TaxParty() =>

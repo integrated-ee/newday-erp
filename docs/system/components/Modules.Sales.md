@@ -13,6 +13,7 @@
 [slice-4/personal-data](../../specs/slice-4/personal-data.md), [vat-from-item](../../specs/vat-from-item.md),
 [vat-treatment-person-only](../../specs/vat-treatment-person-only.md),
 [registration-normalisation](../../specs/registration-normalisation.md), [party-snapshot](../../specs/party-snapshot.md),
+[invoice-logo-and-address](../../specs/invoice-logo-and-address.md) (increment A, #503),
 [issued-numbers-and-annex-warnings](../../specs/issued-numbers-and-annex-warnings.md),
 [standalone-credit-memos](../../specs/standalone-credit-memos.md), [annex-internal-pairs](../../specs/annex-internal-pairs.md),
 [ui-polish](../../specs/ui-polish.md), [list-usability-2](../../specs/list-usability-2.md),
@@ -36,7 +37,10 @@
   still draws its own number, which stays its key; the issued number is what the customer received.
 - **Internal correction mark**: a person asserts that an invoice and its credit memo were never issued to the
   customer, so the tax return annexes leave the pair out.
-- **Party snapshot**: the customer's name, numbers and address as they were when the document posted.
+- **Customer address**: `address` (the street line, or an old address in one text), `street2`, `postalCode`, `city`,
+  `region`, `countryCode`; all optional, none required by another.
+- **Party snapshot**: the customer's name, numbers and address as they were when the document posted, with the address
+  line the document prints.
 - **Invoice draft**: the content of an invoice saved without posting it (#350): only the customer is required. It is
   `draft` until it is posted (through `sales.post-invoice`) or discarded; both ends are final.
 
@@ -158,11 +162,30 @@ Both require a reason. They post nothing.
 | `sales.invoice-draft-list` | query | Open drafts, newest save first; filter customer (no picker); search over customer name and reference. |
 | lookups | `customer`, `sales-invoice` (not credited), `sales-credit-memo` (reversible) | Pickers for forms. |
 
-Views (forms and grids) are JSON in `SalesViews`.
+Views (forms and grids) are JSON in `SalesViews`. The two customer forms have two sections, the command's other fields and
+then *Address* / *Aadress* (#503). A form with sections hides an optional field that it does not place, so a new member of
+`customer.create` or `customer.update` needs a place there; `CustomerFormViewTests` fails until it has one. The *Edit*
+action of `customer` takes its prefill from a list in `SalesReads`, which a new member has to join too.
 
 **Record existence probe (#745).** `customer` says `GuidIds`: its read parses the id as a GUID and keys it in "D"
 format, so the kernel's key-form probe (provenance sources, the activity log's record filter) finds the record by any
 spelling of the GUID, from one state row, never running the full read.
+
+## The buyer's address on a document (#503)
+
+Spec [invoice-logo-and-address](../../specs/invoice-logo-and-address.md), increment A.
+
+- `sales.post-invoice` and `sales.post-standalone-credit-memo` put the six address values into the party snapshot, and
+  `PrintedAddress`, the line the document prints (`BuyerAddresses.Printed`, see [Modules.Finance](Modules.Finance.md)).
+  The company's country, which decides whether the buyer's is printed, comes from the company's state.
+- `sales.post-credit-memo` and `sales.reverse-credit-memo` copy the snapshot of the document they are about, so they
+  carry the same line after the customer has moved.
+- `street2` and `region` are personal data like `city`: sealed in the commands, the customer's record and the snapshot
+  (`PrintedAddress` with it), part of the export, and `[erased]` after an erasure.
+- Nothing was migrated. An event stored before #503 reads without a line and prints its `address` alone, as it did, also
+  when its snapshot has a city.
+- The records show the parts: `street2` and `region` on the customer, `customerStreet2` and `customerRegion` on the
+  invoice and the credit memo.
 
 ## Extension points
 
@@ -202,6 +225,8 @@ None. The module has no worker and no external channel.
 | Only a person changes a customer's treatment in effect; simulate equals commit at every step; a customer created by a non-person has no treatment until a person acts | `VatTreatmentPersonOnlyPropertyTests` |
 | Standalone credit memos and reversals | `StandaloneSalesCreditMemoTests` (SCM40–SCM44, SCM60, SCM71–SCM72) |
 | Simulate and commit run the same path | `SalesKernelParityTests` |
+| A one-text customer's snapshot has the values it had before #503; any other's has the expected line or none; no later change of the customer changes a posted snapshot; replay and simulate agree | `BuyerAddressPropertyTests` |
+| No part of an erased customer's address can be read again, on PostgreSQL either | `BuyerAddressPersonalDataTests` |
 | Internal correction marks and their effect on annexes | `NewDay.Modules.TaxReturns.Tests/AnnexInternalPairs` (`MarkingTests`, `InternalPairsPropertyTests`) |
 | Invoice drafts DR100–DR107: at most one posting per draft, in the step of exactly one invoice; saves and discards touch nothing else; a draft adds only its closing event and its stream to a posting; the net is the sum of the rounded lines; a record sent back unchanged changes nothing; replay and PostgreSQL agree with the in-memory kernel | `InvoiceDrafts/InvoiceDraftPropertyTests`, `InvoiceDrafts/InvoiceDraftPostgresTests` (concurrent posts, saves and discards of one draft) |
 
@@ -283,6 +308,9 @@ Spec [sales-invoice-drafts](../../specs/sales-invoice-drafts.md). Code: `Invoice
 - A standalone credit memo is never issued from New Day (no PDF, e-mail or e-invoice; open question 8).
 - An issued number cannot be changed after posting; payment matching by issued number comes later.
 - Custom field values are not reached by personal-data erasure and export yet.
+- Vendors have no second address line or region: no document of ours prints a vendor's address.
+- `naturalPerson` is not in the *Edit* prefill or the customer's record view, so the form opens it empty; left empty, it
+  is not sent and keeps its value.
 - Invoice drafts: a renamed customer's draft shows the old name until a save changes something; a required custom field
   that has a value in a draft cannot be emptied again (`schema.value-required`); the draft list's customer filter is not
   a picker (not in the table of spec filter-pickers).
