@@ -305,7 +305,7 @@ public sealed class ScheduleQueueSourceTests
         Assert.Contains(update.Errors, e => e.Code == CompanyArchiveErrorCodes.Archived);
 
         world.Clock.Now = Nov(14, 10);
-        world.Given(As(P), new UnarchiveCompany(Guid.NewGuid()));
+        world.Given(As(P, signedInAt: world.Clock.Now), new UnarchiveCompany(Guid.NewGuid()));
         world.Input.Pass(Bill);
         world.TickAt(Nov(15, 4, 0, 30));
 

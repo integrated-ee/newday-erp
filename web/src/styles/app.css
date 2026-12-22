@@ -504,6 +504,8 @@ kbd {
   border: var(--border-width) solid var(--color-border);
   border-radius: var(--radius-sm);
   background: var(--color-surface-subtle);
+  /* A notice scrolled into view (ApprovalNotice) stops below the sticky top bar, not under it (review 2 of #871). */
+  scroll-margin-top: calc(var(--topbar-height) + var(--space-3));
 }
 
 .notice-success {
@@ -2525,6 +2527,11 @@ td.annual-report-hash {
 .shop-floor-quick-btn,
 .shop-floor-submit {
   min-height: var(--palette-input-height);
+}
+
+/* Why a booking's button is off after a hold (review 3 of #871). */
+.shop-floor-held-hint {
+  margin: var(--space-2) 0 0;
 }
 
 /* ---------- Planning board (#154) ---------- */

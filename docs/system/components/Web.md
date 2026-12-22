@@ -539,6 +539,212 @@ Spec [agent-redaction](../../specs/agent-redaction.md). The activity log's `sour
 (`records/gridColumns.tsx`) shows them as `kind:id (label)`, without the label when it is null. The web app is a person
 on REST, so it gets no `redacted` member and every value as before.
 
+## Honest screens (#812, #748, #698, #799, #474, #468)
+
+**A command held for approval (#812,** [policy-engine](../../specs/slice-4/policy-engine.md) decisions 5 and 10**).** An
+execute answer with `committed: false` and a `policy.approvalId` is adapted as `CommandResult.status:
+'pending-approval'` with `approvalId` (a refusal stays a refusal; a simulation stays a simulation); its steps are the
+proposal, so its numbers stay previews, `landingAfterCommit` gives no landing (the record does not exist yet) and
+`HttpApiClient` does not reload the contracts. An execute answered `committed: false` without an approval id (and
+without errors) is never reported as committed: it is a refusal with the web's own code `client.not-committed` (*Not
+done: the server answered that nothing was committed.* / *Ei tehtud: serveri vastuse järgi ei salvestatud midagi.*,
+`error.notCommitted`, which `localizeError` uses for a code the catalogue does not have). A plan's outcome
+(`PlanOutcome`) carries the `approvalId` too; a plan accepted but not committed waits (operations-web m3).
+
+Every screen that executes a command says so with the shared `ApprovalNotice` (`widgets/ApprovalNotice.tsx`,
+`role="status"`, `data-approval-id`): *Waiting for approval: nothing changes until a person approves it.* / *Ootab
+kinnitamist: midagi ei muutu enne, kui inimene selle kinnitab.* and the link *Open the queue* / *Ava töölaud* to
+`/#queue` (the home page brings its queue into view once it has loaded; the queue item's id is the approval id, PE58).
+Never *Saved*, *Done* or a result page. A screen may give its own wording (Each, an attachment) and further lines; with
+`focusKey` the notice is scrolled to and focused each time a hold is answered (the form, Follow-ups). A `.notice` has
+`scroll-margin-top` of the sticky top bar's height plus a gap, so a notice scrolled into view stops below the bar, not
+under it (review 2 of #871, `e2e/approval-notice-scroll.spec.ts`: a 12-line invoice at a desktop and a phone width).
+
+**The command ids of a held command (review of #871).** The server keeps a command id with the payload it was executed
+with: a retry of the same payload under the same id is answered as the first (a commit, or the same approval, PE30); the
+same id with another payload is refused (`kernel.command-id-reused`) by simulate and execute; the same payload under a
+new id is a second request (a second approval and, once both are approved, a second posting). So every screen that
+executes binds its ids to the payload with `views/commandIds.ts`: `BoundIds` keeps the working ids and, per payload key
+(the payload without its ids, with the reason when the screen asks for one: a corrected reason alone is a new payload,
+so it reaches the approver), the ids an execute of it went out with. Preview and execute use the bound ids for exactly
+that payload and the working ids for any other; an execute binds them and draws new working ids. A hold, or no answer at
+all, keeps the binding; a commit unbinds it (the next identical entry is a new one, with new ids); an ordinary refusal
+unbinds it and a corrected retry keeps the ids, as before, except that a refusal of a payload sent again (`again`: it
+was held or got no answer before) keeps the binding, since what was sent first may still wait or have committed (review
+2 of #871); `approval.rejected`, `kernel.command-id-reused` and a plan step's `approval.command-already-pending` spend
+them, and the next send draws new ones; `release` drops a binding (the shop floor, below). `useBoundIds` keeps them while
+the screen is open, `sessionBoundIds` while the session's client lives (by company and command), so leaving a page and
+coming back still sends a held filing's id; `namedIds` and `inOrder` give a plan's ids by name, so the same input makes
+the same plan. Used by the form (its id fields, and *Save draft*'s own), the annual report (the filing, kept for the
+session; the mapping; the comparatives), the VAT period's filing (kept for the session), the shop floor's bookings, the
+planning board's reschedule, System > Modules (apply, Mark as read, a decision rule's Apply while its dialog is open), a
+document's *Render again* and attachment removal, Follow-ups (one plan per action: plan id, step ids and the interaction
+id) and Each (the plan's id and step ids).
+
+After a hold the form (`FormRenderer`) keeps its values, calls no `onDone`, and counts as unsaved once its values or its
+reason differ from what was sent, or while source documents are not attached yet. The notice then says, as it applies:
+*What you sent earlier still waits for approval; the changes since are not part of it.* (the values changed since), *What
+you sent before the last change still waits for approval too.* (a changed payload was held while an earlier approval
+waits) and *Not attached yet: {names}. They are attached when you send this form again after the approval.* (files on a
+held posting: they are linked only to a committed posting, FU37; sending the same form again after the approval sends
+the same id, is answered as committed and links them). A committed posting whose `attachment.add` is held says *{number}
+was posted; attaching {name} waits for approval.* with the queue link, not a failure. Follow-ups keeps its dialog with the
+input and the notice; the planning board's notice belongs to the order it was sent for (another order selected does not
+show it); the Attachments tab says *{name} is not attached yet: attaching it waits for approval.*; *Render again* and
+*Mark as read* held show the notice; a changed prior year start clears the comparatives' notice.
+
+**Other content after a lost answer (reviews 2 and 3 of #871).** Sending again after no answer is safe for the same
+content only: *No answer from the server, so the result is unknown. Sending again is safe if nothing is changed: it is
+never saved twice.* Other content goes under new ids, so before the form posts it, it simulates every payload whose
+answer was lost under that payload's own ids (`lookUpUnanswered` in `views/commandIds.ts`), before the fresh simulation
+of what it sends (which would refuse a record change such a payload made: its version moved on). The lookup returns
+the commits it found together with the payloads that may still wait:
+
+- The kernel answers a committed id from what it keeps, with `duplicate: true` (`found`, `storedCommit`, its numbers
+  final). Then nothing is sent, and the form does not show the commit as the result of the change: it stays, with the
+  change on it, and says what was done (`views/FoundNotice.tsx`, focused): *What you sent before was posted as SI-1.
+  Your changes since then were not.* (*saved as {number}* when it posted no journal lines, *What you sent before was
+  saved.* without a number; et *Varem saadetu kinnitati numbriga {number}. Hilisemaid muudatusi ei kinnitatud.*), with
+  *Open SI-1* for each document found. The form is not clean while the notice shows, so leaving asks; sending again
+  sends the change as a new entry. A change of the record a record action was opened on (no number drawn, and the action
+  fills a field from `$version`: `versionFields`, e.g. `expectedVersion`) re-reads that record and takes its new version
+  only when nobody else changed it meanwhile (review 4 of #871): the record's version must be the form's moved on by the
+  events the found commits appended to its stream (`stream`). Then the next press sends the change (*They are still on
+  the form, with the record as it is now: send it again to save them.*). Someone else changed it (a colleague's payment
+  terms, another bank account change requested), the form keeps its version and does not say to send it again, and the
+  server's version check refuses the next press and says to reload, so what someone else changed is never saved over or
+  confirmed unseen. Files on the form are not attached to the document found (*The files on the form were not attached:
+  {names}.*). *Already posted as …* stays for a retry of the same content (below).
+- Any other answer of the kernel, a refusal by a rule included, means nothing committed under the ids: the payload may
+  still wait for approval. A 400 before the kernel (the contract does not take the payload now) tells nothing either
+  way, as the gateway checks the contract before the kernel looks up the id, and a server upgraded since may have taken
+  that send (review 4 of #871): it may have been saved, or may wait (`mayWait`). With a find, the same notice says
+  *Another send whose answer was lost may have been saved, or may still wait for approval: see the queue.*; otherwise
+  the form sends and says *What you sent before, whose answer was lost, may have been saved, or may still wait for
+  approval: see the queue.* (et *Varem saadetu, mille vastus kadus, võib olla salvestatud või veel kinnitamist oodata:
+  vaata töölauda.*) on the result page and in the landing's notice (`withEarlierMayWait` in `shell/landing.ts`), *... may
+  have been saved, or may wait for approval too.* beside a hold. Each is told once (`check`).
+- Any other refusal before the kernel (`CommandResult.gatewayStatus`: `HttpApiClient` keeps the status of a refusal that
+  is not a 422, the only status of the kernel's refusals) says nothing of what the id keeps: a 503
+  (`tenant.check-unavailable`) or a 403 stops the lookup, nothing is settled or sent, and the form shows that refusal. A
+  lookup that fails sends nothing and says the request failed; a lost send that was rejected spends its ids.
+
+*Save draft* looks up the posts first, the content on the form included: found, no draft is saved; the same content is
+the posting's retry (it lands on the document, *Already posted as SI-1*), other content stays with the notice and *No
+draft was saved.* Not found, the draft is saved and its landing says the post may still wait. A posting that commits
+while a *Save draft* of the form waits for approval says so on its result and landing: *The draft save you sent before
+still waits for approval: see the queue.* (`withDraftSaveWaits`). Proven by `FormRenderer.lostAnswer.test.tsx`,
+`FormRenderer.foundEarlier.test.tsx`, `foundEarlier.records.test.tsx` (an edited customer with the server's version check,
+a corrected invoice), `foundEarlier.colleague.test.tsx` (a colleague's change, another bank account change),
+`FormRenderer.badRequest.test.tsx` (a lookup answered 400 through `HttpApiClient`), `invoiceDraftFoundPost.test.tsx`,
+`commandIds.lookup.test.ts`, `http.gatewayStatus.test.ts`, and
+by a property over every order of up to five actions (post A or B, an answer lost before or after the server acted,
+approve, reject, a refusal for access, a hold, an invalid payload; `commandIds.orders.test.ts`): no answered id is sent
+with other content, no two approvals wait for the same content, no rejection is answered twice, no other content is sent
+while a lost send is untold, and a lost send counts as told only when the lookup found it, or said it may wait while it
+was not committed.
+
+**Duplicates (review 2 of #871).** `CommandResult.duplicate` is the server's `duplicate` of a commit or a simulation
+(the kernel answered it from what it keeps under the id); a retry of what waits for approval and a refusal are never
+duplicates (`adaptResult`). A duplicate commit lands with *Already posted as {number}; nothing new was posted* / *Juba
+kinnitatud numbriga {number}; uut ei kinnitatud* (with a number and no journal lines *Already saved as {number}; nothing
+new was saved*, with neither *Already saved; nothing new was saved*), and the form's result page adds *Already done by
+an earlier send; nothing new was done.*
+
+**The same work booked again on the shop floor (reviews 2 and 3 of #871).** After a hold, a booking's Post stays off,
+with *Enter the next booking to post again.* / *Uuesti konteerimiseks sisesta järgmine kanne.* as its description,
+until an input of its own tab is touched (an operation, the hours or a quick hours button; a component, a quantity, a
+lot or a serial; an output line and its inputs): that drops the held binding (`release`), so the next post is a new
+booking with new ids, never swallowed by the first one's approval. The other tabs' holds stay; the order and the posting
+date belong to every booking and drop them all. Typing the same value again counts (each tab's `onInput`), and so does a
+touch while the booking was on its way: held then, its button is not held back (`touches`). A retry after no answer
+stays the same booking: *No answer from the server, so the result is unknown. Posting again is safe if nothing is
+changed: it is never booked twice.*; a duplicate answer reads *Already posted as {documentNo}; nothing new was booked.* /
+*Juba konteeritud: {documentNo}; uut kannet ei tehtud.* The shop floor does not look up a lost booking before other
+content: its bookings are separate documents (`ShopFloorPage.touchTab.test.tsx`). Another order of the company picked
+while a booking is on its way (review 4 of #871), its answer is told all the same on the order now shown, naming the
+order it was for: a hold as *The booking for MO-1 waits for approval: nothing changes until a person approves it.* /
+*Tellimuse MO-1 konteering ootab kinnitamist: …* (`ApprovalNotice` with its `message`, the queue link kept), a refusal
+or no answer under the heading *The booking for MO-1* / *Tellimuse MO-1 konteering* (`ErrorDisplay`'s `title`, which
+otherwise reads *Please fix the following*), until another order is picked or a booking is sent; the held booking stays
+waiting and that order's next booking is a new one. A commit is not told there (`ShopFloorPage.otherOrder.test.tsx`).
+
+**A second filing (review 2 of #871).** The VAT period's and the annual report's filing bind their ids to the content
+and to the number of filings recorded so far, so a filing after one was recorded (approved meanwhile, then sent back by
+the authority) is a new filing with new ids, not the recorded one's id, which the server would answer as that filing.
+
+The mock server (`mock/handlers.ts`) imitates the policy engine for persons: `policy.update` stores the company's rules,
+and an `approval-required` rule holds a matching command (exact name over `prefix.*` over `*`, the most restrictive level
+wins): the answer in the server's form and a waiting queue item titled with the command's English label. It keeps each
+executed or held command id with its company, command and payload (without provenance, keys in order), as the kernel's
+fingerprint does: another payload under it is refused `kernel.command-id-reused` by simulate and execute, a retry of a
+held one answers the same approval (`duplicate: false`), a retry of a committed one (a simulation too) the commit with
+`duplicate: true`, as the kernel says it; plans the same. `approval.approve` (never by the requester: `approval.self-approval`) runs what was held as its
+requester and commits it, so a retry is answered committed; `approval.reject` (`approval.note-required` for `other`)
+refuses every retry with `approval.rejected`; both take the item off the queue, answer `approval.not-found` and
+`approval.not-pending`, and are taken from any person (decision 13). `POST /simulate` and `POST /plans` run plans: a plan
+with a held step waits as a whole, a retry by its plan id answers the same approval, the plan id with other steps is a
+reused id, a step id that waits in another approval is `approval.command-already-pending` (sent on its own too), and a
+plan of committed steps answers with their commit (one committed step among new ones is a reused id). Proven by
+`adapt.approval.test.ts`, `adapt.notCommitted.test.ts`, `landing.approval.test.ts`, `FormRenderer.approval.test.tsx`,
+`FormRenderer.heldIds.test.tsx`, `FormRenderer.heldFiles.test.tsx`, `FormRenderer.lostAnswer.test.tsx`,
+`commandIds.orders.test.ts`, `invoiceDraftHeld.test.tsx`, `invoiceDraftHeldPost.test.tsx`, `AnnualReport.approval.test.tsx`,
+`AnnualReport.heldIds.test.tsx`, `AnnualReport.filedAgain.test.tsx`, `VatPeriodView.heldIds.test.tsx`,
+`VatPeriodView.filedAgain.test.tsx`, `ShopFloorPage.held.test.tsx`, `ShopFloorPage.heldTouched.test.tsx`,
+`ShopFloorPage.touchTab.test.tsx`, `adapt.duplicate.test.ts`, `landing.duplicate.test.ts`, `http.gatewayStatus.test.ts`,
+`commandIds.lookup.test.ts`, `FormRenderer.foundEarlier.test.tsx`, `foundEarlier.records.test.tsx`,
+`foundEarlier.colleague.test.tsx`, `FormRenderer.badRequest.test.tsx`, `ShopFloorPage.otherOrder.test.tsx`,
+`invoiceDraftFoundPost.test.tsx`,
+`PlanningBoardPage.held.test.tsx`, `SystemModulesPage.held.test.tsx`, `DecisionRules.held.test.tsx`,
+`DocumentSections.held.test.tsx`,
+`EachAction.held.test.tsx`, `FollowUpsPage.held.test.tsx`, `mock/approvals.test.ts`, `mock/approvals.duplicate.test.ts`,
+`e2e/approval-pending.spec.ts`, `e2e/approval-retry.spec.ts` and `e2e/approval-notice-scroll.spec.ts` (the screens'
+tests answer through `test/approvalServer.ts`, a stand-in with the kernel's answers: an approval commits at once, a
+retry of what committed is a duplicate, and it can lose an answer after acting, `loseNextAnswer`, or fail a simulation,
+`failNextSimulate`).
+
+**A refusal kept on a record (#748, contracts C54, C68).** A record member of type `object` (a record inside the view,
+with its `fields`) is shown as text in the details, as before, unless one of its fields is a list with hint
+`storedErrors` (`isProblemField`): then `RecordProblem` (`records/RecordProblem.tsx`) shows it above the details, headed
+by its label (*Billing problem* / *Arveldamise probleem*), with each error's text and next step from the message
+catalogue filled from its args in the screen's language and date format (`localizeStoredError` in `i18n/serverText.ts`,
+the filler `localizeError` uses; without a catalogue text the code, without a next step the suggested command named in a
+neutral sentence), its code, a button for the suggested command when the person may run it (the record's own action's
+prefill when it offers one), and the member's other values by their labels (the refused period, first and latest
+billing date). Nothing when the member is null. Proven by `RecordView.billingProblem.test.tsx`.
+
+**A tenant without a company (#698).** `SessionProvider` no longer treats an empty `GET /companies` as a load failure: it
+shows `FirstCompany` (`shell/FirstCompany.tsx`) outside the app frame. A person whose scopes cover `company.create`
+(there is no company to ask `GET /me/commands` about; the server still decides) gets its generated form, run without a
+company (the command is tenant-level, so no `X-Company-Id`); after the commit the companies are read again and the app
+opens with the new company, remembered (a failed read is the load failure with *Try again*). The list of companies is
+the person's own, so an empty one says nothing about the tenant: the screen says *There is no company you can work in.*
+(*Pole ühtegi ettevõtet, milles saaksid töötada.*), to the creator followed by *Create one to start working; you can add
+more later.*, to anyone else by *An administrator can create one or give you access to one.* with *Try again* (a link
+that loads the same address again, so a company given since opens) and *Sign out*. A failed `GET /companies` is still
+*Could not load the application data.* with the *Try again* button. Proven by `session.firstCompany.test.tsx` and
+`FirstCompany.noCompany.test.tsx`.
+
+**The palette offers only what can be filled in (#799).** `paletteEntries` takes the catalogue's `lookups` (AppFrame
+passes them): a command without a form view whose required, visible, top-level reference names an entity without a
+lookup is not offered, since nobody could pick its id there (`bank-import.confirm`, `bank-import.reject`, the inbound
+e-invoice commands, `project-entry.reject`, `project-entry.reverse`, ...); each keeps its action on its record. An older
+server that sends no `lookups` gets every command as before; `lookups: []` means none can be picked. Proven by
+`paletteItems.lookups.test.ts`, `paletteItems.emptyLookups.test.ts`, `paletteItems.invoiceDrafts.test.ts` (*Discard
+invoice draft* leaves the palette, *Save invoice draft* stays) and `AppFrame.paletteLookups.test.tsx`.
+
+**Removing a pick keeps the keyboard in place (#474).** `MultiLookupWidget` moves the focus, after a tag is removed, to
+the next tag's remove button, else to the lookup's input, so a keyboard user is never dropped to the page
+(`MultiLookupWidget.focus.test.tsx`, `FormRenderer.multiPicker.test.tsx`).
+
+**Required unless (#468).** A field's `requiredUnless` (UI metadata, from the C# `[RequiredUnless]`) makes it required
+while none of the named fields of its line (or of the form, for a top-level field) has a value: the cell is
+`aria-required`, its column header has the asterisk while any line needs it, Enter does not end a line on it, and
+submit marks it *Required.* with the other empty required fields. A purchase line's Account is required unless the line
+names a receipt, a return or a charge; the standalone credit memo has no receipt cells (`ui.hidden` from
+`[HiddenItemMembers]`). Proven by `FormRenderer.purchaseAccount.test.tsx` and
+`FormRenderer.purchaseAccountReturnCharge.test.tsx`.
+
 ## Drafts of a form (#350)
 
 Spec [sales-invoice-drafts](../../specs/sales-invoice-drafts.md) *Contracts* and *Web*, DR70–DR84. Nothing in the web
@@ -559,16 +765,27 @@ knows invoices: a form view names its draft command, and the shipped view `sales
   takes the form's value of the same name; a line keeps the cells the draft's lines have and nested lists such as
   dimensions, not cells only the form's command has (a sales line's person text). Blank lines are left out, and its
   partial custom field slot (`nullClears`) sends a field emptied since opening as null and leaves out one empty all
-  along (DR82). It has command ids of its own (`draftIds`), kept for a retry after a refusal or a lost answer and
-  renewed by a commit (DR74, DR16). They are made when the draft command comes, also after the form (the commands of
-  a company just switched to arrive later), so a retry never makes a second draft.
-- **A lost answer** (review of #876). The form remembers the save whose answer was lost (`lostSave`: its command id,
-  what it sent, the values then). A retry with the same content goes under the same ids, which the server answers once;
-  other content takes new ids, never a used one. On a new form the save may have made the draft, whose id is the save's
-  command id: before the next *Save draft* or Post the form looks it up (`settleLostSave`, `getRecord`). Found, the form
-  continues as opened from it: the draft's id and version go into the values, so a save changes that draft and a
-  posting closes it, and what the save sent counts as what the form opened with (an emptied custom field is cleared).
-  When the lookup fails, the form says the request failed and sends nothing.
+  along (DR82). It has command ids of its own (`draftIds`, never the posting's, DR74), bound to the content a save went
+  out with as the posting's are (`useBoundIds` of `views/commandIds.ts`, by the payload without its ids): kept for a
+  retry after a refusal, a lost answer or a hold, freed by a commit (DR16). They are drawn by name when a save needs
+  them, so a draft command that comes after the form (the commands of a company just switched to arrive later) has them
+  too, and a retry never makes a second draft.
+- **A lost answer** (review of #876). The form remembers the save whose answer was lost (`lostSave`: its command id, its
+  content's key, the values then). A retry with the same content goes under the same ids, which the server answers
+  once; other content takes new ids, never a used one. On a new form the save may have made the draft, whose id is the
+  save's command id: before the next *Save draft* or Post the form looks it up (`settleLostSave`, `getRecord`). Found,
+  the form continues as opened from it: the draft's id and version go into the values, so a save changes that draft and
+  a posting closes it, what the save sent counts as what the form opened with (an emptied custom field is cleared), and
+  that save's ids are spent. When the lookup fails, the form says the request failed and sends nothing.
+- **A save held for approval** (#812). The form says so with the `ApprovalNotice`, focused, and the queue link, lands
+  nowhere (there is no draft yet) and keeps its values; saving the same content again asks about the same approval (the
+  same ids), other content is another save with new ids, and the notice says, as for a held posting, that the earlier
+  one still waits. A rejection shows on the next save, and the save after it takes new ids. After a held *posting* *Save
+  draft* is off until a value changes: that content waits for its posting's approval (on a new form too). A held save
+  is remembered as a lost one is (`lostSave`, review 2 of #871): its command id is the new draft's id, so a Post from
+  the still open form looks the draft up first. Approved meanwhile, the posting closes that draft (its id and version
+  go with it); still waiting, the posting goes without one, and a posting held too says that the save still waits as
+  well (`invoiceDraftHeldPost.test.tsx`).
 - **The posting date.** A field the view's `$today` default filled when the form opened (`todayDefaultsOf`) is left
   out of the draft unless the person has since entered something in it (any change or a typed commit of the field, even
   the same date: `entered`), DR70, DR71, DR73a. Post still sends it. On a form with a draft command such an entry is a
@@ -599,6 +816,20 @@ knows invoices: a form view names its draft command, and the shipped view `sales
 - App pages (`page` views) still need a route and a page component in `src/App.tsx`.
 - A list action's form shows the prefilled lines it can edit; nested lists (a proposal's cuts) are sent as prefilled
   and not shown.
-- *Discard invoice draft* is listed in the palette but cannot be completed there: drafts have no lookup and the form
-  does not show the version. A person discards a draft on its record page (spec sales-invoice-drafts, Web, Palette).
+- The mock server imitates the policy engine for persons and `approval-required` only (#812); conditions, agents and
+  the auto-run levels are the real server's. The mock's dev users' tokens carry no `approval.decide`, so `GET
+  /me/commands` does not list `approval.approve` or `approval.reject` for them; the mock API takes both from any person.
 - Custom field values are not shown on record pages; a draft's only prefill the form.
+- Command ids live in the open page or in the session's client (`useBoundIds`, `sessionBoundIds`): they do not survive
+  a reload and are not shared between tabs. The annual report's filing held for approval, then the page reloaded (or
+  opened in another tab) and the filing recorded again, is a second command with a new id: a second approval of the
+  same filing waits beside the first, and approving both records two filings. Whether the server should refuse that is
+  #898 (review 2 of #871).
+- After a lost answer whose send turned out committed (review 3 of #871), the form keeps the change and says it was not
+  sent; sending it again makes it a new entry (a second document, as the person chose after the notice), not a
+  correction of the one found. The files on the form are not attached to the document found: the person attaches them
+  on its record. A refusal of a retry keeps the ids bound whatever refused it, so after a rule refused the retry of a
+  send that never arrived, the next other content still says that send may wait.
+- A lookup answered 400 (review 4 of #871) cannot tell a send the server took before an upgrade from one that never
+  arrived: both are told as *may have been saved, or may still wait for approval*. On the shop floor, a booking that
+  commits after another order was picked is not told on the order now shown.

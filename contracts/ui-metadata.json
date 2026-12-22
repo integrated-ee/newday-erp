@@ -1,5 +1,5 @@
 {
-  "version": "sha256:556985ff404887e3",
+  "version": "sha256:adb5b6b2a5973d6a",
   "languages": [
     "en",
     "et"
@@ -2864,7 +2864,8 @@
       ],
       "scopes": [
         "payment.post"
-      ]
+      ],
+      "personOnly": true
     },
     {
       "name": "bank-import.reject",
@@ -6061,12 +6062,12 @@
         "et": "Taasta ettevõte arhiivist"
       },
       "hints": {
-        "en": "Brings the company you are in, whose name is in the top bar, back from the archive: it is listed again and can be changed again. Only a person can do this.",
-        "et": "Taastab ettevõtte, milles oled (selle nimi on ülaribal), arhiivist: see on jälle loendis ja selles saab jälle muudatusi teha. Seda saab teha ainult inimene."
+        "en": "Brings the company you are in, whose name is in the top bar, back from the archive: it is listed again and can be changed again.",
+        "et": "Taastab ettevõtte, milles oled (selle nimi on ülaribal), arhiivist: see on jälle loendis ja selles saab jälle muudatusi teha."
       },
       "schema": {
         "title": "Unarchive company",
-        "description": "Brings the company you are in, whose name is in the top bar, back from the archive: it is listed again and can be changed again. Only a person can do this.",
+        "description": "Brings the company you are in, whose name is in the top bar, back from the archive: it is listed again and can be changed again.",
         "x-contract": "company.unarchive",
         "x-module": "company",
         "type": "object",
@@ -6093,8 +6094,8 @@
           "et": "Taasta ettevõte arhiivist"
         },
         "x-hints": {
-          "en": "Brings the company you are in, whose name is in the top bar, back from the archive: it is listed again and can be changed again. Only a person can do this.",
-          "et": "Taastab ettevõtte, milles oled (selle nimi on ülaribal), arhiivist: see on jälle loendis ja selles saab jälle muudatusi teha. Seda saab teha ainult inimene."
+          "en": "Brings the company you are in, whose name is in the top bar, back from the archive: it is listed again and can be changed again.",
+          "et": "Taastab ettevõtte, milles oled (selle nimi on ülaribal), arhiivist: see on jälle loendis ja selles saab jälle muudatusi teha."
         }
       },
       "fields": [],
@@ -6113,7 +6114,8 @@
           "näita ettevõtet"
         ]
       },
-      "requiresReason": true
+      "requiresReason": true,
+      "personOnly": true
     },
     {
       "name": "contact.create",
@@ -23830,7 +23832,8 @@
         "et": [
           "uus maksefail"
         ]
-      }
+      },
+      "personOnly": true
     },
     {
       "name": "payment-file.mark-sent",
@@ -23984,7 +23987,8 @@
       ],
       "scopes": [
         "payment.post"
-      ]
+      ],
+      "personOnly": true
     },
     {
       "name": "payment-setup.set",
@@ -37836,7 +37840,15 @@
                   "x-hints": {
                     "en": "Left empty on a line matched to a receipt.",
                     "et": "Vastuvõtuga seotud real jääb tühjaks."
-                  }
+                  },
+                  "x-required-unless": [
+                    "receiptNo",
+                    "receiptLineNo",
+                    "returnShipmentNo",
+                    "returnLineNo",
+                    "chargeReceiptNo",
+                    "chargeReceiptLineNo"
+                  ]
                 },
                 "taxCategory": {
                   "title": "Tax category",
@@ -38211,6 +38223,14 @@
           },
           "scale": null,
           "options": null,
+          "requiredUnless": [
+            "receiptNo",
+            "receiptLineNo",
+            "returnShipmentNo",
+            "returnLineNo",
+            "chargeReceiptNo",
+            "chargeReceiptLineNo"
+          ],
           "reference": "posting-account"
         },
         {
@@ -39403,7 +39423,15 @@
                   "x-hints": {
                     "en": "Left empty on a line matched to a receipt.",
                     "et": "Vastuvõtuga seotud real jääb tühjaks."
-                  }
+                  },
+                  "x-required-unless": [
+                    "receiptNo",
+                    "receiptLineNo",
+                    "returnShipmentNo",
+                    "returnLineNo",
+                    "chargeReceiptNo",
+                    "chargeReceiptLineNo"
+                  ]
                 },
                 "taxCategory": {
                   "title": "Tax category",
@@ -39485,6 +39513,9 @@
                   "x-labels": {
                     "en": "Receipt no.",
                     "et": "Vastuvõtu nr"
+                  },
+                  "x-ui": {
+                    "hidden": true
                   }
                 },
                 "receiptLineNo": {
@@ -39498,6 +39529,9 @@
                   "x-labels": {
                     "en": "Receipt line no.",
                     "et": "Vastuvõtu rea nr"
+                  },
+                  "x-ui": {
+                    "hidden": true
                   }
                 },
                 "returnShipmentNo": {
@@ -39763,6 +39797,14 @@
           },
           "scale": null,
           "options": null,
+          "requiredUnless": [
+            "receiptNo",
+            "receiptLineNo",
+            "returnShipmentNo",
+            "returnLineNo",
+            "chargeReceiptNo",
+            "chargeReceiptLineNo"
+          ],
           "reference": "posting-account"
         },
         {
@@ -39847,7 +39889,10 @@
           "hints": {},
           "scale": null,
           "options": null,
-          "reference": "purchase-receipt-to-invoice"
+          "reference": "purchase-receipt-to-invoice",
+          "ui": {
+            "hidden": true
+          }
         },
         {
           "path": "lines[].receiptLineNo",
@@ -39861,7 +39906,10 @@
           "hints": {},
           "scale": null,
           "options": null,
-          "reference": "purchase-receipt-line-to-invoice"
+          "reference": "purchase-receipt-line-to-invoice",
+          "ui": {
+            "hidden": true
+          }
         },
         {
           "path": "lines[].returnShipmentNo",
@@ -56842,7 +56890,8 @@
       "scopes": [
         "vendor.write"
       ],
-      "requiresReason": true
+      "requiresReason": true,
+      "personOnly": true
     },
     {
       "name": "vendor.create",
@@ -57781,7 +57830,8 @@
       ],
       "scopes": [
         "vendor.write"
-      ]
+      ],
+      "personOnly": true
     },
     {
       "name": "vendor.reject-bank-account-change",
@@ -58371,7 +58421,8 @@
       ],
       "scopes": [
         "vendor.write"
-      ]
+      ],
+      "personOnly": true
     },
     {
       "name": "vendor.update",
@@ -124938,12 +124989,50 @@
             },
             {
               "name": "file",
-              "type": "text",
+              "type": "object",
               "required": true,
               "label": {
                 "en": "File",
                 "et": "Fail"
-              }
+              },
+              "fields": [
+                {
+                  "name": "fileName",
+                  "type": "text",
+                  "required": true,
+                  "label": {
+                    "en": "File name",
+                    "et": "Faili nimi"
+                  }
+                },
+                {
+                  "name": "mediaType",
+                  "type": "text",
+                  "required": true,
+                  "label": {
+                    "en": "Media type",
+                    "et": "Meediatüüp"
+                  }
+                },
+                {
+                  "name": "content",
+                  "type": "text",
+                  "required": true,
+                  "label": {
+                    "en": "Content",
+                    "et": "Sisu"
+                  }
+                },
+                {
+                  "name": "hash",
+                  "type": "text",
+                  "required": true,
+                  "label": {
+                    "en": "Hash",
+                    "et": "Räsi"
+                  }
+                }
+              ]
             }
           ]
         },
@@ -129175,12 +129264,127 @@
         },
         {
           "name": "billingProblem",
-          "type": "text",
+          "type": "object",
           "required": false,
           "label": {
             "en": "Billing problem",
             "et": "Arveldamise probleem"
-          }
+          },
+          "fields": [
+            {
+              "name": "periodStart",
+              "type": "date",
+              "required": true,
+              "label": {
+                "en": "Period start",
+                "et": "Perioodi algus"
+              }
+            },
+            {
+              "name": "periodEnd",
+              "type": "date",
+              "required": true,
+              "label": {
+                "en": "Period end",
+                "et": "Perioodi lõpp"
+              }
+            },
+            {
+              "name": "firstBillingDate",
+              "type": "date",
+              "required": true,
+              "label": {
+                "en": "First refused on",
+                "et": "Esmakordselt keelduti"
+              }
+            },
+            {
+              "name": "latestBillingDate",
+              "type": "date",
+              "required": true,
+              "label": {
+                "en": "Latest refused on",
+                "et": "Viimati keelduti"
+              }
+            },
+            {
+              "name": "errors",
+              "type": "lines",
+              "required": true,
+              "label": {
+                "en": "Errors",
+                "et": "Vead"
+              },
+              "fields": [
+                {
+                  "name": "code",
+                  "type": "text",
+                  "required": true,
+                  "label": {
+                    "en": "Code",
+                    "et": "Kood"
+                  }
+                },
+                {
+                  "name": "field",
+                  "type": "text",
+                  "required": false,
+                  "label": {
+                    "en": "Field",
+                    "et": "Väli"
+                  }
+                },
+                {
+                  "name": "rule",
+                  "type": "text",
+                  "required": false,
+                  "label": {
+                    "en": "Rule",
+                    "et": "Reegel"
+                  }
+                },
+                {
+                  "name": "args",
+                  "type": "lines",
+                  "required": false,
+                  "label": {
+                    "en": "Arguments",
+                    "et": "Argumendid"
+                  },
+                  "fields": [
+                    {
+                      "name": "key",
+                      "type": "text",
+                      "required": false,
+                      "label": {
+                        "en": "Key"
+                      }
+                    },
+                    {
+                      "name": "value",
+                      "type": "text",
+                      "required": false,
+                      "label": {
+                        "en": "Value"
+                      }
+                    }
+                  ]
+                },
+                {
+                  "name": "suggestedCommand",
+                  "type": "text",
+                  "required": false,
+                  "label": {
+                    "en": "Suggested command",
+                    "et": "Soovitatud käsk"
+                  }
+                }
+              ],
+              "hints": {
+                "storedErrors": true
+              }
+            }
+          ]
         }
       ],
       "related": [],
@@ -129309,12 +129513,50 @@
             },
             {
               "name": "file",
-              "type": "text",
+              "type": "object",
               "required": true,
               "label": {
                 "en": "File",
                 "et": "Fail"
-              }
+              },
+              "fields": [
+                {
+                  "name": "fileName",
+                  "type": "text",
+                  "required": true,
+                  "label": {
+                    "en": "File name",
+                    "et": "Faili nimi"
+                  }
+                },
+                {
+                  "name": "mediaType",
+                  "type": "text",
+                  "required": true,
+                  "label": {
+                    "en": "Media type",
+                    "et": "Meediatüüp"
+                  }
+                },
+                {
+                  "name": "content",
+                  "type": "text",
+                  "required": true,
+                  "label": {
+                    "en": "Content",
+                    "et": "Sisu"
+                  }
+                },
+                {
+                  "name": "sha256",
+                  "type": "text",
+                  "required": true,
+                  "label": {
+                    "en": "Hash",
+                    "et": "Räsi"
+                  }
+                }
+              ]
             }
           ]
         }
@@ -132037,11 +132279,49 @@
         },
         {
           "name": "attributes",
-          "type": "text",
+          "type": "object",
           "required": false,
           "label": {
             "en": "Attributes"
           },
+          "fields": [
+            {
+              "name": "width",
+              "type": "decimal",
+              "required": false,
+              "label": {
+                "en": "Width (mm)",
+                "et": "Laius (mm)"
+              }
+            },
+            {
+              "name": "thickness",
+              "type": "decimal",
+              "required": false,
+              "label": {
+                "en": "Thickness (mm)",
+                "et": "Paksus (mm)"
+              }
+            },
+            {
+              "name": "length",
+              "type": "decimal",
+              "required": false,
+              "label": {
+                "en": "Length",
+                "et": "Pikkus"
+              }
+            },
+            {
+              "name": "weight",
+              "type": "decimal",
+              "required": false,
+              "label": {
+                "en": "Weight (kg)",
+                "et": "Kaal (kg)"
+              }
+            }
+          ],
           "hints": {
             "hidden": true
           }
@@ -132627,12 +132907,56 @@
             },
             {
               "name": "actor",
-              "type": "text",
+              "type": "object",
               "required": true,
               "label": {
                 "en": "By",
                 "et": "Tegija"
-              }
+              },
+              "fields": [
+                {
+                  "name": "id",
+                  "type": "text",
+                  "required": true,
+                  "label": {
+                    "en": "Id"
+                  }
+                },
+                {
+                  "name": "kind",
+                  "type": "enum",
+                  "required": true,
+                  "label": {
+                    "en": "Kind"
+                  },
+                  "options": [
+                    {
+                      "value": "person",
+                      "label": {
+                        "en": "person"
+                      }
+                    },
+                    {
+                      "value": "agent",
+                      "label": {
+                        "en": "agent"
+                      }
+                    },
+                    {
+                      "value": "plugin",
+                      "label": {
+                        "en": "plugin"
+                      }
+                    },
+                    {
+                      "value": "system",
+                      "label": {
+                        "en": "system"
+                      }
+                    }
+                  ]
+                }
+              ]
             },
             {
               "name": "netTotal",
@@ -133779,12 +134103,56 @@
             },
             {
               "name": "actor",
-              "type": "text",
+              "type": "object",
               "required": true,
               "label": {
                 "en": "By",
                 "et": "Tegija"
-              }
+              },
+              "fields": [
+                {
+                  "name": "id",
+                  "type": "text",
+                  "required": true,
+                  "label": {
+                    "en": "Id"
+                  }
+                },
+                {
+                  "name": "kind",
+                  "type": "enum",
+                  "required": true,
+                  "label": {
+                    "en": "Kind"
+                  },
+                  "options": [
+                    {
+                      "value": "person",
+                      "label": {
+                        "en": "person"
+                      }
+                    },
+                    {
+                      "value": "agent",
+                      "label": {
+                        "en": "agent"
+                      }
+                    },
+                    {
+                      "value": "plugin",
+                      "label": {
+                        "en": "plugin"
+                      }
+                    },
+                    {
+                      "value": "system",
+                      "label": {
+                        "en": "system"
+                      }
+                    }
+                  ]
+                }
+              ]
             },
             {
               "name": "netTotal",
@@ -134357,12 +134725,41 @@
             },
             {
               "name": "personText",
-              "type": "text",
+              "type": "object",
               "required": false,
               "label": {
                 "en": "Text with the person's name",
                 "et": "Tekst isiku nimega"
               },
+              "fields": [
+                {
+                  "name": "subjectKind",
+                  "type": "text",
+                  "required": true,
+                  "label": {
+                    "en": "Subject kind",
+                    "et": "Andmesubjekti liik"
+                  }
+                },
+                {
+                  "name": "subjectId",
+                  "type": "text",
+                  "required": true,
+                  "label": {
+                    "en": "Subject",
+                    "et": "Andmesubjekt"
+                  }
+                },
+                {
+                  "name": "text",
+                  "type": "text",
+                  "required": true,
+                  "label": {
+                    "en": "Text",
+                    "et": "Tekst"
+                  }
+                }
+              ],
               "hints": {
                 "hidden": true
               }
@@ -135157,12 +135554,127 @@
             },
             {
               "name": "allocation",
-              "type": "text",
+              "type": "object",
               "required": false,
               "label": {
                 "en": "Allocation",
                 "et": "Jaotus"
-              }
+              },
+              "fields": [
+                {
+                  "name": "method",
+                  "type": "enum",
+                  "required": true,
+                  "label": {
+                    "en": "Method",
+                    "et": "Meetod"
+                  },
+                  "options": [
+                    {
+                      "value": "sales-value",
+                      "label": {
+                        "en": "sales-value"
+                      }
+                    },
+                    {
+                      "value": "physical",
+                      "label": {
+                        "en": "physical"
+                      }
+                    },
+                    {
+                      "value": "ratio",
+                      "label": {
+                        "en": "ratio"
+                      }
+                    }
+                  ]
+                },
+                {
+                  "name": "priceList",
+                  "type": "lines",
+                  "required": false,
+                  "label": {
+                    "en": "Price list",
+                    "et": "Hinnakiri"
+                  },
+                  "fields": [
+                    {
+                      "name": "validFrom",
+                      "type": "date",
+                      "required": true,
+                      "label": {
+                        "en": "Valid from",
+                        "et": "Kehtib alates"
+                      }
+                    },
+                    {
+                      "name": "prices",
+                      "type": "lines",
+                      "required": true,
+                      "label": {
+                        "en": "Prices",
+                        "et": "Hinnad"
+                      },
+                      "fields": [
+                        {
+                          "name": "itemNo",
+                          "type": "reference",
+                          "required": true,
+                          "label": {
+                            "en": "Item",
+                            "et": "Kaup"
+                          },
+                          "reference": {
+                            "entity": "item"
+                          }
+                        },
+                        {
+                          "name": "price",
+                          "type": "decimal",
+                          "required": true,
+                          "label": {
+                            "en": "Price",
+                            "et": "Hind"
+                          }
+                        }
+                      ]
+                    }
+                  ]
+                },
+                {
+                  "name": "weights",
+                  "type": "lines",
+                  "required": false,
+                  "label": {
+                    "en": "Weights",
+                    "et": "Kaalud"
+                  },
+                  "fields": [
+                    {
+                      "name": "itemNo",
+                      "type": "reference",
+                      "required": true,
+                      "label": {
+                        "en": "Item",
+                        "et": "Kaup"
+                      },
+                      "reference": {
+                        "entity": "item"
+                      }
+                    },
+                    {
+                      "name": "weight",
+                      "type": "decimal",
+                      "required": true,
+                      "label": {
+                        "en": "Weight",
+                        "et": "Kaal"
+                      }
+                    }
+                  ]
+                }
+              ]
             },
             {
               "name": "provisionalUnitCost",
@@ -136609,11 +137121,31 @@
         },
         {
           "name": "nextSources",
-          "type": "text",
+          "type": "object",
           "required": false,
           "label": {
             "en": "Next sources"
           },
+          "fields": [
+            {
+              "name": "fromNotice",
+              "type": "integer",
+              "required": true,
+              "label": {
+                "en": "From notice",
+                "et": "Alates teatest"
+              }
+            },
+            {
+              "name": "toNotice",
+              "type": "integer",
+              "required": true,
+              "label": {
+                "en": "To notice",
+                "et": "Kuni teateni"
+              }
+            }
+          ],
           "hints": {
             "hidden": true
           }
@@ -137566,12 +138098,56 @@
         },
         {
           "name": "savedBy",
-          "type": "text",
+          "type": "object",
           "required": true,
           "label": {
             "en": "Saved by",
             "et": "Salvestaja"
-          }
+          },
+          "fields": [
+            {
+              "name": "id",
+              "type": "text",
+              "required": true,
+              "label": {
+                "en": "Id"
+              }
+            },
+            {
+              "name": "kind",
+              "type": "enum",
+              "required": true,
+              "label": {
+                "en": "Kind"
+              },
+              "options": [
+                {
+                  "value": "person",
+                  "label": {
+                    "en": "person"
+                  }
+                },
+                {
+                  "value": "agent",
+                  "label": {
+                    "en": "agent"
+                  }
+                },
+                {
+                  "value": "plugin",
+                  "label": {
+                    "en": "plugin"
+                  }
+                },
+                {
+                  "value": "system",
+                  "label": {
+                    "en": "system"
+                  }
+                }
+              ]
+            }
+          ]
         },
         {
           "name": "asOf",
@@ -137596,12 +138172,45 @@
         },
         {
           "name": "scope",
-          "type": "text",
+          "type": "object",
           "required": false,
           "label": {
             "en": "Plan scope",
             "et": "Plaani ulatus"
-          }
+          },
+          "fields": [
+            {
+              "name": "itemNo",
+              "type": "reference",
+              "required": true,
+              "label": {
+                "en": "Items",
+                "et": "Kaubad"
+              },
+              "reference": {
+                "entity": "item"
+              },
+              "fields": [
+                {
+                  "name": "length",
+                  "type": "integer",
+                  "required": true,
+                  "label": {
+                    "en": "Length"
+                  }
+                }
+              ]
+            },
+            {
+              "name": "horizonDays",
+              "type": "integer",
+              "required": true,
+              "label": {
+                "en": "Horizon (days)",
+                "et": "Horisont (päeva)"
+              }
+            }
+          ]
         },
         {
           "name": "note",
@@ -139422,8 +140031,8 @@
       },
       "bank-import.needs-person": {
         "message": {
-          "en": "Only a person can confirm a bank statement import.",
-          "et": "Pangaväljavõtte importi saab kinnitada ainult inimene."
+          "en": "Only a person who is signed in can confirm a bank statement import.",
+          "et": "Pangaväljavõtte importi saab kinnitada ainult sisse loginud inimene."
         }
       },
       "bank-import.not-found": {
@@ -139928,8 +140537,8 @@
       },
       "company.unarchive-needs-person": {
         "message": {
-          "en": "Only a person can unarchive a company.",
-          "et": "Ettevõtet saab arhiivist taastada ainult inimene."
+          "en": "Only a person who is signed in can unarchive a company.",
+          "et": "Ettevõtet saab arhiivist taastada ainult sisse loginud inimene."
         },
         "nextStep": {
           "en": "Ask a person with the company setup role to do it.",
@@ -143634,8 +144243,8 @@
       },
       "payment-file.needs-person": {
         "message": {
-          "en": "Only a person can create or regenerate a payment file.",
-          "et": "Maksefaili saab luua või uuesti koostada ainult inimene."
+          "en": "Only a person who is signed in can create or regenerate a payment file.",
+          "et": "Maksefaili saab luua või uuesti koostada ainult sisse loginud inimene."
         }
       },
       "payment-file.no-lines": {
@@ -148506,8 +149115,8 @@
       },
       "vendor.bank-account-change-needs-person": {
         "message": {
-          "en": "A person must confirm a bank account change.",
-          "et": "Pangakonto muudatuse peab kinnitama inimene."
+          "en": "Only a person who is signed in can confirm a bank account change.",
+          "et": "Pangakonto muudatust saab kinnitada ainult sisse loginud inimene."
         }
       },
       "vendor.bank-account-change-pending": {
@@ -148550,8 +149159,8 @@
       },
       "vendor.callback-needs-person": {
         "message": {
-          "en": "Only a person can record a callback.",
-          "et": "Tagasihelistamist saab registreerida ainult inimene."
+          "en": "Only a person who is signed in can record a callback.",
+          "et": "Tagasihelistamist saab registreerida ainult sisse loginud inimene."
         }
       },
       "vendor.callback-not-confirmed": {
@@ -148586,8 +149195,8 @@
       },
       "vendor.callback-phone-needs-person": {
         "message": {
-          "en": "Only a person can set the callback phone.",
-          "et": "Tagasihelistamise telefoni saab määrata ainult inimene."
+          "en": "Only a person who is signed in can set the callback phone.",
+          "et": "Tagasihelistamise telefoni saab määrata ainult sisse loginud inimene."
         }
       },
       "vendor.callback-required": {

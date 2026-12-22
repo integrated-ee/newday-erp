@@ -90,4 +90,4 @@ public sealed record ContractBillingProblemView(
     [Label("en", "Period end"), Label("et", "Perioodi lõpp")] DateOnly PeriodEnd,
     [Label("en", "First refused on"), Label("et", "Esmakordselt keelduti")] DateOnly FirstBillingDate,
     [Label("en", "Latest refused on"), Label("et", "Viimati keelduti")] DateOnly LatestBillingDate,
-    [Label("en", "Errors"), Label("et", "Vead")] IReadOnlyList<ContractBillingErrorView> Errors);
+    [Label("en", "Errors"), Label("et", "Vead"), StoredErrors] IReadOnlyList<ContractBillingErrorView> Errors);

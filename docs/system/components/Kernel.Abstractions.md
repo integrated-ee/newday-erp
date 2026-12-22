@@ -144,8 +144,9 @@ Command-level attributes: `[RequiresReason]` (persons and services must give a r
 person signed in now, i.e. `ActorKind.Person` with a known `SignedInAt` and no window, never as a follow-up, never from a
 schedule; refused with the command's own `Code`, `Rule` and optional `Field`, no args; without arguments
 `kernel.signed-in-person-required`, rule `signed-in-person`; a follow-up gets `kernel.person-only-in-follow-up`, rule
-`person-only-not-follow-up`; helpers `IsOn`, `Of`, `IsSignedInPerson`, `Refusal`, `FollowUpRefusal`), `[ClockDate]` (the
-kernel sets the member to its date), `[ServerFilled]` (left out of the contract, filled by the server),
+`person-only-not-follow-up`; helpers `IsOn`, `Of`, `IsSignedInPerson`, `Refusal`, `FollowUpRefusal`; the thirteen
+commands that declare it are listed in [Kernel](Kernel.md#commands-only-a-person-signed-in-now-may-run-813-adr-0063)),
+`[ClockDate]` (the kernel sets the member to its date), `[ServerFilled]` (left out of the contract, filled by the server),
 `[Feature]` (gated by a feature flag), `[ConsequenceClass]` (what the policy engine treats as consequential),
 `[CustomFields]` (the custom values slot), and `ICreatesCompany` (a command that creates a company runs in its context).
 
@@ -224,11 +225,18 @@ Definitions the read surface and the web app are generated from (`ReadSurface.cs
 - `[KeepWhenEmpty]` (`ReadSurface.cs`, #517) marks an optional lines member of a command whose empty list means "keep
   the stored lines": the web leaves an empty grid out instead of sending `[]` (`production.change-order`'s components
   and operations).
+- `[StoredErrors]` (`ReadSurface.cs`, #748) marks a read member that lists stored errors (the members of `StoredError`:
+  code, field, rule, args, suggested command; e.g. a contract's billing errors): a record shows each by its catalogue
+  text and next step in the reader's language, filled from its args, never as a table of codes.
 
 Contract metadata attributes used by the generator (`ContractMetadata.cs`, `UiHints.cs`, `ServerTexts.cs`):
 `[Label]`, `[Hint]`, `[MaxTextLength]`, `[Scale]`, `[RequiredInContract]`, `[OptionalInContract]`, `[FieldGroup]`,
-`[GroupLabel]`, `[Widget]`, `[NewId]`, and on error code constants `[Text]`, `[NextStep]`, `[ArgText]`, `[FactKind]`,
-`[FactValue]`, `[Keywords]`. `Optional<T>` distinguishes "not given" from "null" in update commands.
+`[GroupLabel]`, `[Widget]`, `[NewId]`, `[RequiredUnless]`, `[HiddenItemMembers]`, and on error code constants `[Text]`,
+`[NextStep]`, `[ArgText]`, `[FactKind]`, `[FactValue]`, `[Keywords]`. `Optional<T>` distinguishes "not given" from "null"
+in update commands. `[RequiredUnless(members)]` (#468) says an optional member must be filled in a form while none of the
+named members of its record has a value (a purchase line's account unless it names a receipt, return or charge);
+`[HiddenItemMembers(members)]` (#468) on a list of records hides those members of its items in that command only (the
+standalone purchase credit memo's receipt cells). Both take `nameof` names and refuse an empty list.
 
 ## Extension points
 
@@ -439,7 +447,9 @@ wire) marks an error whose message quotes an outside file. `SourceIds.OfEmail` s
 ## Archived companies (#699, [ADR 0043](../../adr/0043-company-archive-gate.md))
 
 `CompanyArchive.cs` ([company-archive](../../specs/company-archive.md)): the commands `ArchiveCompany` (`company.archive`) and `UnarchiveCompany`
-(`company.unarchive`), both `[RequiresReason]` with no company id; the record state `CompanyArchiveState(Archived)`;
+(`company.unarchive`), both `[RequiresReason]` with no company id, and `UnarchiveCompany` also
+`[RequiresSignedInPerson(CompanyArchiveErrorCodes.UnarchiveNeedsPerson, "person-required")]` (#859: the kernel refuses
+anyone but a person signed in now before the handler); the record state `CompanyArchiveState(Archived)`;
 `[AllowedInArchivedCompany]` (`IsOn(Type)`), which only kernel commands may carry (the two archive commands,
 `person-data.erase`, `person-data.export`); `CompanyArchiveErrorCodes` (`company.archived`,
 `company.unarchive-needs-person`, `company.archive-restore-not-supported`, with en/et texts and next steps). The

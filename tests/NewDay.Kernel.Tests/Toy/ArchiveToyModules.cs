@@ -45,8 +45,12 @@ public static class ArchiveToys
     /// <summary>The probes stream.</summary>
     public static StreamId Probes { get; } = StreamId.For("toy-archive-probe", "probes");
 
-    /// <summary>The default person (with the shared reason) in a company.</summary>
-    public static CommandContext PersonIn(CompanyId company) => TestContexts.Default with { Company = company };
+    /// <summary>
+    /// The default person (with the shared reason) in a company, signed in: only a person signed in now may unarchive one
+    /// (#859), however long ago they signed in.
+    /// </summary>
+    public static CommandContext PersonIn(CompanyId company) =>
+        TestContexts.SignedIn(new DateTimeOffset(2026, 1, 1, 8, 0, 0, TimeSpan.Zero)) with { Company = company };
 
     /// <summary>An agent acting for the default person, with the shared reason, in a company.</summary>
     public static CommandContext AgentIn(CompanyId company) => TestContexts.AgentForUser with { Company = company };

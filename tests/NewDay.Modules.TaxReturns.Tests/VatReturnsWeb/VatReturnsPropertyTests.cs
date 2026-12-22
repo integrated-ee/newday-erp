@@ -88,9 +88,17 @@ public sealed class VatReturnsPropertyTests
 
     private static readonly Gen<Command> Commands = Gen.Frequency((5, SaleGen), (3, PurchaseGen), (1, CreditGen), (3, FilingGen), (1, StrayGen));
 
+    /// <summary>The late sale is one of goods to an EU customer, which both returns report.</summary>
+    private static readonly Gen<Command[]> Amendment = Gen.Select(Gen.OneOf(Returns), Gen.OneOf(Periods), (code, period) => (Command[])
+    [
+        File(code, period) with { ConfirmedWarnings = EveryConfirmKey },
+        Sale(CustomerN, period.AddDays(24), Goods(1m, 100.00m)),
+        Amend(code, period) with { ConfirmedWarnings = EveryConfirmKey },
+    ]);
+
     [Fact]
     public void The_preview_equals_the_simulation_VD_equals_the_KMD_EU_boxes_and_the_books_reconcile_but_for_stray_postings() =>
-        KernelProperties.Check(() => EstonianKernel(EuCustomers()), Commands, Invariants, iterations: 25, maxLength: 12);
+        CheckWithFilings(() => EstonianKernel(EuCustomers()), Commands, Amendment, Invariants, iterations: 25, maxLength: 12);
 
     private static T Wait<T>(Task<T> task) => task.GetAwaiter().GetResult();
 

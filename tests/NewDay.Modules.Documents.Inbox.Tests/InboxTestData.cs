@@ -30,6 +30,9 @@ internal static class InboxTestData
     /// <summary>A person uploading (actor <c>test-user</c>).</summary>
     public static CommandContext Person => TestContexts.Default;
 
+    /// <summary><see cref="Person"/>, signed in: only a person signed in now may confirm a bank import (#859).</summary>
+    public static CommandContext SignedInPerson => TestContexts.SignedIn(At);
+
     /// <summary>The mailbox worker's context.</summary>
     public static CommandContext Mailbox => TestContexts.Default with { Actor = InboundMailWorker.Actor };
 

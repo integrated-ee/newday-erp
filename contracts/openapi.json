@@ -2,7 +2,7 @@
   "openapi": "3.1.0",
   "info": {
     "title": "New Day ERP",
-    "version": "sha256:556985ff404887e3",
+    "version": "sha256:adb5b6b2a5973d6a",
     "description": "Every state change is a typed command. Each command can be simulated before it is executed; both return the same result shape."
   },
   "paths": {
@@ -3142,7 +3142,7 @@
       "post": {
         "operationId": "bank_import_confirm",
         "summary": "Confirm bank statement import",
-        "description": "Confirm bank statement import. Executes and commits the command.",
+        "description": "Confirm bank statement import. Executes and commits the command. Only a person who is signed in can run this command: it is refused to an agent, a plugin, a schedule and a follow-up of another command, in a simulation too.",
         "tags": [
           "bank"
         ],
@@ -3227,7 +3227,8 @@
               }
             }
           }
-        }
+        },
+        "x-person-only": true
       }
     },
     "/commands/bank-import.confirm/simulate": {
@@ -3319,7 +3320,8 @@
               }
             }
           }
-        }
+        },
+        "x-person-only": true
       }
     },
     "/commands/bank-import.reject": {
@@ -5906,7 +5908,7 @@
       "post": {
         "operationId": "company_unarchive",
         "summary": "Unarchive company",
-        "description": "Brings the company you are in, whose name is in the top bar, back from the archive: it is listed again and can be changed again. Only a person can do this. Executes and commits the command. A reason is required: give provenance.reason.",
+        "description": "Brings the company you are in, whose name is in the top bar, back from the archive: it is listed again and can be changed again. Executes and commits the command. A reason is required: give provenance.reason. Only a person who is signed in can run this command: it is refused to an agent, a plugin, a schedule and a follow-up of another command, in a simulation too.",
         "tags": [
           "company"
         ],
@@ -5992,7 +5994,8 @@
             }
           }
         },
-        "x-requires-reason": true
+        "x-requires-reason": true,
+        "x-person-only": true
       }
     },
     "/commands/company.unarchive/simulate": {
@@ -6085,7 +6088,8 @@
             }
           }
         },
-        "x-requires-reason": true
+        "x-requires-reason": true,
+        "x-person-only": true
       }
     },
     "/commands/contact.create": {
@@ -23414,7 +23418,7 @@
       "post": {
         "operationId": "payment_file_create",
         "summary": "Create payment file",
-        "description": "Create payment file. Executes and commits the command.",
+        "description": "Create payment file. Executes and commits the command. Only a person who is signed in can run this command: it is refused to an agent, a plugin, a schedule and a follow-up of another command, in a simulation too.",
         "tags": [
           "bank"
         ],
@@ -23499,7 +23503,8 @@
               }
             }
           }
-        }
+        },
+        "x-person-only": true
       }
     },
     "/commands/payment-file.create/simulate": {
@@ -23591,7 +23596,8 @@
               }
             }
           }
-        }
+        },
+        "x-person-only": true
       }
     },
     "/commands/payment-file.mark-sent": {
@@ -23782,7 +23788,7 @@
       "post": {
         "operationId": "payment_file_regenerate",
         "summary": "Regenerate payment file",
-        "description": "Regenerate payment file. Executes and commits the command.",
+        "description": "Regenerate payment file. Executes and commits the command. Only a person who is signed in can run this command: it is refused to an agent, a plugin, a schedule and a follow-up of another command, in a simulation too.",
         "tags": [
           "bank"
         ],
@@ -23867,7 +23873,8 @@
               }
             }
           }
-        }
+        },
+        "x-person-only": true
       }
     },
     "/commands/payment-file.regenerate/simulate": {
@@ -23959,7 +23966,8 @@
               }
             }
           }
-        }
+        },
+        "x-person-only": true
       }
     },
     "/commands/payment-setup.set": {
@@ -49432,7 +49440,7 @@
       "post": {
         "operationId": "vendor_confirm_bank_account_change",
         "summary": "Confirm bank account change",
-        "description": "Confirm bank account change. Executes and commits the command. A reason is required: give provenance.reason.",
+        "description": "Confirm bank account change. Executes and commits the command. A reason is required: give provenance.reason. Only a person who is signed in can run this command: it is refused to an agent, a plugin, a schedule and a follow-up of another command, in a simulation too.",
         "tags": [
           "purchasing"
         ],
@@ -49518,7 +49526,8 @@
             }
           }
         },
-        "x-requires-reason": true
+        "x-requires-reason": true,
+        "x-person-only": true
       }
     },
     "/commands/vendor.confirm-bank-account-change/simulate": {
@@ -49611,7 +49620,8 @@
             }
           }
         },
-        "x-requires-reason": true
+        "x-requires-reason": true,
+        "x-person-only": true
       }
     },
     "/commands/vendor.create": {
@@ -49986,7 +49996,7 @@
       "post": {
         "operationId": "vendor_record_bank_account_callback",
         "summary": "Record bank account callback",
-        "description": "Record bank account callback. Executes and commits the command.",
+        "description": "Record bank account callback. Executes and commits the command. Only a person who is signed in can run this command: it is refused to an agent, a plugin, a schedule and a follow-up of another command, in a simulation too.",
         "tags": [
           "purchasing"
         ],
@@ -50071,7 +50081,8 @@
               }
             }
           }
-        }
+        },
+        "x-person-only": true
       }
     },
     "/commands/vendor.record-bank-account-callback/simulate": {
@@ -50163,7 +50174,8 @@
               }
             }
           }
-        }
+        },
+        "x-person-only": true
       }
     },
     "/commands/vendor.reject-bank-account-change": {
@@ -50908,7 +50920,7 @@
       "post": {
         "operationId": "vendor_set_callback_phone",
         "summary": "Set callback phone",
-        "description": "Set callback phone. Executes and commits the command.",
+        "description": "Set callback phone. Executes and commits the command. Only a person who is signed in can run this command: it is refused to an agent, a plugin, a schedule and a follow-up of another command, in a simulation too.",
         "tags": [
           "purchasing"
         ],
@@ -50993,7 +51005,8 @@
               }
             }
           }
-        }
+        },
+        "x-person-only": true
       }
     },
     "/commands/vendor.set-callback-phone/simulate": {
@@ -51085,7 +51098,8 @@
               }
             }
           }
-        }
+        },
+        "x-person-only": true
       }
     },
     "/commands/vendor.update": {
@@ -62906,7 +62920,7 @@
       },
       "company.unarchive": {
         "title": "Unarchive company",
-        "description": "Brings the company you are in, whose name is in the top bar, back from the archive: it is listed again and can be changed again. Only a person can do this.",
+        "description": "Brings the company you are in, whose name is in the top bar, back from the archive: it is listed again and can be changed again.",
         "x-contract": "company.unarchive",
         "x-module": "company",
         "type": "object",
@@ -62936,8 +62950,8 @@
           "et": "Taasta ettevõte arhiivist"
         },
         "x-hints": {
-          "en": "Brings the company you are in, whose name is in the top bar, back from the archive: it is listed again and can be changed again. Only a person can do this.",
-          "et": "Taastab ettevõtte, milles oled (selle nimi on ülaribal), arhiivist: see on jälle loendis ja selles saab jälle muudatusi teha. Seda saab teha ainult inimene."
+          "en": "Brings the company you are in, whose name is in the top bar, back from the archive: it is listed again and can be changed again.",
+          "et": "Taastab ettevõtte, milles oled (selle nimi on ülaribal), arhiivist: see on jälle loendis ja selles saab jälle muudatusi teha."
         }
       },
       "contact.create": {
@@ -79244,7 +79258,15 @@
                   "x-hints": {
                     "en": "Left empty on a line matched to a receipt.",
                     "et": "Vastuvõtuga seotud real jääb tühjaks."
-                  }
+                  },
+                  "x-required-unless": [
+                    "receiptNo",
+                    "receiptLineNo",
+                    "returnShipmentNo",
+                    "returnLineNo",
+                    "chargeReceiptNo",
+                    "chargeReceiptLineNo"
+                  ]
                 },
                 "taxCategory": {
                   "title": "Tax category",
@@ -80011,7 +80033,15 @@
                   "x-hints": {
                     "en": "Left empty on a line matched to a receipt.",
                     "et": "Vastuvõtuga seotud real jääb tühjaks."
-                  }
+                  },
+                  "x-required-unless": [
+                    "receiptNo",
+                    "receiptLineNo",
+                    "returnShipmentNo",
+                    "returnLineNo",
+                    "chargeReceiptNo",
+                    "chargeReceiptLineNo"
+                  ]
                 },
                 "taxCategory": {
                   "title": "Tax category",
@@ -80093,6 +80123,9 @@
                   "x-labels": {
                     "en": "Receipt no.",
                     "et": "Vastuvõtu nr"
+                  },
+                  "x-ui": {
+                    "hidden": true
                   }
                 },
                 "receiptLineNo": {
@@ -80106,6 +80139,9 @@
                   "x-labels": {
                     "en": "Receipt line no.",
                     "et": "Vastuvõtu rea nr"
+                  },
+                  "x-ui": {
+                    "hidden": true
                   }
                 },
                 "returnShipmentNo": {
