@@ -32,7 +32,7 @@ public sealed record InstalledSystemTemplates(IReadOnlyList<SystemTemplate> Temp
 /// <see cref="IHostedModule"/>, spec docs/specs/platform-hooks-invites.md W8): the content store over the host's blob
 /// store, the Gotenberg renderer when <c>Gotenberg:Url</c> is set, the hosted render worker and the routes
 /// <c>GET /documents/{type}/{number}</c>, <c>POST /documents/{type}/{number}/preview</c> and
-/// <c>GET /attachments/{id}/content</c>. Rendering and storing are I/O and happen here, never in handlers.
+/// <c>GET /attachments/{id}/content</c>, and the logo's routes (<see cref="CompanyLogoServer"/>). Rendering and storing are I/O and happen here, never in handlers.
 /// </summary>
 public static class DocumentsServer
 {
@@ -50,6 +50,7 @@ public static class DocumentsServer
         services.TryAddSingleton(sp => new ContentStore(sp.GetRequiredService<IBlobStore>()));
         services.AddSingleton(new InstalledSystemTemplates(TemplateSelector.SystemTemplatesOf(context.Modules)));
         services.AddSingleton(new RouteOperation(AttachmentUploads.Operation));
+        services.AddSingleton(new RouteOperation(DocumentRoutes.LogoUploadOperation));
         if (context.Configuration[GotenbergUrlKey] is { Length: > 0 } url)
         {
             var baseAddress = new Uri(url.EndsWith('/') ? url : url + "/", UriKind.Absolute);
@@ -83,6 +84,8 @@ public static class DocumentsServer
         routes.MapContract(DocumentRoutes.AttachmentContentUpload, (Delegate)UploadAsync)
             .WithMetadata(new UploadSizeLimit())
             .DisableAntiforgery();
+
+        CompanyLogoServer.MapRoutes(routes);
     }
 
     /// <summary>The request size limit of <see cref="AttachmentUploads.Route"/>: the largest file and its framing.</summary>
@@ -218,6 +221,9 @@ public static class DocumentsServer
             return NotPosted(documentType, documentNo);
         }
 
+        // The logo is a file from outside, refused to an agent as a file: so an agent's HTML goes without its bytes, which the
+        // agent would read as text. Its PDF has the logo: it is the document the customer gets.
+        var includeLogo = format == PreviewFormat.Pdf || ContractEndpoints.UntrustedContentRefusal(http, caller, "upload") is null;
         var worker = new DocumentRenderWorker(
             kernel,
             state,
@@ -229,7 +235,7 @@ public static class DocumentsServer
             caller.Context.Company,
             documentType,
             documentNo,
-            new PreviewRequest(format.Value, body?.TemplateCode, body?.Language, body?.RenderTime),
+            new PreviewRequest(format.Value, body?.TemplateCode, body?.Language, body?.RenderTime, includeLogo),
             http.RequestAborted).ConfigureAwait(false);
         if (preview.Errors.Count > 0)
         {
@@ -257,7 +263,7 @@ public static class DocumentsServer
                 AccessErrorCodes.MissingScope, $"This needs the scope {scope}.", null, scope));
 
     /// <summary>Headers of every file the server hands out from the books: a sandbox without scripts, no sniffing.</summary>
-    private static void SafeDownload(HttpResponse response)
+    internal static void SafeDownload(HttpResponse response)
     {
         response.Headers.ContentSecurityPolicy = "sandbox; default-src 'none'";
         response.Headers.XContentTypeOptions = "nosniff";

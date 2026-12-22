@@ -16,7 +16,7 @@
 [slice-4/seller-master-data.md](../../specs/slice-4/seller-master-data.md) (SM*),
 [company-time-zone.md](../../specs/slice-4/company-time-zone.md) (Z42),
 [standalone-credit-memos.md](../../specs/standalone-credit-memos.md) (SCM45),
-[invoice-logo-and-address.md](../../specs/invoice-logo-and-address.md) (increment A, #503),
+[invoice-logo-and-address.md](../../specs/invoice-logo-and-address.md) (#503),
 [provenance-and-activity-log.md](../../specs/provenance-and-activity-log.md),
 [generated-module-routes.md](../../specs/generated-module-routes.md).
 **Reference:** [documents](../reference/documents.md), [inbox](../reference/inbox.md) (generated).
@@ -50,6 +50,7 @@
 | `documents.template-selection/{company}:{type}:{lang}` | record | the company's template for a type and language |
 | `documents.party-template/{company}:{customerId}:{type}` | record | the template pinned for one customer |
 | `documents.company-profile/{company}` | record | default language, plus legacy seller fields (read only by the upgrade) |
+| `documents.company-logo/{company}` | record | `CompanyLogoState`: the logo's SHA-256, length, media type, width and height, or null after a removal; the bytes are in the content store |
 | `documents.document/{company}:{type}:{no}` | event stream | `DocumentRenderState`: versions, last failure, render requests, pending request |
 | `documents.issued/{company}:{type}:{no}` | event stream | the `documents.document-issued` snapshot |
 | `documents.attachments/{company}:{escaped record}` | event stream | attachments of one record |
@@ -76,6 +77,8 @@ The error codes per command are in the reference pages. The main rules:
 | `documents.activate-template-version` | Makes a template version the company's template for its type and language. | `template.not-found`, `template.version-not-found` |
 | `documents.set-template-for-party` | Pins a template to one customer for a type. | `document.unknown-customer`, `template.wrong-document-type` |
 | `documents.set-company-profile` | Sets the default document language. Needs a reason. | `document-profile.seller-moved` when legacy seller fields are sent (suggests `company.set-details`) |
+| `documents.set-company-logo` (internal) | Makes a stored image the company's logo. Only `POST /documents/logo` runs it; its approver needs that route's operation (`ApproverOperation`). The current logo again saves nothing. | `company-logo.needs-person` (agent or plugin), then the bounds of a checked file |
+| `documents.clear-company-logo` | Removes the logo; without one it saves nothing. Issued documents keep theirs. The way back is a new upload. | `company-logo.needs-person` |
 | `documents.request-render` | Asks for a new rendered version of a posted document. | `document.unknown-document`, `document.credit-memo-not-issued` (standalone credit memo not posted), `document.render-pending`, `document.reason-required` (a version already exists) |
 | `documents.record-rendering` (internal) | Records a finished render: `documents.document-rendered` plus `attachment.added` (source `Rendered`). | `document.already-rendered`, `attachment.sha256-invalid`, length over 50 MiB |
 | `documents.record-render-failure` (internal) | Records a failed render. | |
@@ -98,6 +101,8 @@ The error codes per command are in the reference pages. The main rules:
   company details.
 - `DocumentIssues.InvoiceIssue` and `CreditMemoIssue` (contributors) add `documents.document-issued` to the
   posting's own decision. The snapshot commits with the posting or not at all.
+  It holds the seller, the tax texts and the logo in use, as a reference (`IssuedLogo`: SHA-256, length, media type),
+  null without one; so every such posting reads the logo record.
 
 No ledger postings.
 
@@ -130,7 +135,9 @@ handler (spec [mcp-parity](../../specs/mcp-parity.md) decision 6): `get_document
 | Route | Operation / scope | What it does |
 |---|---|---|
 | `GET /documents/{type}/{no}` | member operation `documents.read` | render status and versions as a `DocumentStatusResponse` (pending: `status` and `versions` only; failed: also `error`; rendered: the latest version's fields, `reason` written even when null, times UTC in the round-trip format) |
-| `POST /documents/{type}/{no}/preview` | `documents.preview` (scope `documents.write`, and a role whose patterns cover it: the seeded Bookkeeping set holds it); with `templateCode`, also `documents.admin` | body `DocumentPreviewRequest` (`format` pdf (default) or html, `templateCode`, `language`, `renderTime`); renders HTML or PDF without saving. 404 unknown document, 503 renderer unavailable, 422 otherwise |
+| `POST /documents/{type}/{no}/preview` | `documents.preview` (scope `documents.write`, and a role whose patterns cover it: the seeded Bookkeeping set holds it); with `templateCode`, also `documents.admin` | body `DocumentPreviewRequest` (`format` pdf (default) or html, `templateCode`, `language`, `renderTime`); renders HTML or PDF without saving. An agent's HTML has no logo; its PDF has. 404 unknown document, 503 renderer unavailable, 422 otherwise |
+| `POST /documents/logo` | `documents.upload-logo` (scope `documents.admin`); a person | see [Company logo](#company-logo) |
+| `GET /documents/logo` | member operation `documents.read`; a person | the logo's bytes as the download `logo.png` or `logo.jpg`; 404 `company-logo.not-set`, 500 `company-logo.content-damaged` when they are missing or damaged |
 | `POST /attachments/content` | `attachment.upload`, `documents.write` | multipart upload, max 50 MiB. Media type is detected from the bytes (PDF, PNG, JPEG, TIFF, XML, CSV; never HTML or SVG). The file name is cleaned. 201 new, 200 duplicate |
 | `GET /attachments/{id}/content` | member operation `documents.read` | file bytes; content not from the render worker is refused to agents (403 `read.untrusted-content`) |
 | `POST /files` | `files.upload`, `inbox.write` | upload into the inbox (channel `Upload`) |
@@ -188,6 +195,36 @@ empty when the snapshot has no address value besides the street, and when any of
 erasure the address prints as one `[erased]`. The contract version stays `1.0.0` (members were only added), and the
 shipped templates did not change.
 
+## Company logo
+
+Spec [invoice-logo-and-address](../../specs/invoice-logo-and-address.md) increment B (#503). The page is the view
+`documents.company-logo` (Setup, scope `documents.admin`; Web.md).
+
+**Upload** (`CompanyLogoServer`, `POST /documents/logo`, multipart field `file` and an optional `reason`, `?simulate=true`).
+In this order: an agent or plugin is refused before the file is read (403 `company-logo.needs-person`); at most 256 KB (413);
+the bytes are checked (415 or 422); they are stored in the company's content store and read back by hash, so a copy
+damaged there earlier is found (500 `company-logo.content-damaged`, no command); `documents.set-company-logo` runs as
+the caller with a new command id, the file as its provenance source. The answer says whether the logo `changed`. When
+the policy makes the change wait: 202 (simulated: 200) with `changed: false` and the `approvalId`. A simulation stores nothing. The file name is only
+a cleaned label in the provenance. Both routes are on `McpParity.AllowList`, so there is no tool.
+
+**The check** (`CompanyLogoImages.Check`) is pure and uses no image library. At most 2,000 pixels a side, read from the
+header before any picture data is unpacked.
+
+- **PNG:** every chunk is whole and has the right CRC; no unknown critical chunk; the header, palette and picture data are
+  valid and in order; the data unpacks to exactly the size the header implies (interlaced or not) with its Adler-32
+  checksum last; nothing follows `IEND`. Unpacking holds one row and stops one byte past that size. An animated PNG
+  (chunk `acTL`) is refused as a type.
+- **JPEG:** the segments are walked by their lengths up to the picture data: one frame header, baseline or progressive,
+  8 bits, grey or three components; the file ends in `FF D9`. The picture data is not decoded: the upload page does that in
+  the browser, a direct call of the route has no such check.
+
+**On a document.** The render worker loads the bytes named by the issue snapshot and puts them into the model as a `data:`
+URI, `document.company.logo` (null without one). When they are missing or damaged it renders nothing and records the
+failure `document.logo-unavailable` (a preview answers it with 422); *Render again* retries. A document posted
+before snapshots existed has no logo, and a later change of the logo changes no issued document. The e-invoice does not
+carry it.
+
 ## Shipped sales layout
 
 `SalesDocumentLayout` (style sheet and body) with the words of one language (`SalesDocumentLabels`) makes every shipped
@@ -201,8 +238,12 @@ can end closer than 12 pt to the quantity column. `SalesDocumentLineColumnTests`
 templates. The style sheet asks for more (20 pt, 30 pt after the description), because Gotenberg's PDF/A pass replaces
 Roboto with a wider font (see Known limits, #805).
 
+**Logo** (#503). An `<img>` above the seller's name, at most 48 pt high and 180 pt wide in its own proportions, never
+enlarged. Its style is inline, and it stands inside `{% if document.company.logo %}` on the line of the seller's name, so a
+page without a logo is the same, byte for byte, as before.
+
 **Version.** `SalesDocumentLayout.Version` is the version of all these templates. It is raised with every change to the
-layout or to a label of any of them, a country module's included, and recorded on each rendered version (`TemplateRef.Version`). 2 since #503. Only the current layout ships; the
+layout or to a label of any of them, a country module's included, and recorded on each rendered version (`TemplateRef.Version`). 3 since the logo (#503). Only the current layout ships; the
 code of an earlier version is not kept:
 
 - A stored PDF never changes: it is the document as issued, and it still says which template version made it.
