@@ -20,6 +20,9 @@ public static class DocumentStreams
     /// <summary>Record category of the company's document profile.</summary>
     public const string CompanyProfileCategory = "documents.company-profile";
 
+    /// <summary>Record category of the company's logo.</summary>
+    public const string CompanyLogoCategory = "documents.company-logo";
+
     /// <summary>Stream category of a posted document's rendering.</summary>
     public const string DocumentCategory = "documents.document";
 
@@ -65,6 +68,10 @@ public static class DocumentStreams
     /// <param name="documentNo">The document number.</param>
     public static StreamId Issued(CompanyId company, string documentType, string documentNo) =>
         StreamId.For(IssuedCategory, Key(company, documentType, documentNo));
+
+    /// <summary><c>documents.company-logo/{company}</c>.</summary>
+    /// <param name="company">The company.</param>
+    public static StreamId CompanyLogo(CompanyId company) => StreamId.For(CompanyLogoCategory, company.ToString());
 
     /// <summary><c>documents.attachments/{company}:{escaped record stream}</c>.</summary>
     /// <param name="company">The company.</param>

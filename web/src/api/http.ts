@@ -43,6 +43,7 @@ import {
 import { adaptKeyFigures, KeyFiguresRequestError, type KeyFigures, type KeyFiguresClient } from './keyFigures';
 import { adaptTaxPeriodDetail, adaptTaxPeriodList, VatReturnsRequestError, type TaxPeriodDetail, type TaxPeriodSummary, type VatReturnsClient } from './vatReturns';
 import { serializeCommand, serializeExplainRequest } from './serialize';
+import type { CompanyLogoClient, CompanyLogoRead, CompanyLogoUpload } from './companyLogo';
 import { adaptSystemModules, type SystemClient, type SystemModules } from './system';
 
 export interface HttpApiClientOptions {
@@ -102,7 +103,7 @@ function changesContracts(command: string): boolean {
 }
 
 /** The ApiClient over HTTP. Routes: see docs/adr/0004-web-ui-shell.md. */
-export class HttpApiClient implements ApiClient, DocumentsClient, ReportsClient, BankClient, DownloadClient, VatReturnsClient, AnnualReportsClient, KeyFiguresClient, SystemClient, PlanClient {
+export class HttpApiClient implements ApiClient, DocumentsClient, ReportsClient, BankClient, DownloadClient, VatReturnsClient, AnnualReportsClient, KeyFiguresClient, SystemClient, PlanClient, CompanyLogoClient {
   private catalog: ContractCatalog | undefined;
   private readonly fetchImpl: typeof fetch;
 
@@ -342,6 +343,16 @@ export class HttpApiClient implements ApiClient, DocumentsClient, ReportsClient,
     }
     if (!response.ok) throw new ApiError(`GET ${path} failed (${response.status}).`, response.status);
     return { blob: await response.blob(), fileName: fileNameFromDisposition(response.headers.get('Content-Disposition')) };
+  }
+
+  /** GET /documents/logo (spec invoice-logo-and-address B, #503). */
+  getCompanyLogo(_companyId: string): Promise<CompanyLogoRead> {
+    return Promise.reject(new Error('Not implemented: #503 B'));
+  }
+
+  /** POST /documents/logo (spec invoice-logo-and-address B, #503). */
+  uploadCompanyLogo(_file: File, _companyId: string): Promise<CompanyLogoUpload> {
+    return Promise.reject(new Error('Not implemented: #503 B'));
   }
 
   /**

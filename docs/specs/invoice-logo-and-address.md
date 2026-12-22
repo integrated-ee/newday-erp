@@ -416,7 +416,7 @@ maakonnal on oma väljad.* (*decided by the orchestrator, 22 Dec 2026*).
 | CL4 | P1 set | Upload P2 | Version 2; version 1 still names P1 and its bytes are still stored |
 | CL5 | P1 set | `documents.clear-company-logo`; again | Version 2 without a logo; the second saves nothing. Simulate shows the same and writes nothing |
 | CL6 | P1, then P2 | Upload P1 again | `changed: true`; version 3 with P1, not the stored result of the first upload |
-| CL6a | P1, then P2; a person with every scope | `POST /commands/record.restore-version` for the logo record | 403 `auth.unknown-command`; nothing saved |
+| CL6a | P1, then P2; a person with every scope | `POST /commands/record.restore-version` for the logo record | 404 `contract.unknown-command`; nothing saved (*erratum E1*) |
 | CL6b | The kernel alone, P1, then P2, then cleared | `record.restore-version` to version 1 | Version 4 with P1 (a kernel property; no user can reach it) |
 | CL6c | P1 set, its bytes removed from the store | Upload P1 | 200 `changed: false`, still version 1; the bytes are back, and *Render again* makes a failed invoice's PDF |
 | CL6d | P1 set, its stored bytes changed | Upload P1; the same with `?simulate=true` | 500 `company-logo.content-damaged`, field `file`; no command runs |
@@ -490,6 +490,28 @@ grey and in colour; a JPEG with an EXIF thumbnail; a JPEG with an extra `FF` fil
 | CL36b | CL15e | *Save* | The page says *Waiting for approval* / *Ootab kinnitamist* and still shows the logo in use |
 | CL37 | — | Choose a file the server refuses | The refusal's text; the current logo stays |
 | CL38 | — | Read the page | It says: PNG or JPEG, up to 256 KB and at most 2,000 pixels wide and high; used on documents posted from now on; hidden information in the file is kept |
+
+### Errata (B), from writing the tests
+
+*Decided by the orchestrator, 22 Dec 2026.*
+
+- **E1 (CL6a).** The server answers a command that no surface offers with 404 `contract.unknown-command`, not with 403
+  `auth.unknown-command`. The outcome is the same: nobody can run it.
+- **E2 (CL15e, decision B5).** A person approves only what they may run themselves, and the server refuses every internal
+  command there with `auth.internal-command`. So nobody could approve a waiting logo. For a step that runs
+  `documents.set-company-logo`, the approver is checked against the operation `documents.upload-logo` instead, so an
+  approver needs `documents.admin`. Every other internal command stays refused.
+- **E3 (decision B3).** The listed checks accept an animated PNG: its extra chunks are not critical ones. It is accepted;
+  which of its pictures is printed is the browser's choice and was not tried. An animated GIF is refused like any GIF.
+- **E4 (decision B3).** The error of `CompanyLogoImages.Check` has the field `file`. The size in pixels is checked before the
+  picture data, so a small file that claims a huge size is refused as `company-logo.dimensions-invalid`. `Check` does not
+  judge the size in bytes; the route does.
+- **E5.** `documents.set-company-logo` has no scope, like every internal command, and `documents.clear-company-logo` needs no
+  reason.
+- **E6 (CL34).** The page is a page view that the documents module ships, page name `company-logo`, scope
+  `documents.admin`, as for *System and modules*.
+- **E7 (CL35).** The Estonian texts: *No logo* is *Logo puudub*, *Upload* is *Laadi üles*, *Replace* is *Asenda*, *Remove* is
+  *Eemalda*, *Save* is *Salvesta*.
 
 ## New error codes (en / et)
 

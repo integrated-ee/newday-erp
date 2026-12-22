@@ -73,6 +73,7 @@ public sealed record TaxCategoryText(
 /// <param name="DocumentNo">The document number.</param>
 /// <param name="Seller">The seller at posting.</param>
 /// <param name="TaxCategories">The texts of each distinct tax category of the document's tax lines, in order of first appearance.</param>
+/// <param name="Logo">The company's logo at posting, or null without one and in events stored before #503.</param>
 [ContractName("documents.document-issued")]
 [Label("en", "Document issued")]
 [Label("et", "Dokument väljastatud")]
@@ -80,7 +81,8 @@ public sealed record DocumentIssued(
     [Label("en", "Document type"), Label("et", "Dokumendi liik")] string DocumentType,
     [Label("en", "Document no."), Label("et", "Dokumendi nr")] string DocumentNo,
     [Label("en", "Seller"), Label("et", "Müüja")] SellerSnapshot Seller,
-    [Label("en", "Tax categories"), Label("et", "Maksukategooriad")] IReadOnlyList<TaxCategoryText> TaxCategories) : Event;
+    [Label("en", "Tax categories"), Label("et", "Maksukategooriad")] IReadOnlyList<TaxCategoryText> TaxCategories,
+    [Label("en", "Logo"), Label("et", "Logo")] IssuedLogo? Logo = null) : Event;
 
 /// <summary>The issue snapshot's seller from the finance seller read (spec seller-master-data decision 6).</summary>
 public static class SellerSnapshots
@@ -181,13 +183,16 @@ public static partial class SalesDocumentModels
     /// <param name="company">The company, for its base currency and precision only.</param>
     /// <param name="paymentReference">The payment reference issued for the invoice, or null.</param>
     /// <param name="currencyDecimals">The invoice currency's precision; null for the base currency's when the invoice is in it, else 2.</param>
+    /// <param name="logo">The logo's whole <c>data:</c> URI, or null.</param>
     public static SalesInvoiceDocument Invoice(
         SalesInvoicePosted invoice,
         DocumentIssued issued,
         CompanyState company,
         string? paymentReference,
-        int? currencyDecimals = null)
+        int? currencyDecimals = null,
+        string? logo = null)
     {
+        _ = logo; // #503 B: not implemented yet
         ArgumentNullException.ThrowIfNull(invoice);
         ArgumentNullException.ThrowIfNull(issued);
         ArgumentNullException.ThrowIfNull(company);
@@ -221,13 +226,16 @@ public static partial class SalesDocumentModels
     /// <param name="issued">The credit memo's issue snapshot.</param>
     /// <param name="company">The company, for its base currency and precision only.</param>
     /// <param name="currencyDecimals">The currency's precision; null for the base currency's when the credit memo is in it, else 2.</param>
+    /// <param name="logo">The logo's whole <c>data:</c> URI, or null.</param>
     public static SalesCreditMemoDocument CreditMemo(
         SalesCreditMemoPosted creditMemo,
         SalesInvoicePosted? creditedInvoice,
         DocumentIssued issued,
         CompanyState company,
-        int? currencyDecimals = null)
+        int? currencyDecimals = null,
+        string? logo = null)
     {
+        _ = logo; // #503 B: not implemented yet
         ArgumentNullException.ThrowIfNull(creditMemo);
         ArgumentNullException.ThrowIfNull(issued);
         ArgumentNullException.ThrowIfNull(company);
