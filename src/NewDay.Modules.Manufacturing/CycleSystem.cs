@@ -760,9 +760,18 @@ internal sealed class CycleSystem
             reversals.Add((output.ItemNo, output.Version, output.Line));
         }
 
+        // What the output reversals left on the order is not in its pool, as in the costing worker's (#910); a cycle output's
+        // reversal keeps the rules below.
+        var costLines = OutputReversals.Link(state.Lines, state.Outputs);
+        var taken = OutputReversals.Taken(costLines, state.Outputs);
         var components = new Dictionary<string, (decimal Quantity, Lin Value)>(StringComparer.Ordinal);
-        foreach (var line in state.Lines)
+        foreach (var line in costLines)
         {
+            if (OutputReversals.IsApart(line, taken))
+            {
+                continue;
+            }
+
             if (line.Date > End || line.Kind == ProductionPostingKind.Output || line.Key.StartsWith(CycleSettlement.DifferenceKeyPrefix, StringComparison.Ordinal))
             {
                 if (line.Key.StartsWith(CycleSettlement.DifferenceKeyPrefix, StringComparison.Ordinal) && line.Date >= Start && line.Date <= End)

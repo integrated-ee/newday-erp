@@ -81,7 +81,7 @@ public sealed record CustomerView(
      Option("non-eu", "en", "Outside the EU"), Option("non-eu", "et", "Väljaspool EL-i")] string? VatTreatment,
     [Label("en", "VAT treatment proposal"), Label("et", "Käibemaksukohtlemise ettepanek"),
      Option(VatTreatmentProposalStatus.None, "en", "None"), Option(VatTreatmentProposalStatus.None, "et", "Puudub"),
-     Option(VatTreatmentProposalStatus.Pending, "en", "Waiting for a person"), Option(VatTreatmentProposalStatus.Pending, "et", "Ootab inimese kinnitust")] string VatTreatmentProposal,
+     Option(VatTreatmentProposalStatus.Pending, "en", "Waiting for a person"), Option(VatTreatmentProposalStatus.Pending, "et", "Ootab kinnitamist")] string VatTreatmentProposal,
     [Label("en", "Proposed VAT treatment"), Label("et", "Pakutud käibemaksukohtlemine"),
      Option("domestic", "en", "Domestic"), Option("domestic", "et", "Kodumaine"),
      Option("eu", "en", "EU"), Option("eu", "et", "EL"),

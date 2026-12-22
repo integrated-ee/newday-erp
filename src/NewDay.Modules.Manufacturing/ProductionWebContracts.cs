@@ -121,6 +121,7 @@ public sealed record ProductionOrderView(
     [Label("en", "Cleared from WIP"), Label("et", "Lõpetamata toodangust maha kantud"), Money] decimal Attributed,
     [Label("en", "Work in progress"), Label("et", "Lõpetamata toodang"), Money] decimal Wip,
     [Label("en", "Abnormal loss"), Label("et", "Ebatavalised tootmiskaod"), Money] decimal AbnormalLoss,
+    [Label("en", "Reversal difference"), Label("et", "Tühistamise kuluvahe"), Money] decimal ReversalDifference,
     [Label("en", "Unsettled variance"), Label("et", "Arveldamata hälve"), Money] decimal? UnsettledVariance,
     [Label("en", "Cost pending"), Label("et", "Kulu ootel")] bool CostPending,
     [Label("en", "Variances to settle from"), Label("et", "Hälbed arveldamata alates")] DateOnly? VariancesUnsettledFrom,
@@ -226,6 +227,7 @@ public sealed record ProductionWipRow(
     [Label("en", "Charged"), Label("et", "Kantud kulu"), Money] decimal Charged,
     [Label("en", "Cleared from WIP"), Label("et", "Lõpetamata toodangust maha kantud"), Money] decimal Attributed,
     [Label("en", "Work in progress"), Label("et", "Lõpetamata toodang"), Money] decimal Wip,
+    [Label("en", "Reversal difference"), Label("et", "Tühistamise kuluvahe"), Money] decimal ReversalDifference,
     [Label("en", "Cost pending"), Label("et", "Kulu ootel")] bool CostPending,
     [Hidden, Label("en", "Closed orders"), Label("et", "Suletud tellimused"), Filter] bool? Closed = null);
 
@@ -250,6 +252,8 @@ public sealed record ProductionUnitCostRow(
     [Label("en", "Variance"), Label("et", "Hälve"), Money] decimal? Variance,
     [Hidden] IReadOnlyList<VarianceAmount>? Variances,
     [Label("en", "Recognised"), Label("et", "Kajastatud"), Money] decimal Recognised,
+    [Label("en", "Reversal difference"), Label("et", "Tühistamise kuluvahe"), Money] decimal? ReversalDifference,
+    [Label("en", "Reversed on"), Label("et", "Tühistatud kuupäeval")] DateOnly? ReversedOn,
     [Label("en", "On hand"), Label("et", "Laos")] bool OnHand,
     [Label("en", "Shipment"), Label("et", "Lähetus"), Link("shipmentEntity", "shipmentNo")] string? ShipmentNo,
     [Hidden] string? ShipmentEntity,

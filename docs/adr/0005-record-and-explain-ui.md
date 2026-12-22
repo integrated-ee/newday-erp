@@ -30,6 +30,8 @@ layout that the design doc and ADRs 0002 (audit and explain) and 0004 (web UI sh
    is per tenant in the kernel, so the history route also answers 404 for a stream that a command of
    another company changed (tenant-level commands and seeds do not decide). There is no
    read scope yet: any member of the company may explain and see history (follow-up with identity).
+   Since then what manages access and personal data needs `identity.admin` (spec
+   [identity](../specs/slice-2/identity.md) I61).
 5. The OpenAPI addition changes the wire-schema fingerprint, so `contracts/*.json` and the toy snapshots
    under `tests/NewDay.Contracts.Tests/Snapshots/toy` are regenerated (the latter needs `villem-approved`).
 
