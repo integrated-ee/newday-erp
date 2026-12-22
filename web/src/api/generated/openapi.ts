@@ -207,6 +207,26 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/documents/logo/approvals/{approvalId}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * A company logo that waits for approval
+         * @description The stored bytes of the picture that a waiting approval would make the company's logo, under the media type decided from the bytes when it was uploaded; once the approval is approved or rejected there is none. For persons who may upload the logo.
+         */
+        get: operations["get_waiting_company_logo"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/reports": {
         parameters: {
             query?: never;
@@ -4533,6 +4553,75 @@ export interface operations {
             };
             /** @description No kernel is configured on this server (contract.kernel-unavailable), or every upload slot stayed taken (upload.busy, with Retry-After). */
             503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+        };
+    };
+    get_waiting_company_logo: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description The approval, as the queue names it. */
+                approvalId: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The image. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "image/png": string;
+                    "image/jpeg": string;
+                };
+            };
+            /** @description No company is named (auth.company-required). */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Not signed in (auth.unauthenticated). */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description The caller may not upload the logo (auth.missing-scope, auth.not-permitted), or is not a person (read.untrusted-content). */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description The company has no such approval, or it does not change the logo (approval.not-found); or it was approved or rejected (approval.not-pending, argument status). */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description The stored bytes are missing or damaged (company-logo.content-damaged). */
+            500: {
                 headers: {
                     [name: string]: unknown;
                 };
