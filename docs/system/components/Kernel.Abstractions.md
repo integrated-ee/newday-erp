@@ -452,7 +452,8 @@ wire) marks an error whose message quotes an outside file. `SourceIds.OfEmail` s
 `[RequiresSignedInPerson(CompanyArchiveErrorCodes.UnarchiveNeedsPerson, "person-required")]` (#859: the kernel refuses
 anyone but a person signed in now before the handler); the record state `CompanyArchiveState(Archived)`;
 `[AllowedInArchivedCompany]` (`IsOn(Type)`), which only kernel commands may carry (the two archive commands,
-`person-data.erase`, `person-data.export`); `CompanyArchiveErrorCodes` (`company.archived`,
+`person-data.erase`, `person-data.export`; the answer to a waiting request to unarchive passes the gate without it, #885);
+`CompanyArchiveErrorCodes` (`company.archived`,
 `company.unarchive-needs-person`, `company.archive-restore-not-supported`, with en/et texts and next steps). The
 static `CompanyArchive` gives the record id (`company-archive/{company}`), `IsArchived(reads, company)` (a value read
 inside a handler or the gate, so it joins the read set), the gate's error, and for passes outside a handler
