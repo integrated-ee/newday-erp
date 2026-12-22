@@ -6,11 +6,11 @@
 | Command | Label (en / et) | Members |
 |---|---|---|
 | `customer.accept-vat-treatment` | Accept VAT treatment / Kinnita käibemaksukohtlemine | `customerId`, `expectedVersion`, `commandId` |
-| `customer.create` | Create customer / Loo klient | `customerId`, `name`, `postingGroup`, `paymentTermsDays`?, `registrationNumber`?, `vatNumber`?, `address`?, `vatTreatment`, `email`?, `phone`?, `contactName`?, `postalCode`?, `city`?, `countryCode`?, `languageCode`?, `custom`?, `naturalPerson`?, `commandId` |
+| `customer.create` | Create customer / Loo klient | `customerId`, `name`, `postingGroup`, `paymentTermsDays`?, `registrationNumber`?, `vatNumber`?, `address`?, `vatTreatment`, `email`?, `phone`?, `contactName`?, `postalCode`?, `city`?, `countryCode`?, `languageCode`?, `custom`?, `naturalPerson`?, `street2`?, `region`?, `commandId` |
 | `customer.propose-vat-treatment` | Propose VAT treatment / Paku käibemaksukohtlemist | `customerId`, `vatTreatment`, `expectedVersion`?, `commandId` |
 | `customer.reject-vat-treatment` | Reject VAT treatment / Lükka käibemaksukohtlemine tagasi | `customerId`, `expectedVersion`?, `commandId` |
 | `customer.restore-version` | Restore customer version / Taasta kliendi versioon | `customerId`, `version`, `expectedVersion`?, `commandId` |
-| `customer.update` | Change customer / Muuda klienti | `customerId`, `name`?, `postingGroup`?, `paymentTermsDays`?, `registrationNumber`?, `vatNumber`?, `address`?, `expectedVersion`?, `vatTreatment`?, `email`?, `phone`?, `contactName`?, `postalCode`?, `city`?, `countryCode`?, `languageCode`?, `blocked`?, `custom`?, `naturalPerson`?, `commandId` |
+| `customer.update` | Change customer / Muuda klienti | `customerId`, `name`?, `postingGroup`?, `paymentTermsDays`?, `registrationNumber`?, `vatNumber`?, `address`?, `expectedVersion`?, `vatTreatment`?, `email`?, `phone`?, `contactName`?, `postalCode`?, `city`?, `countryCode`?, `languageCode`?, `blocked`?, `custom`?, `naturalPerson`?, `street2`?, `region`?, `commandId` |
 | `sales.discard-invoice-draft` | Discard invoice draft / Loobu arve mustandist | `draftId`, `draftVersion`?, `commandId` |
 | `sales.mark-internal-correction` | Mark as internal correction / Märgi sisemiseks parandukseks | `creditMemoNo`, `commandId` |
 | `sales.post-credit-memo` | Post credit memo / Kinnita kreeditarve | `invoiceNo`, `postingDate`, `documentDate`?, `reason`?, `issuedNo`?, `lines`?, `commandId` |

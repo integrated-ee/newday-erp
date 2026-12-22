@@ -10210,6 +10210,7 @@
           },
           "address": {
             "title": "Address",
+            "description": "Only the street and house. Postal code, city and region have their own fields.",
             "type": [
               "string",
               "null"
@@ -10293,6 +10294,20 @@
             "description": "Left empty, a customer without a registration or VAT number is a natural person (its data is personal data). Set it for a sole trader.",
             "type": [
               "boolean",
+              "null"
+            ]
+          },
+          "street2": {
+            "title": "Address line 2",
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "region": {
+            "title": "Region",
+            "type": [
+              "string",
               "null"
             ]
           },
@@ -10936,11 +10951,11 @@
           },
           "address": {
             "title": "Address",
+            "description": "Only the street and house. Postal code, city and region have their own fields. Left out, the stored value is kept; null clears it.",
             "type": [
               "string",
               "null"
-            ],
-            "description": "Left out, the stored value is kept; null clears it."
+            ]
           },
           "expectedVersion": {
             "title": "Expected version",
@@ -11043,6 +11058,22 @@
               "boolean",
               "null"
             ]
+          },
+          "street2": {
+            "title": "Address line 2",
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "Left out, the stored value is kept; null clears it."
+          },
+          "region": {
+            "title": "Region",
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "Left out, the stored value is kept; null clears it."
           },
           "commandId": {
             "title": "Command id",

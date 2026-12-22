@@ -67,8 +67,11 @@ public sealed record EInvoiceParty(
     [UntrustedText("an e-invoice: as the document states it")] [UnattributedPersonalData("an e-invoice party as the document names it, before it is matched to a customer or vendor; listed, sealed in a later increment")] EInvoiceAddress? Address,
     [AgentVisible("a record whose members are classified one by one (its value is untrusted, its scheme a code)")] [UnattributedPersonalData("an e-invoice party as the document names it, before it is matched to a customer or vendor; listed, sealed in a later increment")] EInvoiceElectronicAddress? ElectronicAddress);
 
-/// <summary>A postal address. Parties keep their address as one text today, so it goes into <paramref name="Line1"/>.</summary>
-/// <param name="Line1">The first address line (BT-35 / BT-50), or null.</param>
+/// <summary>
+/// A postal address. The buyer's has the parts its document was posted with; the seller's, and that of a customer whose address
+/// is one text, is that text in <paramref name="Line1"/>, without a city or a post code.
+/// </summary>
+/// <param name="Line1">The first address line (BT-35 / BT-50): both street lines, or the whole address as one text; or null.</param>
 /// <param name="City">The city (BT-37 / BT-52), or null.</param>
 /// <param name="PostalCode">The post code (BT-38 / BT-53), or null.</param>
 /// <param name="CountryCode">The ISO 3166-1 alpha-2 country code (BT-40 / BT-55).</param>

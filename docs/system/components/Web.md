@@ -168,7 +168,10 @@ the test `reports.generatedTypes.test.ts` run it. Used by `src/api/reports.ts`, 
 
 1. After sign-in `SessionProvider` loads `/contracts`, `/views` and `/companies` together. Views are untrusted data
    (an agent may draft one): only those that pass `validateView` (known kind, known command or query, widgets from the
-   catalog and compatible with the field type, ...) are used; the others are reported in the console.
+   catalog and compatible with the field type, ...) are used; the others are reported in the console. A form view with
+   sections must place every required field of its command (`view.missing-required-field`), but not a company's custom
+   field, which a view made for every company cannot know (#503,
+   [invoice-logo-and-address](../../specs/invoice-logo-and-address.md) decision 13).
 2. **Navigation** (`navigationSections`): grid and page views only, never forms; views without a section first, then
    sections by `order`, inside a section by `navOrder`; a view whose `scope` the user lacks is left out. Since #504
    there are nine sections, *Inventory* / *Ladu* (25) and *Manufacturing* / *Tootmine* (27) between Purchases and
@@ -181,7 +184,11 @@ the test `reports.generatedTypes.test.ts` run it. Used by `src/api/reports.ts`, 
    generated form. Only a form with nothing to fill in (no visible field; the Reason box does not count, e.g.
    `company.archive`) shows its command's hint (`[Hint]`, metadata `hints`) under the title until the command commits,
    and only in the person's language: with no hint in that language nothing is shown, never the other language's
-   (company-archive CA59). Forms with fields show no command hint; those hints are written for API callers. Without designed sections the layout algorithm (`layoutAlgorithm.ts`) groups fields by importance
+   (company-archive CA59). Forms with fields show no command hint; those hints are written for API callers.
+   A designed view with sections shows its fields where it places them and hides an optional field it does not place. A
+   company's custom fields always show (`designedLayout`): a required one at once, in a last section *Other fields* / *Muud
+   väljad*, an optional one behind *More fields* / *Rohkem välju*.
+   Without designed sections the layout algorithm (`layoutAlgorithm.ts`) groups fields by importance
    (primary, secondary, tertiary → a "More" section), puts wide fields (lines, long text) across, and uses 1 column
    under 640 px, at most 2 under 1024 px, at most 3 above. The widget is the hinted one if compatible, else the
    default per field type (`reference`/`enum`/`boolean` → `lookup`, `lines` → `grid`, ...). Hidden and `id` fields are
