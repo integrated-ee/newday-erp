@@ -7,8 +7,10 @@ statements, lines, account mappings, periods and comparatives, and nothing about
 supplies the et-gaap statements, their taxonomy elements, the default mapping of its chart of accounts, and the
 checks and file details the e-Business Register needs.
 
-**Status.** Draft by the spec author, 13 Dec 2026, for #89. Revised the same day after the spec review of PR #733 (blocking 1–5, should-fix 1–12 and the minors). For Villem's approval (`villem-approved`); then
-`code-reviewer` reviews it before the test author starts (process step 4).
+**Status.** Draft by the spec author, 13 Dec 2026, for #89. Revised the same day after the spec review of PR #733
+(blocking 1–5, should-fix 1–12 and the minors). For Villem's approval (`villem-approved`); then `code-reviewer`
+reviews it before the test author starts (process step 4). Errata of 21 Dec 2026 (E1–E12, *Errata: the et-gaap 2026
+package*) settle what increment B left open; the text they correct is corrected in place and names its erratum.
 
 **Issue.** #89. Depends on #88 (reporting framework, closed; built as `docs/specs/slice-4/reporting.md`) and reads
 what #71 produces (`docs/specs/year-end-close.md`: closing entries, the `ClosingEntries` filter). Every company that
@@ -38,7 +40,7 @@ Three increments, built in this order. Each is one implementer's work; each ends
 | Increment | Projects | Scenarios | What it delivers |
 | --- | --- | --- | --- |
 | **A. Annual report framework (core)** | Reporting (with a new project reference to Ledger, decision 12), Host (scope `reporting.admin` gains the two commands), Contracts, a test module in `tests/`; no Kernel or Kernel.Abstractions change (decision 8) | AR1–AR59, invariants AR100–AR105 | The definition and format slots, the account-line decision rule, the mapping and comparatives records with their commands, the computation (balance sheet and income statement, current and prior year), the checks, the generic XBRL 2.1 instance writer, the preview read and the file download over REST and MCP. Proved with a test definition `T-AR` and a test format |
-| **B. Estonian annual report (et-gaap)** | Localization.EE, a conformance test project | EE1–EE29 | The et-gaap 2026 statements (balance sheet; income statement scheme 1) as data with their element names, the default mapping of the EE chart, the EE checks and file details, and a conformance test that validates generated files with Arelle against the taxonomy package fetched into a local cache (never committed) |
+| **B. Estonian annual report (et-gaap)** | Localization.EE, a conformance test project | EE1–EE16, EE20–EE22, EE29 | The et-gaap 2026 statements (balance sheet; income statement scheme 1) as data with their element names, the default mapping of the EE chart, the EE checks and file details, and a conformance test that validates generated files with Arelle against the taxonomy package committed in that project once its licence is confirmed (E7), and the notices tool's section for that package |
 | **C. Web and the filing record** | Reporting, web | AR60–AR79 | The *Annual report* page (statements with explain, checks, mapping editor, comparatives entry, download), `annual-report.record-filing` and its history |
 
 Cash flow, the statement of changes in equity and numeric notes are not in these increments (decision 16, Q3); a later
@@ -201,9 +203,10 @@ this spec's PR. The ones Villem should look at first are in *Open questions*.
     the chart and the balances are known.
 11. **Versions of a definition.** The slot may offer several definitions with one code: its versions, as tax returns
     (`TaxReturnVersions`). A report uses the version with the greatest `ValidFrom` on or before the read's `on` date
-    (the date of filing; default the company's today), because the portal accepts the taxonomy in force when the file
-    is uploaded, not the one of the fiscal year (Q5). `on` is an explicit input, so a read is still a function of its
-    inputs. An `on` earlier than every `ValidFrom` is refused `annual-report.no-version` (field `on`).
+    (the date of filing; default the company's today). The regulation ties a taxonomy to the periods it applies to,
+    not to the upload day; for the 2026 report the rule gives the right version all the same (Q5, E8). `on` is an
+    explicit input, so a read is still a function of its inputs. An `on` earlier than every `ValidFrom` is refused
+    `annual-report.no-version` (field `on`).
 12. **The fiscal year must have ended to file, not to look.** The preview works for any fiscal year and warns
     `annual-report.year-not-ended` while `on` is on or before the year's last day, and `annual-report.year-not-closed`
     while the year is open in the ledger (#71). Neither stops the file being written. The year's ledger state comes
@@ -247,10 +250,9 @@ this spec's PR. The ones Villem should look at first are in *Open questions*.
       line's `CY` / `PY`. A fact is written when its amount is not zero or the line is `Required`; a column that does
       not exist (prior source `none`) has no facts, required or not. `Heading` lines have none.
 16. **Scope: micro and small undertakings, primary statements only.** The definitions cover the balance sheet and the
-    income statement by nature. The cash flow statement and the statement of changes in equity are not computed
-    (Q3): a micro undertaking does not need them, and a small undertaking completes them in the portal after the
-    upload. Notes, the management report, the profit allocation proposal, signatures and the submission itself are
-    out of scope (*Not in this spec*).
+    income statement by nature. The cash flow statement and the statement of changes in equity are not computed (Q3):
+    neither a micro nor a small undertaking has to present them (RPS §15(2¹), E8). Notes, the management report, the
+    profit allocation proposal, signatures and the submission itself are out of scope (*Not in this spec*).
 17. **The filing record keeps the exact file.** `annual-report.filed-by-hand` carries the file name, media type,
     content and hash, the definition code and version, the fiscal year and `on`. Small (tens of kilobytes) and the only
     proof of what was filed if the books change later. A filing never locks anything: the books can still change
@@ -258,24 +260,32 @@ this spec's PR. The ones Villem should look at first are in *Open questions*.
     filed (AR72).
 18. **Validation against the taxonomy is a test, not a run-time step, in these increments.** Increment A checks
     structure in-process (decisions 10 and 13). Increment B adds a conformance test that validates the EE scenarios'
-    files with Arelle (Apache-2.0) against the taxonomy package. The taxonomy is fetched by a tool script from its
-    official URL into a local cache outside the repository, pinned by SHA-256, and never committed or shipped (Q1).
-    The run-time Arelle sidecar of the design doc is deferred (Q4).
-    - **Where it runs.** The conformance tests sit in their own project,
-      `tests/NewDay.Localization.EE.Conformance.Tests`, every class marked `[Trait("Category", "Conformance")]`. They
-      need the network (first run), Docker and a container image with Python and a pinned `arelle-release`, built from
-      a Dockerfile in that project. Fast CI never selects the project. Full CI (`tools/main-ci.sh`) runs it. A
-      developer runs it with `tools/annual-report-conformance.sh`. Without the cache and without network the tests
-      fail with a message naming the script; they never pass silently.
+    files with Arelle (Apache-2.0) against the taxonomy package. The package is committed unmodified in the
+    conformance test project, once the product owner has confirmed its licence, and pinned by SHA-256; nothing is
+    fetched (Q1, E7). The run-time Arelle sidecar of the design doc is deferred (Q4).
+    - **Where it runs.** The conformance tests sit in their own project, `tests/NewDay.Conformance.EE.Tests`, every
+      class marked `[Trait("Category", "Conformance")]`. They need Docker and a container image with Python and a
+      pinned `arelle-release`, built from a Dockerfile in that project (the first build needs the network for the
+      Python packages; the validation runs without one). Full CI (`tools/main-ci.sh`) runs the project because it is
+      in `NewDay.slnx`, all of whose tests it runs. Fast CI does not run it for a change in Localization.EE:
+      `tools/local-ci.sh` selects `tests/<source project>.Tests` and `tests/<source project>.*.Tests`, which is why
+      the name does not begin with `NewDay.Localization.EE`. Fast CI does run it when its own files change, when a
+      build-wide file such as `NewDay.slnx` changes (so once in increment B's own PR), and with
+      `NEWDAY_CI_FAST_DEPENDENTS=1`. A developer runs it with `tools/annual-report-conformance.sh`. When the package
+      is missing or its SHA-256 differs the tests fail with a message naming the file; they never pass silently.
     - **New dependency (test-only, never shipped):** Arelle (`arelle-release` on PyPI, Apache-2.0), inside the test
-      container only; listed in the increment B PR as CLAUDE.md requires. No NuGet package is added.
-19. **Estonia: what the pack supplies.** Localization.EE offers one definition code, `EE-ANNUAL`, version `ValidFrom`
+      container only; listed in the increment B PR as CLAUDE.md requires, with its own dependencies. Those with a
+      licence off the usual list: `certifi` (MPL-2.0, allowed for tools that never ship), `numpy` (BSD-3-Clause with
+      parts under 0BSD, MIT, Zlib and CC0-1.0), `pillow` (MIT-CMU), `regex` (Apache-2.0 and CNRI-Python) and
+      `typing_extensions` (PSF-2.0); all but the first need the product owner's approval. No NuGet package is added.
+19. **Estonia: what the pack supplies.** Localization.EE offers one definition code, `EE-ANNUAL`, for an *osaühing*
+    (private limited company; its label says so, other legal forms are not covered: E10), version `ValidFrom`
     2026-01-01 for the et-gaap 2026 package (`et-gaap_2026-01-01.zip`, published at xbrl.eesti.ee, effective 1 Jan
-    2026); the format `ee-xbrl`; the default mapping of its chart (EE section); the entity identifier scheme and the
-    schema reference of the taxonomy's entry point; the file name; and its checks (EE section). The definition and its
-    default mapping are data offered through the slot, not setup pack steps, so a new pack version is not needed and
-    existing companies get them at once. A company that adds an account outside the shipped chart maps it, or the read
-    lists it as unmapped.
+    2026); the format `ee-xbrl`; the default mapping of its chart (EE section); the entity identifier scheme (open,
+    E6) and the schema reference (E1); the file name; and its checks (EE section). The definition and its default
+    mapping are data offered through the slot, not setup pack steps, so a new pack version is not needed and existing
+    companies get them at once. A company that adds an account outside the shipped chart maps it, or the read lists it
+    as unmapped.
 
 ## Model
 
@@ -540,97 +550,141 @@ identifier, and file name `t-{registration}-{yyyy}.xbrl`, media type `applicatio
 
 ### The definition `EE-ANNUAL`, version 2026-01-01
 
-Taxonomy `et-gaap 2026-01-01`, format `ee-xbrl`. Line codes are ours and stay across taxonomy years; each line's
-`Element` is the et-gaap QName of the corresponding item in the 2026 package's presentation of the balance sheet and
-of income statement scheme 1 (*kasumiaruande skeem 1*), as the RTJ / Accounting Act schemes list them. The implementer
-reads the QNames from the package; the conformance test (EE20) fails on any element the taxonomy does not define. The
-Estonian labels are those of the statement schemes in the regulation's annexes (a legal act, Q1).
+Taxonomy `et-gaap 2026-01-01`, format `ee-xbrl`. Line codes are ours and stay across taxonomy years. The lines are
+those of the package's balance sheet of a small private limited company (role 201012) and income statement scheme 1
+(*kasumiaruande skeem 1*, role 301011), in its presentation order (E1–E3). *Element* is the local name in the
+namespace `et-gaap`. The Estonian labels are those of the statement schemes in the Accounting Act's annexes 1 and 2 (a
+legal act), with the *osaühing* alternative where the annex names both; the English labels are our own translations.
+Where a scheme uses one label twice, the words in brackets are ours. Every balance sheet element is an instant, every
+income statement element a duration; none has a dimension (E5). Lines marked + were added from the package.
 
-| Statement | Line | Kind, sign | Estonian label | Default mapping (EE chart) |
-| --- | --- | --- | --- | --- |
-| `BS` | `CASH` | Mapped, Debit | Raha | `1000..1099` |
-| | `ST_INVESTMENTS` | Mapped, Debit | Lühiajalised finantsinvesteeringud | — |
-| | `ST_RECEIVABLES` | Mapped, Debit | Nõuded ja ettemaksed | `1200..1499` |
-| | `INVENTORIES` | Mapped, Debit | Varud | `1500..1599` |
-| | `CURRENT_ASSETS` | Total | Käibevarad kokku | sum of the above |
-| | `LT_INVESTMENTS` | Mapped, Debit | Pikaajalised finantsinvesteeringud | `1600..1649` |
-| | `LT_RECEIVABLES` | Mapped, Debit | Pikaajalised nõuded ja ettemaksed | `1650..1699` |
-| | `PPE` | Mapped, Debit | Materiaalsed põhivarad | `1700..1799` |
-| | `INTANGIBLES` | Mapped, Debit | Immateriaalsed põhivarad | `1800..1899` |
-| | `NONCURRENT_ASSETS` | Total | Põhivarad kokku | sum of the above four |
-| | `ASSETS` (required) | Total | Varad kokku | `CURRENT_ASSETS + NONCURRENT_ASSETS` |
-| | `ST_LOANS` | Mapped, Credit | Laenukohustused (lühiajalised) | `2000..2099` |
-| | `ST_PAYABLES` | Mapped, Credit | Võlad ja ettemaksed | `2100..2499` |
-| | `ST_PROVISIONS` | Mapped, Credit | Eraldised (lühiajalised) | — |
-| | `CURRENT_LIABILITIES` | Total | Lühiajalised kohustused kokku | sum |
-| | `LT_LOANS` | Mapped, Credit | Laenukohustused (pikaajalised) | `2500..2599` |
-| | `LT_PAYABLES` | Mapped, Credit | Pikaajalised võlad ja ettemaksed | `2600..2699` |
-| | `LT_PROVISIONS` | Mapped, Credit | Eraldised (pikaajalised) | `2700..2799` |
-| | `NONCURRENT_LIABILITIES` | Total | Pikaajalised kohustused kokku | sum |
-| | `LIABILITIES` | Total | Kohustused kokku | `CURRENT_LIABILITIES + NONCURRENT_LIABILITIES` |
-| | `ISSUED_CAPITAL` | Mapped, Credit | Osakapital nimiväärtuses | `2800..2849` |
-| | `STATUTORY_RESERVE` | Mapped, Credit | Kohustuslik reservkapital | `2850..2899` |
-| | `RETAINED` | Mapped, Credit | Eelmiste perioodide jaotamata kasum (kahjum) | `2900..2999` (2990 included: decision 7) |
-| | `YEAR_RESULT` | YearResult, Credit | Aruandeaasta kasum (kahjum) | — |
-| | `EQUITY` | Total | Omakapital kokku | sum |
-| | `LIAB_EQUITY` (required) | Total | Kohustused ja omakapital kokku | `LIABILITIES + EQUITY` |
-| `IS` | `REVENUE` | Mapped, Credit | Müügitulu | `3000..3099` |
-| | `OTHER_INCOME` | Mapped, Credit | Muud äritulud | `3100..3499` |
-| | `INVENTORY_CHANGE` | Mapped, Credit | Valmis- ja lõpetamata toodangu varude jääkide muutus | `4400` |
-| | `MATERIALS` | Mapped, Credit | Kaubad, toore, materjal ja teenused | `4000..4099` |
-| | `OTHER_OPEX` | Mapped, Credit | Mitmesugused tegevuskulud | `4100..4199` |
-| | `STAFF` | Mapped, Credit | Tööjõukulud | `4200..4299` |
-| | `DEPRECIATION` | Mapped, Credit | Põhivarade kulum ja väärtuse langus | `4300..4399` |
-| | `OTHER_EXPENSES` | Mapped, Credit | Muud ärikulud | `4600..4799`, `4900..4999` |
-| | `OPERATING_PROFIT` | Total | Ärikasum (-kahjum) | sum of the above |
-| | `INTEREST_EXPENSE` | Mapped, Credit | Intressikulud | — |
-| | `OTHER_FINANCE` | Mapped, Credit | Muud finantstulud ja -kulud | `3500..3999`, `4500..4599` |
-| | `PROFIT_BEFORE_TAX` | Total | Kasum (kahjum) enne tulumaksustamist | `OPERATING_PROFIT + INTEREST_EXPENSE + OTHER_FINANCE` |
-| | `INCOME_TAX` | Mapped, Credit | Tulumaks | `4800..4899` |
-| | `PROFIT` (required) | Total | Aruandeaasta kasum (kahjum) | `PROFIT_BEFORE_TAX + INCOME_TAX` |
+| Statement | Line | Kind, sign | Element (`et-gaap:`) | Label, Estonian / English | Default mapping (EE chart) |
+| --- | --- | --- | --- | --- | --- |
+| `BS` | `CASH` | Mapped, Debit | `CashAndCashEquivalents` | Raha / Cash | `1000..1099` |
+| | `ST_INVESTMENTS` | Mapped, Debit | `ShortTermFinancialInvestments` | Finantsinvesteeringud (lühiajalised) / Financial investments (current) | — |
+| | `ST_RECEIVABLES` | Mapped, Debit | `ShortTermReceivablesAndPrepayments` | Nõuded ja ettemaksed (lühiajalised) / Receivables and prepayments (current) | `1200..1499` |
+| | `INVENTORIES` | Mapped, Debit | `Inventories` | Varud / Inventories | `1500..1599` |
+| | `ST_BIOLOGICAL` + | Mapped, Debit | `ShortTermBiologicalAssets` | Bioloogilised varad (lühiajalised) / Biological assets (current) | — |
+| | `CURRENT_ASSETS` | Total | `CurrentAssets` | Kokku käibevarad / Total current assets | sum of the above |
+| | `SUBS_AND_ASSOCIATES` + | Mapped, Debit | `InvestmentsInSubsidiariesAndAssociates` | Investeeringud tütar- ja sidusettevõtjatesse / Investments in subsidiaries and associates | — |
+| | `LT_INVESTMENTS` | Mapped, Debit | `LongTermFinancialInvestments` | Finantsinvesteeringud (pikaajalised) / Financial investments (non-current) | `1600..1649` |
+| | `LT_RECEIVABLES` | Mapped, Debit | `LongTermReceivablesAndPrepayments` | Nõuded ja ettemaksed (pikaajalised) / Receivables and prepayments (non-current) | `1650..1699` |
+| | `INVESTMENT_PROPERTY` + | Mapped, Debit | `InvestmentProperty` | Kinnisvarainvesteeringud / Investment property | — |
+| | `PPE` | Mapped, Debit | `PropertyPlantAndEquipment` | Materiaalsed põhivarad / Property, plant and equipment | `1700..1799` |
+| | `LT_BIOLOGICAL` + | Mapped, Debit | `LongTermBiologicalAssets` | Bioloogilised varad (pikaajalised) / Biological assets (non-current) | — |
+| | `INTANGIBLES` | Mapped, Debit | `IntangibleAssets` | Immateriaalsed põhivarad / Intangible assets | `1800..1899` |
+| | `NONCURRENT_ASSETS` | Total | `NonCurrentAssets` | Kokku põhivarad / Total non-current assets | sum of the above seven |
+| | `ASSETS` (required) | Total | `Assets` | Kokku varad / Total assets | `CURRENT_ASSETS + NONCURRENT_ASSETS` |
+| | `ST_LOANS` | Mapped, Credit | `ShortTermLoanLiabilities` | Laenukohustised (lühiajalised) / Borrowings (current) | `2000..2099` |
+| | `ST_PAYABLES` | Mapped, Credit | `ShortTermPayablesAndPrepayments` | Võlad ja ettemaksed (lühiajalised) / Payables and advances received (current) | `2100..2499` |
+| | `ST_PROVISIONS` | Mapped, Credit | `ShortTermProvisions` | Eraldised (lühiajalised) / Provisions (current) | — |
+| | `ST_GRANTS` + | Mapped, Credit | `ShortTermGovernmentGrants` | Sihtfinantseerimine (lühiajaline) / Government grants (current) | — |
+| | `CURRENT_LIABILITIES` | Total | `CurrentLiabilities` | Kokku lühiajalised kohustised / Total current liabilities | sum of the above four |
+| | `LT_LOANS` | Mapped, Credit | `LongTermLoanLiabilities` | Laenukohustised (pikaajalised) / Borrowings (non-current) | `2500..2599` |
+| | `LT_PAYABLES` | Mapped, Credit | `LongTermPayablesAndPrepayments` | Võlad ja ettemaksed (pikaajalised) / Payables and advances received (non-current) | `2600..2699` |
+| | `LT_PROVISIONS` | Mapped, Credit | `LongTermProvisions` | Eraldised (pikaajalised) / Provisions (non-current) | `2700..2799` |
+| | `LT_GRANTS` + | Mapped, Credit | `LongTermGovernmentGrants` | Sihtfinantseerimine (pikaajaline) / Government grants (non-current) | — |
+| | `LT_LIABILITIES` | Total | `NonCurrentLiabilities` | Kokku pikaajalised kohustised / Total non-current liabilities | sum of the above four |
+| | `LIABILITIES` | Total | `Liabilities` | Kokku kohustised / Total liabilities | `CURRENT_LIABILITIES + LT_LIABILITIES` |
+| | `ISSUED_CAPITAL` | Mapped, Credit | `IssuedCapital` | Osakapital nimiväärtuses / Share capital at nominal value | `2800..2849` |
+| | `UNREGISTERED_CAPITAL` + | Mapped, Credit | `UnregisteredEquity` | Registreerimata osakapital / Share capital not yet registered | — |
+| | `UNPAID_CAPITAL` + | Mapped, Credit | `UnpaidCapital` | Sissemaksmata osakapital / Unpaid share capital | — |
+| | `SHARE_PREMIUM` + | Mapped, Credit | `SharePremium` | Ülekurss / Share premium | — |
+| | `TREASURY_SHARES` + | Mapped, Credit | `TreasuryShares` | Oma osad / Own shares | — |
+| | `STATUTORY_RESERVE` | Mapped, Credit | `StatutoryReserveCapital` | Kohustuslik reservkapital / Statutory reserve | `2850..2899` |
+| | `OTHER_RESERVES` + | Mapped, Credit | `OtherReserves` | Muud reservid / Other reserves | — |
+| | `OTHER_EQUITY` + | Mapped, Credit | `OtherEquity` | Muu omakapital / Other equity | — |
+| | `RETAINED` | Mapped, Credit | `RetainedEarningsLoss` | Eelmiste perioodide jaotamata kasum (kahjum) / Retained earnings (loss) | `2900..2999` (2990 included: decision 7) |
+| | `YEAR_RESULT` | YearResult, Credit | `AnnualPeriodProfitLoss` | Aruandeaasta kasum (kahjum) / Profit (loss) for the year | — |
+| | `EQUITY` | Total | `Equity` | Kokku omakapital / Total equity | sum of the above ten |
+| | `LIAB_EQUITY` (required) | Total | `LiabilitiesAndEquity` | Kokku kohustised ja omakapital / Total liabilities and equity | `LIABILITIES + EQUITY` |
+| `IS` | `REVENUE` | Mapped, Credit | `Revenue` | Müügitulu / Revenue | `3000..3099` |
+| | `OTHER_INCOME` | Mapped, Credit | `OtherIncome` | Muud äritulud / Other income | `3510`, `3520`, `3100..3499` |
+| | `AGRI_STOCK_CHANGE` + | Mapped, Credit | `ChangesInInventoriesOfAgriculturalProduction` | Põllumajandusliku toodangu varude jääkide muutus / Change in inventories of agricultural produce | — |
+| | `BIOLOGICAL_RESULT` + | Mapped, Credit | `ProfitLossFromBiologicalAssets` | Kasum (kahjum) bioloogilistelt varadelt / Gains (losses) on biological assets | — |
+| | `INVENTORY_CHANGE` | Mapped, Credit | `ChangesInInventoriesOfFinishedGoodsAndWorkInProgress` | Valmis- ja lõpetamata toodangu varude jääkide muutus / Change in inventories of finished goods and work in progress | `4400` |
+| | `CAPITALISED_WORK` + | Mapped, Credit | `WorkPerformedByEntityAndCapitalised` | Kapitaliseeritud väljaminekud oma tarbeks põhivarade valmistamisel / Own work capitalised | — |
+| | `MATERIALS` | Mapped, Credit | `RawMaterialsAndConsumablesUsed` | Kaubad, toore, materjal ja teenused / Goods, raw materials and services | `4000..4099` |
+| | `OTHER_OPEX` | Mapped, Credit | `OtherOperatingExpense` | Mitmesugused tegevuskulud / Miscellaneous operating expenses | `4100..4199` |
+| | `STAFF` | Mapped, Credit | `EmployeeExpense` | Tööjõukulud / Staff costs | `4200..4299` |
+| | `DEPRECIATION` | Mapped, Credit | `DepreciationAndImpairmentLossReversal` | Põhivarade kulum ja väärtuse langus / Depreciation and impairment of non-current assets | `4300..4399` |
+| | `CURRENT_IMPAIRMENT` + | Mapped, Credit | `SignificantImpairmentOfCurrentAssets` | Olulised käibevara allahindlused / Significant write-downs of current assets | — |
+| | `OTHER_EXPENSES` | Mapped, Credit | `OtherExpense` | Muud ärikulud / Other expenses | `4510`, `4520`, `4600..4799`, `4900..4999` |
+| | `OPERATING_PROFIT` | Total | `TotalProfitLoss` | Kokku ärikasum (-kahjum) / Operating profit (loss) | sum of the above |
+| | `SUBSIDIARIES_RESULT` + | Mapped, Credit | `ProfitLossFromSubsidiaries` | Kasum (kahjum) tütarettevõtjatelt / Profit (loss) from subsidiaries | — |
+| | `ASSOCIATES_RESULT` + | Mapped, Credit | `ProfitLossFromAssociates` | Kasum (kahjum) sidusettevõtjatelt / Profit (loss) from associates | — |
+| | `INVESTMENTS_RESULT` + | Mapped, Credit | `GainLossFromFinancialInvestments` | Kasum (kahjum) finantsinvesteeringutelt / Gains (losses) on financial investments | — |
+| | `INTEREST_INCOME` + | Mapped, Credit | `InterestIncome` | Intressitulud / Interest income | — |
+| | `INTEREST_EXPENSE` | Mapped, Credit | `InterestExpenses` | Intressikulud / Interest expense | — |
+| | `OTHER_FINANCE` | Mapped, Credit | `OtherFinancialIncomeAndExpense` | Muud finantstulud ja -kulud / Other finance income and costs | `3500..3999`, `4500..4599` |
+| | `PROFIT_BEFORE_TAX` | Total | `TotalProfitLossBeforeTax` | Kasum (kahjum) enne tulumaksustamist / Profit (loss) before tax | `OPERATING_PROFIT` + the above six |
+| | `INCOME_TAX` | Mapped, Credit | `IncomeTaxExpense` | Tulumaks / Income tax | `4800..4899` |
+| | `PROFIT` (required) | Total | `TotalAnnualPeriodProfitLoss` | Aruandeaasta kasum (kahjum) / Profit (loss) for the year | `PROFIT_BEFORE_TAX + INCOME_TAX` |
 
-Checks: `balance-sheet-balances` `ASSETS = LIAB_EQUITY`; `result-matches` `YEAR_RESULT = PROFIT`. This covers every
-account of the EE chart (pack version 22) including 1310, 1350, 2110, 2411, 3510/3520, 4030–4080 and 4510/4520 by
-their ranges. **For increment B to decide:** 1350 (the tax authority prepayment account) defaults to `ST_RECEIVABLES`,
-but a credit balance there (tax owed) would reduce assets instead of showing a liability. Either the EE format splits
-a mapped account by the sign of its balance (a new core option `SplitBySign` on a line pair), or the default stays and
-a company with a credit balance remaps it; recommendation: the default stays for now and the EE scenarios include a
-credit balance on 1350 to show the effect, with the split as an erratum if the first filing needs it. The exact list of lines (a line the 2026 balance sheet or scheme 1 has that this table lacks, such as
-biological assets or investment property) is completed from the package in increment B, each with no default mapping.
+Checks: `balance-sheet-balances` `ASSETS = LIAB_EQUITY`; `result-matches` `YEAR_RESULT = PROFIT`. The single accounts
+3510, 3520, 4510 and 4520 come before the ranges in the default mapping, because the ranges of `OTHER_FINANCE` contain
+them and the first match wins (E12). This covers every account of the EE chart (pack version 22) including 1310, 1350,
+2110, 2411, 3510/3520, 4030–4080 and 4510/4520 (EE16). 1350 (the tax authority prepayment account) defaults
+to `ST_RECEIVABLES`; a company whose 1350 has a credit balance (tax owed) remaps it to `ST_PAYABLES` (EE10, E9). The
+chart has one account for finance income and one for finance costs (3500, 4500), so interest is reported in
+`OTHER_FINANCE` until the company maps an account of its own to `INTEREST_INCOME` or `INTEREST_EXPENSE`.
 
-**The `ee-xbrl` format** writes the instance with the core writer: the schema reference of the et-gaap 2026 entry
-point for the statements above, the et-gaap namespace, the entity identifier scheme the e-Business Register expects
-with the company's registry code, and file name `aastaaruanne-{registrikood}-{yyyy}.xbrl`. The schema reference URL,
-the entity scheme, any required dimension members of the contexts, and the media type are read from the package and a
-sample file of the portal in increment B and written into this spec as an erratum.
+**The `ee-xbrl` format** writes the instance with the core writer: the schema reference
+`http://xbrl.eesti.ee/taxonomy/et-gaap_2026-01-01/et-gaap-cor_2026-01-01.xsd`, the namespace
+`http://xbrl.eesti.ee/taxonomy/et-gaap_2026-01-01/` with prefix `et-gaap` (E1), no dimension members (E5), the
+company's registry code as the entity identifier, and file name `aastaaruanne-{registrikood}-{yyyy}.{extension}`. The
+entity identifier scheme, the media type and the extension the portal expects are **not known** (E6). They are one
+constructor argument of the format, null in the shipped module until an erratum here gives the confirmed values; no
+setting or command supplies them. While it is null the format writes no file (EE12). Tests pass test values: scheme
+`http://example.test/registry`, media type `application/xml`, extension `xbrl`.
 
 **EE checks** (the format's errors; English and Estonian texts):
 - `localization.ee.annual-report-registry-code-required` (the company has no registration number) and
   `localization.ee.annual-report-registry-code-invalid` (not 8 digits), field `registrationNumber`, suggestion
   `company.set-details`. The format owns them, as KMD's format owns `localization.ee.kmd-registration-code-required`;
   the core has no such error (decision 13).
+- `localization.ee.annual-report-format-unconfirmed`: the portal's values are not confirmed yet. Field `definition`,
+  rule `format-confirmed`, args `missing` (`entity-scheme`, `media-type`, `extension`), no suggested command; the next
+  step's text says to enter the figures shown in the portal's forms by hand.
+- `localization.ee.annual-report-year-before-taxonomy`: the fiscal year starts before 1 Jan 2025, and the et-gaap 2026
+  taxonomy applies to periods beginning in 2025 or later (regulation no. 99 §6(4), E8). Field `fiscalYearStart`, rule
+  `taxonomy-period`, args `start`, `first` (2025-01-01), no suggested command; the next step's text says to file that
+  year in the portal. Only the fiscal year counts: a 2025 report may have a 2024 prior column.
+
+With any of these errors `file` is null and the statements are still returned (decision 13). The format reports all
+that apply.
 
 ### Scenarios
 
 Givens EE: a new company with the EE pack applied, country EE, registry code `12345678`, fiscal year 2026; entries of
-2026 (made-up amounts): share capital 2500.00 (1020 / 2800); sales 10000.00 + VAT 2400.00 (1200 / 3000
-/ 2410), received in full; purchases 3000.00 (4000 / 2100), paid; wages 4000.00 gross (4200 / 2200, 2430, 2440, 2450),
-social tax 1320.00 (4210 / 2420), all paid but December's taxes 1100.00 (2420/2430/2440/2450); a laptop 1200.00 (1700
-/ 2100, paid) depreciated 400.00 (4300 / 1790); bank fees 60.00 (4500 / 1020). Today 15 Mar 2027.
+2026 (made-up amounts): share capital 2500.00 (1020 / 2800); sales 10000.00 + VAT 2400.00 (1200 / 3000 / 2410),
+received in full; purchases 3000.00 (4000 / 2100), paid; wages 4000.00 gross (4200 / 2200, 2430, 2440, 2450), social
+tax 1320.00 (4210 / 2420), all paid but December's taxes 1100.00 (2420/2430/2440/2450); a laptop 1200.00 (1700 / 2100,
+paid) depreciated 400.00 (4300 / 1790); bank fees 60.00 (4500 / 1020). Today 15 Mar 2027. The format has the test
+values of the portal's file, except in EE12.
+
 
 | # | Given | When | Then |
 | --- | --- | --- | --- |
-| EE1 | Givens EE | `list_annual_reports` | Definition `EE-ANNUAL` (*Majandusaasta aruanne* / *Annual report*), version 2026-01-01, taxonomy `et-gaap 2026-01-01`; fiscal year 2026 ended, open |
+| EE1 | Givens EE | `list_annual_reports` | Definition `EE-ANNUAL` (*Majandusaasta aruanne (osaühing)* / *Annual report (private limited company)*), version 2026-01-01, taxonomy `et-gaap 2026-01-01`; fiscal year 2026 ended, open |
 | EE2 | Givens EE | `get_annual_report` `EE-ANNUAL` 2026-01-01 | Every account with an amount mapped by default (no errors); `ASSETS` = `LIAB_EQUITY`; `YEAR_RESULT` = `PROFIT`; `PPE` 800.00 (1700 1200.00 + 1790 −400.00); `ST_PAYABLES` includes the unpaid December taxes and 2410 |
-| EE3 | Givens EE | The file | Well-formed; `link:schemaRef` the et-gaap 2026 entry point; entity identifier `12345678`; file name `aastaaruanne-12345678-2026.xbrl` |
+| EE3 | Givens EE | The file | Well-formed; `link:schemaRef` and the `et-gaap` namespace as in E1; no `xbrli:scenario`; entity identifier `12345678`; scheme, media type and extension are the test values passed in, so file name `aastaaruanne-12345678-2026.xbrl` |
 | EE4 | Givens EE, no registry code | `get_annual_report` | Error `localization.ee.annual-report-registry-code-required`; `file` null. Code `1234567`: `localization.ee.annual-report-registry-code-invalid` |
 | EE5 | Givens EE; 2026 closed (`year-end.close`: result to 2990) | The file | Byte-identical to EE3's (decision 7) |
 | EE6 | EE5; 2027 with one sale, 2027 read with `on` 2028-03-15 | `get_annual_report` 2027 | Prior column from the books (2026); `RETAINED` current includes 2990's 2026 result; `YEAR_RESULT` current is 2027's result only |
 | EE7 | Givens EE; account 1550 *Ettemaksed varude eest* added by the company | `get_annual_report` with an amount on 1550 | Mapped by default to `INVENTORIES` (range `1500..1599`); account 5000 (expense) with an amount: `annual-report.account-unmapped` (account 5000) |
-| EE8 | Givens EE | `set-mapping` `EE-ANNUAL` [{4100, `OTHER_EXPENSES`}] | Committed; `OTHER_OPEX` and `OTHER_EXPENSES` move; `PROFIT` unchanged |
-| EE9 | Givens EE, but the company moved to New Day on 10 Dec 2026: an opening balance journal dated 1 Jan 2026, monthly summary journals for January–November, then daily postings; 2025's figures entered with `set-comparatives` | `get_annual_report` 2026 | Prior source `entered`; no `comparatives-entered` warning (no 2025 books); no `year-partly-booked` warning. With the opening journal dated 10 Dec 2026 and no summaries: warning `annual-report.year-partly-booked` (firstEntry 2026-12-10) |
-| EE20 | EE2, EE5, EE6, EE9 files | The conformance test: Arelle (pinned release) validates each file against the cached et-gaap 2026 package (pinned SHA-256) | No XBRL 2.1, Dimensions 1.0 or calculation-linkbase errors. When the cache is missing, the tool script fetches the package; offline without a cache the test fails with a message naming the script (it never silently passes) |
-| EE21 | The package's calculation linkbase | The conformance test on a file whose `OPERATING_PROFIT` was altered by 1.00 | Arelle reports the calculation inconsistency (the test proves the validator is really checking) |
+| EE8 | Givens EE and office costs 200.00 (4100 / 1020) | `set-mapping` `EE-ANNUAL` [{4100, `OTHER_EXPENSES`}] | Committed; `OTHER_OPEX` −200.00 → 0.00, `OTHER_EXPENSES` 0.00 → −200.00; `PROFIT` 1020.00 before and after |
+| EE9 | Givens EE, but the company moved to New Day on 10 Dec 2026: instead of the share capital entry an opening balance journal dated 1 Jan 2026 (1020 2900.00; 2200 −200.00, 2800 −2500.00, 2900 −200.00), monthly summary journals for January–November, then daily postings; 2025 entered with `set-comparatives` (priorStart 2025-01-01): `CASH` 2900.00, `ST_PAYABLES` 200.00, `ISSUED_CAPITAL` 2500.00, `YEAR_RESULT` 200.00, `REVENUE` 1000.00, `OTHER_OPEX` −800.00 | `get_annual_report` 2026 | Prior source `entered`; prior `ASSETS` = `LIAB_EQUITY` = 2900.00, `PROFIT` = `YEAR_RESULT` = 200.00; current `RETAINED` 200.00; no `comparatives-entered` warning (no 2025 books); no `year-partly-booked` warning. With the opening journal dated 10 Dec 2026 and no summaries: warning `annual-report.year-partly-booked` (firstEntry 2026-12-10) |
+| EE10 | Givens EE; on 31 Dec 2026 December's taxes 1100.00 are moved from 2420–2450 to 1350 and not paid (1350 has a credit balance of 1100.00) | `get_annual_report`; then `set-mapping` `EE-ANNUAL` [{1350, `ST_PAYABLES`}] and read again | First `ST_RECEIVABLES` −1100.00, `ST_PAYABLES` 2400.00, `ASSETS` 6120.00, no error (E9). After the remap `ST_RECEIVABLES` 0.00, `ST_PAYABLES` 3500.00, `ASSETS` 7220.00 |
+| EE11 | Givens EE; a customer's settlement gained 40.00 (3510) and the 31 Dec revaluation of an open vendor invoice lost 15.00 (4520) | `get_annual_report`; then `set-mapping` `EE-ANNUAL` [{4510, `OTHER_INCOME`}, {4520, `OTHER_INCOME`}] and read again | First `OTHER_INCOME` 40.00, `OTHER_EXPENSES` −15.00; after the remap `OTHER_INCOME` 25.00 (the net gain), `OTHER_EXPENSES` 0.00. Both times `OTHER_FINANCE` −60.00, `OPERATING_PROFIT` 1305.00, `PROFIT` 1245.00 (E12) |
+| EE12 | Givens EE; the format as shipped, without confirmed portal values | `get_annual_report`; the file route | The statements as in EE2; error `localization.ee.annual-report-format-unconfirmed` (missing `entity-scheme`, `media-type`, `extension`); `file` null; the route answers 400 with that error. With the test values passed in: no such error, the file of EE3 |
+| EE13 | A company with the EE pack and fiscal years 2024 and 2025 | `get_annual_report` 2024-01-01 and 2025-01-01, `on` 2026-03-15; 2024-01-01, `on` 2025-06-30 | 2024: the statements, error `localization.ee.annual-report-year-before-taxonomy` (start 2024-01-01, first 2025-01-01), `file` null; a year of 1 Jul 2024–30 Jun 2025 is refused the same way. 2025: no such error. The last read: `annual-report.no-version` |
+| EE14 | The definition, version 2026-01-01 | Compared line by line with the 60 rows of the table above, typed into the test | Same order, code, kind, sign, required flag, element, Estonian and English label, formula operands and default mapping; no line more or less |
+| EE15 | A new EE company; per `Mapped` line one entry of 10.00 on an account of its default mapping that takes journals (for a line without one, or with control accounts only, an account the test adds and maps), against 1020 (for `CASH`: 2800). Asset and cost lines, `UNPAID_CAPITAL` and `TREASURY_SHARES` are debited, all others credited | The file, once per line | The line's fact, on the line's element, is 10.00; for the cost lines (`MATERIALS`, `OTHER_OPEX`, `STAFF`, `DEPRECIATION`, `CURRENT_IMPAIRMENT`, `OTHER_EXPENSES`, `INTEREST_EXPENSE`, `INCOME_TAX`), `UNPAID_CAPITAL` and `TREASURY_SHARES` it is −10.00. No other `Mapped` line has a fact except the counter account's |
+| EE16 | A new EE company, nothing posted | `get_annual_report_mapping` `EE-ANNUAL` | All 53 accounts of the chart, each with source `default`: 1000, 1020 `CASH`; 1200, 1210, 1300, 1310, 1350, 1400 `ST_RECEIVABLES`; 1500–1530 `INVENTORIES`; 1700, 1790 `PPE`; 2000 `ST_LOANS`; 2100, 2110, 2200, 2300, 2410, 2411, 2420–2460 `ST_PAYABLES`; 2500 `LT_LOANS`; 2800 `ISSUED_CAPITAL`; 2850 `STATUTORY_RESERVE`; 2900, 2990 `RETAINED`; 3000 `REVENUE`; 3100, 3510, 3520 `OTHER_INCOME`; 3500, 4500 `OTHER_FINANCE`; 4000, 4030–4080 `MATERIALS`; 4100 `OTHER_OPEX`; 4200, 4210 `STAFF`; 4300 `DEPRECIATION`; 4400 `INVENTORY_CHANGE`; 4510, 4520, 4900 `OTHER_EXPENSES`; 4800 `INCOME_TAX` |
+| EE20 | EE2, EE5, EE6, EE9 files | The conformance test: Arelle (pinned release), without network, validates each file against the committed et-gaap 2026 package (pinned SHA-256), with the linkbases of roles 201012 and 301011 loaded as E7 says | No XBRL 2.1, Dimensions 1.0 or calculation-linkbase errors. With the package missing or its SHA-256 different the test fails with a message naming the file (it never silently passes) |
+| EE21 | The EE2 file with `OPERATING_PROFIT` altered by 1.00; separately, with `ASSETS` altered by 1.00 | The conformance test's validation, as EE20 | Arelle reports `xbrl.5.2.5.2:calcInconsistency`: for the first on `TotalProfitLoss` and `TotalProfitLossBeforeTax`, for the second on `Assets` (the test proves the validator is really checking, and that the linkbases were loaded: E7) |
+| EE22 | A format input built by the test and given straight to the format, not from books: a non-zero amount on every line, in both columns, totals by the definition's formulas. All amounts differ, except that `YEAR_RESULT` = `PROFIT` and `ASSETS` = `LIAB_EQUITY`, as the checks require | The file, validated as EE20 | No errors: every element exists with the statement's period type, and every total is the taxonomy's own sum, also for the lines Givens EE leaves at zero. Arelle cannot see a swap inside one of the two equal pairs, or of two lines of one sum; EE14 does |
 | EE29 | `tests/NewDay.Architecture.Tests/CountryTerms.cs` gains the words `et-gaap` and `xbrl.eesti.ee` | The existing country-neutral core test | Passes: no core file names them (or `EE`, `RIK`, which are already listed) |
 
 ## 7. Web and the filing record (increment C)
@@ -682,18 +736,133 @@ social tax 1320.00 (4210 / 2420), all paid but December's taxes 1100.00 (2420/24
 
 | # | Question | Recommendation |
 | --- | --- | --- |
-| Q1 | **The taxonomy's licence.** xbrl.eesti.ee publishes the packages without a licence; the page says only that the materials belong to their author ("XBRL International"). The taxonomy is an annex of a Minister of Finance regulation (no. 99 of 13 Dec 2017), and legal acts are not protected by the Copyright Act (§5), but the package's own terms are not stated. Shipping the package in the product is not on CLAUDE.md's licence list. | Do **not** ship or commit the package. The product only writes the element names and the schema reference URL into the file. The QNames and Estonian labels in shipped code (the `EE-ANNUAL` definition) come from the statement schemes of the regulation, a legal act, not from copying the package's files. The conformance test fetches the package from its official URL into a local cache (pinned SHA-256). Villem asks RIK (or the ministry) for the terms before anything would package it (only needed for Q4). **needs Villem** for the question to RIK — **Decided (Villem, 14 Dec 2026): **ship the package**; it may be committed and shipped and is listed in the third-party notices.** |
-| Q2 | **Micro or small, and what each must contain.** The design doc says micro undertakings may submit the accounts only (RPS §14¹). Whether a small undertaking's file must also contain the cash flow and equity statements, or may leave them to the portal, is to be checked with RPS §14–§16 and RTJ 2. | Build micro and small on the same definition (the primary statements are the same schemes); verify the rule in increment B against the Accounting Act and record it as an erratum. The first filer is a micro undertaking |
+| Q1 | **The taxonomy's licence.** xbrl.eesti.ee publishes the packages without a licence; the page says only that the materials belong to their author ("XBRL International"). The taxonomy is an annex of a Minister of Finance regulation (no. 99 of 13 Dec 2017), and legal acts are not protected by the Copyright Act (§5), but the package's own terms are not stated. Shipping the package in the product is not on CLAUDE.md's licence list. | Do **not** ship or commit the package. The product only writes the element names and the schema reference URL into the file. The QNames and Estonian labels in shipped code (the `EE-ANNUAL` definition) come from the statement schemes of the regulation, a legal act, not from copying the package's files. The conformance test fetches the package from its official URL into a local cache (pinned SHA-256). Villem asks RIK (or the ministry) for the terms before anything would package it (only needed for Q4). **needs Villem** for the question to RIK — **Decided (Villem, 14 Dec 2026): **ship the package**; it may be committed and shipped and is listed in the third-party notices.** — **Erratum (21 Dec 2026):** "without a licence" was wrong: the files state EUPL 1.1. The decision to ship stands, but the package is not committed until EUPL 1.1 is confirmed by name (E7) |
+| Q2 | **Micro or small, and what each must contain.** The design doc says micro undertakings may submit the accounts only (RPS §14¹). Whether a small undertaking's file must also contain the cash flow and equity statements, or may leave them to the portal, is to be checked with RPS §14–§16 and RTJ 2. | Build micro and small on the same definition (the primary statements are the same schemes); verify the rule in increment B against the Accounting Act and record it as an erratum. The first filer is a micro undertaking — **Settled (21 Dec 2026), E8:** the balance sheet, the income statement and the notes are enough for both |
 | Q3 | **Numeric notes and the cash flow statement.** The design doc's release-1 scope is "primary statements and the numeric notes we can compute"; the issue scopes the balance sheet and income statement. | Defer numeric notes and the cash flow statement to increment D after the first filing; a change to the design doc's release-1 scope line, so **needs Villem** (one line: "release 1: primary statements; numeric notes and cash flow in release 2") — **Decided (Villem, 14 Dec 2026): as recommended; design doc updated.** |
 | Q4 | **Arelle at run time.** The design doc puts an Arelle sidecar before download. It is Python, needs the taxonomy at run time (Q1) and adds a container to `aspire run`. | Validate in tests (EE20) for these increments; the product checks structure in-process. Add the sidecar only if RIK refuses files that pass our tests. A change to a design doc decision, so **needs Villem** — **Decided (Villem, 14 Dec 2026): as recommended; design doc updated.** |
-| Q5 | **Which taxonomy version applies**, the one in force at upload or the one of the fiscal year? | At upload (`on`, default today): the portal validates against the taxonomy it runs. Verify with RIK's help desk in increment B; if wrong, switch the version choice to the fiscal year's last day (a one-line change in `AnnualReportVersions`) |
-| Q6 | **Euros with cents or whole euros.** The portal's forms show whole euros; the taxonomy accepts decimals. Rounding leaves rounding differences between lines and totals. | Report cents (`decimals="2"`) so every total foots exactly. If the portal refuses or rounds badly, add rounding as an EE format option with a statutory rounding line, in an erratum |
-| Q7 | **Entity identifier scheme, schema reference URL, required context dimensions, media type and file extension** of a file the portal accepts. | Read them from the package and a file downloaded from the portal (*tõmba fail*) in increment B, and record them in this spec as an erratum before the format is written |
+| Q5 | **Which taxonomy version applies**, the one in force at upload or the one of the fiscal year? | At upload (`on`, default today): the portal validates against the taxonomy it runs. Verify with RIK's help desk in increment B; if wrong, switch the version choice to the fiscal year's last day (a one-line change in `AnnualReportVersions`) — **Settled (21 Dec 2026), E8:** the rule stays; the fallback named here (the fiscal year's last day) would be wrong |
+| Q6 | **Euros with cents or whole euros.** The portal's forms show whole euros; the taxonomy accepts decimals. Rounding leaves rounding differences between lines and totals. | Report cents (`decimals="2"`) so every total foots exactly. If the portal refuses or rounds badly, add rounding as an EE format option with a statutory rounding line, in an erratum — **Checked (21 Dec 2026):** the taxonomy sets no precision (`xbrli:monetaryItemType`); how the portal treats cents is unknown (E6) |
+| Q7 | **Entity identifier scheme, schema reference URL, required context dimensions, media type and file extension** of a file the portal accepts. | Read them from the package and a file downloaded from the portal (*tõmba fail*) in increment B, and record them in this spec as an erratum before the format is written — **Partly settled (21 Dec 2026):** schema reference and dimensions E1, E5; scheme, media type and extension still unknown (E6) |
 | Q8 | **Name of the export.** The design doc's compliance table names `reporting.export-annual-xbrl`. Generating the file writes nothing, so it is a read here (`GET …/file`, `get_annual_report`), and the state change is `annual-report.record-filing`. | Keep the read; update the design doc's "Where it lands" cell to `get_annual_report` / `annual-report.record-filing` with this spec's approval (a wording change, `villem-approved`) |
 | Q9 | **Should an agent be allowed to set the mapping?** | Yes (AR25): mapping is master data with version history and is checked at every read; recording a filing stays person-only |
 | Q10 | **The 2990 default.** EE's year-end close credits 2990 *Aruandeaasta kasum*. Decision 7 maps 2990 to retained earnings, because before the year's own close it holds earlier years' undistributed results. | Keep. A company that transfers 2990 to 2900 by a journal after the owners' decision sees no difference in the report |
 | Q11 | **Coverage: where the design doc departs.** The design doc blocks *activation* of a statutory statement until every account is mapped and raises a queue item ("map account 4120 to statement lines") for a new account. Here the definition is never activated by the company; coverage is checked at read time (decision 10) and only for accounts with amounts, and no queue item is raised. | Keep the read-time check for these increments (it is what blocks the file, and a zero account needs no mapping). Add the queue item later as a reactor on `account.created` if Villem wants it. A departure from the design doc, so listed here for Villem — **Decided (Villem, 14 Dec 2026): accepted; design doc updated.** |
 | Q12 | **Comparatives: where the design doc departs.** The design doc brings the prior year in through migration ("comparative balances for the prior year", imported as comparative balances, not postings). Here a person or agent types the prior year's figures per statement line (decision 9). | Keep the entered record: there is no migration import of comparative balances yet, and per-line figures from last year's filed report are exactly what the comparatives must show. A comparative-balance import, when built, can fill the record. A departure from the design doc, so listed here for Villem — **Decided (Villem, 14 Dec 2026): accepted; design doc updated.** |
+
+## Errata: the et-gaap 2026 package (#89, 21 Dec 2026)
+
+What increment B needed from the package and from public official pages, checked before any code. Read from
+`https://xbrl.eesti.ee/wp-content/uploads/2026/02/et-gaap_2026-01-01.zip` (2,496,715 bytes, SHA-256
+`52a715e2d41fa1a701d961b89aab52512e90c56f4b57cfe170e759d737956aaa`). Paths below are inside the package. Proven with
+Arelle 2.49.0 on files written by hand: the Givens EE file and a file with every line filled pass; the altered ones fail
+as EE21 says.
+
+- **E1. Schema reference and roles.** The package has no entry-point schema: no schema in it has a `linkbaseRef`, and
+  it has no taxonomy-package metadata. All elements are in `et-gaap-cor_2026-01-01.xsd`, target namespace
+  `http://xbrl.eesti.ee/taxonomy/et-gaap_2026-01-01/`, prefix `et-gaap`. The site serves the same bytes at namespace +
+  file name (`http` redirects to `https`); that `http` address is the schema reference. It is derived from the
+  namespace and the served location; no public page states what the portal writes (E6). The statements are
+  `role-201000/*_StatementOfFinancialPosition_role-201012.xml` (*Bilanss, osaühing, väikeettevõtja*) and
+  `role-301000/*_IncomeStatementScheme1_role-301011.xml` (*Kasumiaruanne skeem 1*). The file does not name them: the
+  person chooses the forms in the portal after the upload.
+- **E2. Lines.** Every line of the table had a counterpart. 20 lines were missing and are added (+), none with a
+  default mapping. The Estonian labels are now those of the Accounting Act's annexes 1 and 2 (*kohustised*, not
+  *kohustused*). The English labels are our own and are not copied from the package's label file; where the two agree
+  it is the ordinary accounting term. The package's English labels have typing errors ("Loan liablities", "Unregistred
+  equity"), so no test compares our labels with it. `NONCURRENT_LIABILITIES` had 22 characters, over the limit of a
+  line code (20): it is now `LT_LIABILITIES`. The "of which" items under receivables, inventories, subsidiaries and
+  associates, payables and provisions are left out: they may be given in the notes instead (RPS §18(3²)), and leaving
+  them out causes no calculation error.
+- **E3. Signs.** The table's signs are right: costs are reported **negative**. In
+  `cal_IncomeStatementScheme1_role-301011.xml` every element, costs included, has balance `credit` and weight +1.0
+  into its total, and the Estonian guidance labels of the cost elements say to enter them with a minus
+  (`IncomeTaxExpense` and `SignificantImpairmentOfCurrentAssets` have no such text; balance and weight are the same).
+  With positive costs Arelle reports a calculation inconsistency. `TREASURY_SHARES` and `UNPAID_CAPITAL` are `credit`,
+  +1.0 too: they reduce equity, so they are negative. On the balance sheet assets are `debit`, liabilities and equity
+  `credit`, all +1.0.
+- **E4. Totals.** Once the added lines are in them, our totals are the taxonomy's calculation relations exactly. The
+  taxonomy has no relation for our two checks (`ASSETS = LIAB_EQUITY`; `YEAR_RESULT = PROFIT`, two different
+  elements), so Arelle cannot find those errors: the definition's own checks must.
+- **E5. No dimensions.** The two roles' definition linkbases hold no hypercube, and no hypercube elsewhere in the
+  package covers the table's elements. Consolidated figures have elements of their own. `Members` stays empty on every
+  line and no context has a scenario. **Nothing in the core slots has to change.**
+- **E6. Not known: what the portal accepts.** The register's public help says only that a report can be uploaded as an
+  "XBRL/XML" file. No public page found states the entity identifier scheme, the media type, the extension, whether
+  the schema reference must be `http` or `https`, whether cents are accepted, or whether the calculation relations are
+  checked at upload. **What settles it:** one file saved from the portal with *tõmba fail* by a person with access, or
+  an answer from the register's help desk. **A possible third source, not tried:** the register's XML service lists a
+  company's filed reports with links, XBRL files included where they exist (`arireg.ettevotjaDokumentideLoetelu_v1`,
+  document type X; free of charge, but it needs the register's service user name and password). Such a file may differ
+  from what the upload expects. Until the values are confirmed the shipped format refuses to write a file (EE12), so
+  increment B can be merged before they are known. The conformance test does not detect a wrong scheme.
+- **E7. The package in the repository, and the conformance test** (replaces the fetching in decision 18 and Q1's
+  recommendation).
+  - *Where.* The unmodified zip goes under `tests/NewDay.Conformance.EE.Tests/` (`*.zip binary` in `.gitattributes`).
+    **It is not committed before the product owner has confirmed EUPL 1.1 by name** (*Licence* below); until then the
+    conformance project (EE20–EE22) stays out of `main`, and the rest of increment B does not wait for it. The test
+    checks its SHA-256, unpacks it to a temporary folder and runs without network. There is no fetch script and no
+    cache. The product does not need the package at run time, so the server image does not hold it.
+  - *Linkbases must be loaded explicitly.* From the schema reference alone Arelle loads no linkbase, checks no
+    calculation, and passes the altered file of EE21. The test therefore imports the calculation and definition
+    linkbases of roles 201012 and 301011 (`--import`) and validates with `--calc c10`. Only those two roles: others,
+    such as the final and liquidation balance sheets, sum the same elements differently and report false errors. The
+    presentation linkbase only adds messages about the package itself (`preferredLabelMissing`).
+  - *One copy of the core schema.* The served address must resolve to the unpacked files (they can be laid out under
+    that address in Arelle's cache); if the schema is read from both places Arelle reports
+    `xbrl:multipleTopLevelSchemasForNamespace`.
+  - *Licence.* The files state their terms: "Licensed under the EUPL, Version 1.1", copyright Centre of Registers and
+    Information Systems. Q1 assumed there was no licence. EUPL 1.1 is a copyleft licence and is not on CLAUDE.md's
+    list, so the product owner confirms it by name. Recommendation: confirm, for the unmodified package in the test
+    project only, with the licence text beside it. `THIRD-PARTY-NOTICES.md` is generated from what the images hold and
+    its tool refuses licences off the list, so the entry (source, version, SHA-256, licence) needs a small separate
+    section in that tool, which is part of increment B.
+- **E8. The law (Q2, Q5).** Accounting Act (RPS) in the wording RT I, 10.07.2025, 3; the wordings already published
+  for January 2027 leave §14 and §15 as they are.
+  - *Contents.* The annual accounts of a micro or a small undertaking are at least the balance sheet, the income
+    statement and the notes (§15(2¹)); cash flow and changes in equity are voluntary for both. A micro undertaking may
+    leave out the management report (§14(1¹)), a small one may not. The notes a small one must give are in §21(3), a
+    micro one's in §21(4).
+  - *One balance sheet.* The shorter micro form (role 201014) may be used only for periods beginning no later than 1
+    Jan 2024 (the package's change note; its element list says 31 Dec 2023), so a micro undertaking's 2026 report uses
+    role 201012 too.
+  - *Version.* Regulation no. 99, §6(4) (RT I, 05.09.2025, 11): the 2026 taxonomy applies to reporting periods
+    **beginning in 2025 or later**. The wording in force from 1 Jan 2027 (RT I, 22.12.2026, 13) keeps this and only
+    renames the publisher (*Riigi Digikeskus*). A 2026 report filed in 2027 therefore uses et-gaap 2026, which
+    decision 11's rule picks. The format refuses a year that starts before 2025 (EE13). Choosing by the fiscal year's
+    last day would be wrong: a 2025 report would find no version. Recommendation: keep the rule; when a second version
+    is added, give a version the first period start it applies to and choose by that. Whether the portal takes an
+    older taxonomy is unknown.
+- **E9. 1350 with a credit balance.** The recommendation stands and is workable: a negative
+  `ShortTermReceivablesAndPrepayments` is valid, but the taxonomy has tax liabilities under
+  `ShortTermPayablesAndPrepayments`, so tax owed belongs there. The company remaps 1350 to `ST_PAYABLES` (EE10). The
+  mapping holds for both columns; if 1350 changes sign between the years, one column is on the wrong side. A split by
+  sign stays a possible later erratum to the core.
+- **E10. Private limited companies only.** A public limited company (*aktsiaselts*) uses role 201032 with other
+  elements for share capital, unregistered capital and treasury shares (`IssuedCapital2`, `UnregisteredEquity2`,
+  `TreasuryShares2`). `EE-ANNUAL` is for an *osaühing* and its label says so; an *aktsiaselts* or any other legal form
+  is not covered. A second definition can follow when a company needs it.
+- **E11. Design doc sentences to correct** (not changed here).
+  - *Documents, reporting, migration → XBRL annual report*: "Legal basis" links the wording RT I, 11.03.2025, 7; the
+    one in force is RT I, 05.09.2025, 11, and from 1 Jan 2027 RT I, 22.12.2026, 13. "Its source and terms as
+    published": the terms are EUPL 1.1 (E7).
+  - *Estonian compliance → Annual report*: "RPS §14, §14¹" should read "§14(1¹), §14¹" (the exemption; the taxonomy);
+    `reporting.export-annual-xbrl` is already listed under Q8.
+- **E12. Exchange differences belong to operating profit.** The table had 3510, 3520, 4510 and 4520 in `OTHER_FINANCE`.
+  - *The rule.* RTJ 2 puts the net exchange gain on receivables from customers and payables to suppliers in *Muud
+    äritulud*, a net loss in *Muud ärikulud*; differences on loans and other financing or investing items go to *Muud
+    finantstulud ja -kulud* (its description of scheme 1). For 2026 the wording in RT I, 19.02.2025, 12, annex 2
+    applies. The one in force since 1 Sep 2026 (RT I, 24.07.2026, 6) is for periods beginning in 2027 or later (§2(9))
+    and says the same.
+  - *What the accounts collect.* 3510 and 4510: the realised difference when customer and vendor items are settled.
+    3520 and 4520: the period-end revaluation of open customer and vendor invoices and credit memos. Nothing revalues
+    bank accounts, unapplied payments or loans, so no such difference arrives there by itself. A difference on a loan
+    is posted by journal to 3500 or 4500; if a company books loans as vendor invoices, their differences land in these
+    accounts and have to be moved.
+  - *The default.* 3510 and 3520 feed `OTHER_INCOME`, 4510 and 4520 `OTHER_EXPENSES`. That shows gains and losses
+    separately, while RTJ 2 (§29(c)) shows exchange differences net. For the net figure the company maps all four
+    accounts to one line: `OTHER_INCOME` after a net gain, `OTHER_EXPENSES` after a net loss (EE11). Operating profit
+    is the same either way. The mapping holds for both columns, so if the net changes sign between the years one
+    column is on the other line, as in E9.
 
 ## Errata to other specs
 
@@ -705,3 +874,5 @@ social tax 1320.00 (4210 / 2420), all paid but December's taxes 1100.00 (2420/24
 - `docs/system/architecture.md`: the slot table and the decision rules list gain the three slots
   (`reporting.annual-report-line` as a decision rule).
 - `docs/system/components/Localization.EE.md`: the `EE-ANNUAL` definition, the `ee-xbrl` format and their checks.
+- `docs/specs/slice-4/month-end.md`, decision 12, says that 3510, 3520, 4510 and 4520 sit in financial income and
+  expense. In the annual report they are operating items (E12).
