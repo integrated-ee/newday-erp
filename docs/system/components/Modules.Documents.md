@@ -286,11 +286,20 @@ Message-ID is `{id}@{sender domain}`.
 
 **`EmailWorkerService`**: under the lease `documents.email` it follows the event log, and every minute it sweeps
 `email.open`, also at once when it gets the lease. Deferred (4xx) and held messages retry with backoff, and so does a message
-that fails for a reason of its own (error 4815), also one whose record the database refuses (#964): it waits, at most 15
-minutes between two tries, and the others go on. After 5 attempts it fails. A message that the mail server took never fails;
-its record is tried until it is stored. The loop itself stops, and tries again after a pause, only while the mail server cannot
-be used or the database is away or too busy. The mail server's answers are stored without the character U+0000. Needs
-`Email:Smtp:Host` and `Email:From`. Without a host nothing is sent.
+that fails for a reason of its own, also one whose record the database refuses (#964): it waits, at most 15 minutes between
+two tries, and the others go on. After 5 attempts it fails (error 4817). A message that the mail server took never fails; its
+record is tried until it is stored. The first attempt and the fifth are errors in the log (4815), the others warnings (4816).
+
+The worker has an answer of the mail server that is not recorded in its memory alone: after a restart the message goes out
+again, and the daily limit does not count it. So **while two answers wait for their record, nothing new is sent, for any tenant**
+(error 4818), until one of them is recorded (4819). Two messages whose records are refused therefore stop the new e-mails of
+everybody. That is on purpose: rather late than twice. A message that is held back has no attempt counted. When the worker gets
+its lease again, every message that waits is due at once, so an answer that another server has recorded since counts no longer.
+
+A requested message that the sweep cannot read stays requested (error 4820, once) and holds up no other. A sweep that cannot
+search at all (error 4821) still tries the messages that wait, and searches again after a minute. The loop itself stops, and
+tries again after a pause, only while the mail server cannot be used or the database is away or too busy. The mail server's
+answers are stored without the character U+0000. Needs `Email:Smtp:Host` and `Email:From`. Without a host nothing is sent.
 
 **`InboxMailboxService`** (every `Inbox:PollInterval`, default 1 min), for every tenant the host's `TenancyGuard`
 returns (none while the one-tenant-per-database check fails, #449). Assigns addresses

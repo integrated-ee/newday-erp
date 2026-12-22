@@ -18,6 +18,8 @@ public sealed class SubscriberFailuresTests
     [InlineData(PostgresErrorCodes.DiskFull)]
     [InlineData(PostgresErrorCodes.SerializationFailure)]
     [InlineData(PostgresErrorCodes.DeadlockDetected)]
+    [InlineData(PostgresErrorCodes.ReadOnlySqlTransaction)] // a standby, or a server whose disk is nearly full
+    [InlineData(PostgresErrorCodes.QueryCanceled)] // the server's time limit for a statement
     public void WL17_an_error_that_the_database_gives_for_a_while_passes(string state)
     {
         // [SCENARIO] WL17

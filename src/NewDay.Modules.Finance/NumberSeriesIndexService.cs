@@ -35,12 +35,12 @@ internal sealed partial class NumberSeriesIndexService(IServiceProvider services
     public static Actor Actor { get; } = new("number-series.index", ActorKind.System);
 
     /// <summary>
-    /// Attempts per event at a failure that does not pass by itself, and rounds of a pass in which some companies fail that way.
-    /// After them the company is left to the next pass, at the next start or under the next lease.
+    /// Attempts per event, and per company in a pass, at a failure that does not pass by itself. After them the company is left to
+    /// the next pass, at the next start or under the next lease.
     /// </summary>
     private const int Attempts = 3;
 
-    /// <summary>Rounds of a pass that the database ends, while it may still be starting.</summary>
+    /// <summary>Rounds of a pass that the database ends, while it may still be starting. They are no attempt of a company.</summary>
     private const int StartupAttempts = 5;
 
     private const int PageSize = 500;
@@ -101,10 +101,11 @@ internal sealed partial class NumberSeriesIndexService(IServiceProvider services
             return;
         }
 
-        for (var attempt = 1; ; attempt++)
+        var failures = new Dictionary<(Guid Tenant, CompanyId Company), int>();
+        var ends = 0;
+        for (var round = 1; ; round++)
         {
-            var failed = new List<(CompanyId Company, Exception Failure)>();
-            Exception? ended = null;
+            Exception? ended = null, again = null;
             try
             {
                 await EnsureLeaseAsync(held).ConfigureAwait(false);
@@ -114,13 +115,28 @@ internal sealed partial class NumberSeriesIndexService(IServiceProvider services
                 {
                     foreach (var company in await CompaniesAsync(kernel, new TenantId(tenant), held).ConfigureAwait(false))
                     {
+                        var failed = failures.GetValueOrDefault((tenant, company));
+                        if (failed >= Attempts)
+                        {
+                            continue;
+                        }
+
                         try
                         {
                             await EnsureIndexedAsync(kernel, new TenantId(tenant), company, held).ConfigureAwait(false);
                         }
                         catch (Exception e) when (!held.IsCancellationRequested && !SubscriberFailures.Passes(e))
                         {
-                            failed.Add((company, e));
+                            failures[(tenant, company)] = ++failed;
+                            if (failed < Attempts)
+                            {
+                                again = e;
+                            }
+                            else
+                            {
+                                // The subscriber still indexes it when its next series is defined; the next pass tries again.
+                                LogNotIndexed(logger, company.Value, e);
+                            }
                         }
                     }
                 }
@@ -130,25 +146,19 @@ internal sealed partial class NumberSeriesIndexService(IServiceProvider services
                 ended = e;
             }
 
-            if ((ended ?? failed.FirstOrDefault().Failure) is not { } failure)
+            if ((ended ?? again) is not { } failure)
             {
                 return;
             }
 
-            if (attempt >= (ended is null ? Attempts : StartupAttempts))
+            if (ended is not null && ++ends >= StartupAttempts)
             {
-                // The subscriber still indexes a company when its next series is defined; the next pass tries again.
-                failed.ForEach(f => LogNotIndexed(logger, f.Company.Value, f.Failure));
-                if (ended is not null)
-                {
-                    LogStartupFailed(logger, ended);
-                }
-
+                LogStartupFailed(logger, ended);
                 return;
             }
 
-            LogRetry(logger, attempt, failure);
-            await Task.Delay(TimeSpan.FromSeconds(2 * attempt), held).ConfigureAwait(false);
+            LogRetry(logger, round, failure);
+            await Task.Delay(TimeSpan.FromSeconds(2 * round), held).ConfigureAwait(false);
         }
     }
 

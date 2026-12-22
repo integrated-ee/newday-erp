@@ -451,11 +451,13 @@ The answer about the lease is true for the moment it is given. In two rare cases
 A command is committed once even then. Rendering sends nothing, and an e-invoice and a tax return carry a key that the other
 side recognises. E-mail is the exposed one: the message can go out twice, with the same Message-ID.
 
-**Failures a worker waits for** (`SubscriberFailures`, #964, the same spec, *an error that comes each time*, WL17 to WL23).
+**Failures a worker waits for** (`SubscriberFailures`, #964, the same spec, *an error that comes each time*, WL17 to WL27).
 The log is one for all tenants and comes in order, so an event that comes again holds up everything behind it.
 `SubscriberFailures.Passes` is true for a failure that passes, also when it is inside another:
 - an error that Npgsql calls transient: a lost connection, a failover, too many connections, a full disk, its own time limit for
   a statement;
+- two more answers of PostgreSQL: it is read-only (25006: a standby, or a server whose disk is nearly full), or it ended the
+  statement (57014: its time limit, or a person);
 - a conflict that outlasts the kernel's attempts (`KernelConflictException`);
 - a full lock table (`TransientResultException`).
 
@@ -463,7 +465,8 @@ Any other failure, such as a value that the database refuses, may come each time
 attempts and goes on, but only where the work is found again or a person sees that it was not done. The number series index,
 rendering, e-mail and the inbox workers ask this method. Costing and e-invoice sending leave an event after a few attempts
 whatever the failure is. Tax filing waits for every failure on purpose, because nobody would notice a return that is left out;
-#444 is to give it another way. The spec has the table.
+#444 is to give it another way. The spec has the table. A stored command that cannot be read is waited for by every worker but
+the number series index: they read it to learn the tenant, before they count attempts (#998).
 
 **Tax filing hosting** (`TaxFilingHosting`): only settings for the tax returns module's filing worker
 (`TaxFilingServer`): `TaxFiling:PollInterval` (default 2 s) and `Backoff` = interval × consecutive failures, at most

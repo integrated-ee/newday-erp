@@ -37,7 +37,11 @@ public enum EmailOutcomeKind
 /// <summary>The result of handling one event.</summary>
 /// <param name="Kind">What happened.</param>
 /// <param name="MessageId">The message, when the event was a request.</param>
-public sealed record EmailOutcome(EmailOutcomeKind Kind, Guid? MessageId = null);
+public sealed record EmailOutcome(EmailOutcomeKind Kind, Guid? MessageId = null)
+{
+    /// <summary>The last unexpected error of a message that <see cref="EmailRetries"/> gave up; null for any other outcome.</summary>
+    internal Exception? GivenUpAfter { get; init; }
+}
 
 /// <summary>
 /// Sends requested messages after their request commits (spec E12–E19). The host runs it as subscriber
@@ -61,6 +65,13 @@ public sealed class DocumentEmailWorker
     /// the transport again (spec E52). In memory: after a restart the message may be sent again, with the same Message-ID.
     /// </summary>
     private readonly ConcurrentDictionary<Guid, (EmailSendResult Result, DateOnly Day)> _unrecorded = new();
+
+    /// <summary>How many messages the transport has answered while the record of that is missing.</summary>
+    internal int Unrecorded => _unrecorded.Count;
+
+    /// <summary>True when the transport has answered the message and only the record is missing: another try sends nothing.</summary>
+    /// <param name="messageId">The message.</param>
+    internal bool IsUnrecorded(Guid messageId) => _unrecorded.ContainsKey(messageId);
 
     /// <summary>Creates the worker.</summary>
     /// <param name="kernel">The kernel the record commands go to.</param>
@@ -353,6 +364,10 @@ public sealed class EmailRetries(int maxAttempts = EmailRetries.DefaultMaxAttemp
     /// <summary>Attempts per event before giving up.</summary>
     public int MaxAttempts { get; } = maxAttempts >= 1 ? maxAttempts : throw new ArgumentOutOfRangeException(nameof(maxAttempts));
 
+    /// <summary>How many attempts at the event ended with an unexpected error so far; a deferral or a failure that passes is none.</summary>
+    /// <param name="recorded">The event.</param>
+    internal int FailuresOf(RecordedEvent recorded) => _failures.GetValueOrDefault((recorded.Stream, recorded.Version));
+
     /// <summary>True for a failure that passes by itself: retried without giving up.</summary>
     /// <param name="exception">The failure.</param>
     public bool IsTransient(Exception exception) => exception switch
@@ -398,7 +413,7 @@ public sealed class EmailRetries(int maxAttempts = EmailRetries.DefaultMaxAttemp
 
             var outcome = await worker.GiveUpAsync(recorded, e, cancellationToken).ConfigureAwait(false);
             _failures.TryRemove(key, out _);
-            return outcome;
+            return outcome.Kind == EmailOutcomeKind.Failed && e is not EmailTransportException ? outcome with { GivenUpAfter = e } : outcome;
         }
     }
 }

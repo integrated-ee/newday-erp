@@ -96,18 +96,36 @@ internal static class EmailServer
 /// its own is left to the sweep in the same way, also one whose answer or failure cannot be recorded (#964). An unreachable
 /// mail server or database stops the loop and is retried after a pause. One server instance sends at a time, under a lease;
 /// when that is lost it sends nothing more, from the log or the sweep, until it holds the lease again (#906).
+/// <para>
+/// An answer of the mail server that is not recorded is known only here: after a restart the message goes out again, and it does
+/// not count for the daily limit. So one such message lets the others go on, but with a second one nothing new is sent, for any
+/// tenant, until a record is stored: rather late than twice (#964).
+/// </para>
 /// </summary>
 internal sealed partial class EmailWorkerService(IServiceProvider services, ILogger<EmailWorkerService> logger) : BackgroundService
 {
     /// <summary>How often the sweep looks for requested messages the subscriber left behind.</summary>
     private static readonly TimeSpan DiscoverEvery = TimeSpan.FromMinutes(1);
 
+    /// <summary>How many messages may wait for the record of the mail server's answer while others are sent.</summary>
+    private const int MostUnrecorded = 1;
+
     private readonly ConcurrentDictionary<TenantId, DocumentEmailWorker> _workers = new();
 
-    /// <summary>Messages to try again: the request, its tenant, how many tries failed so far and when.</summary>
+    /// <summary>
+    /// Messages to try again: the request, its tenant, how many tries failed so far and when. A message is on the list from before
+    /// its first try until it has an outcome, so one that was answered as the lease was lost comes up again, if only to see that
+    /// another server has recorded it.
+    /// </summary>
     private readonly Dictionary<Guid, Waiting> _waiting = [];
 
+    /// <summary>Requested messages that the search could not read; each is an error in the log once.</summary>
+    private readonly HashSet<Guid> _unreadable = [];
+
     private DateTimeOffset _discovered = DateTimeOffset.MinValue;
+
+    /// <summary>True once the log says that nothing new is sent.</summary>
+    private bool _stopped;
 
     /// <summary>The lease this instance works under; the workers are made once and ask about whichever it is.</summary>
     private volatile SubscriberLease? _lease;
@@ -135,7 +153,14 @@ internal sealed partial class EmailWorkerService(IServiceProvider services, ILog
             (lease, held) =>
             {
                 _lease = lease;
-                _discovered = DateTimeOffset.MinValue; // what another server left requested is found at once, as after a restart
+
+                // As after a restart: what another server left requested is found at once, and what it has recorded is noticed at once.
+                _discovered = DateTimeOffset.MinValue;
+                foreach (var (id, waiting) in _waiting.ToArray())
+                {
+                    _waiting[id] = waiting with { Next = DateTimeOffset.MinValue };
+                }
+
                 return FollowAsync(context, subscriber, held);
             },
             failure => SubscriberLease.LogInterrupted(logger, EmailHosting.SubscriberName, failure),
@@ -183,19 +208,25 @@ internal sealed partial class EmailWorkerService(IServiceProvider services, ILog
     /// <summary>A request delivered by the subscriber: sent now, or left for the sweep when deferred or held, or when it failed.</summary>
     private async Task HandleAsync(Loop loop, RecordedEvent recorded, CancellationToken cancellationToken)
     {
-        if (recorded.Event is not DocumentEmailRequested)
+        if (recorded.Event is not DocumentEmailRequested request)
         {
             return;
         }
 
-        var audit = await loop.Kernel.FindAuditAsync(default, [recorded.CommandId], cancellationToken).ConfigureAwait(false);
-        if (audit.Count == 0)
+        // An event that comes again after a failure that passes is on the list already, with the tries it had.
+        if (!_waiting.TryGetValue(request.MessageId, out var waiting))
         {
-            LogNoAudit(logger, recorded.Stream.ToString(), recorded.CommandId);
-            return;
+            var audit = await loop.Kernel.FindAuditAsync(default, [recorded.CommandId], cancellationToken).ConfigureAwait(false);
+            if (audit.Count == 0)
+            {
+                LogNoAudit(logger, recorded.Stream.ToString(), recorded.CommandId);
+                return;
+            }
+
+            waiting = new Waiting(audit[0].Tenant, recorded, 0, DateTimeOffset.MinValue);
         }
 
-        await TryAsync(loop, new Waiting(audit[0].Tenant, recorded, 0, DateTimeOffset.MinValue), cancellationToken).ConfigureAwait(false);
+        await TryAsync(loop, waiting, cancellationToken).ConfigureAwait(false);
     }
 
     /// <summary>Tries the messages waiting whose time has come; first looks for requested messages nobody is trying.</summary>
@@ -204,7 +235,16 @@ internal sealed partial class EmailWorkerService(IServiceProvider services, ILog
         var now = loop.Clock.GetUtcNow();
         if (now - _discovered >= DiscoverEvery)
         {
-            await DiscoverAsync(loop, cancellationToken).ConfigureAwait(false);
+            try
+            {
+                await DiscoverAsync(loop, cancellationToken).ConfigureAwait(false);
+            }
+            catch (Exception e) when (!cancellationToken.IsCancellationRequested && !loop.Retries.IsTransient(e))
+            {
+                // What waits already has its turn all the same.
+                LogNotSearched(logger, e);
+            }
+
             _discovered = now;
         }
 
@@ -215,8 +255,8 @@ internal sealed partial class EmailWorkerService(IServiceProvider services, ILog
     }
 
     /// <summary>
-    /// One attempt. A deferral, a hold or a failure of this message puts it (back) on the waiting list, and an outcome ends its
-    /// wait. A failure that passes is thrown on: no other message could be sent or recorded now either.
+    /// One attempt. A deferral, a hold or a failure of this message leaves it on the waiting list, and an outcome ends its wait. A
+    /// failure that passes is thrown on: no other message could be sent or recorded now either.
     /// </summary>
     private async Task TryAsync(Loop loop, Waiting waiting, CancellationToken cancellationToken)
     {
@@ -224,6 +264,13 @@ internal sealed partial class EmailWorkerService(IServiceProvider services, ILog
         var worker = _workers.GetOrAdd(waiting.Tenant, t => new DocumentEmailWorker(
             loop.Kernel, loop.Kernel, loop.Transport, services.GetRequiredService<ContentStore>(), loop.Sender, t)
         { Clock = loop.Clock, BeforeStep = EnsureLeaseAsync });
+        _waiting[id] = waiting;
+        if (IsStopped && !worker.IsUnrecorded(id))
+        {
+            ReportStop();
+            return; // not sent now, and no try is counted
+        }
+
         EmailOutcome outcome;
         try
         {
@@ -233,15 +280,21 @@ internal sealed partial class EmailWorkerService(IServiceProvider services, ILog
         {
             var failures = waiting.Failures + 1;
             _waiting[id] = waiting with { Failures = failures, Next = loop.Clock.GetUtcNow() + EmailRetries.Backoff(loop.Interval, failures) };
+            var unexpected = loop.Retries.FailuresOf(waiting.Request);
             if (e is EmailTransportException)
             {
                 LogDeferred(logger, id, e.Message);
             }
+            else if (unexpected == 1 || unexpected == loop.Retries.MaxAttempts)
+            {
+                LogPutOff(logger, id, unexpected, e);
+            }
             else
             {
-                LogPutOff(logger, id, failures, e);
+                LogPutOffAgain(logger, id, unexpected, e.Message);
             }
 
+            ReportStop();
             return;
         }
 
@@ -255,10 +308,41 @@ internal sealed partial class EmailWorkerService(IServiceProvider services, ILog
             _waiting.Remove(id);
         }
 
+        if (outcome.GivenUpAfter is { } last)
+        {
+            LogGivenUp(logger, id, loop.Retries.MaxAttempts, last);
+        }
+
         LogOutcome(logger, outcome.Kind, outcome.MessageId);
+        ReportStop();
     }
 
-    /// <summary>Requested messages of every company (the open index) that are not waiting already: e.g. left requested by a restart.</summary>
+    /// <summary>True while more than one answer of the mail server waits for its record, over all tenants: then only records are tried.</summary>
+    private bool IsStopped => _workers.Values.Sum(w => w.Unrecorded) > MostUnrecorded;
+
+    /// <summary>Says once in the log that nothing new is sent, and once that it is again.</summary>
+    private void ReportStop()
+    {
+        if (IsStopped == _stopped)
+        {
+            return;
+        }
+
+        _stopped = !_stopped;
+        if (_stopped)
+        {
+            LogStopped(logger);
+        }
+        else
+        {
+            LogGoesOn(logger);
+        }
+    }
+
+    /// <summary>
+    /// Requested messages of every company (the open index) that are not waiting already: e.g. left requested by a restart. One that
+    /// cannot be read holds up no other: it stays requested, which the home queue shows.
+    /// </summary>
     private async Task DiscoverAsync(Loop loop, CancellationToken cancellationToken)
     {
         if (services.GetService<IReadModelStore>() is not { } readModels)
@@ -287,16 +371,19 @@ internal sealed partial class EmailWorkerService(IServiceProvider services, ILog
                         continue;
                     }
 
-                    var audit = await loop.Kernel.FindAuditAsync(default, [id], cancellationToken).ConfigureAwait(false);
-                    if (audit.Count == 0)
+                    try
                     {
-                        continue;
+                        if (await FindAsync(loop.Kernel, new CompanyId(company), id, cancellationToken).ConfigureAwait(false) is { } found)
+                        {
+                            _waiting[id] = found;
+                        }
                     }
-
-                    var events = await loop.Kernel.ReadStreamAsync(audit[0].Tenant, EmailStreams.Message(new CompanyId(company), id), cancellationToken).ConfigureAwait(false);
-                    if (events.FirstOrDefault(e => e.Event is DocumentEmailRequested) is { } request)
+                    catch (Exception e) when (!cancellationToken.IsCancellationRequested && !loop.Retries.IsTransient(e))
                     {
-                        _waiting[id] = new Waiting(audit[0].Tenant, request, 0, DateTimeOffset.MinValue);
+                        if (_unreadable.Add(id))
+                        {
+                            LogUnreadable(logger, id, e);
+                        }
                     }
                 }
             }
@@ -308,6 +395,21 @@ internal sealed partial class EmailWorkerService(IServiceProvider services, ILog
 
             after = page[^1].Key;
         }
+    }
+
+    /// <summary>The request of a message with its tenant, or null when there is none.</summary>
+    private static async Task<Waiting?> FindAsync(PostgresKernel kernel, CompanyId company, Guid message, CancellationToken cancellationToken)
+    {
+        var audit = await kernel.FindAuditAsync(default, [message], cancellationToken).ConfigureAwait(false);
+        if (audit.Count == 0)
+        {
+            return null;
+        }
+
+        var events = await kernel.ReadStreamAsync(audit[0].Tenant, EmailStreams.Message(company, message), cancellationToken).ConfigureAwait(false);
+        return events.FirstOrDefault(e => e.Event is DocumentEmailRequested) is { } request
+            ? new Waiting(audit[0].Tenant, request, 0, DateTimeOffset.MinValue)
+            : null;
     }
 
     /// <summary>What the loop works with.</summary>
@@ -328,6 +430,24 @@ internal sealed partial class EmailWorkerService(IServiceProvider services, ILog
     [LoggerMessage(EventId = 4814, Level = LogLevel.Warning, Message = "Email: {MessageId} deferred by the mail server ({Reason}); tried again later")]
     private static partial void LogDeferred(ILogger logger, Guid messageId, string reason);
 
-    [LoggerMessage(EventId = 4815, Level = LogLevel.Error, Message = "Email: {MessageId} failed ({Failures} in a row); it is tried again later and the other messages go on")]
-    private static partial void LogPutOff(ILogger logger, Guid messageId, int failures, Exception exception);
+    [LoggerMessage(EventId = 4815, Level = LogLevel.Error, Message = "Email: {MessageId} failed (attempt {Attempt}); it is tried again later")]
+    private static partial void LogPutOff(ILogger logger, Guid messageId, int attempt, Exception exception);
+
+    [LoggerMessage(EventId = 4816, Level = LogLevel.Warning, Message = "Email: {MessageId} failed again (attempt {Attempt}: {Reason}); it is tried again later")]
+    private static partial void LogPutOffAgain(ILogger logger, Guid messageId, int attempt, string reason);
+
+    [LoggerMessage(EventId = 4817, Level = LogLevel.Error, Message = "Email: {MessageId} is given up after {Attempts} attempts; the document shows it as failed")]
+    private static partial void LogGivenUp(ILogger logger, Guid messageId, int attempts, Exception exception);
+
+    [LoggerMessage(EventId = 4818, Level = LogLevel.Error, Message = "Email: the mail server has answered more than one message and that cannot be recorded, so nothing new is sent, for any company, until one of them is recorded; otherwise each would go out again after a restart")]
+    private static partial void LogStopped(ILogger logger);
+
+    [LoggerMessage(EventId = 4819, Level = LogLevel.Information, Message = "Email: the mail server's answer is recorded, so new messages are sent again")]
+    private static partial void LogGoesOn(ILogger logger);
+
+    [LoggerMessage(EventId = 4820, Level = LogLevel.Error, Message = "Email: the request of {MessageId} cannot be read, so it is not sent; it stays requested and does not hold up the others")]
+    private static partial void LogUnreadable(ILogger logger, Guid messageId, Exception exception);
+
+    [LoggerMessage(EventId = 4821, Level = LogLevel.Error, Message = "Email: the search for requested messages failed; the messages that wait are tried all the same, and it searches again in a minute")]
+    private static partial void LogNotSearched(ILogger logger, Exception exception);
 }

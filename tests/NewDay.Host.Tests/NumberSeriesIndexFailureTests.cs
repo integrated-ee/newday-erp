@@ -99,12 +99,14 @@ public sealed class NumberSeriesIndexFailureTests(Postgres postgres) : IClassFix
     }
 
     [Theory]
-    [InlineData(false, new[] { 0, 1, 2, 0, 0 })]
-    [InlineData(true, new[] { 0, 0, 0, 1, 2 })]
-    public async Task WL20_the_pass_at_the_start_goes_on_after_a_company_that_fails_each_time_and_waits_when_the_database_is_away(bool passes, int[] order)
+    [InlineData("refused each time", new[] { 0, 1, 2, 0, 0 }, 2)]
+    [InlineData("away twice", new[] { 0, 0, 0, 1, 2 }, 2)]
+    [InlineData("away once, then refused each time", new[] { 0, 0, 1, 2, 0, 0 }, 3)]
+    [InlineData("refused each time, and away three times at the second", new[] { 0, 1, 0, 1, 0, 1, 1, 2 }, 3)]
+    public async Task WL20_the_pass_at_the_start_goes_on_after_a_company_that_fails_each_time_and_waits_when_the_database_is_away(string trouble, int[] order, int warnings)
     {
         // [SCENARIO] WL20: three companies without an index, in the order the pass reads them, and the first one fails: each time, or
-        // twice because the connection was lost. Then nothing could be done for the other two either.
+        // because the connection was lost. Then nothing could be done for the other two either, and it is no attempt of the company.
         var connection = await postgres.CreateDatabaseAsync();
         Guid[] companies = [.. Enumerable.Range(0, order.Max() + 1).Select(_ => Guid.NewGuid()).OrderBy(id => id.ToString("D"), StringComparer.Ordinal)];
         await using (var bare = await PostgresKernel.CreateAsync(connection, [new FinanceModule()], new PostgresKernelOptions(), Ct))
@@ -116,7 +118,15 @@ public sealed class NumberSeriesIndexFailureTests(Postgres postgres) : IClassFix
             }
         }
 
-        var database = new Fails((company, attempt) => company != companies[0] ? null : !passes ? EachTime() : attempt <= 2 ? Passing("the connection is lost") : null);
+        var database = new Fails((company, attempt) => (trouble, Array.IndexOf(companies, company)) switch
+        {
+            ("refused each time", 0) => EachTime(),
+            ("away twice", 0) when attempt <= 2 => Passing("the connection is lost"),
+            ("away once, then refused each time", 0) => attempt == 1 ? Passing("the connection is lost") : EachTime(),
+            ("refused each time, and away three times at the second", 0) => EachTime(),
+            ("refused each time, and away three times at the second", 1) when attempt <= 3 => Passing("the connection is lost"),
+            _ => null,
+        });
         var logs = new CapturedLogs();
         await using var host = await StartAsync(connection, database, logs);
 
@@ -124,15 +134,17 @@ public sealed class NumberSeriesIndexFailureTests(Postgres postgres) : IClassFix
         Assert.Equal(order, database.Calls.Take(order.Length).Select(c => Array.IndexOf(companies, c)));
         await UntilIndexedAsync(KernelOf(host), companies[1]);
         await UntilIndexedAsync(KernelOf(host), companies[2]);
-        if (passes)
+        if (trouble.Contains("refused", StringComparison.Ordinal))
+        {
+            await UntilAsync(() => Task.FromResult(logs.Messages.Any(m => IsErrorAbout(m, companies[0]) && m.Contains("in the pass over all companies", StringComparison.Ordinal))), "the company that failed in the log");
+        }
+        else
         {
             await UntilIndexedAsync(KernelOf(host), companies[0]);
             Assert.DoesNotContain(logs.Messages, m => IsErrorAbout(m, companies[0]));
         }
-        else
-        {
-            await UntilAsync(() => Task.FromResult(logs.Messages.Any(m => IsErrorAbout(m, companies[0]) && m.Contains("in the pass over all companies", StringComparison.Ordinal))), "the company that failed in the log");
-        }
+
+        Assert.Equal(warnings, logs.Messages.Count(m => m.StartsWith("[Warning ", StringComparison.Ordinal) && m.Contains("the start-up pass failed", StringComparison.Ordinal)));
     }
 
     private static NpgsqlException Passing(string trouble) => trouble switch
