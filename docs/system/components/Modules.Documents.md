@@ -28,7 +28,8 @@
   (max 16 KiB each). Code: 1–64 characters, lowercase letters, digits, `-` and `.`.
 - **System template**: a built-in template from an `ISystemTemplateSource`. The module ships
   `system.sales-invoice.en` and `system.sales-credit-memo.en` (`NeutralTemplates`). `Localization.EE` adds country
-  templates.
+  templates. All of them are built from `SalesDocumentLayout` and carry its `Version`, see
+  [Shipped sales layout](#shipped-sales-layout).
 - **Issue snapshot**: `documents.document-issued`, written in the same decision as the posting. It holds the seller
   and customer details as they were when the document was posted. The PDF is rendered from this snapshot, not from
   current master data (spec documents-as-posted).
@@ -174,7 +175,30 @@ spelling of the GUID, from one state row, never running the full read.
 **Template engine** (`TemplateEngine`, Fluid). Output is HTML-encoded. Filters: `money`, `price`, `number`,
 `quantity`, `percent`, `date`. `raw` and filters that grow output are refused. `TemplateContractCheck` allows nesting
 up to 100 and ranges up to 10,000. A render has 5 s and a 256 MiB allocation cap. The page's Content-Security-Policy
-blocks scripts and network. Font: Roboto (Apache-2.0).
+blocks scripts and network. Font: Roboto (Apache-2.0), which the PDF/A files do not use yet (Known limits, #805).
+
+## Shipped sales layout
+
+`SalesDocumentLayout` (style sheet and body) with the words of one language (`SalesDocumentLabels`) makes every shipped
+sales invoice and credit memo template.
+
+**Line table** (#503). Six columns: number, description, quantity, unit price, tax rate, amount. The browser sizes them.
+Numbers and headings never wrap, the description takes what is left and wraps, and a word too long for it is broken.
+Between the text of neighbouring numeric columns there are at least 12 pt, for quantities up to 9999.999, prices up to
+999 999.999999 and amounts up to 9 999 999.99; the description never runs into its neighbours, but a line that fills it
+can end closer than 12 pt to the quantity column. `SalesDocumentLineColumnTests` measures both on the PDF of the six
+templates. The style sheet asks for more (20 pt, 30 pt after the description), because Gotenberg's PDF/A pass replaces
+Roboto with a wider font (see Known limits, #805).
+
+**Version.** `SalesDocumentLayout.Version` is the version of all these templates. It is raised with every change to the
+layout or to a label of any of them, a country module's included, and recorded on each rendered version (`TemplateRef.Version`). 2 since #503. Only the current layout ships; the
+code of an earlier version is not kept:
+
+- A stored PDF never changes: it is the document as issued, and it still says which template version made it.
+- `documents.request-render` makes a new version with the template that is current then (spec D24a, documents-as-posted
+  decision 6), so with the newest layout. The facts it prints still come from the issue snapshot (current
+  data for a document posted before snapshots existed, decision 7).
+- A preview, and the first render of a document that was not rendered before an upgrade, use the current layout too.
 
 ## Workers and integrations
 
@@ -277,6 +301,9 @@ record nothing for it and throw `TransientResultException` (`ThrowIfTransient`):
 
 - Only sales invoices and credit memos render. Quotes, orders and purchase documents have no printable document.
 - No provider delivery-report adapter or webhook exists. `email.record-delivery-status` is only callable directly.
+- The PDFs do not use the embedded Roboto (seen with Gotenberg 8.40.0). Gotenberg makes PDF/A by opening Chromium's PDF
+  in LibreOffice, which draws the text in Noto Sans because Roboto is not installed in the image. The text is a few
+  percent wider than it was laid out, so right-aligned text ends a little to the right of its place.
 - `FileDrop` has no worker; the only mailbox provider is the in-memory local one.
 - Render attempts are counted in memory and restart from zero when the worker restarts.
 - `documents.company-profile` still carries the legacy seller fields; they are read only by `SellerDetailsUpgrade`.

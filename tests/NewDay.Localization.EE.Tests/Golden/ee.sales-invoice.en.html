@@ -23,10 +23,11 @@ th { text-align: left; font-weight: 700; }
 .facts td { text-align: right; padding: 1pt 0; }
 .lines { margin-top: 18pt; }
 .lines thead { display: table-header-group; }
-.lines th { border-bottom: 1pt solid #1a1a1a; padding: 3pt 4pt; font-size: 8.5pt; }
+.lines th { border-bottom: 1pt solid #1a1a1a; padding: 3pt 4pt; font-size: 8.5pt; white-space: nowrap; }
 .lines td { border-bottom: 0.5pt solid #ccc; padding: 3pt 4pt; vertical-align: top; }
+.lines th + th, .lines td + td { padding-left: 16pt; }
 .lines tr { break-inside: avoid; page-break-inside: avoid; }
-.lines .description { overflow-wrap: anywhere; word-break: break-word; }
+.lines .description { padding-right: 14pt; overflow-wrap: anywhere; word-break: break-word; }
 .num { text-align: right; white-space: nowrap; }
 .lines th.num { text-align: right; }
 .summary { margin-top: 10pt; width: 55%; margin-left: auto; break-inside: avoid; page-break-inside: avoid; }
