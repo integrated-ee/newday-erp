@@ -1,5 +1,5 @@
 {
-  "version": "sha256:7f6bf4e7f282cca8",
+  "version": "sha256:13033302b88711bc",
   "languages": [
     "en",
     "de",
@@ -1070,6 +1070,16 @@
   ],
   "messages": {
     "errors": {
+      "approval.asker-not-permitted": {
+        "message": {
+          "en": "Someone who asked for a plan in this approval may no longer run {command:command}.",
+          "et": "Keegi, kes palus selles kinnituses olevat plaani, ei tohi enam käivitada käsku {command:command}."
+        },
+        "nextStep": {
+          "en": "Reject this approval and ask for a new one.",
+          "et": "Lükka see kinnitus tagasi ja palu uut."
+        }
+      },
       "approval.command-already-pending": {
         "message": {
           "en": "This action already waits for approval ({approvalId}).",
@@ -1188,8 +1198,8 @@
       },
       "auth.not-permitted": {
         "message": {
-          "en": "[Someone who asked for a plan in this approval may not run {askerCommand:command} now. ]This action needs a role in this company that allows it. Ask an administrator of this company.",
-          "et": "[Keegi, kes palus selles kinnituses olevat plaani, ei tohi praegu käivitada käsku {askerCommand:command}. ]Selleks toiminguks on vaja selles ettevõttes rolli, mis seda lubab. Pöördu selle ettevõtte administraatori poole."
+          "en": "Your role in this company does not allow this action. Ask an administrator of this company.",
+          "et": "Sinu roll selles ettevõttes ei luba seda toimingut. Pöördu selle ettevõtte administraatori poole."
         }
       },
       "auth.unauthenticated": {

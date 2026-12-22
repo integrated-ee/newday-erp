@@ -112,13 +112,9 @@ public static class AccessErrorCodes
     [Text("et", "Sul pole õigust toimingule {command:command} ({scope:scope}). Palu seda selle ettevõtte administraatorilt.")]
     public const string MissingScope = "auth.missing-scope";
 
-    /// <summary>
-    /// No role of the caller in the target company allows the command; or, with the argument <c>askerCommand</c>, someone
-    /// who asked for a plan that approves another approval may not run that command now (spec policy-engine decision 16).
-    /// HTTP 403.
-    /// </summary>
-    [Text("en", "[Someone who asked for a plan in this approval may not run {askerCommand:command} now. ]This action needs a role in this company that allows it. Ask an administrator of this company.")]
-    [Text("et", "[Keegi, kes palus selles kinnituses olevat plaani, ei tohi praegu käivitada käsku {askerCommand:command}. ]Selleks toiminguks on vaja selles ettevõttes rolli, mis seda lubab. Pöördu selle ettevõtte administraatori poole.")]
+    /// <summary>No role of the caller in the target company allows the command. HTTP 403.</summary>
+    [Text("en", "Your role in this company does not allow this action. Ask an administrator of this company.")]
+    [Text("et", "Sinu roll selles ettevõttes ei luba seda toimingut. Pöördu selle ettevõtte administraatori poole.")]
     public const string NotPermitted = "auth.not-permitted";
 
     /// <summary>The caller has no active membership in the token's tenant, or its agent principal is paused. HTTP 403.</summary>

@@ -582,6 +582,17 @@ public static class ApprovalErrorCodes
     public const string CommandAlreadyPending = "approval.command-already-pending";
 
     /// <summary>
+    /// The plan approves another approval in the name of whoever asked for the plan, and they may not run a command of that
+    /// approval now: no role, a token without the scope, or no longer a member (spec policy-engine decision 16). Rule
+    /// <c>asker-may-run-the-commands</c>; argument <c>command</c>. HTTP 403.
+    /// </summary>
+    [Text("en", "Someone who asked for a plan in this approval may no longer run {command:command}.")]
+    [Text("et", "Keegi, kes palus selles kinnituses olevat plaani, ei tohi enam käivitada käsku {command:command}.")]
+    [NextStep("en", "Reject this approval and ask for a new one.")]
+    [NextStep("et", "Lükka see kinnitus tagasi ja palu uut.")]
+    public const string AskerNotPermitted = "approval.asker-not-permitted";
+
+    /// <summary>
     /// Approving would run sync-reactor follow-ups other than the ones the approval stores (spec reactor-follow-up-policy
     /// decision 8). Field <c>approvalId</c>; rule <c>approved-follow-ups-unchanged</c>; arguments <c>command</c> (the
     /// derived follow-up's contract name, for <c>removed</c> the stored one) and <c>change</c> (<c>added</c>,
