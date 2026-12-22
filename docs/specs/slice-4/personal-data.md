@@ -607,6 +607,12 @@ yet (earlier commits of this branch); each changes only the call, its assertions
 - The local file erasure log can be left with a torn last line by a crash during an append (the next start refuses it;
   the operator truncates the partial tail), and its header rename is not followed by a directory fsync (a crash right
   after a tenant's first commit can lose the header; start refuses until the log is restored).
+- **Erratum (#96, `docs/specs/report-export-and-scheduling.md`).** E-mailed report packs keep their files: rendered
+  snapshots of reports, stored by hash in the content store's area `report-deliveries`. One file can name many parties
+  (an aged report names every customer with an open item). Increment 2's deletion of renders at erasure (*Not in this
+  increment*, *Stored files*) does not reach such a file: erasing one of its parties neither changes nor deletes it.
+  Each file records the parties it names (`PreparedReportFile.Parties`), and it is deleted with its delivery when the
+  delivery's retention ends (`Reporting:DeliveryRetentionDays`, 400 days).
 
 ## Open questions for Villem (choices made)
 
