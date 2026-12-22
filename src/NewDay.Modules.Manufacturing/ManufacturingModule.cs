@@ -177,6 +177,7 @@ public sealed class ManufacturingModule : IHostedModule
             .Provide(NewDay.Modules.Inventory.InventorySlots.CyclePlans, new CyclePlanProvider(CycleOptions))
             .Provide(PeriodSlots.CloseBlockers, new CycleCloseBlockers(CycleOptions))
             .Explain(new ProductionLineExplainer())
+            .Explain(new ReversalDifferenceExplainer())
             .Explain(new CycleLineExplainer());
         ManufacturingReads.Register(builder);
         CycleReads.Register(builder, CycleOptions);
