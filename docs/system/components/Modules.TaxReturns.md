@@ -51,7 +51,9 @@ Terms: the Estonian labels, hints and messages call the vendor *hankija* (never 
   goes on, as long as the period that just ended (#991): monthly, and quarterly from 1 August, has months until September.
   It is read with the version in force on its first day (boxes, labels, format, due rule) to its end; the definition it
   carries (`TaxReturnPeriod.Version`) has the period's length as `PeriodMonths`. A localization gets the period of a day from
-  the public `TaxReturnVersions.PeriodOf(reads, company, code, date)`. The period list, the period page, filing and
+  the public `TaxReturnVersions.PeriodOf(reads, company, code, date)`; it also gives the periods before the company's own
+  first period, so ask `TaxReturnStarts.Effective` too. A version of 0 months ends the return: the running period ends and
+  none begins while it is in force. The period list, the period page, filing and
   amending, the reconciliation, the home figure, the close warnings, setting the first period, late documents and marked
   corrections all use it. A day inside a longer period that is still running starts none and is refused
   `vat.period-start-invalid`.

@@ -697,6 +697,8 @@ tax was in no return. Decided by the orchestrator, 23 Dec 2026:
   labels, format and due rule. For MQ, August is a month on the form in force from 1 August.
 - **After two changes** the length that goes on is the one of the period that just ended, not that of a version that never
   had a period: monthly, yearly from March and quarterly from August has months until September.
+- **A version of 0 months ends the return**, as before this erratum: the running period ends, and none begins while that
+  version is in force.
 - For a return whose versions have one length, or change it on a day where the new length starts, this erratum changes
   nothing. No shipped return changes its length.
 
@@ -710,9 +712,11 @@ Returns as in erratum #908. In VH97 each return begins on 1 January 2026.
 | VH98 | MQ, QM, and QF: quarterly, valid from 1 February 2026 | `company.create` with a first fiscal year from 1 January, 1 August and 1 November 2026 | The first periods recorded: MQ 1 January, 1 August, 1 October; QM 1 January, 1 July, 1 November; QF 1 April, 1 July, 1 October |
 | VH99 | MQ and QM; August of MQ filed | `vat.set-first-period` 1 October 2026 for each | Accepted with `vat.first-period-hides-periods`: MQ the months January to September without August; QM the quarters from January, April and July |
 | VH100 | MQ and QM with an annex that leaves marked pairs out; an invoice of 5 August, credited in full on 10 September; then July–September of QM, and August and September of MQ filed | The pair is marked an internal correction | The July quarter of QM has 1 late document, the credit memo. MQ has none: the pair spans two of its periods |
+| VH101 | Quarterly, and a version of 0 months from 1 August 2026 | The periods of 2026 | The quarters from January, April and July, the last one to 30 September; then none. No month from August on opens or files (`vat.period-start-invalid`, `periodStart`) |
 
-**Open.** The issue says a country's package can say otherwise through its own rule. No slot for that exists, and this
-erratum adds none: a package chooses the versions it offers and their `ValidFrom`.
+**Open.** There is no slot for another rule. How periods follow each other is tax law and comes with the country's package,
+not a company's choice: the package chooses the versions it offers and their `ValidFrom`. If a country needs another rule,
+it gets a slot then.
 
 ## EE pack v20 (#498, #499)
 

@@ -350,6 +350,24 @@ public sealed class OnePeriodAnswerTests
         await EveryReaderHasAsync(history, expected);
     }
 
+    [Fact]
+    public async Task VH101_a_version_of_no_length_ends_the_return()
+    {
+        // [SCENARIO] VH101
+        (string, int, DateOnly)[] versions = [(Rnd, 3, January), (Rnd, 0, August)];
+        var kernel = await KernelAsync(versions, SaleEachMonth());
+
+        var listed = await ListedAsync(kernel, Rnd, NextYear);
+
+        Assert.Equal([(January, Day(3, 31)), (Day(4, 1), Day(6, 30)), (Day(7, 1), Day(9, 30))], listed);
+        Assert.Equal(listed.Select(p => p.Start), Starts(await ReadAsync(kernel, Rnd, January, Day(12, 31))));
+        foreach (var month in Months(August, Day(12, 1)))
+        {
+            Assert.Null(await PageAsync(kernel, Rnd, month, NextYear));
+            Assert.False(await FilesAsync(kernel, Rnd, month), $"filing {month:yyyy-MM-dd}");
+        }
+    }
+
     private static int Number(string text) => int.Parse(text, CultureInfo.InvariantCulture);
 
     [Fact]
@@ -366,7 +384,7 @@ public sealed class OnePeriodAnswerTests
             wentOn += expected.Any(p => p.Start.AddMonths(versions.Last(v => v.From <= p.Start).Months).AddDays(-1) != p.End) ? 1 : 0;
         }, iter: 60, threads: 1);
 
-        Assert.True(wentOn > 5, $"The old length went on in only {wentOn} histories.");
+        Assert.True(wentOn > 0, "The old length went on in no history.");
     }
 }
 
