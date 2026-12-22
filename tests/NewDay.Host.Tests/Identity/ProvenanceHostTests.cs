@@ -226,8 +226,12 @@ public sealed class ProvenanceHostTests(Postgres postgres) : IClassFixture<Postg
     {
         // [SCENARIO] PV70 on PostgreSQL: a person reads the agent's row with its reason and sources; the record column
         // names the customer it created; the seed's rows are the system's.
-        var (host, _) = await StartAsync();
+        var (host, kernel) = await StartAsync();
         await using var __ = host;
+
+        // The newest row of the log must be the agent's. The number series index writes in Demo after StartAsync created it,
+        // on a slow runner seconds later (#956), so it has run before the agent's command.
+        await NumberSeriesIndexWait.IndexedAsync(kernel, new TenantId(DevTenant.TenantId), Demo, Aurora);
         var agentToken = (await host.SignInMcpAsync(DevTenant.Accountant, AgentScopes)).RequireAccessToken();
         await using var mcp = await ConnectMcpAsync(host, agentToken);
         var created = Guid.NewGuid();
@@ -250,7 +254,8 @@ public sealed class ProvenanceHostTests(Postgres postgres) : IClassFixture<Postg
         Assert.Equal(("customer", CustomerC.ToString("D")), (Str(source["kind"]), Str(source["id"])));
         Assert.Equal("customer/" + created.ToString("D"), Str(row["record"]));
         Assert.Equal(commandId.ToString("D"), Str(Obj(all[0])["id"]));
-        Assert.Contains(all, r => Str(Obj(r)["actorKind"]) == "system");
+        // The seed's own rows: the number series index's row is the system's too, and is always there now (#956).
+        Assert.Contains(all, r => Str(Obj(r)["actorKind"]) == "system" && Str(Obj(r)["actorId"]) == "seed");
         Assert.DoesNotContain(all, r => Str(Obj(r)["record"]) == "customer/" + CustomerD.ToString("D"));
     }
 
