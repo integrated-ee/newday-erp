@@ -108,7 +108,10 @@ choices differ from the projects' close rows (period-close decision 19):
   event alone (`ModuleCatalog.SyncProjectionRowsOf(stream, event)`, as Reporting's `KeyFiguresProjectionGuardTests`
   routes every entry event to `bank.account-uncleared`), and that routing refuses a state-aware registration.
 
-Existing databases build the row on first use (the kernel folds a category that is not yet built); no migration.
+The fold keeps the row as an immutable list in id order, built once from the row as read and handed from fold to fold
+within the plan: an entry entering or leaving costs a binary search and one insert or removal, not a copy of the row.
+The row is still read and written whole once per plan (Known limits). Existing databases build the row on first use
+(the kernel folds a category that is not yet built); no migration.
 
 List indexes (`BankReads`): `bank.entry-list` (v2; by booking date per company, status, bank account, statement; by
 amount; open entries per statement and per account), `bank.proposal-list` (open entries with a standing proposal, per
@@ -155,14 +158,16 @@ longer one becomes k = ⌈n / 500⌉ ordinary statements: part j has lines 500(j
 file's IBAN and currency, opening the previous part's closing (the file's for part 1), closing its opening plus its
 lines; part 1 starts on the file's from date, the last ends on its to date, every other boundary is the part's earliest
 or latest booking date. Each part is imported and de-duplicated as any statement (by its id and its own content hash),
-and voided on its own with `bank-statement.void` (about 504 names for 500 entries). `PartOf(id)` recognises a part id:
+and voided on its own with `bank-statement.void` (505 names for 500 entries). `PartOf(id)` recognises a part id:
 a last `~` followed by `[1-9][0-9]*` to the end.
 
-Measured plan footprints (in-memory kernel, smallest `MaxPlanFootprint` that commits, 16 Dec 2026): a 500-line import
-whose lines read nothing for proposals 1,009 names; a 500-line import where every credit proposes an invoice by its
-structured reference 2,009; the void of a 500-line part 504. Time per 500-line part on the PostgreSQL kernel
-(Testcontainers, PostgreSQL 17, developer laptop): 0.7–1.1 s, so a 5,000-line file uploads in about 8 s and a
-50,000-line file in about 80 s, holding its upload slot meanwhile.
+Measured plan footprints (in-memory kernel, smallest `MaxPlanFootprint` that commits, 22 Dec 2026): a 500-line import
+whose lines read nothing for proposals 1,010 names; a 500-line import where every credit proposes an invoice by its
+structured reference 2,010; the void of a 500-line part 505. Each is one name more than before #773: the company's
+`bank.open-entries` row. Time per 500-line part on the PostgreSQL kernel (Testcontainers, PostgreSQL 17, developer
+laptop, 16 Dec 2026): 0.7–1.1 s, so a 5,000-line file uploads in about 8 s and a 50,000-line file in about 80 s,
+holding its upload slot meanwhile. Since #773 a 50,000-line file whose lines stay open takes about 10 s more (about
+90 s), because each part rewrites the open set (Known limits).
 
 `bank-statement.void` — compensating command. Needs a reason (`reason-required`); refuses `not-found`,
 `already-void`, and statements with matched or posted entries (`has-matched-entries`, suggests unmatch or reverse).
@@ -441,6 +446,7 @@ the id as a GUID, so the key-form probe finds them by any spelling of it, in "D"
 | `bank.open-entries` holds exactly the open entries, each once, as they leave it and come back; replay rebuilds it; the close warning from it equals the full scan for any period; the close reads no matched, posted, void, duplicate or out-of-period entry; an event that moves no entry writes no row (#773) | `BankCloseOpenSetPropertyTests` (`The_open_set_equals_the_fold_over_all_events_and_the_close_reads_no_other_entry`, `The_close_warning_equals_the_full_scan_for_any_period`); `BankCloseOpenSetTests` |
 | The close's footprint does not grow with cleared entries: 500 add at most 2 names; on PostgreSQL a month with a 500-line statement voided and 40 entries posted closes under a limit of 150 | `BankCloseOpenSetTests.Five_hundred_cleared_entries_in_the_period_add_nothing_to_the_close_footprint`; `BankCloseOpenSetPostgresTests.A_month_with_hundreds_of_cleared_entries_closes_under_a_small_footprint_limit` |
 | On PostgreSQL the open set and the warning are the in-memory kernel's; a database written without the open set gets it before its first command; an entry opened or cleared between the close's phases makes it rerun | `BankCloseOpenSetPostgresTests` |
+| A statement whose every line is a duplicate leaves the open-set row's version as it was; an entry voided and imported again in another month of a two-month period is counted once by that period's close (the month rows read before #773 counted it twice) | `BankOpenSetEdgeTests` |
 | Person-only and step-up rules | `BankAccountPersonOnlyTests`, `BankPostgres.Step_up_is_checked_on_postgres_too` |
 
 Bank entry rules (BER1–BER109): `ProposalRules/*` in the banking tests (built-in, gatherer, validator, refusals,
@@ -448,8 +454,8 @@ Bank entry rules (BER1–BER109): `ProposalRules/*` in the banking tests (built-
 `BankEntryRulesContractTests`, `BankEntryRulesHostTests`, `BankRuleHandOnTests` (inbox).
 
 Other tests: `ProposalTests` (B22–B29), `FxMatchingTests`, `RefundMatchingTests`, `PostToAccountTests` /
-`PostToAccountReviewTests` (BW1–BW19, BW79), `BankCloseWarningTests` (BW70–BW73), `BankCloseOpenSet*` (#773),
-`BankReadTests` (BW40–BW58),
+`PostToAccountReviewTests` (BW1–BW19, BW79), `BankCloseWarningTests` (BW70–BW73), `BankCloseOpenSet*` and
+`BankOpenSetEdgeTests` (#773), `BankReadTests` (BW40–BW58),
 `BankPersonalDataTests`, `BankSurfaceTests`, `BankWebSurfaceTests`; host tests `BankHostTests`,
 `BankUploadSimulationTests`, `BankDownloadTests`, `BankWebHostTests`, `InboxHandOnHostTests`; format tests in
 `NewDay.Localization.EU.Tests`.
@@ -473,6 +479,14 @@ refused with `QuotesOutsideText()`, and the upload answer goes through `Contract
 - The control-account check reads the setup as it is now, not every account ever used as a control account.
 - A reversal copies the vendor snapshot kept by the posting; after erasure both hold the placeholder (ADR 0027).
 - Only the first installed payment file format is used for downloads.
-- `bank.open-entries` is one row per company: a command that opens or clears an entry rewrites the company's whole open
-  set (about 100 bytes an entry), so a company with thousands of open entries writes that much on each such command.
+- `bank.open-entries` is one row per company, so every plan that opens or clears an entry reads and rewrites the
+  company's whole open set: 98 bytes of JSON an entry, 1.96 MB at 20,000 entries. Measured 22 Dec 2026 (PostgreSQL
+  kernel, Testcontainers PostgreSQL 17, developer laptop with other test runs going; fee lines imported in 500-line
+  parts, then 20 single `bank-entry.post` commands; "without" is the same build with the open set not registered):
+  a single post took 74–98 ms at 20,000 open entries and 200–226 ms at 50,000, against 8–12 ms without, so about
+  4 ms more per 1,000 open entries. A 20,000-line import took 10.4–10.9 s against 9.0 s; a 50,000-line import took
+  39.0 s against 29.0 s, its last part about 600 ms against 400 ms. The fold is O(log n). The cost is the row: 12 ms
+  to deserialize and 4 ms to serialize at 20,000 entries, and the rest is PostgreSQL reading and writing the jsonb
+  value. Shrinking the row (buckets by entry id, which raise bank.md decision 28's bounds, or counts per bank account
+  and booking date) is #867.
 - `bank.entry-month` is no longer read since #773; it stays registered until a follow-up removes it.

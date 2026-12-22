@@ -1,3 +1,4 @@
+using System.Collections.Immutable;
 using System.Globalization;
 using NewDay.Kernel;
 
@@ -19,8 +20,8 @@ namespace NewDay.Modules.EInvoicing;
 /// Pure folds, no reads and no clock. The keys are state-aware (ADR 0045): the key function sees the inbound stream's
 /// state before and after the event and gives the bucket's key only when the inbound e-invoice enters or leaves the open
 /// set or what the row holds of it changes (received or recorded as a duplicate with a parsed invoice, discarded,
-/// reopened, converted). Any other event (a duplicate accepted, a vendor assigned, a proposal) gives no key, so it writes
-/// no row and takes no lock on one.
+/// reopened, converted), and none otherwise (discarding an unreadable file), so such an event writes no row and takes no
+/// lock on one. Accepting a duplicate, assigning a vendor and proposing lines are not folded at all (<see cref="Events"/>).
 /// </para>
 /// <para>
 /// Buckets, not one row (decision 19): a discard or a reopen locks only its inbound e-invoice today, and a receive its
@@ -38,13 +39,15 @@ public static class InboundOpenSet
     public const int Buckets = 16;
 
     /// <summary>
-    /// The events that can change whether an inbound e-invoice is open, or what the row holds of it: those that set its
-    /// received invoice or its status. Assigning a vendor and proposing lines change neither, so they are not folded.
+    /// The events that can change whether an inbound e-invoice is open, or what the row holds of it: a receive, a recorded
+    /// duplicate, a discard, a reopen and a conversion. Not folded: assigning a vendor and proposing lines change neither,
+    /// and neither does accepting a duplicate (it is accepted only from status duplicate, which is open exactly when its
+    /// received status is, and the received invoice stays the same).
     /// </summary>
     internal static readonly Type[] Events =
     [
-        typeof(EInvoiceReceived), typeof(EInvoiceDuplicateReceived), typeof(InboundEInvoiceDuplicateAccepted),
-        typeof(InboundEInvoiceDiscarded), typeof(InboundEInvoiceReopened), typeof(InboundEInvoiceConverted),
+        typeof(EInvoiceReceived), typeof(EInvoiceDuplicateReceived), typeof(InboundEInvoiceDiscarded),
+        typeof(InboundEInvoiceReopened), typeof(InboundEInvoiceConverted),
     ];
 
     /// <summary>A company's row of one bucket.</summary>
@@ -90,57 +93,26 @@ public static class InboundOpenSet
             return row;
         }
 
-        return new InboundOpenRow(Put(row?.Entries ?? [], inbound.InboundId.ToString("D"), after));
+        return new InboundOpenRow(Put(row?.Entries, inbound.InboundId, after));
     }
 
     /// <summary>
-    /// The entries with the one of id <paramref name="id"/> taken out and <paramref name="entry"/> put in its place in the
-    /// order (when not null). The entries are in ordinal order of the id's "D" text, so the place is found by halving and
-    /// a fold costs one copy of the row, not a sort.
+    /// The entries with e-invoice <paramref name="id"/> taken out and <paramref name="entry"/> put in its place (when not
+    /// null), in ordinal order of the id's "D" text. The row holds an immutable list: built once from a row read from
+    /// storage, then handed from fold to fold within the plan, so a fold is a binary search and one insert, removal or
+    /// replacement, O(log n), not a copy of the row. It serializes as the list it holds (the member is an
+    /// <see cref="IReadOnlyList{T}"/>).
     /// </summary>
-    private static InboundOpenEntry[] Put(IReadOnlyList<InboundOpenEntry> entries, string id, InboundOpenEntry? entry)
+    private static ImmutableList<InboundOpenEntry> Put(IReadOnlyList<InboundOpenEntry>? entries, Guid id, InboundOpenEntry? entry)
     {
-        var low = 0;
-        var high = entries.Count - 1;
-        var found = false;
-        while (low <= high)
+        var list = entries as ImmutableList<InboundOpenEntry> ?? (entries is null ? ImmutableList<InboundOpenEntry>.Empty : ImmutableList.CreateRange(entries));
+        var at = list.BinarySearch(entry ?? new InboundOpenEntry(id, default, string.Empty), ByInboundId.Instance);
+        if (at >= 0)
         {
-            var middle = low + ((high - low) / 2);
-            var compared = string.CompareOrdinal(entries[middle].InboundId.ToString("D"), id);
-            if (compared == 0)
-            {
-                low = middle;
-                found = true;
-                break;
-            }
-
-            if (compared < 0)
-            {
-                low = middle + 1;
-            }
-            else
-            {
-                high = middle - 1;
-            }
+            return entry is null ? list.RemoveAt(at) : list.SetItem(at, entry);
         }
 
-        var put = new List<InboundOpenEntry>(entries.Count + 1);
-        for (var i = 0; i < low; i++)
-        {
-            put.Add(entries[i]);
-        }
-
-        if (entry is not null)
-        {
-            put.Add(entry);
-        }
-
-        for (var i = found ? low + 1 : low; i < entries.Count; i++)
-        {
-            put.Add(entries[i]);
-        }
-
-        return [.. put];
+        return entry is null ? list : list.Insert(~at, entry);
     }
 
     /// <summary>The inbound e-invoice as the open set holds it; null when it is not open.</summary>
@@ -149,6 +121,26 @@ public static class InboundOpenSet
         && inbound.Status is not (InboundEInvoiceStatus.Converted or InboundEInvoiceStatus.Discarded)
             ? new InboundOpenEntry(inbound.InboundId, invoice.IssueDate, invoice.Number)
             : null;
+
+    /// <summary>The row's order: the ordinal order of the inbound id's "D" text, compared without allocating.</summary>
+    private sealed class ByInboundId : IComparer<InboundOpenEntry>
+    {
+        public static readonly ByInboundId Instance = new();
+
+        public int Compare(InboundOpenEntry? x, InboundOpenEntry? y)
+        {
+            if (x is null || y is null)
+            {
+                return x is null ? (y is null ? 0 : -1) : 1;
+            }
+
+            Span<char> left = stackalloc char[36];
+            Span<char> right = stackalloc char[36];
+            x.InboundId.TryFormat(left, out _, "D");
+            y.InboundId.TryFormat(right, out _, "D");
+            return left.SequenceCompareTo(right);
+        }
+    }
 
     private static string Key(CompanyId company, int bucket) =>
         company.Value.ToString("D") + ":" + bucket.ToString("D2", CultureInfo.InvariantCulture);

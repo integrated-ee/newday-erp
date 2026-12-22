@@ -56,12 +56,16 @@ a parsed invoice, status neither `converted` nor `discarded`. A file that needs 
 duplicate are open, as the close warning has always counted them; an unreadable file never is. It is a synchronous
 projection with ADR 0045's state-aware keys: the key function sees the inbound state before and after the event and
 gives the bucket's key only when the e-invoice enters or leaves the set or its date or number changes (received or
-recorded as a duplicate with a parsed invoice, discarded, reopened, converted). Accepting a duplicate, assigning a
-vendor and proposing lines give no key, so they write no row and take no lock on one. 16 buckets per company, as the
+recorded as a duplicate with a parsed invoice, discarded, reopened, converted), so discarding an unreadable file
+writes no row. Accepting a duplicate, assigning a vendor and proposing lines are not folded at all: none of them changes
+whether an e-invoice is open or its date and number (a duplicate is accepted only while it is a duplicate, which is
+open exactly when the accepted e-invoice is, with the same received invoice). 16 buckets per company, as the
 projects' close rows (period-close decision 19): the unsigned 64-bit FNV-1a hash of the id's "D" text modulo 16, two
-digits `00` to `15`; changing it is a refold. Buckets rather than one row because a discard or a reopen locks only its
-inbound e-invoice today and a receive only its file, number and month rows, so one company row would make them wait for
-each other; each such command touches one e-invoice, so the open set adds one name to its plan. Existing databases
+digits `00` to `15`; changing it is a refold. The fold keeps each row as an immutable list in id order, so within a
+plan an e-invoice entering or leaving costs a binary search and one insert or removal, not a copy of the row. Buckets
+rather than one row because a discard or a reopen locks only its inbound e-invoice today and a receive only its file,
+number and month rows, so one company row would make them wait for each other; each such command touches one
+e-invoice, so the open set adds one name to its plan. Existing databases
 build the rows on first use (the kernel folds a category that is not yet built); no migration. Read model `e-invoicing.inbound-order` (v3) orders inbound e-invoices by
 received time and status for the inbound list.
 
@@ -115,7 +119,7 @@ Nothing here posts to the ledger. A purchase invoice that books an inbound e-inv
 | `e-invoice.send-requested` | outbound worker (serialize, store, attach PDF, call the channel) |
 | `sales.invoice-posted`, `sales.credit-memo-posted` (Sales) | outbound worker: auto-send when marked |
 | `e-invoice.received`, `e-invoice.duplicate-received` | hash, number and month rows; the open set (with a parsed invoice); inbound order read model |
-| `e-invoice.duplicate-accepted` | number row (names the row key it takes); not the open set (the e-invoice stays open) |
+| `e-invoice.duplicate-accepted` | number row (names the row key it takes); not folded into the open set (an e-invoice with a parsed invoice is open before and after, one without is open neither time) |
 | `e-invoice.inbound-discarded`, `e-invoice.inbound-reopened` | inbound state; the open set (it leaves, it comes back) |
 | `e-invoice.inbound-converted` | inbound state; it leaves the open set, so the close warning stops listing it |
 | others | this module's folds and read model only |

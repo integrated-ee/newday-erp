@@ -1,3 +1,4 @@
+using System.Collections.Immutable;
 using NewDay.Kernel;
 
 namespace NewDay.Modules.Banking;
@@ -23,8 +24,9 @@ namespace NewDay.Modules.Banking;
 /// so this row adds no lock a bank-entry command does not already take. Buckets would add up to 16 names to every plan
 /// of many entries, and the line cap of docs/specs/slice-3/bank.md (decision 28) is measured against those plans: a
 /// 500-line import was 1,009 names against B110's limit of 1,020, and the inbox's 500-line confirmation is held to 1,030
-/// (B124). One row adds one name (1,010). The cost is the row's size: every command that moves an entry rewrites the
-/// company's open entries (about 100 bytes each in JSON).
+/// (B124). One row adds one name (1,010). The cost is the row's size: every plan that moves an entry reads and rewrites
+/// the company's open entries (98 bytes each in JSON), about 4 ms more per 1,000 open entries on the PostgreSQL kernel;
+/// shrinking the row is #867. Within a plan the fold itself is O(log n) (<see cref="Put"/>).
 /// </para>
 /// <para>
 /// The key is not state-aware (the <see cref="SyncFoldInput"/> keys of <c>IModuleBuilder.SyncProjectionByKeys</c>,
@@ -70,13 +72,14 @@ public static class BankOpenEntries
     /// <summary>The fold of a row: the entry taken out as it was before the event and put in as it is after, when open.</summary>
     internal static BankOpenEntriesRow? Fold(BankOpenEntriesRow? row, SyncFoldInput input)
     {
+        ArgumentNullException.ThrowIfNull(input);
         var after = Open(input.After);
         if (Open(input.Before) == after || (input.After ?? input.Before) is not BankEntryState entry)
         {
             return row;
         }
 
-        return new BankOpenEntriesRow(Put(row?.Entries ?? [], entry.Entry.EntryId.ToString("D"), after));
+        return new BankOpenEntriesRow(Put(row?.Entries, entry.Entry.EntryId, after));
     }
 
     /// <summary>The entry as the open set holds it; null when it is not open.</summary>
@@ -86,53 +89,41 @@ public static class BankOpenEntries
             : null;
 
     /// <summary>
-    /// The entries with the one of id <paramref name="id"/> taken out and <paramref name="entry"/> put in its place in the
-    /// order (when not null). The entries are in ordinal order of the id's "D" text, so the place is found by halving and
-    /// a fold costs one copy of the row, not a sort.
+    /// The entries with entry <paramref name="id"/> taken out and <paramref name="entry"/> put in its place (when not null),
+    /// in ordinal order of the id's "D" text. The row holds an immutable list: built once from a row read from storage,
+    /// then handed from fold to fold within the plan, so a fold is a binary search and one insert, removal or replacement,
+    /// O(log n), not a copy of the row. It serializes as the list it holds (the member is an <see cref="IReadOnlyList{T}"/>).
     /// </summary>
-    private static BankOpenEntry[] Put(IReadOnlyList<BankOpenEntry> entries, string id, BankOpenEntry? entry)
+    private static ImmutableList<BankOpenEntry> Put(IReadOnlyList<BankOpenEntry>? entries, Guid id, BankOpenEntry? entry)
     {
-        var low = 0;
-        var high = entries.Count - 1;
-        var found = false;
-        while (low <= high)
+        var list = entries as ImmutableList<BankOpenEntry> ?? (entries is null ? ImmutableList<BankOpenEntry>.Empty : ImmutableList.CreateRange(entries));
+        var at = list.BinarySearch(entry ?? new BankOpenEntry(id, string.Empty, default), ByEntryId.Instance);
+        if (at >= 0)
         {
-            var middle = low + ((high - low) / 2);
-            var compared = string.CompareOrdinal(entries[middle].EntryId.ToString("D"), id);
-            if (compared == 0)
+            return entry is null ? list.RemoveAt(at) : list.SetItem(at, entry);
+        }
+
+        return entry is null ? list : list.Insert(~at, entry);
+    }
+
+    /// <summary>The row's order: the ordinal order of the entry id's "D" text, compared without allocating.</summary>
+    private sealed class ByEntryId : IComparer<BankOpenEntry>
+    {
+        public static readonly ByEntryId Instance = new();
+
+        public int Compare(BankOpenEntry? x, BankOpenEntry? y)
+        {
+            if (x is null || y is null)
             {
-                low = middle;
-                found = true;
-                break;
+                return x is null ? (y is null ? 0 : -1) : 1;
             }
 
-            if (compared < 0)
-            {
-                low = middle + 1;
-            }
-            else
-            {
-                high = middle - 1;
-            }
+            Span<char> left = stackalloc char[36];
+            Span<char> right = stackalloc char[36];
+            x.EntryId.TryFormat(left, out _, "D");
+            y.EntryId.TryFormat(right, out _, "D");
+            return left.SequenceCompareTo(right);
         }
-
-        var put = new List<BankOpenEntry>(entries.Count + 1);
-        for (var i = 0; i < low; i++)
-        {
-            put.Add(entries[i]);
-        }
-
-        if (entry is not null)
-        {
-            put.Add(entry);
-        }
-
-        for (var i = found ? low + 1 : low; i < entries.Count; i++)
-        {
-            put.Add(entries[i]);
-        }
-
-        return [.. put];
     }
 }
 
