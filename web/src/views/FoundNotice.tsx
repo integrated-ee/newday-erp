@@ -11,9 +11,10 @@ import { QUEUE_HREF } from '../widgets/ApprovalNotice';
  * notice says what was done, by its numbers (*What you sent before was posted as SI-1. Your changes since then were
  * not.*; *saved as Q-3* when nothing was posted, *saved* without a number), that no draft was saved when *Save draft* was
  * pressed (`noDraft`), that the files on the form were not attached (`files`), that the form now holds the changed record
- * as it is, so that sending again saves the changes (`versionUpdated`), and that another lost send may still wait for
- * approval (`mayWait`, with the queue link). Each document found has its *Open* link. The notice is scrolled to and
- * focused each time `shown` changes. Outside a router (a component test) the queue link is a plain anchor.
+ * as it is, so that sending again saves the changes (`versionUpdated`, only when nobody else changed the record since),
+ * and that another lost send may have been saved, or may still wait for approval (`mayWait`, with the queue link). Each
+ * document found has its *Open* link. The notice is scrolled to and focused each time `shown` changes. Outside a router
+ * (a component test) the queue link is a plain anchor.
  */
 export function FoundNotice({
   results,

@@ -39,14 +39,14 @@ describe('#812 landingAfterCommit of a duplicate', () => {
 });
 
 describe('#812 withEarlierMayWait', () => {
-  it('adds that what was sent before, whose answer was lost, may still wait for approval', () => {
+  it('adds that what was sent before, whose answer was lost, may have been saved, or may still wait for approval', () => {
     const landing = landingAfterCommit(posted(false), allRecords)!;
 
     expect(withEarlierMayWait(landing)).toEqual({
       ...landing,
       notice: {
-        en: 'Posted SI-2. What you sent before, whose answer was lost, may still wait for approval: see the queue',
-        et: 'Kinnitatud SI-2. Varem saadetu, mille vastus kadus, võib veel kinnitamist oodata: vaata töölauda',
+        en: 'Posted SI-2. What you sent before, whose answer was lost, may have been saved, or may still wait for approval: see the queue',
+        et: 'Kinnitatud SI-2. Varem saadetu, mille vastus kadus, võib olla salvestatud või veel kinnitamist oodata: vaata töölauda',
       },
     });
   });

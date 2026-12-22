@@ -605,20 +605,27 @@ the commits it found together with the payloads that may still wait:
   saved.* without a number; et *Varem saadetu kinnitati numbriga {number}. Hilisemaid muudatusi ei kinnitatud.*), with
   *Open SI-1* for each document found. The form is not clean while the notice shows, so leaving asks; sending again
   sends the change as a new entry. A change of the record a record action was opened on (no number drawn, and the action
-  fills a field from `$version`: `versionFields`, e.g. `expectedVersion`) re-reads that record and takes its new version,
-  so the next press sends the change (*They are still on the form, with the record as it is now: send it again to save
-  them.*). Files on the form are not attached to the document found (*The files on the form were not attached:
+  fills a field from `$version`: `versionFields`, e.g. `expectedVersion`) re-reads that record and takes its new version
+  only when nobody else changed it meanwhile (review 4 of #871): the record's version must be the form's moved on by the
+  events the found commits appended to its stream (`stream`). Then the next press sends the change (*They are still on
+  the form, with the record as it is now: send it again to save them.*). Someone else changed it (a colleague's payment
+  terms, another bank account change requested), the form keeps its version and does not say to send it again, and the
+  server's version check refuses the next press and says to reload, so what someone else changed is never saved over or
+  confirmed unseen. Files on the form are not attached to the document found (*The files on the form were not attached:
   {names}.*). *Already posted as …* stays for a retry of the same content (below).
 - Any other answer of the kernel, a refusal by a rule included, means nothing committed under the ids: the payload may
-  still wait for approval. With a find, the same notice says *Another send whose answer was lost may still wait for
-  approval: see the queue.*; otherwise the form sends and says *What you sent before, whose answer was lost, may still
-  wait for approval: see the queue.* on the result page and in the landing's notice (`withEarlierMayWait` in
-  `shell/landing.ts`), *... may still wait for approval too.* beside a hold. Each is told once (`check`).
-- A refusal before the kernel (`CommandResult.gatewayStatus`: `HttpApiClient` keeps the status of a refusal that is not
-  a 422, the only status of the kernel's refusals) says nothing of what the id keeps: a 503 (`tenant.check-unavailable`)
-  or a 403 stops the lookup, nothing is settled or sent, and the form shows that refusal. A 400 (the contract does not
-  take the payload) was the answer to that send too: its ids are spent. A lookup that fails sends nothing and says the
-  request failed; a lost send that was rejected spends its ids.
+  still wait for approval. A 400 before the kernel (the contract does not take the payload now) tells nothing either
+  way, as the gateway checks the contract before the kernel looks up the id, and a server upgraded since may have taken
+  that send (review 4 of #871): it may have been saved, or may wait (`mayWait`). With a find, the same notice says
+  *Another send whose answer was lost may have been saved, or may still wait for approval: see the queue.*; otherwise
+  the form sends and says *What you sent before, whose answer was lost, may have been saved, or may still wait for
+  approval: see the queue.* (et *Varem saadetu, mille vastus kadus, võib olla salvestatud või veel kinnitamist oodata:
+  vaata töölauda.*) on the result page and in the landing's notice (`withEarlierMayWait` in `shell/landing.ts`), *... may
+  have been saved, or may wait for approval too.* beside a hold. Each is told once (`check`).
+- Any other refusal before the kernel (`CommandResult.gatewayStatus`: `HttpApiClient` keeps the status of a refusal that
+  is not a 422, the only status of the kernel's refusals) says nothing of what the id keeps: a 503
+  (`tenant.check-unavailable`) or a 403 stops the lookup, nothing is settled or sent, and the form shows that refusal. A
+  lookup that fails sends nothing and says the request failed; a lost send that was rejected spends its ids.
 
 *Save draft* looks up the posts first, the content on the form included: found, no draft is saved; the same content is
 the posting's retry (it lands on the document, *Already posted as SI-1*), other content stays with the notice and *No
@@ -626,7 +633,9 @@ draft was saved.* Not found, the draft is saved and its landing says the post ma
 while a *Save draft* of the form waits for approval says so on its result and landing: *The draft save you sent before
 still waits for approval: see the queue.* (`withDraftSaveWaits`). Proven by `FormRenderer.lostAnswer.test.tsx`,
 `FormRenderer.foundEarlier.test.tsx`, `foundEarlier.records.test.tsx` (an edited customer with the server's version check,
-a corrected invoice), `invoiceDraftFoundPost.test.tsx`, `commandIds.lookup.test.ts`, `http.gatewayStatus.test.ts`, and
+a corrected invoice), `foundEarlier.colleague.test.tsx` (a colleague's change, another bank account change),
+`FormRenderer.badRequest.test.tsx` (a lookup answered 400 through `HttpApiClient`), `invoiceDraftFoundPost.test.tsx`,
+`commandIds.lookup.test.ts`, `http.gatewayStatus.test.ts`, and
 by a property over every order of up to five actions (post A or B, an answer lost before or after the server acted,
 approve, reject, a refusal for access, a hold, an invalid payload; `commandIds.orders.test.ts`): no answered id is sent
 with other content, no two approvals wait for the same content, no rejection is answered twice, no other content is sent
@@ -650,7 +659,13 @@ touch while the booking was on its way: held then, its button is not held back (
 stays the same booking: *No answer from the server, so the result is unknown. Posting again is safe if nothing is
 changed: it is never booked twice.*; a duplicate answer reads *Already posted as {documentNo}; nothing new was booked.* /
 *Juba konteeritud: {documentNo}; uut kannet ei tehtud.* The shop floor does not look up a lost booking before other
-content: its bookings are separate documents (`ShopFloorPage.touchTab.test.tsx`).
+content: its bookings are separate documents (`ShopFloorPage.touchTab.test.tsx`). Another order of the company picked
+while a booking is on its way (review 4 of #871), its answer is told all the same on the order now shown, naming the
+order it was for: a hold as *The booking for MO-1 waits for approval: nothing changes until a person approves it.* /
+*Tellimuse MO-1 konteering ootab kinnitamist: …* (`ApprovalNotice` with its `message`, the queue link kept), a refusal
+or no answer under the heading *The booking for MO-1* / *Tellimuse MO-1 konteering* (`ErrorDisplay`'s `title`, which
+otherwise reads *Please fix the following*), until another order is picked or a booking is sent; the held booking stays
+waiting and that order's next booking is a new one. A commit is not told there (`ShopFloorPage.otherOrder.test.tsx`).
 
 **A second filing (review 2 of #871).** The VAT period's and the annual report's filing bind their ids to the content
 and to the number of filings recorded so far, so a filing after one was recorded (approved meanwhile, then sent back by
@@ -676,6 +691,7 @@ plan of committed steps answers with their commit (one committed step among new 
 `VatPeriodView.filedAgain.test.tsx`, `ShopFloorPage.held.test.tsx`, `ShopFloorPage.heldTouched.test.tsx`,
 `ShopFloorPage.touchTab.test.tsx`, `adapt.duplicate.test.ts`, `landing.duplicate.test.ts`, `http.gatewayStatus.test.ts`,
 `commandIds.lookup.test.ts`, `FormRenderer.foundEarlier.test.tsx`, `foundEarlier.records.test.tsx`,
+`foundEarlier.colleague.test.tsx`, `FormRenderer.badRequest.test.tsx`, `ShopFloorPage.otherOrder.test.tsx`,
 `invoiceDraftFoundPost.test.tsx`,
 `PlanningBoardPage.held.test.tsx`, `SystemModulesPage.held.test.tsx`, `DecisionRules.held.test.tsx`,
 `DocumentSections.held.test.tsx`,
@@ -812,3 +828,6 @@ knows invoices: a form view names its draft command, and the shipped view `sales
   correction of the one found. The files on the form are not attached to the document found: the person attaches them
   on its record. A refusal of a retry keeps the ids bound whatever refused it, so after a rule refused the retry of a
   send that never arrived, the next other content still says that send may wait.
+- A lookup answered 400 (review 4 of #871) cannot tell a send the server took before an upgrade from one that never
+  arrived: both are told as *may have been saved, or may still wait for approval*. On the shop floor, a booking that
+  commits after another order was picked is not told on the order now shown.

@@ -115,18 +115,18 @@ interface Unlinked {
 }
 
 /**
- * What a commit's result page and landing add (reviews 2 and 3 of #871): `earlierMayWait`, an earlier post of the form got
- * no answer and was not found committed, so it may still wait for approval; `draftSaveWaits`, a *Save draft* of the form
- * waits for approval while its posting committed.
+ * What a commit's result page and landing add (reviews 2 to 4 of #871): `earlierMayWait`, an earlier post of the form got
+ * no answer and was not found committed, so it may still wait for approval, or may have been saved (a lookup answered 400
+ * tells nothing); `draftSaveWaits`, a *Save draft* of the form waits for approval while its posting committed.
  */
 type CommitNote = 'earlierMayWait' | 'draftSaveWaits';
 
 /**
  * Earlier sends of the form whose answer was lost and that the lookup found committed when other content was to go out
  * (review 3 of #871): nothing else was sent, and the form says so with what is on it kept. `mayWait`: another unanswered
- * send was not found committed and may still wait for approval; `versionUpdated`: they changed the record the form was
- * opened on, whose new version the form now holds, so the next press sends its values; `via`: what was pressed; `shown`
- * counts the finds, so each brings the notice into view.
+ * send was not found committed and may still wait for approval, or may have been saved; `versionUpdated`: they changed
+ * the record the form was opened on, and nobody else did since, whose new version the form now holds, so the next press
+ * sends its values; `via`: what was pressed; `shown` counts the finds, so each brings the notice into view.
  */
 interface FoundEarlier {
   results: readonly CommandResult[];
@@ -142,8 +142,8 @@ interface FoundEarlier {
  * nothing was committed, so the form stays with what was sent. `key` is the payload's (its ids bound to it,
  * commandIds.ts); `values` and `reason` as sent (no longer unsaved, the approval holds them); `earlier`: other approvals
  * sent from this form (a post or a draft save) that still wait; `lostMayWait`: an earlier post got no answer, was not
- * found committed and may wait too (review 2 of #871); `shown` counts the hold answers, so each one brings the notice
- * into view.
+ * found committed and may wait too, or may have been saved (reviews 2 and 4 of #871); `shown` counts the hold answers,
+ * so each one brings the notice into view.
  */
 interface Held {
   kind: 'post' | 'draft';
@@ -626,8 +626,8 @@ export function FormRenderer({
   };
 
   /**
-   * What a posting's result adds (reviews 2 and 3 of #871): that an earlier post whose answer was lost may still wait
-   * (`mayWait`), and that a *Save draft* of the form still waits for approval.
+   * What a posting's result adds (reviews 2 to 4 of #871): that an earlier post whose answer was lost may still wait, or
+   * may have been saved (`mayWait`), and that a *Save draft* of the form still waits for approval.
    */
   const notesOf = (mayWait: boolean): CommitNote[] => [
     ...(mayWait ? (['earlierMayWait'] as const) : []),
@@ -639,8 +639,11 @@ export function FormRenderer({
    * #871): nothing else is sent. The form stays with what is on it and says what was done and that the changes since were
    * not (`FoundNotice`); it is not clean, so leaving asks. When they changed the record the form was opened on (no number
    * drawn, and the record action fills `versionFields`), the form takes that record's new version, so the next press
-   * sends what is on the form as a change of the record as it is now; when the record cannot be read the version stays,
-   * and the server's version check says to reload. The posts that may still wait for approval are told with it.
+   * sends what is on the form as a change of the record as it is now, but only when nobody else changed the record
+   * meanwhile (review 4 of #871): its version is then the form's moved on by the events the found commits appended to its
+   * stream. Otherwise, or when the record cannot be read, the version stays, the notice does not say to send it again,
+   * and the server's version check refuses the next press and says to reload. The posts that may still wait for approval
+   * (or may have been saved) are told with it.
    */
   const foundEarlier = async (finds: readonly FoundSend[], mayWait: readonly string[], via: FoundEarlier['via'] = 'post') => {
     const results = finds.map((f) => f.result);
@@ -648,7 +651,8 @@ export function FormRenderer({
     if (landingOrigin && versionFields.length > 0 && results.every((r) => !r.numbers.some((n) => !n.preview))) {
       try {
         const now = await client.getRecord(landingOrigin.entity, landingOrigin.id, companyId);
-        if (now) {
+        const own = results.flatMap((r) => r.events).filter((e) => e.stream === now?.stream).length;
+        if (now && versionFields.every((name) => Number(valuesRef.current[name]) + own === now.version)) {
           update({ ...valuesRef.current, ...Object.fromEntries(versionFields.map((name) => [name, now.version])) });
           versionUpdated = true;
         }

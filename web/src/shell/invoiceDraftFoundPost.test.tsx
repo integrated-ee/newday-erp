@@ -158,7 +158,7 @@ describe('#812 Save draft after a posting whose answer was lost (third review of
 
     expect(executed(o)).toEqual([POST, SAVE]);
     await waitFor(() => expect(o.router.state.location.pathname).toBe(`/records/${ENTITY}/${NEW_ID}`));
-    expect(screen.getByLabelText('Landed')).toHaveTextContent('What you sent before, whose answer was lost, may still wait for approval: see the queue');
+    expect(screen.getByLabelText('Landed')).toHaveTextContent('What you sent before, whose answer was lost, may have been saved, or may still wait for approval: see the queue');
   });
 });
 

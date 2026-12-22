@@ -100,7 +100,7 @@ describe('#812 other content after a lost answer (second review of #871, major 1
     const [first, second] = o.server.executedIds();
     expect(second).not.toBe(first);
     expect(await screen.findByText('PR-Invoice for 100, ref 7')).toBeInTheDocument();
-    expect(screen.getByText('What you sent before, whose answer was lost, may still wait for approval: see the queue.')).toBeInTheDocument();
+    expect(screen.getByText('What you sent before, whose answer was lost, may have been saved, or may still wait for approval: see the queue.')).toBeInTheDocument();
     expect(screen.queryByText(/nothing new was done/)).not.toBeInTheDocument();
   });
 
@@ -114,7 +114,7 @@ describe('#812 other content after a lost answer (second review of #871, major 1
     await press(o);
 
     expect(await o.server.answers()).toEqual(['no answer', 'approval-2']);
-    expect(await screen.findByText(/What you sent before, whose answer was lost, may still wait for approval too\./)).toBeInTheDocument();
+    expect(await screen.findByText(/What you sent before, whose answer was lost, may have been saved, or may wait for approval too\./)).toBeInTheDocument();
   });
 
   it('told once: the next change after that is not looked up again', async () => {

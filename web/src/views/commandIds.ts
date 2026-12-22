@@ -184,7 +184,10 @@ export type UnansweredLookup =
    * is to be sent. The refusal says why.
    */
   | { refused: CommandResult }
-  /** `found`: the sends that committed; `mayWait`: the keys of the others, which may still wait for a person's approval. */
+  /**
+   * `found`: the sends that committed; `mayWait`: the keys of the others, which may still wait for a person's approval, or
+   * may have been saved (a 400 that tells nothing).
+   */
   | { found: FoundSend[]; mayWait: string[] };
 
 /**
@@ -193,19 +196,20 @@ export type UnansweredLookup =
  * which the server answers from what it keeps under them: a duplicate is a commit (`found`), a rejected approval (or
  * ids used otherwise) spends its ids, and any other answer of the kernel, a refusal by a rule included, means that
  * nothing committed under them, although it may wait for approval (a retry of what waits is simulated as any payload
- * is): `mayWait`. A payload the contract does not take (a 400 before the kernel) was refused so when it was sent too:
- * nothing is kept under its ids, which are spent. Any other refusal before the kernel (`gatewayStatus`) tells nothing:
- * the lookup stops with it (`refused`), and a lookup that fails throws; either way nothing is to be sent. The found ones
- * are settled once every lookup has answered, so a lookup stopped part way finds them again. The screen tells what it
- * found and what may wait, and once that is told, or accepted with what it sends next, calls `check` for each that may
- * wait.
+ * is): `mayWait`. A payload the contract does not take now (a 400 before the kernel, which checks the contract before
+ * the id is looked up) may have been taken when it was sent, by the server before an upgrade: it tells nothing either way,
+ * so that send may have been saved, or may wait (`mayWait`), and the screen says so with what it sends next. Any other
+ * refusal before the kernel (`gatewayStatus`) tells nothing: the lookup stops with it (`refused`), and a lookup that
+ * fails throws; either way nothing is to be sent. The found ones are settled once every lookup has answered, so a lookup
+ * stopped part way finds them again. The screen tells what it found and what may wait (or may have been saved), and
+ * once that is told, or accepted with what it sends next, calls `check` for each that may wait.
  */
 export async function lookUpUnanswered<T>(ids: BoundIds<T>, key: string | undefined, simulate: (sent: unknown) => Promise<CommandResult>): Promise<UnansweredLookup> {
   const found: FoundSend[] = [];
   const mayWait: string[] = [];
   for (const earlier of ids.unanswered(key)) {
     const answer = await simulate(earlier.sent);
-    if (answer.status === 'refused' && answer.gatewayStatus === 400) ids.spend(earlier.key);
+    if (answer.status === 'refused' && answer.gatewayStatus === 400) mayWait.push(earlier.key);
     else if (answer.status === 'refused' && answer.gatewayStatus !== undefined) return { refused: answer };
     else if (answer.duplicate === true && answer.status !== 'refused') found.push({ key: earlier.key, result: storedCommit(answer) });
     else if (answer.status === 'refused' && spendsIds(answer.errors)) ids.spend(earlier.key);

@@ -67,7 +67,15 @@ export function ShopFloorPage(): React.JSX.Element {
   const [postingDate, setPostingDate] = useState(today);
   const [submitting, setSubmitting] = useState(false);
   const [errors, setErrors] = useState<readonly TypedError[]>([]);
-  const [notice, setNotice] = useState<{ documentNo: string; warnings: readonly TypedError[]; duplicate: boolean } | { approvalId: string } | null>(null);
+  /** What the last booking's answer says; a hold answered after another order was picked names its order (`orderNo`). */
+  const [notice, setNotice] = useState<
+    { documentNo: string; warnings: readonly TypedError[]; duplicate: boolean } | { approvalId: string; orderNo?: string } | null
+  >(null);
+  /**
+   * A refusal of a booking, or no answer to it, that came after another order was picked (review 4 of #871): told all the
+   * same, on the order now shown and naming the order it was for, until another order is picked or a booking is sent.
+   */
+  const [elsewhere, setElsewhere] = useState<{ orderNo: string; errors: readonly TypedError[] } | null>(null);
   const bookingIds = useBoundIds(oneId);
   /**
    * The bookings held for approval (command -> its key, commandIds.ts) whose button stays off, with a hint why, until an
@@ -132,6 +140,7 @@ export function ShopFloorPage(): React.JSX.Element {
     setDetailFailed(false);
     setErrors([]);
     setNotice(null);
+    setElsewhere(null);
     detailSeq.current++;
   }, [company.id, company.timeZone]);
 
@@ -224,6 +233,7 @@ export function ShopFloorPage(): React.JSX.Element {
     setSelectedNo(no);
     setErrors([]);
     setNotice(null);
+    setElsewhere(null);
     if (no) setSearchParams({ order: no }, { replace: true });
     else setSearchParams({}, { replace: true });
   };
@@ -254,7 +264,8 @@ export function ShopFloorPage(): React.JSX.Element {
    * Posts a booking (`body`: the payload without its id). The same booking sent again after no answer is the same command,
    * so it gets the same id (#812, commandIds.ts), and the server answers it once: a duplicate says that nothing new was
    * booked. After a commit, or after a hold once an input is touched, the next identical booking is a new one, with a
-   * new id (review 2 of #871).
+   * new id (review 2 of #871). An answer that comes after another order of the company was picked is a hold, a refusal or
+   * no answer told on the order now shown, naming the order it was for (review 4 of #871); a commit is not told there.
    */
   const submitCommand = async (command: Booking, orderNo: string, body: Record<string, unknown>) => {
     const submittedCompanyId = company.id;
@@ -264,12 +275,18 @@ export function ShopFloorPage(): React.JSX.Element {
     setSubmitting(true);
     setErrors([]);
     setNotice(null);
+    setElsewhere(null);
     try {
       const result = await client.execute(command, payload, submittedCompanyId);
       bookingIds.settle(key, outcomeOf(result), result.approvalId);
-      if (activeContextRef.current.companyId !== submittedCompanyId || activeContextRef.current.selectedNo !== orderNo) {
-        // The person went on to another order meanwhile: a held booking stays waiting, and the next one is a new booking.
-        if (result.status === 'pending-approval') bookingIds.release(key);
+      if (activeContextRef.current.companyId !== submittedCompanyId) return;
+      if (activeContextRef.current.selectedNo !== orderNo) {
+        // The person went on to another order meanwhile (reviews 3 and 4 of #871): a hold or a refusal is told all the same,
+        // naming the order it was for. A held booking stays waiting, and that order's next booking is a new one.
+        if (result.status === 'pending-approval') {
+          bookingIds.release(key);
+          setNotice({ approvalId: result.approvalId ?? '', orderNo });
+        } else if (result.status === 'refused') setElsewhere({ orderNo, errors: result.errors });
         return;
       }
       if (result.status === 'refused') {
@@ -290,8 +307,10 @@ export function ShopFloorPage(): React.JSX.Element {
     } catch {
       if (activeContextRef.current.companyId !== submittedCompanyId) return;
       // No answer: what became of the booking is unknown. The same booking sent again is answered once (its id is the
-      // same); a changed one is another booking (review 3 of #871).
-      setErrors([{ code: 'client.request-failed', message: t('shopFloor.noAnswer') }]);
+      // same); a changed one is another booking (review 3 of #871). Another order picked meanwhile, it names its order.
+      const unknown = [{ code: 'client.request-failed', message: t('shopFloor.noAnswer') }];
+      if (activeContextRef.current.selectedNo !== orderNo) setElsewhere({ orderNo, errors: unknown });
+      else setErrors(unknown);
     } finally {
       if (activeContextRef.current.companyId === submittedCompanyId) setSubmitting(false);
     }
@@ -476,7 +495,12 @@ export function ShopFloorPage(): React.JSX.Element {
 
               {detail.warnings.length > 0 && <WarningList warnings={detail.warnings} commandLabel={commandLabel} />}
 
-              {notice && 'approvalId' in notice && <ApprovalNotice approvalId={notice.approvalId || undefined} />}
+              {notice && 'approvalId' in notice && (
+                <ApprovalNotice
+                  approvalId={notice.approvalId || undefined}
+                  {...(notice.orderNo ? { message: t('shopFloor.waitingFor', { orderNo: notice.orderNo }) } : {})}
+                />
+              )}
               {notice && 'documentNo' in notice && (
                 <div className="notice notice-success" role="status">
                   <p>{t(notice.duplicate ? 'shopFloor.duplicate' : 'shopFloor.posted', { documentNo: notice.documentNo })}</p>
@@ -484,6 +508,9 @@ export function ShopFloorPage(): React.JSX.Element {
                 </div>
               )}
 
+              {elsewhere && (
+                <ErrorDisplay errors={elsewhere.errors} commandLabel={commandLabel} title={t('shopFloor.answerFor', { orderNo: elsewhere.orderNo })} />
+              )}
               <ErrorDisplay errors={errors} commandLabel={commandLabel} />
 
               <div className="shop-floor-date-row" onInput={() => touch()}>

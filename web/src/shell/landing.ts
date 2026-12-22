@@ -66,13 +66,14 @@ function withSentence(landing: CommitLanding, sentence: LocalizedText): CommitLa
 }
 
 /**
- * The landing of a commit sent after an earlier send of the same form got no answer and was not found committed (review 2
- * of #871): its notice adds that the earlier one may still wait for a person's approval.
+ * The landing of a commit sent after an earlier send of the same form got no answer and was not found committed (reviews
+ * 2 and 4 of #871): its notice adds that the earlier one may still wait for a person's approval, or may have been saved
+ * (a lookup the server answered 400, before the kernel, tells nothing).
  */
 export function withEarlierMayWait(landing: CommitLanding): CommitLanding {
   return withSentence(landing, {
-    en: 'What you sent before, whose answer was lost, may still wait for approval: see the queue',
-    et: 'Varem saadetu, mille vastus kadus, võib veel kinnitamist oodata: vaata töölauda',
+    en: 'What you sent before, whose answer was lost, may have been saved, or may still wait for approval: see the queue',
+    et: 'Varem saadetu, mille vastus kadus, võib olla salvestatud või veel kinnitamist oodata: vaata töölauda',
   });
 }
 

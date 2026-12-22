@@ -85,7 +85,7 @@ describe('#812 every lost send is looked up before other content goes out (third
 
     expect(sentNotes(o)).toEqual(['12000 A', '1200 B']);
     const notice = await screen.findByText(/What you sent before was saved as PR-1200 B\. Your changes since then were not\./);
-    expect(notice).toHaveTextContent('Another send whose answer was lost may still wait for approval: see the queue.');
+    expect(notice).toHaveTextContent('Another send whose answer was lost may have been saved, or may still wait for approval: see the queue.');
     expect(notice).toHaveFocus();
     expect(note()).toHaveValue('1200 C');
     expect(o.dirty).toHaveBeenLastCalledWith(true);
@@ -167,7 +167,7 @@ describe('#812 every lost send is looked up before other content goes out (third
 
     expect(sentNotes(o)).toEqual(['A', 'B']);
     expect(await screen.findByText('PR-B')).toBeInTheDocument();
-    expect(screen.getByText('What you sent before, whose answer was lost, may still wait for approval: see the queue.')).toBeInTheDocument();
+    expect(screen.getByText('What you sent before, whose answer was lost, may have been saved, or may still wait for approval: see the queue.')).toBeInTheDocument();
   });
 
   it('A lost after its commit, B stopped by a failed lookup, back to A: the retry of A is answered as done before', async () => {

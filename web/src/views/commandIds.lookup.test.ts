@@ -5,8 +5,9 @@ import { BoundIds, lookUpUnanswered } from './commandIds';
 // was lost is looked up, and the lookup returns the commits it found together with the sends that may still wait. A
 // refusal before the kernel says nothing of what the server keeps: a 503 (a check that could not run now) or a 403 stops
 // the lookup with nothing settled, so nothing is sent and the next lookup finds the same; a 400 (the contract does not
-// take the payload) was the answer to the send too, so nothing was kept under its ids. A refusal by a rule is the
-// kernel's: nothing committed. From the reviewer's probe Probe.several.test.tsx.
+// take the payload now) tells nothing either, as the server may have been upgraded since it took the send (fourth
+// review of #871, Probe.badRequest), so that send may have been saved, or may wait. A refusal by a rule is the kernel's:
+// nothing committed. From the reviewer's probe Probe.several.test.tsx.
 
 const answer = (status: CommandResult['status'], fields: Partial<CommandResult> = {}): CommandResult => ({
   status,
@@ -82,13 +83,13 @@ describe('#812 lookUpUnanswered looks up every lost send (third review of #871)'
     expect(ids.unanswered('C')).toEqual([{ key: 'A', sent: { note: 'A' } }]);
   });
 
-  it('a 400 (the contract does not take the payload) was the answer to the send too: its ids are spent, and the lookup goes on', async () => {
+  it('a 400 (the contract does not take the payload now) tells nothing: that send may have been saved, or may wait, and the lookup goes on', async () => {
     const ids = sentWithoutAnswer();
 
     const lookup = await lookUpUnanswered(ids, 'C', answering({ A: refusal('contract.invalid', { gatewayStatus: 400 }), B: committedAs('PR-B') }));
 
-    expect(lookup).toEqual({ found: [{ key: 'B', result: storedAs('PR-B') }], mayWait: [] });
-    expect(ids.isBound('A')).toBe(false);
+    expect(lookup).toEqual({ found: [{ key: 'B', result: storedAs('PR-B') }], mayWait: ['A'] });
+    expect(ids.isBound('A')).toBe(true);
   });
 
   it('a refusal by a rule is the kernel’s answer: nothing committed under the ids, so it may wait', async () => {
