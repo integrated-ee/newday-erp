@@ -172,6 +172,9 @@ public sealed class EInvoiceDeliveries(EInvoiceOutboundWorker worker, IStreamLog
     /// <summary>How long a channel is not called after an unreachable answer.</summary>
     public static readonly TimeSpan CallPause = TimeSpan.FromMinutes(1);
 
+    /// <summary>The cause a row that was given back to a pending request starts with (decision 11a).</summary>
+    private const string NoRow = "The request was pending without a waiting row when the send loop started.";
+
     private static readonly int[] PauseMinutes = [1, 2, 4, 8, 15];
 
     /// <summary>A next try further ahead than this is from before the clock was set back: no wait is longer than half of it.</summary>
@@ -200,9 +203,36 @@ public sealed class EInvoiceDeliveries(EInvoiceOutboundWorker worker, IStreamLog
     /// Run when the send loop starts: a pending send request without a waiting row gets one again, due at once, with the
     /// environment it was asked in. A request from before that was recorded is not sent; it is recorded as failed, so a person can
     /// send it again (spec e-invoice-channel-seams, decision 11a). One outcome per request that got a row or failed.
+    /// <para>
+    /// The row is as after a first failure now, under the request's own key, so the operator can tell a repeat from a second
+    /// invoice. A row that is there stays as it is, so starting again does not start the 24 hours again. A request whose events
+    /// cannot be read, or that cannot be given its row, is logged and left for the next start; the others go on. A failure to
+    /// list the requests is thrown.
+    /// </para>
     /// </summary>
     /// <param name="cancellationToken">Cancels the work.</param>
-    public Task<IReadOnlyList<EInvoiceOutcome>> RecoverAsync(CancellationToken cancellationToken = default) => throw new NotImplementedException();
+    public async Task<IReadOnlyList<EInvoiceOutcome>> RecoverAsync(CancellationToken cancellationToken = default)
+    {
+        var outcomes = new List<EInvoiceOutcome>();
+        foreach (var (stream, attempt) in await worker.PendingRequestsAsync(cancellationToken).ConfigureAwait(false))
+        {
+            try
+            {
+                var request = (await log.ReadStreamAsync(tenant, stream, cancellationToken).ConfigureAwait(false))
+                    .LastOrDefault(e => e.Event is EInvoiceSendRequested r && r.Attempt == attempt);
+                if (request is not null && await InTurnAsync(() => RecoverAsync(request, cancellationToken), cancellationToken).ConfigureAwait(false) is { } outcome)
+                {
+                    outcomes.Add(outcome);
+                }
+            }
+            catch (Exception e) when (e is not OperationCanceledException || !cancellationToken.IsCancellationRequested)
+            {
+                worker.LogNotRecovered(stream, EInvoiceCause.ForLog(e));
+            }
+        }
+
+        return outcomes;
+    }
 
     /// <summary>
     /// One round through the rows that are due, the longest due first. An unreachable answer, or a channel that is paused, ends
@@ -370,6 +400,30 @@ public sealed class EInvoiceDeliveries(EInvoiceOutboundWorker worker, IStreamLog
         retries.Forget(recorded);
         await RemoveAsync(row, cancellationToken).ConfigureAwait(false);
         return outcome;
+    }
+
+    /// <summary>
+    /// One pending request found when the send loop starts, in turn with the log and the rounds: a row for it, or for an older
+    /// request its failure. Null when it has a row, or is no longer pending.
+    /// </summary>
+    private async Task<EInvoiceOutcome?> RecoverAsync(RecordedEvent recorded, CancellationToken cancellationToken)
+    {
+        if (await waiting.FindAsync(tenant, recorded.Stream, recorded.Version, cancellationToken).ConfigureAwait(false) is not null
+            || !await worker.IsPendingAsync(recorded, cancellationToken).ConfigureAwait(false))
+        {
+            return null;
+        }
+
+        if (((EInvoiceSendRequested)recorded.Event).Environment is not { } environment)
+        {
+            // An older request: the worker records it as failed without a call, as when the log delivers it (decision 11a).
+            var outcome = await worker.HandleAsync(recorded, mayCall: false, madeFor: null, mayAskForPdf: false, cancellationToken).ConfigureAwait(false);
+            return outcome.Kind == EInvoiceOutcomeKind.AlreadyRecorded ? null : outcome;
+        }
+
+        var now = time.GetUtcNow();
+        await waiting.AddAsync(new EInvoiceWaiting(tenant, recorded.Stream, recorded.Version, now, now, 1, NoRow, environment), cancellationToken).ConfigureAwait(false);
+        return Waits(recorded);
     }
 
     /// <summary>The row waits for its next try after a longer pause.</summary>

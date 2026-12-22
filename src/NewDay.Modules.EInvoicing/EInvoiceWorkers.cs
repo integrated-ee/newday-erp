@@ -146,6 +146,14 @@ public sealed class EInvoiceOutboundWorker
     /// <summary>The end of a text about a posting that is not sent automatically.</summary>
     private const string NotSentAutomatically = ", so the invoice was not sent automatically.";
 
+    /// <summary>
+    /// Why a send request from before #925 is not sent by itself (spec e-invoice-channel-seams, decision 11a): it does not say
+    /// which environment it was asked in, and an earlier version may have sent it.
+    /// </summary>
+    private const string EnvironmentNotRecorded =
+        "The request does not say which environment of the channel it was made in, because an earlier version did not record it, so it was not sent by itself"
+        + ArrivalUnknown + " Ask the operator or the buyer before sending it again.";
+
     /// <summary>Creates the worker.</summary>
     /// <param name="kernel">The kernel.</param>
     /// <param name="state">The state store.</param>
@@ -264,7 +272,11 @@ public sealed class EInvoiceOutboundWorker
     /// <summary>Handles one committed event, which may have waited.</summary>
     /// <param name="recorded">The event.</param>
     /// <param name="mayCall">False to do everything but a call to a channel; where one is needed, <see cref="EInvoiceCallPausedException"/> is thrown as in a pause.</param>
-    /// <param name="madeFor">The environment the event waited for (<see cref="EInvoiceWaiting.Environment"/>): when the channel has another one now, the event ends without a call. Null for an event that did not wait.</param>
+    /// <param name="madeFor">
+    /// The environment the event waited for (<see cref="EInvoiceWaiting.Environment"/>): when the channel has another one now, the
+    /// event ends without a call. Null for an event that did not wait: a send request then goes by the environment it was asked in
+    /// (<see cref="EInvoiceSendRequested.Environment"/>), and one that does not say it fails (decision 11a).
+    /// </param>
     /// <param name="mayAskForPdf">False on the try that gives up: a PDF that could not be made is not asked for again (decision 14a).</param>
     /// <param name="cancellationToken">Cancels the step.</param>
     internal async Task<EInvoiceOutcome> HandleAsync(RecordedEvent recorded, bool mayCall, string? madeFor, bool mayAskForPdf, CancellationToken cancellationToken)
@@ -376,11 +388,54 @@ public sealed class EInvoiceOutboundWorker
             ? (await EInvoiceStates.GetAsync<EInvoicingSetup>(_state, _tenant, EInvoicingStreams.Setup(company), cancellationToken).ConfigureAwait(false))?.Channel
         : null;
 
-    /// <summary>The environment an event that has to wait is kept for: the one its channel has now.</summary>
+    /// <summary>
+    /// The environment an event that has to wait is kept for: the one a send request was asked in (decision 11, #925), else the
+    /// one its channel has now.
+    /// </summary>
     /// <param name="recorded">The event.</param>
     /// <param name="cancellationToken">Cancels the read.</param>
     internal async Task<string> EnvironmentOfAsync(RecordedEvent recorded, CancellationToken cancellationToken) =>
-        await ChannelOfAsync(recorded, cancellationToken).ConfigureAwait(false) is { } code && Channel(code) is { } channel ? channel.Environment : EInvoiceEnvironments.Local;
+        RequestOf(recorded)?.Environment
+        ?? (await ChannelOfAsync(recorded, cancellationToken).ConfigureAwait(false) is { } code && Channel(code) is { } channel ? channel.Environment : EInvoiceEnvironments.Local);
+
+    /// <summary>
+    /// Every send request of the tenant that is still pending, as its stream and its attempt, page by page to the end (spec
+    /// e-invoice-channel-seams, decision 11a).
+    /// </summary>
+    /// <param name="cancellationToken">Cancels the read.</param>
+    internal async Task<IReadOnlyList<(StreamId Stream, int Attempt)>> PendingRequestsAsync(CancellationToken cancellationToken)
+    {
+        var pending = new List<(StreamId, int)>();
+        foreach (var row in await EInvoiceStates.AllAsync(_state, _tenant, EInvoicingStreams.OutboundCategory, cancellationToken).ConfigureAwait(false))
+        {
+            if (row.State is OutboundEInvoiceState { Status: OutboundEInvoiceStatus.Requested } state
+                && state.Attempts.LastOrDefault(a => a.Status == OutboundEInvoiceStatus.Requested) is { } attempt)
+            {
+                pending.Add((row.Stream, attempt.Attempt));
+            }
+        }
+
+        return pending;
+    }
+
+    /// <summary>Whether a send request's attempt is still pending; false for any other event.</summary>
+    /// <param name="recorded">The event.</param>
+    /// <param name="cancellationToken">Cancels the read.</param>
+    internal async Task<bool> IsPendingAsync(RecordedEvent recorded, CancellationToken cancellationToken) =>
+        RequestOf(recorded) is { } request
+        && EInvoicingStreams.CompanyOf(recorded.Stream.Key) is { } company
+        && await IsPendingAsync(company, request, cancellationToken).ConfigureAwait(false);
+
+    /// <summary>Logs a pending send request that did not get its waiting row when the send loop started.</summary>
+    /// <param name="stream">The request's stream.</param>
+    /// <param name="cause">Why (<see cref="EInvoiceCause.ForLog"/>).</param>
+    internal void LogNotRecovered(StreamId stream, string cause)
+    {
+        if (_options.Logger is { } logger)
+        {
+            EInvoiceWorkerLog.NotRecovered(logger, stream, cause);
+        }
+    }
 
     /// <summary>The document an event is about; nulls when it is not about sending one.</summary>
     /// <param name="recorded">The event.</param>
@@ -613,7 +668,14 @@ public sealed class EInvoiceOutboundWorker
             return await FailAsync(company, recorded, request, new EInvoiceProblem(EInvoiceErrors.ChannelUnavailable, gone + arrival), cancellationToken).ConfigureAwait(false);
         }
 
-        if (IsForAnother(channel, madeFor, out var moved))
+        // A request goes by its row's environment, else by the one it was asked in, from its first try on (decision 11, #925).
+        // One from before that was recorded is not sent by itself: nothing says where it was meant to go (decision 11a).
+        if ((madeFor ?? request.Environment) is not { } environment)
+        {
+            return await FailAsync(company, recorded, request, new EInvoiceProblem(EInvoiceErrors.ChannelUnavailable, EnvironmentNotRecorded), cancellationToken).ConfigureAwait(false);
+        }
+
+        if (IsForAnother(channel, environment, out var moved))
         {
             return await FailAsync(company, recorded, request, new EInvoiceProblem(EInvoiceErrors.ChannelUnavailable, moved + ArrivalUnknown), cancellationToken).ConfigureAwait(false);
         }
@@ -679,9 +741,9 @@ public sealed class EInvoiceOutboundWorker
     private IEInvoiceChannel? Channel(string code) => _channels.FirstOrDefault(c => c.Code == code);
 
     /// <summary>
-    /// Whether an event waited for another environment than the channel has now (spec e-invoice-channel-seams, decision 11): the
-    /// server was given another connection under the same code. A test invoice must not go to a buyer, and a real one must not
-    /// vanish into a test service.
+    /// Whether an event waited for, or a send request was asked in, another environment than the channel has now (spec
+    /// e-invoice-channel-seams, decision 11): the server was given another connection under the same code. A test invoice must not
+    /// go to a buyer, and a real one must not vanish into a test service.
     /// </summary>
     private static bool IsForAnother(IEInvoiceChannel channel, string? madeFor, out string moved)
     {
@@ -1114,6 +1176,9 @@ internal static partial class EInvoiceWorkerLog
 
     [LoggerMessage(EventId = 4917, Level = LogLevel.Error, Message = "E-invoicing: {Stream}@{Version} waited 24 hours to be sent and is not in the event log; nothing is sent, and no document shows it")]
     public static partial void EventMissing(ILogger logger, StreamId stream, long version);
+
+    [LoggerMessage(EventId = 4921, Level = LogLevel.Error, Message = "E-invoicing: the pending send request in {Stream} had no waiting row and could not be given one when the send loop started; it is looked for again at the next start: {Cause}")]
+    public static partial void NotRecovered(ILogger logger, StreamId stream, string cause);
 }
 
 /// <summary>The kernel refused to record what became of a document. Only the codes are named: another module may have written the texts.</summary>
@@ -1618,6 +1683,27 @@ internal static class EInvoiceStates
                 return rows;
             }
 
+            after = page[^1].Stream.Key;
+        }
+    }
+
+    /// <summary>Every stream of a category of the tenant, page by page until a page comes back empty.</summary>
+    public static async Task<IReadOnlyList<StateRow>> AllAsync(IStateStore state, TenantId tenant, string category, CancellationToken cancellationToken)
+    {
+        ArgumentNullException.ThrowIfNull(state);
+        var limit = Math.Min(Page, QueryDefinition.MaxLimit);
+        var rows = new List<StateRow>();
+        string? after = null;
+        while (true)
+        {
+            var page = await state.ListStatesAsync(tenant, category, "", after, limit, cancellationToken).ConfigureAwait(false);
+            if (page.Count == 0)
+            {
+                return rows;
+            }
+
+            // Read on until a page comes back empty: a store may return fewer rows than asked for before the end.
+            rows.AddRange(page);
             after = page[^1].Stream.Key;
         }
     }
