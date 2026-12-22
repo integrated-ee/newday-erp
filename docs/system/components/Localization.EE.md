@@ -354,7 +354,7 @@ applies:
 |---|---|---|
 | `localization.ee.annual-report-registry-code-required` | `registrationNumber`, `registry-code-required` | the company has no registration number, or an empty or blank one; suggests `company.set-details` |
 | `localization.ee.annual-report-registry-code-invalid` | `registrationNumber`, `registry-code-valid` | any other number that is not 8 digits (spaces around it are ignored); suggests `company.set-details` |
-| `localization.ee.annual-report-format-unconfirmed` | `definition`, `format-confirmed` | the portal's values are not confirmed; arg `missing` = `entity-scheme, media-type, extension` (separated by a comma and a space) |
+| `localization.ee.annual-report-format-unconfirmed` | `definition`, `format-confirmed` | a portal value is not confirmed: none are given, or one is empty or blank; arg `missing` names each missing one of `entity-scheme`, `media-type`, `extension`, in that order, separated by a comma and a space (as shipped, all three) |
 | `localization.ee.annual-report-year-before-taxonomy` | `fiscalYearStart`, `taxonomy-period` | the fiscal year starts before 2025-01-01; args `start`, `first`. The prior column's year does not count |
 
 **Conformance.** `tests/NewDay.Conformance.EE.Tests` validates the files with Arelle 2.49.0, in a container without a

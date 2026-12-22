@@ -250,14 +250,21 @@ public sealed class EstonianAnnualReportFormat(EstonianAnnualReportPortalValues?
                 new SuggestedCommand(ContractNameAttribute.Of(typeof(SetCompanyDetails))!, "Correct the registration number in the company details.")));
         }
 
-        if (Portal is null)
+        // An empty or blank value counts as missing, so a half-confirmed set never reaches a file.
+        var missing = new[]
+        {
+            ("entity-scheme", Portal?.EntityScheme),
+            ("media-type", Portal?.MediaType),
+            ("extension", Portal?.Extension),
+        }.Where(v => string.IsNullOrWhiteSpace(v.Item2)).Select(v => v.Item1).ToArray();
+        if (missing.Length > 0)
         {
             errors.Add(new TypedError(
                 EstonianAnnualReportErrors.FormatUnconfirmed,
                 "What the e-Business Register's portal expects of the file is not confirmed yet, so no file is written.",
                 "definition",
                 "format-confirmed",
-                args: ErrorArgs.Of(("missing", "entity-scheme, media-type, extension"))));
+                args: ErrorArgs.Of(("missing", string.Join(", ", missing)))));
         }
 
         if (input.FiscalYear.Start < EstonianAnnualReport.FirstPeriodStart)
@@ -294,7 +301,8 @@ public static class EstonianAnnualReportErrors
 
     /// <summary>
     /// The values the portal expects of the file are not confirmed (E6): field <c>definition</c>, rule
-    /// <c>format-confirmed</c>, args <c>missing</c> (<c>entity-scheme</c>, <c>media-type</c>, <c>extension</c>).
+    /// <c>format-confirmed</c>, args <c>missing</c>: those of <c>entity-scheme</c>, <c>media-type</c> and
+    /// <c>extension</c> that are absent or blank.
     /// </summary>
     [Text("en", "New Day cannot write the annual report file yet: what the e-Business Register's portal expects of it is not confirmed.")]
     [Text("et", "New Day ei saa veel majandusaasta aruande faili koostada: e-äriregistri portaali nõuded failile on kinnitamata.")]
