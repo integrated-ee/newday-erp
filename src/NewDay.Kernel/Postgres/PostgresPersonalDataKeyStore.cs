@@ -239,22 +239,55 @@ public sealed class PostgresPersonalDataKeyStore : IPersonalDataKeyStore, IPerso
         await EnsureAsync(cancellationToken).ConfigureAwait(false);
         await using var connection = new NpgsqlConnection(_connectionString);
         await connection.OpenAsync(cancellationToken).ConfigureAwait(false);
-        await using var command = new NpgsqlCommand(
-            """
-            SELECT k.subject_kind, k.subject_id, k.key_kind, k.material, k.erased
-            FROM personal_data_key k
-            JOIN unnest($2::text[], $3::uuid[], $4::text[]) AS x(s, i, kk) ON k.subject_kind = x.s AND k.subject_id = x.i AND k.key_kind = x.kk
-            WHERE k.tenant = $1
-            """,
-            connection);
+        await using var command = new NpgsqlCommand(FindManyQuery, connection);
         AddKeys(command.Parameters, tenant, wanted);
         await using var reader = await command.ExecuteReaderAsync(cancellationToken).ConfigureAwait(false);
         while (await reader.ReadAsync(cancellationToken).ConfigureAwait(false))
         {
-            var (subject, kind) = KeyOf(reader);
-            found[(subject, kind)] = reader.GetBoolean(4)
-                ? new PersonalDataKeyLookup(PersonalDataKeyStatus.Erased, null)
-                : new PersonalDataKeyLookup(PersonalDataKeyStatus.Active, Key(subject, kind, reader.GetValue(3)));
+            ReadFound(reader, found);
+        }
+
+        return found;
+    }
+
+    /// <summary>The keys of <see cref="FindManyAsync"/>: one statement, whatever the number of keys.</summary>
+    private const string FindManyQuery = """
+        SELECT k.subject_kind, k.subject_id, k.key_kind, k.material, k.erased
+        FROM personal_data_key k
+        JOIN unnest($2::text[], $3::uuid[], $4::text[]) AS x(s, i, kk) ON k.subject_kind = x.s AND k.subject_id = x.i AND k.key_kind = x.kk
+        WHERE k.tenant = $1
+        """;
+
+    private static void ReadFound(NpgsqlDataReader reader, Dictionary<(PersonalDataSubject Subject, PersonalDataKeyKind Kind), PersonalDataKeyLookup> found)
+    {
+        var (subject, kind) = KeyOf(reader);
+        found[(subject, kind)] = reader.GetBoolean(4)
+            ? new PersonalDataKeyLookup(PersonalDataKeyStatus.Erased, null)
+            : new PersonalDataKeyLookup(PersonalDataKeyStatus.Active, Key(subject, kind, reader.GetValue(3)));
+    }
+
+    /// <inheritdoc cref="IPersonalDataKeyStoreSync.LookupMany"/>
+    /// <remarks>One statement, whatever the number of keys (spec provenance-shared-key decision 13).</remarks>
+    IReadOnlyDictionary<(PersonalDataSubject Subject, PersonalDataKeyKind Kind), PersonalDataKeyLookup> IPersonalDataKeyStoreSync.LookupMany(
+        TenantId tenant, IReadOnlyCollection<(PersonalDataSubject Subject, PersonalDataKeyKind Kind)> keys)
+    {
+        ArgumentNullException.ThrowIfNull(keys);
+        var wanted = keys.Distinct().ToArray();
+        var found = wanted.ToDictionary(k => k, _ => new PersonalDataKeyLookup(PersonalDataKeyStatus.None, null));
+        if (wanted.Length == 0)
+        {
+            return found;
+        }
+
+        Ensure();
+        using var connection = new NpgsqlConnection(_connectionString);
+        connection.Open();
+        using var command = new NpgsqlCommand(FindManyQuery, connection);
+        AddKeys(command.Parameters, tenant, wanted);
+        using var reader = command.ExecuteReader();
+        while (reader.Read())
+        {
+            ReadFound(reader, found);
         }
 
         return found;
