@@ -339,7 +339,8 @@ public interface IRecordHistory
 /// <param name="Record">The record's stream.</param>
 /// <param name="IncludeFreeText">
 /// True to include the commands' reasons, which may contain text from outside (an agent's reason, a
-/// document). Leave false for agents; the UI's History tab sets it for people.
+/// document), and the reason and source labels an approval keeps of the plan it holds. Leave false for agents;
+/// the UI's History tab sets it for people.
 /// </param>
 public sealed record HistoryRequest(StreamId Record, bool IncludeFreeText = false);
 
