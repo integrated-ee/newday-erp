@@ -197,8 +197,11 @@ export function Value(member: Member) {
     const entity = schema?.['x-new-id'] ? undefined : contracts.reference(name, schema, contract);
     if (entity) return <RecordName entity={entity} id={text} />;
   }
-  if (schema?.format === 'date') return <Said text={formatDate(text, locale)} />;
-  if (schema?.format === 'date-time') return <Said text={formatDateTime(text, locale, company.timeZone ?? undefined)} />;
+  if (schema?.format === 'date' || schema?.format === 'date-time') {
+    const when = schema.format === 'date' ? formatDate(text, locale) : formatDateTime(text, locale, company.timeZone ?? undefined);
+    // A date is never broken over two lines; what is none is a text like any other.
+    return /^[\d.: -]{8,16}$/.test(when) ? <span className="nowrap">{when}</span> : <Said text={when} />;
+  }
   return <Said text={text} />;
 }
 

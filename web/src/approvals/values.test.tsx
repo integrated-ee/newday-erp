@@ -62,6 +62,13 @@ it('numbers: money with two decimals or all it has, a quantity as short as it is
   expect(await shown({ fee: 1200, quantity: new ExactNumber('2.50000') }, contract, 'et')).toEqual({ Fee: '1 200,00', Kogus: '2,5' });
 });
 
+it('a date is written as in the reader\'s language and kept on one line; what is no date is shown as a text', async () => {
+  const contract = described({ due: said('Due', { format: 'date' }), at: said('At', { format: 'date-time' }), odd: said('Odd', { format: 'date' }) });
+  const value = { due: '2026-11-19', at: '2026-11-19T22:30:00Z', odd: '‮2026-11-19' };
+  expect(await shown(value, contract)).toEqual({ Due: '2026-11-19', At: '2026-11-20 00:30', Odd: '[U+202E]2026-11-19' });
+  expect(await shown(value, contract, 'et')).toEqual({ Due: '19.11.2026', At: '20.11.2026 00:30', Odd: '[U+202E]2026-11-19' });
+});
+
 it('the members stand in the order of the contract, and one that it does not know is shown last', async () => {
   const contract = described({ first: said('First'), second: said('Second') });
   expect(Object.keys(await shown({ stray: 'x', second: 'b', first: 'a' }, contract))).toEqual(['First', 'Second', 'stray']);

@@ -386,6 +386,10 @@ kbd {
   min-width: 0;
 }
 
+.home-queue .notice {
+  margin-bottom: var(--space-3);
+}
+
 /* The home page's key figures (spec home-key-figures §7, #403): cards in a grid that fills the width and stacks in one
    column on a phone (HK91), each with a big figure, a few short lines and its links. */
 .key-figures {
@@ -2878,7 +2882,8 @@ td.annual-report-hash {
 }
 
 .card-heading p.notice,
-.card-actions > .button {
+.card-actions > .button,
+.approval-card .record-section > .button {
   justify-self: start;
 }
 
@@ -2891,10 +2896,17 @@ td.annual-report-hash {
   grid-column: 1 / -1;
 }
 
-/* Text from the request, as it was typed: its line breaks are kept, and a long word never widens the page. */
+/* Text from the request, as it was typed: its line breaks are kept, and a long word never widens the page. In a table, which
+   scrolls in its own frame, words stay whole; only one that is longer than a readable column is broken. */
 .said {
   white-space: pre-wrap;
   overflow-wrap: anywhere;
+}
+
+.approval-card .grid .said {
+  display: inline-block;
+  max-width: var(--dialog-width);
+  overflow-wrap: break-word;
 }
 
 /* The asker's own words, set apart from the system's. */
@@ -2971,6 +2983,12 @@ td.annual-report-hash {
   border: 0;
 }
 
+/* Floated, the question is an item like the reasons below it, so the focus is drawn around it and not through it. */
+.card-reasons > legend {
+  float: left;
+  padding: 0;
+}
+
 .card-reason {
   display: flex;
   align-items: center;
@@ -2979,7 +2997,8 @@ td.annual-report-hash {
 }
 
 @media (max-width: 767px) {
-  .card-actions .button {
+  .card-actions .button,
+  .approval-card .record-section > .button:not(.button-small) {
     width: 100%;
     justify-content: center;
   }
