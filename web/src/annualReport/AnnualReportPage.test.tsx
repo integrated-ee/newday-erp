@@ -1,4 +1,5 @@
 import { screen, waitFor, within } from '@testing-library/react';
+import { AnnualReportRequestError } from '../api/annualReports';
 import type { AuthUser } from '../auth/auth';
 import { en, et } from '../i18n/messages';
 import type { Session } from '../shell/session';
@@ -616,6 +617,23 @@ describe('a server that cannot read right now (503 read.not-available, #95)', ()
 
     // The page's own errors of an unmapped account may stand above: the reason is one notice of its own.
     await waitFor(() => expect(screen.getAllByRole('alert').map((a) => a.textContent)).toContain(UNAVAILABLE[locale]));
+    expect(screen.queryByRole('table')).not.toBeInTheDocument();
+  });
+});
+
+describe('a refused read of the mapping', () => {
+  it.each([
+    [404, 'annual-report.fiscal-year-not-found', 'No fiscal year starts on 2026-01-01. Choose the first day of a fiscal year, or open the fiscal year.'],
+    [403, 'auth.missing-scope', 'You do not have permission to read annual reports.'],
+  ] as const)('a %i shows its reason on the Mapping tab (%s)', async (status, code, text) => {
+    const client = given();
+    client.getAnnualReportMapping.mockRejectedValue(
+      new AnnualReportRequestError('refused', status, [{ code, message: 'The text of the server.', field: null, rule: null, suggestion: null, args: { start: '2026-01-01' } }]),
+    );
+    const { user } = renderAnnualReport();
+    await user.click(await screen.findByRole('tab', { name: en['annualReport.tab.mapping'] }));
+
+    await waitFor(() => expect(within(screen.getByRole('tabpanel')).getByRole('alert')).toHaveTextContent(text));
     expect(screen.queryByRole('table')).not.toBeInTheDocument();
   });
 });

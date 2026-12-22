@@ -125,7 +125,13 @@ export function failureOf(error: unknown): Failure {
 export function FailureNotice({ failure }: { failure: Failure }) {
   const { t, locale } = useI18n();
   const { catalog } = useSession();
-  if (failure.kind === 'forbidden') return <p className="notice notice-warning">{t('annualReport.noPermission')}</p>;
+  if (failure.kind === 'forbidden') {
+    return (
+      <p className="notice notice-warning" role="alert">
+        {t('annualReport.noPermission')}
+      </p>
+    );
+  }
   return (
     <div className="notice notice-danger" role="alert">
       {failure.kind === 'failed' ? (
