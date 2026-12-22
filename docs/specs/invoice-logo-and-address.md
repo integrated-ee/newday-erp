@@ -423,7 +423,7 @@ maakonnal on oma väljad.* (*decided by the orchestrator, 22 Dec 2026*).
 | CL6e | P1 set by a request, then P2 by another person | The first request is sent again | Version 3 with P1 (a new intent) |
 | CL7 | No logo | Upload P1 with `?simulate=true` | 200 with `changed: true`; no record, and the bytes are not stored |
 | CL8 | — | Upload with `?simulate=yes` | 400 `contract.invalid-payload`, field `simulate` |
-| CL9 | — | Upload an SVG, an SVG named `logo.png`, HTML, a GIF, a WebP, a PDF | 415 `company-logo.type-not-allowed`, field `file`; nothing stored |
+| CL9 | — | Upload an SVG, an SVG named `logo.png`, HTML, a GIF, a WebP, a PDF, an animated PNG (*erratum E3*) | 415 `company-logo.type-not-allowed`, field `file`; nothing stored |
 | CL10 | — | Upload a PNG of exactly 262,144 bytes; one of 262,145 | Accepted; 413 `company-logo.too-large` |
 | CL11 | — | Upload a PNG 2,000 × 1; 2,001 × 1; 0 × 10 | Accepted; 422 `company-logo.dimensions-invalid`; the same |
 | CL12 | — | Upload each file of the list *Files that are refused as unreadable* below | 422 `company-logo.unreadable`, field `file`; nothing stored |
@@ -500,9 +500,11 @@ grey and in colour; a JPEG with an EXIF thumbnail; a JPEG with an extra `FF` fil
 - **E2 (CL15e, decision B5).** A person approves only what they may run themselves, and the server refuses every internal
   command there with `auth.internal-command`. So nobody could approve a waiting logo. For a step that runs
   `documents.set-company-logo`, the approver is checked against the operation `documents.upload-logo` instead, so an
-  approver needs `documents.admin`. Every other internal command stays refused.
-- **E3 (decision B3).** The listed checks accept an animated PNG: its extra chunks are not critical ones. It is accepted;
-  which of its pictures is printed is the browser's choice and was not tried. An animated GIF is refused like any GIF.
+  approver needs `documents.admin`. Every other internal command stays refused, also in one plan with the logo. The check is made at
+  the moment of approving, with the rights the approver has then: scope and role as for the upload itself.
+- **E3 (decision B3).** An animated PNG is refused: a PNG with an `acTL` chunk, anywhere in the file, is
+  `company-logo.type-not-allowed` (415). Which of its pictures is printed would be the browser's choice, and a second
+  picture could hide in it.
 - **E4 (decision B3).** The error of `CompanyLogoImages.Check` has the field `file`. The size in pixels is checked before the
   picture data, so a small file that claims a huge size is refused as `company-logo.dimensions-invalid`. `Check` does not
   judge the size in bytes; the route does.

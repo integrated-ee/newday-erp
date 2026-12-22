@@ -125,25 +125,13 @@ public sealed class CompanyLogoImagesTests
         AssertAccepted("ancillary chunks", file, "image/png", 40, 12);
     }
 
-    [Fact]
-    public void An_animated_png_is_accepted_as_its_still_picture()
-    {
-        // Erratum, decided by the orchestrator, 22 Dec 2026 (decision 3): the animation's chunks are ancillary.
-        var zlib = TestPng.Zlib(TestPng.Pixels(40, 12));
-        byte[] Frame(byte sequence) => TestPng.Chunk("fcTL", [0, 0, 0, sequence, 0, 0, 0, 40, 0, 0, 0, 12, 0, 0, 0, 0, 0, 0, 0, 0, 0, 1, 0, 10, 0, 0]);
-        var file = TestPng.File(
-            TestPng.Header(40, 12), TestPng.Chunk("acTL", [0, 0, 0, 2, 0, 0, 0, 0]), Frame(0), TestPng.Chunk("IDAT", zlib), Frame(1), TestPng.Chunk("fdAT", [0, 0, 0, 2, .. zlib]), TestPng.End());
-
-        AssertAccepted("animated", file, "image/png", 40, 12);
-    }
-
     // --- CL9, CL13: other kinds --------------------------------------------------------------------------------------------
 
     public static TheoryData<string> OtherKinds => [.. LogoFiles.OtherKinds.Keys];
 
     [Theory]
     [MemberData(nameof(OtherKinds))]
-    public void CL9_a_file_that_is_no_png_or_jpeg_is_refused_by_its_type(string file) => AssertRefused(file, LogoFiles.OtherKinds[file], TypeNotAllowed);
+    public void CL9_a_file_of_another_kind_or_an_animated_png_is_refused_by_its_type(string file) => AssertRefused(file, LogoFiles.OtherKinds[file], TypeNotAllowed);
 
     [Fact]
     public void CL13_cmyk_lossless_arithmetic_and_12_bit_jpegs_are_refused_by_their_type()

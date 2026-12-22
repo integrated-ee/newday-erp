@@ -568,28 +568,78 @@ public sealed class CompanyLogoHostTests(Postgres postgres) : IClassFixture<Post
         Assert.True(await StoredAsync(s, P1));
         Assert.Null((await PostInvoiceAsync(s)).Logo);
 
-        await GivenAsync(s.Kernel, Guid.Empty, new AssignRole(Guid.NewGuid(), DevTenant.AccountantPersonId, "Admin"));
-        async Task<HttpResponseMessage> ApproveAsync(string scopes) => await CommandAsync(
-            s,
-            "approval.approve",
-            new JsonObject { ["commandId"] = Guid.NewGuid(), ["approvalId"] = approval },
-            (await s.Host.SignInWebAsync(DevTenant.Accountant, scopes)).RequireAccessToken());
+        await MakeApproverAdminAsync(s);
 
         // The approver may approve only what they may do themselves: the upload needs documents.admin.
-        using (var without = await ApproveAsync("openid approval.decide documents.write"))
+        using (var without = await ApproveAsync(s, approval, await ApproverAsync(s, "openid approval.decide documents.write")))
         {
-            Assert.Equal(HttpStatusCode.Forbidden, without.StatusCode);
-            Assert.Contains(NewDayScopes.DocumentsAdmin, await without.Content.ReadAsStringAsync(Ct), StringComparison.Ordinal);
+            var error = await ErrorAsync(without, HttpStatusCode.Forbidden);
+            Assert.Equal(("auth.missing-scope", NewDayScopes.DocumentsAdmin), (error.Code, error.Rule));
+        }
+
+        // Checked when approving, not at sign-in: this token has every scope, but its person has lost the role meanwhile.
+        var token = await ApproverAsync(s, ApproverScopes);
+        await GivenAsync(s.Kernel, Guid.Empty, new RemoveRole(Guid.NewGuid(), DevTenant.AccountantPersonId, "Admin"));
+        using (var demoted = await ApproveAsync(s, approval, token))
+        {
+            Assert.Equal("auth.not-permitted", (await ErrorAsync(demoted, HttpStatusCode.Forbidden)).Code);
         }
 
         Assert.Empty(await VersionsAsync(s));
-        using (var approved = await ApproveAsync("openid approval.decide documents.admin documents.write"))
+        await MakeApproverAdminAsync(s);
+        using (var approved = await ApproveAsync(s, approval, await ApproverAsync(s, ApproverScopes)))
         {
             await BodyAsync(approved);
         }
 
         Assert.Equal([Sha(P1)], await VersionsAsync(s));
         Assert.Equal(Sha(P1), (await PostInvoiceAsync(s)).Logo?.Sha256);
+    }
+
+    private const string ApproverScopes = "openid approval.decide documents.admin documents.write";
+
+    /// <summary>Gives the dev accountant, the second person, the role Admin besides their own.</summary>
+    private static Task MakeApproverAdminAsync(Started s) =>
+        GivenAsync(s.Kernel, Guid.Empty, new AssignRole(Guid.NewGuid(), DevTenant.AccountantPersonId, "Admin"));
+
+    private static async Task<string> ApproverAsync(Started s, string scopes) => (await s.Host.SignInWebAsync(DevTenant.Accountant, scopes)).RequireAccessToken();
+
+    private static Task<HttpResponseMessage> ApproveAsync(Started s, Guid approval, string token) =>
+        CommandAsync(s, "approval.approve", new JsonObject { ["commandId"] = Guid.NewGuid(), ["approvalId"] = approval }, token);
+
+    /// <summary>Proposes the plan as a person for whom <paramref name="needsApproval"/> waits; the approval.</summary>
+    private static async Task<Guid> ProposedAsync(Started s, string needsApproval, params Command[] commands)
+    {
+        var person = Seed(Demo) with { Actor = new Actor("test-owner", ActorKind.Person), SignedInAt = DateTimeOffset.UtcNow, Provenance = new Provenance(Reason) };
+        var policy = await s.Kernel.ExecuteAsync(person, CommandPlan.Of(new UpdatePolicy(Guid.NewGuid(), [new PolicyRule("wait", ActorKind.Person, needsApproval, AutonomyLevel.ApprovalRequired)])), Ct);
+        Assert.True(policy.Committed, KernelJson.Canonical(policy.Errors));
+        var proposed = await s.Kernel.ExecuteAsync(person, new CommandPlan(Guid.NewGuid(), commands), Ct);
+        Assert.False(proposed.Committed);
+        return proposed.Policy?.ApprovalId ?? throw new InvalidOperationException("Test setup: the plan must wait for approval; got " + KernelJson.Canonical(proposed.Errors));
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task E2_no_person_approves_another_internal_command_alone_or_in_one_plan_with_the_logo(bool withLogo)
+    {
+        // Erratum E2: the exception is documents.set-company-logo and nothing else, whatever the approver holds.
+        await using var s = await StartAsync();
+        var other = new RecordDocumentRenderFailure(Guid.NewGuid(), "sales-invoice", "SI-1", null, "test.forged", "forged");
+
+        // The invoice is posted in the same plan, so the render worker cannot make its PDF first.
+        var post = new NewDay.Modules.Sales.PostSalesInvoice(Guid.NewGuid(), Acme, Nov5, [Line(1m, 10.00m)]);
+        Command[] plan = withLogo ? [new SetCompanyLogo(Guid.NewGuid(), Sha(P1), P1.Length, "image/png", 400, 120), post, other] : [post, other];
+        var approval = await ProposedAsync(s, "documents.record-render-failure", plan);
+        await MakeApproverAdminAsync(s);
+
+        using var response = await ApproveAsync(s, approval, await ApproverAsync(s, ApproverScopes + " setup.admin identity.admin sales.post customer.write"));
+
+        var error = await ErrorAsync(response, HttpStatusCode.Forbidden);
+        Assert.Equal(("auth.internal-command", "internal-command"), (error.Code, error.Rule));
+        Assert.Contains("documents.record-render-failure", error.Message, StringComparison.Ordinal);
+        Assert.Empty(await VersionsAsync(s));
+        Assert.Empty(await s.Kernel.FindAuditAsync(new TenantId(DevTenant.TenantId), [other.CommandId], Ct));
     }
 
     [Fact]

@@ -285,7 +285,7 @@ internal static class LogoFiles
     public static byte[] Svg { get; } = Encoding.UTF8.GetBytes(
         """<svg xmlns="http://www.w3.org/2000/svg" onload="fetch('http://logo.invalid/x')"><script>alert(1)</script><image href="http://logo.invalid/a.png"/><use href="file:///etc/passwd#a"/></svg>""");
 
-    /// <summary>Files that are no PNG or JPEG (CL9), by name.</summary>
+    /// <summary>Files of a kind that is not accepted (CL9), by name: no PNG or JPEG, or an animated PNG (erratum E3).</summary>
     public static IReadOnlyDictionary<string, byte[]> OtherKinds { get; } = new Dictionary<string, byte[]>(StringComparer.Ordinal)
     {
         ["svg"] = Svg,
@@ -294,6 +294,8 @@ internal static class LogoFiles
         ["html around a png"] = [.. "<html><!--"u8, .. P1, .. "--></html>"u8],
         ["gif"] = Gif(frames: 1),
         ["animated gif"] = Gif(frames: 3),
+        ["animated png"] = AnimatedPng(),
+        ["png with an acTL chunk after its data"] = TestPng.File(TestPng.Header(40, 12), TestPng.Data(TestPng.Pixels(40, 12)), AnimationControl(), TestPng.End()),
         ["webp"] = [.. "RIFF"u8, 26, 0, 0, 0, .. "WEBPVP8L"u8, 13, 0, 0, 0, 0x2F, 0, 0, 0, 0x10, 0x07, 0x10, 0x11, 0x11, 0x88, 0x88, 0xFE, 0x07, 0],
         ["pdf"] = Encoding.ASCII.GetBytes("%PDF-1.7\n1 0 obj\n<< >>\nendobj\n%%EOF\n"),
         ["bmp"] = [.. "BM"u8, 58, 0, 0, 0, 0, 0, 0, 0, 54, 0, 0, 0, 40, 0, 0, 0, 1, 0, 0, 0, 1, 0, 0, 0, 1, 0, 24, 0, .. new byte[28]],
@@ -304,6 +306,16 @@ internal static class LogoFiles
     /// The list "Files that are refused as unreadable" (CL12), each made from a valid file by one change, by name.
     /// </summary>
     public static IReadOnlyDictionary<string, byte[]> Unreadable { get; } = MakeUnreadable();
+
+    private static byte[] AnimationControl() => TestPng.Chunk("acTL", [0, 0, 0, 2, 0, 0, 0, 0]);
+
+    /// <summary>A sound PNG of 40 x 12 with a second picture: right CRCs, whole data, only ancillary chunks added.</summary>
+    private static byte[] AnimatedPng()
+    {
+        var zlib = TestPng.Zlib(TestPng.Pixels(40, 12));
+        byte[] Frame(byte sequence) => TestPng.Chunk("fcTL", [0, 0, 0, sequence, 0, 0, 0, 40, 0, 0, 0, 12, 0, 0, 0, 0, 0, 0, 0, 0, 0, 1, 0, 10, 0, 0]);
+        return TestPng.File(TestPng.Header(40, 12), AnimationControl(), Frame(0), TestPng.Chunk("IDAT", zlib), Frame(1), TestPng.Chunk("fdAT", [0, 0, 0, 2, .. zlib]), TestPng.End());
+    }
 
     private static byte[] Gif(int frames)
     {
