@@ -79,7 +79,7 @@ Every shipped grid or page view carries one of these sections (same id, title an
 | `projects` | Projects and services / Projektid ja teenused | 40 | 10 `project.list`, 20 `resource.list`, 30 `project-entry.list`, 40 `contract.list` | — |
 | `crm` | CRM / Kliendisuhted | 50 | 10 `contact.list`, 20 `crm.opportunity-list` | — |
 | `banking` | Banking and inbox / Pank ja sisendkaust | 60 | 10 `inbox.items`, 20 `bank-account.list`, 30 `bank-entry.list`, 40 `bank-entry.proposals`, 50 `bank-statement.list`, 60 `bank.statement-upload`, 70 `payment-file.list` (bank pages, #370) | — |
-| `setup` | Setup / Seadistus | 90 | 10 `customer-posting-group.list`, 20 `vendor-posting-group.list`, 30 `product-posting-group.list`, 40 `general-posting-setup.list`, 50 `tax-category.list`, 60 `accounting-period.list`, 70 `number-series.list`, 80 `calendar.list`, 90 `identity.people`, 100 `schedule.list`, 110 `activity.list` (Activity log, #368) | `identity.people`: `identity.admin`; `activity.list`: none (every member, provenance-and-activity-log open question 6); every other: `setup.admin` |
+| `setup` | Setup / Seadistus | 90 | 10 `customer-posting-group.list`, 20 `vendor-posting-group.list`, 30 `product-posting-group.list`, 40 `general-posting-setup.list`, 50 `tax-category.list`, 60 `accounting-period.list`, 70 `number-series.list`, 80 `calendar.list`, 85 `documents.company-logo` (page *Company logo*, #503, invoice-logo-and-address CL34), 90 `identity.people`, 100 `schedule.list`, 110 `activity.list` (Activity log, #368) | `documents.company-logo`: `documents.admin`; `identity.people`: `identity.admin`; `activity.list`: none (every member, provenance-and-activity-log open question 6); every other: `setup.admin` |
 
 ## 1. Report catalogue and translated results (server)
 
