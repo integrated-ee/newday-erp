@@ -20,6 +20,7 @@
 [company-archive](../../specs/company-archive.md) (section 6, archived companies in the web),
 [sales-invoice-drafts](../../specs/sales-invoice-drafts.md) (section 6, *Save draft* and the field type `custom`),
 [standard-reports](../../specs/standard-reports.md) (section 5 and errata SRG1–SRG11, the VAT reconciliation page),
+[approval-review-card](../../specs/approval-review-card.md) (increment A2 and its errata RVA20–RVA35, the approval card),
 [slice-1](../../specs/slice-1.md) (acceptance test).
 **ADRs:** [0004 web UI shell](../../adr/0004-web-ui-shell.md),
 [0005 record and explain UI](../../adr/0005-record-and-explain-ui.md),
@@ -48,7 +49,8 @@
   case-insensitive, numbers by value, equal names by id), whatever order the list arrives in. The active company is the
   remembered one when it is in the list, archived or not; else the first active company by name; with no active
   company, the first archived one by name (spec company-archive CA56–CA58). After a committed `company.set-time-zone`,
-  `company.archive` or `company.unarchive` the session reads `/companies` again (`refreshingCompanies`). After
+  `company.archive` or `company.unarchive`, sent by the person or carried out by their approval (#116), the session reads
+  `/companies` again (`refreshingCompanies`). After
   `company.archive` of the company the app is in, it moves to the first active company by name, remembers it and keeps
   the names of both for the notice (`archiveMove`, CA53), and the app frame then opens Home; with no other active
   company it stays there, on the same page, remembered, and the banner shows (CA54).
@@ -145,14 +147,15 @@ Not consumed. Event labels from the catalog name a command's result events (E21)
 ## Read side
 
 **API client.** `ApiClient` (`src/api/client.ts`) is the interface; `HttpApiClient` (`src/api/http.ts`) implements it
-and the module clients (documents, reports, bank, downloads, VAT returns, annual reports, key figures, system). It sends the bearer
+and the module clients (documents, reports, bank, downloads, VAT returns, annual reports, key figures, system, approvals). It sends the bearer
 token and `X-Company-Id`, pages with `after` and the `X-Next-After` header (plus `X-Query-Summary` for grid summaries such as WIP reconciliation unreferenced-balance checks, #538), reloads the catalog after `feature.*` or
-`release-ring.set` commits (FF43), and on 401 signs in again. `src/api/adapt.ts` adapts the wire format (including
+`release-ring.set` commits (FF43), also as part of a person's approval, and on 401 signs in again. A committed answer
+names the other commands it carried out in `CommandResult.alsoRan` (#116). `src/api/adapt.ts` adapts the wire format (including
 commands that arrive as JSON Schema with `x-` annotations) to the client model and parses JSON with exact decimals.
 A command's own `hints` become `CommandMeta.hint`, per language and without falling back to the other one. A command with no members (`fields: []` beside a schema, e.g.
 `company.archive`) is read in the server's shape, so its form still sends a `commandId` (spec company-archive CA59).
 
-Routes it reads: `/contracts`, `/views`, `/companies?includeArchived=true` (company-archive CA29), `/queue`, `/me/commands`, `/queries/{name}`, `/lookup/{entity}`,
+Routes it reads: `/contracts`, `/views`, `/companies?includeArchived=true` (company-archive CA29), `/queue`, `/approvals/{approvalId}`, `/me/commands`, `/queries/{name}`, `/lookup/{entity}`,
 `/records/{entity}/{id}`, `/history/{category}/{key}`, `/explain`, `/principals/{id}`, `/home/key-figures`,
 `/reports`, `/reports/run/{code}`, `/reports/gl-detail`, `/reports/aged/{kind}`, `/reports/explain`, `/vat/periods`,
 `/vat/periods/{returnCode}/{periodStart}`, `/vat/reconciliation/{returnCode}`, `/annual-reports`,
@@ -372,7 +375,8 @@ e.g. *Created orders* / *Loodud tellimused* on a planning proposal set (spec pla
 | Path | Screen |
 |---|---|
 | `/signin`, `/signin-callback`, `/signout` | Sign-in (OIDC authorization code with PKCE; dev sign-in against the mock), callback, sign-out (revokes the refresh token, then the token service's end-session) |
-| `/` | Home: key figures (`/home/key-figures`: cash, payables, receivables, work queue, with links into reports, lists and records; link kind `page` goes to an app page by its `APP_PAGES` key, e.g. *Country pack updates* to `/setup/system`, #505), then the queue of items waiting for this person |
+| `/` | Home: key figures (`/home/key-figures`: cash, payables, receivables, work queue, with links into reports, lists and records; link kind `page` goes to an app page by its `APP_PAGES` key, e.g. *Country pack updates* to `/setup/system`, #505), then the queue of what waits for this person (`home/Queue.tsx`) |
+| `/approvals/:approvalId` | [The approval card](#the-approval-card-116): one request, what approving it does, and the answer |
 | `/commands/:name` | A command's form |
 | `/views/:id` | A grid view, or a form view; a page view redirects to its page |
 | `/records/:entity/:id` and `.../do/:command` | Record view; command on a record |
@@ -724,14 +728,17 @@ the authority) is a new filing with new ids, not the recorded one's id, which th
 
 The mock server (`mock/handlers.ts`) imitates the policy engine for persons: `policy.update` stores the company's rules,
 and an `approval-required` rule holds a matching command (exact name over `prefix.*` over `*`, the most restrictive level
-wins): the answer in the server's form and a waiting queue item titled with the command's English label. It keeps each
+wins): the answer in the server's form and a waiting queue item titled with the command's label. The agent *Intake* (token
+`dev:intake`, for accountant@dev) sends commands too, so a rule for agents holds something a person may approve. It keeps each
 executed or held command id with its company, command and payload (without provenance, keys in order), as the kernel's
 fingerprint does: another payload under it is refused `kernel.command-id-reused` by simulate and execute, a retry of a
 held one answers the same approval (`duplicate: false`), a retry of a committed one (a simulation too) the commit with
 `duplicate: true`, as the kernel says it; plans the same. `approval.approve` (never by the requester: `approval.self-approval`) runs what was held as its
 requester and commits it, so a retry is answered committed; `approval.reject` (`approval.note-required` for `other`)
 refuses every retry with `approval.rejected`; both take the item off the queue, answer `approval.not-found` and
-`approval.not-pending`, and are taken from any person (decision 13). `POST /simulate` and `POST /plans` run plans: a plan
+`approval.not-pending`, and are taken from any person (decision 13), never from the agent (`approval.person-required`). `GET
+/approvals/{approvalId}` and a simulated or executed `approval.approve` answer in the server's form (`mock/approvals.ts`), the
+effect with the approval's own step first. `POST /simulate` and `POST /plans` run plans: a plan
 with a held step waits as a whole, a retry by its plan id answers the same approval, the plan id with other steps is a
 reused id, a step id that waits in another approval is `approval.command-already-pending` (sent on its own too), and a
 plan of committed steps answers with their commit (one committed step among new ones is a reused id). Proven by
@@ -793,6 +800,61 @@ submit marks it *Required.* with the other empty required fields. A purchase lin
 names a receipt, a return or a charge; the standalone credit memo has no receipt cells (`ui.hidden` from
 `[HiddenItemMembers]`). Proven by `FormRenderer.purchaseAccount.test.tsx` and
 `FormRenderer.purchaseAccountReturnCharge.test.tsx`.
+
+## The approval card (#116)
+
+Spec [approval-review-card](../../specs/approval-review-card.md), increment A2 with its errata RVA20–RVA35. Code in
+`src/approvals/`; `/approvals/:approvalId` shows one request, what approving it does, and takes the person's answer.
+
+**The queue** (`home/Queue.tsx`) leads there. An item of the `kind` `approval` has its title, in the reader's language, as the
+link; a notice has the status *Notice*, and neither it nor a problem is a link. *From* names the person or the agent by the id
+the queue has, with whom the agent works for. Times are in the company's time zone. After an answer the person is back in
+the queue, which says once what became of the request (`Answered`, handed over in the history entry).
+
+**What the card reads.** `GET /approvals/{approvalId}` for the request, and a simulation of `approval.approve` for what
+approving it does. That is the code path of the approval itself, so the card works nothing out by itself. It asks for the
+simulation only when the person may approve and the request is not their own. Both answers are read by `parseJsonKept`
+(`api/exactJson.ts`), which keeps the type and the digits of every number. The names of people and records come from
+`GET /principals/{id}` and `GET /records/{entity}/{id}`, each read once per card.
+
+**What it shows**, from top to bottom: what is asked, by whom, for whom and when; why a person is needed; the asker's reason
+and sources; each stored command with its input (`RequestParts.tsx`); the effect, with its warnings first and then each step
+with its events, the records it saves and its journal entries (`Effect.tsx`); the actions.
+
+- Labels, the order of the members, the words of fixed values and the kind of record an id names come from the contracts of
+  the commands, events and records, which `Contracts` (`labels.ts`) indexes once per catalogue. So a new command needs
+  nothing here, and what the catalogue does not know keeps its contract name. The members of events have English labels
+  only; in Estonian they take the label of a like-named command field (RVA27).
+- What a partner module brought (`"partner": true` in the metadata) is marked as the module's, and its words are lent to
+  nothing of the product's (RVA28).
+- A text from the request is only text: `Said` sets it apart in a `<bdi>`, `visible` writes a code such as `[U+202E]` for
+  characters that hide or turn text, and nothing of it becomes markup or a link (decision 8). Long texts and lists are cut
+  behind *Show all ({count})* (`useCut`).
+
+**Approving** (`useApproval.ts`). What was seen is what is approved: *Approve* simulates once more and compares the two
+answers (`compareEffects.ts`, a pure function). When they differ in nothing but the numbers that were drawn, the card sends
+`approval.approve`. Otherwise it sends nothing and shows the new effect with a table of what changed (`ChangedTable.tsx`). A
+card has one command id for approving as long as it is open, so nothing is carried out twice; a rejection has one bound to its
+reason and note (`useBoundIds`). One thing runs at a time, also for two clicks before the page is drawn again.
+
+| The server answers the simulation or the approval with | The card |
+|---|---|
+| nothing, 429 or a 5xx | Reads the request and says where it stands; it never says that the approval failed |
+| `approval.not-pending`, or a simulation with `duplicate` true | Reads the request: approved by this person, back to the queue; else who answered it and how |
+| 401 | Signs in and comes back to the card; nothing is sent again by itself |
+| 403 | The server's text, and that the request can still be rejected |
+| `kernel.recent-sign-in-required` | The server's text, and to sign in again |
+| `company.archived` | The server's text; no actions |
+| any other refusal | *This request cannot be carried out now.* with the server's errors and *Try again*; it can still be rejected |
+
+**Rights.** The card offers what `GET /me/commands` names and otherwise shows the server's refusals; it holds no rule of its
+own. One's own request, or one's agent's, can only be withdrawn: the same `approval.reject`.
+
+**Held always**: for any order of answers, lost and late answers, repeats and other people, the stored commands commit at most
+once and never after a rejection, and the card says what the server's state is (property RV-P1,
+`ApprovalPage.lostAnswer.test.tsx`); two effects that differ in more than a drawn number are never the same (the property in
+`compareEffects.test.ts`). The scenarios are in `ApprovalPage.*.test.tsx`, over the real `HttpApiClient` and
+`test/approvalCardServer.ts`, a stand-in with the kernel's answers.
 
 ## Drafts of a form (#350)
 
@@ -868,9 +930,11 @@ knows invoices: a form view names its draft command, and the shipped view `sales
   [Modules.Reporting](Modules.Reporting.md#known-limits-and-follow-ups).
 - A list action's form shows the prefilled lines it can edit; nested lists (a proposal's cuts) are sent as prefilled
   and not shown.
-- The mock server imitates the policy engine for persons and `approval-required` only (#812); conditions, agents and
-  the auto-run levels are the real server's. The mock's dev users' tokens carry no `approval.decide`, so `GET
-  /me/commands` does not list `approval.approve` or `approval.reject` for them; the mock API takes both from any person.
+- The mock server imitates the policy engine for `approval-required` only (#812); conditions, consequence classes, commands
+  that run along and the auto-run levels are the real server's, and so is a request that approves another request.
+- The approval card does not show the dimensions of a journal line beside it; they are among the event's fields behind
+  *Details*. A change between the card's last simulation and the commit is not shown to the person (approval-review-card,
+  decision 14).
 - Custom field values are not shown on record pages; a draft's only prefill the form.
 - Command ids live in the open page or in the session's client (`useBoundIds`, `sessionBoundIds`): they do not survive
   a reload and are not shared between tabs. The annual report's filing held for approval, then the page reloaded (or

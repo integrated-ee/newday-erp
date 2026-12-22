@@ -8,8 +8,8 @@ import type { components } from './generated/reads';
  */
 export type Approval = components['schemas']['ApprovalResponse'];
 
-/** One stored command of a request, or one that runs along with them. */
-export type StoredCommand = Approval['steps'][number] | NonNullable<Approval['followUps']>[number];
+/** The address of a request's card. */
+export const approvalPath = (approvalId: string): string => `/approvals/${encodeURIComponent(approvalId)}`;
 
 /** What a simulation of `approval.approve` answers: the result as every command has it, and its steps as the server wrote them. */
 export interface SimulatedApproval {

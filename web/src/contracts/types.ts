@@ -205,6 +205,8 @@ export interface FieldGroup {
 export interface ContractSchema {
   type?: string | string[];
   format?: string;
+  /** The only values there are. */
+  enum?: string[];
   properties?: Record<string, ContractSchema>;
   items?: ContractSchema;
   'x-labels'?: Partial<LocalizedText>;
@@ -213,6 +215,8 @@ export interface ContractSchema {
   /** The entity whose record the value names. */
   'x-reference'?: string;
   'x-money'?: boolean;
+  /** The most decimals the number has. */
+  'x-scale'?: number;
   /** Null clears the stored value; without it, null leaves it as it is. */
   'x-null-clears'?: boolean;
   /** The id of the record the command creates, drawn by whoever sends it. */
@@ -223,6 +227,8 @@ export interface CommandMeta {
   /** Contract name, e.g. `customer.create`. */
   name: string;
   module: string;
+  /** A partner module brought it: its label and the names of its fields are the module's own, not the product's. */
+  partner?: boolean;
   label: LocalizedText;
   /** The command's own schema, as the metadata gives it; absent on an older server. */
   schema?: ContractSchema;
@@ -338,6 +344,8 @@ export interface EventMeta {
   name: string;
   label: LocalizedText;
   module?: string;
+  /** As in {@link CommandMeta}. */
+  partner?: boolean;
   schema?: ContractSchema;
 }
 
@@ -354,6 +362,11 @@ export interface MessageCatalog {
   values: Record<string, Record<string, Partial<LocalizedText>>>;
   /** Per scope: what it allows, in words a person understands, e.g. `setup.admin` → Company setup. */
   scopes: Record<string, Partial<LocalizedText>>;
+  /**
+   * What is called by a contract name that a text can say but the catalogue's `commands` do not list: a command nobody sends
+   * but a person approves, and the route operation that is the right to (`documents.upload-logo`, #116). Absent on an older server.
+   */
+  commands?: Record<string, LocalizedText>;
 }
 
 /** The texts of one error code. */

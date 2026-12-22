@@ -32,18 +32,15 @@ export interface EffectChange {
   after: unknown;
 }
 
-/** An {@link EffectChange} with its place as steps to walk: `['steps', 1, 'events', 0, 'data', 'dueDate']`. */
-export interface EffectDifference {
-  at: Place;
-  before: unknown;
-  after: unknown;
-}
-
+/** A place in an answer as steps to walk: `['steps', 1, 'events', 0, 'data', 'dueDate']`. */
 export type Place = readonly (string | number)[];
+
+/** An {@link EffectChange} with its place in each of the two answers; null in the one where it is missing. */
+export type EffectDifference = { before: unknown; after: unknown } & ({ was: Place; is: Place } | { was: Place; is: null } | { was: null; is: Place });
 
 /** What changed between the effect that was shown and a new one, in the answer's order; empty exactly when they are the same. */
 export function effectChanges(shown: readonly EffectStep[], now: readonly EffectStep[]): EffectChange[] {
-  return compareEffects(shown, now).map(({ at, before, after }) => ({ path: pathOf(at), before, after }));
+  return compareEffects(shown, now).map(({ was, is, before, after }) => ({ path: pathOf(is ?? was), before, after }));
 }
 
 /** True when the two effects are the same but for the numbers they drew. */
@@ -211,20 +208,20 @@ function numberKey(text: string): string {
 }
 
 /** Adds what differs between the two, each at its own place: a member or an item that only one side has, or a value. */
-function compare(before: Node | undefined, now: Node | undefined, atBefore: Place, atNow: Place, found: EffectDifference[]): void {
+function compare(before: Node | undefined, now: Node | undefined, was: Place, is: Place, found: EffectDifference[]): void {
   if (before?.key === now?.key) return;
-  if (!now) found.push({ at: atBefore, before: before!.raw, after: undefined });
-  else if (!before) found.push({ at: atNow, before: undefined, after: now.raw });
+  if (!now) found.push({ was, is: null, before: before!.raw, after: undefined });
+  else if (!before) found.push({ was: null, is, before: undefined, after: now.raw });
   else if (before.members && now.members) {
     for (const name of new Set([...now.members.keys(), ...before.members.keys()])) {
-      compare(before.members.get(name), now.members.get(name), [...atBefore, name], [...atNow, name], found);
+      compare(before.members.get(name), now.members.get(name), [...was, name], [...is, name], found);
     }
   } else if (before.items && now.items) {
     const [old, current] = [before.items, now.items];
     for (const [i, j] of align(old.length, current.length, (k, l) => costOfChange(old[k]!, current[l]!))) {
-      compare(i === null ? undefined : old[i], j === null ? undefined : current[j], [...atBefore, i ?? 0], [...atNow, j ?? 0], found);
+      compare(i === null ? undefined : old[i], j === null ? undefined : current[j], [...was, i ?? 0], [...is, j ?? 0], found);
     }
-  } else found.push({ at: atNow, before: before.raw, after: now.raw });
+  } else found.push({ was, is, before: before.raw, after: now.raw });
 }
 
 /* ---------- Which items of two lists belong together ---------- */

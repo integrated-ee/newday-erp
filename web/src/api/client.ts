@@ -1,4 +1,4 @@
-import type { CommandResult, ContractCatalog, ExplainTarget, Explanation, LocalizedText, RecordData, RecordHistory } from '../contracts/types';
+import type { ActorRef, CommandResult, ContractCatalog, ExplainTarget, Explanation, LocalizedText, RecordData, RecordHistory } from '../contracts/types';
 import type { ViewDefinition } from '../views/viewDefinition';
 import type { LookupOption } from '../widgets/types';
 
@@ -26,7 +26,8 @@ export interface QueueItem {
   title: string;
   /** Contract name of the proposed command, when it is a proposal. */
   command?: string;
-  actor: { kind: 'agent' | 'person'; name: string };
+  /** Who raised it: the principal's id, or what of the system it was. */
+  actor: { kind: ActorRef['kind']; name: string };
   /** ISO timestamp (UTC). */
   createdAt: string;
   /** `notice` is work that ran by itself (spec approval-review-card RV10). */

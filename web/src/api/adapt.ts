@@ -31,6 +31,7 @@ import type {
   RecordActionEach,
   RuleProviderMeta,
 } from '../contracts/types';
+import { isNumber, numberText } from './exactJson';
 import type { PlanOutcome } from './plans';
 
 type Json = Record<string, unknown>;
@@ -476,7 +477,8 @@ function adaptKeywords(raw: unknown): { en?: string[]; et?: string[] } | undefin
 function adaptMessages(raw: unknown): MessageCatalog | undefined {
   if (!isObject(raw)) return undefined;
   const section = <T>(value: unknown): Record<string, T> => (isObject(value) ? (value as Record<string, T>) : {});
-  return { errors: section(raw.errors), facts: section(raw.facts), values: section(raw.values), scopes: section(raw.scopes) };
+  const commands = Object.fromEntries(Object.entries(section<unknown>(raw.commands)).map(([name, label]) => [name, adaptLabel(label, name)]));
+  return { errors: section(raw.errors), facts: section(raw.facts), values: section(raw.values), scopes: section(raw.scopes), commands };
 }
 
 export function adaptQuery(raw: Json): QueryMeta {
@@ -612,6 +614,7 @@ export function adaptCatalog(raw: unknown): ContractCatalog {
             name: str(e.name) ?? '',
             label: adaptLabel(e.label ?? e.labels, str(e.name) ?? ''),
             ...(str(e.module) ? { module: str(e.module)! } : {}),
+            ...(e.partner === true ? { partner: true } : {}),
             ...(isObject(e.schema) ? { schema: e.schema as ContractSchema } : {}),
           })),
         }
@@ -666,9 +669,10 @@ function resultWarnings(body: Json): TypedError[] {
   return (Array.isArray(body.steps) ? body.steps : []).filter(isObject).flatMap((s) => typedErrors(s.warnings));
 }
 
-const decimal = (v: unknown): string => (typeof v === 'string' && v !== '' ? v : typeof v === 'number' ? String(v) : '0');
+const decimal = (v: unknown): string => (typeof v === 'string' && v !== '' ? v : isNumber(v) ? numberText(v) : '0');
 
-function adaptLine(raw: Json): JournalLine {
+/** A line of a journal entry, from an answer read in either way (`parseJsonExact`, `parseJsonKept`). */
+export function adaptLine(raw: Json): JournalLine {
   // Either debit/credit, or one signed amount (positive = debit).
   let debit = decimal(raw.debit);
   let credit = decimal(raw.credit);

@@ -93,8 +93,9 @@ const ARCHIVE = 'company.archive';
 const COMPANY_CHANGES: ReadonlySet<string> = new Set(['company.set-time-zone', ARCHIVE, 'company.unarchive']);
 
 /**
- * `client` with one addition: when a command of COMPANY_CHANGES commits, `onCompaniesChanged` runs with the command's
- * name and the company it ran in. Every other call goes to `client` unchanged.
+ * `client` with one addition: when a command of COMPANY_CHANGES commits, by itself or because a person approved it
+ * (`alsoRan`), `onCompaniesChanged` runs once with the command's name and the company it ran in: the archive's name when
+ * it is among them, as it decides where the app goes next. Every other call goes to `client` unchanged.
  */
 export function refreshingCompanies(client: ApiClient, onCompaniesChanged: (command: string, companyId: string) => void): ApiClient {
   return new Proxy(client, {
@@ -102,7 +103,8 @@ export function refreshingCompanies(client: ApiClient, onCompaniesChanged: (comm
       if (property === 'execute') {
         return async (...args: Parameters<ApiClient['execute']>) => {
           const outcome = await target.execute(...args);
-          if (COMPANY_CHANGES.has(args[0]) && outcome.status === 'committed') onCompaniesChanged(args[0], args[2]);
+          const changes = outcome.status === 'committed' ? [args[0], ...(outcome.alsoRan ?? [])].filter((command) => COMPANY_CHANGES.has(command)) : [];
+          if (changes[0] !== undefined) onCompaniesChanged(changes.includes(ARCHIVE) ? ARCHIVE : changes[0], args[2]);
           return outcome;
         };
       }
@@ -249,8 +251,9 @@ export function SessionProvider({ apiBaseUrl, children }: { apiBaseUrl: string; 
       archiveMove,
       dismissArchiveMove,
       commandLabel: (name) => {
-        const command = loaded.catalog.commands.find((c) => c.name === name);
-        return command ? text(command.label) : name;
+        const { commands, messages } = loaded.catalog;
+        const label = commands.find((c) => c.name === name)?.label ?? messages?.commands?.[name];
+        return label ? text(label) : name;
       },
       userScopes: scopes,
       // Until the company's list answers, nothing is offered (no buttons that would vanish a moment later).
