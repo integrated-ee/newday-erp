@@ -1,3 +1,4 @@
+using System.Text.Json.Serialization;
 using NewDay.Kernel;
 using NewDay.Modules.Finance;
 
@@ -77,6 +78,12 @@ public sealed record SalesLine(
 /// its number of series <see cref="SalesNumberSeries.Invoice"/>, which stays its key; the issued number is what the customer
 /// received, so the record, the lists, the PDF and the tax return annexes show it.
 /// </param>
+/// <param name="DraftId">
+/// The invoice draft this posting closes in the same commit (docs/specs/sales-invoice-drafts.md decision 4), or null. The
+/// invoice is posted from this command's content, not the draft's. Left out of the canonical JSON while null, so the
+/// fingerprint of a posting without a draft does not change (decision 18).
+/// </param>
+/// <param name="DraftVersion">The version of the draft the caller saw; required with <paramref name="DraftId"/>, ignored without it.</param>
 [ContractName("sales.post-invoice")]
 [Keywords("en", "invoice", "new invoice", "bill customer")]
 [Keywords("et", "arve", "müügiarve", "uus arve", "arve koostamine")]
@@ -94,7 +101,11 @@ public sealed record PostSalesInvoice(
     [Label("en", "Reference"), Label("et", "Viide")] string? Reference = null,
     [Label("en", "Quote"), Label("et", "Pakkumine"), Reference("sales-quote")] Guid? QuoteId = null,
     [AgentVisible("custom field values a principal of the company entered")] [UnattributedPersonalData("custom field values (spec slice-4/custom-fields): JSON values the company defines, so they can hold a person's data, but the inventory does not walk them yet; erasure and export do not reach them (a later increment)")] [Label("en", "Custom fields"), Label("et", "Lisaväljad"), CustomFields("sales-invoice")] CustomValues? Custom = null,
-    [Label("en", "Issued no."), Label("et", "Väljastatud nr"), Hint("en", "The number the invoice was issued under elsewhere (e.g. in the system it is migrated from); unique in the company. Left empty, the invoice is issued under its own number."), Hint("et", "Number, millega arve on mujal väljastatud (nt süsteemis, kust see üle tuuakse); ettevõttes unikaalne. Tühjaks jättes väljastatakse arve tema enda numbriga.")] string? IssuedNo = null) : Command(CommandId);
+    [Label("en", "Issued no."), Label("et", "Väljastatud nr"), Hint("en", "The number the invoice was issued under elsewhere (e.g. in the system it is migrated from); unique in the company. Left empty, the invoice is issued under its own number."), Hint("et", "Number, millega arve on mujal väljastatud (nt süsteemis, kust see üle tuuakse); ettevõttes unikaalne. Tühjaks jättes väljastatakse arve tema enda numbriga.")] string? IssuedNo = null,
+    [Hidden, Label("en", "Draft"), Label("et", "Mustand"), Reference(SalesReadNames.InvoiceDraft), Hint("en", "The invoice draft this posting closes; optional."), Hint("et", "Arve mustand, mille see kinnitamine sulgeb; valikuline.")]
+    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] Guid? DraftId = null,
+    [Hidden, Label("en", "Draft version"), Label("et", "Mustandi versioon"), Hint("en", "The version the draft's record read returned; required with the draft."), Hint("et", "Versioon, mille mustandi kirje lugemine andis; mustandi korral kohustuslik.")]
+    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] long? DraftVersion = null) : Command(CommandId);
 
 /// <summary>
 /// Credits a posted sales invoice in full (the compensating command of <see cref="PostSalesInvoice"/>):

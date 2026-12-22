@@ -44,15 +44,21 @@ export function landingAfterCommit(
   const target = (origin && !drew && targets.find((x) => x.entity === origin.entity && x.id === origin.id)) || targets[0];
   if (!target) return null;
   const number = result.numbers.find((n) => !n.preview)?.number;
-  const notice: LocalizedText = !number
-    ? { en: 'Saved', et: 'Salvestatud' }
-    : result.journalLines.length > 0
-      ? { en: `Posted ${number}`, et: `Kinnitatud ${number}` }
-      : { en: `Saved ${number}`, et: `Salvestatud ${number}` };
+  if (!number) return savedLanding(target.entity, target.id);
+  const notice: LocalizedText =
+    result.journalLines.length > 0 ? { en: `Posted ${number}`, et: `Kinnitatud ${number}` } : { en: `Saved ${number}`, et: `Salvestatud ${number}` };
+  return { ...savedLanding(target.entity, target.id), notice };
+}
+
+/**
+ * The landing on a record with `Saved` / `Salvestatud`: a commit that drew no number, and a draft saved unchanged, which
+ * lands on the draft it was opened from although its commit has no events (spec sales-invoice-drafts, Web, DR74a).
+ */
+export function savedLanding(entity: string, id: string): CommitLanding {
   return {
-    entity: target.entity,
-    id: target.id,
-    path: `/records/${encodeURIComponent(target.entity)}/${encodeURIComponent(target.id)}`,
-    notice,
+    entity,
+    id,
+    path: `/records/${encodeURIComponent(entity)}/${encodeURIComponent(id)}`,
+    notice: { en: 'Saved', et: 'Salvestatud' },
   };
 }
