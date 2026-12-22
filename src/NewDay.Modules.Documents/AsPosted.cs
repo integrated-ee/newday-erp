@@ -73,6 +73,7 @@ public sealed record TaxCategoryText(
 /// <param name="DocumentNo">The document number.</param>
 /// <param name="Seller">The seller at posting.</param>
 /// <param name="TaxCategories">The texts of each distinct tax category of the document's tax lines, in order of first appearance.</param>
+/// <param name="Logo">The company's logo at posting, or null without one and in events stored before #503.</param>
 [ContractName("documents.document-issued")]
 [Label("en", "Document issued")]
 [Label("et", "Dokument väljastatud")]
@@ -80,7 +81,8 @@ public sealed record DocumentIssued(
     [Label("en", "Document type"), Label("et", "Dokumendi liik")] string DocumentType,
     [Label("en", "Document no."), Label("et", "Dokumendi nr")] string DocumentNo,
     [Label("en", "Seller"), Label("et", "Müüja")] SellerSnapshot Seller,
-    [Label("en", "Tax categories"), Label("et", "Maksukategooriad")] IReadOnlyList<TaxCategoryText> TaxCategories) : Event;
+    [Label("en", "Tax categories"), Label("et", "Maksukategooriad")] IReadOnlyList<TaxCategoryText> TaxCategories,
+    [Label("en", "Logo"), Label("et", "Logo")] IssuedLogo? Logo = null) : Event;
 
 /// <summary>The issue snapshot's seller from the finance seller read (spec seller-master-data decision 6).</summary>
 public static class SellerSnapshots
@@ -109,7 +111,7 @@ public static class SellerSnapshots
 
 /// <summary>
 /// Takes the issue snapshot of a posted sales invoice or credit memo in the posting's own decision (spec
-/// <c>docs/specs/documents-as-posted.md</c> Decisions 1 and 2): the company, its seller details (spec seller-master-data) and the document's
+/// <c>docs/specs/documents-as-posted.md</c> Decisions 1 and 2): the company, its seller details (spec seller-master-data), its logo (#503) and the document's
 /// tax categories are read through the posting's read context, so the reads are recorded (a change between phase 1
 /// and phase 2 reruns the posting), a change earlier in the same plan is what the document names, and simulate shows
 /// the same snapshot. Pure.
@@ -139,7 +141,10 @@ internal static class DocumentIssues
             }
         }
 
-        var issued = new DocumentIssued(documentType, documentNo, seller, texts);
+        // The logo as a reference, never its bytes: the render worker loads them (spec invoice-logo-and-address B8, B9).
+        var logo = reads.Get<CompanyLogoState>(DocumentStreams.CompanyLogo(company))?.Logo;
+        var issued = new DocumentIssued(
+            documentType, documentNo, seller, texts, logo is null ? null : new IssuedLogo(logo.Sha256, logo.Length, logo.MediaType));
         return new Contribution([new EmittedEvent(DocumentStreams.Issued(company, documentType, documentNo), issued)], [], []);
     }
 
@@ -181,12 +186,14 @@ public static partial class SalesDocumentModels
     /// <param name="company">The company, for its base currency and precision only.</param>
     /// <param name="paymentReference">The payment reference issued for the invoice, or null.</param>
     /// <param name="currencyDecimals">The invoice currency's precision; null for the base currency's when the invoice is in it, else 2.</param>
+    /// <param name="logo">The logo's whole <c>data:</c> URI, or null.</param>
     public static SalesInvoiceDocument Invoice(
         SalesInvoicePosted invoice,
         DocumentIssued issued,
         CompanyState company,
         string? paymentReference,
-        int? currencyDecimals = null)
+        int? currencyDecimals = null,
+        string? logo = null)
     {
         ArgumentNullException.ThrowIfNull(invoice);
         ArgumentNullException.ThrowIfNull(issued);
@@ -205,7 +212,7 @@ public static partial class SalesDocumentModels
             invoice.ExchangeRate,
             Text(invoice.Reference),
             Text(paymentReference),
-            Company(issued.Seller),
+            Company(issued.Seller, logo),
             Party(invoice.CustomerId, invoice.CustomerName, invoice.Customer),
             Lines(invoice.Lines, 1m),
             taxLines,
@@ -221,12 +228,14 @@ public static partial class SalesDocumentModels
     /// <param name="issued">The credit memo's issue snapshot.</param>
     /// <param name="company">The company, for its base currency and precision only.</param>
     /// <param name="currencyDecimals">The currency's precision; null for the base currency's when the credit memo is in it, else 2.</param>
+    /// <param name="logo">The logo's whole <c>data:</c> URI, or null.</param>
     public static SalesCreditMemoDocument CreditMemo(
         SalesCreditMemoPosted creditMemo,
         SalesInvoicePosted? creditedInvoice,
         DocumentIssued issued,
         CompanyState company,
-        int? currencyDecimals = null)
+        int? currencyDecimals = null,
+        string? logo = null)
     {
         ArgumentNullException.ThrowIfNull(creditMemo);
         ArgumentNullException.ThrowIfNull(issued);
@@ -249,7 +258,7 @@ public static partial class SalesDocumentModels
             creditMemo.Currency,
             company.BaseCurrency,
             creditMemo.ExchangeRate,
-            Company(issued.Seller),
+            Company(issued.Seller, logo),
             Party(creditMemo.CustomerId, creditMemo.CustomerName, creditMemo.Customer),
             Lines(creditMemo.Lines, sign),
             taxLines,
@@ -264,7 +273,7 @@ public static partial class SalesDocumentModels
             company.BaseCurrencyDecimals);
     }
 
-    private static DocumentCompany Company(SellerSnapshot seller) => new(
+    private static DocumentCompany Company(SellerSnapshot seller, string? logo) => new(
         seller.Name,
         Text(seller.RegistrationNumber),
         Text(seller.VatNumber),
@@ -272,7 +281,8 @@ public static partial class SalesDocumentModels
         Text(seller.Email),
         Text(seller.Phone),
         Text(seller.Website),
-        [.. seller.BankAccounts.Select(a => new DocumentBankAccount(a.Iban, Text(a.BankName), Text(a.Bic)))]);
+        [.. seller.BankAccounts.Select(a => new DocumentBankAccount(a.Iban, Text(a.BankName), Text(a.Bic)))],
+        logo);
 
     /// <summary>The snapshot's tax texts by code (the first one of a code).</summary>
     private static Dictionary<string, (string Name, string? Note)> Texts(DocumentIssued issued)
