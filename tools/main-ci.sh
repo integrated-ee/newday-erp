@@ -13,6 +13,13 @@
 # 10-minute budget, measured alone; run side by side they share the machine), on a clean detached worktree of the same commit, log in
 # ~/.newday-ci/<sha>-standard-run.log. It is not part of fast CI; a failure makes the batch run FAILED.
 #
+# Before the timed runs it reads the machine's load (#916, after #902: DD114 took 23 minutes under a load of 45 to 100
+# on 10 cores and 6 minutes on a quiet machine). When the 1-minute load average is above MAIN_CI_MAX_LOAD (default:
+# the number of cores) it warns and waits for the load to fall, reading it every MAIN_CI_LOAD_POLL seconds (default
+# 30), up to MAIN_CI_LOAD_WAIT seconds (default 1800, half an hour). Then the runs start whatever the load: it never
+# skips a run and never changes their 10-minute limits. The load goes in the standard run's log and summary, and each
+# timed test prints the load during its own run. A system that gives no load average starts them at once.
+#
 # Usage: tools/main-ci.sh [--no-status]
 set -euo pipefail
 unset NEWDAY_SKIP_POSTGRES_TESTS # a full run never skips PostgreSQL tests
@@ -20,6 +27,27 @@ case "${1:-}" in
   ""|--no-status) ;;
   *) echo "usage: main-ci.sh [--no-status]" >&2; exit 2 ;;
 esac
+# The load the timed runs wait for, checked before the full run so that a wrong setting does not cost one.
+cores=$(getconf _NPROCESSORS_ONLN 2>/dev/null || sysctl -n hw.ncpu 2>/dev/null || nproc 2>/dev/null || echo "${NUMBER_OF_PROCESSORS:-1}")
+case "$cores" in ""|*[!0-9]*) cores=1 ;; esac
+max_load=${MAIN_CI_MAX_LOAD:-$cores}
+load_wait=${MAIN_CI_LOAD_WAIT:-1800}
+load_poll=${MAIN_CI_LOAD_POLL:-30}
+case "$max_load" in
+  ""|.|*[!0-9.]*|*.*.*) echo "main-ci: MAIN_CI_MAX_LOAD must be a number such as 10 or 7.5, not '$max_load'" >&2; exit 2 ;;
+esac
+case "$load_wait" in
+  ""|*[!0-9]*) echo "main-ci: MAIN_CI_LOAD_WAIT must be a whole number of seconds, not '$load_wait'" >&2; exit 2 ;;
+esac
+case "$load_poll" in
+  ""|*[!0-9]*) echo "main-ci: MAIN_CI_LOAD_POLL must be a whole number of seconds above 0, not '$load_poll'" >&2; exit 2 ;;
+esac
+load_wait=$((10#$load_wait))
+load_poll=$((10#$load_poll))
+if [ "$load_poll" -eq 0 ]; then
+  echo "main-ci: MAIN_CI_LOAD_POLL must be a whole number of seconds above 0, not '${MAIN_CI_LOAD_POLL:-}'" >&2
+  exit 2
+fi
 here=$(cd "$(dirname "$0")" && pwd)
 home_dir="$HOME/.newday-ci"
 mkdir -p "$home_dir"
@@ -48,14 +76,76 @@ esac
 
 # The demo data standard run (DD40-DD60), after the full run so that only one heavy run uses the machine at a time.
 standard_log="$home_dir/$sha-standard-run.log"
+: > "$standard_log"
+say() { echo "main-ci: $*"; echo "main-ci: $*" >> "$standard_log"; }
+warn() { echo "main-ci: warning: $*" >&2; echo "main-ci: warning: $*" >> "$standard_log"; }
+
+# The 1-minute load average now (sysctl on macOS, /proc/loadavg on Linux); nothing where the system gives none.
+load_now() {
+  local out
+  if out=$(sysctl -n vm.loadavg 2>/dev/null); then
+    out=$(echo "$out" | tr -d '{}' | awk '{ print $1 }')
+  elif [ -r /proc/loadavg ]; then
+    out=$(awk '{ print $1 }' /proc/loadavg)
+  else
+    out=""
+  fi
+  case "$out" in
+    ""|.|*[!0-9.]*) ;;
+    *) echo "$out" ;;
+  esac
+}
+above() { awk -v load="$1" -v most="$max_load" 'BEGIN { exit !(load + 0 > most + 0) }'; }
+
+# Waits up to load_wait seconds for the load to be at most max_load; never fails, never skips. Sets load_note.
+wait_for_quiet() {
+  local load waited=0 step
+  load=$(load_now)
+  if [ -z "$load" ]; then
+    say "this system gives no load average; the timed runs start without waiting for a quiet machine"
+    load_note="no load average on this system"
+    return 0
+  fi
+  if ! above "$load"; then
+    say "machine load $load (1-minute average) on $cores cores, at most $max_load; the timed runs start"
+    load_note="started at load $load on $cores cores"
+    return 0
+  fi
+  warn "machine load $load (1-minute average) on $cores cores is above $max_load; the timed runs (10 minutes each) can fail on a loaded machine (#902). Waiting up to ${load_wait}s for it to fall, reading it every ${load_poll}s"
+  while [ "$waited" -lt "$load_wait" ]; do
+    step=$load_poll
+    if [ "$step" -gt $((load_wait - waited)) ]; then
+      step=$((load_wait - waited))
+    fi
+    sleep "$step"
+    waited=$((waited + step))
+    load=$(load_now)
+    if [ -z "$load" ]; then
+      say "the machine's load could not be read after ${waited}s; the timed runs start"
+      load_note="started after waiting ${waited}s, the load no longer read"
+      return 0
+    fi
+    if ! above "$load"; then
+      say "machine load $load after ${waited}s, at most $max_load; the timed runs start"
+      load_note="started at load $load on $cores cores after waiting ${waited}s"
+      return 0
+    fi
+  done
+  warn "machine load still $load after ${waited}s, above $max_load; the timed runs start anyway, their limits unchanged. If one fails, compare the load each test printed in $standard_log"
+  load_note="started at load $load on $cores cores, above $max_load after waiting ${waited}s"
+}
+load_note=""
+wait_for_quiet
+
 standard_dir=$(mktemp -d "${TMPDIR:-/tmp}/main-ci-standard.XXXXXX")
 trap 'rm -f "$script"; git -C "$here" worktree remove --force "$standard_dir" >/dev/null 2>&1 || true; rm -rf "$standard_dir"' EXIT
 if git -C "$here" worktree add -q --detach "$standard_dir" "$sha" \
   && (cd "$standard_dir" && NEWDAY_PERFORMANCE=1 dotnet test tests/NewDay.DemoData.Tests --filter "Category=Performance" \
-    --logger "console;verbosity=detailed" -- xUnit.ParallelizeTestCollections=false) > "$standard_log" 2>&1; then
-  echo "main-ci: demo data standard run passed ($(grep -o 'DD60 standard run on local: [^,]*' "$standard_log" | head -1), log $standard_log)"
+    --logger "console;verbosity=detailed" -- xUnit.ParallelizeTestCollections=false) >> "$standard_log" 2>&1; then
+  times=$(grep -oE 'DD[0-9]+ standard [a-z ]*run on local: [^,]*' "$standard_log" | awk '!seen[$0]++ { printf "%s%s", (n++ ? "; " : ""), $0 }' || true)
+  echo "main-ci: demo data standard run passed (${times:-no times printed}; $load_note; log $standard_log)"
 else
-  echo "main-ci: demo data standard run FAILED (log $standard_log)" >&2
+  echo "main-ci: demo data standard run FAILED ($load_note; log $standard_log)" >&2
   result=FAILED
 fi
 took=$(($(date +%s) - start))

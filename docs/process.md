@@ -97,6 +97,12 @@ runs at a time, so it is no longer run on every PR head.
   new merges (at night about 01:00 and 06:00), with no other heavy run on the machine. The
   orchestrator starts it at those times; nothing schedules it automatically. It appends the
   result to `~/.newday-ci/main-green.txt`. A failure is bisected to the merges since the last green run.
+  Before the timed demo data runs (DD60, DD99, DD114, 10 minutes each) it reads the machine's load
+  (#916): above the number of cores (1-minute average; `MAIN_CI_MAX_LOAD`) it warns and waits up
+  to 30 minutes (`MAIN_CI_LOAD_WAIT`, in seconds) for the load to fall, then runs them anyway. It
+  never skips them and never changes their limits; the load goes in their log and summary, and each
+  test prints its stages' times and the load during its run, so that a slow run can be told from
+  a loaded machine (DD114 took 23 minutes under a load of 45 to 100 on 10 cores, 6 quiet, #902).
 - **A red main is fixed first.** When the scheduled run fails, nothing else merges until a fix is
   merged and `tools/main-ci.sh` passes again.
 - **Test projects at a time (#802).** `local-ci.sh` runs one test project per 8 GB of memory (at most one per core,
