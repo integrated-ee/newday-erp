@@ -42,29 +42,6 @@ public static class InventoryServer
     /// <summary>The default wait between passes over the pending items.</summary>
     public static readonly TimeSpan DefaultPendingPassInterval = TimeSpan.FromMinutes(15);
 
-    /// <summary>
-    /// The wait between passes that <paramref name="key"/> sets: zero for no pass, or from 100 ms to one day. A longer or
-    /// shorter one would end the passes, or keep them from starting, without a word: no timer takes 60 days, and that is
-    /// what <c>60</c> means.
-    /// </summary>
-    /// <param name="configuration">The host's configuration.</param>
-    /// <param name="key">The setting.</param>
-    /// <param name="notSet">The wait when it is not set.</param>
-    /// <exception cref="InvalidOperationException">The setting has another value; the message names it.</exception>
-    internal static TimeSpan PassInterval(IConfiguration? configuration, string key, TimeSpan notSet)
-    {
-        if (configuration?[key] is not { Length: > 0 } text)
-        {
-            return notSet;
-        }
-
-        return TimeSpan.TryParse(text, System.Globalization.CultureInfo.InvariantCulture, out var interval)
-            && (interval == TimeSpan.Zero || (interval >= TimeSpan.FromMilliseconds(100) && interval <= TimeSpan.FromDays(1)))
-            ? interval
-            : throw new InvalidOperationException(
-                $"{key} must be 0 for no pass, or a time from 00:00:00.100 to 1.00:00:00, for example 00:15:00 for 15 minutes, not '{text}'. A number alone counts days.");
-    }
-
     /// <summary>Registers the costing service when the PostgreSQL kernel runs.</summary>
     /// <param name="services">The services.</param>
     /// <param name="context">The host context.</param>
@@ -97,8 +74,8 @@ internal sealed partial class CostingService(IServiceProvider services, ILogger<
     public const int TransientAttempts = 3;
 
     /// <summary>The waits between the passes. They are read when the host makes this service, so a wrong one keeps the server from starting.</summary>
-    private readonly TimeSpan _cyclePass = InventoryServer.PassInterval(services.GetService<IConfiguration>(), InventoryServer.CyclePassIntervalKey, InventoryServer.DefaultCyclePassInterval);
-    private readonly TimeSpan _pendingPass = InventoryServer.PassInterval(services.GetService<IConfiguration>(), InventoryServer.PendingPassIntervalKey, InventoryServer.DefaultPendingPassInterval);
+    private readonly TimeSpan _cyclePass = PassInterval.Of(services.GetService<IConfiguration>(), InventoryServer.CyclePassIntervalKey, InventoryServer.DefaultCyclePassInterval);
+    private readonly TimeSpan _pendingPass = PassInterval.Of(services.GetService<IConfiguration>(), InventoryServer.PendingPassIntervalKey, InventoryServer.DefaultPendingPassInterval);
 
     private readonly ConcurrentDictionary<TenantId, CostingWorker> _workers = new();
 

@@ -271,11 +271,12 @@ The hosted `CostingService` also runs the period-end cycle settlement pass (`Cos
 host's `TimeProvider` (see [Modules.Inventory](Modules.Inventory.md), "Cyclic production contracts").
 The same service tries the items and locations whose costs are pending, at the start and then every
 `Costing:PendingPassInterval` (#924; default 15 minutes, zero turns it off, also at the start), for the companies of the
-tenants the `TenancyGuard` serves (see [Modules.Inventory](Modules.Inventory.md), "Workers and integrations"). Each of these
-two intervals is zero or from 100 ms to one day; any other value stops start-up.
+tenants the `TenancyGuard` serves (see [Modules.Inventory](Modules.Inventory.md), "Workers and integrations").
 The hosted `ProductionCostingService` likewise runs the period-end variance pass (#597;
 `ProductionCosting:PeriodEndPassInterval`, default 15 minutes, zero turns it off; see
 [Modules.Manufacturing](Modules.Manufacturing.md), "The period-end variance pass").
+Each of these three intervals is zero or from 100 ms to one day. The services read them with `PassInterval.Of` when the host
+makes them, so with any other value the server does not start, and the failure names the setting (#924, #951).
 
 ## Identity and access
 
