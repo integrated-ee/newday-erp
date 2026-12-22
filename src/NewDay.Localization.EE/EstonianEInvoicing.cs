@@ -11,6 +11,9 @@ namespace NewDay.Localization.EE;
 /// The Estonian e-invoice standard e-arve 1.2 (EVS 923, aligned with EN 16931) as a format (spec e-invoicing §9,
 /// N66–N71): <c>E_Invoice</c> with one <c>Invoice</c>, a header and a footer; the PDF is not embedded (the operator
 /// carries it in its own field). Credit notes are written as type CRE with negative amounts and TotalToPay 0.00.
+/// A party's <c>LegalAddress</c> is written only when its street and city are known, and <c>PayToAccount</c>, which
+/// the schema requires, from the first payment account, a credit note's too (spec e-invoice-channel-seams decisions 25
+/// and 30, #339): a model without any account is refused (E-ARVE-02).
 /// Parsing refuses DTDs and files with more than one invoice, and drops free text that is not a field.
 /// </summary>
 public sealed class EArveFormat : IEInvoiceFormat
@@ -67,6 +70,21 @@ public sealed class EArveFormat : IEInvoiceFormat
         if (string.IsNullOrWhiteSpace(invoice.Seller.RegistrationNumber))
         {
             errors.Add(new TypedError(EInvoiceErrors.BusinessRule, "E-ARVE-01: e-arve needs the seller's registry code (sellerRegnumber).", "invoice.seller.registrationNumber", "E-ARVE-01"));
+        }
+
+        // The schema requires PayToAccount in every file, a credit note's too (e-invoice-channel-seams decision 30). The
+        // accounts come from the seller details the document was posted with, which stay as they were: only documents
+        // posted after the company details name an account carry it.
+        if (invoice.PaymentAccounts.Count == 0)
+        {
+            errors.Add(new TypedError(
+                EInvoiceErrors.BusinessRule,
+                "E-ARVE-02: e-arve needs the seller's bank account to pay to (PayToAccount).",
+                "invoice.paymentAccounts",
+                "E-ARVE-02",
+                new SuggestedCommand(
+                    ContractNameAttribute.Of(typeof(global::NewDay.Modules.Finance.SetCompanyDetails))!,
+                    "Create the bank account and name it in the company details; documents posted from then on carry it.")));
         }
 
         errors.AddRange(EInvoiceXml.CheckText(invoice, XmlTextRule));
@@ -132,6 +150,8 @@ public sealed class EArveFormat : IEInvoiceFormat
                     new XElement("PaymentTotalSum", Amount(toPay)),
                     new XElement("PayerName", invoice.Buyer.Name),
                     new XElement("PaymentId", invoice.Number),
+
+                    // Required by the schema, right before PayToName; without an account Validate refuses (E-ARVE-02).
                     account is null ? null : new XElement("PayToAccount", account.Iban),
                     new XElement("PayToName", invoice.Seller.Name))),
             new XElement(
@@ -283,21 +303,28 @@ public sealed class EArveFormat : IEInvoiceFormat
         new XElement("Name", party.Name),
         party.RegistrationNumber is { } registration ? new XElement("RegNumber", registration) : null,
         party.VatNumber is { } vat ? new XElement("VATRegNumber", vat) : null,
-        party.Address is { } address
-            ? new XElement(
-                "ContactData",
-                new XElement(
-                    "LegalAddress",
-                    address.Line1 is { } line ? new XElement("PostalAddress1", line) : null,
-                    address.City is { } city ? new XElement("City", city) : null,
-                    address.PostalCode is { } postal ? new XElement("PostalCode", postal) : null,
-                    new XElement("Country", address.CountryCode)))
-            : null,
+        LegalAddress(party.Address) is { } address ? new XElement("ContactData", address) : null,
         accounts.Select(a => new XElement(
             "AccountInfo",
             new XElement("AccountNumber", a.Iban),
             new XElement("IBAN", a.Iban),
             a.Bic is { } bic ? new XElement("BIC", bic) : null)));
+
+    /// <summary>
+    /// A party's <c>LegalAddress</c> (e-invoice-channel-seams decision 25, #339): written only when both the street
+    /// (<c>PostalAddress1</c>) and the city are known, as the schema requires both; a blank one is not known. Otherwise
+    /// null, so the party has no <c>ContactData</c> at all: no city is invented, and nothing is refused (the PDF still
+    /// shows the address).
+    /// </summary>
+    private static XElement? LegalAddress(EInvoiceAddress? address) =>
+        address is { Line1: { } line, City: { } city } && !string.IsNullOrWhiteSpace(line) && !string.IsNullOrWhiteSpace(city)
+            ? new XElement(
+                "LegalAddress",
+                new XElement("PostalAddress1", line),
+                new XElement("City", city),
+                address.PostalCode is { } postal ? new XElement("PostalCode", postal) : null,
+                new XElement("Country", address.CountryCode))
+            : null;
 
     private static XElement Item(EInvoiceLine line, decimal sign)
     {

@@ -135,7 +135,7 @@ public sealed class PlanningPlanHostTests(Postgres postgres) : IClassFixture<Pos
             http,
             NullLoggerFactory.Instance,
             ownsHttpClient: true);
-        await using var mcp = await McpClient.CreateAsync(transport, null, null, Ct);
+        await using var mcp = await McpClient.CreateAsync(transport, McpTestOptions.Client(), null, Ct);
 
         var tools = (await mcp.ListToolsAsync(new ListToolsRequestParams(), Ct)).Tools;
         var tool = tools.SingleOrDefault(t => t.Name == "planning_plan")
