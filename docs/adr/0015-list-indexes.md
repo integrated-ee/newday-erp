@@ -57,9 +57,9 @@ orchestrator under the delegation of 5 Nov (logged on #194); Villem reviews them
    and every index (L7), exactly as a changed fold does. **Adding, changing or removing an index or a synchronous
    projection needs a deploy without mixed versions**: an old kernel still running beside a new one keeps writing
    entries by its own definition (or none), and a kernel that does not know an index deletes its entries when it
-   starts. **Size:** the first-use build holds the states of a category (and, for a new synchronous projection, the
-   whole event log) in memory and inserts the entries in one statement, inside one transaction that keeps commits
-   waiting; that is fine for today's tenants, and a large tenant needs a batched build (follow-up).
+   starts. **Size:** the first-use build reads the states of a category and writes their entries 1,000 states
+   at a time (since #122), inside one transaction that keeps commits waiting; the fold of a new synchronous projection
+   still holds the whole event log in memory.
 5. **Order is code point order** (`ListIndexOrder`): the UTF-8 byte order of PostgreSQL's `COLLATE "C"`, so both
    kernels give identical pages and cursors (L9). It equals ordinal order except that characters above U+FFFF sort
    after U+E000–U+FFFF. Rows of equal sort key are ordered by stream key; descending reverses both.
@@ -103,3 +103,14 @@ orchestrator under the delegation of 5 Nov (logged on #194); Villem reviews them
     builds the run list (item 4), so the history shows at once; the schema 4 migration drops the orphaned
     `schedule.runs` rows. `schedule.list`, the setup lookups and the tenant-wide `company.list` still read their small
     categories whole.
+
+## Amendment for the global search (#122)
+
+Spec `docs/specs/global-search.md`, decisions 1 and 3.
+
+13. **The name prefix `search.` is the kernel's.** A module declares a search source (`IModuleBuilder.Search`), and the
+    kernel registers the list index `search.{entity}` over the source's category and builds its entries from the source's
+    card. The catalog refuses a module's own list index with that prefix. The definition version of such an index is
+    `GlobalSearch.LayoutVersion × 1000 + version of the source`, so a change of the layout or of the card rebuilds it at
+    the next start (item 4); a source's version is 1 to 999, so it never reaches the next layout's. At a rebuild a state
+    whose entries would hold a person's text is left out of that index and logged; start goes on.
