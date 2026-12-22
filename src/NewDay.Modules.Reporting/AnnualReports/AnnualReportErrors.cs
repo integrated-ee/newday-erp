@@ -118,7 +118,11 @@ public static class AnnualReportErrors
     [NextStep("et", "Kontrolli vastavusi ja sisestatud võrdlusandmeid.")]
     public const string CheckFailed = "annual-report.check-failed";
 
-    /// <summary>Someone other than a person records a filing. No field, rule <c>file-by-person</c>, no args.</summary>
+    /// <summary>
+    /// Someone other than a person signed in now records a filing: the kernel's refusal of
+    /// <c>annual-report.record-filing</c> (<see cref="RequiresSignedInPersonAttribute"/>, #813). No field, rule
+    /// <c>file-by-person</c>, no args.
+    /// </summary>
     [Text("en", "Only a signed-in person can record that an annual report was filed.")]
     [Text("et", "Majandusaasta aruande saab esitatuks märkida ainult sisse loginud inimene.")]
     [NextStep("en", "Ask a person with the right to file annual reports to record it.")]
