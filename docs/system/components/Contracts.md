@@ -290,8 +290,8 @@ read tool and needs no entry.
 ## Workers and integrations
 
 None. The web app consumes the output: `web/scripts/generate-contracts.mjs` turns `contracts/openapi.json` into
-`web/src/api/generated/openapi.ts`, and `tools/system-docs.py` turns `contracts/ui-metadata.json` into
-[reference](../reference/README.md).
+`web/src/api/generated/openapi.ts` (the module routes) and `reads.ts` (the generic reads it names), and
+`tools/system-docs.py` turns `contracts/ui-metadata.json` into [reference](../reference/README.md).
 
 ## Invariants
 
