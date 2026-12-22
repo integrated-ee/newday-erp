@@ -395,6 +395,16 @@ internal static partial class PersonalDataRules
         }
     }
 
+    /// <summary>
+    /// The refusal of a card that returns a personal term although its source does not declare them
+    /// (<see cref="SearchDefinition.PersonalTerms"/>): the search would never read that term's group, so the record would be
+    /// missing from the answer without a sign.
+    /// </summary>
+    public static TypedError UndeclaredSearchTerm(StreamId stream, string index) => new(
+        PersonalDataErrorCodes.InListIndex,
+        $"Search index '{index}' cannot list {stream}: the card has a personal term, but its search source does not declare personal terms.",
+        rule: "no-personal-data-in-list-indexes");
+
     /// <summary>The labels of the search indexes' partitions, which are not a person's text (GS45).</summary>
     [System.Text.RegularExpressions.GeneratedRegex(@"\|(?:codes|starts|words)$", System.Text.RegularExpressions.RegexOptions.CultureInvariant)]
     private static partial System.Text.RegularExpressions.Regex SearchLabel();

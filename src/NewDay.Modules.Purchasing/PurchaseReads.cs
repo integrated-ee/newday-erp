@@ -113,6 +113,7 @@ internal static class PurchaseReads
                 (stream, s) => Reversible(s) ? ListKeys.PersonalLookup(ListKeys.Company(stream), ListKeys.Number(s.CreditMemo.No), CreditMemoOption(s)) : [])
             .Search(SearchDefinition.For<VendorState>(PurchaseReadNames.Vendor, PurchaseStreams.VendorCategory, VendorSearchVersion, (_, v) => VendorCard(v)) with
             {
+                PersonalTerms = true,
                 Exact = (scope, text, cancellationToken) => PartyNumberIndex.FindAsync(PurchaseStreams.VendorNumberIndexCategory, scope, text, PurchaseStreams.Vendor, cancellationToken),
             })
             .RecordRead(RecordReadDefinition.For<VendorView>(PurchaseReadNames.Vendor, PurchaseStreams.VendorCategory, ReadVendorAsync) with

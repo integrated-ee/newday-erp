@@ -32,13 +32,13 @@ public sealed record SearchReadInput(
     [property: Range(1, GlobalSearch.MaxLimit)] [Hint("en", "Hits per record type, 1 to 20 (default 5).")] int? Limit);
 
 /// <summary>The answer of a search.</summary>
-/// <param name="Groups">The record types with hits, best first.</param>
+/// <param name="Groups">The record types with hits, best first, then those whose search stopped without one.</param>
 public sealed record SearchResponse(IReadOnlyList<SearchGroup> Groups);
 
 /// <summary>The hits of one record type.</summary>
 /// <param name="Entity">The record type.</param>
-/// <param name="Hits">The hits, best first.</param>
-/// <param name="More">True when the type holds more.</param>
+/// <param name="Hits">The hits, best first; none when the search of the type stopped before it found one.</param>
+/// <param name="More">True when the type may hold more than the hits.</param>
 public sealed record SearchGroup(string Entity, IReadOnlyList<SearchHit> Hits, bool More);
 
 /// <summary>A record found.</summary>

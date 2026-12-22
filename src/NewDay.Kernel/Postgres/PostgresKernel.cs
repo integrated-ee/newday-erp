@@ -1343,7 +1343,7 @@ public sealed partial class PostgresKernel : IKernel, IPlanLimits, IKernelHistor
     private static readonly Action<ILogger, string, StreamId, Exception?> LogLeftOutOfSearch = LoggerMessage.Define<string, StreamId>(
         LogLevel.Error,
         new EventId(4, "LeftOutOfSearchIndex"),
-        "Rebuilding {Index}: {Stream} is left out, because an entry of it would hold personal data. Its search source builds a key the kernel should build; the record is not found by search until that is fixed");
+        "Rebuilding {Index}: {Stream} is left out, because its search card breaks the personal-data rule of search indexes (a personal term the source does not declare, or a key that holds more than three characters of one). Search does not find the record until its search source is fixed");
 
     private static readonly Action<ILogger, int, int, double, Exception?> LogProjectionsRebuilt = LoggerMessage.Define<int, int, double>(
         LogLevel.Information,

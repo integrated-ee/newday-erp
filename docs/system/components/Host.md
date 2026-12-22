@@ -534,7 +534,8 @@ each schedule whose latest occurrence was refused while its refusal is open ([Co
 
 Spec [global-search](../../specs/global-search.md) decision 12 (GS46). A search text can be a person's name or personal
 code. `SearchTextRedaction` (`NewDay.ServiceDefaults`) replaces the value of every `q` query parameter by `***`, also when
-the parameter's name or the whole URL is percent-encoded. `LogRedaction` applies it to every log message, structured value,
+the parameter's name or the whole URL is percent-encoded, and when `q` comes first in a query string written without its
+question mark (`url.query`). `LogRedaction` applies it to every log message, structured value,
 scope and exception text; `AddServiceDefaults` applies it to every text tag of a request's activity (`url.query`), whatever
 the instrumentation's own redaction is set to. It covers every route that takes a `q`, lists and lookups included. A search
 is not stored: no history, no audit record. Proved by `SearchHostTests` (GS46) and `SearchTextRedactionTests`.

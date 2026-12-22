@@ -148,10 +148,10 @@ public static class ReadRoutes
             ],
         },
         new("GET", ReadPaths.Search, "search", "Search records",
-            "Finds records of the caller's company by number, code or name when you do not know their type or id: per record type the best hits (exact, then prefix, then word) with the `id` that `get_record` takes, a title and a detail; `more` true when the type holds more hits than shown. To list or filter one type use `query`.",
+            "Finds records of the caller's company by number, code or name when you do not know their type or id: per record type the best hits (exact, then prefix, then word) with the `id` that `get_record` takes, a title and a detail; `more` true when the type may hold more hits than shown. A type with no `hits` and `more` true was not searched to the end: narrow the text (a longer name, the whole number) or use `query`, and do not conclude that the record is missing. To list or filter one type use `query`.",
             typeof(SearchReadInput), typeof(SearchResponse))
         {
-            RestDescription = "Finds records of the caller's company by number, code or name over every record type the UI metadata's records mark searchable: per record type the best hits (exact, then prefix, then word) with the id GET /records/{entity}/{id} takes, a title and a detail; more is true when the type holds more hits than shown. The answer is not paged.",
+            RestDescription = "Finds records of the caller's company by number, code or name over every record type the UI metadata's records mark searchable: per record type the best hits (exact, then prefix, then word) with the id GET /records/{entity}/{id} takes, a title and a detail; more is true when the type may hold more hits than shown. A type with no hits and more true was not searched to the end: narrow the text, the record may exist. A type without a group has no match. The answer is not paged.",
             Refusals =
             [
                 new(400, "The text is too short or too long (search.query-too-short, search.query-too-long), a type the caller cannot search (search.unknown-type), a bad limit (query.invalid-paging), a parameter given twice (query.repeated-filter) or not known (query.unknown-filter), or no company named (auth.company-required)."),

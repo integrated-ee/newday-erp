@@ -41,6 +41,12 @@ public enum SearchMatch
 /// <summary>A search source: how the records of one type are found by global search (<see cref="IModuleBuilder.Search"/>).</summary>
 public sealed record SearchDefinition
 {
+    /// <summary>
+    /// The highest version of a source: the index's version is <see cref="GlobalSearch.LayoutVersion"/> × 1000 + the source's,
+    /// so a higher one would equal a version of the next layout.
+    /// </summary>
+    public const int MaxVersion = 999;
+
     private readonly Func<StreamId, object, SearchCard?> _card;
 
     private SearchDefinition(string entity, string category, int version, Type stateType, Func<StreamId, object, SearchCard?> card)
@@ -58,7 +64,7 @@ public sealed record SearchDefinition
     /// <summary>The category of the states.</summary>
     public string Category { get; }
 
-    /// <summary>The version of the card, at least 1; raise it when the card changes what it lists.</summary>
+    /// <summary>The version of the card, 1 to <see cref="MaxVersion"/>; raise it when the card changes what it lists.</summary>
     public int Version { get; }
 
     /// <summary>True when the title is a document number: hits of one tier are in number order.</summary>
@@ -76,25 +82,20 @@ public sealed record SearchDefinition
     /// <summary>The state type the card reads; the catalog checks it against the category's.</summary>
     internal Type StateType { get; }
 
-    /// <summary>
-    /// Whether a card may hold a personal term, so a search also reads the three-character groups. The catalog sets it to
-    /// false for a state type without a <see cref="PersonalDataAttribute"/> member; true until then, which only reads more.
-    /// </summary>
-    internal bool MayHoldPersonalTerms { get; init; } = true;
-
     /// <summary>Declares a search source.</summary>
     /// <typeparam name="TState">The category's state type.</typeparam>
     /// <param name="entity">The entity of a record type registered with a record read on the same category.</param>
     /// <param name="category">The category.</param>
-    /// <param name="version">The version of the card, at least 1.</param>
+    /// <param name="version">The version of the card, 1 to <see cref="MaxVersion"/>.</param>
     /// <param name="card">The pure card of a state; null leaves the state out.</param>
-    /// <exception cref="ArgumentException">The entity is malformed, the category is blank or the version is below 1.</exception>
+    /// <exception cref="ArgumentException">The entity is malformed, the category is blank or the version is not 1 to <see cref="MaxVersion"/>.</exception>
     public static SearchDefinition For<TState>(string entity, string category, int version, Func<StreamId, TState, SearchCard?> card)
         where TState : class
     {
         ReadNames.CheckEntity(entity, nameof(entity));
         ArgumentException.ThrowIfNullOrWhiteSpace(category);
         ArgumentOutOfRangeException.ThrowIfLessThan(version, 1);
+        ArgumentOutOfRangeException.ThrowIfGreaterThan(version, MaxVersion);
         ArgumentNullException.ThrowIfNull(card);
         return new SearchDefinition(entity, category, version, typeof(TState), (stream, state) => state is TState typed ? card(stream, typed) : null);
     }
@@ -137,12 +138,15 @@ public sealed record SearchHitResult(StreamId Stream, string Id, string Title, s
 
 /// <summary>The records found of one type.</summary>
 /// <param name="Entity">The type.</param>
-/// <param name="Hits">The hits, best first.</param>
-/// <param name="More">True when the type held more, or a read stopped at its bound.</param>
+/// <param name="Hits">The hits, best first; none when the type's read stopped before it found one.</param>
+/// <param name="More">
+/// True when the type held more than the hits, or its read stopped at its bound. With no hits it says only that: the record
+/// may exist, and a narrower search text can find it.
+/// </param>
 public sealed record SearchGroupResult(string Entity, IReadOnlyList<SearchHitResult> Hits, bool More);
 
 /// <summary>The answer of a search.</summary>
-/// <param name="Groups">The types with hits, best first.</param>
+/// <param name="Groups">The types with hits, best first, then the types whose read stopped without one, by entity. A type read to its end without a match is not here.</param>
 public sealed record SearchResult(IReadOnlyList<SearchGroupResult> Groups);
 
 /// <summary>
@@ -171,8 +175,8 @@ public static class GlobalSearch
     public const int MaxLimit = 20;
 
     /// <summary>
-    /// The rows of one page of a three-character read. The groups are read in turn, a page each, so a small group (a rare
-    /// word) is read to its end although a large one uses the rest of <see cref="PersonalBudget"/>.
+    /// The rows of one page of a three-character read. The group is read in two partitions in turn, a page each, so a small
+    /// one is read to its end although the other uses the rest of <see cref="PersonalBudget"/>.
     /// </summary>
     private const int PersonalPage = 250;
 
@@ -214,13 +218,19 @@ public static class GlobalSearch
                 ?? throw new ArgumentException($"The search source '{source.Entity}' has no record read.", nameof(records));
             var read = new TypeSearch(scope, source, request.Text, q, request.Limit);
             await read.RunAsync(cancellationToken).ConfigureAwait(false);
-            if (read.Matches.Count > 0)
+
+            // A type read to the end without a match is left out. One whose read stopped is there although it has no hit:
+            // "nothing found" would be a claim the search cannot make.
+            if (read.Matches.Count > 0 || read.Stopped)
             {
                 groups.Add(Ranked(source, record, read, request.Limit, collation));
             }
         }
 
-        return new SearchResult([.. groups.OrderBy(g => g.Hits[0].Match).ThenBy(g => g.Entity, StringComparer.Ordinal)]);
+        return new SearchResult([.. groups
+            .OrderBy(g => g.Hits.Count == 0)
+            .ThenBy(g => g.Hits.Count == 0 ? default : g.Hits[0].Match)
+            .ThenBy(g => g.Entity, StringComparer.Ordinal)]);
     }
 
     /// <summary>The search text as the terms are compared with (<see cref="ListKeys.SearchText"/>), its length checked in runes.</summary>
@@ -307,10 +317,10 @@ public static class GlobalSearch
                 stopped |= await ReadPrefixAsync(partition, cancellationToken).ConfigureAwait(false);
             }
 
-            if (source.MayHoldPersonalTerms)
+            if (source.PersonalTerms)
             {
                 // The three-character reads cover every key of the prefix reads, so read to their end nothing was missed.
-                stopped = await ReadGroupsAsync(cancellationToken).ConfigureAwait(false);
+                stopped = await ReadGroupAsync(cancellationToken).ConfigureAwait(false);
             }
 
             Stopped |= stopped;
@@ -368,26 +378,27 @@ public static class GlobalSearch
         }
 
         /// <summary>
-        /// Reads the groups that share three characters with the search text or one of its later words, in turn, to their end
-        /// or until <see cref="PersonalBudget"/> rows; true when the budget ended first.
+        /// Reads the entries that share the first three characters with the search text, at the start of a term and at a later
+        /// word start in turn, to their end or until <see cref="PersonalBudget"/> rows; true when the budget ended first. A term
+        /// that matches holds the whole search text from such a place, so no other group can hold a match.
         /// </summary>
-        private async Task<bool> ReadGroupsAsync(CancellationToken cancellationToken)
+        private async Task<bool> ReadGroupAsync(CancellationToken cancellationToken)
         {
-            var groups = new Queue<(string Partition, string Prefix, ListIndexCursor? After)>(
-                SearchIndex.GroupPrefixes(q).SelectMany(prefix => new[] { (SearchIndex.Starts, prefix, (ListIndexCursor?)null), (SearchIndex.Words, prefix, null) }));
+            var prefix = SearchIndex.Group(q);
+            var reads = new Queue<(string Partition, ListIndexCursor? After)>([(SearchIndex.Starts, null), (SearchIndex.Words, null)]);
             var left = PersonalBudget;
-            while (left > 0 && groups.TryDequeue(out var group))
+            while (left > 0 && reads.TryDequeue(out var read))
             {
                 var take = Math.Min(PersonalPage, left);
-                var page = await PageAsync(group.Partition, group.Prefix, group.After, take, cancellationToken).ConfigureAwait(false);
+                var page = await PageAsync(read.Partition, prefix, read.After, take, cancellationToken).ConfigureAwait(false);
                 left -= page.Count;
                 if (page.Count == take)
                 {
-                    groups.Enqueue(group with { After = page[^1].Cursor });
+                    reads.Enqueue((read.Partition, page[^1].Cursor));
                 }
             }
 
-            return groups.Count > 0;
+            return reads.Count > 0;
         }
 
         private async Task<IReadOnlyList<ListIndexRow>> PageAsync(string partition, string prefix, ListIndexCursor? after, int take, CancellationToken cancellationToken)

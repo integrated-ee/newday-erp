@@ -242,6 +242,7 @@ Spec [global-search](../../specs/global-search.md). The module declares the sear
 registration number (`V-0001 · 10000001`). It is found by its number (whole, from its start or from a later word start) and, as
 personal terms, by name, registration number, VAT number and e-mail. A registration or VAT number typed whole, in any
 spelling `PartyDetails.Key` treats as the same, is also read from the party number index (`purchasing.vendor-number-index`), which
-holds no natural person's numbers; a natural person is found by theirs through the three-character groups. An erased vendor
+holds no natural person's numbers; a natural person is found by theirs through the three-character group of the text; the source declares
+`PersonalTerms` for it. An erased vendor
 is found by nothing. Raise `VendorSearchVersion` when the card changes.
 Proved with the customers in `NewDay.Modules.Sales.Tests` (`PartySearchTests`, `PartySearchPropertyTests`).

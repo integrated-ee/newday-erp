@@ -103,14 +103,10 @@ internal static class SearchIndex
     }
 
     /// <summary>
-    /// The three-character groups a search text reads: its first three runes, and three from each later word (all of it when
-    /// shorter). A personal term is listed by three runes only, so a match of the whole text is always in the first.
+    /// The first three runes (Unicode scalar values) of a folded text, all of it when shorter: how a personal term is listed,
+    /// and so the only group a match of a search text can be in.
     /// </summary>
-    internal static IReadOnlyList<string> GroupPrefixes(string q) =>
-        [.. LaterWordStarts(q).Select(i => q[i..]).Prepend(q).Select(Group).Distinct(StringComparer.Ordinal)];
-
-    /// <summary>The first three runes (Unicode scalar values) of a folded text.</summary>
-    private static string Group(string text)
+    internal static string Group(string text)
     {
         var end = 0;
         var runes = 0;

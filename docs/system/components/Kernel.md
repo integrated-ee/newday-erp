@@ -941,11 +941,13 @@ how it reads: [Kernel.Abstractions](Kernel.Abstractions.md#global-search-122).
   plaintext in the stored state anyway. The others go through `PersonalDataRules.CheckSearchIndex`: no four runes of a
   sealed text, folded, may appear in a key or a partition (a text without a letter counts whole); GUIDs and the labels
   `|codes`, `|starts` and `|words` are masked. The refusal is `personal-data.in-list-index`. The kernel's own entries hold
-  three runes, so only a broken layout is refused.
-- **Rebuilds** have no command to refuse: a state that fails the check is left out of that search index and logged by
+  three runes, so only a broken layout is refused. A card that returns a personal term although its source does not declare
+  `PersonalTerms` is refused with the same code: a search would never read that term's group.
+- **Rebuilds** have no command to refuse: a state that fails either check is left out of that search index and logged by
   index and stream, without text, and start goes on.
 - **Not checked at run time:** a card that declares a sealed member as not personal. `SearchSourceSentinelTests`
-  (Architecture.Tests) proves it for every shipped source.
+  (Architecture.Tests) proves it for every shipped source, and that each declares `PersonalTerms` exactly when its cards
+  return them.
 
 | Invariant | Proved by |
 |---|---|

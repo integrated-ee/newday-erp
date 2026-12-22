@@ -543,19 +543,24 @@ Spec [global-search](../../specs/global-search.md) (increment A: the mechanism, 
 - **`SearchDefinition.For<TState>(entity, category, version, card)`** declares a source: `card` is a pure function from a
   stream and its state to a `SearchCard(Title, Detail, Terms)` or null (not searchable). Only the terms are searched. A
   `SearchTerm` is a `Code` (can match exactly) or a `Name`, and says whether it is `Personal`. `NumberTitle` sorts titles
-  in number order; `Exact` is an extra exact match the module reads itself (the party number index). Raise `version` when
-  the card changes. `CardOf` drops a card whose title reads `[erased]`, erased personal terms and terms without text.
+  in number order; `Exact` is an extra exact match the module reads itself (the party number index). `PersonalTerms` says
+  that the card may return personal terms (false by default); without it a personal term is a fault, and the kernel refuses
+  the state ([Kernel](Kernel.md#search-indexes-122)). `version` is 1 to 999 (`MaxVersion`); raise it when the card changes. `CardOf` drops a card whose title reads `[erased]`, erased personal terms and terms without text.
 - **`SearchIndex`** (internal) is the layout both the kernel's writer and the reader use. The index `search.{entity}` has
   three partitions per company: `{company}|codes` (whole folded text of each code that is not personal), `|starts` (every
   term) and `|words` (every term from each later word start). Texts are folded with `ListKeys.SearchFold`. A personal
-  term gives only its first three runes in each. Its version is `GlobalSearch.LayoutVersion × 1000 + version`.
+  term gives only its first three runes in each. Its version is `GlobalSearch.LayoutVersion × 1000 + version`, which is why a
+  source's version ends at 999.
 - **`GlobalSearch.SearchAsync`** is the same code over both kernels: it checks the text (2 to 100 runes after folding) and
   the named types, then per type reads `Exact` (at most `limit` + 1 streams), each partition by the whole text (at most
-  4 × (`limit` + 1) rows) and, for a type whose state can hold personal data, the three-character groups of the text and
-  of its later words in turn, at most `PersonalBudget` (1,000) rows in all. Every row is matched in memory against the
+  4 × (`limit` + 1) rows) and, for a type that declares `PersonalTerms`, the group of the first three runes of the whole
+  text in `|starts` and `|words`, at most `PersonalBudget` (1,000) rows in all. A match starts with the whole text, so the
+  groups of the text's later words cannot hold one and are not read. Every row is matched in memory against the
   card of the state just read, so a hit is never stale. Hits are ordered by tier (`Exact`, `Prefix`, `Word`), title (the
   company's collation, or number order), then id; groups by their best tier, then entity.
 - `More` is true when more records matched than `limit`, or when a read stopped at its bound; a read that ended exactly
-  at its bound counts as stopped, so `More` may promise a record there is not, never hide one.
+  at its bound counts as stopped, so `More` may promise a record there is not, never hide one. **A group without hits**
+  has `More` true and means that the type's read stopped before it found a match: the record may exist, and a narrower text
+  can find it. Such groups follow the ones with hits, by entity. A type read to its end without a match has no group.
 - `readable` decides which types exist for the reader. A type left out gives nothing, and naming it is refused exactly as
   an unknown one (`search.unknown-type`). Refusals: `SearchErrorCodes`.

@@ -42,10 +42,11 @@ public static partial class SearchTextRedaction
     }
 
     /// <summary>
-    /// The value of a <c>q</c> query parameter: after <c>?q=</c> or <c>&amp;q=</c>, the name written plainly or
+    /// The value of a <c>q</c> query parameter: after <c>?q=</c> or <c>&amp;q=</c>, or first in a text that is a query
+    /// string without its question mark (a trace's <c>url.query</c>), the name written plainly or
     /// percent-encoded, or their URL-encoded forms, up to the next parameter or white space. A quote does not end it: a
     /// browser sends an apostrophe as it is, and hiding too much of a log line is better than half a name.
     /// </summary>
-    [GeneratedRegex(@"(?<=(?:[?&]|%3F|%26)(?:q|%71|%51)(?:=|%3D))[^&\s]+", RegexOptions.IgnoreCase | RegexOptions.CultureInvariant)]
+    [GeneratedRegex(@"(?<=(?:^|[?&]|%3F|%26)(?:q|%71|%51)(?:=|%3D))[^&\s]+", RegexOptions.IgnoreCase | RegexOptions.CultureInvariant)]
     private static partial Regex SearchParameter();
 }

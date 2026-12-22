@@ -250,12 +250,11 @@ public sealed partial class ModuleCatalog
 
     /// <summary>
     /// <see cref="ListIndexEntries(StreamId, object?, Func{StreamId, TextCollation})"/>, and the index whose collated key
-    /// held a NUL or <see cref="ListKeys.Separator"/> (a broken collation), or null. The entries of a search index whose key a
-    /// term declared not personal gives are also added to <paramref name="open"/>: the personal-data check skips them
-    /// (docs/specs/global-search.md decision 3).
+    /// held a NUL or <see cref="ListKeys.Separator"/> (a broken collation), or null. <paramref name="search"/> is told what the
+    /// personal-data check of the search indexes needs (docs/specs/global-search.md decision 3).
     /// </summary>
     private List<ListIndexPlacement> Entries(
-        StreamId stream, object? state, Func<StreamId, TextCollation>? collations, HashSet<ListIndexPlacement>? open, out string? brokenCollation)
+        StreamId stream, object? state, Func<StreamId, TextCollation>? collations, SearchFindings? search, out string? brokenCollation)
     {
         brokenCollation = null;
         if (state is null || !_listIndexesByCategory.TryGetValue(stream.Category, out var indexes))
@@ -269,13 +268,21 @@ public sealed partial class ModuleCatalog
         {
             if (index.Search is { } source)
             {
-                foreach (var placed in SearchIndex.Entries(stream, source.CardOf(stream, state)))
+                var card = source.CardOf(stream, state);
+                if (!source.PersonalTerms && card?.Terms.Any(t => t.Personal) == true)
+                {
+                    // A faulty card gives no entry at all: a search would never read the undeclared term's group.
+                    search?.Undeclared.Add(index.Name);
+                    continue;
+                }
+
+                foreach (var placed in SearchIndex.Entries(stream, card))
                 {
                     var placement = new ListIndexPlacement(index.Name, placed.Entry.Partition, placed.Entry.SortKey);
                     placements.Add(placement);
                     if (placed.Open)
                     {
-                        open?.Add(placement);
+                        search?.Open.Add(placement);
                     }
                 }
 
@@ -412,8 +419,8 @@ public sealed partial class ModuleCatalog
     public TypedError? CheckListIndexEntries(StreamId stream, object? state, Func<StreamId, TextCollation>? collations)
     {
         var seen = new HashSet<ListIndexPlacement>();
-        var open = new HashSet<ListIndexPlacement>();
-        var placements = Entries(stream, state, collations, open, out var brokenCollation);
+        var search = new SearchFindings();
+        var placements = Entries(stream, state, collations, search, out var brokenCollation);
         if (brokenCollation is not null)
         {
             // A collation key with the separator would merge with the next key part, one with NUL cannot be stored, and one with
@@ -445,15 +452,26 @@ public sealed partial class ModuleCatalog
 
         // Spec personal-data decision 3: a list index keeps at most a short prefix of a person's data.
         return PersonalDataRules.CheckListIndex(stream, state, [.. seen.Where(p => !IsSearch(p))], _queryLabels, PartitionCodes)
-            ?? PersonalDataRules.CheckSearchIndex(stream, state, [.. seen.Where(p => IsSearch(p) && !open.Contains(p))]);
+            ?? (search.Undeclared.FirstOrDefault() is { } undeclared ? PersonalDataRules.UndeclaredSearchTerm(stream, undeclared) : null)
+            ?? PersonalDataRules.CheckSearchIndex(stream, state, [.. seen.Where(p => IsSearch(p) && !search.Open.Contains(p))]);
+    }
+
+    /// <summary>What <see cref="Entries"/> finds out about a state's search indexes besides their entries.</summary>
+    private sealed class SearchFindings
+    {
+        /// <summary>The entries whose key a term declared not personal gives: plaintext in the stored state, so the check skips them.</summary>
+        public HashSet<ListIndexPlacement> Open { get; } = [];
+
+        /// <summary>The indexes whose card returned a personal term although its source declares none (<see cref="SearchDefinition.PersonalTerms"/>).</summary>
+        public List<string> Undeclared { get; } = [];
     }
 
     private static bool IsSearch(ListIndexPlacement placement) => placement.Index.StartsWith(SearchIndex.NamePrefix, StringComparison.Ordinal);
 
     /// <summary>
     /// <see cref="ListIndexEntries(StreamId, object?, Func{StreamId, TextCollation})"/> for a rebuild from stored states, which
-    /// has no command to refuse: a state whose search entries would hold a person's text is left out of the search indexes and
-    /// given to <paramref name="refused"/>, the other states and indexes are built (docs/specs/global-search.md decision 3).
+    /// has no command to refuse: a state whose search card a commit would refuse is left out of that search index and given to
+    /// <paramref name="refused"/>, the other states and indexes are built (docs/specs/global-search.md decision 3).
     /// </summary>
     /// <param name="stream">The stream, record or synchronous projection row.</param>
     /// <param name="state">Its state, or null.</param>
@@ -462,11 +480,12 @@ public sealed partial class ModuleCatalog
     internal IReadOnlyList<ListIndexPlacement> ListIndexEntriesForRebuild(
         StreamId stream, object? state, Func<StreamId, TextCollation>? collations, Action<string, StreamId> refused)
     {
-        var open = new HashSet<ListIndexPlacement>();
-        var placements = Entries(stream, state, collations, open, out _);
+        var search = new SearchFindings();
+        var placements = Entries(stream, state, collations, search, out _);
+        search.Undeclared.ForEach(index => refused(index, stream));
         foreach (var index in placements.Where(IsSearch).GroupBy(p => p.Index, StringComparer.Ordinal).ToArray())
         {
-            if (PersonalDataRules.CheckSearchIndex(stream, state, [.. index.Where(p => !open.Contains(p))]) is not null)
+            if (PersonalDataRules.CheckSearchIndex(stream, state, [.. index.Where(p => !search.Open.Contains(p))]) is not null)
             {
                 placements.RemoveAll(p => p.Index == index.Key);
                 refused(index.Key, stream);
@@ -2093,14 +2112,13 @@ public sealed partial class ModuleCatalog
                 return this;
             }
 
-            var source = definition with { MayHoldPersonalTerms = PersonalDataInventory.Holds(definition.StateType) };
-            catalog._searches.Add(source);
+            catalog._searches.Add(definition);
 
             // The kernel owns the index: its name is reserved and its layout is SearchIndex's; the module declares the card.
-            var name = SearchIndex.Name(source.Entity);
-            catalog._listIndexes[name] = new(moduleName, name, SearchIndex.Version(source), source.Category, source.StateType, (_, _, _) => [], Collated: false) { Search = source };
-            catalog._hooks.Add((moduleName, $"search source '{source.Entity}' over category '{source.Category}', which it does not register",
-                () => catalog._categoryModules.GetValueOrDefault(source.Category) == moduleName));
+            var name = SearchIndex.Name(definition.Entity);
+            catalog._listIndexes[name] = new(moduleName, name, SearchIndex.Version(definition), definition.Category, definition.StateType, (_, _, _) => [], Collated: false) { Search = definition };
+            catalog._hooks.Add((moduleName, $"search source '{definition.Entity}' over category '{definition.Category}', which it does not register",
+                () => catalog._categoryModules.GetValueOrDefault(definition.Category) == moduleName));
             return this;
         }
 

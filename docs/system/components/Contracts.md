@@ -393,7 +393,9 @@ Spec [global-search](../../specs/global-search.md), the route and decisions 7, 9
   by commas (absent or blank: all), `limit` is hits per type, 1 to 20, default 5. The description of `types` lists the
   catalog's searchable types (`ReadTools.SearchTypesNote`).
 - **The answer** is `SearchResponse`: `groups[]` with `entity`, `hits[]` (`id` as `GET /records/{entity}/{id}` takes it,
-  `title`, `detail`, `match`: `exact`, `prefix` or `word`) and `more`. There is no paging and no total.
+  `title`, `detail`, `match`: `exact`, `prefix` or `word`) and `more`. There is no paging and no total. A group with no `hits` and `more` true says that
+  the search of the type stopped before it found a match, not that there is none; the descriptions of the route and of the
+  tool tell the caller to narrow the text.
 - **Order of checks:** caller (401), read access (403, or 400 without a company), then the request, all 400: an unknown
   parameter `query.unknown-filter`, one given twice `query.repeated-filter`, a bad limit `query.invalid-paging`, then the
   `search.*` codes of the text and the types.
