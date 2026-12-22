@@ -193,7 +193,8 @@ the commands after which the app reads the company list again.
 Modelled on the feature-flag properties: random plans of one to three steps (`toy.note`, `company.archive`,
 `company.unarchive`) with random actor kinds in two companies, some decided before and committed after another
 plan, each run checked with the standard kernel properties (`KernelProperties.Check`: simulation equals execution,
-replay equals state, duplicates commit once).
+replay equals state, duplicates commit once). *[erratum #859]* That check runs as a person signed in now (its
+`context`): as its default person, whose sign-in time is not known, no company would ever be unarchived.
 
 - A company is archived exactly when the last committed command of the two was `company.archive`.
 - No `toy.noted` of a person, an agent or a plugin is committed in a company while it is archived — including a
