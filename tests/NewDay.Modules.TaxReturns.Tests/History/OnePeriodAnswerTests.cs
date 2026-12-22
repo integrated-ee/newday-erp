@@ -190,7 +190,7 @@ public sealed class OnePeriodAnswerTests
         Assert.Equal((Mq, August, Day(8, 31)), (next!.ReturnCode, next.Start, next.End));
         Assert.Equal((Mq, "2026-08-01"), Assert.Single(NotFiled(Close(kernel, August)), w => w.Code == Mq));
 
-        await GivenAsync(kernel, Company, File(Mq, August), Sold(Day(8, 20), 50m));
+        await GivenAsync(kernel, Company, File(Mq, August), Sold(Day(9, 10), 50m, Day(8, 20)));
         var late = (await ReaderAt(kernel, NextYear).PeriodsAsync(Ct)).Where(p => p.LateDocuments > 0).Select(p => (p.ReturnCode, p.Start, p.LateDocuments));
         Assert.Equal((Mq, August, 1), Assert.Single(late));
         await GivenAsync(kernel, Company, Amend(Mq, August));
