@@ -54,12 +54,40 @@ public sealed class ItemNoticePropertyTests(ITestOutputHelper output)
     private static Gen<Step[]> Some(int from, int to, params (int, Op)[] ops) =>
         Gen.Select(Gen.Frequency(ops), Gen.Int[0, 999], Gen.Int[0, 9], (op, pick, days) => new Step(op, pick, days)).Array[from, to];
 
-    private static readonly Gen<Round[]> Rounds = Gen.Select(
+    /// <summary>Anything in any order. Few of these histories reach the state of #889.</summary>
+    private static readonly Gen<Round> AnyRound = Gen.Select(
         Some(1, 4, (4, Op.Output), (2, Op.Resin), (2, Op.Hours), (1, Op.ToShop), (1, Op.Receipt), (1, Op.Kits), (1, Op.ResinToShop)),
         Some(2, 6, (5, Op.Output), (3, Op.Hours), (2, Op.Resin), (2, Op.Issue), (1, Op.ShopIssue), (2, Op.ToShop), (1, Op.ToPlant), (1, Op.Receipt), (2, Op.Kits), (1, Op.Reverse), (1, Op.ResinToShop)),
         Some(1, 3, (5, Op.LateHours), (2, Op.LateFreight)),
         Gen.Frequency((4, true), (1, false)),
-        (costed, waiting, late, start) => new Round(costed, waiting, late, start)).Array[1, 3];
+        (costed, waiting, late, start) => new Round(costed, waiting, late, start));
+
+    /// <summary>
+    /// A round that leads towards the state of #889: while item costing is behind, one KIT order puts out and then gets hours, so a notice
+    /// names an output that is not costed; then the other KIT order gets hours of an earlier date. What else moves before,
+    /// between and after them, the amounts and the dates are random, so it does not always get there.
+    /// </summary>
+    private static readonly Gen<Round> TowardsTheState = Gen.Select(
+        Some(0, 2, (3, Op.Output), (2, Op.Resin), (1, Op.Hours), (1, Op.ToShop), (1, Op.Receipt), (1, Op.Kits)),
+        Some(0, 2, (3, Op.Issue), (2, Op.ToShop), (1, Op.ShopIssue), (1, Op.ToPlant), (1, Op.Receipt), (1, Op.Kits), (1, Op.ResinToShop)),
+        Some(0, 2, (3, Op.Issue), (2, Op.ToShop), (1, Op.ShopIssue), (1, Op.Receipt), (1, Op.Kits), (1, Op.LateFreight)),
+        Gen.Select(Gen.Int[0, 1], Gen.Int[0, 499], Gen.Int[0, 499]),
+        Gen.Select(Gen.Int[1, 9], Gen.Int[0, 9]),
+        Gen.Frequency((4, true), (1, false)),
+        (costed, before, after, picks, days, start) =>
+        {
+            // Pick 0 and 1 put out on the two KIT orders; for hours an even and an odd Pick choose them.
+            var (order, hours, late) = picks;
+            return new Round(
+                costed,
+                [.. before, new Step(Op.Output, order, days.Item1), new Step(Op.Hours, HoursOn(order, hours), days.Item2), .. after],
+                [new Step(Op.LateHours, HoursOn(1 - order, late), 0)],
+                start);
+
+            static int HoursOn(int order, int pick) => (2 * pick) + order;
+        });
+
+    private static readonly Gen<Round[]> Rounds = Gen.Frequency((1, AnyRound), (1, TowardsTheState)).Array[1, 3];
 
     /// <summary>Two KIT orders with CNC hours and an order of boxes that consume KIT, all at actual cost.</summary>
     private sealed class Company(bool stops)
@@ -259,7 +287,7 @@ public sealed class ItemNoticePropertyTests(ITestOutputHelper output)
             print: rounds => string.Join("\n", rounds.Select(r => Json(r))));
 
         output.WriteLine($"{reached} of {Histories} histories reached the state; balances were compared in {balances}, months in {months}, {reachedByMonth} of them in the state.");
-        Assert.True(reached >= Histories / 10, $"Only {reached} of {Histories} histories reached the state of #889.");
-        Assert.True(reachedByMonth >= Histories / 20, $"Only {reachedByMonth} of the histories in the state of #889 were compared by month.");
+        Assert.True(reached >= Histories / 3, $"Only {reached} of {Histories} histories reached the state of #889.");
+        Assert.True(reachedByMonth >= Histories / 5, $"Only {reachedByMonth} of the histories in the state of #889 were compared by month.");
     }
 }
