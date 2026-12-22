@@ -101,6 +101,6 @@ test('AR60-AR73: map the unmapped account, enter comparatives, download, record 
   await page.evaluate(() => window.localStorage.setItem('newday.locale', 'et'));
   await page.reload();
   await expect(page.getByRole('heading', { level: 1, name: 'Majandusaasta aruanne' })).toBeVisible();
-  await expect(page.getByText('Praegune fail erineb esitusest nr 1.')).toBeVisible();
+  await expect(page.getByText('Praegune fail erineb esitamisel nr 1 esitatud failist.')).toBeVisible();
   await expect(row(page, 'Bilanss', 'Raha')).toContainText('2\u00a0790,00');
 });

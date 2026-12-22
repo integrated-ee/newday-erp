@@ -401,10 +401,10 @@ describe('AR73 in Estonian', () => {
     expect(screen.getByRole('heading', { level: 1, name: 'Majandusaasta aruanne' })).toBeInTheDocument();
     expect(screen.getByRole('combobox', { name: 'Majandusaasta' })).toHaveValue('2026-01-01');
     expect(rowTexts(rowOf(balanceSheet, 'Raha')).slice(0, 2)).toEqual(['Raha', `2${NBSP}890,00`]);
-    expect(screen.getAllByRole('tab').map((t) => t.textContent)).toEqual(['Aruanded', 'Vastavused', 'Võrdlusandmed']);
+    expect(screen.getAllByRole('tab').map((t) => t.textContent)).toEqual(['Aruanded', 'Kontode vastavused', 'Võrdlusandmed']);
     expect(screen.getByRole('button', { name: 'Laadi alla' })).toBeInTheDocument();
     expect(screen.getByRole('button', { name: 'Märgi esitatuks' })).toBeInTheDocument();
-    expect(await screen.findByText('Praegune fail erineb esitusest nr 1.')).toBeInTheDocument();
+    expect(await screen.findByText('Praegune fail erineb esitamisel nr 1 esitatud failist.')).toBeInTheDocument();
   });
 
   it('shows an error and the download reason in Estonian', async () => {
