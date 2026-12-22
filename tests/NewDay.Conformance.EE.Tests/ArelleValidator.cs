@@ -41,6 +41,9 @@ public sealed class ArelleValidator : IAsyncLifetime
 
     private const uint ArelleUser = 1000;
 
+    /// <summary>Linux's <c>IFF_UP</c>, the lowest bit of an interface's flags.</summary>
+    private const int InterfaceUp = 1;
+
     /// <summary>
     /// The calculation and definition linkbases of the balance sheet (role 201012) and income statement scheme 1 (role
     /// 301011). From the schema reference alone Arelle loads no linkbase and checks no calculation (E7).
@@ -87,9 +90,16 @@ public sealed class ArelleValidator : IAsyncLifetime
         }
     }
 
-    /// <summary>The network interfaces the container has.</summary>
+    /// <summary>
+    /// The network interfaces of the container that are up. Docker Desktop's VM gives every container, also one without
+    /// a network, tunnel devices that are down (<c>tunl0</c>, <c>gre0</c>, ...); they carry no traffic.
+    /// </summary>
     public async Task<string[]> NetworkInterfacesAsync(CancellationToken cancellationToken) =>
-        (await ExecAsync(["ls", "/sys/class/net"], cancellationToken)).Split('\n', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries);
+        [.. (await ExecAsync(["sh", "-c", "grep . /sys/class/net/*/flags"], cancellationToken))
+            .Split('\n', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries)
+            .Select(line => line.Split(':')) // /sys/class/net/lo/flags:0x9
+            .Where(parts => (Convert.ToInt32(parts[1], 16) & InterfaceUp) != 0)
+            .Select(parts => parts[0].Split('/')[^2])];
 
     /// <summary>
     /// Validates an instance: XBRL 2.1, Dimensions 1.0 and the calculation linkbases (<c>--calc c10</c>). Throws when
