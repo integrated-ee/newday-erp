@@ -336,7 +336,14 @@ public sealed partial class TaxReturnReader
                 "reconciliation-range"));
         }
 
-        var periods = TaxReturnVersions.PeriodsBetween(set, from, to, MaxReconciledPeriods + 1);
+        IReadOnlyList<TaxPeriodDates> periods =
+        [
+            .. TaxReturnVersions.Periods(set)
+                .SkipWhile(p => p.Start < from)
+                .TakeWhile(p => p.Start <= to)
+                .Take(MaxReconciledPeriods + 1)
+                .Select(p => new TaxPeriodDates(p.Start, p.End)),
+        ];
         if (periods.Count > MaxReconciledPeriods)
         {
             var max = MaxReconciledPeriods.ToString(CultureInfo.InvariantCulture);
