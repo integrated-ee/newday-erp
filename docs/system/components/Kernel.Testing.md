@@ -24,9 +24,9 @@
   `warnings:` (a `WarningRule` table, #324) every simulated and executed result's warnings must be listed with an arg
   of each listed kind (`ShippedWarnings.Violation`) and have their texts in every language
   (`WarningAssert.EveryWarningIsListedWithItsTexts`). With `context:` (a function of the kernel, asked before each plan)
-  the plans run as that caller. Without it they run as `TestContexts.Default`, whose sign-in time is not known: a
-  property over a command declared `[RequiresSignedInPerson]` or `[RequiresRecentSignIn]` passes
-  `kernel => TestContexts.SignedIn(kernel.UtcNow)`, or it never sees the command commit (#859).
+  the plans run as that caller. Without it they run as `TestContexts.Default`, whose sign-in time is not known, and a
+  command declared `[RequiresSignedInPerson]` or `[RequiresRecentSignIn]` fails the property: it would always be refused
+  and never checked. Such a property passes `kernel => TestContexts.SignedIn(kernel.UtcNow)` (#859).
 - **`ShippedWarnings`** (#324): the table of every warning code the shipped modules emit with each arg's
   `WarningArgKind` (spec command-warnings section 8): warnings name parties by kind, id and number only, never by name.
   Planning P3 adds `planning.proposal-skipped` (`id` a code, `reason` `no-vendor` or `depends-on-skipped`). Contracts §9

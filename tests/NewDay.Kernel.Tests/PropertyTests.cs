@@ -81,6 +81,52 @@ public sealed class PropertyTests
         Assert.True(byAgents > 0, "Some sequence must commit a second plan, or the caller never changed.");
     }
 
+    [Theory]
+    [InlineData("signing.sign")]
+    [InlineData("signing.sign-recently")]
+    public void The_property_helper_wants_to_be_told_who_runs_a_command_for_somebody_signed_in(string command)
+    {
+        // Run by nobody in particular it is always refused, so the property would pass and never have checked it (#859).
+        var failure = Assert.ThrowsAny<Exception>(() => Committed(context: null));
+        Assert.Contains($"{command} is always refused to a person who is not signed in", failure.ToString(), StringComparison.Ordinal);
+
+        // Naming that person is a choice, e.g. to check that refusals change nothing; one signed in now commits.
+        Assert.Equal(0, Committed(_ => TestContexts.Default));
+        Assert.True(Committed(kernel => TestContexts.SignedIn(kernel.UtcNow)) > 0, "A person signed in now must commit.");
+
+        int Committed(Func<InMemoryKernel, CommandContext>? context)
+        {
+            var committed = 0;
+            KernelProperties.Check(
+                () => new InMemoryKernel(new SigningModule()),
+                Gen.Guid.Select(id => command == "signing.sign" ? (Command)new Sign(id) : new SignRecently(id)),
+                kernel => committed += kernel.Audit.Count,
+                iterations: 5,
+                maxLength: 3,
+                context: context);
+            return committed;
+        }
+    }
+
+    /// <summary>Two commands that need somebody signed in: one ever, one within the last minutes.</summary>
+    private sealed class SigningModule : IModule
+    {
+        public string Name => "signing";
+
+        public void Register(IModuleBuilder builder) => builder
+            .Record<CountState>(Name)
+            .Handle<Sign>((c, _) => Decision.Save(StreamId.For(Name, c.CommandId.ToString("D")), new CountState(1)))
+            .Handle<SignRecently>((c, _) => Decision.Save(StreamId.For(Name, c.CommandId.ToString("D")), new CountState(1)));
+    }
+
+    [ContractName("signing.sign")]
+    [RequiresSignedInPerson("signing.person-required", "sign-by-person")]
+    private sealed record Sign(Guid CommandId) : Command(CommandId);
+
+    [ContractName("signing.sign-recently")]
+    [RequiresRecentSignIn]
+    private sealed record SignRecently(Guid CommandId) : Command(CommandId);
+
     /// <summary>A buggy module: when it decides a command again (execute after simulate), it reads, saves or warns something else.</summary>
     private sealed class FickleModule(string what) : IModule
     {
