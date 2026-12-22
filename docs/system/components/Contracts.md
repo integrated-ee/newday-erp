@@ -354,8 +354,9 @@ unchanged. The web client does not read the flag yet.
 
 The development caller (`DevelopmentCallerContext`, Development and Testing only) gives its REST person
 `SignedInAt` = the request time from the host's `TimeProvider` (set in the host, never in the kernel), so a local
-`aspire run` without identity can still file a return; its MCP agent has none. Outside Development and Testing it
-still authenticates nobody.
+`aspire run` without identity can still file a return; its MCP agent has none. Since that sign-in is always now, the
+dev person also passes step-up (`[RequiresRecentSignIn]`, a sign-in within the last 15 minutes) in Development and
+Testing. Outside Development and Testing it still authenticates nobody.
 
 ## Known limits and follow-ups
 

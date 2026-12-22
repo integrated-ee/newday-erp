@@ -19,7 +19,9 @@ could forget a route.
   that is not an error code, is a catalog problem.
 - *"A person signed in now".* `Actor.Kind == Person` and `SignedInAt` is known, however long ago (no window: that is
   step-up's job), and the step is not a follow-up. The kernel never sets `SignedInAt`; the host does from the token's
-  `auth_time` (and the development caller from the request time, never outside Development and Testing).
+  `auth_time` (and the development caller from the request time, never outside Development and Testing). Since the
+  development caller's sign-in is always now, its person also passes step-up (`[RequiresRecentSignIn]`) in Development
+  and Testing.
 - *Checked by the kernel, per step.* `PlanRunner.Decide` checks every step, in simulate and execute alike, after the
   step-up rule and before the reason checks and the step's hooks. A follow-up at any depth is refused
   `kernel.person-only-in-follow-up` (rule `person-only-not-follow-up`) and the whole plan with it; any other step that
@@ -29,7 +31,8 @@ could forget a route.
   `ApprovalState`). Asking is a decision of the plan first, so an agent's or an unsigned person's proposal is refused at
   ask time and no approval is stored. Approving runs a declared command only when the request was made by a person
   signed in (the flag is `true`) and the approver is a person signed in now; an approval stored before the flag
-  (`null`) never runs one and stays pending.
+  (`null`) never runs one and stays pending. Such an approval is fixed by rejecting it and asking again: a person
+  signed in asks, so the new request carries the flag.
 - *Schedules.* Nobody is signed in when a schedule runs: `schedule.create`, `schedule.update` and `schedule.resume`
   refuse a declared step `schedule.command-not-schedulable` (field `steps[i].command`, rule `signed-in-person`); a
   schedule saved before the declaration is refused when it runs, before its principal is authorised (so no approval is
@@ -37,6 +40,8 @@ could forget a route.
 - *Contracts.* Generated from the attribute: `personOnly: true` in the UI metadata, `x-person-only: true` on the
   command's REST operations (execute and simulate), and one generated sentence in the MCP tool's and the OpenAPI
   operation's description.
+- *Not a replaceable rule.* This is not a decision-rule slot of ADR 0041: it is an access invariant for legally
+  binding filings and irreversible year actions, which a company can tighten through policy but never loosen.
 - *Declared now:* `vat.file-return`, `vat.amend-return`, `vat.set-first-period`, `annual-report.record-filing`,
   `year-end.reopen`, `year-end.hard-close`. Not declared: `journal.*` (scheduled recurring journals keep working) and
   `year-end.close`. The other person checks in modules stay as they are until each is decided (follow-up issue).
@@ -44,6 +49,8 @@ could forget a route.
 **Consequences.** One rule for every route (schedule, follow-up, plugin, agent, approval), enforced where no module can
 forget it, and visible in the contracts. A person whose token has no `auth_time` (a production Entra app registration
 without the optional claim `auth_time`, which the identity spec requires) can no longer run these six commands: the
-rule fails closed, as step-up does. Partner manifests cannot declare the attribute yet (out of scope). A person's own
+rule fails closed, as step-up does. The host logs warning 4622 once per process and issuer when an Entra ID token has no
+`auth_time`, naming the issuer only; `infra/live/entra.sh` gives the live registration the claim, and it must run before
+a server with this decision is deployed. Partner manifests cannot declare the attribute yet (out of scope). A person's own
 token used by automation over MCP still counts as a person signed in; refusing declared commands on the MCP surface is
 a separate decision.
