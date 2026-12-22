@@ -11,6 +11,7 @@
 
 **Specs:** [slice-4/reporting.md](../../specs/slice-4/reporting.md) (R1–R96),
 [reports-and-navigation-ui.md](../../specs/reports-and-navigation-ui.md) (catalogue RN1–RN2, Reports page RN62),
+[standard-reports.md](../../specs/standard-reports.md) (decision 16, SR70, SR73, SRG1: the catalogue's VAT reconciliation, #95),
 [home-key-figures.md](../../specs/home-key-figures.md) (HK*), [balance-projection.md](../../specs/balance-projection.md),
 [generated-module-routes.md](../../specs/generated-module-routes.md),
 [annual-report.md](../../specs/annual-report.md) (AR*, #89; increments A: the core framework, and C: the page and the filing record).
@@ -85,7 +86,7 @@ PostgreSQL, at the run's read instant (known-at, else now).
 
 | Route (operation `reporting.read`) | MCP tool | What it answers |
 |---|---|---|
-| `GET /reports` | `list_reports` | catalogue: `TB`, `BS`, `IS`, G/L detail, aged receivables, aged payables, then the company's definitions by code. A statement asks for one date (`AsOf`) when every non-formula column is a balance, else a period. |
+| `GET /reports` | `list_reports` | catalogue: `TB`, `BS`, `IS`, G/L detail, aged receivables, aged payables, the VAT reconciliation (`vat-reconciliation`, a period; only with the tax returns module, whose `GET /vat/reconciliation/{returnCode}` answers it), then the company's definitions by code. A statement asks for one date (`AsOf`) when every non-formula column is a balance, else a period. |
 | `GET /reports/run/{code}` | `run_report` | runs the saved definition (current version) or standard report for `from`/`to` (from defaults to the fiscal year start), `knownAt`, dimension filters. Each cell carries a `CellQuery` (accounts, dates, filters, measure, instant). Result includes the journal position and the checks (unmapped accounts, balance check). |
 | `POST /reports/preview` | `preview_report` | runs an unsaved definition; coverage problems are listed in the checks instead of refused. Nothing is saved. A read tool since [mcp-parity](../../specs/mcp-parity.md) decision 7 (`AgentReadable`; its arguments are the body's `definition` and `parameters`). |
 | `POST /reports/explain` | `explain_report_cell` | a cell's total per account, then its journal lines, at the cell's instant. |

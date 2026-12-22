@@ -54,9 +54,13 @@ public sealed partial class ReportService
     private static readonly ReportCatalogEntry AgedPayablesEntry = new(
         ReportCatalogKind.AgedPayables, null, "Aged payables", [new("et", "Võlgade vanuseline analüüs")], ReportParameterKind.AsOf);
 
+    private static readonly ReportCatalogEntry VatReconciliationEntry = new(
+        ReportCatalogKind.VatReconciliation, null, "VAT reconciliation", [new("et", "Käibemaksu võrdlus")], ReportParameterKind.Period);
+
     /// <summary>
-    /// The reports the company can run: <c>TB</c>, <c>BS</c>, <c>IS</c>, the G/L detail, aged receivables and aged
-    /// payables, then the company's saved definitions by code (ordinal). Never another company's definitions.
+    /// The reports the company can run: <c>TB</c>, <c>BS</c>, <c>IS</c>, the G/L detail, aged receivables, aged payables
+    /// and, with the tax returns module, the VAT reconciliation; then the company's saved definitions by code (ordinal).
+    /// Never another company's definitions. The order and the condition are standard-reports decision 16.
     /// </summary>
     /// <param name="cancellationToken">Cancels the read.</param>
     /// <returns>The entries in that order.</returns>
@@ -75,6 +79,11 @@ public sealed partial class ReportService
             AgedReceivablesEntry,
             AgedPayablesEntry,
         ];
+        if (_modules?.Has(InstalledModules.TaxReturns) == true)
+        {
+            entries.Add(VatReconciliationEntry);
+        }
+
         entries.AddRange(saved.Select(Statement));
         return entries;
     }

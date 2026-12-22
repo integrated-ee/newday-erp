@@ -35,6 +35,7 @@ public sealed partial class ReportService
 
     private readonly ReadScope _scope;
     private readonly TimeProvider _time;
+    private readonly ModuleCatalog? _modules;
 
     /// <summary>Creates the service over a company's read scope.</summary>
     /// <param name="scope">The caller's tenant, company and the kernel's read stores.</param>
@@ -42,10 +43,10 @@ public sealed partial class ReportService
     /// <param name="modules">The installed modules, for the catalogue's entries that need one (standard-reports decision 16); none of those when null.</param>
     public ReportService(ReadScope scope, TimeProvider? time = null, ModuleCatalog? modules = null)
     {
-        _ = modules; // Stub (#95 G): CatalogAsync does not read it yet.
         ArgumentNullException.ThrowIfNull(scope);
         _scope = scope;
         _time = time ?? TimeProvider.System;
+        _modules = modules;
     }
 
     private CommandContext ReadContext => new(_scope.Tenant, _scope.Company, new Actor("read", ActorKind.System));
