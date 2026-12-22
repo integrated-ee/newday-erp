@@ -82,7 +82,8 @@ runs at a time, so it is no longer run on every PR head.
   touches the core (`src/NewDay.Kernel*`, `src/NewDay.Host`, `src/NewDay.Server`), PostgreSQL
   code, or a read-model or projection registration, and skips them for module-only logic changes
   and for web, docs and tools changes; the log and the status description say which and why. When
-  they are skipped, a test whose class fixture needs PostgreSQL fails with the fixture's skip, and
+  they are skipped, a test whose class fixture needs PostgreSQL fails with the fixture's skip, and so
+  does a CsCheck property whose samples reach PostgreSQL (CsCheck wraps the skip in its own exception);
   the gate accepts exactly those failures; `tools/test-postgres-skips.sh` checks that on made-up
   result files, in the form Windows writes and the form macOS and Linux write (#667). It
   skips the vulnerable-package scan unless packages can have changed, the web unit tests unless
