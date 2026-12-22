@@ -77,8 +77,8 @@ forget it, and visible in the contracts. A person whose token has no `auth_time`
 without the optional claim `auth_time`, which the identity spec requires) can no longer run these thirteen commands:
 the rule fails closed, as step-up does. The host logs warning 4622 once per process and issuer when an Entra ID token
 has no `auth_time`, naming the issuer only; `infra/live/entra.sh` gives the live registration the claim, and it must run
-before a server with this decision is deployed. An approval of one of #859's seven commands that is pending when that change is
-deployed, and that a person with no known sign-in time asked for, stays pending like one stored before the flag: reject
-it and ask again. Partner manifests cannot declare the attribute yet (out of scope). A person's own token used by
-automation over MCP still counts as a person signed in, for these commands too (decided on #859: what the UI can do, REST
-and MCP can do).
+before a server with this decision is deployed. An approval stored by a server without #860 never runs one of these
+commands, whoever asked for it. Live runs a version from before #860, so every approval of the thirteen commands that is
+pending at that release must be rejected and asked again. Partner manifests cannot declare the attribute yet (out of
+scope). A person's own token used by automation over MCP still counts as a person signed in, for these commands too
+(decided on #859: what the UI can do, REST and MCP can do).
