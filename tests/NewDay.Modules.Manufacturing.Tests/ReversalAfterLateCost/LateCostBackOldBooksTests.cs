@@ -48,7 +48,7 @@ public sealed class LateCostBackOldBooksTests(ManufacturingPostgres postgres) : 
     {
         // [SCENARIO] COST93. The takes of each receipt are its whole quantity before the line that brought goods back or took
         // them out again is reached.
-        var database = await DatabaseAsync();
+        var database = await LoadAsync(postgres);
         await using var kernel = await PostgresKernel.CreateAsync(database, TestModules(), new PostgresKernelOptions { Time = new FixedClock(ClockNow) }, Ct);
         await CostAsync(kernel);
         var issues = await BalanceAsync(kernel, Adjustment);
@@ -96,7 +96,7 @@ public sealed class LateCostBackOldBooksTests(ManufacturingPostgres postgres) : 
         (await kernel.ReadJournalAsync(Ct)).SelectMany(e => e.Entry.Lines).Where(l => l.Ledger is null && l.Account == account && (stock is null || l.Stock == stock)).Sum(l => l.Amount.Amount);
 
     /// <summary>The fixture's database, loaded as COST91's (<see cref="LateCostBackPostgresTests"/>).</summary>
-    private async Task<string> DatabaseAsync()
+    internal static async Task<string> LoadAsync(ManufacturingPostgres postgres)
     {
         await using var file = File.OpenRead(Path.Combine(AppContext.BaseDirectory, "ReversalAfterLateCost", "Fixtures", Fixture));
         await using var gzip = new GZipStream(file, CompressionMode.Decompress);

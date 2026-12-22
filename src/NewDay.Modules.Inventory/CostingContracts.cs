@@ -183,6 +183,10 @@ public sealed record CostApplied(
     /// <summary>The layers whose forwarding continues in a later batch (1,000 takes per batch), and an average stream's passes (500 lines per batch), after this one.</summary>
     public IReadOnlyList<CostForwarding> Forwarding { get; init; } = [];
 
+    /// <summary>An average stream: the new <see cref="CostState.BackListedFrom"/>; null when the batch did not change it.</summary>
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public long? BackListedFrom { get; init; }
+
     /// <summary>The shares of layer revaluations this batch forwarded to takes, for explain (MF179).</summary>
     public IReadOnlyList<CostForwardedShare> Shares { get; init; } = [];
 }
@@ -212,6 +216,7 @@ public sealed record CostForwarding(long Version, int Line, DateOnly Date)
     public StockLineRef? Origin { get; init; }
 
     /// <summary>An average stream: the notice's note on the late cost, for explain, or null.</summary>
+    [AgentVisible(TrustReasons.CompanyText)]
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
     public string? Note { get; init; }
 }
@@ -256,6 +261,15 @@ public sealed record CostState(
     /// </summary>
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
     public decimal? PoolLate { get; init; }
+
+    /// <summary>
+    /// An average stream: every movement from this stock version on that brought goods back, or took returned goods out again, is
+    /// listed with the line it undoes (<see cref="CostLineState.Followers"/>). It is the first version costed since #911, so 1 when all
+    /// were; a late cost that had to look through the older movements lists what it finds and moves it down (#911). Null when no
+    /// movement was costed since #911.
+    /// </summary>
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public long? BackListedFrom { get; init; }
 }
 
 /// <summary>The cost of one movement line (row <c>inventory.cost-movement</c>), written once by the batch that costed it.</summary>

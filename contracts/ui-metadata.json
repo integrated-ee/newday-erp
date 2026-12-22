@@ -1,5 +1,5 @@
 {
-  "version": "sha256:bc8f03bbe65c7e21",
+  "version": "sha256:a6d0187a4a3a1e1f",
   "languages": [
     "en",
     "et"
@@ -64674,36 +64674,6 @@
                   "x-labels": {
                     "en": "Share"
                   }
-                },
-                "late": {
-                  "title": "Late",
-                  "type": [
-                    "number",
-                    "null"
-                  ],
-                  "x-labels": {
-                    "en": "Late"
-                  }
-                },
-                "poolLate": {
-                  "title": "Pool late",
-                  "type": [
-                    "number",
-                    "null"
-                  ],
-                  "x-labels": {
-                    "en": "Pool late"
-                  }
-                },
-                "onHand": {
-                  "title": "On hand",
-                  "type": [
-                    "number",
-                    "null"
-                  ],
-                  "x-labels": {
-                    "en": "On hand"
-                  }
                 }
               },
               "required": [
@@ -64884,16 +64854,6 @@
               "en": "Pool revaluation"
             }
           },
-          "poolLate": {
-            "title": "Pool late",
-            "type": [
-              "number",
-              "null"
-            ],
-            "x-labels": {
-              "en": "Pool late"
-            }
-          },
           "forwarding": {
             "title": "Forwarding",
             "type": "array",
@@ -64921,63 +64881,6 @@
                   "x-labels": {
                     "en": "Date"
                   }
-                },
-                "origin": {
-                  "title": "Origin",
-                  "type": [
-                    "object",
-                    "null"
-                  ],
-                  "properties": {
-                    "itemNo": {
-                      "title": "Item no",
-                      "type": "string",
-                      "x-labels": {
-                        "en": "Item no"
-                      }
-                    },
-                    "locationCode": {
-                      "title": "Location code",
-                      "type": "string",
-                      "x-labels": {
-                        "en": "Location code"
-                      }
-                    },
-                    "version": {
-                      "title": "Version",
-                      "type": "integer",
-                      "x-labels": {
-                        "en": "Version"
-                      }
-                    },
-                    "line": {
-                      "title": "Line",
-                      "type": "integer",
-                      "x-labels": {
-                        "en": "Line"
-                      }
-                    }
-                  },
-                  "required": [
-                    "itemNo",
-                    "locationCode",
-                    "version",
-                    "line"
-                  ],
-                  "additionalProperties": false,
-                  "x-labels": {
-                    "en": "Origin"
-                  }
-                },
-                "note": {
-                  "title": "Note",
-                  "type": [
-                    "string",
-                    "null"
-                  ],
-                  "x-labels": {
-                    "en": "Note"
-                  }
                 }
               },
               "required": [
@@ -64989,6 +64892,16 @@
             },
             "x-labels": {
               "en": "Forwarding"
+            }
+          },
+          "backListedFrom": {
+            "title": "Back listed from",
+            "type": [
+              "integer",
+              "null"
+            ],
+            "x-labels": {
+              "en": "Back listed from"
             }
           },
           "shares": {
@@ -140951,7 +140864,7 @@
         },
         "nextStep": {
           "en": "Send cost.adjust with only item {item} and location {location}, without versions or notices.",
-          "et": "Saada kulu korrigeerimine ainult kauba {item} ja laoga {location}, ilma versioonide ja teadeteta."
+          "et": "Saada kulu korrigeerimine ainult kauba {item} ja laoga {location}, ilma versioonide ja kuluteadeteta."
         }
       },
       "cost.stale-batch": {
