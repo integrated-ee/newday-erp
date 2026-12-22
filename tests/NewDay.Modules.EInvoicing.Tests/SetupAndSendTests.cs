@@ -52,7 +52,7 @@ public sealed class SetupAndSendTests
     [Fact]
     public void N3_a_format_the_channel_does_not_carry_is_refused()
     {
-        // [SCENARIO] N3: the Estonian operator sends e-arve only (RIK specification V3), not Peppol UBL.
+        // [SCENARIO] N3: the Estonian operator sends e-arve only, not Peppol UBL.
         WithCompany().When(new SetUpEInvoicing(Id(), EstonianOperator.ChannelCode, PeppolBisBillingFormat.FormatCode))
             .ThenRefused(EInvoiceErrors.FormatNotSupported, "format");
 

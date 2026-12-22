@@ -447,7 +447,7 @@ public static class EstonianOperator
     /// <summary>The channel's code.</summary>
     public const string ChannelCode = "ee-operator";
 
-    /// <summary>The most one message (XML and PDF together) may weigh: 10 MB (RIK specification V3).</summary>
+    /// <summary>The most one message (XML and PDF together) may weigh: 10 MB.</summary>
     public const int MaxMessageBytes = 10 * 1024 * 1024;
 
     /// <summary>The channel's description: carries e-arve 1.2, sends and receives.</summary>
@@ -602,7 +602,7 @@ public sealed class LocalOperatorChannel : IEInvoiceChannel
         }
     }
 
-    /// <summary>Why the operator refuses a message for good, or null when it accepts it (RIK specification V3).</summary>
+    /// <summary>Why the operator refuses a message for good, or null when it accepts it.</summary>
     private EInvoiceProblem? Refusal(EInvoiceOutboundMessage message)
     {
         if (message.Format != EArveFormat.FormatCode)
