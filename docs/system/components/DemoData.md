@@ -112,8 +112,10 @@ snapshot. Checks:
   (versions 1 to n), fails V5 with the count and the first such stream; V5 never throws on it. The comparison takes
   the rebuilt streams in stream order (ordinal order of `{category}/{key}`) a page of 1,000 at a time (#916; it read 8
   at a time, #786): one committed read per page (`PostgresKernel.ReadCommittedAsync`) prefetches the page's rows at once
-  (`IReadContext.Prefetch`, at most `IReadContext.MaxPrefetch`, ADR 0047) and opens each as `GetStateAsync` does (the
-  tenant's keys for personal data). Eight pages are read side by side, then looked at in order. It gives the first
+  (`IReadContext.Prefetch`, at most `IReadContext.MaxPrefetch`, ADR 0047) and opens each as `GetStateAsync` does, with
+  the tenant's keys for personal data; unlike `GetStateAsync`, which fetches a stream's keys together, the read looks
+  the keys up one at a time and keeps each for the rest of the page. Eight pages are read side by side, then looked at
+  in order. It gives the first
   problem in stream order; a stream that cannot be read counts at its place, so it never hides an earlier difference:
   a page whose read throws is compared again one stream at a time. In the #902 trial, reading 1,000 at a time made 76 %
   fewer database calls after the stages. `DemoRunSettings.OnReplayRead` is told the streams of every read V5 makes,

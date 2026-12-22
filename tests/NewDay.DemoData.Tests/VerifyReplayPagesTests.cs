@@ -156,7 +156,7 @@ public sealed class VerifyReplayPagesTests(ReplayPagesRunFixture fixture) : ICla
         Assert.Equal(1, await command.ExecuteNonQueryAsync(CancellationToken.None));
     }
 
-    /// <summary>Verifies with the rows damaged as given, then puts them back; the reads V5 made come with the report.</summary>
+    /// <summary>Verifies with the rows damaged as given, then puts them back.</summary>
     private async Task<DemoVerifyReport> VerifyDamagedAsync(params (StoredRow Row, string Set)[] damage)
     {
         try
