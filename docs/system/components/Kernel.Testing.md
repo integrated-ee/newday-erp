@@ -45,6 +45,11 @@ fingerprints, where each committed plan sits in the event log (the first and las
 events, the last position before it, recorded as it commits and copied by `Replay()`; `FindPlanLogPositionsAsync`,
 #270; exact, since plans commit one at a time, so `StreamsBefore` stays null), audit records, and personal-data references. Personal-data keys and the erasure log are in memory too
 (`InMemoryPersonalDataKeyStore`, `InMemoryPersonalDataErasureLog`; share one log between kernels to model a restore).
+The kernel keeps texts as written and hides them on read; its personal-data export lists a provenance text of several
+people (an approval's reason and labels) by the PostgreSQL kernel's rule (spec
+[provenance-shared-key](../../specs/provenance-shared-key.md) decisions 10 and 11, #811): for each exported person of
+its list when nobody in it is erased, a restricted person's only with restricted data and when that person is exported
+too, marked restricted when any of its people is.
 
 Test-only setters: `Seed(stream, events)` appends events without a command, `SeedRecord(record, state)` seeds a versioned record state (for migration tests, #552), `DefineNumberSeries(definition,
 lastSequence, company)` defines a series directly. Inspectors: `State<T>(stream)`, `Streams()` (in stream order, `KernelRebuild.InStreamOrder`), `NumberSeries()`,
@@ -107,8 +112,29 @@ Testcontainers PostgreSQL 17 server (#462):
   removed at process exit (a best-effort handler, and Testcontainers' Ryuk once the process is gone). So a test
   assembly starts one container, not one per class; tests still never share a database. A failed start is given to
   the fixtures of the next 30 s, then the next fixture tries again.
+- **Databases dropped on dispose (#782).** A fixture records the databases `CreateDatabaseAsync` made (only those it
+  created: a name that is taken, such as another fixture's database or `postgres`, fails to create and is not
+  recorded), and disposing it on the shared server (the end of its class or collection) drops them with
+  `DROP DATABASE … WITH (FORCE)`, which ends the connections still open to them (a finished test's pool); other
+  fixtures' databases stay. With each it drops the personal-data key database that a kernel or host on it creates on
+  the same server on first use, `{database}_keys`, named by the kernel's own rule
+  (`PostgresPersonalDataKeyStore.DefaultConnectionString`). `DropDatabasesAsync` does it on demand. It tries every
+  database: one that cannot be dropped does not stop the others, and when its failure broke the connection the next
+  database gets a new one (a drop may take up to 120 s, as it waits for a checkpoint); only when no connection to the
+  server can be opened are the databases left named instead of tried. It throws the failures together. Dispose does not
+  throw them: a database left behind is a hiccup of the test machinery, not a failure of the class that used it, so it
+  reports them through `ReportDropFailure` (standard error by default; a derived fixture can send them elsewhere) and
+  the run goes on. Each drop costs a checkpoint, about 5 ms on an idle test server (`fsync`, `full_page_writes` and
+  `synchronous_commit` are off), some 10–15 s over a full test run. So the server holds the databases of the fixtures
+  in use, not one per finished test; databases a test makes itself (the `TEMPLATE` copies of
+  `PersonalDataReviewPostgresTests`) are not the fixture's and stay until the process ends.
+  `NewDay.Kernel.Postgres.Tests` declares `PostgresServer` as a class fixture on its `PostgreSQL` collection
+  (`IClassFixture` on the collection definition), so each of its classes, still run one at a time, drops its databases
+  when it ends (`PostgresCollectionTests`). A fixture that hands its database to something else (a host, a demo target)
+  disposes that first, as the demo-data and identity fixtures do. An own server takes its databases with it.
 - **Own server.** A fixture that overrides `OwnServer` (true) starts and removes a server of its own, e.g.
   `OwnPostgresServer` in `NewDay.Kernel.Postgres.Tests` for the personal-data tests that read the server log.
+  `ConfigureOwnServer` changes that server before it starts, e.g. `-c autovacuum=off` for `PostgresSharedMemoryTests`.
   `ServerLogAsync` returns that log (PD8, PD32: no personal data reached it) and refuses on the shared server, whose
   log holds every other test's statements.
 - **Port on 127.0.0.1 only.** `StartServerAsync(configure)` publishes the container's port on `127.0.0.1`
@@ -124,12 +150,15 @@ Testcontainers PostgreSQL 17 server (#462):
   everywhere in this project.
 - **1 GB of shared memory.** Every container `StartServerAsync` starts has a 1 GB `/dev/shm` (`SharedMemoryBytes`;
   Docker's default is 64 MB), #780. Since PostgreSQL 15 the cumulative statistics live in dynamic shared memory: an
-  entry per table and index of every database, in an area that grows by segments of doubling size and never shrinks.
-  Test databases are not dropped, so the shared server holds some 50 kB of statistics per test database. At about 1,200 databases
+  entry per table and index of every database, in an area that grows by segments of doubling size and never shrinks,
+  some 50 kB per test database. When test databases were never dropped, at about 1,200 databases
   (`NewDay.Kernel.Postgres.Tests` at ~1,780 tests) the area held 62 MB and its next 32 MB segment did not fit; new
-  connections failed with 53100 "could not resize shared memory segment ... No space left on device". 1 GB holds about
-  sixteen times as many databases (headroom, not a bound: dropping each fixture's databases on dispose would bound
-  it, #782); tmpfs uses only the pages PostgreSQL writes. `PostgresSharedMemoryTests` checks the size.
+  connections failed with 53100 "could not resize shared memory segment ... No space left on device". A dropped
+  database's entries are reused by the next ones, so since #782, with the key databases dropped too, the area is
+  bounded by the databases of the fixtures in use at once; 1 GB stays as headroom (for databases a test makes itself,
+  and drops that fail), and tmpfs uses only the pages PostgreSQL writes. `PostgresSharedMemoryTests` checks the size on
+  the shared server and on an own one, and, on an own server with autovacuum off, that rounds of databases dropped
+  before the next round leave the area no larger while kept ones grow it.
 
 With `NEWDAY_SKIP_POSTGRES_TESTS=1` no container is started and every use throws xUnit's dynamic-skip token, so fast
 local CI (`tools/local-ci.sh --fast`) skips the database tests when a change touches no PostgreSQL code.

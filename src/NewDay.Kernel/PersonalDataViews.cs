@@ -81,11 +81,15 @@ public static class PersonalDataViews
     public static IReadOnlyList<PersonalDataSubject> Subjects(IEnumerable<Command> commands) =>
         [.. commands.SelectMany(PersonalDataInventory.Subjects).Distinct()];
 
-    /// <summary>A JSON text of a value of <paramref name="type"/>, deserialized after <paramref name="replace"/> mapped its personal texts.</summary>
+    /// <summary>
+    /// A JSON text of a value of <paramref name="type"/>, deserialized after <paramref name="replace"/> mapped its personal
+    /// texts, and <paramref name="shared"/> each provenance text with its whole list (spec provenance-shared-key decision 9).
+    /// </summary>
     /// <param name="json">The JSON.</param>
     /// <param name="type">The type.</param>
     /// <param name="replace">The replacement; null: none.</param>
-    public static object? Deserialize(string json, Type type, Func<PersonalText, string?>? replace)
+    /// <param name="shared">The replacement of a provenance text; null: <paramref name="replace"/> is asked for each person of its list.</param>
+    public static object? Deserialize(string json, Type type, Func<PersonalText, string?>? replace, Func<SharedPersonalText, string?>? shared)
     {
         ArgumentNullException.ThrowIfNull(type);
         if (replace is null || !PersonalDataInventory.Holds(type))
@@ -94,7 +98,15 @@ public static class PersonalDataViews
         }
 
         var node = System.Text.Json.Nodes.JsonNode.Parse(json);
-        PersonalDataInventory.Walk(node, type, replace);
+        if (shared is null)
+        {
+            PersonalDataInventory.Walk(node, type, replace);
+        }
+        else
+        {
+            PersonalDataInventory.Walk(node, type, replace, shared);
+        }
+
         return node.Deserialize(type, KernelJson.Options);
     }
 }

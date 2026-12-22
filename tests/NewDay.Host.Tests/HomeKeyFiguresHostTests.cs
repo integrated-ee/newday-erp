@@ -152,7 +152,7 @@ public sealed class HomeKeyFiguresHostTests(Postgres postgres) : IClassFixture<P
             http,
             NullLoggerFactory.Instance,
             ownsHttpClient: true);
-        await using var mcp = await McpClient.CreateAsync(transport, null, null, Ct);
+        await using var mcp = await McpClient.CreateAsync(transport, McpTestOptions.Client(), null, Ct);
 
         var tool = Assert.Single((await mcp.ListToolsAsync(new ListToolsRequestParams(), Ct)).Tools, t => t.Name == "get_key_figures");
         Assert.True(tool.Annotations?.ReadOnlyHint, "get_key_figures only reads.");

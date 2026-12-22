@@ -429,7 +429,7 @@ public sealed class OrdersPropertyTests
             },
             iter: 30,
             threads: 1,
-            print: sample => Json(sample));
+            print: sample => Print(sample));
     }
 
     [Fact]
@@ -453,7 +453,7 @@ public sealed class OrdersPropertyTests
             },
             iter: 40,
             threads: 1,
-            print: sample => Json(sample));
+            print: sample => Print(sample));
     }
 
     [Fact]
@@ -491,7 +491,7 @@ public sealed class OrdersPropertyTests
             },
             iter: 30,
             threads: 1,
-            print: sample => Json(sample));
+            print: sample => Print(sample));
     }
 
     // --- snapshots and invariants --------------------------------------------------------------------------------------

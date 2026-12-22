@@ -39,7 +39,7 @@ public static class ArFilingData
     /// </summary>
     public static ExecutionResult SimulateThenFile(InMemoryKernel kernel, Command command, CommandContext? context = null)
     {
-        context ??= TestContexts.Default;
+        context ??= DefaultContext;
         var logged = kernel.Log.Count;
         var simulated = kernel.Simulate(context, CommandPlan.Of(command));
         Assert.Equal(logged, kernel.Log.Count);
@@ -155,10 +155,10 @@ public sealed class ArFilingTests
         // Idempotent retry: the same commandId answers the first commit, also after the books changed.
         var kernel = Givens();
         var command = FilingOf((await CurrentFileAsync(kernel)).Sha256);
-        var first = Filed(kernel.Execute(TestContexts.Default, CommandPlan.Of(command)));
+        var first = Filed(kernel.Execute(DefaultContext, CommandPlan.Of(command)));
         Run(kernel, LatePosting());
 
-        var retry = kernel.Execute(TestContexts.Default, CommandPlan.Of(command));
+        var retry = kernel.Execute(DefaultContext, CommandPlan.Of(command));
 
         Assert.True(retry.Duplicate);
         Assert.Equal(first, Filed(retry));
@@ -481,7 +481,7 @@ public sealed class ArFilingTests
         var replayed = kernel.Replay();
 
         Assert.Equal(Json(state), Json(replayed.State<AnnualReportYearState>(YearStream())));
-        Assert.Equal(3, Filed(replayed.Execute(TestContexts.Default, CommandPlan.Of(FilingOf(file.Sha256)))).FilingNo);
+        Assert.Equal(3, Filed(replayed.Execute(DefaultContext, CommandPlan.Of(FilingOf(file.Sha256)))).FilingNo);
     }
 
     // ---- The scope and the texts ----------------------------------------------------------------------------------

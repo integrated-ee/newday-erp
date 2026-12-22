@@ -173,7 +173,7 @@ public sealed class PartyFactLabelSurfaceTests(Postgres postgres) : IClassFixtur
             ownsHttpClient: true);
         try
         {
-            return await McpClient.CreateAsync(transport, null, null, Ct);
+            return await McpClient.CreateAsync(transport, McpTestOptions.Client(), null, Ct);
         }
         catch
         {

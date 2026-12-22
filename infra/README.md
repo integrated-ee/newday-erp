@@ -228,6 +228,15 @@ server has the app registration's client id, the one allowed directory and the r
   the computer that runs the script. It prints `NEWDAY_ENTRA_CLIENT_ID` and `NEWDAY_ENTRA_TENANT_ID`: put
   both in `infra/.env` and run `deploy.sh`. The registration is multi-tenant because the server accepts
   only the multi-tenant authority and checks the directory itself.
+- **The sign-in time (`auth_time`).** The ID token carries three optional claims: `email`, `xms_edov` and
+  `auth_time`, the time the person signed in at Microsoft. The server uses that time for step-up and for
+  the commands only a person signed in may run: filing a VAT return or an annual report, and reopening
+  or hard-closing a fiscal year (#813, ADR 0063). Without it, everyone who signs in with Microsoft is
+  refused those, and the server logs a warning (event 4622) once per directory. `entra.sh` gives a new
+  registration the three claims and adds those an existing one lacks, so run it again on a registration
+  made before #813, **before deploying a server with #813**. To check it, sign in with Microsoft and call
+  `GET https://api.live.newdayerp.com/api/identity/me` with that sign-in's access token (the web app's
+  requests carry it): `signedInAt` is the time of the sign-in, and `null` means the token had no `auth_time`.
 - **Who gets in.** Only accounts that belong to that one directory pass the first check
   (`Identity:Entra:AllowedTenants`): a guest invited into it from another organisation signs in from
   their own directory and is refused. Of the directory's own accounts only members get in: the server

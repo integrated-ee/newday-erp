@@ -238,10 +238,27 @@ internal sealed class ScheduleHandlers(ModuleCatalog catalog)
     public static Decision Pause(PauseSchedule c, IReadContext reads) =>
         Change(c.Code, reads, (record, state) => state.Enabled ? Decision.Save(record, state with { Enabled = false }) : Decision.None);
 
-    public static Decision Resume(ResumeSchedule c, IReadContext reads) =>
-        Change(c.Code, reads, (record, state) => state.Enabled
-            ? Decision.None
-            : Decision.Save(record, state with { Enabled = true, RunAs = reads.Context.Actor, RunAsOnBehalfOf = reads.Context.OnBehalfOf, Scopes = ScopesOf(reads.Context) }));
+    /// <summary>
+    /// Resumes a paused schedule as the resumer. A schedule saved before one of its commands was declared
+    /// <see cref="RequiresSignedInPersonAttribute"/> is refused (#813): resuming it would make it run that command as the
+    /// resumer with nobody signed in.
+    /// </summary>
+    public Decision Resume(ResumeSchedule c, IReadContext reads) =>
+        Change(c.Code, reads, (record, state) =>
+        {
+            if (state.Enabled)
+            {
+                return Decision.None;
+            }
+
+            var personOnly = state.Steps
+                .Select((step, i) => PersonOnlyProblem(step?.Command, string.Create(CultureInfo.InvariantCulture, $"steps[{i}]")))
+                .OfType<TypedError>()
+                .ToArray();
+            return personOnly.Length > 0
+                ? Decision.Refuse(personOnly)
+                : Decision.Save(record, state with { Enabled = true, RunAs = reads.Context.Actor, RunAsOnBehalfOf = reads.Context.OnBehalfOf, Scopes = ScopesOf(reads.Context) });
+        });
 
     public static Decision RecordRun(RecordScheduleRun c, IReadContext reads)
     {
@@ -397,6 +414,11 @@ internal sealed class ScheduleHandlers(ModuleCatalog catalog)
             return InternalStep(step.Command, field);
         }
 
+        if (PersonOnlyProblem(step.Command, field) is { } personOnly)
+        {
+            return personOnly;
+        }
+
         if (!IsSchedulable(type, step.Command))
         {
             return new TypedError(
@@ -468,6 +490,23 @@ internal sealed class ScheduleHandlers(ModuleCatalog catalog)
             $"'{command}' cannot run on a schedule: only the platform runs it.",
             field + ".command",
             "internal-command");
+
+    /// <summary>
+    /// The refusal of a step whose command only a person signed in now may run (<see cref="RequiresSignedInPersonAttribute"/>,
+    /// #813): nobody is signed in when a schedule runs, so it never runs such a command, whoever saved it. Code
+    /// <see cref="ScheduleErrorCodes.CommandNotSchedulable"/>, field <c>steps[i].command</c>, rule
+    /// <see cref="RequiresSignedInPersonAttribute.DefaultRule"/>.
+    /// </summary>
+    internal static TypedError PersonOnlyStep(string command, string field) =>
+        new(
+            ScheduleErrorCodes.CommandNotSchedulable,
+            $"'{command}' cannot run on a schedule: only a person who is signed in can run it, and nobody is signed in when a schedule runs.",
+            field + ".command",
+            RequiresSignedInPersonAttribute.DefaultRule);
+
+    /// <summary>The refusal of a step naming a command declared <see cref="RequiresSignedInPersonAttribute"/>, else null.</summary>
+    private TypedError? PersonOnlyProblem(string? command, string field) =>
+        command is not null && catalog.PersonOnly(command) is not null ? PersonOnlyStep(command, field) : null;
 
     private bool IsSchedulable(Type type, string name) =>
         catalog.IsSurfaced(type)

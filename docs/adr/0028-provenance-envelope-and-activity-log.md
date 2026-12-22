@@ -48,6 +48,13 @@ design doc; they are recorded here.
    candidate opens reads as the placeholder, never as ciphertext; only a key that opens a layer counts. On read the subjects of the record's own read set are tried in reverse order, skipping one a layer was
    not sealed for, so nothing more is stored. The in-memory kernel keeps the texts and hides them on read like any
    personal text. `hasReason` reads whether a reason is stored, so it stays true after an erasure.
+   *Amended by [docs/specs/provenance-shared-key.md](../specs/provenance-shared-key.md) (#811):* "nested in subject
+   order" becomes one shared key. A text of one person stays `pd1:`; a text of two or more is sealed once as `pd2:` with
+   a random key split into one share per person in the same order (the nesting grew the text by about a third per
+   person). Old nested texts stay readable: they are opened from the last person backwards, each person opening at most
+   one layer. Shares are matched to the read set's subjects in order, each tried about once; the first share nobody
+   opens reads as the placeholder. A reason or label that already has a sealed form is stored as the placeholder and
+   never sealed or opened again.
 7. **Read scope.** `ReadScope` gains `Reader` (the caller's actor: free text from outside reaches a person only),
    `TimeZone` (the company's zone for the date range and the shown times) and `Services` (for module checks that need
    a platform store).
@@ -69,7 +76,10 @@ design doc; they are recorded here.
     approval's state carry the plan's provenance with `provenanceSealedFor`: the subjects the proposal names and seals
     data of, with that data's key kind. They implement `IProvenanceCarrier`, so the personal-data inventory seals, opens,
     hides and lists the reason and labels like any personal text; the approved commands are audited with the stored
-    provenance (PV94).
+    provenance (PV94). *Amended by [docs/specs/provenance-shared-key.md](../specs/provenance-shared-key.md) (#811):* a
+    text of two or more people is sealed once with a key they share (`pd2:`, random shares drawn in the commit), so the
+    fingerprints of the `approval.request` command in `plan_log` and `command_log` are computed with the provenance
+    texts masked (`*`); the proposed commands' personal members are sealed for the fingerprint as before.
 11. **Schedules keep their reason** (review M3, PV95). `schedule.create` and `schedule.update` take an optional `reason`;
     the kernel keeps the request's provenance reason there when it is left out. Saving, by a person or a service, a
     schedule whose steps include a marked command needs a reason (field `provenance.reason`). The schedule's `reason`

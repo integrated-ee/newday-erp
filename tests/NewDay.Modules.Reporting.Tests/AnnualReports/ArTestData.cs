@@ -19,7 +19,7 @@ namespace NewDay.Modules.Reporting.Tests.AnnualReports;
 /// <param name="Entries">False for the chart only (no E1–E5, E7): the property tests post their own books.</param>
 /// <param name="ClosePeriods">Close January–November (and 2025's months with <paramref name="FiscalYear2025"/>) and set 2950 as the year-end result account, so the year can be closed.</param>
 /// <param name="Extra">More modules (e.g. <see cref="TestLineRuleModule"/>).</param>
-/// <param name="Context">The company's context; null for <see cref="TestContexts.Default"/>.</param>
+/// <param name="Context">The company's context; null for <see cref="ReportingTestData.DefaultContext"/>.</param>
 public sealed record ArSetup(
     ArModuleOptions? Module = null,
     bool FiscalYear2025 = false,
@@ -87,7 +87,7 @@ public static partial class ArTestData
         new TestAnnualReportModule(setup.Module), .. setup.Extra ?? [],
     ];
 
-    public static CommandContext Ctx(ArSetup? setup = null) => setup?.Context ?? TestContexts.Default;
+    public static CommandContext Ctx(ArSetup? setup = null) => setup?.Context ?? DefaultContext;
 
     /// <summary>E0 of AR6: 30 Jun 2025, 1000 +100.00 / 3100 −100.00.</summary>
     public static PostTestEntry E0() => Entry(Fixed(100), new DateOnly(2025, 6, 30), "E0", new(Bank, 100.00m), new(OtherIncome, -100.00m));
@@ -171,7 +171,7 @@ public static partial class ArTestData
         }
     }
 
-    public static void Run(InMemoryKernel kernel, params Command[] commands) => Run(kernel, TestContexts.Default, commands);
+    public static void Run(InMemoryKernel kernel, params Command[] commands) => Run(kernel, DefaultContext, commands);
 
     /// <summary>
     /// K3 for a command scenario: simulates, checks the simulation wrote nothing, executes, and checks both returned the
@@ -179,7 +179,7 @@ public static partial class ArTestData
     /// </summary>
     public static ExecutionResult SimulateThenExecute(InMemoryKernel kernel, Command command, CommandContext? context = null)
     {
-        context ??= TestContexts.Default;
+        context ??= DefaultContext;
         var versionsBefore = Json(kernel.RecordVersions);
         var simulated = kernel.Simulate(context, CommandPlan.Of(command));
         Assert.Equal(versionsBefore, Json(kernel.RecordVersions));

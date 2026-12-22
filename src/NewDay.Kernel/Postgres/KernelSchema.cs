@@ -56,8 +56,8 @@ public static class KernelSchema
     public const string ClosedEntryConstraint = "journal_entry_closed";
 
     /// <summary>The schema version <see cref="MigrateAsync(NpgsqlDataSource, CancellationToken)"/> brings a database to (the number of migrations).</summary>
-    /// <remarks><c>journal_entry.kind</c> (#277) is the last migration; merged after another one, only this number moves.</remarks>
-    public const int CurrentVersion = 20;
+    /// <remarks>The mark of the <c>pd2:</c> form (#811) is the last migration; merged after another one, only this number moves.</remarks>
+    public const int CurrentVersion = 21;
 
     /// <summary>Serialises migrations of one database (an advisory lock key no stream or series hashes to in practice).</summary>
     private const long MigrationLock = 0x4E44_4B53_4348_454D; // "NDKSCHEM"
@@ -602,6 +602,14 @@ public static class KernelSchema
         ALTER TABLE journal_entry DROP CONSTRAINT IF EXISTS journal_entry_kind_form;
         ALTER TABLE journal_entry ADD CONSTRAINT journal_entry_kind_form
             CHECK (kind IS NULL OR (kind ~ '^[a-z][a-z0-9-]*(\.[a-z][a-z0-9-]*)+$' AND length(kind) <= 64));
+        """,
+
+        // 21: a mark only (docs/specs/provenance-shared-key.md decision 14, #811): from this version a provenance text of
+        // two or more people is stored in the pd2: form, which a kernel before it cannot read, so such a kernel refuses to
+        // start on the database (EnsureKnown) instead of showing ciphertext as a reason. No table, column or row changes; a
+        // migration runs a statement, so it is this comment.
+        """
+        COMMENT ON COLUMN audit_record.provenance IS 'Reason and source labels: as written, [erased], pd1: (sealed for one person) or pd2: (sealed once for two or more people, a key shared by them; docs/specs/provenance-shared-key.md, schema 21). Kernels before schema 21 cannot read pd2:.';
         """,
     ];
 

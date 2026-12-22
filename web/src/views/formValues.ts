@@ -90,10 +90,43 @@ const comparable = (value: unknown): unknown => {
 };
 
 /**
+ * What a form opened with, as `buildPayload` compares against (its `initial`): the start values without the lists the
+ * caller did not give. A list left out of it was empty when the form opened (a blank Ctrl+K "Change project" shows its
+ * grids without a line, or with blank lines only), so it is left out of the payload while it stays empty (#360, #391).
+ * A list the caller gave is kept, also an empty one (a record's Edit prefills an empty billing plan as []).
+ */
+export function openingValues(command: CommandMeta, start: FormValues, given: FormValues | undefined): FormValues {
+  const opening = { ...start };
+  for (const field of command.fields) {
+    if (field.type === 'lines' && !(given && Array.isArray(given[field.name]))) delete opening[field.name];
+  }
+  return opening;
+}
+
+/**
+ * The rows of the lists a form opened with from its caller (`openingValues`), by list and row key. In a form prefilled
+ * from a record, a cell of such a row that still holds the record's value counts as filled, also when it is empty (a
+ * budget line stored with an empty description, #360 item 3): the record holds it so, it is no half-typed line
+ * (FormRenderer's required check, `prefilledFromRecord`).
+ */
+export function givenRows(command: CommandMeta, opening: FormValues): ReadonlyMap<string, ReadonlyMap<unknown, FormValues>> {
+  const rows = new Map<string, ReadonlyMap<unknown, FormValues>>();
+  for (const field of command.fields) {
+    const lines = opening[field.name];
+    if (field.type === 'lines' && Array.isArray(lines)) rows.set(field.name, new Map((lines as FormValues[]).map((line) => [line[ROW_KEY], line])));
+  }
+  return rows;
+}
+
+/**
  * The payload sent to the API: values without UI-only keys (a row's key, typed debit and credit), plus the client-generated ids. A `nullClears`
  * field (left out keeps, null clears) that is empty and was empty when the form opened (`initial`) is left out,
  * so a form opened blank (Ctrl+K "Change customer") never clears what it did not show. Emptied it goes out as
  * null and clears; a value (changed or prefilled) goes out as it is, guarded by the expected version.
+ * An optional list is treated the same way (#360, #391): one the form did not open with (`initial` has no list for it;
+ * see `openingValues`) that is still empty is left out, so a blank Ctrl+K "Change project" keeps the stored lists (a
+ * given list replaces the stored one). A list the form opened with is sent, emptied as [] (the person removed its
+ * lines); a required list always is, so the server names it when it is empty.
  */
 export function buildPayload(command: CommandMeta, values: FormValues, ids: Record<string, string>, initial?: FormValues): FormValues {
   const payload: FormValues = {};
@@ -108,6 +141,7 @@ export function buildPayload(command: CommandMeta, values: FormValues, ids: Reco
     }
     const value = values[field.name];
     if (field.nullClears && initial && comparable(value) === null && comparable(initial[field.name]) === null) continue;
+    if (field.type === 'lines' && !field.required && initial && !Array.isArray(initial[field.name]) && (!Array.isArray(value) || value.length === 0)) continue;
     if (field.type === 'lines') {
       const children = new Map((field.fields ?? []).map((f) => [f.name, f]));
       payload[field.name] = Array.isArray(value)

@@ -17,7 +17,7 @@ internal sealed partial class PolicyHandlers(ModuleCatalog catalog)
     public static ApprovalState? ApplyApproval(ApprovalState? state, Event e) => e switch
     {
         ApprovalRequested r => new ApprovalState(
-            r.ApprovalId, r.PlanId, r.Steps, r.RequestedBy, r.OnBehalfOf, r.CorrelationId, r.Provenance, r.Decision, ApprovalStatus.Pending, null, null, null, r.Scopes, r.ProvenanceSealedFor, r.FollowUps, r.Facts),
+            r.ApprovalId, r.PlanId, r.Steps, r.RequestedBy, r.OnBehalfOf, r.CorrelationId, r.Provenance, r.Decision, ApprovalStatus.Pending, null, null, null, r.Scopes, r.ProvenanceSealedFor, r.FollowUps, r.Facts, r.RequestedBySignedInPerson),
         ApprovalApproved a when state is not null => state with { Status = ApprovalStatus.Approved, DecidedBy = a.Approver },
         ApprovalRejected r when state is not null => state with { Status = ApprovalStatus.Rejected, DecidedBy = r.RejectedBy, Reason = r.Reason, Note = r.Note },
         _ => state,

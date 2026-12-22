@@ -14,12 +14,18 @@ namespace NewDay.Modules.TaxReturns.Tests;
 /// <summary>
 /// The givens of docs/specs/slice-3/tax-returns.md: company Demo OÜ (EE, EUR, fiscal year 2026) with the Estonian pack,
 /// customers C, D, N, X and vendors V, W, Z, E, and the November 2026 documents (SI-1…SI-6, SC-1, PI-1…PI-5). Core
-/// scenarios file the test definition <see cref="TestReturnModule.Code"/>; every command runs as a person in
-/// <see cref="TestContexts.Default"/> unless a test says otherwise.
+/// scenarios file the test definition <see cref="TestReturnModule.Code"/>; every command runs as the person of
+/// <see cref="TestContexts.Default"/> signed in (<see cref="DefaultContext"/>) unless a test says otherwise.
 /// </summary>
 public static class TaxReturnTestData
 {
     public static readonly CompanyId Company = TestContexts.Default.Company;
+
+    /// <summary>
+    /// The context commands run in unless a test says otherwise: the person of <see cref="TestContexts.Default"/> signed in
+    /// at a fixed time, since filing, amending and setting the first period run only for a person signed in now (#813).
+    /// </summary>
+    public static CommandContext DefaultContext { get; } = TestContexts.SignedIn(new DateTimeOffset(2026, 12, 1, 8, 0, 0, TimeSpan.Zero));
 
     public static readonly Guid CustomerC = new("00000000-0000-4000-8000-0000000c0c01");
     public static readonly Guid CustomerD = new("00000000-0000-4000-8000-0000000c0d01");
@@ -143,24 +149,24 @@ public static class TaxReturnTestData
     /// <summary>A core kernel with the November documents posted.</summary>
     public static InMemoryKernel NovemberKernel(params Command[] more) => CoreKernel([.. NovemberDocuments(), .. more]);
 
-    /// <summary>Executes one command as a plan in <paramref name="context"/> (a person by default); fails unless it commits.</summary>
+    /// <summary>Executes one command as a plan in <paramref name="context"/> (<see cref="DefaultContext"/> by default); fails unless it commits.</summary>
     public static ExecutionResult Run(InMemoryKernel kernel, Command command, CommandContext? context = null)
     {
-        var result = kernel.Execute(context ?? TestContexts.Default, CommandPlan.Of(command));
+        var result = kernel.Execute(context ?? DefaultContext, CommandPlan.Of(command));
         Assert.True(result.Committed && result.Succeeded, $"{ContractNameAttribute.Of(command.GetType())} must commit, but got {Json(result.Errors)}");
         return result;
     }
 
     /// <summary>Executes one command as a plan; returns the result whatever it is.</summary>
     public static ExecutionResult Try(InMemoryKernel kernel, Command command, CommandContext? context = null) =>
-        kernel.Execute(context ?? TestContexts.Default, CommandPlan.Of(command));
+        kernel.Execute(context ?? DefaultContext, CommandPlan.Of(command));
 
     /// <summary>Simulates one command; fails if the simulation changed anything.</summary>
     public static ExecutionResult Simulate(InMemoryKernel kernel, Command command, CommandContext? context = null)
     {
         var log = kernel.Log.Count;
         var states = StatesJson(kernel);
-        var result = kernel.Simulate(context ?? TestContexts.Default, CommandPlan.Of(command));
+        var result = kernel.Simulate(context ?? DefaultContext, CommandPlan.Of(command));
         Assert.Equal(log, kernel.Log.Count);
         Assert.Equal(states, StatesJson(kernel));
         return result;
