@@ -117,7 +117,8 @@ readability predicate (decision 7); "a reader who may not read `toy-secret`" mea
     lookups, paged-read-models L24).
   - **A type with personal terms:** the same reads by the prefix `q`, and always the three-character reads: in
     `|starts` and `|words`, the keys starting with the first three runes of `q` (all of `q` when shorter) and, when `q`
-    has several words, with the first three runes of each later word. The three-character reads go on to the end of
+    has several words, with the first three runes of each later word (**the later words are read otherwise, each with its own
+    rows: errata 1 and 9 replace this read**). The three-character reads go on to the end of
     their keys, at most `GlobalSearch.PersonalBudget` = 1 000 index rows per type in all. Everything read is ranked
     and the first `limit` kept, so within the budget the hits are exactly the best `limit` (GS19, GS23).
 - **Ranking.** Within a type: tier, then the title (number order with `NumberTitle`, else the company's collation
@@ -403,7 +404,8 @@ decision first.
 5. **Registration and VAT numbers of legal persons are found exactly through the party number index.** It already
    holds them as SHA-256 rows per company and leaves natural persons out (Villem, 2 Dec, personal-data 12 (w)); search
    reads a row and adds no hash. Natural persons' codes and every e-mail are found through their three-character
-   group, matched in memory within `PersonalBudget`, so in a very large group they can be missed (open question 2).
+   group, matched in memory within `PersonalBudget`, so in a very large group they can be missed (open question 2). The
+   groups that are read, and their rows, are in errata 1 and 9.
 6. **Documents are found by their own identifiers, not by the party's name.** Indexing names on a million documents
    would multiply three-character groups of personal data and fill every name search with documents; the party's
    record lists its documents. Order states name the party only by id, so an order's detail is its date.
@@ -508,7 +510,8 @@ Decided by the orchestrator. Where an erratum and the text above differ, the err
    holds each later word too, at a word start. So one finished group, of either step, has shown every match: the
    answer is complete, and this type's read counts as not stopped. When none is finished, it stopped. A group that gives
    exactly its 500 rows is not known to have ended, so it counts as not finished. The matches found on the way are kept in
-   every case. There is no new index entry, layout version or rebuild. **Row bound** of a type with personal terms:
+   every case. A legal person's registration or VAT number found through `Exact` changes none of this: while its group is
+   not finished, `more` stays true. There is no new index entry, layout version or rebuild. **Row bound** of a type with personal terms:
    3 × 4 × (`limit` + 1) + `PersonalBudget` + `WordBudget` × min(`WordGroups`, the number of different groups of the later
    words of `q`), so at most 3 000 rows and the prefix reads (GS80). For one word it is the bound as before.
 2. **A type whose read stopped without a match is in the answer** (*Ranking*, decision 11): a group with no hits and
