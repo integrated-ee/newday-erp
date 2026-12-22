@@ -277,6 +277,10 @@ public sealed class SearchHostTests(Postgres postgres) : IClassFixture<Postgres>
         var database = await postgres.CreateDatabaseAsync();
         await using var host = await StartAsync(database, [FinanceServer.CheckIntervalKey + "=00:00:00"]);
         var accountant = await WebAsync(host, DevTenant.Accountant, AccountantScopes);
+
+        // The number series index writes in A after StartAsync created it, on a slow runner seconds later (#956). It has run
+        // before the first reading, so a row that the second reading adds can only come from the searches.
+        await NumberSeriesIndexWait.IndexedAsync(KernelOf(host), new TenantId(DevTenant.TenantId), A, B);
         var before = await OkAsync(host, ActivityList, accountant, DemoId);
 
         Assert.Empty(HitIds(await OkAsync(host, "/search?q=" + Marker, accountant, DemoId)));
