@@ -801,6 +801,27 @@ public sealed class CompanyLogoHostTests(Postgres postgres) : IClassFixture<Post
     }
 
     [Fact]
+    public async Task A_plan_that_sets_the_logo_twice_shows_the_picture_it_leaves()
+    {
+        // Not a scenario of the spec; the implementation's choice (#920): approving runs the steps in order, so what the
+        // approver must see is the last picture, the one the logo ends with.
+        await using var s = await StartAsync();
+        var (tenant, company) = (new TenantId(DevTenant.TenantId), new CompanyId(Demo));
+        await s.Content.PutAsync(tenant, company, P1, Ct);
+        await s.Content.PutAsync(tenant, company, P2, Ct);
+        var approval = await ProposedAsync(
+            s,
+            "documents.set-company-logo",
+            new SetCompanyLogo(Guid.NewGuid(), Sha(P1), P1.Length, "image/png", 400, 120),
+            new SetCompanyLogo(Guid.NewGuid(), Sha(P2), P2.Length, "image/png", 300, 100));
+
+        using var waiting = await GetWaitingAsync(s, approval, await AdminApproverAsync(s));
+
+        Assert.Equal(HttpStatusCode.OK, waiting.StatusCode);
+        Assert.Equal(P2, await waiting.Content.ReadAsByteArrayAsync(Ct));
+    }
+
+    [Fact]
     public async Task CL41_an_approval_that_is_unknown_of_another_company_or_without_a_logo_is_not_found()
     {
         // [SCENARIO] CL41: three times the same answer, so it does not say what else waits, or where.
