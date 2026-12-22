@@ -414,7 +414,9 @@ internal sealed class CycleSystem
     internal static bool IsInput(StreamInput stream, LineInput line) => line.Role switch
     {
         Role.External => line.Line.Valuation != StockValuation.None,
-        Role.FixedExternal or Role.Cancelled => true,
+        Role.FixedExternal => true,
+        // The reversal of a transfer from another member takes its value from the arrival.
+        Role.Cancelled => line.Source is null,
         Role.Outbound => stream.Dropped,
         _ => false,
     };
@@ -834,8 +836,8 @@ internal sealed class CycleSystem
     }
 
     /// <summary>
-    /// A transfer between member streams reversed in the same period leaves nothing behind: its four lines enter no equation. Where the goods
-    /// went, both lines keep their value; where they came from, both take the value of the line on the other side (#923).
+    /// A transfer between member streams reversed in the same period leaves nothing behind: its four lines enter no equation, and all
+    /// have the value the goods arrived with. What a late cost of theirs left on goods that went out in between so comes back too (#923).
     /// </summary>
     private void SendBack()
     {
@@ -848,8 +850,9 @@ internal sealed class CycleSystem
                     && Find(arrived) is { } arrival && arrival.Line.Date >= Start && arrival.Line.Line is { Valuation: StockValuation.Follows, Paired: { } sent }
                     && Find(sent) is { } first && first.Stream == stream && first.Line.Date >= Start && first.Line.Line.Valuation == StockValuation.Outbound)
                 {
-                    (leaving.Line.Role, leaving.Line.SourceLine, arrival.Line.Role) = (Role.Cancelled, arrived, Role.Cancelled);
-                    (back.Role, back.Source, back.SourceLine) = (Role.SentBack, leaving.Stream.Index, left);
+                    arrival.Line.Role = Role.Cancelled;
+                    (leaving.Line.Role, leaving.Line.Source, leaving.Line.SourceLine) = (Role.Cancelled, leaving.Stream.Index, arrived);
+                    (back.Role, back.Source, back.SourceLine) = (Role.SentBack, leaving.Stream.Index, arrived);
                     (first.Line.Role, first.Line.Source, first.Line.SourceLine) = (Role.SentBack, leaving.Stream.Index, arrived);
                 }
             }
