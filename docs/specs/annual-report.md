@@ -733,7 +733,7 @@ amounts.
 | AR71 | AR65 | `list_annual_reports` | 2026 lists filing 1 with date and hash; `GET /records/annual-report-year/{definition}:{start}` shows the filings, and the file of each can be downloaded as filed |
 | AR72 | AR65; then a 2026 posting changes the file | AR60 | A notice: the current file differs from filing 1 (hashes differ) |
 | AR73 | Givens | Labels | Every new label, error text and next step exists in English and Estonian (the label test) |
-| AR74 | A report whose format warns that acceptance is not proven (E18), filed once; the same with an error that stops the current file | The page, in English and in Estonian, each tab | On every tab where a file can be downloaded, the current one or one filed earlier, the warning's text is on the page |
+| AR74 | A report whose format warns that acceptance is not proven (E18), filed once; the same with an error that stops the current file | The page, in English and in Estonian, each tab | On every tab where a file can be downloaded, the current one or one filed earlier, the warning's text and next step are on the page |
 
 ## Invariants (property-tested, increment A)
 
@@ -1009,12 +1009,14 @@ other books would get a wrong file.
   - *How.* The format gives a warning with every answer and the read adds it after its own (AR82, EE28), so REST, MCP
     and the page have the same text and the web names no country. It comes also when there is no file: a file filed
     earlier can be downloaded from the same page.
+  - *On the page.* *Download* stands above the tabs, but the page shows a report's warnings on the *Statements* tab only.
+    The notice must be visible on every tab that offers a file.
   - *Texts* of `localization.ee.annual-report-acceptance-unproven`: "It has not been proven yet that the e-Business
     Register accepts this file." / "Ei ole veel tõendatud, et e-äriregister selle faili vastu võtab."; next step: "After
     the upload, compare the portal's figures with this report before signing: the file has whole euros, so a figure can
     differ by less than one euro. If the portal refuses the file, enter the figures by hand." / "Pärast üleslaadimist
-    võrdle enne allkirjastamist portaali arve selle aruandega: fail on täiseurodes, seega võib arv erineda alla ühe
-    euro. Kui portaal faili ei võta, sisesta arvud käsitsi."
+    võrdle enne allkirjastamist portaali arve selle aruandega: fail on täiseurodes, seega võib arv erineda vähem kui ühe
+    euro võrra. Kui portaal faili ei võta, sisesta arvud käsitsi."
   - *When it goes.* An erratum removes it when E15 is settled.
 - **E19. Tests written before this erratum that change.** No other test changes; T-AR and AR50's golden file stay.
   - EE12: the refusal is tested on a format built without values; the route test of the shipped modules now expects the
