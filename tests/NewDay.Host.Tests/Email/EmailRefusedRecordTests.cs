@@ -67,11 +67,12 @@ public sealed class EmailRefusedRecordTests(Postgres postgres) : IClassFixture<P
     }
 
     [Fact]
-    public async Task WL24_while_the_answers_to_two_messages_have_no_record_nothing_new_is_sent_for_any_tenant()
+    public async Task WL24_while_the_answers_to_two_messages_have_no_record_nothing_new_is_sent_for_any_company()
     {
-        // [SCENARIO] WL24: the second message is another tenant's, and the mail server refuses its recipient for good.
+        // [SCENARIO] WL24: the second message is another company's, and the mail server refuses its recipient for good. It cannot be
+        // another tenant's: a database holds one (#449), and the log is read with the keys of its personal data.
         var (first, second, third) = (Guid.NewGuid(), Guid.NewGuid(), Guid.NewGuid());
-        var stranger = Person with { Tenant = new TenantId(Guid.NewGuid()), Company = new CompanyId(Guid.NewGuid()) };
+        var otherCompany = Person with { Company = new CompanyId(Guid.NewGuid()) };
         var fakes = new Fakes
         {
             Answer = to => to.StartsWith("gone", StringComparison.Ordinal)
@@ -82,10 +83,10 @@ public sealed class EmailRefusedRecordTests(Postgres postgres) : IClassFixture<P
         await using var host = await StartAsync(await postgres.CreateDatabaseAsync(), fakes);
         var kernel = KernelOf(host);
         await SeedAsync(kernel, Person);
-        await SeedAsync(kernel, stranger);
+        await SeedAsync(kernel, otherCompany);
 
         await SendAsync(kernel, Person, first, "first@acme.ee");
-        await SendAsync(kernel, stranger, second, "gone@acme.ee");
+        await SendAsync(kernel, otherCompany, second, "gone@acme.ee");
         await SendAsync(kernel, Person, third, "third@acme.ee");
 
         // Both records are tried each time that they are due. The third message had its turn from the log, and has it after them.
@@ -104,11 +105,11 @@ public sealed class EmailRefusedRecordTests(Postgres postgres) : IClassFixture<P
         fakes.Clock.Forward();
         await UntilAsync(async () => await StatusAsync(kernel, Person, third) == EmailStatus.Sent, "the third message sent");
         Assert.Equal(EmailStatus.Sent, await StatusAsync(kernel, Person, first));
-        Assert.Equal(EmailStatus.Requested, await StatusAsync(kernel, stranger, second));
+        Assert.Equal(EmailStatus.Requested, await StatusAsync(kernel, otherCompany, second));
 
         fakes.Refusal = _ => null;
         fakes.Clock.Forward();
-        await UntilAsync(async () => await StatusAsync(kernel, stranger, second) == EmailStatus.HardBounce, "the second message recorded");
+        await UntilAsync(async () => await StatusAsync(kernel, otherCompany, second) == EmailStatus.HardBounce, "the second message recorded");
         Assert.Equal(["first@acme.ee", "gone@acme.ee", "third@acme.ee"], fakes.Calls);
         Assert.Single(fakes.Logs.Messages, SaysThatItStops);
         Assert.Single(fakes.Logs.Messages, m => m.StartsWith("[Information ", StringComparison.Ordinal) && m.Contains("new messages are sent again", StringComparison.Ordinal));
