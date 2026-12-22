@@ -160,7 +160,7 @@ public `GET /openapi/v1.json`:
 | `POST /plans`, `POST /simulate` | execute or simulate a `PlanRequest` (`planId`, `steps[{command, input}]`) |
 | `GET /contracts` | the caller's UI metadata (tenant features, company custom fields, scopes applied); `limits.planMaxSteps` is the running kernel's plan limit (`IPlanLimits`; the generated metadata carries the default) |
 | `GET /contracts/openapi.json` | the caller's company's OpenAPI (with custom fields) |
-| `POST /explain`, `GET /history/{category}/{key}` | explain a number; a record's history (`ExplainEndpoints`; the history route is mapped by `ReadEndpoints` from its `ReadRoute`). Each line carries its `stock` reference; a balance target may name a `stock`, a `costObject` or a `commandId`; a balance of one whole account (no other filter) with stock-referenced lines also returns `stockBalances` (by item and location, plus the unreferenced part; inventory INV94) |
+| `POST /explain`, `GET /history/{category}/{key}` | explain a number; a record's history (`ExplainEndpoints`; the history route is mapped by `ReadEndpoints` from its `ReadRoute`; 404 `explain.not-found` for a record the caller may not read). Each line carries its `stock` reference; a balance target may name a `stock`, a `costObject` or a `commandId`; a balance of one whole account (no other filter) with stock-referenced lines also returns `stockBalances` (by item and location, plus the unreferenced part; inventory INV94) |
 | `GET /companies`, `GET /queue`, `GET /views` | companies the caller may use; open approvals, notices and module queue items (`IQueueSource`); designed views |
 | `GET /records/{entity}/{id}`, `GET /queries/{name}`, `GET /lookup/{entity}` | the read surface; queries page with `limit`/`after` and the `X-Next-After` header, and may return an ASCII-escaped JSON summary in `X-Query-Summary` (#538). These, `/companies`, `/queue`, `/principals/{id}` and `/history/...` are declared once in `ReadRoutes.All` (`ReadRoute`: method, path, tool name, title, description, input record, response, refusals) and mapped from the declaration with `MapRead` (route name = tool name, the `ReadRoute` as endpoint metadata) |
 | `GET /search?q=&types=&limit=` | the global search over the record types the caller may search, also a `ReadRoute` ([below](#global-search-122)) |
@@ -183,7 +183,10 @@ enum names; server-filled members refused) → 400 `contract.invalid-payload` na
 approves must be allowed, scope and role, every stored command of the approval, whatever its status; a stored
 `approval.approve` is followed into the approval it names, to any depth and each approval once. Everyone whose waiting plan
 approves that one must be allowed its commands too: the scopes stored with their plan, and their role now through
-`ISchedulePrincipals.RefusalOfAsync`. One refusal per command in run order, 403: the policy's own for the caller,
+`ISchedulePrincipals.RefusalOfAsync`. A command the policy calls guarded (`ICommandAccessPolicy.IsGuarded`) is checked in the
+same way wherever the approval carries it, also as a follow-up or in a schedule it saves (`CarriedCommands`, identity I61);
+any other follow-up asks for no right of its own, and an approval whose commands cannot be told is approved only by who may
+see it (`CheckContents`). One refusal per command in run order, 403: the policy's own for the caller,
 `approval.asker-not-permitted` for an asker, `auth.askers-not-checkable` without that service; a missing approval is 422
 `approval.not-found` here, before the kernel; #921. An internal command is refused, unless it declares an
 `ApproverOperation`: then the approver and every asker need that route operation, #503. The last step of a plan the scheduler
@@ -263,12 +266,30 @@ Testing):
 |---|---|---|
 | `ICallerContext` | `DevelopmentCallerContext` (REST: person `dev-user`, signed in at the request time since #813; MCP: agent `dev-agent` for `dev-user`, no sign-in time) | token-based caller |
 | `ICommandAccessPolicy` | `AllowAllCommandAccess` | identity's command access |
-| `IReadAccessPolicy` | `AllowAllReadAccess` | identity's read access |
+| `IReadAccessPolicy` | `AllowAllReadAccess` | identity's read access ([Host](Host.md#records-about-access-and-personal-data)) |
 | `ICompanyAccess` | `AllCompaniesInDevelopment` | memberships |
 | `IPrincipalDirectory` | `DevelopmentPrincipalDirectory` | identity directory |
 | `ITenantContractOverlay` | `CustomFieldContractOverlay` (the default; LRU cache keyed by field set versions) | same |
 | `IQueueSource` | none | modules' queue sources |
 | `ISearchTypeAccess` | `AllSearchTypesReadable` (the shipped default in every environment) | same, until reads get a gate per record type |
+
+`IReadAccessPolicy` is asked in three steps: `CheckRead` whether the caller may read in the company at all (403),
+`CheckHistoryAsync` about one record before its history is read, and `CheckContents` about what a surface is about to show of
+one record: every state of a history, the view of `GET /records/...`, a state or an event a command answers with, or one step
+of an approval or a plan (spec [identity](../../specs/slice-2/identity.md), I61). The routes answer a refusal of the last two
+exactly as a record that does not exist. The last two let everything through unless a policy says otherwise.
+
+**What a command answers with** (`CommandResult.From`, `readable`) is about more than the contents, so a refusal of
+`CheckContents` hides only those, the same on REST and MCP, for a run, a retry and a simulation. The gateway asks about each
+step's command as a step of the approval the plan has, or would have (`Approvals.Id`), and about each record and event of the
+steps that are open:
+
+- A record or an event that is not open keeps its type or version. It is named by its category alone (its key belongs to its
+  contents), and every member of its `data` is null and listed in `redacted`.
+- A step that is not open has all its records and events shown so. Its errors and warnings keep their code, field and rule;
+  the message is `ContractEndpoints.ContentsHiddenMessage`, and there are no arguments and no suggestion. The plan's own
+  `errors` and `warnings` are those of its steps, as they are shown.
+- What a step posts and the numbers it draws are always shown: every member reads the books.
 
 `ContractRouteMarker` marks routes mapped through the host's `MapContract`, which check their declared route operation
 or command; an unmarked declared route is not served as an MCP tool and the drift check reports it
