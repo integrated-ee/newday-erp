@@ -12,8 +12,8 @@ internal sealed partial class CostingService
 {
     /// <summary>
     /// One pass: <see cref="CostingWorker.CostPendingAsync"/> for every company that has moved stock, of every tenant this server
-    /// serves. The companies come from the store, so a restart forgets none. A failure names its item and location in the log
-    /// and waits for the next pass.
+    /// serves. The companies come from the store, so a restart forgets none. A failure names its item, location and company in
+    /// the log and waits for the next pass.
     /// </summary>
     private async Task PendingPassAsync(PostgresKernel kernel, CancellationToken cancellationToken)
     {
@@ -39,15 +39,15 @@ internal sealed partial class CostingService
             }
             catch (Exception e) when (!cancellationToken.IsCancellationRequested)
             {
-                foreach (var (item, location, cause) in FailuresOf(e))
+                foreach (var (item, cause) in FailuresOf(e))
                 {
-                    if (item is null || location is null)
+                    if (item is null)
                     {
                         LogPendingPassFailed(logger, cause);
                     }
                     else
                     {
-                        LogPendingFailed(logger, item, location, cause);
+                        LogPendingFailed(logger, item.ItemNo, item.LocationCode, item.Company.Value, cause);
                     }
                 }
             }
@@ -78,8 +78,8 @@ internal sealed partial class CostingService
         return null;
     }
 
-    [LoggerMessage(EventId = 5309, Level = LogLevel.Error, Message = "Costing: {Item} at {Location} failed in the pass over pending items; it stays cost pending until the next pass, its next movement or a period event")]
-    private static partial void LogPendingFailed(ILogger logger, string item, string location, Exception exception);
+    [LoggerMessage(EventId = 5309, Level = LogLevel.Error, Message = "Costing: {Item} at {Location} of company {Company} failed in the pass over pending items; it stays cost pending until the next pass, its next movement or a period event")]
+    private static partial void LogPendingFailed(ILogger logger, string item, string location, Guid company, Exception exception);
 
     [LoggerMessage(EventId = 5310, Level = LogLevel.Error, Message = "Costing: the pass over pending items failed; the next pass tries again")]
     private static partial void LogPendingPassFailed(ILogger logger, Exception exception);

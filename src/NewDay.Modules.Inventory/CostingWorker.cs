@@ -46,19 +46,24 @@ public sealed record CostBatchAttempt(CompanyId Company, string ItemNo, string L
     public bool Forwarding { get; init; }
 }
 
-/// <summary>A failure while costing one item and location: names them, and wraps what was thrown.</summary>
+/// <summary>A failure while costing one item and location: names them and their company, and wraps what was thrown.</summary>
 public sealed class CostingFailedException : Exception
 {
     /// <summary>Creates the failure.</summary>
+    /// <param name="company">The company.</param>
     /// <param name="itemNo">The item.</param>
     /// <param name="locationCode">The location.</param>
     /// <param name="inner">What was thrown.</param>
-    public CostingFailedException(string itemNo, string locationCode, Exception inner)
-        : base($"Costing {itemNo} at {locationCode} failed: {inner?.Message}", inner)
+    public CostingFailedException(CompanyId company, string itemNo, string locationCode, Exception inner)
+        : base($"Costing {itemNo} at {locationCode} of company {company.Value} failed: {inner?.Message}", inner)
     {
+        Company = company;
         ItemNo = itemNo;
         LocationCode = locationCode;
     }
+
+    /// <summary>The company.</summary>
+    public CompanyId Company { get; }
 
     /// <summary>The item.</summary>
     public string ItemNo { get; }
@@ -315,7 +320,7 @@ public sealed partial class CostingWorker
         }
         catch (Exception e) when (!(e is OperationCanceledException && cancellationToken.IsCancellationRequested))
         {
-            throw new CostingFailedException(stock.ItemNo, stock.LocationCode, e);
+            throw new CostingFailedException(company, stock.ItemNo, stock.LocationCode, e);
         }
     }
 

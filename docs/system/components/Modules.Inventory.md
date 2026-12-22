@@ -496,7 +496,8 @@ Spec [manufacturing](../../specs/manufacturing.md), "Cyclic production (M3b)", d
   position unchanged, `PoolRevaluation` and `Revaluation` = the pool's change, pending forwarding kept), so Manufacturing
   never builds Inventory's event by hand. `cost.cycle-history-too-long` (E79) is one of `CycleErrors`.
 - **Hosted pass.** While `CostingService` holds the `inventory.costing` lease it runs the cycle pass at startup and every
-  `Costing:CyclePassInterval` (default 15 minutes; zero turns it off), next to its event loop: for each tenant the
+  `Costing:CyclePassInterval` (default 15 minutes; zero turns it off; for its bounds see *The pass over the pending
+  items*), next to its event loop: for each tenant the
   `TenancyGuard` serves and each tenant it has seen, it finds the companies with a `inventory.cost-cycle-order` index row
   (one read per company, so a restart forgets none) and calls the pass with `TimeProvider`'s now. Outcomes are logged
   (5306 settled or duplicate, 5307 refused, e.g. singular or negative, which leaves the close blocked; 5308 a failed
@@ -631,21 +632,25 @@ alone leave an item behind when its event has passed: after a failure, or when a
 (`CostCloseBlockers.Pending`), on whatever date, with the same loop, batches and ids as after an event; the amounts do not
 depend on which of the two costed an item. `CostingService` runs it while it holds the lease, at the start and then every
 `Costing:PendingPassInterval` (default 15 minutes; zero: no pass at all, also not at the start), beside its event loop and
-with the same worker per tenant. The companies are those with a close row `inventory.cost-posted` (one read per company, so
-a restart forgets none), archived ones too; each one's tenant is that of the command that created it, and only the tenants
-that `TenancyGuard` serves have their turn. A company whose creation has no audit record is left out with a warning (event
-5312). To find a company and its tenant takes three small reads. Its list is one more, also when nothing is pending; then
+with the same worker per tenant. This interval and that of the cycle pass are zero or from 100 ms to one day. They are read
+when the host makes the service, and with any other value the server does not start; the failure names the setting (a number
+alone counts days, so `60` is 60 days). The lease is given back when the event loop and both passes have ended.
+
+The companies of a pass are those with a close row `inventory.cost-posted` (one read per company, so a restart forgets
+none), archived ones too; each one's tenant is that of the command that created it, and only the tenants that
+`TenancyGuard` serves have their turn. A company whose creation has no audit record is left out with a warning (event 5312). To find a company and its tenant takes three small reads. Its list is one more, also when nothing is pending; then
 each listed item costs one, and one after each batch that may have left something. An item that waits for a period or for
-another item's cost takes one look: its refusal is neither stored nor logged above Debug. The log names what a pass costed (5311) and every item that failed (5309); when
-the pass itself fails, for example because the database is away, that is event 5310. A failed pass is not repeated before
-the next one. Two servers may both run a pass for a time, because one that lost its lease does not notice yet (#906): the
-derived ids and the version check still cost each movement once (COST120).
+another item's cost takes one look: its refusal is neither stored nor logged above Debug. The log names what a pass costed
+(5311) and every item that failed, with its location and company (5309); when the pass itself fails, for example because
+the database is away, that is event 5310. A failed pass is not repeated before the next one. Two servers may both run a
+pass for a time, because one that lost its lease does not notice yet (#906): the derived ids and the version check still
+cost each movement once (COST120).
 
 **Failures (review of PR #480, M1).** A `cost.adjust` that throws never holds the subscriber. `CostingService`
 counts failed attempts per event (stream and version, in memory, like the documents worker's `RenderRetries`): a
 transient failure (`KernelConflictException` or `NpgsqlException`, also wrapped) is delivered again after a backoff, at
 most 3 attempts; any other failure gets 1. Then the event is skipped and logged at Error (EventId 5305), once for every
-item and location that failed on it, with the event and its log position. Such an item stays cost pending, so the
+item and location that failed on it, with the company, the event and its log position. Such an item stays cost pending, so the
 `cost.pending` blocker still shows it, and the next pass over the pending items, its next movement or a period event tries
 it again. That holds also for a dependant whose own re-read was left out because its last batch had left nothing (#786): the
 read could have found the notice, so without it the notice waits for one of the three. `cost.pending` counts unapplied
@@ -657,7 +662,8 @@ failure as its `CostingFailedException`, several as an `AggregateException` of t
 of them is transient, and the attempts sent are logged also when something failed. Only two things end the work at once: a
 server that stops, and a database that cannot be reached. A command or a lock that timed out is that item's own failure, but
 the database's client calls it transient as it does a lost connection, so after such an error the worker asks the database
-with an empty read and goes on while it answers.
+with an empty read and goes on while it answers. What fails as the server stops is no attempt: the event counts as not
+delivered, and the next server gets it again.
 
 A pool emptied below what a line takes, or a FIFO stream without a layer to take from, is a bug guard
 (`InvalidOperationException`), handled as such a failure.
@@ -696,7 +702,8 @@ The scenarios are INV1–INV104 of parts A1 and A2 in `tests/NewDay.Modules.Inve
 COST1–COST74 of part B (under `B/`). The host scenarios, COST75 (the hosted worker posts `CA-1` with nobody sending
 `cost.adjust`) and M1 (a throwing `cost.adjust` is logged and skipped), are in `tests/NewDay.Host.Tests/CostingHostTests.cs`.
 COST110–COST120 (pending items are tried again; `B/PendingRetry*Tests.cs`, with `B/PendingPass*Tests.cs` for the pass beside
-the events of the same worker) are here too; what the hosted pass logs and which tenants it serves is in
+the events of the same worker and `B/PassIntervalTests.cs` for the bounds of the intervals) are here too; what the hosted
+pass logs, which tenants it serves and what a stop leaves to the next server is in
 `tests/NewDay.Host.Tests/PendingPassHostTests.cs`, and COST121 (a database an earlier version left stuck) in
 `tests/NewDay.Modules.Manufacturing.Tests/ItemNotice/StuckItemUpgradePostgresTests.cs`.
 

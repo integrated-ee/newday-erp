@@ -367,21 +367,26 @@ were not tried. Now:
 2. **When.** `CostingService` runs it when it has the lease, at the start, and then every **`Costing:PendingPassInterval`** (a
    `TimeSpan`; default 15 minutes, as the production period-end pass; zero: no pass at all, also not at the start). It does so
    for every tenant it serves and every company with something listed, read from the store, so a restart forgets none.
+   The interval is zero or from 100 ms to one day, and so is `Costing:CyclePassInterval` (the cycle settlement pass). With any
+   other value the server does not start, and the failure names the setting. A number alone counts days: `60` is 60 days.
 3. **An item that waits** for something that has not come (`period.not-open`, `cost.source-pending`) costs one look: at most one
    read and one `cost.adjust`, whose refusal is not stored. It is no failure, and the log has no warning or error of it.
 4. **An item that throws does not hold the others.** The pass, the period events and the loop over an event's own item and
    `dependants` give each its turn. What failed is thrown after the loop: one as its `CostingFailedException`, several as an
-   `AggregateException` of these. The service logs each with its item and location. An attempt that is refused for another
-   reason is logged as before (COST74).
+   `AggregateException` of these. The service logs each with its item, location and company. An attempt that is refused for
+   another reason is logged as before (COST74), now with the company too.
 5. **Two things end a loop at once:** a database that cannot be reached, and a server that stops. A command or a lock that
    timed out is that item's own failure, although the database's client calls it transient too: the worker then asks whether
    the database answers, and goes on when it does (the rule of `manufacturing.md`, *One order does not hold the others*).
+   An item that fails as the server stops does not make the service skip its event: the others had no turn, so the event
+   counts as not delivered, and the next server gets it again.
 6. **The retry rule is unchanged.** An event that failed is delivered again, at most 3 times, when any of its failures is
    transient; otherwise it is skipped at once. A failed pass is not repeated before the next.
 7. **Reads.** The list is one read for a company, also when it is empty. Each listed item costs one more, and one more after
    each batch that may have left something (erratum of #786).
 8. **Nothing is costed twice.** Only the server with the lease runs the pass, and another begins with a pass when it takes the
-   lease over. A server that has lost its lease does not notice yet (#906), so for a time two may run it. Then the derived ids
+   lease over. A server that stops gives the lease back when its last event and its last pass have ended.
+   A server that has lost its lease does not notice yet (#906), so for a time two may run it. Then the derived ids
    and the version check hold, as for events (COST37): each movement is costed once. When #906 gives the worker a check of
    the lease, the pass makes it before each item.
 9. **Amounts** do not depend on whether an event or a pass costed an item. The exceptions are those of the erratum of #889,
@@ -398,7 +403,7 @@ cost 35.00, so a location's costing posts 2.50 to its stock. "Missed" means that
 | COST113 | B | COST110, MAIN and STORE throwing; also two companies, one of which throws, in both orders | Two passes; then a third without the fault | SHOP is costed by the first, which reports MAIN and STORE together. The second tries those two once each and reports them again. The third costs them. The other company is costed |
 | COST114 | B | 15 move from MAIN to SHOP on 30 Nov; November soft-closed without `cost.adjust`, no period after | Three passes; later December opens, that event missed, and one more pass | MAIN waits for a period and SHOP for MAIN: at most 3 reads and one `cost.adjust` each a pass, nothing written, thrown or logged. Then both are costed on 1 Dec, MAIN +2.50 and SHOP −2.50 |
 | COST115 | B | Nothing pending; then 150 items missed, 3 of them throwing | A pass | One read and no command; then 147 costed, 3 reported, and at most 151 reads |
-| COST116 | B | COST110 | The database goes away after the first read; a command of MAIN times out; the server stops during the first item | The pass ends after at most one more call; SHOP and STORE are costed and MAIN is reported; the pass ends and sends no more |
+| COST116 | B | COST110; for the stop also a `period.soft-closed` event without a pass, whose first item throws as the server stops | The database goes away after the first read; a command of MAIN times out; the server stops during the first item | The pass ends after at most one more call; SHOP and STORE are costed and MAIN is reported; the pass ends and sends no more. The event comes again to the next server, which costs all three |
 | COST117 | B | Random receipts, issues and transfers of a FIFO and an average item between three locations; the worker gets some events and misses others; passes in between, some with a location that throws | At most three passes (a property) | Nothing is pending and every cost equals that of a worker that missed nothing; another pass adds nothing |
 | COST118 | B | PostgreSQL, the hosted service. A server whose costing of FILTER threw has skipped G-3's events | A new server without the pass; one with it; one with it on which MAIN still throws at first | Without it all three stay pending. With it they are costed after the start and November closes. MAIN's failure is logged, and a regular pass costs it once the fault is gone |
 | COST119 | B | The same, no pass. One location throws on a bug; another loses its connection twice; in both orders | `period.soft-closed` | The event is delivered three times and the second location is costed; the first stays pending |
