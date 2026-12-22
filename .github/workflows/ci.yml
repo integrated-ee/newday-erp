@@ -152,8 +152,9 @@ jobs:
     needs: select
     if: needs.select.outputs.count != '0'
     runs-on: ubuntu-latest
-    # The longest, NewDay.Host.Tests, took 13 minutes on 22 Dec 2026 (build included).
-    timeout-minutes: 30
+    # The longest, NewDay.Host.Tests, took 13 minutes on 22 Dec 2026 (build included). The rest is room for a hang that comes
+    # late: it is named only after 10 silent minutes (#980).
+    timeout-minutes: 45
     strategy:
       fail-fast: false
       matrix:
@@ -205,7 +206,7 @@ jobs:
 
       # Without Docker the PostgreSQL tests fail; only NEWDAY_SKIP_POSTGRES_TESTS skips them, so it must not be set here.
       # When no test starts or ends for 10 minutes, dotnet test stops the run and names the tests that had begun (#980).
-      # That is far more than the longest silence of a healthy run: 31 seconds in 5 minutes of NewDay.DemoData.Tests.
+      # That is far more than the longest silence of a healthy run: 88 seconds, in NewDay.DemoData.Tests.
       - name: Test
         id: test
         run: |

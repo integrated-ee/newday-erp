@@ -66,6 +66,9 @@ public class PostgresFixture : IAsyncDisposable
     /// </summary>
     public static readonly TimeSpan StartLimit = TimeSpan.FromMinutes(5);
 
+    /// <summary>How long the removal of a container that failed its start may take, so that a Docker that does not answer does not hold up the failure (#980).</summary>
+    private static readonly TimeSpan RemovalLimit = TimeSpan.FromSeconds(30);
+
     private const int StartAttempts = 3;
 
     // A drop waits for a checkpoint; on a loaded machine that can take longer than Npgsql's default 30 s command timeout.
@@ -202,7 +205,7 @@ public class PostgresFixture : IAsyncDisposable
     {
         try
         {
-            await container.DisposeAsync().ConfigureAwait(false);
+            await container.DisposeAsync().AsTask().WaitAsync(RemovalLimit).ConfigureAwait(false);
         }
 #pragma warning disable CA1031 // Cleanup after a failure: the failure is what the caller must see; Ryuk removes the rest.
         catch (Exception)

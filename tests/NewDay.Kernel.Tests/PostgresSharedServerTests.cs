@@ -235,6 +235,8 @@ public sealed class PostgresSharedServerTests(Postgres postgres, OwnPostgres own
     [Fact]
     public async Task A_server_that_never_gets_ready_fails_at_the_limit_with_a_message_of_its_own()
     {
+        _ = postgres.ConnectionString; // Skips the test with NEWDAY_SKIP_POSTGRES_TESTS=1.
+
         // #980: the container runs, but there is no PostgreSQL in it. Without a limit every fixture of the process waits for it.
         var error = await Assert.ThrowsAsync<TimeoutException>(() => PostgresFixture.StartServerAsync(b => b.WithEntrypoint("sh", "-c", "sleep 600"), TimeSpan.FromSeconds(5)));
 

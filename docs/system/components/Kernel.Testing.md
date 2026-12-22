@@ -158,7 +158,8 @@ Testcontainers PostgreSQL 17 server (#462):
   honour `NEWDAY_SKIP_POSTGRES_TESTS` (`SkipRequested`, `Unavailable()`) too. The Docker daemon must be local, as
   everywhere in this project.
 - **A start has a limit (#980).** A container that is not ready within 5 minutes (`StartLimit`, a first pull of the
-  image included) is removed, and the start fails with a `TimeoutException` that says so; no other container is tried.
+  image included) is removed, for which there are 30 seconds more, and the start fails with a `TimeoutException` that
+  says so; no other container is tried.
   Every fixture of the process waits for the shared server before its first test begins, so a start without an end
   would keep the whole run silent, with no running test to name.
 - **1 GB of shared memory.** Every container `StartServerAsync` starts has a 1 GB `/dev/shm` (`SharedMemoryBytes`;
