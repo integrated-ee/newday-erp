@@ -723,7 +723,7 @@ Both columns exclude closing entries (`closingEntries: Exclude`).
 
 ## 5. VAT reconciliation across periods (increments F and G)
 
-**Read** (increment F).
+**Read** (increment F; see also *Errata to increment F*).
 - **Parameters:** `returnCode`, `from` and `to`. The range is every period of the return definition, counted by its
   frequency from its first period, whose first day is on or after `from` and on or before `to`. Periods before the
   definition's first period are not in it. A period with nothing booked shows zeros. At most 24 periods.
@@ -1012,6 +1012,34 @@ exists (SR99).
 - **Balance confirmations for other party kinds** (employees, projects).
 - **Aging at scale** (#427). The confirmation reads only the party's items; the aged report still reads every item
   within its cap.
+
+## Errata to increment F (decided by the orchestrator, 22 Dec 2026)
+
+From the test author's questions on section 5 (#95):
+
+- **SRE1 (the first period).** The range starts at the *definition's* first period, read literally. A company that files
+  from a later first period (`vat.set-first-period`) still gets the periods before it. Those it has not filed show as
+  `Open`, as `get_tax_period` shows them.
+- **SRE2 (`from` and `to`).** In the answer they echo the request; they are not the periods' bounds.
+- **SRE3 (a range without a period)** is not refused. `periods`, `totals` and `accounts` are empty, there are no
+  warnings, and `reconciles` is true.
+- **SRE4 (the cap).** The module option is also the cap of `get_tax_period`'s own scan. The default is 100,000 lines for
+  both.
+- **SRE5 (one snapshot).** The balances and the lines come from one read of the journal (`ReadJournalBatchAsync`), so from
+  one snapshot, and opening + movement + settlements = closing (SR122) also while others post.
+  - The read asks for the cap and one more line, and never for a later page: the journal API cannot bind a later page to
+    the first one's snapshot.
+  - When it gets more than the cap, it drops the lines before it adds anything up (*Cap*, section 5).
+  - The documents are read after that snapshot. A document posted in between shows as a ledger difference until the next
+    read.
+  - A paged scan inside one snapshot, and limits on large reads, are #884.
+- **SRE6 (a date that is missing or not a date)** is 400 `contract.invalid-payload` over REST, with `from` or `to` as its
+  field.
+- **SRE7 (`vat.reconciliation-range-invalid`)** always names `from`, where *Errors* says `from` / `to`. A range whose
+  `to` is before 1900 also starts before 1900 or ends before it starts.
+- **SRE8 (GJ-1 of VAT-data).** A general journal cannot post to a VAT account: `journal.post` refuses it
+  (`journal.control-account`). The entry stands for any posting there that no document carries, so tests post it through
+  a test module.
 
 ## Errata to other specs and to code
 
