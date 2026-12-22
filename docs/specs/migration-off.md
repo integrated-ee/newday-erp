@@ -56,7 +56,8 @@ decisions do not settle are taken the stricter way and marked *(stricter, for Vi
 5. **Outside Development and Testing the host fails at start (Villem, 9 Dec 2026).** With migration off, before any
    hosted service starts (the web server and every worker included), the host checks that the database is migrated:
    the kernel schema is current (`KernelSchema.InstalledVersionAsync`), the identity tables exist (`identity.tenants`),
-   the e-invoicing poll lease table exists, and the personal-data key store exists, is not owned by the server's role
+   the e-invoicing poll lease table exists, and with it the module's other tables (`receiver`, `receiver_sync` and
+   `send_wait`; orchestrator, 22 Dec 2026, #84), and the personal-data key store exists, is not owned by the server's role
    and the server's role may read and write it (decision 7). If anything is
    missing the host does not start: `StartAsync` throws `DatabaseNotMigratedException` (an
    `InvalidOperationException`) whose message is the error text below, and the same text is logged at Critical. The
@@ -165,6 +166,7 @@ is the operator documentation's (`docs/system/components/Host.md`).
 | kernel schema newer | `the kernel schema is version {installed}, newer than this server ({current})` | `kerneli skeem on versioonis {installed}, uuem kui see server ({current})` |
 | identity | `the identity tables do not exist` | `identiteedi tabeleid pole` |
 | e-invoicing | `the e-invoicing poll lease table does not exist` | `e-arvete päringulukkude tabelit pole` |
+| e-invoicing, a later table (#84; only when the poll lease table exists, one item each) | `the table {table} does not exist` | `tabelit {table} pole` |
 | key database | `the personal-data key database {name} does not exist` | `isikuandmete võtmete andmebaasi {name} pole` |
 | sign-in | `the server's role cannot sign in to {name}` | `serveri roll ei saa andmebaasi {name} sisse logida` |
 | connect | `the server's role may not connect to {name}` | `serveri rollil pole õigust andmebaasiga {name} ühenduda` |
