@@ -200,7 +200,7 @@ explain_stopped() {
 
 This release stopped the old server, or tried to, and no new one is known to work: $api may not answer.
   Go on:    put right what failed and run the same release again. Every step can be repeated.
-  Go back:  infra/live/release.sh --stop-old-server $before
+  Go back:  bash infra/live/release.sh --stop-old-server $before
             If its migration fails because the database is newer than that version, going back is not
             possible: go on, or restore to the restore point above (infra/README.md, live, "Restore").
 EOF
@@ -255,7 +255,7 @@ if $ask; then
 It cannot tell, so nothing is stopped or rolled and the old server goes on. Do not leave it like this: the
 database is migrated, and if that raised the schema, the old server cannot start again after it next sleeps.
 Run the release again, or without the question, which stops the old server first:
-  infra/live/release.sh --stop-old-server $server_image $web_image
+  bash infra/live/release.sh --stop-old-server $server_image $web_image
 EOF
        exit 1 ;;
   esac

@@ -114,7 +114,8 @@ and no configuration key changes the clock. The demo company seed now asks the h
   ([infra/README.md](../../../infra/README.md), live, "New projections").
 - **Docker** (`src/NewDay.Server/Dockerfile`, build context the repository root): .NET 10 SDK publish, then the
   `aspnet:10.0` runtime image as the non-root `app` user on port 8080. `dotnet NewDay.Server.dll migrate` runs the
-  migrations from the same image, and the two projection modes run from it as well. Each module's agent skill is in the output as `skills/<project name>/skill.md`
+  migrations from the same image, and the two projection modes run from it as well. Each module's agent skill is in the
+  output as `skills/<project name>/skill.md`
   (#685): files that projects copy to the output must not share a path, or the publish fails, and an architecture
   test (`OutputFileCollisionTests`) checks the project files for it. Nothing reads the skills at run time yet.
   `/app/licenses/` holds `LICENSE`, `THIRD-PARTY-NOTICES.md`, `LICENSE-Roboto.txt` and `THIRD-PARTY-LICENSES.txt`
