@@ -7,7 +7,7 @@ import { formatAmount } from '../records/ExplainableAmount';
 import { useSession } from '../shell/session';
 import { useDocumentTitle } from '../shell/useDocumentTitle';
 import { bucketCaption } from './captions';
-import { addressValue, DateField, FailureNotice, focusFirstEmptyDate, failureOf, ReportActions, useCompanyDates, useReportRequest, type Failure } from './common';
+import { addressValue, DateField, FailureNotice, focusFirstEmptyDate, failureOf, isZero, ReportActions, useCompanyDates, useReportRequest, type Failure } from './common';
 import { agedCsv, csvFileName, downloadCsv } from './csv';
 import { NO_AUTOFILL } from '../widgets/noAutofill';
 
@@ -29,7 +29,6 @@ function parseBuckets(text: string): number[] | null {
   return parts.map(Number);
 }
 
-const isZero = (value: string) => /^-?0*(\.0*)?$/.test(value);
 
 export function AgedReport({ kind, client }: { kind: 'receivables' | 'payables'; client: ReportsClient }) {
   const { t, locale } = useI18n();

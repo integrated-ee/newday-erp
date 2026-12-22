@@ -185,7 +185,10 @@ enum names; server-filled members refused) → 400 `contract.invalid-payload` na
 approves must be allowed, scope and role, every stored command of the approval, whatever its status; a stored
 `approval.approve` is followed into the approval it names, to any depth and each approval once. Everyone whose waiting plan
 approves that one must be allowed its commands too: the scopes stored with their plan, and their role now through
-`ISchedulePrincipals.RefusalOfAsync`. One refusal per command in run order, 403: the policy's own for the caller,
+`ISchedulePrincipals.RefusalOfAsync`. A command the policy calls guarded (`ICommandAccessPolicy.IsGuarded`) is checked in the
+same way wherever the approval carries it, also as a follow-up or in a schedule it saves (`CarriedCommands`, identity I61);
+any other follow-up asks for no right of its own, and an approval whose commands cannot be told is approved only by who may
+see it (`CheckContents`). One refusal per command in run order, 403: the policy's own for the caller,
 `approval.asker-not-permitted` for an asker, `auth.askers-not-checkable` without that service; a missing approval is 422
 `approval.not-found` here, before the kernel; #921);
 copy the token's scopes into the context and refuse plan steps outside them;
@@ -271,12 +274,23 @@ Testing):
 
 `IReadAccessPolicy` is asked in three steps: `CheckRead` whether the caller may read in the company at all (403),
 `CheckHistoryAsync` about one record before its history is read, and `CheckContents` about what a surface is about to show of
-one record: every state of a history, the view of `GET /records/...`, one command of a request, or a state a command saved (spec
-[identity](../../specs/slice-2/identity.md), I61). The history and record routes answer a refusal of the last two exactly as
-a record that does not exist. A request names the command and withholds its input
-([below](#one-request-and-what-the-queue-says-of-its-items-116)). A command's answer names the saved record with its version,
-and every member of its `data` is null and listed in `redacted`. The last two let everything through unless a policy says
+one record: every state of a history, the view of `GET /records/...`, a state or an event a command answers with, or one step
+of an approval or a plan (spec [identity](../../specs/slice-2/identity.md), I61). The history and record routes answer a
+refusal of the last two exactly as a record that does not exist. A request names the command and withholds its input
+([below](#one-request-and-what-the-queue-says-of-its-items-116)). The last two let everything through unless a policy says
 otherwise.
+
+**What a command answers with** (`CommandResult.From`, `readable`) is about more than the contents, so a refusal of
+`CheckContents` hides only those, the same on REST and MCP, for a run, a retry and a simulation. The gateway asks about each
+step's command as a step of the approval the plan has, or would have (`Approvals.Id`), and about each record and event of the
+steps that are open:
+
+- A record or an event that is not open keeps its type or version. It is named by its category alone (its key belongs to its
+  contents), and every member of its `data` is null and listed in `redacted`.
+- A step that is not open has all its records and events shown so. Its errors and warnings keep their code, field and rule;
+  the message is `ContractEndpoints.ContentsHiddenMessage`, and there are no arguments and no suggestion. The plan's own
+  `errors` and `warnings` are those of its steps, as they are shown.
+- What a step posts and the numbers it draws are always shown: every member reads the books.
 
 `ContractRouteMarker` marks routes mapped through the host's `MapContract`, which check their declared route operation
 or command; an unmarked declared route is not served as an MCP tool and the drift check reports it
@@ -463,9 +477,9 @@ Spec [approval-review-card](../../specs/approval-review-card.md), increment A1 a
   the same time. A request without such a row has null.
 - **Inputs** are shown as stored, with these exceptions. A command about access or personal data, and one that carries such
   a command (a schedule's steps), is withheld (`input` null, `withheld` true) from a reader without the right to it. Which
-  commands those are is the read policy's to say: `IReadAccessPolicy.CheckContents` is asked about the request with one
-  command at a time, so the rule is the one that decides who reads the request's history (identity I61), and the other
-  commands stay readable. A redacted reader gets each input redacted by its command's type (`ReadRedaction`), with the
+  commands those are is the read policy's to say: `IReadAccessPolicy.CheckContents` is asked about each command by itself,
+  so the rule is the one that decides who reads the request's history (identity I61), and the other commands stay
+  readable. A redacted reader gets each input redacted by its command's type (`ReadRedaction`), with the
   paths within that input in the step's own `redacted`; what is hidden outside the inputs (`reason`, `sources[].label`)
   is in the answer's `redacted`, as in every read. A command without a .NET type (a partner module's, or one whose module
   is no longer installed) is withheld from a redacted reader whole. `withheldReason` says which it is: `not-permitted`

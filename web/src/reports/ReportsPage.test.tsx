@@ -29,7 +29,7 @@ describe('RN10 the Reports page lists the catalogue', () => {
 
     expect(await screen.findByRole('heading', { level: 1, name: 'Reports' })).toBeInTheDocument();
     const list = await screen.findByRole('list', { name: 'Reports' });
-    await waitFor(() => expect(within(list).getAllByRole('link')).toHaveLength(7));
+    await waitFor(() => expect(within(list).getAllByRole('link')).toHaveLength(8));
 
     expect(hrefs(within(list).getAllByRole('link'))).toEqual([
       ['Trial balance', '/reports/run/TB'],
@@ -38,6 +38,7 @@ describe('RN10 the Reports page lists the catalogue', () => {
       ['G/L detail', '/reports/gl-detail'],
       ['Aged receivables', '/reports/aged/receivables'],
       ['Aged payables', '/reports/aged/payables'],
+      ['VAT reconciliation', '/reports/vat-reconciliation'],
       ['Profit and loss', '/reports/run/PL'],
     ]);
     expect(client.listReports.mock.calls[0]![0]).toBe('demo');
@@ -49,7 +50,7 @@ describe('RN10 the Reports page lists the catalogue', () => {
 
     expect(await screen.findByRole('heading', { level: 1, name: 'Aruanded' })).toBeInTheDocument();
     const list = await screen.findByRole('list', { name: 'Aruanded' });
-    await waitFor(() => expect(within(list).getAllByRole('link')).toHaveLength(7));
+    await waitFor(() => expect(within(list).getAllByRole('link')).toHaveLength(8));
 
     expect(within(list).getAllByRole('link').map((a) => a.textContent)).toEqual([
       'Proovibilanss',
@@ -58,6 +59,7 @@ describe('RN10 the Reports page lists the catalogue', () => {
       'Pearaamatu kanded',
       'Nõuete vanuseline analüüs',
       'Võlgade vanuseline analüüs',
+      'Käibemaksu võrdlus',
       'Profit and loss',
     ]);
   });
