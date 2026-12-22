@@ -39,6 +39,8 @@ public sealed class DocumentsCommandScopeTests
     [InlineData("documents.activate-template-version", NewDayScopes.DocumentsAdmin)]
     [InlineData("documents.set-template-for-party", NewDayScopes.DocumentsAdmin)]
     [InlineData("documents.set-company-profile", NewDayScopes.DocumentsAdmin)]
+    [InlineData("documents.clear-company-logo", NewDayScopes.DocumentsAdmin)]
+    [InlineData("documents.upload-logo", NewDayScopes.DocumentsAdmin)] // the route operation of POST /documents/logo (#503)
     [InlineData("documents.request-render", NewDayScopes.DocumentsWrite)]
     [InlineData("attachment.add", NewDayScopes.DocumentsWrite)]
     [InlineData("attachment.remove", NewDayScopes.DocumentsWrite)]
@@ -48,6 +50,7 @@ public sealed class DocumentsCommandScopeTests
     [Theory]
     [InlineData("documents.record-rendering")]
     [InlineData("documents.record-render-failure")]
+    [InlineData("documents.set-company-logo")] // only POST /documents/logo runs it (#503)
     public void D45_the_record_commands_have_no_scope_so_only_the_worker_runs_them(string command) =>
         Assert.Null(ScopeCatalog.Default.ScopeFor(command));
 
@@ -61,7 +64,7 @@ public sealed class DocumentsCommandScopeTests
             .ToArray();
 
         Assert.Equal(
-            ["attachment.add", "attachment.remove", "documents.activate-template-version", "documents.define-template", "documents.record-render-failure", "documents.record-rendering", "documents.request-render", "documents.set-company-profile", "documents.set-template-for-party"],
+            ["attachment.add", "attachment.remove", "documents.activate-template-version", "documents.clear-company-logo", "documents.define-template", "documents.record-render-failure", "documents.record-rendering", "documents.request-render", "documents.set-company-logo", "documents.set-company-profile", "documents.set-template-for-party"],
             commands);
     }
 

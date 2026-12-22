@@ -2834,6 +2834,26 @@ td.annual-report-hash {
   gap: var(--space-2);
 }
 
+/* Setup → Company logo (#503): the pictures on white, as on the printed page, within the box the documents give them. */
+.company-logo,
+.company-logo-chosen {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: var(--space-3);
+}
+
+.company-logo .form-actions {
+  align-self: stretch;
+  flex-wrap: wrap;
+}
+
+.company-logo-picture {
+  max-width: 180pt;
+  max-height: 48pt;
+  background: var(--color-surface);
+}
+
 /* ---------- A phone: no page scrolls sideways (#935) ---------- */
 
 /* This block stays the last one of the file: add new styles above it. Its rules win over the ones above by their place.

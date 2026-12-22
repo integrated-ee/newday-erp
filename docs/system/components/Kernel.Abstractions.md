@@ -24,7 +24,9 @@
 
 - **`Command`** (`Contracts.cs`): `abstract record Command(Guid CommandId)`. Modules declare `sealed record`s with
   `[ContractName("module.verb-noun")]`; the name is the REST route, MCP tool, schema and stored type and never changes.
-  `CommandId` is the idempotency key. `[InternalCommand]` marks commands only the platform issues.
+  `CommandId` is the idempotency key. `[InternalCommand]` marks commands only the platform issues. With
+  `ApproverOperation` it names the route operation a person needs to approve the command when it waits for an approval
+  (#503: `documents.set-company-logo` only, `ApproverOperationTests` lists them); without it nobody can approve it.
 - **Partner contracts (`PartnerContracts.cs`, #552):** `PartnerCommand`, `PartnerEvent`, `PartnerRecordState`,
   `PartnerFieldDefinition`, `PartnerRecordMigration` / `PartnerRecordMigrator` (deterministic sequential schema upcast),
   and `PartnerCommandDefinition` / `PartnerEventDefinition` / `PartnerRecordDefinition` let sandboxed partner modules
@@ -284,7 +286,7 @@ list); `KernelSlots.PersonLookup` (`person`) names the person picker lookup the 
 person-id fields (inventory counts' `countedBy`).
 
 Platform seams (`Platform.cs`, `Access.cs`, `Schedules.cs`): `IBlobStore` (with `BlobKey`), `ISecretStore`,
-`ICommandAccess` (the host's authorizer; `AccessDecision`), `ISchedulePrincipals`, `IScheduledInput` (its result
+`ICommandAccess` (the host's authorizer; `AccessDecision`), `ISchedulePrincipals` (may a schedule's principal, or via `RefusalOfAsync` whoever asked for a plan that approves another approval, run a command now, #921), `IScheduledInput` (its result
 `ScheduledInputResult`: a filled command, errors, or since planning P3 `Nothing(reason)` with the reason as `Skip`),
 `IPersonalDataKeyStore`, `IPersonalDataErasureLog`. Each has a local implementation in the host or the kernel, so
 nothing needs Azure.

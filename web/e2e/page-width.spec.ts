@@ -116,6 +116,14 @@ async function signIn(page: Page) {
     else await route.fulfill({ response });
   });
 
+  // The mock has no logo route: a wide picture, and the person may replace and remove it.
+  await page.route('**/api/documents/logo', (route) => route.fulfill({ contentType: 'image/svg+xml', body: '<svg xmlns="http://www.w3.org/2000/svg" width="1200" height="200"/>' }));
+  await page.route('**/api/me/commands', async (route) => {
+    const response = await route.fetch();
+    const body = (await response.json()) as { commands?: string[] };
+    await route.fulfill({ response, json: { ...body, commands: [...(body.commands ?? []), 'documents.upload-logo', 'documents.clear-company-logo'] } });
+  });
+
   await page.addInitScript(() => {
     window.localStorage.setItem('newday.locale', 'en');
     // Verdana is on Windows and macOS, DejaVu Sans (as wide) on Linux.
@@ -229,8 +237,9 @@ test(`#935 no page is wider than a ${WIDTH} px screen, in English and in Estonia
     checked.add(what);
     const notice = await onlyNotice(page);
     if (notice !== null) onlyNotices.set(what, notice);
-    // The one page of rows that is no list view: its row is made up as well.
+    // Two pages the mock has no data for show what is made up above.
     if (what === '/crm/follow-ups') await expect(page.locator('main table .group-row')).toHaveCount(1);
+    if (what === '/setup/company-logo') await expect(page.locator('main .company-logo-picture')).toHaveCount(1);
     for (const [language, other] of [['en', 'ET'], ['et', 'EN']] as const) {
       const found = await problems(page);
       if (found.length > 0) tooWide.push(`${what} (${language}): ${found.slice(0, 4).join('; ')}`);

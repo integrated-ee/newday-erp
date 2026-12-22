@@ -139,4 +139,12 @@ public static class AccessErrorCodes
     [Text("en", "Only the system itself runs this action.")]
     [Text("et", "Seda toimingut käivitab ainult süsteem ise.")]
     public const string InternalCommand = "auth.internal-command";
+
+    /// <summary>
+    /// The plan approves an approval that approves another one, and this installation has no service that says what the
+    /// people who asked for those plans may do now, so nothing is approved (spec policy-engine decision 16). HTTP 403.
+    /// </summary>
+    [Text("en", "This installation cannot check what the people who asked for the plans in this approval may do, so it cannot be approved. Approve the inner approval on its own.")]
+    [Text("et", "See paigaldus ei saa kontrollida, mida selles kinnituses olevaid plaane palunud inimesed teha tohivad, seega ei saa seda kinnitada. Kinnita sisemine kinnitus eraldi.")]
+    public const string AskersNotCheckable = "auth.askers-not-checkable";
 }
