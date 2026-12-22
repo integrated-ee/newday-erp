@@ -101,7 +101,30 @@ public sealed class ManyTakesTests(ManufacturingPostgres postgres) : IClassFixtu
         await AssertSharesAsync(world, Plant, Late(1000), 1000);
         Assert.Equal((2000m + Late(1000), 0m), (await BalanceAsync(world, Wip), await OnHandAsync(world, Plant)));
         var orders = (await world.Streams()).Values.Select(s => s.State).OfType<ProductionCostState>().ToArray();
-        Assert.Equal((1000, 2000m + Late(1000)), (orders.Length, orders.Sum(o => o.Charged.Material)));
+        Assert.Equal((1000, 2000m + Late(1000)), (orders.Length, orders.Sum(o => o.Charged)));
+        await AssertDoneAsync(world);
+    }
+
+    [Fact]
+    public async Task Freight_on_a_receipt_that_one_order_took_piece_by_piece_reaches_the_order()
+    {
+        // [SCENARIO] #1005. One order takes 3,000 on lines of 1. The item passes the freight on in three pages and sends the order a notice
+        // of 1,000 lines with each. The order gets the three together.
+        await using var world = await CompanyAsync(false, Received(1, 3000, MadeOfLong));
+        var order = OrderNo(await RunAsync(world, CreateOrder(Gadget, 3000m, Nov(3))));
+        await RunAsync(world, Release(order, Nov(3)));
+        for (var i = 0; i < 6; i++)
+        {
+            await RunAsync(world, Consume(order, Nov(4), [.. Enumerable.Repeat(Comp(1, 1m), 500)]));
+        }
+
+        await ServeAsync(world);
+        await RunAsync(world, Freight(1, 3000));
+        await ServeAsync(world);
+
+        await AssertSharesAsync(world, Plant, Late(3000), 3000);
+        Assert.Equal((6000m + Late(3000), 0m), (await BalanceAsync(world, Wip), await OnHandAsync(world, Plant)));
+        Assert.Equal(6000m + Late(3000), Assert.Single((await world.Streams()).Values.Select(s => s.State).OfType<ProductionCostState>()).Charged);
         await AssertDoneAsync(world);
     }
 
@@ -239,18 +262,18 @@ public sealed class ManyTakesTests(ManufacturingPostgres postgres) : IClassFixtu
     private static async Task ServeAsync(World world)
     {
         var (costing, production) = (new CostingWorker(world.Kernel, world.Reads, Ctx.Tenant), new ProductionCostingWorker(world.Kernel, world.Reads, Ctx.Tenant));
-        var sent = new List<CostBatchAttempt>();
+        var sent = new List<(string Of, CostBatchOutcome Outcome, string? Error)>();
         var delivered = 0;
         for (var log = await world.Log(); delivered < log.Count; log = await world.Log())
         {
             for (; delivered < log.Count; delivered++)
             {
-                sent.AddRange(await costing.HandleAsync(log[delivered], Ct));
-                Assert.DoesNotContain(await production.HandleAsync(log[delivered], Ct), a => a.Outcome == CostBatchOutcome.Refused);
+                sent.AddRange((await costing.HandleAsync(log[delivered], Ct)).Select(a => ($"{a.ItemNo} at {a.LocationCode}", a.Outcome, a.Error?.Code)));
+                sent.AddRange((await production.HandleAsync(log[delivered], Ct)).Select(a => (a.OrderNo, a.Outcome, a.Error?.Code)));
             }
         }
 
-        var refused = sent.Where(a => a.Outcome == CostBatchOutcome.Refused).Select(a => $"{a.ItemNo} at {a.LocationCode}: {a.Error?.Code}").ToArray();
+        var refused = sent.Where(a => a.Outcome == CostBatchOutcome.Refused).Select(a => $"{a.Of}: {a.Error}").ToArray();
         Assert.True(refused.Length == 0, $"{refused.Length} of {sent.Count} batches are refused ({string.Join(", ", refused.Distinct())}).");
     }
 
@@ -291,7 +314,7 @@ public sealed class ManyTakesTests(ManufacturingPostgres postgres) : IClassFixtu
 
     private readonly List<string> _measured = [];
 
-    /// <summary>Counts the names of each batch that passes a late cost on: the least limit under which its simulation succeeds.</summary>
+    /// <summary>Counts the names of each large cost batch: the least limit under which its simulation succeeds, and the rows by kind.</summary>
     private sealed class Measuring(InMemoryKernel kernel, List<string> measured) : IKernel
     {
         private static readonly FieldInfo Runner = typeof(InMemoryKernel).GetField("_runner", BindingFlags.NonPublic | BindingFlags.Instance)!;
@@ -300,7 +323,13 @@ public sealed class ManyTakesTests(ManufacturingPostgres postgres) : IClassFixtu
 
         public Task<ExecutionResult> ExecuteAsync(CommandContext context, CommandPlan plan, CancellationToken cancellationToken = default)
         {
-            if (plan.Commands[0] is AdjustCost adjust && kernel.Simulate(context, plan).Events.Select(e => e.Event).OfType<CostApplied>().FirstOrDefault() is { Shares.Count: > 0 } applied)
+            var of = plan.Commands[0] switch
+            {
+                AdjustCost item => $"{item.ItemNo}/{item.LocationCode}",
+                AdjustProductionCost order => order.OrderNo,
+                _ => null,
+            };
+            if (of is not null && kernel.Simulate(context, plan) is { Succeeded: true } planned && PageKit.Names(planned) is { Count: > 500 } names)
             {
                 var runner = Runner.GetValue(kernel)!;
                 var limit = runner.GetType().GetField("_maxPlanFootprint", BindingFlags.NonPublic | BindingFlags.Instance)!;
@@ -313,7 +342,9 @@ public sealed class ManyTakesTests(ManufacturingPostgres postgres) : IClassFixtu
                 }
 
                 limit.SetValue(runner, 1_000_000);
-                measured.Add($"{adjust.ItemNo}/{adjust.LocationCode} {applied.Shares.Count} takes {low} names");
+                var takes = planned.Events.Select(e => e.Event).OfType<CostApplied>().Sum(a => a.Shares.Count);
+                var rows = PageKit.PerCategory(names).Where(c => c.Value >= 50).Select(c => $"{c.Key[(c.Key.LastIndexOf('.') + 1)..]} {c.Value}");
+                measured.Add($"{of} {takes} takes {low} names ({string.Join(", ", rows)})");
             }
 
             return kernel.ExecuteAsync(context, plan, cancellationToken);
