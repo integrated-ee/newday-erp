@@ -40,8 +40,9 @@ Nothing is sent to a real operator by this change, and nothing already posted ch
 ## Status and scope
 
 **Status.** Draft, 21 Dec 2026, revised after the spec review the same day. Needs `villem-approved` before tests are
-written. It amends `docs/specs/slice-3/e-invoicing.md` (scenarios N…), whose notation and test data apply: company
-"Demo OÜ" 12345678, customer C "Acme OÜ" 10000001, vendor V, SI-1, SC-1, D1, channel `fake`, format `test-json`.
+written. **An amendment of 22 Dec 2026 is at the end of this page.** This page amends
+`docs/specs/slice-3/e-invoicing.md` (scenarios N…), whose notation and test data apply: company "Demo OÜ" 12345678,
+customer C "Acme OÜ" 10000001, vendor V, SI-1, SC-1, D1, channel `fake`, format `test-json`.
 
 **Depends on #503 in one part only.** `docs/specs/invoice-logo-and-address.md` increment A, as of its commit `0a88dfc7`,
 defines `DocumentAddress` and gives the buyer's city and postal code. Decision 25 and scenarios ES70, ES71 and ES71a need
@@ -306,7 +307,8 @@ All are `e-invoice.business-rule` with the rule id. Every broken rule is reporte
 | Written as | Elements |
 | --- | --- |
 | Without spaces | registration and VAT numbers, also in `@regNumber` and `@sellerRegnumber`; accounts and BIC also in capitals |
-| Cut to 100 characters | party names, `PayerName`, `PayToName`, `PostalAddress1`, `City` |
+| Cut to 100 characters | party names, `PayerName`, `PostalAddress1`, `City` |
+| Cut to 70 characters | `PayToName` (amendment of 22 Dec 2026) |
 | Cut to 10 / 500 | `PostalCode` / item `Description` and note text |
 | Rounded to 4 decimals, half away from zero | `ItemAmount`, `ItemPrice` (`ItemSum` is not recomputed) |
 | Left out | `PaymentRefId` unless it is 1 to 20 digits; the PDF still shows the reference |
@@ -457,7 +459,7 @@ Now is 5 Nov 2026 12:00 UTC unless stated.
 | ES73 | A credit note file with positive quantity and negative sum; a line going the other way | Parse | Quantity positive for the first; negative with a negative amount for the second |
 | ES74 | One model per rule E-ARVE-02 to 07, and one that breaks three | Validate | Exactly that rule on its field; all three |
 | ES75 | VAT number "EE 100 000 001", account "ee38 2200 2210 2014 5685", BIC "lhvbee22" | Validate, serialize | Valid; written as `EE100000001`, `EE382200221020145685`, `LHVBEE22`, the last one also as `PayToBIC` |
-| ES76 | A name of 101 characters, a description of 501, a postal code of 11, a reference "RF18 5390", price 1.23456, quantity 0.33335 | Serialize | 100, 500 and 10 characters; no `PaymentRefId` and no `PaymentReferenceNumber`; `1.2346`; `0.3334` |
+| ES76 | A name of 101 characters, a description of 501, a postal code of 11, a reference "RF18 5390", price 1.23456, quantity 0.33335 | Serialize | 100, 500 and 10 characters; 70 in `PayToName`; no `PaymentRefId` and no `PaymentReferenceNumber`; `1.2346`; `0.3334` |
 | ES76a | SI-1 (N66) | Serialize | As N66, and also `AppId` `NewDay` between `FileId` and `Version`; `PaymentReferenceNumber` 13 between `InvoiceNumber` and `InvoiceDate`; `Currency` EUR in the block's `VAT` after `VATSum`; `RowNo` 1 and 2 first in the lines; `PaymentDescription` "Arve SI-1" |
 | ES77 | A line in `OUTSIDE-SCOPE` and one in the tenant's category `DEPOSIT` (outside scope, note "Tagatisraha") | Send; parse | Two blocks: one with `KMS15-4-1` as in N68a, one with `VATEX-EU-O` and "Tagatisraha". Both lines are read as O. In Peppol there is one O group, as today |
 | ES78 | `DEPOSIT` without a note | Serialize | The reference's text is `VATEX-EU-O` |
@@ -692,7 +694,7 @@ of a refused automatic send and a command warning; it has no arguments and gets 
 
 - An operator's connection, its credentials and its settings. Each operator gets a spec of its own.
 - Any change to `infra/`. `EInvoicing:AllowLive` is set for the live server only when Villem says so.
-- Discounts on received e-arve lines and documents. Region in addresses.
+- Region in addresses.
 - Units and item numbers on invoice lines: our sales lines have neither, so the file cannot carry them.
 - Fetching the official schema in CI (the open half of #339).
 
@@ -702,3 +704,314 @@ of a refused automatic send and a command warning; it has no arguments and gets 
    the operator's test service before going live, together with slice-3 open question 6.
 2. **The missing address** (decision 25): Villem may prefer a warning when an e-invoice goes out without the buyer's
    address in the file.
+
+## Amendment, 22 Dec 2026: a hoster's own channel, and files from other senders
+
+### For Villem
+
+**Status.** Draft. Needs `villem-approved`. It adds decisions 35 to 49 and scenarios ES100 to ES154, and changes three
+lines above: the payee's name in the table of cut texts, ES76, and one point of "Not in this change".
+
+1. **Whoever runs a server can build it with a channel of their own.** This repository contains no operator's connection.
+   It builds, runs and is tested without one. A hoster writes a small program that starts our server and adds its own
+   module. Our hosted service does this too: the connection to its operator is in a private repository (your decision of
+   22 Dec 2026).
+2. **A server that is meant to have a connection does not start without it.** Otherwise a wrong build would start normally,
+   fail every e-invoice and receive nothing. The setting is off unless a hoster turns it on. **It protects our live server
+   only after `infra/` is changed to carry it,** which is a separate change.
+3. **New Day reads more of the e-invoices other companies send:** discounts, missing totals, credit notes written with
+   positive amounts, a PDF inside the file.
+   - When a fact is missing or contradicts the rest of the file, the invoice is still read, but it is marked as needing
+     attention and says which field. The one exception is a missing country, which is read as Estonia (decision 47).
+   - A unit price may be calculated from the line's amount and quantity. The amount itself is never calculated from them.
+4. **The payee's name in the file is cut to 70 characters,** not 100, because a euro bank transfer (SEPA) carries no more.
+
+What you should know:
+
+- **A module added this way is trusted code with all the server's rights,** like our own modules. It is part of the build.
+  A running server never loads code from a folder. Partners' plugins stay in the WebAssembly sandbox.
+- **Another hoster's module falls under the AGPL.** A hoster who offers the server to others over a network must offer them
+  the module's source as well. We can keep ours private because we hold the rights to the code, contributions included
+  through the contributor agreement. Changing this for others would be a licence decision and is not proposed here. This is
+  our reading, not legal advice.
+
+### Decisions: a hoster's own channel
+
+35. **Modules are added in code, when the server is built.** `ServerApp.Build` and the new `ServerApp.RunAsync` take a list
+    of additional modules. They come after the shipped ones, in the given order, and are ordinary modules: the same hooks,
+    the same checks at start, listed under *System and modules* with their own version. A channel comes from a module that
+    implements `IHostedModule` and registers its `IEInvoiceChannel` in `AddServices`. It can connect a channel a country
+    pack already describes, or describe a new one through `IEInvoiceProviderSource`.
+    - **Rejected:** loading assemblies from a folder or a setting at start. What runs would no longer be what was built and
+      reviewed, and whoever can write to the folder could run code in the server.
+    - **Rejected:** a conditional package reference in this repository. The public build would name a package that others
+      cannot get.
+    - **Rejected for now:** a separate process over HTTP. It would need remote versions of four interfaces, with
+      authentication and time limits. `IEInvoiceChannel` leaves that way open.
+36. **`RunAsync` is everything the server's program does,** `migrate` included, so a hoster's own program is one line and
+    its image takes the same arguments as ours. `Program.cs` only calls it. `migrate` does not call the additional
+    modules' `AddServices`: the migration job has neither the channel's settings nor its secret.
+37. **`EInvoicing:RequiredChannels`** is a list of channel codes separated by commas.
+    - **At start,** before any hosted service starts: the server does not start unless every code in it has a registered
+      connection that counts. The error names the setting, the missing codes, and the environment of a connection that does
+      not count.
+    - **What counts:** a connection whose environment is `local` never does, because it delivers nothing. When
+      `EInvoicing:AllowLive` is `true` only `live` counts: a live server connected to a test service delivers nothing
+      either. Otherwise `test` counts too.
+    - **Before migrating:** `migrate` refuses, before it connects to the database, unless a module names the code in
+      `IEInvoiceChannelModule.ConnectsChannels`. This says only that the build contains the connection, not that it is
+      configured, so it needs no secret. Without it a wrong image could change the database's schema before the start check
+      stops it.
+    - **Not set, or empty:** nothing is checked. A value with separators but no code (" , ") stops both, and so does the
+      setting written as sub-keys (`EInvoicing:RequiredChannels:0`), so that a mistake is never taken for "no check".
+    - **Every start logs** the required codes, or that there are none, and the connected channels with their environments.
+    - **Where it must be set:** in the deployment's template, for the server **and** for the migration job. `migrate` reads
+      only environment variables and the command line, not the settings files. A value set by hand on a running server is
+      lost at the next `infra/live/deploy.sh`, and the check with it. The templates in `infra/` do not have the setting yet;
+      until they do, nothing protects the live server.
+38. **A channel module should store no events of its own.** The kernel refuses to read a stored event that no installed
+    module registers. So a server built without the module would fail on that event. A module that only connects a channel
+    can be added and removed freely, and does not change the contracts. This is advice for hosters in
+    `docs/system/components/Server.md`, not a check.
+
+### Decisions: reading files from other senders
+
+**Sources.** The published Estonian e-invoice standard, on the page of the Estonian Association of Information Technology
+and Telecommunications (ITL), <https://itl.ee/e-arve-kirjeldus/> (opened 22 Dec 2026):
+
+- "the schema": [e-invoice_ver1.2.EN.xsd](https://wp.itl.ee/files/IoB/uued/e-invoice_ver1.2.EN.xsd), 28 Aug 2018;
+- "the description": [Description of Estonian e-invoice, version 1.2](https://wp.itl.ee/files/Estonian_e-invoice_description_ver1.2_eng.pdf),
+  1 Dec 2013, and its [draft for version 1.2.EN](https://wp.itl.ee/files/IoB/uued/Estonian_e-invoice_description_ver1.2.EN_eng.pdf),
+  28 Aug 2018;
+- "the EN binding": [Syntax binding for EE e-invoice v1.2.EN and EN](https://wp.itl.ee/files/IoB/uued/E-invoicing%20-%20syntax%20binding%20for%20EE%20and%20EN.pdf),
+  August 2018.
+
+Also EN 16931 and Peppol BIS Billing 3.0. Where a rule goes beyond them, the reason is tolerance: other companies' programs
+write the file, and an invoice that can be read should not have to be typed in.
+
+**A rule never hides a difference.** Where New Day fills in a fact the file does not have, or sets aside one that
+contradicts the rest, the invoice is still read, but it gets a problem on that field and needs attention. Below, "a problem
+on" a field means this: `e-invoice.field-invalid` with the field, beside the invoice.
+
+- A value that follows from other values in the file, or stands in a second place there, is not filled in. It gets no
+  problem.
+- A value that is there but malformed (not a number, over the limit) stops the reading, as today.
+- An element that is empty or has only spaces counts as missing.
+- The business rules of slice 3 still run on what was read.
+
+39. **Elements are matched by their local name,** the root included. The schema has no target namespace, but a sender may
+    declare one. *Tolerance.*
+40. **A line's net amount** is the first of these that the line has, rounded to 2 decimals, half away from zero:
+    1. `VAT/SumBeforeVAT`;
+    2. `ItemSum`, when every `Addition` has an `AddSum`: `DSC` additions bring it towards 0 and `CHR` additions away from 0,
+       both by the absolute value of `AddSum`. So −100 with a discount of 10 is −90;
+    3. `ItemTotal` minus `VAT/VATSum`, or `ItemTotal` when the line has no `VAT`.
+
+    *The schema makes all of them optional. The first two, in this order, are the EN binding's rule for the line's net amount
+    (BT-131). The description says that `ItemSum` is without taxes and discount. It writes a discount's `AddSum` as a
+    negative number, and the EN binding's example as a positive one, so its sign says nothing.* Today `ItemSum` is always
+    taken, so a discount is lost.
+    - **None of the three gives an amount** (also an `Addition` without `AddSum` on a line without `ItemTotal`): the amount
+      and the price are 0, with a problem on the line's `netAmount` only.
+    - **No problem** when the line has only a description and the other lines add up to the file's total without VAT:
+      `TotalSum` minus `TotalVATSum`, plus the document's discounts, minus its charges. It is a line of text.
+    - A line without `VAT` whose amount is 0 takes the VAT category and rate of the file's first VAT block. Otherwise a line
+      of text would break BR-Z-08.
+    - `InvoiceSum` and a VAT block's `SumBeforeVAT` are rounded in the same way. *The schema allows them four decimals, EN
+      16931 two.*
+41. **A line's quantity and price.** The net amount always wins. "Fits" means that |quantity| × price, rounded to 2
+    decimals, is the net amount without its sign.
+    1. The quantity is `ItemAmount`, and 1 when it is missing. A 0 becomes 1, with a problem on `quantity` when the line has
+       an amount.
+    2. The price is `ItemPrice` without its sign, when it fits.
+    3. Otherwise the price is the net amount divided by the quantity, rounded to 6 decimals, when that fits and is within the
+       limit for amounts.
+    4. Otherwise the quantity is 1, with the line's sign, and the price is the net amount. A line with more than one
+       `ItemDetailInfo` (day and night electricity, for example) is always read this way, because our line has one price.
+
+    **A given price that contradicts the amount** gets a problem on `netPrice`, on a line without an `Addition`. It
+    contradicts when quantity (from step 1) × price, summed over the line's `ItemDetailInfo` elements, differs from the net
+    amount by more than rounding can explain: 0.005, plus 0.00005 × (|quantity| + price) for each element. *The schema gives
+    quantity and price four decimals at most, so a sender cannot write a price of 0.081037.*
+
+    A calculated price gets no problem, and neither does a quantity of 1 for a missing one or from step 4. The amount is the
+    file's own, "one at this amount" claims nothing more, and the stored file keeps what the sender wrote. *Quantity
+    and price are optional in the schema. In the description's example `ItemPrice` is the price before the discount, so with
+    an `Addition` it need not fit.*
+42. **A line that goes against the document keeps its sign on the quantity,** and the price is never negative. This extends
+    decision 31 to invoices. A line whose amount is 0 has a positive quantity. *EN 16931, rule BR-27: the net price shall not
+    be negative.*
+43. **Discounts and charges on the whole document** (`InvoiceSumGroup/Addition`): `addCode` `CHR` is a charge and anything
+    else an allowance, both as absolute amounts. The total without VAT is then `TotalSum` minus `TotalVATSum`. *The schema
+    knows only `DSC` and `CHR`.*
+    - One without an `AddSum` counts as 0, with a problem on `invoice.totals.allowanceTotal` or `chargeTotal`.
+    - Such an invoice still needs attention, because a VAT block does not equal its lines. The rule is named by the block's
+      VAT category: BR-S-08, BR-Z-08, BR-E-08 and so on. It cannot be linked to a purchase invoice either (slice 3, "Not in
+      this slice"). `Rounding` is not read.
+44. **In a file with an `Addition`, on a line or on the document, the line total is the sum of the lines' net amounts** when
+    `InvoiceSum` is missing, equals that sum, or equals the sum of the `ItemSum` values (for a line without one, its net
+    amount). Any other `InvoiceSum` is kept, and BR-CO-10 reports the difference. *The description defines `InvoiceSum` as
+    the total of the `ItemSum` values, which are before the discount. The EN binding makes it the sum of the lines' net
+    amounts (BT-106). So a sender can follow either.* In a file without an `Addition`, `InvoiceSum` is read as today.
+45. **A credit note's signs are turned only when its `TotalSum` is negative.** Without a `TotalSum` the sum of the lines
+    decides. When it is 0 nothing is turned. *The description asks only that a credit note's `TotalToPay` is 0.00; it does
+    not say which sign the other amounts have.* Today positive amounts are read as a negative credit note.
+46. **The currency,** in capitals, is `InvoiceSumGroup/Currency`, else `PaymentInfo/Currency`. With neither it stays empty
+    and BR-05 reports it. It is never assumed to be EUR. *The first is optional in the schema.*
+47. **The same fact in a second place:**
+    - The seller's number is `SellerParty/RegNumber`, else `Invoice/@sellerRegnumber`. *The schema has both.*
+    - The payment reference is `PaymentInfo/PaymentRefId`, else `InvoiceInformation/PaymentReferenceNumber`. *The description
+      says they are the same.*
+    - When these, or the two currencies, are both there and differ (spaces and capitals aside), the first is read, with a
+      problem on its field.
+    - **The country** is `Country` in capitals when it is two letters, and EE when it is "Eesti" or "Estonia". With any
+      other text it is the VAT number's prefix, `EL` as GR; `EE` does not count there, because the text names something else.
+      A country that is still unknown stays empty, and BR-09 or BR-11 reports it. *The schema allows any text, and the
+      description's own example is "Eesti".*
+    - **Without a `Country`** it is the VAT number's prefix, else EE as today. This is the one fact filled in without a
+      problem: the element is optional, the format is Estonia's own, and a problem would mark ordinary domestic invoices.
+48. **Missing totals do not make a file unreadable.**
+    - `InvoiceSum`: the sum of the lines. `TotalVATSum`: the sum of the VAT blocks, else of the lines' VAT. `TotalSum`: the
+      sum of the lines, minus allowances, plus charges, plus VAT. *The first two are optional in the schema; for the third,
+      tolerance.*
+    - When `TotalSum` was calculated, nothing counts as paid before. So a different `TotalToPay` on an invoice breaks
+      BR-CO-16. And unless an invoice's `TotalToPay` equals it, there is a problem on `invoice.totals.taxInclusive`: nothing
+      in the file confirms the total. A credit note's `TotalToPay` is 0.00, so it never does.
+    - `InvoiceSumGroup` may be missing altogether. A file without VAT blocks needs attention (BR-CO-18). With two
+      `InvoiceSumGroup` the first is read, as today.
+    - Calculated totals and net amounts keep the limits that read ones have. Over the limit they stop the reading.
+49. **The PDF inside a file** (decision 23) is the first attachment whose content starts with `%PDF-`: in e-arve
+    `AttachmentFile/FileBase64`, in Peppol UBL
+    `AdditionalDocumentReference/Attachment/EmbeddedDocumentBinaryObject` with `mimeCode` `application/pdf`. Bad base64 is
+    ignored and the invoice is still read. *The description calls `AttachmentFile` a PDF. Peppol BIS allows several
+    attachments of several types.*
+
+**The payee's name** (decision 32). `PayToName` is cut to 70 characters. *It is the name the buyer pays to, and a SEPA credit
+transfer limits the beneficiary's name to 70: European Payments Council, EPC132-08, SEPA Credit Transfer
+Customer-to-PSP Implementation Guidelines 2025 version 1.0, item 2.117
+(<https://www.europeanpaymentscouncil.eu/sites/default/files/kb/file/2024-11/EPC132-08%20SCT%20C2PSP%20IG%202025%20V1.0.pdf>).*
+The seller's own name in `SellerParty` keeps its 100.
+
+### Scenarios
+
+**Toy module:** a module in the test project that implements `IHostedModule`, `IEInvoiceProviderSource` and
+`IEInvoiceChannelModule`. It brings the format `test-json`, and describes and connects a mailbox channel `toy` (environment
+`test` unless a row says otherwise). It registers no commands and no events. It needs the setting `Toy:Key` and stops the
+start without it. The host environment is Staging, with the settings any start there needs.
+
+#### 9. A hoster's own channel
+
+| # | Given | When | Then |
+| --- | --- | --- | --- |
+| ES100 | Staging; no additional modules: null; an empty list | `ServerApp.Build` | The modules are `Distribution.Modules()`, in that order; the served contracts are the checked-in ones |
+| ES101 | The toy module added; e-invoicing set up with `toy` and its `test-json` | A person posts and sends SI-1; the toy mailbox offers D1 as `test-json`; the worker runs | SI-1 was sent through `toy`; D1 is received with channel `toy` |
+| ES102 | The toy module added | Build; `GET /system/modules` | It is after every shipped module; its `AddServices` ran once; it is listed with its own version; the contracts are byte for byte those of ES100 |
+| ES103 | An additional module named like a shipped one | `Build` | The start fails as today: the module is installed twice |
+| ES104 | `RunAsync(["migrate", …])` with the toy module and no `Toy:Key`; an empty database | Run | Migrated as today; the toy module's `AddServices` was not called; no server started |
+| ES105 | `RunAsync(["migrate", …])` without additional modules: all settings right; no `ConnectionStrings:newday`; `Database:AppRole` without `Secrets:db-app-password`; a `Migrate:KeysConnectionString` that names no user; one that signs in as `Database:AppRole` | Run | The same database as `NewDay.Server migrate` makes today; each of the others refused with today's error |
+| ES106 | `EInvoicing:RequiredChannels` `toy`; without the toy module; with it and its `Toy:Key` | Start | The start fails and names the setting and `toy`; starts |
+| ES107 | `EInvoicing:RequiredChannels` `ee-operator`, only the local operator registered | Start | The start fails: a connection with environment `local` does not count |
+| ES108 | `EInvoicing:RequiredChannels` " toy , other ", the toy module added | Start | The start fails and names `other` only |
+| ES109 | ES106's setting; without the toy module; with it and no `Toy:Key` | `RunAsync(["migrate", …])` | Refused before the database is contacted, naming the setting and `toy`; migrated |
+| ES110 | `EInvoicing:RequiredChannels:0` `toy` | Start; `migrate` | Both refuse and say how the setting is written |
+| ES111 | `EInvoicing:RequiredChannels` left out; empty | Start; `migrate` | No check, as today |
+| ES112 | `EInvoicing:RequiredChannels` " , " | Start; `migrate` | Both refuse and name the setting |
+| ES113 | `EInvoicing:RequiredChannels` `toy`, `EInvoicing:AllowLive` true; the toy channel is `test`; it is `live` | Start | The start fails and names `toy` and `test`; starts |
+| ES114 | The toy module added; `EInvoicing:RequiredChannels` `toy`; left out | Start | The log has the required codes (`toy`; none) and the connected channel `toy` with `test` |
+| ES115 | ES113's first case; the toy module also registers a hosted service | Start | The hosted service was never started, and no channel was called |
+
+#### 10. Reading files from other senders
+
+D1 is the e-arve fixture of N69: lines 300 and 40, VAT 24% 81.60, total 421.60. A row that speaks of one line means a file
+like D1 with only that line and totals that agree with it. "No problem" means that the parser reports none.
+
+| # | Given | When | Then |
+| --- | --- | --- | --- |
+| ES120 | D1 with a default namespace; with a prefix on every element; with `Header/Version` 1.1 | Recognize, parse | The model of D1 |
+| ES121 | A line with quantity 2, price 50, `ItemSum` 100, `Addition` DSC −10, `SumBeforeVAT` 90; `InvoiceSum` 100; 90; left out; 1000 | Parse; validate | Net 90, quantity 2, price 45, no problem. The line total is 90 three times; then 1000, with BR-CO-10 among the broken rules |
+| ES122 | ES121's line without `SumBeforeVAT`; the same with DSC written 10; with neither `SumBeforeVAT` nor `ItemSum`, but `ItemTotal` 111.60 and `VATSum` 21.60; with an `Addition` that has only `AddRate`, `ItemSum` 100, `ItemTotal` 111.60 and `VATSum` 21.60 | Parse | Net 90 each time, no problem |
+| ES123 | Net 100: quantity 3 and no price; no quantity and no price; quantity 0 and no price | Parse | Price 33.333333; quantity 1 and price 100; the same with a problem on `invoice.lines[0].quantity` |
+| ES124 | An invoice line with net −20, quantity 1, price 20; one with net −20, quantity −1, price 20 | Parse | Both: quantity −1, price 20, net −20, no problem |
+| ES125 | Lines 100, document `Addition` DSC −10, one VAT block of 90 at 24%, `TotalVATSum` 21.60, `TotalSum` 111.60 | Parse; receive | Line total 100, allowance 10, without VAT 90, with VAT 111.60; BR-CO-13 holds. Received as `needs-attention` with BR-S-08 |
+| ES126 | ES125 with `CHR` 10, a VAT block of 110, `TotalVATSum` 26.40, `TotalSum` 136.40 | Parse | Charge 10, without VAT 110; BR-CO-13 holds |
+| ES127 | D1 with `InvoiceSum` 1.00 more than its lines and no `Addition` | Receive | `needs-attention`, BR-CO-10 among the broken rules, as today |
+| ES128 | One credit note written with positive amounts, one with negative amounts | Parse | The same model |
+| ES129 | A credit note with lines 100 and −100 and `TotalSum` 0 | Parse | Lines 100 and −100, total 0 |
+| ES130 | ES128's two credit notes without `TotalSum` | Parse | The model of ES128, with a problem on `invoice.totals.taxInclusive` |
+| ES131 | No currency in `InvoiceSumGroup` and "usd" in `PaymentInfo`; in neither; EUR in the first and USD in the second | Parse; receive | USD; empty, `needs-attention` with BR-05; EUR with a problem on `invoice.currency` |
+| ES132 | No `SellerParty/RegNumber`, `@sellerRegnumber` 10000002; no `PaymentRefId`, `PaymentReferenceNumber` 13 | Parse; poll | 10000002, so vendor V is found; 13 |
+| ES133 | `Country` "ee"; "Eesti"; "Latvija" with VAT number LV40000000001; "Greece" with EL123456789; "Soome" with EE100000002; "Soome" without a VAT number; no `Country` and no VAT number | Parse; validate | EE; EE; LV; GR; empty; empty; EE without a problem. An empty one breaks BR-09 (seller) or BR-11 (buyer) |
+| ES134 | D1 without `InvoiceSum`; without `TotalVATSum`; without `TotalSum` | Parse | The model of D1 each time, no problem: `TotalToPay` 421.60 confirms the last one |
+| ES135 | D1 without `InvoiceSumGroup`; with `TotalSum` "4x1" | Parse; receive | The totals from the lines, a problem on `invoice.totals.taxInclusive`, `needs-attention` with BR-CO-18 among the broken rules; `e-invoice.field-invalid` (BT-112) and no invoice, as today |
+| ES136 | An attached PDF; an attached PNG and then a PDF; broken base64 | Parse | `Pdf` is the PDF; the PDF; null, and the invoice is read |
+| ES137 | The Peppol fixture with an embedded PDF; with a spreadsheet and then a PDF; with `mimeCode` `application/pdf` on content that is not a PDF | Parse | The PDF; the PDF; null, and the invoice is read |
+| ES138 | A seller's name of 90 characters | Serialize e-arve | `PayToName` has 70 characters, `SellerParty/Name` all 90 |
+| ES139 | Net 100 with quantity 0.0000000001 and no price; net 100 with quantity and price 10^15; `ItemSum` 10^15 with a `CHR` of 1 and no `SumBeforeVAT` | Parse | No exception. Price 10^12; quantity 1 and price 100, with a problem on `netPrice`; `e-invoice.field-invalid` on `invoice.lines[0].netAmount` and no invoice |
+| ES140 | No `Addition`; quantity 2, price 100, net 300 | Parse; receive | Net 300, quantity 2, price 150, a problem on `invoice.lines[0].netPrice`; `needs-attention` |
+| ES141 | Two `ItemDetailInfo`, 100 × 0.15 and 50 × 0.08 (day and night electricity): net 19; net 25 | Parse | Quantity 1 and price 19, no problem; quantity 1 and price 25, a problem on `netPrice` |
+| ES142 | 1234 pieces, net 100: no price; price 0.0810 | Parse | Quantity 1234 and price 0.081037 both times, no problem |
+| ES143 | 1,000,000 pieces, net 1000.01, no price; the same line with net −1000.01 | Parse | Quantity 1 and price 1000.01; quantity −1 and price 1000.01; no problem |
+| ES144 | D1 without `TotalSum`, `TotalToPay` 400; with neither | Parse; receive | Total 421.60, paid before 0, and a problem on `invoice.totals.taxInclusive` both times. To pay 400 with BR-CO-16; to pay 421.60 |
+| ES145 | D1 and a third line: only the description "Order 17"; the same with `ItemAmount` 1; only the description, and D1's second line left out | Parse; validate | Amount 0, price 0, quantity 1, 24% each time. The first has no problem and breaks no rule. The other two have a problem on that line's `netAmount` |
+| ES146 | A line with `ItemSum` 100 and an `Addition` with only `AddRate`, no `SumBeforeVAT` and no `ItemTotal` | Parse | Amount 0 with a problem on `netAmount`, and none on `netPrice` |
+| ES147 | Lines 100 at 24% and 100 at 9%; document DSC −20; VAT blocks 90 (21.60) and 90 (8.10); `TotalVATSum` 29.70, `TotalSum` 209.70. The same with 0% instead of 9%: `TotalVATSum` 21.60, `TotalSum` 201.60 | Parse; receive | Line total 200, allowance 20, without VAT 180. BR-S-08 on both blocks; BR-S-08 on the first and BR-Z-08 on the second |
+| ES148 | ES125 with only `AddRate` in the document's `Addition` | Parse; receive | Allowance 0 with a problem on `invoice.totals.allowanceTotal`; BR-CO-13 among the broken rules |
+| ES149 | D1 with `<InvoiceSum/>`; with `<TotalVATSum> </TotalVATSum>`; with an empty `ItemPrice` | Parse | The model of D1 each time, no problem |
+| ES150 | A credit note with line −100, DSC −10, VAT block −90, `TotalVATSum` −21.60, `TotalSum` −111.60; the same with every amount positive | Parse | The same model: line total 100, allowance 10, without VAT 90, with VAT 111.60 |
+| ES151 | `AddSum` "ten" on the first line; in the document's DSC; in its CHR | Parse | `e-invoice.field-invalid` and no invoice, on `invoice.lines[0].netAmount`; `invoice.totals.allowanceTotal`; `invoice.totals.chargeTotal` |
+| ES152 | Two `InvoiceSumGroup`, the second in another currency | Parse | The model with the first one's totals, as today |
+| ES153 | `SumBeforeVAT` 10.005; −10.005; 33.3333 | Parse | 10.01; −10.01; 33.33 |
+| ES154 | `SellerParty/RegNumber` 10000002 and `@sellerRegnumber` 10000003; "1000 0002" and 10000002; `PaymentRefId` 13 and `PaymentReferenceNumber` 26 | Parse | 10000002 with a problem on `invoice.seller.registrationNumber`; no problem; 13 with a problem on `invoice.paymentReference` |
+
+### Invariants (property-tested)
+
+- `Parse(Serialize(m)) = m` holds as stated above, for invoices and for credit notes whose total is above 0. A credit note
+  of 0 has no sign to turn by.
+- For any e-arve line that was read, |quantity| × price, rounded to 2 decimals, is the net amount without its sign. The
+  price is not negative, the quantity is not 0, and a line whose amount is 0 has a positive quantity.
+- No e-arve or UBL file, whatever its bytes, makes a parser throw.
+
+### Public signatures
+
+```csharp
+namespace NewDay.Server;
+
+public static class ServerApp
+{
+    public static WebApplication Build(string[] args, TimeProvider? timeProvider = null, IReadOnlyList<IModule>? additional = null);
+    public static Task RunAsync(string[] args, IReadOnlyList<IModule>? additional = null);     // the server, or `migrate`
+}
+
+namespace NewDay.Modules.EInvoicing;
+
+/// A module whose AddServices registers the connection of these channels when it is configured.
+public interface IEInvoiceChannelModule { IReadOnlyList<string> ConnectsChannels { get; } }
+
+public static class EInvoiceRequiredChannels
+{
+    public const string Key = "EInvoicing:RequiredChannels";
+    /// Empty when not set or empty. InvalidOperationException for sub-keys, and for separators without a code.
+    public static IReadOnlyList<string> From(IConfiguration configuration);
+    public static void CheckBuild(IReadOnlyList<string> required, IReadOnlyList<IModule> modules);
+    /// allowLive: only `live` connections count; otherwise `test` ones too. `local` never counts.
+    public static void CheckStart(IReadOnlyList<string> required, IReadOnlyList<IEInvoiceChannel> channels, bool allowLive);
+}
+```
+
+No new error codes: a failed check at start or in `migrate` is an `InvalidOperationException` in English, like the live
+guard's. A problem beside an invoice uses `EInvoiceParseResult` as it is: it already has room for both.
+
+### Existing tests, documentation, and what is left out
+
+- **Tests that change on purpose:** a test that expects an e-arve file without `InvoiceSum` or `TotalSum`, or with an empty
+  element, to be refused, if there is one (ES134, ES144 and ES149 replace it), and one that pins `PayToName` beyond 70
+  characters. No other approved test should change.
+- **Behaviour that changes:** `EArveFormat.Parse` can return an invoice together with problems. Today it returns one or the
+  other. The worker and the receive commands already pass both on.
+- **Documentation:** `Server.md` (a program of your own, step by step, and where the setting must be set),
+  `Modules.EInvoicing.md`, `Localization.EE.md`, `Localization.EU.md`.
+- **Not in this amendment:**
+  - The scripts and templates in `infra/`. They need to build an image from a hoster's own Dockerfile, to pass it more
+    settings and secrets, and to carry `EInvoicing:RequiredChannels` for the server and the migration job. That is a change
+    of its own, and it has to come before the live server relies on the check.
+  - A document VAT block without `SumBeforeVAT`. The schema allows it; it is refused as today.
