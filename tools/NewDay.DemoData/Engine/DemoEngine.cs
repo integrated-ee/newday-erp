@@ -36,6 +36,8 @@ internal sealed class DemoEngine(DemoOptions options, DemoTarget target, DemoRun
     private readonly StockModel _model = new();
     private DemoResumePoint _resume = DemoResumePoint.None;
     private TimeSpan _costing;
+    private TimeSpan _snapshot;
+    private TimeSpan _verify;
     private readonly List<DemoPlanTiming> _planTimes = [];
     private DemoRun? _run;
     private DemoWorld? _world;
@@ -150,11 +152,13 @@ internal sealed class DemoEngine(DemoOptions options, DemoTarget target, DemoRun
             error = stop.Error;
         }
 
-        // What the company's commands wrote, read once for the fingerprints and verify (memory and local, in process).
+        // What the company's commands wrote, read once for the fingerprints and verify (memory and local, in process). The
+        // reading back with the fingerprints and the checks are timed as stages of their own (#916).
+        var readBack = Stopwatch.GetTimestamp();
         var snapshot = _sent == 0 ? null : target switch
         {
             MemoryTarget memory => DemoSnapshot.Of(memory, _run),
-            LocalTarget local => await DemoSnapshot.OfAsync(local, _run, CancellationToken.None).ConfigureAwait(false),
+            LocalTarget local => await DemoSnapshot.OfAsync(local, _run, settings.OnReplayRead, CancellationToken.None).ConfigureAwait(false),
             _ => null,
         };
         DemoFingerprints? fingerprints;
@@ -173,9 +177,13 @@ internal sealed class DemoEngine(DemoOptions options, DemoTarget target, DemoRun
         {
             fingerprints = Fingerprints(snapshot);
         }
+
+        _snapshot = _sent == 0 ? TimeSpan.Zero : Stopwatch.GetElapsedTime(readBack);
+        var verifyStarted = Stopwatch.GetTimestamp();
         var verification = status == DemoRunStatus.Complete && snapshot is not null
             ? await DemoVerifier.VerifyAsync(_run, snapshot, CancellationToken.None, DemoAccess.MovesStock(_run!) ? _model : null).ConfigureAwait(false)
             : null;
+        _verify = verification is null ? TimeSpan.Zero : Stopwatch.GetElapsedTime(verifyStarted);
         return Report(status, error, fingerprints, verification, scenario);
     }
 
@@ -756,6 +764,8 @@ internal sealed class DemoEngine(DemoOptions options, DemoTarget target, DemoRun
                     .. (target is LocalTarget ? new[] { new DemoTiming("Prepare", _prepare) } : []),
                     .. _stages.OrderBy(s => s.Key).Select(s => new DemoTiming(s.Key.ToString(), s.Value)),
                     .. (_costing > TimeSpan.Zero ? new[] { new DemoTiming("Costing", _costing) } : []),
+                    .. (_snapshot > TimeSpan.Zero ? new[] { new DemoTiming("Snapshot", _snapshot) } : []),
+                    .. (_verify > TimeSpan.Zero ? new[] { new DemoTiming("Verify", _verify) } : []),
                 ],
                 _sent / seconds,
                 _steps / seconds,
