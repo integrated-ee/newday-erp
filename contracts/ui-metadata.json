@@ -1,5 +1,5 @@
 {
-  "version": "sha256:69eef6fcda3ea906",
+  "version": "sha256:bc36c90dade076e9",
   "languages": [
     "en",
     "et"
@@ -95052,6 +95052,17 @@
                   "x-labels": {
                     "en": "Stock line"
                   }
+                },
+                "movedValue": {
+                  "title": "Moved value",
+                  "type": [
+                    "number",
+                    "null"
+                  ],
+                  "default": null,
+                  "x-labels": {
+                    "en": "Moved value"
+                  }
                 }
               },
               "required": [
@@ -98124,6 +98135,17 @@
                   "type": "integer",
                   "x-labels": {
                     "en": "Line"
+                  }
+                },
+                "movedValue": {
+                  "title": "Moved value",
+                  "type": [
+                    "number",
+                    "null"
+                  ],
+                  "default": null,
+                  "x-labels": {
+                    "en": "Moved value"
                   }
                 }
               },
