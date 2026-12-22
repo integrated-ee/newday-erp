@@ -238,6 +238,9 @@ while a date exists (DF29a). A reversal that still has no date stays pending; th
     `EndpointContract` with query `VatReconciliationQuery`, route operation `reporting.read`, an MCP read tool): the
     same checks over a range of periods, as `VatReconciliationReport`
     ([standard-reports](../../specs/standard-reports.md) section 5, decision 9 and *Errata to increment F*).
+    The report catalogue lists it while this module is installed ([Modules.Reporting](Modules.Reporting.md)), and the web
+    shows it on the [VAT reconciliation page](Web.md#vat-reconciliation-page-95), with the texts and next steps of
+    `TaxReturnErrors` for its warnings and refusals.
     - **Periods.** Those of the return whose first day is in [`from`, `to`], none before the definition's first
       period. The company's effective first period does not cut the range: earlier unfiled periods show as open, as
       `get_tax_period` shows them. They are counted from the definition's first period, so they do not depend on `from`,

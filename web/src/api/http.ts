@@ -42,6 +42,7 @@ import {
 } from './reports';
 import { adaptKeyFigures, KeyFiguresRequestError, type KeyFigures, type KeyFiguresClient } from './keyFigures';
 import { adaptTaxPeriodDetail, adaptTaxPeriodList, VatReturnsRequestError, type TaxPeriodDetail, type TaxPeriodSummary, type VatReturnsClient } from './vatReturns';
+import { adaptVatReconciliation, vatReconciliationPath, type VatReconciliationClient, type VatReconciliationParams, type VatReconciliationReport } from './vatReconciliation';
 import { serializeCommand, serializeExplainRequest } from './serialize';
 import { adaptSystemModules, type SystemClient, type SystemModules } from './system';
 
@@ -102,7 +103,7 @@ function changesContracts(command: string): boolean {
 }
 
 /** The ApiClient over HTTP. Routes: see docs/adr/0004-web-ui-shell.md. */
-export class HttpApiClient implements ApiClient, DocumentsClient, ReportsClient, BankClient, DownloadClient, VatReturnsClient, AnnualReportsClient, KeyFiguresClient, SystemClient, PlanClient {
+export class HttpApiClient implements ApiClient, DocumentsClient, ReportsClient, BankClient, DownloadClient, VatReturnsClient, VatReconciliationClient, AnnualReportsClient, KeyFiguresClient, SystemClient, PlanClient {
   private catalog: ContractCatalog | undefined;
   private readonly fetchImpl: typeof fetch;
 
@@ -430,13 +431,13 @@ export class HttpApiClient implements ApiClient, DocumentsClient, ReportsClient,
 
   // ---- VAT returns (spec vat-returns-web, #373; the hosted routes GET /vat/periods...) ----
 
-  /** A tax period read: the body exactly (parseJsonExact); a typed 400, 403 or 404 rejects with VatReturnsRequestError. */
+  /** A tax period read: the body exactly (parseJsonExact); a typed 400, 403, 404 or 503 rejects with VatReturnsRequestError. */
   private async vatRead<T>(path: string, adapt: (json: unknown) => T, companyId: string, signal?: AbortSignal): Promise<T> {
     const { status, json } = await this.request('GET', path, undefined, companyId, signal, true);
     if (status >= 200 && status < 300) return adapt(json);
     const raw = typeof json === 'object' && json !== null ? (json as Record<string, unknown>).errors : undefined;
     const errors = Array.isArray(raw) ? raw.map(adaptError).filter((e): e is TypedError => e !== null) : [];
-    if ((status === 400 || status === 403 || status === 404) && errors.length > 0) {
+    if ((status === 400 || status === 403 || status === 404 || status === 503) && errors.length > 0) {
       throw new VatReturnsRequestError(`GET ${path} was refused (${status}).`, status, errors);
     }
     throw new ApiError(`GET ${path} failed (${status}).`, status);
@@ -450,6 +451,11 @@ export class HttpApiClient implements ApiClient, DocumentsClient, ReportsClient,
   /** GET /vat/periods/{returnCode}/{periodStart} (spec vat-returns-web VR52). */
   getTaxPeriod(returnCode: string, periodStart: string, companyId: string, signal?: AbortSignal): Promise<TaxPeriodDetail> {
     return this.vatRead(`/vat/periods/${encodeURIComponent(returnCode)}/${encodeURIComponent(periodStart)}`, adaptTaxPeriodDetail, companyId, signal);
+  }
+
+  /** GET /vat/reconciliation/{returnCode}?from&to (spec standard-reports section 5, #95); read and refused as a report. */
+  vatReconciliation(returnCode: string, params: VatReconciliationParams, companyId: string, signal?: AbortSignal): Promise<VatReconciliationReport> {
+    return this.report('GET', vatReconciliationPath(returnCode, params), adaptVatReconciliation, companyId, undefined, signal);
   }
 
   // ---- The annual report (spec annual-report section 7, #89; the reporting routes GET /annual-reports...) ----
@@ -515,14 +521,17 @@ export class HttpApiClient implements ApiClient, DocumentsClient, ReportsClient,
 
   // ---- Reports (spec reports-and-navigation-ui, #365; the reporting routes R81-R84) ----
 
-  /** A report read: the body exactly (parseJsonExact); a typed 400, 403 or 404 rejects with ReportRequestError. */
+  /**
+   * A report read: the body exactly (parseJsonExact); a typed 400, 403, 404 or 503 rejects with ReportRequestError, a 503
+   * (a busy server) with the seconds of its Retry-After.
+   */
   private async report<T>(method: 'GET' | 'POST', path: string, adapt: (json: unknown) => T, companyId: string, body?: string, signal?: AbortSignal): Promise<T> {
-    const { status, json } = await this.request(method, path, body, companyId, signal, true);
+    const { status, json, headers } = await this.request(method, path, body, companyId, signal, true);
     if (status >= 200 && status < 300) return adapt(json);
     const raw = typeof json === 'object' && json !== null ? (json as Record<string, unknown>).errors : undefined;
     const errors = Array.isArray(raw) ? raw.map(adaptError).filter((e): e is TypedError => e !== null) : [];
-    if ((status === 400 || status === 403 || status === 404) && errors.length > 0) {
-      throw new ReportRequestError(`${method} ${path} was refused (${status}).`, status, errors);
+    if ((status === 400 || status === 403 || status === 404 || status === 503) && errors.length > 0) {
+      throw new ReportRequestError(`${method} ${path} was refused (${status}).`, status, errors, status === 503 ? retryAfterSeconds(headers) : undefined);
     }
     throw new ApiError(`${method} ${path} failed (${status}).`, status);
   }
@@ -548,6 +557,12 @@ export class HttpApiClient implements ApiClient, DocumentsClient, ReportsClient,
     const body = JSON.stringify(maxLines === undefined ? { query } : { query, maxLines });
     return this.report('POST', '/reports/explain', adaptCellExplanation, companyId, body);
   }
+}
+
+/** The seconds a Retry-After names; undefined without the header, and when it names a date instead. */
+function retryAfterSeconds(headers: Headers): number | undefined {
+  const text = headers.get('Retry-After')?.trim() ?? '';
+  return /^\d+$/.test(text) ? Number(text) : undefined;
 }
 
 /** A principal from the wire; null when the body is not one. */

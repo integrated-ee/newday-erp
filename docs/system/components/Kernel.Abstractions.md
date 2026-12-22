@@ -289,7 +289,7 @@ list); `KernelSlots.PersonLookup` (`person`) names the person picker lookup the 
 person-id fields (inventory counts' `countedBy`).
 
 Platform seams (`Platform.cs`, `Access.cs`, `Schedules.cs`): `IBlobStore` (with `BlobKey`), `ISecretStore`,
-`ICommandAccess` (the host's authorizer; `AccessDecision`), `ISchedulePrincipals`, `IScheduledInput` (its result
+`ICommandAccess` (the host's authorizer; `AccessDecision`), `ISchedulePrincipals` (may a schedule's principal, or via `RefusalOfAsync` whoever asked for a plan that approves another approval, run a command now, #921), `IScheduledInput` (its result
 `ScheduledInputResult`: a filled command, errors, or since planning P3 `Nothing(reason)` with the reason as `Skip`),
 `IPersonalDataKeyStore`, `IPersonalDataErasureLog`. Each has a local implementation in the host or the kernel, so
 nothing needs Azure.
