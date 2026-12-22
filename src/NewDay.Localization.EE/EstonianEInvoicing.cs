@@ -72,7 +72,9 @@ public sealed class EArveFormat : IEInvoiceFormat
             errors.Add(new TypedError(EInvoiceErrors.BusinessRule, "E-ARVE-01: e-arve needs the seller's registry code (sellerRegnumber).", "invoice.seller.registrationNumber", "E-ARVE-01"));
         }
 
-        // The schema requires PayToAccount in every file, a credit note's too (e-invoice-channel-seams decision 30).
+        // The schema requires PayToAccount in every file, a credit note's too (e-invoice-channel-seams decision 30). The
+        // accounts come from the seller details the document was posted with, which stay as they were: only documents
+        // posted after the company details name an account carry it.
         if (invoice.PaymentAccounts.Count == 0)
         {
             errors.Add(new TypedError(
@@ -80,7 +82,9 @@ public sealed class EArveFormat : IEInvoiceFormat
                 "E-ARVE-02: e-arve needs the seller's bank account to pay to (PayToAccount).",
                 "invoice.paymentAccounts",
                 "E-ARVE-02",
-                new SuggestedCommand(ContractNameAttribute.Of(typeof(global::NewDay.Modules.Finance.SetCompanyDetails))!, "Name the company's bank account in its company details.")));
+                new SuggestedCommand(
+                    ContractNameAttribute.Of(typeof(global::NewDay.Modules.Finance.SetCompanyDetails))!,
+                    "Create the bank account and name it in the company details; documents posted from then on carry it.")));
         }
 
         errors.AddRange(EInvoiceXml.CheckText(invoice, XmlTextRule));

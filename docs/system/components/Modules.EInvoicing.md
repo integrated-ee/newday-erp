@@ -170,7 +170,7 @@ period that is neither converted nor discarded gives a **warning** `e-invoice.no
 | Auto-send decided at posting | `AutoSendAtPostingTests` (N104–N111) |
 | Leases across instances | `PollingAcrossInstancesTests`, `PollLeaseRenewalTests`, `StatusRefreshAcrossInstancesTests`, `StatusRefreshPostgresTests` |
 | Not sent: issued elsewhere, standalone credit memo | `IssuedElsewhereTests`, `StandaloneCreditMemoNotIssuedTests` |
-| A credit note carries the invoice's accounts; without any account an e-arve send is refused (simulated alike) and an automatic one records the refusal | `EArveAccountSendTests`, `EInvoiceModelTests` (N8) |
+| A credit note carries the seller's accounts printed on the credit memo's own snapshot; without any account an e-arve send is refused (simulated alike) and an automatic one records the refusal | `EArveAccountSendTests`, `EInvoiceModelTests` (N8) |
 | Close warning | `PeriodCloseInboundTests` (PC53) |
 
 ## Person item name (#508)
