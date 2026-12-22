@@ -1,5 +1,5 @@
 import { webcrypto } from 'node:crypto';
-import { MemoryRouter, Route, Routes } from 'react-router';
+import { createMemoryRouter, RouterProvider } from 'react-router';
 import { AnnualReportPage } from '../annualReport/pages';
 import { parseJsonExact } from '../api/adapt';
 import { adaptAnnualReportList, adaptAnnualReportMapping, adaptAnnualReportPreview, type AnnualReportsClient } from '../api/annualReports';
@@ -91,15 +91,16 @@ export function sessionWith(client: FakeAnnualReportClient, scopes: readonly str
   };
 }
 
+/** The page in a data router, as in the app: its leave guard needs one (#988). Another page is before it in the history. */
 export function renderAnnualReport(locale: Locale = 'en') {
-  return renderIn(
-    <MemoryRouter initialEntries={['/annual-report']}>
-      <Routes>
-        <Route path="/annual-report" element={<AnnualReportPage />} />
-        <Route path="/commands/:name" element={<p>Command page</p>} />
-        <Route path="/records/:entity/:id" element={<p>Record page</p>} />
-      </Routes>
-    </MemoryRouter>,
-    locale,
+  const router = createMemoryRouter(
+    [
+      { path: '/annual-report', element: <AnnualReportPage /> },
+      { path: '/commands/:name', element: <p>Command page</p> },
+      { path: '/records/:entity/:id', element: <p>Record page</p> },
+      { path: '/elsewhere', element: <p>Elsewhere page</p> },
+    ],
+    { initialEntries: ['/elsewhere', '/annual-report'], initialIndex: 1 },
   );
+  return { router, ...renderIn(<RouterProvider router={router} />, locale) };
 }
