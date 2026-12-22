@@ -430,8 +430,8 @@ slot. The existing slots (VAT code, electronic address) stay as they are.
     | `Header/AppId` | `NewDay` |
     | `InvoiceInformation/PaymentReferenceNumber` | As `PaymentRefId`, under the same condition |
     | `InvoiceSumGroup/VAT/Currency` | The invoice's currency |
-    | `ItemEntry/RowNo` | The line's number |
-    | `PaymentInfo/PaymentDescription` | `Arve {number}` or `Kreeditarve {number}`; today the number alone |
+    | `ItemEntry/RowNo` | The line's position, from 1 |
+    | `PaymentInfo/PaymentDescription` | `Arve {number}` or `Kreeditarve {number}`, never cut; today the number alone |
     | `PaymentInfo/PaymentTotalSum` of a credit note | The credit note's total, negative; today 0.00. `TotalToPay` stays 0.00 and `Payable` NO |
     | `PaymentInfo/PayToBIC` | The account's BIC, when known |
 
@@ -444,7 +444,7 @@ slot. The existing slots (VAT code, electronic address) stay as they are.
 | Rule | Refused when | Field |
 | --- | --- | --- |
 | E-ARVE-02 | No payment account | `invoice.paymentAccounts` |
-| E-ARVE-03 | The buyer has no registration number (today its VAT number or nothing is written) | `invoice.buyer.registrationNumber` |
+| E-ARVE-03 | The buyer has no registration number, or one of spaces only (today its VAT number or nothing is written) | `invoice.buyer.registrationNumber` |
 | E-ARVE-04 | A registration or VAT number is longer than 15 characters without spaces | `invoice.seller.…`, `invoice.buyer.…` |
 | E-ARVE-05 | Without spaces and in capitals, the first account is not 2 letters + 2 digits + 1 to 30 letters or digits, or its BIC is not 8 or 11 characters in the ISO 9362 form | `invoice.paymentAccounts[0].iban`, `.bic` |
 | E-ARVE-06 | The currency is not three capital letters A–Z | `invoice.currency` |
@@ -458,8 +458,8 @@ All are `e-invoice.business-rule` with the rule id. Every broken rule is reporte
 | Cut to 100 characters | party names, `PayerName`, `PostalAddress1`, `City` |
 | Cut to 70 characters | `PayToName` (amendment of 22 Dec 2026) |
 | Cut to 10 / 500 | `PostalCode` / item `Description` and note text |
-| Rounded to 4 decimals, half away from zero | `ItemAmount`, `ItemPrice` (`ItemSum` is not recomputed) |
-| Left out | `PaymentRefId` unless it is 1 to 20 digits; the PDF still shows the reference |
+| Rounded to 4 decimals, half away from zero | `ItemAmount`, `ItemPrice` (`ItemSum` is not recomputed and is what counts, also when a tiny quantity becomes 0) |
+| Left out | `PaymentRefId` unless it is 1 to 20 digits, spaces at the ends not counted or written; the PDF still shows the reference |
 
 A cut never splits a surrogate pair: the character is left out whole. Only the file is cut; the model and the printed
 invoice keep the full text *(22 Dec, #900: this holds for the address of either party)*. Accounts after the first that break E-ARVE-05 are left out of `AccountInfo`.

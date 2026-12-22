@@ -8,7 +8,7 @@ using static NewDay.Localization.EE.Tests.EArveFixtures;
 namespace NewDay.Localization.EE.Tests;
 
 /// <summary>
-/// Spec e-invoice-channel-seams, decisions 32 and 33 with ES74, ES75, ES76, ES76a and ES76c: what the e-arve file cuts, rounds,
+/// Spec e-invoice-channel-seams, decisions 31 to 33 with ES72 to ES76, ES76a and ES76c (#963): what the e-arve file cuts, rounds,
 /// leaves out and adds, and the rules E-ARVE-03, 04, 06 and 07. Addresses are in <see cref="EArveAddressLengthTests"/>, the
 /// accounts of E-ARVE-05 are not covered here.
 /// </summary>
@@ -123,7 +123,7 @@ public sealed class EArveFieldTests
     public void ES76c_four_decimals_never_move_a_total_by_a_cent()
     {
         // [INVARIANT] ES76c: only ItemAmount and ItemPrice are rounded. Every sum of the file is the invoice's own, and quantity
-        // times price differs from the line's sum by no more than the roundings allow.
+        // times price, both with the document's sign (decision 31), differs from the line's sum by no more than the roundings allow.
         FineModels.Sample(
             model =>
             {
@@ -135,11 +135,11 @@ public sealed class EArveFieldTests
                 foreach (var (item, line) in items.Zip(model.Lines))
                 {
                     var (amount, price) = (Number(At(item, "ItemDetailInfo/ItemAmount")), Number(At(item, "ItemDetailInfo/ItemPrice")));
-                    Assert.Equal(line.NetAmount, Math.Abs(Number(At(item, "ItemSum"))));
-                    Assert.Equal(Math.Round(line.Quantity, 4, MidpointRounding.AwayFromZero), Math.Abs(amount));
+                    Assert.Equal(sign * line.NetAmount, Number(At(item, "ItemSum")));
+                    Assert.Equal(sign * Math.Round(line.Quantity, 4, MidpointRounding.AwayFromZero), amount);
                     Assert.Equal(Math.Round(line.NetPrice, 4, MidpointRounding.AwayFromZero), price);
                     var allowed = 0.005m + (0.00005m * (line.Quantity + line.NetPrice)) + (0.00005m * 0.00005m);
-                    Assert.True(Math.Abs((Math.Abs(amount) * price) - line.NetAmount) <= allowed, $"{amount} x {price} is too far from {line.NetAmount}.");
+                    Assert.True(Math.Abs((amount * price) - (sign * line.NetAmount)) <= allowed, $"{amount} x {price} is too far from {sign * line.NetAmount}.");
                 }
 
                 var sums = invoice.Element("InvoiceSumGroup")!;
@@ -165,6 +165,8 @@ public sealed class EArveFieldTests
     [InlineData("RF185390")]
     [InlineData("123456789012345678901")]
     [InlineData("12-34")]
+    [InlineData("12 34")]
+    [InlineData("   ")]
     [InlineData("")]
     public void ES76_a_reference_that_is_not_1_to_20_digits_is_left_out(string reference)
     {
@@ -176,12 +178,13 @@ public sealed class EArveFieldTests
     }
 
     [Theory]
-    [InlineData("1")]
-    [InlineData("12345678901234567890")]
-    public void ES76a_a_reference_of_1_to_20_digits_is_written_in_both_places(string reference)
+    [InlineData("1", "1")]
+    [InlineData("12345678901234567890", "12345678901234567890")]
+    [InlineData(" 12345678901234567890  ", "12345678901234567890")]
+    public void ES76a_a_reference_of_1_to_20_digits_is_written_in_both_places(string given, string reference)
     {
-        // [SCENARIO] ES76a: PaymentReferenceNumber between InvoiceNumber and InvoiceDate.
-        var invoice = Invoice(Si1Model() with { PaymentReference = reference });
+        // [SCENARIO] ES76a: PaymentReferenceNumber between InvoiceNumber and InvoiceDate; spaces at the ends do not count.
+        var invoice = Invoice(Si1Model() with { PaymentReference = given });
 
         Assert.Equal(reference, At(invoice, "PaymentInfo/PaymentRefId"));
         var information = invoice.Element("InvoiceInformation")!;
@@ -226,8 +229,8 @@ public sealed class EArveFieldTests
     [Fact]
     public void ES76a_every_line_begins_with_its_number()
     {
-        // [SCENARIO] ES76a
-        var items = Items(Invoice(Si1Model()));
+        // [SCENARIO] ES76a: its place in the invoice, whatever the line's own id is.
+        var items = Items(Invoice(Si1Model() with { Lines = [Si1Model().Lines[0] with { Id = "20" }, Si1Model().Lines[1] with { Id = "A-7" }] }));
 
         Assert.Equal(["1", "2"], items.Select(i => At(i, "RowNo")));
         Assert.All(items, i => Assert.Equal("RowNo", Names(i)[0]));
@@ -239,6 +242,7 @@ public sealed class EArveFieldTests
         // [SCENARIO] ES76a, ES72: PaymentId stays the bare number.
         Assert.Equal(("Arve SI-1", "SI-1"), Payment(Si1Model()));
         Assert.Equal(("Kreeditarve SC-1", "SC-1"), Payment(Sc1Model()));
+        Assert.Equal(("Kreeditarve " + Text(100), Text(100)), Payment(Sc1Model() with { Number = Text(100) })); // not cut
 
         static (string?, string?) Payment(EInvoice model) => (At(Invoice(model), "PaymentInfo/PaymentDescription"), At(Invoice(model), "PaymentInfo/PaymentId"));
     }
@@ -250,6 +254,41 @@ public sealed class EArveFieldTests
         var invoice = Invoice(Sc1Model());
 
         Assert.Equal(("-434.00", "0.00", "NO"), (At(invoice, "PaymentInfo/PaymentTotalSum"), At(invoice, "InvoiceSumGroup/TotalToPay"), At(invoice, "PaymentInfo/Payable")));
+    }
+
+    [Fact]
+    public void Decision_31_a_credit_notes_quantities_have_the_sign_of_their_amounts()
+    {
+        // [SCENARIO] Decision 31, ES72, ES73: the second line goes the other way, so it adds to what the buyer owes. The price
+        // stays positive, quantity times price is the sum on each line, and the model comes back as it was.
+        var model = Sc1Model() with
+        {
+            Lines = [Sc1Model().Lines[0], Sc1Model().Lines[1] with { Quantity = -1m, NetAmount = -50.00m }],
+            VatBreakdown = [new EInvoiceVatBreakdown("S", 24m, 250.00m, 60.00m, null, null)],
+            Totals = new EInvoiceTotals(250.00m, 0m, 0m, 250.00m, 60.00m, null, 310.00m, 0m, 0m, 310.00m),
+        };
+
+        var items = Items(Invoice(model));
+
+        Assert.Equal(
+            [("-3", "100.00", "-300.00"), ("1", "50.00", "50.00")],
+            items.Select(i => (At(i, "ItemDetailInfo/ItemAmount"), At(i, "ItemDetailInfo/ItemPrice"), At(i, "ItemSum"))));
+        Assert.Equal([(3m, 300.00m), (-1m, -50.00m)], Format.Parse(Format.Serialize(model, Context)).Invoice!.Lines.Select(l => (l.Quantity, l.NetAmount)));
+    }
+
+    [Fact]
+    public void ES73_a_credit_notes_quantity_is_read_with_the_sign_of_its_amount()
+    {
+        // [SCENARIO] ES73, whatever the sender wrote: our own file with the signs of its quantities turned round.
+        var file = Encoding.UTF8.GetString(Format.Serialize(Sc1Model(), Context));
+        var document = XDocument.Parse(file);
+        var items = Items(document.Root!.Element("Invoice")!);
+        items[0].Element("ItemDetailInfo")!.Element("ItemAmount")!.Value = "3";
+        items[1].Element("ItemDetailInfo")!.Element("ItemAmount")!.Value = "-1";
+
+        var parsed = Format.Parse(Encoding.UTF8.GetBytes(document.ToString()));
+
+        Assert.Equal([(3m, 300.00m), (1m, 50.00m)], parsed.Invoice!.Lines.Select(l => (l.Quantity, l.NetAmount)));
     }
 
     [Fact]
@@ -271,6 +310,7 @@ public sealed class EArveFieldTests
     private static readonly Dictionary<string, (EInvoice Model, string Rule, string Field)> Broken = new(StringComparer.Ordinal)
     {
         ["buyer without a registration number"] = (WithBuyer(null), "E-ARVE-03", "invoice.buyer.registrationNumber"),
+        ["buyer with a registration number of spaces only"] = (WithBuyer("   "), "E-ARVE-03", "invoice.buyer.registrationNumber"),
         ["buyer with neither number"] = (WithBuyer(null, null), "E-ARVE-03", "invoice.buyer.registrationNumber"),
         ["buyer's registration number of 16"] = (WithBuyer(Text(16)), "E-ARVE-04", "invoice.buyer.registrationNumber"),
         ["buyer's VAT number of 16"] = (WithBuyer("10000001", "EE" + new string('1', 14)), "E-ARVE-04", "invoice.buyer.vatNumber"),
