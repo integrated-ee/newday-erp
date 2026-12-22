@@ -5,7 +5,7 @@ using NewDay.Kernel;
 namespace NewDay.Architecture.Tests;
 
 /// <summary>
-/// Spec docs/specs/inventory.md erratum #945: which provider slots belong to the host, and which modules are the host's. Both lists are
+/// Spec docs/specs/inventory.md erratum #945, HS3: which provider slots belong to the host, and which modules are the host's. Both lists are
 /// decisions: a new slot about who a person is or what they may do belongs in the first one.
 /// </summary>
 public sealed class HostSlotTests

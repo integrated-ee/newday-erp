@@ -1,7 +1,7 @@
 namespace NewDay.Kernel.Tests;
 
 /// <summary>
-/// Spec docs/specs/inventory.md erratum #945 at start-up: a slot of <see cref="HostSlots"/> is answered by the host's own module only.
+/// Spec docs/specs/inventory.md erratum #945, HS1: a slot of <see cref="HostSlots"/> is answered by the host's own module only.
 /// Every way to register an answer from another module is a catalog problem that names the module and the slot.
 /// </summary>
 public sealed class HostSlotCatalogTests

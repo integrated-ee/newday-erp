@@ -4,7 +4,7 @@ using NewDay.Kernel.Testing;
 namespace NewDay.Plugins.Tests;
 
 /// <summary>
-/// Spec docs/specs/inventory.md erratum #945 at install: an extension that names a slot only the host fills is refused, whatever kind
+/// Spec docs/specs/inventory.md erratum #945, HS2: an extension that names a slot only the host fills is refused, whatever kind
 /// of answer it declares, and nothing of it is saved. Every install is simulated and executed.
 /// </summary>
 public sealed class HostSlotInstallTests
