@@ -62,8 +62,8 @@ ES29u, and decisions 2, 6, 11, 12 and 13.
 
 **The points that review left open** were decided the same day and are marked *(open points)*: when a list that could not be
 stored is read again (8), which other calls have a time limit and what a clock that was set back does (8 and 11), and that
-nothing says which environment a request was meant for before its first try (11). Their scenarios ES29l2, ES29n1, ES29p2,
-ES29q1, ES29q2, ES29s1, ES29s2 and ES29t2 to ES29t4 were written with the code, not before it.
+nothing says which environment a request was meant for before its first try (11). Their scenarios ES29l2, ES29l3, ES29n1,
+ES29p2, ES29q1, ES29q2, ES29s1, ES29s2 and ES29t2 to ES29t4 were written with the code, not before it.
 
 **Depends on #503 in one part only.** `docs/specs/invoice-logo-and-address.md` increment A, as of its commit `0a88dfc7`,
 defines `DocumentAddress` and gives the buyer's city and postal code. Decision 25 and scenarios ES70, ES71 and ES71a need
@@ -228,7 +228,9 @@ slot. The existing slots (VAT code, electronic address) stay as they are.
       `infra/README.md` says so, and how to see it.
     - **Only the holder of the lease calls** *(review)*. When the connection that holds the subscriber's lease is cut, the
       worker makes no further call until it holds the lease again. It asks over that connection before every call and every
-      round. A database that cannot be asked for the lease is asked again, at least once a minute *(open points)*.
+      round. A database that cannot be asked for the lease is asked again, at least once a minute *(open points)*. A machine
+      or a network that fails closes no connection, so the worker has PostgreSQL end such a connection after about a minute
+      *(open points)*. Otherwise the lease would stay taken for up to two hours, also for the worker that lost it.
     - **A call has a time limit** *(review)*, 3 minutes by default. A send or a receiver check that has not returned by then
       counts as unreachable, also when the connector ignores the cancellation. What it answers later is a lost answer.
       **Asking for a delivery status** has the same limit, and **reading the receiver list** one of 10 minutes *(open points)*.
@@ -497,6 +499,7 @@ command scenario is also simulated: same events and errors, nothing written, the
 | ES29l | PostgreSQL. SI-1 waits. The worker's lease connection is cut and another holds the lease; SI-1 becomes due and SI-2 is requested | Time passes; then the lease is free | No send while another holds the lease; then both are sent, once each |
 | ES29l1 | PostgreSQL. Two servers, one operator; the connection that holds the lease is cut; six documents are requested | Both go on | Every document is sent in exactly one call |
 | ES29l2 | PostgreSQL. Work under a lease: its connection is cut; it fails by itself; the database cannot be asked for the lease at first | The work asks before each step | It learns that the lease is gone, stops, and starts again under a new one; its own failure is thrown on; the database is asked again until it answers |
+| ES29l3 | PostgreSQL. Work under a lease; the other end of its connection is gone, but the connection was never closed | A minute without an answer | PostgreSQL ends the connection's session, so the lease is free. A holder that never asks whether it still has the lease keeps the system's own times, and so does whoever uses the connection next |
 | ES29m | The operator accepts SI-1 and the answer is lost | The next round | Sent again under the same key and answered "already sent"; one `e-invoice.sent`, with `alreadySent` true; the operator delivered one document |
 | ES29n | Auto-send; another module's validator refuses `e-invoice.send` with `toy.credit-hold`; with one of the three codes that record nothing | The subscriber gets the posting | `e-invoice.auto-send-refused` with `toy.credit-hold`, and the document is *Refused*; nothing recorded |
 | ES29n1 | SI-1 posted with auto-send, no connection for the channel; SI-2 waiting when the server is started again without it | The subscriber gets SI-1; a round comes to SI-2 | The log names each document with the code `e-invoice.channel-unavailable` |
