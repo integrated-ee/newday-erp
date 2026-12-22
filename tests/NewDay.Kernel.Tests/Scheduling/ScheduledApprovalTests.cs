@@ -1,3 +1,4 @@
+using System.Text.Json;
 using NewDay.Kernel.Testing;
 using NewDay.Kernel.Tests.Toy;
 using static NewDay.Kernel.Tests.Scheduling.SchedulingKit;
@@ -5,7 +6,7 @@ using static NewDay.Kernel.Tests.Scheduling.SchedulingKit;
 namespace NewDay.Kernel.Tests.Scheduling;
 
 /// <summary>
-/// Spec docs/specs/slice-4/policy-engine.md decision 19, PE111–PE113 (#940), in the kernel: only the scheduler itself says that a run
+/// Spec docs/specs/slice-4/policy-engine.md decision 19, PE109 and PE111–PE113 (#940), in the kernel: only the scheduler itself says that a run
 /// waits for approval, and the run of a schedule that was paused meanwhile gets its answer too. The scenarios over REST and MCP are in
 /// <c>NewDay.Contracts.Tests/ScheduledApprovalSurfaceTests.cs</c>.
 /// </summary>
@@ -36,6 +37,21 @@ public sealed class ScheduledApprovalTests
     private static (DateTimeOffset Occurrence, ScheduleRunOutcome Outcome)[] Runs(SchedulingKit kit) => [.. kit.Runs().Select(r => (r.Occurrence, r.Outcome))];
 
     private static RecordScheduleRun Record(ScheduleRunOutcome outcome) => new(Guid.NewGuid(), Code, Monday, outcome, PlanOf(Monday), []);
+
+    [Fact]
+    public async Task PE109_a_stored_record_that_no_longer_reads_is_not_left_out()
+    {
+        // [SCENARIO] PE109: the shape of a stored command can change with a version. The kernel does not run such a plan either.
+        var kit = Kit();
+        kit.TickAt(Monday);
+        var stored = Assert.IsType<ApprovalState>(kit.Kernel.State<ApprovalState>(Approvals.Stream(Company, ApprovalOf(Monday))));
+        var changed = stored.Steps[^1] with { Input = JsonSerializer.SerializeToElement(new { occurrence = "yesterday" }) };
+
+        Assert.True(await SentAsync(stored));
+        Assert.False(await SentAsync(stored with { Steps = [.. stored.Steps.SkipLast(1), changed] }));
+
+        Task<bool> SentAsync(ApprovalState approval) => ScheduleRunner.SentAsync(kit.Kernel, Tenant, Company, approval, TestContext.Current.CancellationToken);
+    }
 
     public static TheoryData<string, ActorKind> OthersThanTheScheduler => new()
     {
