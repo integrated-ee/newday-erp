@@ -1,5 +1,5 @@
 {
-  "version": "sha256:f3cdebd433d2ebe0",
+  "version": "sha256:3504640599529c05",
   "languages": [
     "en",
     "et"
@@ -139404,6 +139404,16 @@
           "et": "Kirjenda varasemad kuud, näiteks algsaldode ja kuu kokkuvõtetena."
         }
       },
+      "approval.asker-not-permitted": {
+        "message": {
+          "en": "Someone who asked for a plan in this approval may no longer run {command:command}.",
+          "et": "Keegi, kes palus selles kinnituses olevat plaani, ei tohi enam käivitada käsku {command:command}."
+        },
+        "nextStep": {
+          "en": "Reject this approval and ask for a new one.",
+          "et": "Lükka see kinnitus tagasi ja palu uut."
+        }
+      },
       "approval.command-already-pending": {
         "message": {
           "en": "This action already waits for approval ({approvalId}).",
@@ -139572,6 +139582,12 @@
         "message": {
           "en": "This type of file cannot be attached. Attach a PDF, an image (PNG, JPEG or TIFF), XML or CSV.",
           "et": "Sellist faili ei saa lisada. Lisa PDF, pilt (PNG, JPEG või TIFF), XML või CSV."
+        }
+      },
+      "auth.askers-not-checkable": {
+        "message": {
+          "en": "This installation cannot check what the people who asked for the plans in this approval may do, so it cannot be approved. Approve the inner approval on its own.",
+          "et": "See paigaldus ei saa kontrollida, mida selles kinnituses olevaid plaane palunud inimesed teha tohivad, seega ei saa seda kinnitada. Kinnita sisemine kinnitus eraldi."
         }
       },
       "auth.company-required": {
