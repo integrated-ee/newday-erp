@@ -276,7 +276,7 @@ COST100's cases:
 | COST136 | C | SHOP has 1 WIDGET, 2 come from PLANT, then 1,201 lines of 1, all costed before #923 | Two freights, one after the other; the same with 3 movements costed since; on PostgreSQL with a limit of 1,600 names | Each `cost.adjust` stays within the limit, and the balances are those of books that record the quantity |
 
 COST100 (all cases but 9) and COST101 also hold on PostgreSQL, case 4 with two workers at once. **Property, both kernels:** random histories of an
-average item moved there and back, issued, shipped, consumed, returned in part and reversed, with late costs, credits and method changes, item
+average item received at several locations, moved there and back, issued, shipped, consumed, returned in part and reversed, with late costs on any of the receipts, credits and method changes, item
 costing stopping at random. Every balance equals that of a worker that kept up, to the cent, quantity 0 has value 0, a replay
 rebuilds the state, and every event again changes nothing.
 

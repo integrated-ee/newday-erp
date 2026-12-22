@@ -4,13 +4,14 @@ using NewDay.Modules.Inventory;
 using NewDay.Modules.Orders;
 using static NewDay.Modules.Manufacturing.Tests.AverageLateCost.AverageLateCostKit;
 using static NewDay.Modules.Manufacturing.Tests.M2Data;
+using static NewDay.Modules.Manufacturing.Tests.M3Data;
 using static NewDay.Modules.Manufacturing.Tests.ManufacturingTestData;
 
 namespace NewDay.Modules.Manufacturing.Tests.AverageLateCost;
 
 /// <summary>
 /// #923 on random histories of an average item: moved between three locations and back, issued, shipped, consumed, brought back whole
-/// or in part, with freight, credits and changes of the costing method in between; item costing stops and starts anywhere. The same bookings in the
+/// or in part, with more receipts anywhere, freight on any of them, credits and changes of the costing method in between; item costing stops and starts anywhere. The same bookings in the
 /// same order give the same balances to the cent, however fast costing ran.
 /// </summary>
 public sealed class AverageLateCostPropertyTests(ITestOutputHelper output)
@@ -31,6 +32,11 @@ public sealed class AverageLateCostPropertyTests(ITestOutputHelper output)
         PlantIssue,
         PartOfShipment,
         Undo,
+
+        /// <summary>More WIDGET received at any of the three locations, at another price.</summary>
+        Receive,
+
+        /// <summary>A late cost on one of the receipts, most often the first.</summary>
         Freight,
         Credit,
 
@@ -51,7 +57,7 @@ public sealed class AverageLateCostPropertyTests(ITestOutputHelper output)
     private static Gen<Step[]> Some(int from, int to, params (int, Op)[] ops) => Gen.Select(Gen.Frequency(ops), Gen.Int[0, 999], (op, pick) => new Step(op, pick)).Array[from, to];
 
     private static readonly (int, Op)[] Any =
-        [(4, Op.ToShop), (2, Op.ToStore), (1, Op.ToPlant), (3, Op.Issue), (2, Op.Ship), (2, Op.Consume), (1, Op.PlantIssue), (2, Op.PartOfShipment), (4, Op.Undo), (4, Op.Freight), (1, Op.Credit), (1, Op.ToFifo), (2, Op.ToFifoAndBack), (3, Op.Stop), (3, Op.Start)];
+        [(4, Op.ToShop), (2, Op.ToStore), (1, Op.ToPlant), (3, Op.Issue), (2, Op.Ship), (2, Op.Consume), (1, Op.PlantIssue), (2, Op.PartOfShipment), (4, Op.Undo), (2, Op.Receive), (4, Op.Freight), (1, Op.Credit), (1, Op.ToFifo), (2, Op.ToFifoAndBack), (3, Op.Stop), (3, Op.Start)];
 
     /// <summary>
     /// The dangerous part: goods move to SHOP, some of them leave and a late cost arrives, all while costing is stopped (or, one time in
@@ -59,7 +65,7 @@ public sealed class AverageLateCostPropertyTests(ITestOutputHelper output)
     /// </summary>
     private static readonly Gen<Step[]> Dangerous = Gen.Select(
         Gen.Int[0, 999].Array[3],
-        Some(0, 2, (2, Op.ToShop), (1, Op.PlantIssue), (1, Op.Undo)),
+        Some(0, 2, (2, Op.ToShop), (1, Op.PlantIssue), (1, Op.Undo), (1, Op.Receive)),
         Some(1, 3, (3, Op.Issue), (2, Op.Ship), (2, Op.Consume), (2, Op.ToStore)),
         Some(0, 2, (2, Op.Undo), (2, Op.PartOfShipment), (1, Op.ToShop), (1, Op.Credit), (1, Op.Freight), (1, Op.ToFifoAndBack)),
         (picks, before, leave, after) => (Step[])[new(picks[2] % 4 == 0 ? Op.Start : Op.Stop, 0), new(Op.ToShop, picks[0]), .. before, new(Op.Stop, 0), .. leave, new(Op.Freight, picks[1]), .. after]);
@@ -76,10 +82,12 @@ public sealed class AverageLateCostPropertyTests(ITestOutputHelper output)
     {
         private readonly List<(string No, Op Op)> _documents = [];
         private readonly List<string> _shipments = [];
-        private readonly List<decimal> _freights = [];
+        private readonly List<(string Receipt, string Location, decimal Amount)> _freights = [];
+        private readonly List<(string No, string Location)> _receipts = [(Receipt, Plant)];
         private readonly Dictionary<string, decimal> _onHand;
         private DateOnly _today = Nov(27);
-        private DateOnly _plant = Nov(27);
+        private readonly Dictionary<string, DateOnly> _last = new() { [Plant] = Nov(27), [Shop] = Nov(27), [Store] = Nov(27) };
+        private string _receiving = Plant;
         private DateOnly _left = DateOnly.MinValue;
         private int _invoices;
         private bool _stopped;
@@ -98,7 +106,12 @@ public sealed class AverageLateCostPropertyTests(ITestOutputHelper output)
         /// <summary>How often the costing method changed.</summary>
         public int MethodChanges { get; private set; }
 
-        public decimal FreightTotal => _freights.Sum();
+        public decimal FreightTotal => _freights.Sum(f => f.Amount);
+
+        public int Receipts => _receipts.Count;
+
+        /// <summary>A late cost came on a receipt that is not the first.</summary>
+        public bool OtherFreight { get; private set; }
 
         public static Command[] Givens(bool otherStock) => [.. Widgets(), .. otherStock ? [StockIn(Nov(3), Shop, RLine(W, 5m, 3.00m))] : (Command[])[]];
 
@@ -130,13 +143,15 @@ public sealed class AverageLateCostPropertyTests(ITestOutputHelper output)
                     return _fifo ? [change] : [change, new ReverseCostingMethodChange(Id(), W, _today)];
                 case Op.Freight:
                     var amount = ((step.Pick % 997) + 1) / 100m;
-                    _freights.Add(amount);
-                    Reached |= _stopped && _moved < _left;
-                    return [Freight(_plant, $"F-{++_invoices}", amount)];
+                    var (receipt, at) = step.Pick % 3 == 0 ? _receipts[step.Pick / 3 % _receipts.Count] : _receipts[0];
+                    _freights.Add((receipt, at, amount));
+                    OtherFreight |= receipt != Receipt;
+                    Reached |= _stopped && _moved < _left && at == Plant;
+                    return [ChargeInvoice(V4, $"F-{++_invoices}", _last[at], receipt, 1, amount)];
                 case Op.Credit when _freights.Count > 0:
                     var credited = _freights[step.Pick % _freights.Count];
                     _freights.Remove(credited);
-                    return [FreightCredit(_plant, $"C-{++_invoices}", credited)];
+                    return [ChargeCredit(V4, $"C-{++_invoices}", _last[credited.Location], credited.Receipt, 1, credited.Amount)];
                 case Op.Credit:
                     return [];
             }
@@ -144,6 +159,12 @@ public sealed class AverageLateCostPropertyTests(ITestOutputHelper output)
             _today = _today.AddDays(1);
             switch (step.Op)
             {
+                case Op.Receive:
+                    // Widgets() made PO-4 for the first receipt.
+                    _receiving = new[] { Plant, Shop, Store }[step.Pick % 3];
+                    var purchase = $"PO-{_receipts.Count + 4}";
+                    var pieces = (step.Pick / 3 % 6) + 1m;
+                    return [Po(V1, _today, _receiving, PoLine(W, pieces, ((step.Pick % 700) + 300) / 100m)), IssuePo(purchase), Receive(purchase, _today, RcLine(1, pieces))];
                 case Op.ToShop:
                     return Moved(Plant, Shop, step);
                 case Op.ToStore:
@@ -195,9 +216,15 @@ public sealed class AverageLateCostPropertyTests(ITestOutputHelper output)
                 _onHand[location] = onHand(location);
             }
 
-            if (_onHand[Plant] != before[Plant])
+            foreach (var location in before.Keys.Where(l => _onHand[l] != before[l]))
             {
-                _plant = _today;
+                _last[location] = _today;
+            }
+
+            if (step.Op == Op.Receive)
+            {
+                _receipts.Add((No(result, "GR"), _receiving));
+                return;
             }
 
             if (_stopped && step.Op == Op.ToShop && _moved == DateOnly.MaxValue)
@@ -281,7 +308,7 @@ public sealed class AverageLateCostPropertyTests(ITestOutputHelper output)
         //
         // An amount that is known without costing: when all WIDGET came on one receipt and no transfer went back to PLANT or was
         // reversed, every piece costs the same, wherever it is: (80.00 + freight) / 10.
-        var (reached, known, changed) = (0, 0, 0);
+        var (reached, known, changed, other) = (0, 0, 0, 0);
         await AnyHistory.SampleAsync(
             async history =>
             {
@@ -289,11 +316,12 @@ public sealed class AverageLateCostPropertyTests(ITestOutputHelper output)
                 var (stopping, _) = Run(history, stops: true);
                 reached += bookings.Reached ? 1 : 0;
                 changed += bookings.MethodChanges > 0 ? 1 : 0;
+                other += bookings.OtherFreight ? 1 : 0;
 
                 Assert.Equal(Balances(JournalOf(never)), Balances(JournalOf(stopping)));
                 await AssertSettledAsync(never, (W, Plant), (W, Shop), (W, Store));
                 await AssertSettledAsync(stopping, (W, Plant), (W, Shop), (W, Store));
-                if (!history.OtherStock && !bookings.TransferUndone && bookings.MethodChanges == 0 && history.Steps.All(s => s.Op != Op.ToPlant))
+                if (!history.OtherStock && bookings.Receipts == 1 && !bookings.TransferUndone && bookings.MethodChanges == 0 && history.Steps.All(s => s.Op != Op.ToPlant))
                 {
                     known++;
                     foreach (var location in new[] { Plant, Shop, Store })
@@ -308,9 +336,10 @@ public sealed class AverageLateCostPropertyTests(ITestOutputHelper output)
             threads: 1,
             print: Text);
 
-        output.WriteLine($"{reached} of {Histories} histories were dangerous, {changed} changed the method; in {known} the cost of a piece was known.");
+        output.WriteLine($"{reached} of {Histories} histories were dangerous, {changed} changed the method; {other} had a late cost on a later receipt; in {known} the cost of a piece was known.");
         Assert.True(reached >= Histories / 3, $"Only {reached} of {Histories} histories had goods leave and a late cost come while costing was behind.");
         Assert.True(changed >= Histories / 10, $"The costing method changed in only {changed} of {Histories} histories.");
+        Assert.True(other >= Histories / 10, $"Only {other} of {Histories} histories had a late cost on a later receipt.");
         Assert.True(known >= Histories / 20, $"The cost of a piece was known in only {known} of {Histories} histories.");
     }
 }
