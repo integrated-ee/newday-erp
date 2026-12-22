@@ -133,6 +133,7 @@ public sealed record AnnualReportYear(DateOnly Start, DateOnly End);
 /// <param name="Statements">The computed statements, current and prior amounts.</param>
 /// <param name="Filer">The company.</param>
 /// <param name="On">The filing date.</param>
+/// <param name="Currency">The company's base currency (ISO 4217), which every amount is in. The core does not judge it.</param>
 [AgentVisible(TrustReasons.CompanyText)]
 public sealed record AnnualReportFormatInput(
     AnnualReportDefinition Definition,
@@ -140,7 +141,8 @@ public sealed record AnnualReportFormatInput(
     AnnualReportYear? PriorYear,
     IReadOnlyList<AnnualReportStatementView> Statements,
     AnnualReportFiler Filer,
-    DateOnly On);
+    DateOnly On,
+    string Currency = ""); // stub for tests (#822): nothing passes it yet; without the default once the core does
 
 /// <summary>A file a format wrote: the exact text and its hash.</summary>
 /// <param name="FileName">The file name.</param>
