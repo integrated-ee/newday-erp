@@ -45,10 +45,10 @@
 #     changes outside .NET (web, docs, tools); the log and the commit status say which and why. Skipped means:
 #     NewDay.Kernel.Postgres.Tests runs only its Unit/ classes, and PostgresFixture reports its tests as skipped
 #     (NEWDAY_SKIP_POSTGRES_TESTS=1). A test whose class fixture needs PostgreSQL cannot skip itself (xUnit v3 reports
-#     any exception from a class fixture as a failure), nor can a CsCheck property whose samples reach PostgreSQL
-#     (CsCheck wraps the skip in its own exception); postgres_skips_only accepts exactly those failures. Test
-#     classes that catch the skip exception and assert on its message are left out by name
-#     (postgres_catching_classes);
+#     any exception from a class fixture as a failure), nor can a CsCheck Sample/SampleAsync property whose samples
+#     reach PostgreSQL (its "Set seed" failure wraps the skip; any other CsCheck form stays a real failure);
+#     postgres_skips_only accepts exactly those failures. Test classes that catch the skip exception and assert on
+#     its message are left out by name (postgres_catching_classes);
 #   - a spike solution's build and tests only when that spike changed;
 #   - the vulnerable-package scan only when package versions can have changed (Directory.Packages.props, a .csproj);
 #   - the web build and unit tests (vitest) only when web/ or contracts/ changed; never the e2e tests;
@@ -527,14 +527,17 @@ postgres_catching_classes="NewDay.Host.Tests.Identity.InviteLinks.WebClientRedir
 # With NEWDAY_SKIP_POSTGRES_TESTS=1 a test that uses PostgresFixture is skipped, but two kinds of test fail instead. A
 # test whose class fixture needs PostgreSQL (a host seeded through PostgresFixture): xUnit v3 reports any exception
 # from a class fixture as a failure, Assert.Skip included, and those fixtures live in approved test files. And a test
-# whose body is a CsCheck property (Check.SampleAsync and the like): CsCheck takes the skip exception for a failing
-# sample and throws its own CsCheckException with the skip as the inner exception. This accepts exactly those
-# failures: every test assembly completed (one result file each, none aborted), and every failed test's message is
+# whose body is a CsCheck Check.Sample or Check.SampleAsync property: CsCheck takes the skip exception for a failing
+# sample and throws its own CsCheckException ("Set seed: ...") with the skip as the inner exception. This accepts
+# exactly those failures: every test assembly completed (one result file each, none aborted), and every failed test's
+# message is
 #   - xUnit's fixture-failure line followed by the fixture's skip exception,
 #   - the skip exception itself, or
 #   - CsCheck's `Set seed: "..."` line and the sample it found (any number of lines), then the skip exception as the
 #     last line and the only inner exception: no other line starts with ----, which is how xUnit marks an inner
-#     exception, so a CsCheck failure for any other reason stays a real failure.
+#     exception, so a CsCheck failure for any other reason, or any other CsCheck message, stays a real failure.
+#     CsCheck reports only its smallest failing sample: when that sample is the skip, failures of other samples
+#     show only in the full run on main.
 # On Windows the result file writes a carriage return in a message as the character reference &#xD; (#667), so every
 # one is removed like a raw one. tools/test-postgres-skips.sh checks every form with both line ends, and that nothing
 # else is accepted.
