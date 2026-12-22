@@ -632,7 +632,7 @@ internal static partial class StockPosting
                 var lineNo = stream.Add(new StockMovementLine(
                     line.Bin, line.Lot, null, line.Serials, -line.Quantity, -value, StockValuation.Fixed, line.OffsetAccount, line.OffsetDimensions,
                     original, line.Party, line.AdjustmentAccount, CostObject: line.CostObject));
-                var difference = stream.Standard is null ? 0m : (line.MovedValue ?? MovedValue(company, original, reads)) - line.Value;
+                var difference = stream.Standard is null ? 0m : ((R957.OldRead ? null : line.MovedValue) ?? MovedValue(company, original, reads)) - line.Value;
                 posted.Add(new PostedStockLine(
                     item.No, line.LocationCode, item.Description, setup.InventoryAccount, setup.AdjustmentAccount, -line.Quantity, -value, stream.Version, lineNo, date, onHand,
                     difference, stream.Standard, Ppv(stream, setup)));

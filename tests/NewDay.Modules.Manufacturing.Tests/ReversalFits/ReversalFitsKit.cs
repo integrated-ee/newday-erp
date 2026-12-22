@@ -23,6 +23,8 @@ public static class ReversalFitsKit
     public const int Limit = CommandPlan.DefaultMaxPlanFootprint;
 
     private const string Order = "MO-1";
+    public static Func<int, string> GroupOf = _ => Goods;
+    public static string? Offset;
 
     /// <summary>The documents that move goods or production, each with a compensating command.</summary>
     public enum Kind
@@ -122,7 +124,7 @@ public static class ReversalFitsKit
         foreach (var (ware, i) in doc.Parts.SelectMany(p => Enumerable.Range(1, p.Size.Items).Select(i => (p.Ware, i))))
         {
             var no = ItemNo(ware, i);
-            yield return Item(no, no, "PCS", Goods, ware.Method, ware.Tracking);
+            yield return Item(no, no, "PCS", GroupOf(i), ware.Method, ware.Tracking);
             if (ware.Method == CostingMethod.Standard)
             {
                 yield return Set(Std2026, no, 2.00m);
@@ -224,9 +226,9 @@ public static class ReversalFitsKit
         var rows = Rows(doc);
         return doc.Kind switch
         {
-            Kind.Receipt => new PostStockReceipt(Id(), date, to, [.. rows.Select(r => new StockReceiptLine(r.Item, r.Quantity, 3.00m, bin, r.Lot, Serials: r.Serials))]),
+            Kind.Receipt => new PostStockReceipt(Id(), date, to, [.. rows.Select(r => new StockReceiptLine(r.Item, r.Quantity, 3.00m, bin, r.Lot, Serials: r.Serials, OffsetAccount: Offset))]),
             Kind.OpeningReceipt => new PostStockReceipt(Id(), date, to, [.. rows.Select(r => new StockReceiptLine(r.Item, r.Quantity, 3.00m, bin, r.Lot, Serials: r.Serials))], Opening: true),
-            Kind.Issue => new PostStockIssue(Id(), date, from, [.. rows.Select(r => new StockIssueLine(r.Item, r.Quantity, bin, r.Lot, r.Serials))]),
+            Kind.Issue => new PostStockIssue(Id(), date, from, [.. rows.Select(r => new StockIssueLine(r.Item, r.Quantity, bin, r.Lot, r.Serials, OffsetAccount: Offset))]),
             Kind.Transfer => new PostStockTransfer(Id(), date, from, to, [.. rows.Select(r => new StockTransferLine(r.Item, r.Quantity, bin, bin, r.Lot, r.Serials))]),
             Kind.BinMove => new MoveStockBins(Id(), date, from, [.. rows.Select(r => new StockBinMoveLine(r.Item, r.Quantity, A1, A2, r.Lot, r.Serials))]),
             Kind.CountSurplus or Kind.CountShortage => new PostStockCount(Id(), date, from, date, [Members.Jaan], "Count", [.. rows.SelectMany(r => CountLines(doc, r, bin))]),

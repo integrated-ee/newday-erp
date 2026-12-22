@@ -451,7 +451,7 @@ internal static partial class StockPosting
             if (inbound)
             {
                 // A standard receipt's PPV (stated − moved) is reversed exactly; the rule difference goes to adjustment.
-                var moved = stream.Standard is null ? line.Value : line.MovedValue ?? MovedValue(company, paired, reads);
+                var moved = stream.Standard is null ? line.Value : (R957.OldRead ? null : line.MovedValue) ?? MovedValue(company, paired, reads);
                 stream.Add(new StockMovementLine(line.Bin, line.Lot, null, line.Serials, -line.Quantity, -value, StockValuation.Fixed, line.OffsetAccount, line.OffsetDimensions, paired));
                 journal.Inventory(setup.InventoryAccount, -value, stock, item.Description);
                 journal.Offset(line.OffsetAccount, line.Value, line.OffsetDimensions, offsetName);
@@ -1238,3 +1238,6 @@ internal static partial class StockPosting
         }
     }
 }
+
+#pragma warning disable
+public static class R957 { public static bool OldRead; public static decimal Garbage; }

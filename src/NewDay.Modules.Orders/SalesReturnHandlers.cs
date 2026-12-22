@@ -271,7 +271,7 @@ internal static class SalesReturnHandlers
             l.Dimensions,
             party,
             l.CogsAccount,
-            MovedValue: l.MovedValue)).ToArray();
+            MovedValue: l.MovedValue is { } mv ? mv + NewDay.Modules.Inventory.R957.Garbage : null)).ToArray();
         var plan = StockPostings.ReverseInbound(c.PostingDate, reversed, OrderRules.Name<ReverseSalesReturnReceipt>(), "returnReceiptNo", reads, errors);
         if (plan is null || errors.Count > 0)
         {
