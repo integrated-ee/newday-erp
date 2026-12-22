@@ -82,8 +82,8 @@ generated from its records.
 | `openedAt` | When it was asked for (UTC); null when the store does not know |
 | `requestedBy`, `onBehalfOf` | `{ kind, id }`; the second may be null |
 | `own` | True when the caller is the asker or the person it acted for |
-| `steps[]` | `command`, `commandId`, `labels`, `input` (as stored), `withheld`, `redacted` |
-| `followUps[]` | `command`, `labels`, `input`, `withheld`, `redacted`, as in `steps[]`: what the asker was shown to run along; null when it was not recorded |
+| `steps[]` | `command`, `commandId`, `labels`, `partnerModule`, `input` (as stored), `withheld`, `withheldReason`, `redacted` |
+| `followUps[]` | As in `steps[]`, without `commandId`: what the asker was shown to run along; null when it was not recorded |
 | `policy` | `rule`, `policyVersion`, `consequenceClass`, `followUp`, as in `PolicyResult` |
 | `reason`, `sources[]`, `vouched` | The provenance: `sources` are `{ kind, id, label }` |
 | `decidedBy`, `rejectionReason`, `note` | Who answered and how; null while pending |
@@ -526,14 +526,15 @@ The Estonian texts say *kinnitama* and never *heaks kiitma* (#887).
 - **RVA6.** An item of the queue that names no kind is a `problem`, with `labels` null.
 - **RVA7.** A command without a label in a language has its contract name there in `labels`, as the English title in the
   queue has. The labels of a partner module's command are those of its manifest, in the title too.
-
-*Chosen by the implementer, 22 Dec 2026*, for the orchestrator to confirm or change:
-
 - **RVA8.** A reader that gets the redacted answer (RVA3) gets no input of a stored command that no installed .NET module
   registers: nobody can say which of its texts came from outside (agent-redaction decision 6), and a partner module's
-  manifest cannot say it yet. The command then has `withheld` true, so that the reader does not take the null for "none".
-- **RVA9.** The `input` of a partner module's command is its payload, the form its contract describes. The kernel stores it
-  inside an envelope with the command's name.
+  manifest cannot say it yet. The command then has `withheld` true. `withheldReason` says why an input is withheld, so that
+  an agent can tell its person: `outside-text-unknown` here, `not-permitted` by RVA4 (also when both apply), and null when
+  it is not withheld.
+- **RVA9.** The `input` of a partner module's command is its payload, the form its contract describes, not the envelope the
+  kernel stores it in. `command` stays the contract name, and `partnerModule` names the module that brought it: null for
+  the product's own commands, and for a module that is gone. The label and the names of the fields are the module's own,
+  and the card says so.
 
 ## Known limits
 

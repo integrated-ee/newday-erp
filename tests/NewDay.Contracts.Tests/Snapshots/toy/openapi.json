@@ -2,7 +2,7 @@
   "openapi": "3.1.0",
   "info": {
     "title": "New Day ERP",
-    "version": "sha256:2580a4702ca6842c",
+    "version": "sha256:ed2650d1f8299430",
     "description": "Every state change is a typed command. Each command can be simulated before it is executed; both return the same result shape."
   },
   "paths": {
@@ -1590,7 +1590,7 @@
       "get": {
         "operationId": "get_approval",
         "summary": "Read a request",
-        "description": "One request that a policy holds for a person, waiting or answered: who asked, why, the commands it holds with their inputs, and who answered it. What approving it does now is POST /commands/approval.approve/simulate.",
+        "description": "One request that a policy holds for a person, waiting or answered: who asked, why, the commands it holds with their inputs, and who answered it. A command with `withheld` true has no input here; `withheldReason` says why. What approving it does now is POST /commands/approval.approve/simulate.",
         "tags": [
           "read"
         ],
@@ -5484,6 +5484,16 @@
                     "en": "Labels"
                   }
                 },
+                "partnerModule": {
+                  "title": "Partner module",
+                  "type": [
+                    "string",
+                    "null"
+                  ],
+                  "x-labels": {
+                    "en": "Partner module"
+                  }
+                },
                 "input": {
                   "title": "Input",
                   "x-labels": {
@@ -5495,6 +5505,21 @@
                   "type": "boolean",
                   "x-labels": {
                     "en": "Withheld"
+                  }
+                },
+                "withheldReason": {
+                  "title": "Withheld reason",
+                  "enum": [
+                    "not-permitted",
+                    "outside-text-unknown",
+                    null
+                  ],
+                  "type": [
+                    "string",
+                    "null"
+                  ],
+                  "x-labels": {
+                    "en": "Withheld reason"
                   }
                 },
                 "redacted": {
@@ -5515,8 +5540,10 @@
                 "command",
                 "commandId",
                 "labels",
+                "partnerModule",
                 "input",
                 "withheld",
+                "withheldReason",
                 "redacted"
               ],
               "additionalProperties": false
@@ -5551,6 +5578,16 @@
                     "en": "Labels"
                   }
                 },
+                "partnerModule": {
+                  "title": "Partner module",
+                  "type": [
+                    "string",
+                    "null"
+                  ],
+                  "x-labels": {
+                    "en": "Partner module"
+                  }
+                },
                 "input": {
                   "title": "Input",
                   "x-labels": {
@@ -5562,6 +5599,21 @@
                   "type": "boolean",
                   "x-labels": {
                     "en": "Withheld"
+                  }
+                },
+                "withheldReason": {
+                  "title": "Withheld reason",
+                  "enum": [
+                    "not-permitted",
+                    "outside-text-unknown",
+                    null
+                  ],
+                  "type": [
+                    "string",
+                    "null"
+                  ],
+                  "x-labels": {
+                    "en": "Withheld reason"
                   }
                 },
                 "redacted": {
@@ -5581,8 +5633,10 @@
               "required": [
                 "command",
                 "labels",
+                "partnerModule",
                 "input",
                 "withheld",
+                "withheldReason",
                 "redacted"
               ],
               "additionalProperties": false

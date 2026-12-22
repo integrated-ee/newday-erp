@@ -83,10 +83,11 @@ public sealed class ApprovalReadGuardTests(ApprovalHistoryHost given) : IClassFi
 
         foreach (var shown in new[] { body, answer })
         {
-            var commands = Arr(shown["steps"]).Concat(shown["followUps"] is JsonArray along ? along : []).Select(Obj);
+            var commands = Arr(shown["steps"]).Concat(shown["followUps"] as JsonArray ?? []).Select(Obj);
             var withheld = Assert.Single(commands, c => (bool)c["withheld"]!);
             Assert.Same(Arr(shown[list])[index], withheld);
             Assert.True(withheld.ContainsKey("input") && withheld["input"] is null);
+            Assert.Equal("not-permitted", (string?)withheld["withheldReason"]);
             Assert.NotEqual((string?)withheld["command"], (string?)withheld["labels"]!["en"]);
         }
 
@@ -132,6 +133,7 @@ public sealed class ApprovalReadGuardTests(ApprovalHistoryHost given) : IClassFi
         var steps = Arr(body["steps"]).Select(Obj).ToArray();
         Assert.Equal(["customer.create", command], steps.Select(s => (string?)s["command"]));
         Assert.Equal([false, true], steps.Select(s => (bool)s["withheld"]!));
+        Assert.Equal([null, "not-permitted"], steps.Select(s => (string?)s["withheldReason"]));
         Assert.NotNull(steps[0]["input"]);
         Assert.True(steps[1].ContainsKey("input") && steps[1]["input"] is null);
         Assert.NotEqual(command, (string?)steps[1]["labels"]!["en"]);

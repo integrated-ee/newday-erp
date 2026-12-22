@@ -523,31 +523,49 @@ public sealed record ApprovalActor(ActorKind Kind, string Id);
 /// <param name="Command">The contract name.</param>
 /// <param name="CommandId">The command's id.</param>
 /// <param name="Labels">Its label in each language.</param>
-/// <param name="Input">The input as stored; null when <paramref name="Withheld"/>.</param>
-/// <param name="Withheld">
-/// True when the caller may not see the input: it is about access or personal data (<see cref="IReadAccessPolicy.CheckContents"/>), or
-/// nobody can say which of its texts came from outside.
+/// <param name="PartnerModule">
+/// The partner module that brought the command: its label and the names of its fields are that module's own. Null for the product's own
+/// commands, and for a module that is no longer installed.
 /// </param>
+/// <param name="Input">The input as stored; null when <paramref name="Withheld"/>.</param>
+/// <param name="Withheld">True when the caller may not see the input.</param>
+/// <param name="WithheldReason">Why not; null when it is not withheld.</param>
 /// <param name="Redacted">The paths within <paramref name="Input"/> hidden from this reader, e.g. <c>lines[].description</c>; null when none.</param>
 public sealed record ApprovalStepResponse(
     string Command,
     Guid CommandId,
     IReadOnlyDictionary<string, string> Labels,
+    string? PartnerModule,
     [AgentVisible("a stored command, redacted by its own command type for a redacted reader (agent-redaction decision 6)")] JsonElement? Input,
     bool Withheld,
+    WithheldReason? WithheldReason,
     IReadOnlyList<string>? Redacted);
+
+/// <summary>Why the input of a stored command is withheld (spec docs/specs/approval-review-card.md, RVA4 and RVA8).</summary>
+public enum WithheldReason
+{
+    /// <summary>It is about access or personal data, and the reader has no right to that (<see cref="IReadAccessPolicy.CheckContents"/>).</summary>
+    NotPermitted,
+
+    /// <summary>Nothing says which of its fields hold text from outside, so only a person sees them.</summary>
+    OutsideTextUnknown,
+}
 
 /// <summary>A command that runs along with a request, as the asker was shown it.</summary>
 /// <param name="Command">The contract name.</param>
 /// <param name="Labels">Its label in each language.</param>
+/// <param name="PartnerModule">As <see cref="ApprovalStepResponse.PartnerModule"/>.</param>
 /// <param name="Input">As <see cref="ApprovalStepResponse.Input"/>.</param>
 /// <param name="Withheld">As <see cref="ApprovalStepResponse.Withheld"/>.</param>
+/// <param name="WithheldReason">As <see cref="ApprovalStepResponse.WithheldReason"/>.</param>
 /// <param name="Redacted">As <see cref="ApprovalStepResponse.Redacted"/>.</param>
 public sealed record ApprovalFollowUpResponse(
     string Command,
     IReadOnlyDictionary<string, string> Labels,
+    string? PartnerModule,
     [AgentVisible("a stored command, redacted by its own command type for a redacted reader (agent-redaction decision 6)")] JsonElement? Input,
     bool Withheld,
+    WithheldReason? WithheldReason,
     IReadOnlyList<string>? Redacted);
 
 /// <summary>Why the policy held a request; the members are <see cref="PolicyResult"/>'s.</summary>
