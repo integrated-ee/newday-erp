@@ -112,12 +112,14 @@ interface Unlinked {
 }
 
 /**
- * The last post a policy rule held for a person's approval (#812, policy-engine decision 5): nothing was committed, so
- * the form stays with what was sent. `key` is the payload's (its ids bound to it, commandIds.ts); `values` and
- * `reason` as sent (no longer unsaved, the approval holds them); `earlier`: other approvals sent from this form that
- * still wait; `shown` counts the hold answers, so each one brings the notice into view.
+ * The last post, or *Save draft* (`kind`), a policy rule held for a person's approval (#812, policy-engine decision 5):
+ * nothing was committed, so the form stays with what was sent. `key` is the payload's (its ids bound to it,
+ * commandIds.ts); `values` and `reason` as sent (no longer unsaved, the approval holds them); `earlier`: other approvals
+ * of the same command sent from this form that still wait; `shown` counts the hold answers, so each one brings the
+ * notice into view.
  */
 interface Held {
+  kind: 'post' | 'draft';
   result: CommandResult;
   key: string;
   values: string;
@@ -382,6 +384,8 @@ export function FormRenderer({
    * (#360, #391), and no blank lines: a line with nothing typed in it is ignored, as in Business Central (#239).
    */
   const payloadOf = (values: FormValues, why = reason.trim()) => buildPayload(command, withoutBlankLines(command, values), postIds.for(postKey(values, why)), opening.current);
+  /** Whether what `held` names still waits, as far as the form knows: a rejection, or ids used otherwise, frees it. */
+  const stillHeld = (h: Held) => (h.kind === 'draft' ? draftIds.isHeld(h.key) : postIds.isHeld(h.key));
   /** What tells payloads apart for their ids: the payload without its ids, and the reason (a new reason is a new payload). */
   const postKey = (values: FormValues, why: string) => JSON.stringify([buildPayload(command, withoutBlankLines(command, values), blankIds, opening.current), why]);
 
@@ -410,7 +414,7 @@ export function FormRenderer({
         // approval no longer waits.
         if (result.status === 'refused' && spendsIds(result.errors)) {
           postIds.spend(key);
-          setHeld((before) => (before && !postIds.isHeld(before.key) ? null : before));
+          setHeld((before) => (before && !stillHeld(before) ? null : before));
         }
         if (seq === simulateSeq.current) setPreview({ running: false, result });
       },
@@ -509,7 +513,7 @@ export function FormRenderer({
           if (fresh.status === 'refused') {
             if (spendsIds(fresh.errors)) {
               postIds.spend(key);
-              setHeld((before) => (before && !postIds.isHeld(before.key) ? null : before));
+              setHeld((before) => (before && !stillHeld(before) ? null : before));
             }
             setErrors(withMissing(toFormLines(command, sent, fresh.errors), missing));
             return;
@@ -534,10 +538,10 @@ export function FormRenderer({
           // the form keeps its values and says where the approval waits, and whether an earlier one still waits too.
           clearExactOptions();
           setErrors([]);
-          setHeld((before) => ({ result, key, values: snapshot(sent), reason: given, earlier: postIds.waitingBesides(key).length, shown: (before?.shown ?? 0) + 1 }));
+          setHeld((before) => ({ kind: 'post', result, key, values: snapshot(sent), reason: given, earlier: postIds.waitingBesides(key).length, shown: (before?.shown ?? 0) + 1 }));
         } else {
           // A rejected approval no longer waits; any other earlier one still does, and its notice stays.
-          setHeld((before) => (before && !postIds.isHeld(before.key) ? null : before));
+          setHeld((before) => (before && !stillHeld(before) ? null : before));
           // The server numbers the lines it got (blank ones left out); the form shows every line.
           setErrors(withMissing(toFormLines(command, sent, result.errors), missing));
         }
@@ -595,6 +599,8 @@ export function FormRenderer({
    * only the draft command's own required fields are marked, and while one is empty nothing is sent. A commit lands on the
    * draft's record; one without events (nothing differed from what is stored, DR74a) on the draft the form holds. After a
    * lost answer, the same content is sent again under the same ids and other content under new ones (review of #876).
+   * Held for a person's approval (#812), the form keeps its values and says so; saving the same content again asks about
+   * the same approval, other content is another save.
    */
   const saveDraft = async () => {
     const draft = saveDraftCommand;
@@ -625,7 +631,22 @@ export function FormRenderer({
           const entity = draft.fields.find((f) => f.name === DRAFT_ID)?.reference?.entity;
           const opened = draftIdOf(values);
           finishCommit(result, entity && opened ? savedLanding(entity, opened) : null);
+        } else if (result.status === 'pending-approval') {
+          // Held for approval (#812): nothing is saved yet. No landing; the form keeps its values and says where it waits.
+          clearExactOptions();
+          setErrors([]);
+          setHeld((before) => ({
+            kind: 'draft',
+            result,
+            key,
+            values: snapshot(values),
+            reason: reason.trim(),
+            earlier: draftIds.waitingBesides(key).length,
+            shown: (before?.shown ?? 0) + 1,
+          }));
         } else {
+          // A rejected approval no longer waits; any other one still does, and its notice stays.
+          setHeld((before) => (before && !stillHeld(before) ? null : before));
           setErrors(toFormLines(draft, own, result.errors));
         }
       } catch {
@@ -820,7 +841,8 @@ export function FormRenderer({
   // Clean when committed or unchanged; the page asks before leaving a dirty form (F12–F16). What waits for approval is
   // not lost (#812): only a change since it was sent makes the form dirty again, or files that are not attached yet
   // (they are linked only to a committed posting, so they are attached only by posting again after the approval).
-  const changedSinceHold = held !== null && (snapshot(values) !== held.values || reason.trim() !== held.reason);
+  const valuesChangedSinceHold = held !== null && snapshot(values) !== held.values;
+  const changedSinceHold = held !== null && (valuesChangedSinceHold || reason.trim() !== held.reason);
   const filesNotAttached = held !== null && takesFiles ? uploads.stored.map((item) => item.content.fileName) : [];
   const dirty =
     committed === null &&
@@ -1425,7 +1447,7 @@ export function FormRenderer({
                 message={changedSinceHold ? t('approval.earlierWaiting') : undefined}
                 details={[
                   ...(held.earlier > 0 && !changedSinceHold ? [t('approval.earlierToo')] : []),
-                  ...(filesNotAttached.length > 0 ? [t('approval.filesNotAttached', { names: filesNotAttached.join(', ') })] : []),
+                  ...(held.kind === 'post' && filesNotAttached.length > 0 ? [t('approval.filesNotAttached', { names: filesNotAttached.join(', ') })] : []),
                 ]}
                 focusKey={held.shown}
               />
@@ -1490,7 +1512,12 @@ export function FormRenderer({
               {saveDraftCommand && (
                 // Keeps what is typed without posting it (spec sales-invoice-drafts, Web); on a form that holds a draft
                 // (opened from it, or found after a lost answer) off until something changes (DR74).
-                <button type="button" className="button" disabled={submitting || filesHold || (draftIdOf(values) !== undefined && !dirty)} onClick={() => void saveDraft()}>
+                <button
+                  type="button"
+                  className="button"
+                  disabled={submitting || filesHold || (draftIdOf(values) !== undefined && !dirty) || (held?.kind === 'post' && !valuesChangedSinceHold)}
+                  onClick={() => void saveDraft()}
+                >
                   {t('form.saveDraft')}
                 </button>
               )}

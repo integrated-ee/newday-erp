@@ -562,11 +562,11 @@ unbinds it and a corrected retry keeps the ids, as before; `approval.rejected`, 
 step's `approval.command-already-pending` spend them, and the next send draws new ones. `useBoundIds` keeps them while
 the screen is open, `sessionBoundIds` while the session's client lives (by company and command), so leaving a page and
 coming back still sends a held filing's id; `namedIds` and `inOrder` give a plan's ids by name, so the same input makes
-the same plan. Used by the form (its id fields), the annual report (the filing, kept for the session; the mapping; the
-comparatives), the VAT period's filing (kept for the session), the shop floor's bookings, the planning board's
-reschedule, System > Modules (apply, Mark as read, a decision rule's Apply while its dialog is open), a document's
-*Render again* and attachment removal, Follow-ups (one plan per action: plan id, step ids and the interaction id) and
-Each (the plan's id and step ids).
+the same plan. Used by the form (its id fields, and *Save draft*'s own), the annual report (the filing, kept for the
+session; the mapping; the comparatives), the VAT period's filing (kept for the session), the shop floor's bookings, the
+planning board's reschedule, System > Modules (apply, Mark as read, a decision rule's Apply while its dialog is open), a
+document's *Render again* and attachment removal, Follow-ups (one plan per action: plan id, step ids and the interaction
+id) and Each (the plan's id and step ids).
 
 After a hold the form (`FormRenderer`) keeps its values, calls no `onDone`, and counts as unsaved once its values or its
 reason differ from what was sent, or while source documents are not attached yet. The notice then says, as it applies:
@@ -593,7 +593,7 @@ with a held step waits as a whole, a retry by its plan id answers the same appro
 reused id, a step id that waits in another approval is `approval.command-already-pending` (sent on its own too), and a
 plan of committed steps answers with their commit (one committed step among new ones is a reused id). Proven by
 `adapt.approval.test.ts`, `adapt.notCommitted.test.ts`, `landing.approval.test.ts`, `FormRenderer.approval.test.tsx`,
-`FormRenderer.heldIds.test.tsx`, `FormRenderer.heldFiles.test.tsx`, `AnnualReport.approval.test.tsx`,
+`FormRenderer.heldIds.test.tsx`, `FormRenderer.heldFiles.test.tsx`, `invoiceDraftHeld.test.tsx`, `AnnualReport.approval.test.tsx`,
 `AnnualReport.heldIds.test.tsx`, `VatPeriodView.heldIds.test.tsx`, `ShopFloorPage.held.test.tsx`,
 `PlanningBoardPage.held.test.tsx`, `SystemModulesPage.held.test.tsx`, `DecisionRules.held.test.tsx`,
 `DocumentSections.held.test.tsx`,
@@ -628,7 +628,8 @@ passes them): a command without a form view whose required, visible, top-level r
 lookup is not offered, since nobody could pick its id there (`bank-import.confirm`, `bank-import.reject`, the inbound
 e-invoice commands, `project-entry.reject`, `project-entry.reverse`, ...); each keeps its action on its record. An older
 server that sends no `lookups` gets every command as before; `lookups: []` means none can be picked. Proven by
-`paletteItems.lookups.test.ts`, `paletteItems.emptyLookups.test.ts` and `AppFrame.paletteLookups.test.tsx`.
+`paletteItems.lookups.test.ts`, `paletteItems.emptyLookups.test.ts`, `paletteItems.invoiceDrafts.test.ts` (*Discard
+invoice draft* leaves the palette, *Save invoice draft* stays) and `AppFrame.paletteLookups.test.tsx`.
 
 **Removing a pick keeps the keyboard in place (#474).** `MultiLookupWidget` moves the focus, after a tag is removed, to
 the next tag's remove button, else to the lookup's input, so a keyboard user is never dropped to the page
@@ -662,16 +663,23 @@ knows invoices: a form view names its draft command, and the shipped view `sales
   takes the form's value of the same name; a line keeps the cells the draft's lines have and nested lists such as
   dimensions, not cells only the form's command has (a sales line's person text). Blank lines are left out, and its
   partial custom field slot (`nullClears`) sends a field emptied since opening as null and leaves out one empty all
-  along (DR82). It has command ids of its own (`draftIds`), kept for a retry after a refusal or a lost answer and
-  renewed by a commit (DR74, DR16). They are made when the draft command comes, also after the form (the commands of
-  a company just switched to arrive later), so a retry never makes a second draft.
-- **A lost answer** (review of #876). The form remembers the save whose answer was lost (`lostSave`: its command id,
-  what it sent, the values then). A retry with the same content goes under the same ids, which the server answers once;
-  other content takes new ids, never a used one. On a new form the save may have made the draft, whose id is the save's
-  command id: before the next *Save draft* or Post the form looks it up (`settleLostSave`, `getRecord`). Found, the form
-  continues as opened from it: the draft's id and version go into the values, so a save changes that draft and a
-  posting closes it, and what the save sent counts as what the form opened with (an emptied custom field is cleared).
-  When the lookup fails, the form says the request failed and sends nothing.
+  along (DR82). It has command ids of its own (`draftIds`, never the posting's, DR74), bound to the content a save went
+  out with as the posting's are (`useBoundIds` of `views/commandIds.ts`, by the payload without its ids): kept for a
+  retry after a refusal, a lost answer or a hold, freed by a commit (DR16). They are drawn by name when a save needs
+  them, so a draft command that comes after the form (the commands of a company just switched to arrive later) has them
+  too, and a retry never makes a second draft.
+- **A lost answer** (review of #876). The form remembers the save whose answer was lost (`lostSave`: its command id, its
+  content's key, the values then). A retry with the same content goes under the same ids, which the server answers
+  once; other content takes new ids, never a used one. On a new form the save may have made the draft, whose id is the
+  save's command id: before the next *Save draft* or Post the form looks it up (`settleLostSave`, `getRecord`). Found,
+  the form continues as opened from it: the draft's id and version go into the values, so a save changes that draft and
+  a posting closes it, what the save sent counts as what the form opened with (an emptied custom field is cleared), and
+  that save's ids are spent. When the lookup fails, the form says the request failed and sends nothing.
+- **A save held for approval** (#812). The form says so with the `ApprovalNotice`, focused, and the queue link, lands
+  nowhere (there is no draft yet) and keeps its values; saving the same content again asks about the same approval (the
+  same ids), other content is another save with new ids, and the notice says, as for a held posting, that the earlier
+  one still waits. A rejection shows on the next save, and the save after it takes new ids. After a held *posting* *Save
+  draft* is off until a value changes: that content waits for its posting's approval (on a new form too).
 - **The posting date.** A field the view's `$today` default filled when the form opened (`todayDefaultsOf`) is left
   out of the draft unless the person has since entered something in it (any change or a typed commit of the field, even
   the same date: `entered`), DR70, DR71, DR73a. Post still sends it. On a form with a draft command such an entry is a
