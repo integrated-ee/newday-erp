@@ -1,5 +1,5 @@
 {
-  "version": "sha256:3555fcce6eee5807",
+  "version": "sha256:872cad5316e2cc52",
   "languages": [
     "en",
     "et"
@@ -120626,7 +120626,7 @@
               "value": "pending",
               "label": {
                 "en": "Waiting for a person",
-                "et": "Ootab inimese kinnitust"
+                "et": "Ootab kinnitamist"
               }
             }
           ]
@@ -123644,7 +123644,7 @@
               "value": "pending",
               "label": {
                 "en": "Waiting for confirmation",
-                "et": "Ootab kinnitust"
+                "et": "Ootab kinnitamist"
               }
             }
           ]
@@ -123730,7 +123730,7 @@
               "value": "pending",
               "label": {
                 "en": "Waiting for a person",
-                "et": "Ootab inimese kinnitust"
+                "et": "Ootab kinnitamist"
               }
             }
           ]
@@ -139549,11 +139549,11 @@
       "approval.command-already-pending": {
         "message": {
           "en": "This action already waits for approval ({approvalId}).",
-          "et": "See toiming ootab juba kinnitust ({approvalId})."
+          "et": "See toiming ootab juba kinnitamist ({approvalId})."
         },
         "nextStep": {
           "en": "Wait for the approval, or give the action a new id.",
-          "et": "Oota kinnitust või anna toimingule uus tunnus."
+          "et": "Oota kinnitamist või anna toimingule uus tunnus."
         }
       },
       "approval.facts-changed": {

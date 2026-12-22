@@ -119,7 +119,7 @@ Nothing here posts to the ledger.
 ## Events
 
 Identity has no events of its own; its records are versioned and their history is readable at
-`GET /history/identity.*/…`, which needs `identity.admin` (`IdentityReadAccessPolicy`).
+`GET /history/identity.*/…`, which needs `identity.admin` ([below](#records-about-access-and-personal-data)).
 
 ## Read side
 
@@ -149,6 +149,35 @@ Identity has no events of its own; its records are versioned and their history i
   caller's company (only a role whose company list is null covers every company; an empty list covers none), id = the person's actor id (GUID, "D" format),
   label the display name, detail the email; other tenants' records are dropped. The picker for `stock.post-count`'s
   `countedBy`.
+
+### Records about access and personal data
+
+Spec [identity](../../specs/slice-2/identity.md), I61. One right, the scope `identity.admin`, opens the histories of
+`identity.*` and `person-data.*` records, and every approval and schedule that carries such a command. Anyone else gets
+the answer for a record that does not exist, on REST and through the MCP read tools.
+
+- **Which commands these are is said in one place**, `ScopeCatalog.IsGuarded`, from the patterns of that scope: a command put
+  under it is guarded with it, and so are the records of its family. `GuardedCommandTests` (architecture) fails when a new
+  tenant-level command is neither guarded nor listed as open, when a new type stores or shows commands the rule does not
+  read, and when an approval or a schedule gets a view it does not know.
+- **`IdentityReadAccessPolicy` asks it twice.** `CheckHistoryAsync` judges a record by its category before anything is read.
+  `CheckContents` judges what is about to be shown: every version of a history, the view of a record, a state or an event a
+  command answers with. An approval counts by its steps and follow-ups, and a held `schedule.create` or `schedule.update` by
+  the steps of the schedule it saves (`CarriedCommands`, [Kernel](Kernel.md)). What cannot be told, e.g. a stored command that
+  no longer reads, is refused. The check reads nothing itself: it judges what the surface has read.
+- **One step is asked about with the same call.** `CheckContents(caller, approval, [step])` says whether this caller may see
+  what one step or follow-up (a `ProposedStep`), or one command of a plan, contains. A surface that shows a request step by
+  step asks so and keeps no list of its own. What a command answers with is judged so ([Contracts](Contracts.md)).
+- **Approving such a plan needs the right to run the command**, scope and role at that moment, also when the plan carries it
+  as a follow-up or in a schedule it saves (`ICommandAccessPolicy.IsGuarded`, asked by the approver ceiling in
+  [Contracts](Contracts.md)). The same goes for whoever made a plan that approves it. An internal command is nobody's to
+  approve, unless it declares an approver operation: then the right is that operation. Rejecting needs none of this.
+- **Approvals and schedules of ordinary commands stay open** to every member of the company. A schedule whose steps are
+  ordinary now is open as a record, also when an earlier version closes its history.
+- **Partner modules and plugins.** A partner cannot add a command to these families (`ScopeCatalog.WithScopes` and the
+  extension verifier refuse the prefixes), so a partner's own commands are ordinary ones. An `identity.*` or
+  `person-data.*` command that a plugin adds as a follow-up is stored with the approval's follow-ups and counts like any
+  other.
 
 ## Extension points
 
