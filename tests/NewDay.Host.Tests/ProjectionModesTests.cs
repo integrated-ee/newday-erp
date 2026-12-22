@@ -94,20 +94,8 @@ public sealed partial class ProjectionModesTests(Postgres postgres) : IClassFixt
         var directory = Directory.CreateTempSubdirectory("newday-826-erasure-log-");
         try
         {
-            var tenant = new TenantId(Guid.NewGuid());
-            var company = new CompanyId(Guid.NewGuid());
-            await using (var app = ServerApp.Build(
-                ["--environment=Testing", $"--{DatabaseKey}={database}", $"--{NewDayHost.ErasureLogDirectoryKey}={directory.FullName}", "--ExchangeRates:UseFixed=true"]))
-            {
-                var context = new CommandContext(tenant, company, new Actor("test-user", ActorKind.Person), Provenance: new Provenance("test"));
-                var created = await app.Services.GetRequiredService<IKernel>().ExecuteAsync(context, EstonianDemoCompany.Plan(tenant, company.Value, 2026), Ct);
-                Assert.True(created.Committed && created.Succeeded, "Test setup must commit; got " + KernelJson.Canonical(created.Errors));
-            }
-
-            await using (var source = NpgsqlDataSource.Create(database))
-            {
-                Assert.Equal(1L, await OwnedDatabase.ScalarAsync(source, "SELECT count(*) FROM erasure_log_head"));
-            }
+            await CommitOnAServerAsync(database, $"--{NewDayHost.ErasureLogDirectoryKey}={directory.FullName}");
+            Assert.Equal(1L, await RecordedErasureLogsAsync(database));
 
             var check = await RunAsync(ProjectionModes.Check, (DatabaseKey, database));
             Assert.True(check.ExitCode == ProjectionModes.NothingToBuild, check.ToString());
@@ -118,6 +106,32 @@ public sealed partial class ProjectionModesTests(Postgres postgres) : IClassFixt
 
             var with = await RunAsync(ProjectionModes.Rebuild, (DatabaseKey, database), (NewDayHost.ErasureLogDirectoryKey, directory.FullName));
             Assert.True(with.ExitCode == 0, with.ToString());
+        }
+        finally
+        {
+            directory.Delete(recursive: true);
+        }
+    }
+
+    [Fact]
+    public async Task A_rebuild_with_an_empty_erasure_log_leaves_a_database_that_keeps_none_as_it_was()
+    {
+        // infra/README.md, live, "New projections" tries the job on dev, whose server keeps no erasure log, with an empty
+        // share in its place. If the database recorded that log, no later start would do without it.
+        var database = await postgres.CreateDatabaseAsync();
+        var directory = Directory.CreateTempSubdirectory("newday-826-empty-erasure-log-");
+        try
+        {
+            await CommitOnAServerAsync(database);
+
+            var rebuild = await RunAsync(ProjectionModes.Rebuild, (DatabaseKey, database), (NewDayHost.ErasureLogDirectoryKey, directory.FullName));
+
+            Assert.True(rebuild.ExitCode == 0, rebuild.ToString());
+            Assert.Equal(0L, await RecordedErasureLogsAsync(database));
+            Assert.Empty(directory.EnumerateFileSystemInfos());
+            // The rebuild starts the kernel as the server does, so this shows that a start without the log still works.
+            var without = await RunAsync(ProjectionModes.Rebuild, (DatabaseKey, database));
+            Assert.True(without.ExitCode == 0, without.ToString());
         }
         finally
         {
@@ -203,6 +217,24 @@ public sealed partial class ProjectionModesTests(Postgres postgres) : IClassFixt
         Assert.False(run.IsCompleted, "The check must stay up for CheckNewProjections:HoldSeconds after its answer.");
         await stop.CancelAsync();
         await Assert.ThrowsAnyAsync<OperationCanceledException>(() => run);
+    }
+
+    /// <summary>Makes the demo company through a server on this database, so that the database has commits.</summary>
+    private static async Task CommitOnAServerAsync(string database, params string[] settings)
+    {
+        var tenant = new TenantId(Guid.NewGuid());
+        var company = new CompanyId(Guid.NewGuid());
+        await using var app = ServerApp.Build(["--environment=Testing", $"--{DatabaseKey}={database}", "--ExchangeRates:UseFixed=true", .. settings]);
+        var context = new CommandContext(tenant, company, new Actor("test-user", ActorKind.Person), Provenance: new Provenance("test"));
+        var created = await app.Services.GetRequiredService<IKernel>().ExecuteAsync(context, EstonianDemoCompany.Plan(tenant, company.Value, 2026), Ct);
+        Assert.True(created.Committed && created.Succeeded, "Test setup must commit; got " + KernelJson.Canonical(created.Errors));
+    }
+
+    /// <summary>How many erasure logs the database has recorded: 1 once a server with a log has committed, and every later start needs that log.</summary>
+    private static async Task<long> RecordedErasureLogsAsync(string database)
+    {
+        await using var source = NpgsqlDataSource.Create(database);
+        return Assert.IsType<long>(await OwnedDatabase.ScalarAsync(source, "SELECT count(*) FROM erasure_log_head"));
     }
 
     /// <summary>A database the migration job brought up to date for a new app role: the database, the role and its connection string.</summary>
