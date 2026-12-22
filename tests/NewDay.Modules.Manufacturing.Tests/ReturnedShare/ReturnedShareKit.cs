@@ -82,6 +82,16 @@ internal static class ReturnedShareKit
         ["a return capped when it is posted, return reversed"] = () => Capped([Return(V1, "GR-5", 1m, 2), Undo()], new(0m, 0m, 0m, 0m, 102.00m)),
         ["a return capped when it is posted, freight"] = () => Capped([Return(V1, "GR-5", 1m, 2), Freight(line: 2)], new(0m, 5.00m, 0m, 0m, 2.00m)),
         ["average: a return capped when it is posted"] = () => new(CostingMethod.Average, Dear(), [Return(V1, "GR-5", 1m, 2)], new(-22.75m, 0m, 0m, 0m, 0m)),
+
+        // 1 at 1.00 and 4 at 100.00, 2 issued at 160.40: the return of 3 of the 4 finds only 240.60 of its 300.00, so 4000 gets −59.40.
+        // Freight on the 4, oldest taking first: 2.50 for the 2 issued (4000) and 2.50 for 2 of the returned. It clears nothing.
+        ["average: a return capped when it is posted, freight"] = () => new(
+            CostingMethod.Average,
+            [
+                Po(V1, Nov(2), Plant, PoLine(Goods1, 1m, 1.00m), PoLine(Goods1, 4m, 100.00m)), IssuePo("PO-4"),
+                Receive("PO-4", Nov(2), RcLine(1, 1m), RcLine(2, 4m)), StockOut(Nov(4), Plant, ILine(Goods1, 2m)),
+            ],
+            [Return(V1, "GR-5", 3m, 2), Freight(line: 2)], new(-56.90m, 2.50m, 0m, 0m, 0m)),
     };
 
     public static Command[] FromV1() => [Po(V1, Nov(2), Plant, PoLine(Goods1, 10m, 2.00m)), IssuePo("PO-4"), Receive("PO-4", Nov(2), RcLine(1, 10m))];
