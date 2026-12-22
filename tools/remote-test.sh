@@ -14,8 +14,9 @@
 #
 # Prints a line per job, with the failed tests of a failed test job (from the summary.txt it uploads beside its .trx
 # result file) or the end of a failed job's log, and the run's address. Exits 0 only when the run passed and every
-# test job ran at least one test (#455); 1 when anything failed, was cancelled, timed out or ran no test; 2 on a usage
-# error. A run of every project takes about 16 minutes (22 Dec 2026). Ctrl-C stops the waiting, not the run.
+# test job ran at least one test (#455); 1 when anything failed, was cancelled, timed out or ran no test, or GitHub
+# could not be read; 2 on a usage error or a branch GitHub does not have. A run of every project takes about 16 minutes
+# (22 Dec 2026). Ctrl-C stops the waiting, not the run.
 # Needs gh, signed in with write access to the repository.
 set -euo pipefail
 # The body is one function, read whole before it runs: a checkout or pull in this clone while the script waits for
@@ -34,6 +35,7 @@ main() {
       --filter=?*) filter=${1#--filter=}; shift ;;
       --web) web=true; shift ;;
       -*) echo "$usage" >&2; exit 2 ;;
+      "") echo "remote-test: an empty argument (no project named runs every test project)" >&2; exit 2 ;;
       *) if [ -z "$branch" ]; then branch=$1; else projects+=("$1"); fi; shift ;;
     esac
   done
@@ -48,8 +50,13 @@ main() {
   fi
   if [ "$asked" = none ] && [ "$web" = false ]; then echo "remote-test: 'none' without --web runs no test" >&2; exit 2; fi
 
-  head=$(gh api "repos/$repo/git/ref/heads/$branch" --jq .object.sha 2>/dev/null) \
-    || { echo "remote-test: $repo has no branch $branch; push it first" >&2; exit 2; }
+  tmp=$(mktemp -d "${TMPDIR:-/tmp}/remote-test.XXXXXX")
+  trap 'rm -rf "$tmp"' EXIT
+  if ! head=$(gh api "repos/$repo/git/ref/heads/$branch" --jq .object.sha 2>"$tmp/error"); then
+    if grep -q 'HTTP 404' "$tmp/error"; then echo "remote-test: $repo has no branch $branch; push it first" >&2; exit 2; fi
+    echo "remote-test: cannot read the branch $branch from GitHub: $(cat "$tmp/error")" >&2
+    exit 1
+  fi
   local_head=$(git rev-parse --verify -q "refs/heads/$branch" 2>/dev/null || true)
   if [ -n "$local_head" ] && [ "$local_head" != "$head" ]; then
     echo "remote-test: note: the local $branch is at ${local_head:0:12}, GitHub's at ${head:0:12}; the run tests GitHub's"
@@ -105,10 +112,14 @@ main() {
   done
   trap - INT
 
-  tmp=$(mktemp -d "${TMPDIR:-/tmp}/remote-test.XXXXXX")
-  trap 'rm -rf "$tmp"' EXIT
-  IFS=$'\t' read -r conclusion run_sha <<< "$(gh run view "$run_id" -R "$repo" --json conclusion,headSha --jq '[.conclusion, .headSha] | @tsv')"
-  jobs=$(gh run view "$run_id" -R "$repo" --json jobs --jq '.jobs[] | [.databaseId, .conclusion, .name] | @tsv')
+  run_view() { # gh run view of the run with these arguments, tried twice
+    gh run view "$run_id" -R "$repo" "$@" 2>/dev/null || { sleep 5; gh run view "$run_id" -R "$repo" "$@"; }
+  }
+  info=$(run_view --json conclusion,headSha --jq '[.conclusion, .headSha] | @tsv') \
+    || { echo "remote-test: FAILED: cannot read run $run_id from GitHub $url" >&2; exit 1; }
+  IFS=$'\t' read -r conclusion run_sha <<< "$info"
+  jobs=$(run_view --json jobs --jq '.jobs[] | [.databaseId, .conclusion, .name] | @tsv') \
+    || { echo "remote-test: FAILED: cannot read the jobs of run $run_id from GitHub $url" >&2; exit 1; }
   # Each test job uploads test-results-<project>: its .trx and summary.txt (result, counts, the failed tests). A job whose
   # summary is missing counts as failed, so a failed download is tried once more.
   gh run download "$run_id" -R "$repo" -D "$tmp" -p 'test-results-*' >/dev/null 2>&1 \
@@ -157,7 +168,12 @@ main() {
           bad=1
           failed_jobs="${failed_jobs:+$failed_jobs, }$project"
           printf '  FAILED   %s: %s\n' "$project" "$counts"
-          tail -n +2 "$summary" | sed 's/^/      /'
+          if [ "$result" = passed ] && [ "$job_conclusion" != success ]; then
+            echo "      the job failed ($job_conclusion) although its tests passed; the end of its log:"
+            job_log "$id"
+          else
+            tail -n +2 "$summary" | sed 's/^/      /'
+          fi
         fi
         ;;
       *)
