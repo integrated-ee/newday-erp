@@ -1,5 +1,5 @@
 {
-  "version": "sha256:8d8940da07b13127",
+  "version": "sha256:963a08c389e23956",
   "languages": [
     "en",
     "et"
@@ -142433,6 +142433,46 @@
         "nextStep": {
           "en": "Choose an equity account as the year-end result account.",
           "et": "Vali aruandeaasta tulemuse kontoks omakapitali konto."
+        }
+      },
+      "localization.ee.annual-report-format-unconfirmed": {
+        "message": {
+          "en": "New Day cannot write the annual report file yet: what the e-Business Register's portal expects of it is not confirmed.",
+          "et": "New Day ei saa veel majandusaasta aruande faili koostada: e-äriregistri portaali nõuded failile on kinnitamata."
+        },
+        "nextStep": {
+          "en": "Enter the figures shown here by hand in the portal's forms.",
+          "et": "Sisesta siin näidatud arvud käsitsi portaali vormidele."
+        }
+      },
+      "localization.ee.annual-report-registry-code-invalid": {
+        "message": {
+          "en": "The company's registration number is not an Estonian registry code of 8 digits.",
+          "et": "Ettevõtte registrikood ei ole 8-kohaline Eesti registrikood."
+        },
+        "nextStep": {
+          "en": "Correct the registration number in the company details.",
+          "et": "Paranda registrikood ettevõtte andmetes."
+        }
+      },
+      "localization.ee.annual-report-registry-code-required": {
+        "message": {
+          "en": "The company needs a registry code for the annual report file.",
+          "et": "Majandusaasta aruande faili jaoks peab ettevõttel olema registrikood."
+        },
+        "nextStep": {
+          "en": "Set the registration number in the company details.",
+          "et": "Lisa registrikood ettevõtte andmetesse."
+        }
+      },
+      "localization.ee.annual-report-year-before-taxonomy": {
+        "message": {
+          "en": "The file can be written for fiscal years that start on {first:date} or later; this one starts on {start:date}.",
+          "et": "Faili saab koostada majandusaasta kohta, mis algab {first:date} või hiljem; see algab {start:date}."
+        },
+        "nextStep": {
+          "en": "File this year's annual report in the e-Business Register's portal.",
+          "et": "Esita selle aasta aruanne e-äriregistri portaalis."
         }
       },
       "localization.ee.eu-party-estonian-vat-number": {
