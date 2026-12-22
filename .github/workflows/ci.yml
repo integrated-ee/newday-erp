@@ -28,7 +28,7 @@ on:
         type: boolean
         default: false
       request:
-        description: Set by tools/remote-test.sh to find the run it started (leave empty)
+        description: Set by tools/remote-test.sh to find the run it started, rt-<time>-<number>-<number> (leave empty)
         type: string
         default: ''
 
@@ -46,10 +46,11 @@ permissions:
   contents: read
 
 env:
-  # The .NET SDK feature band the team's machines build with (the Mac: 10.0.102). The runner image's own SDK is newer
-  # (10.0.405 on 22 Dec 2026) and its analyzers report CA2026, which main does not build with yet. Each job installs
-  # this band into a folder of its own, so the image's SDK is not used. A global.json would pin it for every machine.
-  DOTNET_SDK: 10.0.1xx
+  # The exact .NET SDK, raised on purpose: the newest of the band the team's machines build with (10.0.1xx; the Mac has
+  # 10.0.102) on 22 Dec 2026. The runner image's own SDK is newer (10.0.405) and its analyzers report CA2026, which
+  # main does not build with yet. Each job installs this SDK into a folder of its own, so the image's SDK is not used.
+  # A global.json would pin it for every machine.
+  DOTNET_SDK: 10.0.116
   DOTNET_CLI_TELEMETRY_OPTOUT: '1'
   DOTNET_NOLOGO: '1'
 
@@ -68,7 +69,9 @@ jobs:
           persist-credentials: false
 
       # The test projects: every project of a solution (NewDay.slnx and the spikes' solutions) that sits in a tests/
-      # folder, as tools/local-ci.sh tests them. A name that is not one of them fails the run.
+      # folder, as tools/local-ci.sh tests them. So that a run of every project cannot pass having run none or only
+      # some, the run fails when there is none, when two have the same name, or when a project named *.Tests (in a
+      # solution or tracked by git) is not one of them. A named project that is not one of them fails the run too.
       - name: Test projects
         id: select
         shell: python3 {0}
@@ -76,6 +79,7 @@ jobs:
           PROJECTS: ${{ inputs.projects }}
           FILTER: ${{ inputs.filter }}
           WEB: ${{ inputs.web }}
+          REQUEST: ${{ inputs.request }}
         run: |
           import json, os, re, subprocess, sys
           import xml.etree.ElementTree as ET
@@ -93,12 +97,28 @@ jobs:
                   paths = re.findall(r'^Project\("[^"]*"\)\s*=\s*"[^"]*",\s*"([^"]+\.csproj)"', text, re.M)
               return [os.path.normpath(os.path.join(folder, p.replace("\\", "/"))) for p in paths]
 
-          solutions = subprocess.run(["git", "ls-files", "*.slnx", "*.sln"], check=True, capture_output=True, text=True).stdout.split()
-          tests = {}
-          for solution in solutions:
+          def tracked(*patterns):
+              return subprocess.run(["git", "ls-files", *patterns], check=True, capture_output=True, text=True).stdout.split()
+
+          request = os.environ.get("REQUEST", "")
+          if request and not re.fullmatch(r"rt-[0-9T]+-[0-9]+-[0-9]+", request):
+              fail("The request input is set by tools/remote-test.sh: rt-<time>-<number>-<number>, or empty.")
+
+          tests, in_solutions = {}, set()
+          for solution in tracked("*.slnx", "*.sln"):
               for path in projects_of(solution):
+                  in_solutions.add(path)
                   if path.endswith(".csproj") and "tests" in path.split("/")[:-1]:
-                      tests.setdefault(os.path.basename(path)[: -len(".csproj")], path)
+                      name = os.path.basename(path)[: -len(".csproj")]
+                      if tests.setdefault(name, path) != path:
+                          fail(f"Two test projects are named {name}: {tests[name]} and {path}.")
+          if not tests:
+              fail("No solution has a project in a tests/ folder.")
+          named = {p for p in in_solutions if p.endswith(".Tests.csproj")} | set(tracked("*.Tests.csproj"))
+          outside = sorted(named - set(tests.values()))
+          if outside:
+              fail(f"Projects named *.Tests that are not test projects here (not in a solution, or not in a tests/ "
+                   f"folder): {' '.join(outside)}")
 
           asked = [w for w in re.split(r"[\s,]+", os.environ.get("PROJECTS", "").strip()) if w]
           if not asked:
@@ -147,6 +167,23 @@ jobs:
         with:
           persist-credentials: false
 
+      # The e-arve tests validate against the official e-invoice 1.2 XSD (#339). It is not committed (its header says
+      # "License rules: no"), so this job downloads that exact file, checked by its SHA-256, into the runner's temp
+      # folder, and sets NEWDAY_REQUIRE_SCHEMAS=1 for #339's schema tests. A failed download or a changed file fails
+      # the job before it builds.
+      - name: e-arve 1.2 XSD
+        if: matrix.name == 'NewDay.Localization.EE.Tests'
+        env:
+          XSD_URL: https://wp.itl.ee/files/IoB/uued/e-invoice_ver1.2.EN.xsd
+          XSD_SHA256: f62932cd7ad2ebe28f7403d1ecaab13e95dcceb5c8f36993cbaeb5ccafec73c7
+        run: |
+          set -euo pipefail
+          xsd="$RUNNER_TEMP/e-invoice_ver1.2.xsd"
+          curl --proto '=https' --tlsv1.2 -fsSL --retry 3 --max-time 60 -o "$xsd" "$XSD_URL"
+          echo "$XSD_SHA256  $xsd" | sha256sum --check --strict -
+          echo "NEWDAY_EARVE_XSD=$xsd" >> "$GITHUB_ENV"
+          echo "NEWDAY_REQUIRE_SCHEMAS=1" >> "$GITHUB_ENV"
+
       - uses: actions/setup-dotnet@v4
         env:
           DOTNET_INSTALL_DIR: ${{ runner.temp }}/dotnet
@@ -166,49 +203,70 @@ jobs:
           dotnet --version
           dotnet build "$PROJECT" -c Release -warnaserror
 
+      # Without Docker the PostgreSQL tests fail; only NEWDAY_SKIP_POSTGRES_TESTS skips them, so it must not be set here.
       - name: Test
-        run: dotnet test "$PROJECT" -c Release --no-build --logger trx --results-directory TestResults ${FILTER:+--filter "$FILTER"}
+        id: test
+        run: |
+          if [ -n "${NEWDAY_SKIP_POSTGRES_TESTS:-}" ]; then
+            echo "::error::NEWDAY_SKIP_POSTGRES_TESTS is set: the PostgreSQL tests would be skipped"
+            exit 1
+          fi
+          dotnet test "$PROJECT" -c Release --no-build --logger trx --results-directory TestResults ${FILTER:+--filter "$FILTER"}
 
-      # From the result file: how many tests ran and which failed, in the log, in the job summary and in
+      # From the result file: how many tests ran, were skipped and failed, in the log, in the job summary and in
       # TestResults/summary.txt (tools/remote-test.sh reads it). Fails when no test ran (#455), a test failed, the run
-      # was aborted, or PostgreSQL tests were skipped (a full run never skips them, as in tools/local-ci.sh).
+      # was aborted, dotnet test failed, or a PostgreSQL test was skipped (a run here never skips them). The result
+      # file's own skipped counter is always 0 and xUnit drops the $XunitDynamicSkip$ marker from a skip's message, so
+      # skips are counted from the results and recognised by PostgresFixture's message.
       - name: Results
         if: ${{ !cancelled() && steps.build.outcome == 'success' }}
         shell: python3 {0}
+        env:
+          TEST_OUTCOME: ${{ steps.test.outcome }}
         run: |
           import glob, os, sys
           import xml.etree.ElementTree as ET
 
           ns = "{http://microsoft.com/schemas/VisualStudio/TeamTest/2010}"
+          postgres_skip = "PostgreSQL tests are skipped ("  # PostgresFixture's skip message
           files = sorted(glob.glob("TestResults/**/*.trx", recursive=True))
-          counts = {"executed": 0, "passed": 0, "failed": 0, "notExecuted": 0}
-          problems, failed = [], []
+          counts = {"executed": 0, "passed": 0, "failed": 0, "skipped": 0}
+          problems, failed, run_errors, postgres_skips = [], [], [], 0
           for path in files:
-              text = open(path, encoding="utf-8-sig").read()
-              root = ET.fromstring(text)
+              root = ET.fromstring(open(path, encoding="utf-8-sig").read())
               summary = root.find(f"{ns}ResultSummary")
               if summary.get("outcome") in ("Aborted", "Error", "Timeout"):
                   problems.append(f"the test run ended {summary.get('outcome').lower()}")
               counters = summary.find(f"{ns}Counters")
-              for key in counts:
+              for key in ("executed", "passed", "failed"):
                   counts[key] += int(counters.get(key, "0"))
+              for info in summary.iter(f"{ns}RunInfo"):
+                  if info.get("outcome") == "Error":
+                      run_errors.append(" ".join((info.findtext(f"{ns}Text") or "").split())[:300])
               for result in root.iter(f"{ns}UnitTestResult"):
-                  if result.get("outcome") == "Failed":
-                      message = result.findtext(f"{ns}Output/{ns}ErrorInfo/{ns}Message") or ""
+                  outcome = result.get("outcome")
+                  message = result.findtext(f"{ns}Output/{ns}ErrorInfo/{ns}Message") or ""
+                  if outcome == "NotExecuted":
+                      counts["skipped"] += 1
+                  if postgres_skip in message:
+                      postgres_skips += 1
+                  if outcome == "Failed":
                       brief = " / ".join([l.strip() for l in message.splitlines() if l.strip()][:3]) or "(no message)"
                       failed.append(f"{result.get('testName')}: {brief[:400]}{'...' if len(brief) > 400 else ''}")
-              if "$XunitDynamicSkip$PostgreSQL" in text:
-                  problems.append("PostgreSQL tests were skipped (NEWDAY_SKIP_POSTGRES_TESTS set?)")
           if not files:
               problems.append("dotnet test wrote no result file")
           elif counts["executed"] == 0:
               problems.append("no test ran" + (" (the filter selects none in this project)" if os.environ.get("FILTER") else ""))
           if counts["failed"]:
               problems.append(f"{counts['failed']} failed")
+          if postgres_skips:
+              problems.append(f"PostgreSQL tests were skipped: {postgres_skips} (NEWDAY_SKIP_POSTGRES_TESTS set?)")
+          if os.environ.get("TEST_OUTCOME") != "success" and (not counts["failed"] or run_errors):
+              problems.append("dotnet test failed" + (": " + " | ".join(run_errors[:3]) if run_errors else ""))
 
           result = "failed" if problems else "passed"
           head = (f"result={result} project={os.environ['NAME']} ran={counts['executed']} passed={counts['passed']} "
-                  f"failed={counts['failed']} skipped={counts['notExecuted']}")
+                  f"failed={counts['failed']} skipped={counts['skipped']}")
           lines = [head] + [f"problem: {p}" for p in problems] + [f"failed: {f}" for f in failed[:50]]
           if len(failed) > 50:
               lines.append(f"failed: ... and {len(failed) - 50} more (in the result file)")
@@ -218,7 +276,7 @@ jobs:
           print("\n".join(lines))
           with open(os.environ["GITHUB_STEP_SUMMARY"], "a", encoding="utf-8") as out:
               out.write(f"### {os.environ['NAME']}: {result}\n\n{counts['executed']} ran: {counts['passed']} passed, "
-                        f"{counts['failed']} failed; {counts['notExecuted']} skipped\n\n")
+                        f"{counts['failed']} failed; {counts['skipped']} skipped\n\n")
               out.write("".join(f"- {line}\n" for line in lines[1:]))
           sys.exit(1 if problems else 0)
 
@@ -230,9 +288,11 @@ jobs:
           retention-days: 14
           overwrite: true # a re-run of the job replaces it
 
+  # The jobs below wait for select, so an input it refuses starts none of them.
   checks:
     name: build and package checks
-    if: github.event_name != 'workflow_dispatch' || inputs.projects == ''
+    needs: select
+    if: github.event_name != 'workflow_dispatch' || needs.select.outputs.all == 'true'
     runs-on: ubuntu-latest
     timeout-minutes: 30
     steps:
@@ -291,6 +351,7 @@ jobs:
 
   web:
     name: web build, unit tests and mock e2e
+    needs: select
     if: github.event_name != 'workflow_dispatch' || inputs.web
     runs-on: ubuntu-latest
     timeout-minutes: 30
@@ -331,7 +392,7 @@ jobs:
         run: |
           set -o pipefail
           npm run test:e2e 2>&1 | tee "$RUNNER_TEMP/e2e.log"
-          ran=$(grep -E '^ +[0-9]+ (passed|flaky)' "$RUNNER_TEMP/e2e.log" | grep -oE '[0-9]+' | awk '{ s += $1 } END { print s + 0 }' || true)
+          ran=$(sed -E 's/\x1b\[[0-9;]*m//g' "$RUNNER_TEMP/e2e.log" | sed -nE 's/^ +([0-9]+) (passed|flaky).*/\1/p' | awk '{ s += $1 } END { print s + 0 }' || true)
           echo "e2e tests passed: ${ran:-0}"
           [ "${ran:-0}" -gt 0 ] || { echo "::error::Playwright passed no test"; exit 1; }
 
@@ -346,6 +407,7 @@ jobs:
   e2e-real:
     # Slice 1 acceptance test against the real server and a throwaway PostgreSQL.
     name: web acceptance e2e (real stack)
+    needs: select
     if: github.event_name != 'workflow_dispatch' || inputs.web
     runs-on: ubuntu-latest
     timeout-minutes: 30
@@ -390,7 +452,7 @@ jobs:
         run: |
           set -o pipefail
           npm run test:e2e:real 2>&1 | tee "$RUNNER_TEMP/e2e-real.log"
-          ran=$(grep -E '^ +[0-9]+ (passed|flaky)' "$RUNNER_TEMP/e2e-real.log" | grep -oE '[0-9]+' | awk '{ s += $1 } END { print s + 0 }' || true)
+          ran=$(sed -E 's/\x1b\[[0-9;]*m//g' "$RUNNER_TEMP/e2e-real.log" | sed -nE 's/^ +([0-9]+) (passed|flaky).*/\1/p' | awk '{ s += $1 } END { print s + 0 }' || true)
           echo "Acceptance tests passed: ${ran:-0}"
           [ "${ran:-0}" -gt 0 ] || { echo "::error::Playwright passed no test"; exit 1; }
 
@@ -433,7 +495,9 @@ jobs:
             fi
           }
           verdict "select test projects" "$SELECT" true
-          verdict "test projects (${COUNT:-none selected})" "$TEST" "$([ "$COUNT" = 0 ] && echo false || echo true)"
+          # Test jobs are not asked for only with projects "none"; a run of every project that selected none fails.
+          if [ "$ALL" = true ] && [ "$COUNT" = 0 ]; then echo "::error::every test project was asked for, none selected"; fail=1; fi
+          verdict "test projects (${COUNT:-none selected})" "$TEST" "$([ "$ALL" != true ] && [ "$COUNT" = 0 ] && echo false || echo true)"
           verdict "build and package checks" "$CHECKS" "$([ "$ALL" = false ] && echo false || echo true)"
           verdict "web build, unit tests and mock e2e" "$WEB" "$WANT_WEB"
           verdict "web acceptance e2e" "$E2E_REAL" "$WANT_WEB"
