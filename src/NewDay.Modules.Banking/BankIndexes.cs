@@ -47,7 +47,11 @@ public sealed record PaymentFileDayEntry(Guid FileId, IReadOnlyList<string> Paym
 /// <param name="Files">The files, in creation order; a cancelled file stays listed (read its state).</param>
 public sealed record PaymentFileDayIndex(IReadOnlyList<PaymentFileDayEntry> Files);
 
-/// <summary>The entries of a company booked in one month, in import order (synchronous projection of <see cref="BankEntryImported"/>), for the period-close warning (spec bank-web BW70).</summary>
+/// <summary>
+/// The entries of a company booked in one month, in import order (synchronous projection of <see cref="BankEntryImported"/>).
+/// The period-close warning read it until #773; it now reads <see cref="BankOpenEntries"/>, and nothing reads this row.
+/// It stays registered until a follow-up removes it.
+/// </summary>
 /// <param name="EntryIds">The entries; void, duplicate and cleared ones stay listed (read their state).</param>
 public sealed record BankEntryMonthIndex(IReadOnlyList<Guid> EntryIds);
 

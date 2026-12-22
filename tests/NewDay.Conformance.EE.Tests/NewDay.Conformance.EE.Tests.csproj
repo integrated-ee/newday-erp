@@ -1,0 +1,21 @@
+<Project Sdk="Microsoft.NET.Sdk">
+
+  <PropertyGroup>
+    <Description>Validates the Estonian annual report files with Arelle, in Docker, against the et-gaap taxonomy package committed here (docs/specs/annual-report.md decision 18 and E7). Run it with tools/annual-report-conformance.sh; full CI runs it.</Description>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <ProjectReference Include="..\..\src\NewDay.Kernel.Testing\NewDay.Kernel.Testing.csproj" />
+    <ProjectReference Include="..\..\src\NewDay.Localization.EE\NewDay.Localization.EE.csproj" />
+    <ProjectReference Include="..\..\src\NewDay.Localization.EU\NewDay.Localization.EU.csproj" />
+    <ProjectReference Include="..\..\src\NewDay.Modules.Reporting\NewDay.Modules.Reporting.csproj" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <!-- The givens of section 6 and the spec's table, so the files validated here are the scenario tests' files. -->
+    <Compile Include="..\NewDay.Localization.EE.Tests\AnnualReports\EeAnnualReportKit.cs" Link="Givens\EeAnnualReportKit.cs" />
+    <Compile Include="..\NewDay.Localization.EE.Tests\AnnualReports\EeAnnualReportTable.cs" Link="Givens\EeAnnualReportTable.cs" />
+    <Compile Include="..\NewDay.Modules.Reporting.Tests\TestJournalModule.cs" Link="Givens\TestJournalModule.cs" />
+  </ItemGroup>
+
+</Project>

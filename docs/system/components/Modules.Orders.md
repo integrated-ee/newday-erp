@@ -205,6 +205,14 @@ lifted (orders C2).
   order (a draft is refused `sales.order-not-released`, suggesting `sales.cancel-order`); reopen refuses an order that
   is not closed (`sales.order-not-closed`).
 
+### Reads ahead (#786)
+
+Creating an order names the company, the party, the header's location and every line's item before it reads them
+(`OrderRules.PrefetchOrder`), and posting a receipt or a shipment the lines' items, locations and stock streams once the
+order is read (`StockPostings.Prefetch`), so that they are loaded together; `StockPostings.Revalue` names the items and
+stock streams of a matched invoice's price differences
+([ADR 0047](../../adr/0047-prefetch-hint.md)). Hints only: reads, refusals and results are the same.
+
 ### Prices on order lines (price rules, #549)
 
 Orders declares two **decision rules** (`OrderSlots.SalesPrice` `sales.price`, `OrderSlots.PurchasePrice`

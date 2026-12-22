@@ -41,6 +41,24 @@ public interface IReadContext
         where TState : class;
 
     /// <summary>
+    /// A hint that the code is about to read these streams, so that a store which pays a round trip per read loads them
+    /// together (docs/adr/0047-prefetch-hint.md). It changes how fast the reads are, never what they answer: nothing is
+    /// recorded, nothing counts towards the plan's footprint, and a stream named here and not read has no effect, whatever
+    /// it holds. Reads with or without the hint give the same state, read set, conflicts and outcome. Name the streams that
+    /// will nearly always be read; more than <see cref="MaxPrefetch"/> are paged by the caller, since only the first
+    /// <see cref="MaxPrefetch"/> distinct ones are loaded. A context that has nothing to gain (the in-memory kernel, a test
+    /// double) ignores it, which is what this default does.
+    /// </summary>
+    /// <param name="streams">The streams, in any order; duplicates and streams already read cost nothing. Not null.</param>
+    /// <exception cref="ArgumentNullException"><paramref name="streams"/> is null (the kernels' contexts).</exception>
+    void Prefetch(IReadOnlyCollection<StreamId> streams)
+    {
+    }
+
+    /// <summary>The most distinct streams one <see cref="Prefetch"/> loads; the rest of the list is read one by one as without it.</summary>
+    const int MaxPrefetch = 1000;
+
+    /// <summary>
     /// Reads a stream's state as <see cref="Get{TState}"/> does, and records the read the same way, with the stream's
     /// version: the number of events it holds, or saves for a record (0 when it has none), as this command sees it. For a command that checks
     /// an earlier read of the stream is still current (e.g. a saved planning proposal that changes a draft order, #610)
