@@ -102,7 +102,10 @@ public sealed record CreateContract(
 /// <param name="EndDate">The new end date (a period end, not before an invoiced period's end); null for open-ended; left out to keep it.</param>
 /// <param name="Reference">The new reference; null to clear it; left out to keep it.</param>
 /// <param name="ExpectedVersion">The version the caller edited; when given and not the current one, the command is refused.</param>
-/// <param name="BillFrom">The new first period to bill (a period start); null for the start date; left out to keep it.</param>
+/// <param name="BillFrom">
+/// The new first period to bill (a period start); null for the start date; left out to keep it. Checked (C42–C44) only when
+/// it differs from the stored one: sent back as stored it is not checked again (ADR 0061).
+/// </param>
 [ContractName("contract.update")]
 [Keywords("en", "terminate contract", "end contract", "cancel subscription")]
 [Keywords("et", "lõpeta leping", "lepingu lõpetamine", "tühista tellimus")]
