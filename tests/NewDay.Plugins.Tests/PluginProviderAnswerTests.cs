@@ -50,6 +50,24 @@ public sealed class PluginProviderAnswerTests
         Assert.Equal(["period.close-blocked", "acme.open"], result.Executed.Errors.Select(e => e.Code));
     }
 
+    [Theory]
+    [InlineData("""{"result":{"naturalPerson":true,"linked":[null]}}""")]
+    [InlineData("""{"result":{"naturalPerson":true,"Linked":[null]}}""")]
+    [InlineData("""{"result":{"naturalPerson":true}}""")]
+    public async Task PC106_what_is_inside_an_answer_is_read_the_same(string answer)
+    {
+        // [SCENARIO] PC106: a list inside the answer, its name in any case.
+        using var plugin = AnsweringPlugin.Module((
+            new ExtensionHookDeclaration(ExtensionHookKind.Provider, PersonalDataSlots.Subjects.Name, "answer") { SlotMode = SlotMode.Chained }, answer));
+
+        var refused = await Assert.ThrowsAsync<HookRefusedException>(() => new InMemoryKernel(plugin).ReadCommittedAsync(
+            TestContexts.Default,
+            reads => reads.Provide(PersonalDataSlots.Subjects, new PersonalDataSubject("customer", Guid.NewGuid())),
+            TestContext.Current.CancellationToken));
+
+        Assert.Equal((PluginErrorCodes.InvalidOutput, "plugin-output-valid"), (refused.Error.Code, refused.Error.Rule));
+    }
+
     private sealed class Reporting : IModule, IChainedProvider<CloseBlockersRequest, IReadOnlyList<CloseBlocker>>
     {
         public string Name => "reporting";

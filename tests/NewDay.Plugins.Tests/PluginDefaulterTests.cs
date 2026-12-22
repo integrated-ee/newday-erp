@@ -100,7 +100,7 @@ public sealed class PluginDefaulterTests
         // [SCENARIO] WPH40: the follow-up itself is an ordinary one.
         using var plugin = AnsweringPlugin.Module(
             (new ExtensionHookDeclaration(ExtensionHookKind.SyncReactor, "toy.account-opened", "react"),
-                $$"""{"commands":[{"command":"toy-invite.send","input":{"commandId":"{{Id}}","name":"Alice"}}]}"""),
+                $$$"""{"commands":[{"command":"toy-invite.send","input":{"commandId":"{{{Id}}}","name":"Alice"}}]}"""),
             (new ExtensionHookDeclaration(ExtensionHookKind.Defaulter, "toy-invite.send", "fill") { Fields = ["note"] }, """{"patch":{"keyHash":"x"}}"""));
 
         var result = Scenario.For(new PluginTestDomainModule(), new InviteToys(), plugin)
