@@ -729,11 +729,15 @@ carry more of the cost already spent. The two give the same result once the orde
   exception: while the next notice names a posting that is not costed yet, the order's own rows go first (E14).
 - **`production.posting-not-costed`** *(#814, decided by the orchestrator, 22 Dec 2026)*: a notice of the run names a
   posting of the order that is not costed yet. The run is refused whole, also when the notices before it could be
-  applied; the order's own postings are costed first. A notice that names a line the order never posted is a bug, not a
-  refusal: the command throws.
+  applied. The next step names both things to do, in the order that works: first apply the waiting notices numbered
+  below the one that is named, then cost the order's own postings, once per posting date. The postings alone can be
+  refused `production.source-pending` because of a notice before it (MF347). A notice that names a line the order never
+  posted is a bug, not a refusal: the command throws.
 - **A run over several dates** *(#814)* is not refused: a notice run given by hand ends with the last notice of its
   first date, and only the notices up to there are checked and applied. The rest is a new run.
-- **`production.cost-up-to-date`**: nothing after the applied version or notice number.
+- **`production.cost-up-to-date`**: nothing after the applied version or notice number. When a run without `sources`
+  finds every posting costed while notices wait, the refusal says so, with the first of them in arg `notice` and the
+  next notice run as the next command (MF348).
 - **Dates.** Every batch has one date. An attribution change on an output line is dated max(batch date, the output
   line's date). A share forwarded by a layer to a take is dated max(notice date, take date). So no amount is ever
   booked before the unit or take it belongs to existed, and the period of every amount is a function of the postings,
@@ -2103,10 +2107,10 @@ next command (CLAUDE.md). Arguments are in brackets.
 | `production.over-output` | `lines[i].quantity` (args `planned`, `output`, `requested`, `allowed`) | Within the plan and tolerance (co-product, by-product and returned lines are free) | `production.change-order` |
 | `production.posting-already-reversed` / `.reverse-before-posting` | `documentNo`, `postingDate` | A posting is reversed once, not before its date | — |
 | `production.close-before-posting` / `.reopen-before-close` | `postingDate` | Close after the last posting; reopen after the close | — |
-| `production.cost-up-to-date` | — | Nothing new to process or settle (a no-op, not an error the user sees) | — |
+| `production.cost-up-to-date` | `orderNo` (args `order`, `notice`) | Nothing new to process or settle (a no-op, not an error the user sees); `notice` only when the order's postings are costed but its notices from there on wait | `production.adjust-cost` with the notice run, only with `notice` |
 | `production.stale-batch` | `fromVersion` / `sources.fromNotice` | The batch starts at the stream's next row or notice | — (the worker drops it) |
-| `production.source-pending` | `fromVersion` | Notices dated before the rows are applied first, unless the next one names a posting not costed yet (E14) | `production.adjust-cost` with the notice run |
-| `production.posting-not-costed` | `sources` (args `order`, `posting`, `notice`) | `source-costed`: a notice is applied after the posting it names is costed (#814) | `production.adjust-cost` without `sources`, once per posting date |
+| `production.source-pending` | `orderNo` (args `order`, `date`) | Notices dated before the rows are applied first, unless the next one names a posting not costed yet (E14) | `production.adjust-cost` with the notice run |
+| `production.posting-not-costed` | `sources` (args `order`, `posting`, `notice`) | `source-costed`: a notice is applied after the posting it names is costed (#814) | `production.adjust-cost`: first the waiting notices numbered below `notice`, then without `sources`, once per posting date |
 | `production.operation-not-subcontracted` | `lines[i].operationNo` | A subcontract line names an operation at a subcontract work center | — |
 | `production.subcontract-vendor-mismatch` | `vendorId` (args `vendor`) | The purchase order's vendor is the work center's | — |
 | `purchase.subcontract-unavailable` | `lines[i].kind` | Subcontract lines need Manufacturing (the slot's provider) | — |
@@ -2664,12 +2668,15 @@ Rulings on the test author's questions for M2 (#151), logged on #194:
     every batch the page offers, unless no period takes it.
   - The worker ends its notice run before a notice that waits; by hand such a run is refused
     `production.posting-not-costed`.
-  - No amount is lost or counted twice: per account and order the totals are those of a worker that was never behind.
-    When the postings that waited go first, the amounts per month are the same too, but for rounding (#894, open): when
+  - No amount is lost or counted twice: per account and order the totals are those of a worker that was never behind,
+    except for one older fault (#911, open). When an order takes what another order made and that consumption is
+    reversed, a late cost that reached it before the reversal stays on the order; one that comes after it does not. A
+    worker that was behind can bring such a cost after the reversal where one that was not brings it before.
+  - When the postings that waited go first, the amounts per month are the same too, but for rounding (#894, open): when
     an actual-cost output was reversed, the change of its cost comes back to the order as a notice, and a worker that
     was behind receives it later than one that was not. Each such notice can move a cent to another month.
   - In two kinds of backlog more than that can fall in another month, although MF114 asks for the same amounts in every
-    run. Both are older than this change, and the totals are the same there too (#894, open):
+    run. Both are older than this change, and neither changes a total (#894, open):
     - A late cost goes before a posting that waits, because it is dated earlier and no notice names that posting. If the
       posting reverses an output, the output first takes its share of the late cost in its own month, and gives it back
       in the month of the reversal. A worker that was never behind gives the reversed output nothing of it.
@@ -2682,7 +2689,11 @@ Rulings on the test author's questions for M2 (#151), logged on #194:
   | MF343 | Late-cost rule 2. K order MO-1 of 2: RESIN 0.5 taken on 7 Dec, 1 output on 8 Dec (MP-2), costed. The worker is behind when MP-2 is reversed on 12 Jan (KIT sends notice 2, which names the reversal) and 3.00 of freight for the 10 kg of RESIN arrives, dated 30 Nov (notice 3, +0.15, dated 7 Dec) | The worker runs; or, with it stopped, a person sends each batch the order page offers | The reversal is costed first, then notices 2 and 3 are applied. MO-1's WIP 4.15, RESIN 168.85, KIT 0.00; December has 2.00 in finished goods and 2.15 in WIP, and January takes the 2.00 back into WIP; nothing is pending and November to January close |
   | MF344 | MF343 with another posting before the reversal: (a) SCREW 5 on 10 Jan; (b) RESIN 0.5 from another location on 20 Dec, which has a notice of its own, sent before KIT's | As MF343 | (a) Both postings are costed before notice 2. (b) The RESIN is costed, then its notice applied, then the reversal costed, then the other notices applied. The amounts per month and account are those of a worker that was never behind |
   | MF345 | T orders MO-1 and MO-2 with November CNC time and one output each; OH-CNC `fixed`; the worker is behind when MO-1 takes RESIN on 3 Dec (notice 1 names that posting) | `SettleEndedPeriodsAsync(2026-12-05)` settles November's fixed overhead (MO-1's notice 2, dated 30 Nov) and costs both orders | MO-1's posting of 3 Dec is costed first, then its notices 1 and 2; MO-2 is costed and settled too; November closes |
-  | MF346 | As MF345, but MO-1's inbox holds a notice of a line it never posted (a bug) | The pass; and an event that reaches both orders | MO-2 is costed and settled; the failure is thrown at the end and names MO-1 |
+  | MF346 | As MF345, but MO-1's inbox holds a notice of a line it never posted (a bug) | The pass; and an event that reaches both orders | MO-2 is costed and settled; the failure is thrown at the end and names MO-1. The host logs what MO-2 got as well, a refusal or a batch |
+  | MF347 | The worker is stopped. MO-1's notice 2 (12 Jan) names a costed posting, notice 3 (12 Jan) its RESIN of 12 Jan (MP-3), which is not costed; notice 4 is December's fixed overhead (31 Dec) | `production.adjust-cost` with `sources` {2, 4}; without `sources`; then only what the first refusal says. The same, by a person who gives all the notices and follows the refusals, in the histories of MF343 to MF345 | `production.posting-not-costed` (MP-3, notice 3) and `production.source-pending`: each alone points at the other. The next step of the first leads on: {2, 2}, the empty run, {3, 4} (it ends with its first date) and {4, 4} commit. The order is caught up with the amounts of a worker that was never behind |
+  | MF348 | Every posting of MO-1 is costed; only notice 2, December's fixed overhead, waits | `production.adjust-cost` without `sources`; with {2, 2}; without `sources` again | `production.cost-up-to-date` with arg `notice` 2, which says that the notices from 2 on wait, next command `production.adjust-cost` with the notice run 2 to 2; it commits; then `production.cost-up-to-date` without `notice` |
+  | MF349 | As MF345 without the RESIN of 3 Dec. The pass has settled November's fixed overhead when MO-1's batch meets a conflict, or its command or lock times out while the database still answers | The pass; then two more | First MO-2 is costed and settled and the failure names MO-1. The second pass costs MO-1's share of the overhead and settles its November variances, and sends nothing else; the third sends nothing. November closes |
+  | MF350 | A T order with 3.5 CNC hours in November (70.00 absorbed); November settled on F_actual 1,000.00, reduction 35.00; then 4300 +500.00 dated 20 Nov, and the settlement again meets a conflict | The event of the posting is delivered again; then the posting's other events | November is settled on 1,500.00, once: reduction 17.50, MO-1's WIP +17.50. The other events send nothing |
 - **E15 (review of PR #509: scenarios MF268–MF274).** The review found gaps no scenario covered. MF250–MF267 are taken
   by cyclic production, so the new scenarios start at MF268. KIT-BOX is a test item (PRODUCTS, FIFO, BOM K 1 and R 0.5)
   that consumes K. A "revaluation" is a late SW 10 (1.00) on the K order after both outputs: +0.40 to MP-5 (4) and
@@ -3070,7 +3081,9 @@ Numbered after M5's E81–E85. Each is proved by `tests/NewDay.Modules.Manufactu
   state reads are the same with 2 or with 10 settled months in open periods, and it sends nothing. A 4300 posting dated
   20 Nov reruns November's settlement only (F_actual 100.00, A 12.00, excess 228.00 in the test), with reads that do not
   grow with the other settled months. (The worker's reads are counted through the interfaces it is given: committed
-  reads, the explain service and the kernel.)
+  reads, the explain service and the kernel.) A command counts as checked only once its check succeeded *(#879, decided
+  by the orchestrator, 22 Dec 2026)*: when the settlement throws, on a conflict for example, the event is delivered
+  again and checks the command again. Before, the second delivery did nothing, and the month kept the old amount (MF350).
 - **E87 (internal costing rows are not master data).** An order's production cost row (`production-cost`) and the cost
   layer, cost take and cost notice rows are internal rows of the cost workers, not versioned master data:
   `record.restore-version` on any of them is refused `record.not-a-record` (field `record`); their record history shows
@@ -3173,8 +3186,10 @@ the unfinished share (against the WIP invariant and MF90), and the month's P&L w
 - **One order does not hold the others** (#879, decided by the orchestrator, 22 Dec 2026). When costing or settling an
   order throws, the pass goes on with the next order, overhead rule and company, as it does after a refusal, and throws
   what failed at its end, naming each order; the host logs it with the settlements that were sent. Only a database that
-  cannot be reached ends the pass at once. The same holds for an event that reaches several orders: the settlement of a
-  rule's fixed overhead or of a cycle, an item's cost that changed, a period opened again (MF345, MF346).
+  cannot be reached ends the pass at once. A command or a lock that timed out is that order's own failure; as the
+  database's client marks it transient just like a lost connection, the worker then asks the database for nothing, and
+  goes on while it answers (MF349). The same holds for an event that reaches several orders: the settlement of a rule's
+  fixed overhead or of a cycle, an item's cost that changed, a period opened again (MF345, MF346).
 - **Stale months are settled again.** A change dated in an ended month (a late notice, a backdated row) changes that
   month's fingerprint and the order goes back on the index (MF117's rule), so the next pass settles the month again.
   As before, the new settlement posts only the difference. Because the pass settles as soon as a month has ended, a
@@ -3184,7 +3199,8 @@ the unfinished share (against the WIP invariant and MF90), and the month's P&L w
   **`ProductionCosting:PeriodEndPassInterval`** (a `TimeSpan`; default 15 minutes; zero: no pass at all, also not at startup), while it holds
   its lease. It does this for every tenant it serves (as `CostingService`'s cycle pass, `TenancyGuard`) and every
   company with a `production-variance-pending` entry, read from the store so that a restart forgets none. A failed
-  pass is logged, and the next tick tries again; the ids are derived.
+  pass is logged, and the next tick tries again; the ids are derived. That covers an order whose costing failed after
+  its month's fixed overhead was settled (#601, *The orders that were left*).
 - **Replaceable** (#549). The pass only decides when the command is sent. Anyone with scope `cost.adjust` (a person,
   an agent, an outside app) can send `production.settle-variances` for an ended month first, and the pass then finds
   that month settled. With the interval at zero, the timing is entirely theirs; the interval is per host, not per tenant or company, which is enough because the command stays open to anyone.
@@ -3413,8 +3429,13 @@ settlements, **before** the variance settlements of the same company:
   rows on the orders that absorbed it. Right after it the pass runs the cost batches of those orders (the rule's hours
   row lists them, as the worker's `production.fixed-overhead-settled` handler does), so a standard order is caught up
   and its variance settlement for the month includes the reduction in the same pass. The returned list holds the
-  attempts in the order they were sent: per company, the fixed overhead settlements (each followed by its orders'
-  batches), then the variance settlements.
+  attempts in the order they were sent: per company, the batches of the orders that were left (below), the fixed overhead
+  settlements (each followed by its orders' batches), then the variance settlements.
+- **The orders that were left** *(#879, decided by the orchestrator, 22 Dec 2026)*. When such an order's batch throws or
+  is refused, the month has its settlement all the same, so no later pass would come to the order by way of the month. So
+  each pass first costs the orders that still have an unapplied notice of a fixed overhead settlement (MF349). It looks
+  only at orders with unapplied notices, and only in a company with fixed overhead hours. Any other order with cost
+  pending stays the business of its own events (A1, *Only when caught up*).
 - **Which companies.** The host's pass covers, besides A1's companies, every company with a
   `manufacturing.production-overhead-hours-directory` state, read from the store, so a company with fixed overhead
   and no standard order is found after a restart too.
