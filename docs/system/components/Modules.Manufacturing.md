@@ -565,6 +565,10 @@ average items (a standard item cuts every loop through it); its key is the lowes
   the stream's `CostState.ChangedTo`; such a line counts one name more in a page. A notice that names an arrival of the period from another
   member, or a cancelled one, is a part of that line's value and not of the stream's known value, because the late part is in the
   other line already. The re-take takes a reversed arrival at its own value plus its late part.
+  *Books of before* (#995): an open month whose values come out differently is settled again. A closed month is not looked at, and
+  its stored closing value starts the next one, so a difference to the account stays (COST137): compare `cost.cycle`'s closing value with the
+  stock account at the month's end. A line of the settled month that a late cost changed before the upgrade is taken at its first cost,
+  because `ChangedTo` does not name it.
 - **Pages** (decision 99, replaces decision 67's 1,000 changes per run). The valued lines are the lines with a target
   (outbound lines, member transfer-ins and follows lines, cycle outputs and charges), streams in stream order and each
   stream's lines by (date, version, line). A run counts its base B, the distinct names it read before its first line

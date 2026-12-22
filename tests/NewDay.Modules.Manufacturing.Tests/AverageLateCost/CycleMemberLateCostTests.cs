@@ -1,6 +1,7 @@
 using NewDay.Kernel;
 using NewDay.Kernel.Testing;
 using NewDay.Modules.Inventory;
+using Npgsql;
 using static NewDay.Modules.Manufacturing.Tests.AverageLateCost.AverageLateCostKit;
 using static NewDay.Modules.Manufacturing.Tests.CycData;
 using static NewDay.Modules.Manufacturing.Tests.M2Data;
@@ -197,5 +198,115 @@ public sealed class CycleMemberLateCostTests(ManufacturingPostgres postgres) : I
         await server.PostAsync(Settle(Solvent, Dec26));
         await server.CostAsync();
         Assert.Equal(Balances(JournalOf(h)), Balances(await server.JournalAsync()));
+    }
+
+    private const string OldFingerprint = "written by the code of before";
+
+    private static Command[] CloseNovemberAndDecember() => [new ClosePeriod(Id(), Nov(1)), new ClosePeriod(Id(), Dec(1))];
+
+    private static StockIssueLine FromPlant => new(Solvent, 5m, Lot: "S-2");
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task COST137_a_closed_month_with_another_fingerprint_stays_as_it_was_settled(bool wrongClosing)
+    {
+        // [SCENARIO] COST137: December was settled by the code of before, so its fingerprint is not the one worked out now; with wrongClosing also
+        // the closing values it gave (#995). January is the first open month.
+        var (h, _) = Book(Way.Issued, behind: false);
+        h.Run(Settle(Solvent, Dec26));
+        h.Quiesce();
+        foreach (var close in CloseNovemberAndDecember())
+        {
+            h.Run(close);
+        }
+
+        var name = InventoryM3bStreams.CostCycle(Company, Solvent, Dec26);
+        h.Kernel.SeedRecord(name, h.Kernel.State<CostCycleState>(name)! with { Fingerprint = OldFingerprint });
+        if (wrongClosing)
+        {
+            foreach (var (location, value) in new[] { (Plant, 136.00m), (L1, 22.00m) })
+            {
+                h.Kernel.SeedRecord(InventoryM3bStreams.CostCycleStream(Company, Solvent, location, Dec26), CycleStreamOf(h.Kernel, Solvent, location, Dec26)! with { ClosingValue = value });
+            }
+        }
+
+        var closing = (Plant: CycleStreamOf(h.Kernel, Solvent, Plant, Dec26), L1: CycleStreamOf(h.Kernel, Solvent, L1, Dec26));
+        var december = Json(h.Kernel.State<CostCycleState>(name)!);
+        var entries = h.Kernel.Journal.Count;
+        Assert.Empty(await h.Costing.SettleCyclesAsync(Jan(5), Ct));
+        Assert.Equal(PeriodErrorCodes.Closed, h.Refuse(Settle(Solvent, Dec26)).Errors[0].Code);
+        Assert.Equal(entries, h.Kernel.Journal.Count);
+
+        h.Run(StockOut(Jan(4), Plant, FromPlant));
+        entries = h.Kernel.Journal.Count;
+        var attempt = Assert.Single(await h.Costing.SettleCyclesAsync(Feb(5), Ct));
+        Assert.Equal((Jan27, CostBatchOutcome.Committed), (attempt.Period, attempt.Outcome));
+        h.Quiesce();
+        Assert.Empty(await h.Costing.SettleCyclesAsync(Feb(5), Ct));
+
+        Assert.Equal(december, Json(h.Kernel.State<CostCycleState>(name)!));
+        Assert.Equal(Json(new[] { closing.Plant, closing.L1 }), Json(new[] { CycleStreamOf(h.Kernel, Solvent, Plant, Dec26), CycleStreamOf(h.Kernel, Solvent, L1, Dec26) }));
+        Assert.All(h.Kernel.Journal.Skip(entries), e => Assert.True(e.Entry.PostingDate >= Jan(1), $"An entry of {e.Entry.PostingDate}."));
+        Assert.Equal((closing.Plant!.ClosingValue, closing.L1!.ClosingValue), (CycleStreamOf(h.Kernel, Solvent, Plant, Jan27)!.StartValue, CycleStreamOf(h.Kernel, Solvent, L1, Jan27)!.StartValue));
+
+        // What the old closing value was wrong by stays: the settlement neither books it nor drops it.
+        var rest = wrongClosing ? (2.00m, 1.00m) : (0m, 0m);
+        Assert.Equal(rest, (CycleStreamOf(h.Kernel, Solvent, Plant, Jan27)!.ClosingValue - Inv(h.Kernel, Solvent), CycleStreamOf(h.Kernel, Solvent, L1, Jan27)!.ClosingValue - Inv(h.Kernel, Solvent, L1)));
+        h.Run(new ClosePeriod(Id(), Jan(1)));
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task On_PostgreSQL_COST137_a_closed_month_with_another_fingerprint_stays_as_it_was_settled(bool wrongClosing)
+    {
+        // [SCENARIO] COST137 on PostgreSQL
+        var (_, log) = Book(Way.Issued, behind: false);
+        var database = await postgres.CreateDatabaseAsync();
+        await using (var old = await Server.StartAsync(database))
+        {
+            await old.RunAsync([.. Givens(), .. Givens13c(new CycGivens(WithSolventBom: false)), LateCostRule(2, Nov(1)), .. log.Select(l => l.Command).OfType<Command>(), Settle(Solvent, Dec26), .. CloseNovemberAndDecember()]);
+        }
+
+        await using (var source = NpgsqlDataSource.Create(database))
+        {
+            await using var fingerprint = source.CreateCommand($"UPDATE stream SET state = jsonb_set(state, '{{fingerprint}}', '\"{OldFingerprint}\"') WHERE state ? 'fingerprint' AND state->>'period' = '{Dec26}'");
+            Assert.Equal(1, await fingerprint.ExecuteNonQueryAsync(Ct));
+            await using var closing = source.CreateCommand(
+                $"UPDATE stream SET state = jsonb_set(state, '{{closingValue}}', CASE state->>'locationCode' WHEN 'L1' THEN '22.00'::jsonb ELSE '136.00'::jsonb END) WHERE state ? 'closingValue' AND state->>'period' = '{Dec26}' AND state->>'itemNo' = '{Solvent}'");
+            Assert.True(!wrongClosing || await closing.ExecuteNonQueryAsync(Ct) == 2);
+        }
+
+        await using var server = await Server.StartAsync(database);
+        var worker = new CostingWorker(server.Kernel, server.Kernel, TestContexts.Default.Tenant);
+        async Task<IReadOnlyList<CycleSettlementAttempt>> PassAsync(DateOnly today)
+        {
+            foreach (var e in await server.Kernel.ReadLogAsync(Ct))
+            {
+                await worker.HandleAsync(e, Ct);
+            }
+
+            return await worker.SettleCyclesAsync(today, Ct);
+        }
+
+        Task<T?> ReadAsync<T>(StreamId name) where T : class => server.Kernel.ReadCommittedAsync(TestContexts.Default, r => r.Get<T>(name), Ct);
+        StreamId Row(string location, string period) => InventoryM3bStreams.CostCycleStream(Company, Solvent, location, period);
+
+        var before = (Plant: await ReadAsync<CostCycleStreamState>(Row(Plant, Dec26)), L1: await ReadAsync<CostCycleStreamState>(Row(L1, Dec26)));
+        Assert.Empty(await PassAsync(Jan(5)));
+        await server.PostAsync(StockOut(Jan(4), Plant, FromPlant));
+        await server.CostAsync();
+        var entries = (await server.JournalAsync()).Length;
+        var attempt = Assert.Single(await PassAsync(Feb(5)));
+        Assert.Equal((Jan27, CostBatchOutcome.Committed), (attempt.Period, attempt.Outcome));
+        await server.CostAsync();
+        Assert.Empty(await PassAsync(Feb(5)));
+
+        Assert.Equal(OldFingerprint, (await ReadAsync<CostCycleState>(InventoryM3bStreams.CostCycle(Company, Solvent, Dec26)))!.Fingerprint);
+        Assert.Equal(Json(new[] { before.Plant, before.L1 }), Json(new[] { await ReadAsync<CostCycleStreamState>(Row(Plant, Dec26)), await ReadAsync<CostCycleStreamState>(Row(L1, Dec26)) }));
+        Assert.All((await server.JournalAsync()).Skip(entries), e => Assert.True(e.PostingDate >= Jan(1), $"An entry of {e.PostingDate}."));
+        Assert.Equal((before.Plant!.ClosingValue, before.L1!.ClosingValue), ((await ReadAsync<CostCycleStreamState>(Row(Plant, Jan27)))!.StartValue, (await ReadAsync<CostCycleStreamState>(Row(L1, Jan27)))!.StartValue));
+        await server.PostAsync(new ClosePeriod(Id(), Jan(1)));
     }
 }

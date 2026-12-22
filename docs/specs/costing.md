@@ -207,7 +207,11 @@ already costed the goods that left, so they got none of it; a worker that was be
 5. **Unchanged,** except for #929 in point 3: late-cost rule 1 (no notice is sent), the receipt's own location under rule 2
    (decision 26), standard items, and the cycle settlement of cycle members. *A new member:* an item can have late parts from before it
    became a member. The settlement takes each line at its cost now, late part included, and also what a transfer passed on in a
-   notice, so that a location's value in the settlement is its account's (COST135).
+   notice, so that a location's value in the settlement is its account's (COST135). *Months settled before that* (#995): an open one
+   is settled again. A closed one is final (`manufacturing.md`, decision 72), and its stored closing value starts the next month also when
+   it is not the account's; the difference then stays, and nothing books it (COST137). To see it, compare a location's closing value in
+   `cost.cycle` with its stock account at that month's end. It needs late-cost rule 2 and an average item that had a late cost before it became a member.
+   A line of the settled month itself, changed by a late cost before the upgrade, is still taken at the cost it had first.
 6. **Reads.** Costing a movement reads nothing more. A notice needs one pass over the location's movements, from the earliest one it
    names, for all notices of the run together. The pass stops where the late part is what it was before, or where stock was 0. A batch
    changes at most 500 lines and leaves a cursor; until the pass is done the item has cost pending there.
@@ -273,6 +277,7 @@ COST100's cases:
 | COST122 | C | Case 1 | The freight, then WIDGET changed to FIFO on 10 Dec; or changed and changed back, the freight before or after that; then nothing, or the issue reversed | The amounts of case 1, or of case 6 when the issue is reversed |
 | COST123 | C | G-A without the move: 10 WIDGET at 8.00 at PLANT | WIDGET changed to FIFO on 1 Dec, 3 issued on 5 Dec, the issue reversed; costing keeping up, and behind | `cost.layers` has two rows, 7 at 56.00 and 3 at 24.00: goods that come back are a layer of their own. Together 10 and 80.00, as the stock account |
 | COST135 | C | SOLVENT (average), 100 at 2.00 at PLANT on 2 Nov, 20 moved to L1 on 5 Nov, 10 issued there on 6 Nov, freight 10.00 of 5 Nov; costing keeping up, and behind. A BOM valid from 1 Dec makes it a member of a cycle | December is settled; also with the 20 moved on, moved or sent back within December, or issued or sent back in January before the settlement | L1 starts and closes at 21.00, PLANT starts at 168.00. Every location's closing value, pool and account are the same, and so are the balances of both runs. Also on PostgreSQL |
+| COST137 | C | COST135's first case, December settled by the code of before and closed: its fingerprint is not the one worked out now, or its closing values were wrong as well (PLANT 136.00 for 134.00, L1 22.00 for 21.00) | The period-end pass; `cost.settle-cycle` for December; an issue in January, the pass and the close of January | December is never settled again (`period.closed` by hand), nothing is posted into it, and its rows stay as they were. January is settled once, starts at December's stored closing values, and keeps the difference: 2.00 and 1.00, not booked. Also on PostgreSQL |
 | COST136 | C | SHOP has 1 WIDGET, 2 come from PLANT, then 1,201 lines of 1, all costed before #923 | Two freights, one after the other; the same with 3 movements costed since; on PostgreSQL with a limit of 1,600 names | Each `cost.adjust` stays within the limit, and the balances are those of books that record the quantity |
 
 COST100 (all cases but 9) and COST101 also hold on PostgreSQL, case 4 with two workers at once. **Property, both kernels:** random histories of an
