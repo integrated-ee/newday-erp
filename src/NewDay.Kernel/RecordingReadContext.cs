@@ -63,6 +63,20 @@ public sealed class RecordingReadContext : IReadContext
     }
 
     /// <inheritdoc />
+    /// <remarks>
+    /// Records nothing and counts nothing (docs/adr/0047-prefetch-hint.md): it only warms a view that can load streams
+    /// together, for the reads that follow.
+    /// </remarks>
+    public void Prefetch(IReadOnlyCollection<StreamId> streams)
+    {
+        ArgumentNullException.ThrowIfNull(streams);
+        if (_view is IPrefetchingView view)
+        {
+            view.Prefetch(streams.Where(s => s != default).Distinct().Take(IReadContext.MaxPrefetch));
+        }
+    }
+
+    /// <inheritdoc />
     public (TState? State, long Version) GetWithVersion<TState>(StreamId stream)
         where TState : class
     {

@@ -11,6 +11,9 @@ namespace NewDay.Modules.Inventory;
 /// </summary>
 internal sealed class CostCloseBlockers : IChainedProvider<CloseBlockersRequest, IReadOnlyList<CloseBlocker>>
 {
+    /// <summary>The items and locations whose cost streams and inboxes are read ahead together.</summary>
+    private const int PrefetchedEntries = 200;
+
     public IReadOnlyList<CloseBlocker> Provide(CloseBlockersRequest request, IReadOnlyList<CloseBlocker> previous, IReadContext reads)
     {
         ArgumentNullException.ThrowIfNull(request);
@@ -54,8 +57,20 @@ internal sealed class CostCloseBlockers : IChainedProvider<CloseBlockersRequest,
     internal static IEnumerable<(StockDirectoryEntry Entry, long? Version, long? Notice, DateOnly Date)> Pending(CompanyId company, DateOnly? end, IReadContext reads)
     {
         var directory = reads.Get<StockDirectoryRow>(InventoryStreams.Directory(company));
-        foreach (var entry in directory?.Entries ?? [])
+        var entries = directory?.Entries ?? [];
+        for (var i = 0; i < entries.Count; i++)
         {
+            if (i % PrefetchedEntries == 0)
+            {
+                // Two streams an entry, a page at a time (ADR 0047); the movement row's version is known only from the cost stream.
+                reads.Prefetch([.. entries.Skip(i).Take(PrefetchedEntries).SelectMany(e => new[]
+                {
+                    InventoryStreams.Cost(company, e.ItemNo, e.LocationCode),
+                    InventoryM2Streams.CostInbox(company, InventoryM2Streams.StockTarget(e.ItemNo, e.LocationCode)),
+                })]);
+            }
+
+            var entry = entries[i];
             var state = reads.Get<CostState>(InventoryStreams.Cost(company, entry.ItemNo, entry.LocationCode));
             var next = (state?.Position ?? 0) + 1;
             var rowDate = reads.Use<StockMovementRow, DateOnly?>(InventoryStreams.Movement(company, entry.ItemNo, entry.LocationCode, next), r => r?.PostingDate);

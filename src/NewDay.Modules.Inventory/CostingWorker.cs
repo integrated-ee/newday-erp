@@ -269,7 +269,7 @@ public sealed class CostingWorker
         var context = Context(company);
         for (var round = 0; round < MaxRounds; round++)
         {
-            var work = await _reads.ReadCommittedAsync(context, reads => Work(company, item, location, reads), cancellationToken).ConfigureAwait(false);
+            var work = await _reads.ReadCommittedAsync(context, reads => Work(company, item, location, eventVersion, reads), cancellationToken).ConfigureAwait(false);
             var (position, newest) = (work.Position, work.Newest);
             if (eventVersion is { } version && version <= position && work.Forward is null && work.Notices is null)
             {
@@ -351,8 +351,21 @@ public sealed class CostingWorker
     /// What is left to cost for one item and location: the movement range (<see cref="Range"/>), a pending forwarding page,
     /// and the inbox's unapplied notices, which go first when dated before the next movement (rows before notices on a date).
     /// </summary>
-    private static Pending Work(CompanyId company, string item, string location, IReadContext reads)
+    /// <param name="company">The company.</param>
+    /// <param name="item">The item.</param>
+    /// <param name="location">The location.</param>
+    /// <param name="eventVersion">The movement the event being handled posted, likely the next one to cost; a guess, to read ahead (ADR 0047).</param>
+    /// <param name="reads">The read context.</param>
+    private static Pending Work(CompanyId company, string item, string location, long? eventVersion, IReadContext reads)
     {
+        List<StreamId> soon = [InventoryStreams.Cost(company, item, location), InventoryM2Streams.CostInbox(company, InventoryM2Streams.StockTarget(item, location))];
+        if (eventVersion is { } version)
+        {
+            soon.Add(InventoryStreams.Movement(company, item, location, version));
+            soon.Add(InventoryStreams.Movement(company, item, location, version + 1));
+        }
+
+        reads.Prefetch(soon);
         var (position, newest) = Range(company, item, location, reads);
         var state = reads.Get<CostState>(InventoryStreams.Cost(company, item, location));
         var inbox = reads.Get<CostInboxState>(InventoryM2Streams.CostInbox(company, InventoryM2Streams.StockTarget(item, location)));
