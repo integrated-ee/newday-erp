@@ -2,7 +2,7 @@
   "openapi": "3.1.0",
   "info": {
     "title": "New Day ERP",
-    "version": "sha256:e15eda135ce1491c",
+    "version": "sha256:ed1016bc8209d265",
     "description": "Every state change is a typed command. Each command can be simulated before it is executed; both return the same result shape."
   },
   "paths": {
@@ -53547,6 +53547,121 @@
         }
       }
     },
+    "/vat/reconciliation/{returnCode}": {
+      "get": {
+        "operationId": "get_vat_reconciliation",
+        "summary": "VAT reconciliation",
+        "description": "Compares a tax return with the books over a range of periods: per period and check the declared, filed, booked and ledger amounts with their differences, as get_tax_period computes them; their totals; and the opening balance, movement, settlements and closing balance of each check's accounts. reconciles is true only when the ledger was read, at least one check was compared, every check of every period reconciles and no filed period needs an amendment. When it is false, the checks with reconciles false and the warnings say why. When the accounts have too many journal lines, the figures that need them are null.",
+        "tags": [
+          "tax-returns"
+        ],
+        "x-operation": "reporting.read",
+        "x-scope": "reporting.read",
+        "parameters": [
+          {
+            "name": "returnCode",
+            "in": "path",
+            "required": true,
+            "description": "The return code, e.g. as the period list names it.",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "from",
+            "in": "query",
+            "required": true,
+            "description": "Read the periods that start on or after this day, as yyyy-MM-dd.",
+            "schema": {
+              "type": "string",
+              "format": "date"
+            }
+          },
+          {
+            "name": "to",
+            "in": "query",
+            "required": true,
+            "description": "Read the periods that start on or before this day, as yyyy-MM-dd; at most 24 periods.",
+            "schema": {
+              "type": "string",
+              "format": "date"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "The reconciliation.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/VatReconciliationReport"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "The range ends before it starts or starts before 1900 (vat.reconciliation-range-invalid on from) or has more than 24 periods (vat.reconciliation-range-too-long on to), a date is missing or not a date (contract.invalid-payload), or no company is named (auth.company-required).",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Not signed in (auth.unauthenticated).",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "The caller may not read reports (auth.missing-scope, auth.not-permitted).",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "The return is not offered to the company, or the company does not exist (vat.return-unknown, company.not-found).",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "The read would exceed the row cap (read.too-many-rows).",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "No kernel is configured on this server (read.not-available), or the server stayed busy with other reconciliations (vat.reconciliation-busy, with Retry-After).",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/bank/statements": {
       "post": {
         "operationId": "upload_bank_statement",
@@ -94232,6 +94347,491 @@
           "proposed",
           "hidden",
           "due"
+        ],
+        "additionalProperties": false
+      },
+      "VatReconciliationReport": {
+        "type": "object",
+        "properties": {
+          "returnCode": {
+            "title": "Return code",
+            "type": "string",
+            "x-labels": {
+              "en": "Return code"
+            }
+          },
+          "returnLabels": {
+            "title": "Return labels",
+            "type": "object",
+            "additionalProperties": {
+              "type": "string"
+            },
+            "x-labels": {
+              "en": "Return labels"
+            }
+          },
+          "from": {
+            "title": "From",
+            "type": "string",
+            "format": "date",
+            "x-labels": {
+              "en": "From"
+            }
+          },
+          "to": {
+            "title": "To",
+            "type": "string",
+            "format": "date",
+            "x-labels": {
+              "en": "To"
+            }
+          },
+          "periods": {
+            "title": "Periods",
+            "type": "array",
+            "items": {
+              "type": "object",
+              "properties": {
+                "start": {
+                  "title": "Start",
+                  "type": "string",
+                  "format": "date",
+                  "x-labels": {
+                    "en": "Start"
+                  }
+                },
+                "end": {
+                  "title": "End",
+                  "type": "string",
+                  "format": "date",
+                  "x-labels": {
+                    "en": "End"
+                  }
+                },
+                "status": {
+                  "title": "Status",
+                  "enum": [
+                    "open",
+                    "filed",
+                    "amended"
+                  ],
+                  "x-labels": {
+                    "en": "Status"
+                  }
+                },
+                "next": {
+                  "title": "Next",
+                  "enum": [
+                    "none",
+                    "file",
+                    "amend"
+                  ],
+                  "x-labels": {
+                    "en": "Next"
+                  }
+                },
+                "checks": {
+                  "title": "Checks",
+                  "type": "array",
+                  "items": {
+                    "type": "object",
+                    "properties": {
+                      "code": {
+                        "title": "Code",
+                        "type": "string",
+                        "x-labels": {
+                          "en": "Code"
+                        }
+                      },
+                      "labels": {
+                        "title": "Labels",
+                        "type": "object",
+                        "additionalProperties": {
+                          "type": "string"
+                        },
+                        "x-labels": {
+                          "en": "Labels"
+                        }
+                      },
+                      "declared": {
+                        "title": "Declared",
+                        "type": "number",
+                        "x-labels": {
+                          "en": "Declared"
+                        }
+                      },
+                      "filed": {
+                        "title": "Filed",
+                        "type": [
+                          "number",
+                          "null"
+                        ],
+                        "x-labels": {
+                          "en": "Filed"
+                        }
+                      },
+                      "booked": {
+                        "title": "Booked",
+                        "type": "number",
+                        "x-labels": {
+                          "en": "Booked"
+                        }
+                      },
+                      "ledger": {
+                        "title": "Ledger",
+                        "type": [
+                          "number",
+                          "null"
+                        ],
+                        "x-labels": {
+                          "en": "Ledger"
+                        }
+                      },
+                      "boxDifference": {
+                        "title": "Box difference",
+                        "type": "number",
+                        "x-labels": {
+                          "en": "Box difference"
+                        }
+                      },
+                      "ledgerDifference": {
+                        "title": "Ledger difference",
+                        "type": [
+                          "number",
+                          "null"
+                        ],
+                        "x-labels": {
+                          "en": "Ledger difference"
+                        }
+                      },
+                      "allowance": {
+                        "title": "Allowance",
+                        "type": "number",
+                        "x-labels": {
+                          "en": "Allowance"
+                        }
+                      },
+                      "reconciles": {
+                        "title": "Reconciles",
+                        "type": "boolean",
+                        "x-labels": {
+                          "en": "Reconciles"
+                        }
+                      }
+                    },
+                    "required": [
+                      "code",
+                      "labels",
+                      "declared",
+                      "filed",
+                      "booked",
+                      "ledger",
+                      "boxDifference",
+                      "ledgerDifference",
+                      "allowance",
+                      "reconciles"
+                    ],
+                    "additionalProperties": false
+                  },
+                  "x-labels": {
+                    "en": "Checks"
+                  }
+                }
+              },
+              "required": [
+                "start",
+                "end",
+                "status",
+                "next",
+                "checks"
+              ],
+              "additionalProperties": false
+            },
+            "x-labels": {
+              "en": "Periods"
+            }
+          },
+          "totals": {
+            "title": "Totals",
+            "type": "array",
+            "items": {
+              "type": "object",
+              "properties": {
+                "code": {
+                  "title": "Code",
+                  "type": "string",
+                  "x-labels": {
+                    "en": "Code"
+                  }
+                },
+                "declared": {
+                  "title": "Declared",
+                  "type": "number",
+                  "x-labels": {
+                    "en": "Declared"
+                  }
+                },
+                "filed": {
+                  "title": "Filed",
+                  "type": "number",
+                  "x-labels": {
+                    "en": "Filed"
+                  }
+                },
+                "booked": {
+                  "title": "Booked",
+                  "type": "number",
+                  "x-labels": {
+                    "en": "Booked"
+                  }
+                },
+                "ledger": {
+                  "title": "Ledger",
+                  "type": [
+                    "number",
+                    "null"
+                  ],
+                  "x-labels": {
+                    "en": "Ledger"
+                  }
+                }
+              },
+              "required": [
+                "code",
+                "declared",
+                "filed",
+                "booked",
+                "ledger"
+              ],
+              "additionalProperties": false
+            },
+            "x-labels": {
+              "en": "Totals"
+            }
+          },
+          "accounts": {
+            "title": "Accounts",
+            "type": "array",
+            "items": {
+              "type": "object",
+              "properties": {
+                "code": {
+                  "title": "Code",
+                  "type": "string",
+                  "x-labels": {
+                    "en": "Code"
+                  }
+                },
+                "accounts": {
+                  "title": "Accounts",
+                  "type": "array",
+                  "items": {
+                    "type": "string"
+                  },
+                  "x-labels": {
+                    "en": "Accounts"
+                  }
+                },
+                "sign": {
+                  "title": "Sign",
+                  "type": "number",
+                  "x-labels": {
+                    "en": "Sign"
+                  }
+                },
+                "opening": {
+                  "title": "Opening",
+                  "type": "number",
+                  "x-labels": {
+                    "en": "Opening"
+                  }
+                },
+                "movement": {
+                  "title": "Movement",
+                  "type": [
+                    "number",
+                    "null"
+                  ],
+                  "x-labels": {
+                    "en": "Movement"
+                  }
+                },
+                "settlements": {
+                  "title": "Settlements",
+                  "type": [
+                    "number",
+                    "null"
+                  ],
+                  "x-labels": {
+                    "en": "Settlements"
+                  }
+                },
+                "closing": {
+                  "title": "Closing",
+                  "type": "number",
+                  "x-labels": {
+                    "en": "Closing"
+                  }
+                },
+                "ledger": {
+                  "title": "Ledger",
+                  "type": [
+                    "number",
+                    "null"
+                  ],
+                  "x-labels": {
+                    "en": "Ledger"
+                  }
+                },
+                "taxDateDifference": {
+                  "title": "Tax date difference",
+                  "type": [
+                    "number",
+                    "null"
+                  ],
+                  "x-labels": {
+                    "en": "Tax date difference"
+                  }
+                }
+              },
+              "required": [
+                "code",
+                "accounts",
+                "sign",
+                "opening",
+                "movement",
+                "settlements",
+                "closing",
+                "ledger",
+                "taxDateDifference"
+              ],
+              "additionalProperties": false
+            },
+            "x-labels": {
+              "en": "Accounts"
+            }
+          },
+          "reconciles": {
+            "title": "Reconciles",
+            "type": "boolean",
+            "x-labels": {
+              "en": "Reconciles"
+            }
+          },
+          "warnings": {
+            "title": "Warnings",
+            "type": "array",
+            "items": {
+              "type": "object",
+              "properties": {
+                "code": {
+                  "title": "Code",
+                  "type": "string",
+                  "x-labels": {
+                    "en": "Code"
+                  }
+                },
+                "message": {
+                  "title": "Message",
+                  "type": "string",
+                  "x-labels": {
+                    "en": "Message"
+                  }
+                },
+                "field": {
+                  "title": "Field",
+                  "type": [
+                    "string",
+                    "null"
+                  ],
+                  "default": null,
+                  "x-labels": {
+                    "en": "Field"
+                  }
+                },
+                "rule": {
+                  "title": "Rule",
+                  "type": [
+                    "string",
+                    "null"
+                  ],
+                  "default": null,
+                  "x-labels": {
+                    "en": "Rule"
+                  }
+                },
+                "suggestion": {
+                  "title": "Suggestion",
+                  "type": [
+                    "object",
+                    "null"
+                  ],
+                  "properties": {
+                    "command": {
+                      "title": "Command",
+                      "type": "string",
+                      "x-labels": {
+                        "en": "Command"
+                      }
+                    },
+                    "reason": {
+                      "title": "Reason",
+                      "type": "string",
+                      "x-labels": {
+                        "en": "Reason"
+                      }
+                    }
+                  },
+                  "required": [
+                    "command",
+                    "reason"
+                  ],
+                  "additionalProperties": false,
+                  "default": null,
+                  "x-labels": {
+                    "en": "Suggestion"
+                  }
+                },
+                "args": {
+                  "title": "Args",
+                  "type": [
+                    "object",
+                    "null"
+                  ],
+                  "additionalProperties": {
+                    "type": "string"
+                  },
+                  "default": null,
+                  "x-labels": {
+                    "en": "Args"
+                  }
+                }
+              },
+              "required": [
+                "code",
+                "message",
+                "field",
+                "rule",
+                "suggestion",
+                "args"
+              ],
+              "additionalProperties": false
+            },
+            "x-labels": {
+              "en": "Warnings"
+            }
+          }
+        },
+        "required": [
+          "returnCode",
+          "returnLabels",
+          "from",
+          "to",
+          "periods",
+          "totals",
+          "accounts",
+          "reconciles",
+          "warnings"
         ],
         "additionalProperties": false
       },
