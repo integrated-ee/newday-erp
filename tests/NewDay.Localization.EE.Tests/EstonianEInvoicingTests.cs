@@ -4,6 +4,7 @@ using System.Text;
 using NewDay.Kernel;
 using NewDay.Kernel.Testing;
 using NewDay.Localization.EU;
+using NewDay.Modules.Banking;
 using NewDay.Modules.Documents;
 using NewDay.Modules.EInvoicing;
 using NewDay.Modules.Finance;
@@ -36,8 +37,11 @@ public sealed class EstonianEInvoicingTests
 
     private static CancellationToken Ct => TestContext.Current.CancellationToken;
 
+    /// <summary>Demo OÜ's bank account, the account its e-arve pays to (spec e-invoice-channel-seams decision 30, E-ARVE-02).</summary>
+    private const string Iban = "EE382200221020145685";
+
     private static IModule[] Modules() =>
-        [new FinanceModule(), new SalesModule(), new PaymentsModule(), new PurchasingModule(), new DocumentsModule(), new EInvoicingModule(), new EuLocalizationModule(), new EstonianLocalizationModule()];
+        [new FinanceModule(), new SalesModule(), new PaymentsModule(), new PurchasingModule(), new BankModule(), new DocumentsModule(), new EInvoicingModule(), new EuLocalizationModule(), new EstonianLocalizationModule()];
 
     private static Guid Id() => Guid.NewGuid();
 
@@ -89,8 +93,13 @@ public sealed class EstonianEInvoicingTests
             new SetCompanyDocumentProfile(Id(), DocumentLanguages.Et),
             new CreateCustomer(Id(), AcmeAtDemo, "Acme OÜ", EstonianPostingGroups.Domestic, 14, "10000001", "EE100000001", "Tartu mnt 1, Tallinn", VatTreatment: global::NewDay.Modules.Finance.PartyVatTreatment.Domestic),
             new SetUpEInvoicing(Id(), EstonianOperator.ChannelCode, EArveFormat.FormatCode, AutoSend: false));
-        // #282: the seller's VAT number is set by a person signed in just now (step-up, #282 review).
-        Given(kernel, Seller with { SignedInAt = clock.GetUtcNow() }, new SetCompanyDetails(Id(), "Demo OÜ", "12345678", "EE123456780", new PostalAddress("Narva mnt 5", PostalCode: "10117", City: "Tallinn")));
+        // #282: the seller's VAT number is set by a person signed in just now (step-up, #282 review). Its bank account is
+        // the one e-arve pays to: without it e-invoice.send is refused (e-invoice-channel-seams decision 30, E-ARVE-02).
+        Given(
+            kernel,
+            Seller with { SignedInAt = clock.GetUtcNow() },
+            new CreateBankAccount(Id(), "LHV", "LHV Pank", Iban, EstonianAccounts.Bank, null, "LHVBEE22"),
+            new SetCompanyDetails(Id(), "Demo OÜ", "12345678", "EE123456780", new PostalAddress("Narva mnt 5", PostalCode: "10117", City: "Tallinn"), BankAccounts: [Iban]));
         Given(
             kernel,
             Buyer,
@@ -123,12 +132,18 @@ public sealed class EstonianEInvoicingTests
 
         var outcome = Assert.Single(await inbound.PollAsync(Buyer.Company, Ct));
 
-        Assert.Equal(EInvoiceOutcomeKind.Received, outcome.Kind);
+        // Received with the two address problems below, so it needs attention (until #503).
+        Assert.Equal(EInvoiceOutcomeKind.NeedsAttention, outcome.Kind);
         var received = (EInvoiceReceived)Assert.Single(kernel.Log, e => e.Event is EInvoiceReceived).Event;
         Assert.Equal(EArveFormat.FormatCode, received.Format);
         Assert.Equal(("12345678", "SI-1", 434.00m), (received.Invoice!.Seller.RegistrationNumber, received.Invoice.Number, received.Invoice.Totals.Payable));
         Assert.Equal(DemoAtAcme, received.VendorId);
-        Assert.Empty(received.Problems);
+
+        // Until #503 gives the parties a city, e-arve leaves both one-line addresses out of the file (e-invoice-channel-seams
+        // decision 25), so the received invoice breaks exactly BR-08 and BR-10: the seller's and the buyer's postal address.
+        Assert.Equal(
+            new (string, string?, string?)[] { (EInvoiceErrors.BusinessRule, "BR-08", "invoice.seller.address"), (EInvoiceErrors.BusinessRule, "BR-10", "invoice.buyer.address") },
+            received.Problems.Select(p => (p.Code, p.Rule, p.Field)));
         Assert.NotNull(received.PdfSha256);
 
         var book = new PostPurchaseInvoice(
