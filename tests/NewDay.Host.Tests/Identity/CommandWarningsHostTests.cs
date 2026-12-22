@@ -117,7 +117,7 @@ public sealed class CommandWarningsHostTests(Postgres postgres) : IClassFixture<
             ownsHttpClient: true);
         try
         {
-            return await McpClient.CreateAsync(transport, null, null, Ct);
+            return await McpClient.CreateAsync(transport, McpTestOptions.Client(), null, Ct);
         }
         catch
         {

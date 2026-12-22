@@ -1,5 +1,6 @@
 using System.Collections.Concurrent;
 using System.Globalization;
+using System.Runtime.CompilerServices;
 using System.Text;
 using System.Text.Json;
 using System.Text.Json.Nodes;
@@ -10,7 +11,7 @@ using Microsoft.AspNetCore.TestHost;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.FileProviders;
 using Microsoft.Extensions.Hosting;
-using Microsoft.Extensions.Logging.Abstractions;
+using Microsoft.Extensions.Logging;
 using ModelContextProtocol.Client;
 using ModelContextProtocol.Protocol;
 using NewDay.Contracts.Tests.Toy;
@@ -256,19 +257,45 @@ public sealed class FakeHostEnvironment(string environmentName) : IHostEnvironme
 /// <summary>A real MCP client (official C# SDK, Streamable HTTP) connected to the test server.</summary>
 public sealed class McpTestClient : IAsyncDisposable
 {
+    // One log per host: the server's warnings and errors and its MCP SDK's information, for a failed connection (#394).
+    private static readonly ConditionalWeakTable<WebApplication, ConnectionLog> s_logs = new();
+
     // The transport owns the TestServer HttpClient and disposes it.
     private readonly HttpClientTransport _transport;
+    private readonly ILoggerFactory _clientLogs;
 
-    private McpTestClient(HttpClientTransport transport, McpClient client)
+    private McpTestClient(HttpClientTransport transport, McpClient client, ILoggerFactory clientLogs)
     {
         _transport = transport;
         Client = client;
+        _clientLogs = clientLogs;
     }
 
     public McpClient Client { get; }
 
+    /// <summary>
+    /// The options the test clients connect with (#394). The SDK opens a connection with server/discover (protocol
+    /// revision 2026-07-28) and by default gives up on it after 5 s (<see cref="McpClientOptions.DiscoverProbeTimeout"/>),
+    /// taking the server for one that needs the older initialize handshake. Our server answers server/discover, but a
+    /// cold host under a loaded test run could take longer than 5 s to answer the first request. The SDK's fallback then
+    /// connected on the older revision, or failed the connection: "Streamable HTTP POST response completed without a
+    /// reply to request with ID: 1" when the probe was cancelled while its answer was being read (TestServer fails the
+    /// cancelled read with an IOException, which the SDK takes for a dropped stream), or "The MCP-Protocol-Version header
+    /// value '2026-07-28' does not match body params.protocolVersion value '2025-11-25'" when the answer was read just
+    /// after the timeout (the fallback's initialize request kept the newer revision's header). Without the probe timeout
+    /// the client waits for the answer, within the SDK's initialization timeout (60 s).
+    /// </summary>
+    public static McpClientOptions Options() => new() { DiscoverProbeTimeout = Timeout.InfiniteTimeSpan };
+
     public static async Task<McpTestClient> ConnectAsync(WebApplication app)
     {
+        var log = s_logs.GetValue(app, static host =>
+        {
+            var hostLog = new ConnectionLog();
+            host.Services.GetRequiredService<ILoggerFactory>().AddProvider(hostLog);
+            return hostLog;
+        });
+        var clientLogs = new LoggerFactory([log]);
         var http = app.GetTestClient();
         var transport = new HttpClientTransport(
             new HttpClientTransportOptions
@@ -277,17 +304,25 @@ public sealed class McpTestClient : IAsyncDisposable
                 TransportMode = HttpTransportMode.StreamableHttp,
             },
             http,
-            NullLoggerFactory.Instance,
+            clientLogs,
             ownsHttpClient: true);
         try
         {
-            var client = await McpClient.CreateAsync(transport, null, null, ToyHost.Ct);
-            return new McpTestClient(transport, client);
+            var client = await McpClient.CreateAsync(transport, Options(), clientLogs, ToyHost.Ct);
+            return new McpTestClient(transport, client, clientLogs);
         }
-        catch
+        catch (Exception e)
         {
             await transport.DisposeAsync();
-            throw;
+            clientLogs.Dispose();
+            if (e is OperationCanceledException && ToyHost.Ct.IsCancellationRequested)
+            {
+                throw;
+            }
+
+            throw new InvalidOperationException(
+                $"The MCP test client could not connect: {e.Message}{Environment.NewLine}The host's and the client's log:{Environment.NewLine}{log}",
+                e);
         }
     }
 
@@ -323,5 +358,50 @@ public sealed class McpTestClient : IAsyncDisposable
     {
         await Client.DisposeAsync();
         await _transport.DisposeAsync();
+        _clientLogs.Dispose();
+    }
+
+    /// <summary>
+    /// Warnings and errors, with their exceptions, and the MCP SDK's information: the client's (the SDK logs a failed
+    /// connection) and the host's (what the server made of the request).
+    /// </summary>
+    private sealed class ConnectionLog : ILoggerProvider
+    {
+        private readonly ConcurrentQueue<string> _entries = new();
+
+        public ILogger CreateLogger(string categoryName) => new Logger(this, categoryName);
+
+        public override string ToString() => string.Join(Environment.NewLine, _entries);
+
+        public void Dispose()
+        {
+        }
+
+        private sealed class Logger(ConnectionLog log, string category) : ILogger
+        {
+            public IDisposable? BeginScope<TState>(TState state)
+                where TState : notnull => null;
+
+            public bool IsEnabled(LogLevel logLevel) =>
+                logLevel >= LogLevel.Warning
+                || (logLevel >= LogLevel.Information && category.StartsWith("ModelContextProtocol", StringComparison.Ordinal));
+
+            public void Log<TState>(LogLevel logLevel, EventId eventId, TState state, Exception? exception, Func<TState, Exception?, string> formatter)
+            {
+                if (!IsEnabled(logLevel))
+                {
+                    return;
+                }
+
+                // TestServer has no request body size limit to apply; routing warns so on every request.
+                var message = formatter(state, exception);
+                if (!message.Contains("IHttpMaxRequestBodySizeFeature", StringComparison.Ordinal))
+                {
+                    log._entries.Enqueue(string.Create(
+                        CultureInfo.InvariantCulture,
+                        $"{DateTimeOffset.UtcNow:HH:mm:ss.fff} {logLevel} {category}: {message}{(exception is null ? string.Empty : Environment.NewLine + exception)}"));
+                }
+            }
+        }
     }
 }

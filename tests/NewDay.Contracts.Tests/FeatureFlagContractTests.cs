@@ -513,7 +513,7 @@ public sealed class FeatureFlagTenantHostTests(FeatureFlagPostgres postgres) : I
             ownsHttpClient: true);
         await using (transport)
         {
-            await using var client = await McpClient.CreateAsync(transport, null, null, Ct);
+            await using var client = await McpClient.CreateAsync(transport, McpTestClient.Options(), null, Ct);
             return [.. (await client.ListToolsAsync(new ListToolsRequestParams(), Ct)).Tools.Select(t => t.Name)];
         }
     }
