@@ -37,7 +37,7 @@ public sealed class ReturnedShareTests(ManufacturingPostgres postgres) : IClassF
     [MemberData(nameof(Cases))]
     public async Task What_costing_changes_on_a_purchase_return_is_the_vendors(string history, string costing)
     {
-        // [SCENARIO] MF112 and OR207 to OR213, by the names in ReturnedShareKit.Histories.
+        // [SCENARIO] MF112, OR207 to OR213 and OR215, by the names in ReturnedShareKit.Histories.
         var given = Histories[history]();
         var outcome = await RunAsync(given, Enum.Parse<Costing>(costing), postgres);
 

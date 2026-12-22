@@ -92,13 +92,36 @@ public sealed class ReturnedShareOldBooksTests(ManufacturingPostgres postgres) :
                 throw new ArgumentOutOfRangeException(nameof(item), item, null);
         }
 
-        async Task<Books> StepAsync(params Command[] commands)
-        {
-            var before = (await kernel.ReadJournalAsync(Ct)).Count;
-            await ExecuteAsync(kernel, commands);
-            await CostAsync(kernel);
-            return Changed([.. (await kernel.ReadJournalAsync(Ct)).Select(e => e.Entry)], before, item);
-        }
+        Task<Books> StepAsync(params Command[] commands) => ReturnedShareOldBooksTests.StepAsync(kernel, item, commands);
+    }
+
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task OR216_when_one_of_two_freights_is_credited_the_newest_share_goes_first(bool oldAmountFirst)
+    {
+        // [SCENARIO] OR216. The return has 1.50 on 4000 from before the change and gets 3.00 of a freight of 10.00 on 4020.
+        var database = await LoadAsync(postgres, "ReturnedShare", Fixture);
+        await using var kernel = await PostgresKernel.CreateAsync(database, TestModules(), new PostgresKernelOptions { Time = new FixedClock(ClockNow) }, Ct);
+        await StepAsync(kernel, Twice);
+        Assert.Equal(new Books(0m, 3.00m, 0m, 0m, 24.50m), await StepAsync(kernel, Twice, Freight(amount: 10.00m, line: LineOf(Twice))));
+
+        var (first, second) = oldAmountFirst ? (5.00m, 10.00m) : (10.00m, 5.00m);
+        Assert.Equal(
+            oldAmountFirst ? new Books(0m, -1.50m, 0m, 0m, 21.00m) : new Books(0m, -3.00m, 0m, 0m, 17.50m),
+            await StepAsync(kernel, Twice, Credit(LineOf(Twice), first)));
+        Assert.Equal(
+            oldAmountFirst ? new Books(-1.50m, -1.50m, 0m, 0m, 14.00m) : new Books(-1.50m, 0m, 0m, 0m, 14.00m),
+            await StepAsync(kernel, Twice, Credit(LineOf(Twice), second)));
+    }
+
+    /// <summary>Runs the commands, gives every event to new workers, and returns what that changed.</summary>
+    private static async Task<Books> StepAsync(PostgresKernel kernel, string item, params Command[] commands)
+    {
+        var before = (await kernel.ReadJournalAsync(Ct)).Count;
+        await ExecuteAsync(kernel, commands);
+        await CostAsync(kernel);
+        return Changed([.. (await kernel.ReadJournalAsync(Ct)).Select(e => e.Entry)], before, item);
     }
 
     private static int LineOf(string item) => Array.IndexOf(Lines, item) + 1;

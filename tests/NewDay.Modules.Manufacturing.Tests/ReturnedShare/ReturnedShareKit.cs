@@ -77,6 +77,10 @@ internal static class ReturnedShareKit
             [new ReversePurchaseReceipt(Id(), "GR-5", Nov(5))], new(8.00m, 0m, 0m, 0m, 6.00m)),
 
         // 3 at 1.00 and 1 at 100.00, 1 issued at 25.75: the return of the 100.00 finds only 77.25.
+        // FIFO: the 100.00 is the layer's cost, so costing clears the 22.75 the posting put on 4000. Freight on it is all the return's.
+        ["a return capped when it is posted"] = () => Capped([Return(V1, "GR-5", 1m, 2)], new(0m, 0m, 0m, 0m, 2.00m)),
+        ["a return capped when it is posted, return reversed"] = () => Capped([Return(V1, "GR-5", 1m, 2), Undo()], new(0m, 0m, 0m, 0m, 102.00m)),
+        ["a return capped when it is posted, freight"] = () => Capped([Return(V1, "GR-5", 1m, 2), Freight(line: 2)], new(0m, 5.00m, 0m, 0m, 2.00m)),
         ["average: a return capped when it is posted"] = () => new(CostingMethod.Average, Dear(), [Return(V1, "GR-5", 1m, 2)], new(-22.75m, 0m, 0m, 0m, 0m)),
     };
 
@@ -99,7 +103,7 @@ internal static class ReturnedShareKit
 
     public static Command Freight(string receipt = "GR-5", decimal amount = 5.00m, int line = 1) => ChargeInvoice(V4, $"F-{Guid.NewGuid():N}"[..12], Nov(5), receipt, line, amount);
 
-    public static Command Credit(int line = 1) => ChargeCredit(V4, $"FC-{line}", Nov(14), "GR-5", line, 5.00m);
+    public static Command Credit(int line = 1, decimal amount = 5.00m) => ChargeCredit(V4, $"FC-{line}-{amount:0}", Nov(14), "GR-5", line, amount);
 
     /// <summary>V1 invoices goods of GR-5 at 2.50 instead of 2.00.</summary>
     public static Command Invoice(decimal quantity, int line = 1) => MatchInvoice(V1, $"A-{line}", Nov(5), "GR-5", line, quantity, 2.50m);
@@ -109,6 +113,8 @@ internal static class ReturnedShareKit
     private static History Average(Command[] then, Books expected) => new(CostingMethod.Average, FromV1(), then, expected);
 
     private static History Emptied(Command[] then, Books expected) => new(CostingMethod.Fifo, [.. FromV1(), .. FromV3(), StockOut(Nov(4), Plant, ILine(Goods1, 12m))], then, expected);
+
+    private static History Capped(Command[] then, Books expected) => new(CostingMethod.Fifo, Dear(), then, expected);
 
     // --- running one ------------------------------------------------------------------------------------------------------------
 
