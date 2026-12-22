@@ -44,8 +44,9 @@ public enum ValidatorMode
 
 /// <summary>
 /// Thrown by a hook (such as a WebAssembly defaulter, provider or sync reactor) to refuse the current command with a
-/// typed error (e.g. <c>plugin.fuel-exhausted</c>, <c>plugin.trap</c>). The kernel catches it in <c>PlanRunner</c> and
-/// refuses the step while keeping its recorded reads.
+/// typed error (e.g. <c>plugin.fuel-exhausted</c>, <c>plugin.trap</c>), and by the kernel for a provider that did not keep
+/// the earlier answers (<see cref="KernelErrorCodes.ProviderDroppedAnswer"/>). The kernel catches it in <c>PlanRunner</c>
+/// and refuses the step while keeping its recorded reads.
 /// </summary>
 public sealed class HookRefusedException : Exception
 {
@@ -148,10 +149,11 @@ public sealed class ProviderSlot<TRequest, TResult>
     // The result check of a decision rule (docs/specs/rule-bindings.md decision 7); null when none is declared.
     private readonly Func<TRequest, TResult, string?>? _check;
 
-    // What a chained provider must keep of the answer it was given (docs/specs/slice-4/period-close.md erratum #909).
-    private readonly Func<TResult, TResult, string?>? _keeps;
+    // What every later provider must keep of an answer (docs/specs/slice-4/period-close.md erratum #909); null when a
+    // provider may replace the whole answer.
+    private readonly Func<TResult, IEnumerable<KeptAnswer>>? _keeps;
 
-    private ProviderSlot(string name, SlotMode mode, Func<TRequest, TResult>? initial, Func<TRequest, TResult, string?>? check, Func<TResult, TResult, string?>? keeps)
+    private ProviderSlot(string name, SlotMode mode, Func<TRequest, TResult>? initial, Func<TRequest, TResult, string?>? check, Func<TResult, IEnumerable<KeptAnswer>>? keeps)
     {
         _keeps = keeps;
         _check = check;
@@ -171,7 +173,7 @@ public sealed class ProviderSlot<TRequest, TResult>
     /// <summary>How providers combine.</summary>
     public SlotMode Mode { get; }
 
-    internal static ProviderSlot<TRequest, TResult> Create(string name, SlotMode mode, Func<TRequest, TResult>? initial, Func<TRequest, TResult, string?>? check = null, Func<TResult, TResult, string?>? keeps = null) =>
+    internal static ProviderSlot<TRequest, TResult> Create(string name, SlotMode mode, Func<TRequest, TResult>? initial, Func<TRequest, TResult, string?>? check = null, Func<TResult, IEnumerable<KeptAnswer>>? keeps = null) =>
         new(name, mode, initial, check, keeps);
 
     /// <summary>
@@ -191,7 +193,16 @@ public sealed class ProviderSlot<TRequest, TResult>
     /// </summary>
     /// <param name="previous">The answer the provider was given.</param>
     /// <param name="result">The provider's result.</param>
-    public string? CheckKept(TResult previous, TResult result) => throw new NotImplementedException("#909");
+    public string? CheckKept(TResult previous, TResult result) => Dropped(KeptOf(previous), result);
+
+    /// <summary>
+    /// What the later providers must keep of <paramref name="answer"/>, copied out of it: the kernel takes it before a
+    /// provider's step, so it is still there when the provider changes the answer in place. None for null.
+    /// </summary>
+    internal IReadOnlyList<KeptAnswer> KeptOf(TResult answer) => _keeps is null || answer is null ? [] : [.. _keeps(answer)];
+
+    /// <summary><see cref="CheckKept"/> with what was to be kept taken before the step.</summary>
+    internal string? Dropped(IReadOnlyList<KeptAnswer> kept, TResult result) => kept.Count == 0 ? null : KeptAnswer.Problem(kept, KeptOf(result));
 
     /// <summary>The starting value of a chained slot.</summary>
     /// <param name="request">The request.</param>
@@ -200,6 +211,47 @@ public sealed class ProviderSlot<TRequest, TResult>
 
     /// <inheritdoc />
     public override string ToString() => Name;
+}
+
+/// <summary>
+/// One thing an answer of a chained slot reports that no later provider may take back (<see cref="ProviderSlot.Chained"/>),
+/// e.g. a close blocker. Several with one name are several.
+/// </summary>
+/// <param name="Name">What is reported, in English: the refusal names it.</param>
+/// <param name="Weight">How strong it is, where a report can be weakened (a hard blocker made a warning); a higher one is stronger.</param>
+public sealed record KeptAnswer(string Name, int Weight = 0)
+{
+    /// <summary>The most missing or weaker answers a refusal names.</summary>
+    private const int MaxNamed = 5;
+
+    /// <summary>Errors that must stay, each by its code and field; the text may change.</summary>
+    /// <param name="errors">The errors; null for none.</param>
+    public static IEnumerable<KeptAnswer> OfErrors(IEnumerable<TypedError>? errors) =>
+        (errors ?? []).Select(e => new KeptAnswer(e.Field is null ? e.Code : $"{e.Code} ({e.Field})"));
+
+    /// <summary>What of <paramref name="kept"/> is missing or weaker in <paramref name="now"/>, in English; null when nothing is.</summary>
+    internal static string? Problem(IReadOnlyList<KeptAnswer> kept, IReadOnlyList<KeptAnswer> now)
+    {
+        // Of one name there must be as many as before, each at least as strong: the strongest is compared with the strongest.
+        var left = now
+            .GroupBy(a => a.Name, StringComparer.Ordinal)
+            .ToDictionary(g => g.Key, g => new Queue<int>(g.Select(a => a.Weight).OrderDescending()), StringComparer.Ordinal);
+        var problems = new List<string>();
+        foreach (var answer in kept.OrderByDescending(a => a.Weight))
+        {
+            if (!left.TryGetValue(answer.Name, out var weights) || !weights.TryDequeue(out var weight))
+            {
+                problems.Add(answer.Name + " is missing");
+            }
+            else if (weight < answer.Weight)
+            {
+                problems.Add(answer.Name + " is weaker");
+            }
+        }
+
+        return problems.Count == 0 ? null
+            : string.Join(", ", problems.Take(MaxNamed)) + (problems.Count > MaxNamed ? FormattableString.Invariant($" and {problems.Count - MaxNamed} more") : "") + ".";
+    }
 }
 
 /// <summary>Declares provider slots.</summary>
@@ -222,10 +274,11 @@ public static class ProviderSlot
     /// otherwise the problem in English. Never applied to <paramref name="initial"/>.
     /// </param>
     /// <param name="keeps">
-    /// Optional: what every provider must keep of the answer before it, for a slot whose answers protect something. Gets
-    /// the answer before and after the step; null when all is kept, otherwise what is missing or weaker, in English.
+    /// Optional, for a slot whose answers protect something: what an answer reports that every later provider must keep. The
+    /// kernel compares it after each provider's step and refuses with <see cref="KernelErrorCodes.ProviderDroppedAnswer"/>
+    /// when something is missing or weaker. Left out, a provider may replace the answer.
     /// </param>
-    public static ProviderSlot<TRequest, TResult> Chained<TRequest, TResult>(string name, Func<TRequest, TResult> initial, Func<TRequest, TResult, string?>? check = null, Func<TResult, TResult, string?>? keeps = null) =>
+    public static ProviderSlot<TRequest, TResult> Chained<TRequest, TResult>(string name, Func<TRequest, TResult> initial, Func<TRequest, TResult, string?>? check = null, Func<TResult, IEnumerable<KeptAnswer>>? keeps = null) =>
         ProviderSlot<TRequest, TResult>.Create(name, SlotMode.Chained, initial ?? throw new ArgumentNullException(nameof(initial)), check, keeps);
 }
 
@@ -245,7 +298,11 @@ public interface IProvider<in TRequest, out TResult>
 /// <typeparam name="TResult">The slot's result type.</typeparam>
 public interface IChainedProvider<in TRequest, TResult>
 {
-    /// <summary>Refines the result so far.</summary>
+    /// <summary>
+    /// Refines the result so far. In a slot that keeps the earlier answers
+    /// (<see cref="ProviderSlot{TRequest, TResult}.KeepsEarlierAnswers"/>) the result has everything
+    /// <paramref name="previous"/> reports; otherwise the kernel refuses the command.
+    /// </summary>
     /// <param name="request">The request.</param>
     /// <param name="previous">The result of the previous provider, or the slot's initial value.</param>
     /// <param name="reads">The read context of the command being decided.</param>

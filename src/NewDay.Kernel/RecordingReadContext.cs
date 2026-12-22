@@ -191,13 +191,28 @@ public sealed class RecordingReadContext : IReadContext
         }
 
         var result = slot.Initial(request);
-        foreach (var provider in providers)
+        for (var i = 0; i < providers.Count; i++)
         {
-            result = ((IChainedProvider<TRequest, TResult>)provider).Provide(request, result, this);
+            // Taken before the step: a provider may change the answer it is given in place (period-close erratum #909).
+            var kept = slot.KeptOf(result);
+            var answer = ((IChainedProvider<TRequest, TResult>)providers[i]).Provide(request, result, this);
+            if (slot.Dropped(kept, answer) is { } problem)
+            {
+                throw new HookRefusedException(DroppedAnswer(slot.Name, _catalog.SlotProviderModule(slot.Name, i), problem));
+            }
+
+            // In such a slot no answer is the empty one, for the next provider and for whoever asked.
+            result = answer is null && slot.KeepsEarlierAnswers ? slot.Initial(request) : answer;
         }
 
         return result;
     }
+
+    private static TypedError DroppedAnswer(string slot, string module, string problem) => new(
+        KernelErrorCodes.ProviderDroppedAnswer,
+        $"The module {module} removed or weakened what another module reported ({slot}): {problem}",
+        rule: "earlier-answers-kept",
+        args: ErrorArgs.Of(("slot", slot), ("provider", module), ("problem", problem)));
 
     /// <inheritdoc />
     /// <remarks>

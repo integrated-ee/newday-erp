@@ -210,7 +210,7 @@ Spec [invoice-logo-and-address](../../specs/invoice-logo-and-address.md), increm
 - The `sales-invoice` record (`SalesInvoiceView`) carries `dueDateRule` (`[Hidden]`, last member), the posted event's
   `dueDateRule`, so the web shows *Due date rule: {title}* under the due date without a second call
   ([spec](../../specs/reservation-due-date-numbering-rules.md) Model §4, RDN58b, #626).
-- Declares `SalesSlots.ShipmentMatch` (chained from null; Orders provides it) and the lookup names
+- Declares `SalesSlots.ShipmentMatch` (chained from null; Orders provides it, a later provider keeps its errors, #909) and the lookup names
   `sales-shipment-to-invoice` and `sales-shipment-line-to-invoice`, which Orders registers.
 
 - Asks Finance's decision rule `finance.due-date` (`DueDates.Decide`) for an invoice posted without a due date (#549).

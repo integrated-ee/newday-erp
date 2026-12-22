@@ -275,7 +275,12 @@ Hook interfaces (`Hooks.cs`): `ICommandHandler<T>`, `ICommandDefaulter<T>`, `ICo
 (returns a `Contribution`: events, journal entries, errors and, since manufacturing M4 (#523, erratum E65), `Records`,
 versions of the contributing module's own records that the kernel saves and checks as a handler's), `IProvider<TReq,TRes>`, `IChainedProvider<TReq,TRes>`, `ISyncReactor<TEvent>`,
 `IAsyncReactor<TEvent>`. All but the async reactor must be pure. Provider slots: `ProviderSlot.Exclusive(name)` and
-`ProviderSlot.Chained(name, initial)`; slot names follow the contract name format. Slots declared here:
+`ProviderSlot.Chained(name, initial)`; slot names follow the contract name format. A chained slot whose answers protect
+something also gives `keeps` (#909): the `KeptAnswer(name, weight)`s an answer reports, which no later provider may take
+back or weaken (`KeepsEarlierAnswers`, `CheckKept`; `KeptAnswer.OfErrors` for errors by code and field). The kernel checks
+it after each step (`kernel.provider-dropped-answer`, see [Kernel](Kernel.md#extension-points)). Here `period.close-blockers`
+keeps every blocker, a hard one hard; `person-data.subjects` that the subject is a natural person, and every linked
+subject; `company.member` that a membership is revoked. Slots declared here:
 `PeriodSlots.CloseBlockers` (`period.close-blockers`), `PersonalDataSlots` (`person-data.subjects`,
 `person-data.retention`), `CompanyTime` (`company.time-zone`, `company.default-time-zone`), and `KernelSlots.CompanyMember`
 (`company.member`, chained from null, #140 A2): `CompanyMemberRequest(company, personId)` → `CompanyMembership(personId,

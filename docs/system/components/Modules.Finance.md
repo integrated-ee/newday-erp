@@ -275,7 +275,8 @@ inventory accounts (`NoDirectPosting`); Orders the accounts of its order posting
 invoiced with `NoDirectPosting`, #139). `account.update` refuses turning direct posting back on for a
 `NoDirectPosting` use, and Finance's setups refuse an account another module lists, both `account.in-use` (args
 `account`, `use`, `owner`). `NoDirectPosting` defaults to false; the owning module sets it (Inventory: true), so
-Finance knows no use names.
+Finance knows no use names. A later provider keeps every use and its `NoDirectPosting` (#909,
+[Kernel](Kernel.md#extension-points)).
 
 No finance command posts to the ledger. Corrections are new versions (master data) or a later dated row (rates);
 there is nothing to reverse.
@@ -359,7 +360,7 @@ Provider slots (all chained; the core default is shown):
 | `finance.tax-rate` (`TaxSlots.Rate`) | the category's rate row and report code | none today |
 | `finance.tax-reporting-date` (`TaxSlots.ReportingDate`) | the tax point | Localization.EE (VAT return) |
 | `finance.party-vat-treatment` (`TaxSlots.PartyTreatment`) | null | Localization.EU; asked by Tax returns |
-| `finance.party-numbers` (`PartySlots.Numbers`) | no problems | Localization.EE |
+| `finance.party-numbers` (`PartySlots.Numbers`) | no problems; a later provider keeps every problem (#909) | Localization.EE |
 | `finance.party-registration-number` (`PartySlots.RegistrationNumberForm`) | the trimmed number | Localization.EE |
 | `finance.company-bank-account` (`CompanyBankAccounts.Slot`) | null | Banking |
 | `company.default-time-zone` (`CompanyTimeZones.CountryDefault`) | null | Localization.EE |
