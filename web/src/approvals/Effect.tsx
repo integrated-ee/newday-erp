@@ -29,6 +29,23 @@ export const stepsRun = (steps: readonly EffectStep[], commandId: string): reado
 /** How many other requests the approval approves with this one (T44). */
 export const othersApproved = (run: readonly EffectStep[]): number => run.flatMap((step) => step.events).filter((event) => event.type === 'approval.approved').length;
 
+/**
+ * Where each step comes from that this request does not ask for itself: a reactor added it, or it runs because this request
+ * approves another one (RVA36). That one's commands, with what they add, run right after the command that approves it, up to
+ * the next command of this request.
+ */
+function originsOf(run: readonly EffectStep[], request: Approval): ('added' | 'other-request' | null)[] {
+  // A command whose content may not be seen has no id here (RVA10): then its name tells that it was asked for.
+  const asked = (step: EffectStep) => request.steps.some((s) => (s.commandId ? s.commandId === step.commandId : s.command === step.command));
+  let inAnother = false;
+  return run.map((step) => {
+    const own = asked(step);
+    const origin = own ? null : inAnother ? 'other-request' : 'added';
+    inAnother = (inAnother && !own) || othersApproved([step]) > 0;
+    return origin;
+  });
+}
+
 /** The records that are not there before the approval: those it creates, and what has a number it draws. */
 export function madeBy(steps: readonly EffectStep[]): (key: string) => boolean {
   const created = new Set(steps.flatMap((step) => step.records.filter((r) => Number(r.version) === 1).map((r) => r.record)));
@@ -54,15 +71,14 @@ export function EffectView({ effect, request, commandId }: { effect: ShownEffect
   const run = stepsRun(effect.steps, commandId);
   const cut = useCut(run.length, MOST.commands);
   const made = madeBy(effect.steps);
-  // A command whose content may not be seen has no id here (RVA10): then its name tells that it was asked for.
-  const asked = (step: EffectStep) => request.steps.some((s) => (s.commandId ? s.commandId === step.commandId : s.command === step.command));
+  const origins = originsOf(run, request);
   return (
     <>
       <p className="muted">{t('card.workedOut', { time: formatTime(effect.at, company.timeZone ?? undefined) })}</p>
       <WarningList variant="inline" warnings={effect.warnings.map(visibleProblem)} />
       {run.slice(0, cut.shown).map((step, i) => (
         <div key={i} className="effect-step" {...cut.item(i)}>
-          <StepRun step={step} added={!asked(step)} made={made} />
+          <StepRun step={step} origin={origins[i]!} made={made} />
         </div>
       ))}
       {cut.button}
@@ -83,7 +99,7 @@ interface Change {
   event: boolean;
 }
 
-function StepRun({ step, added, made }: { step: EffectStep; added: boolean; made: (key: string) => boolean }) {
+function StepRun({ step, origin, made }: { step: EffectStep; origin: 'added' | 'other-request' | null; made: (key: string) => boolean }) {
   const { t, locale } = useI18n();
   const { contracts, company, records, commandLabel } = useCard();
   const changes: Change[] = [
@@ -100,8 +116,9 @@ function StepRun({ step, added, made }: { step: EffectStep; added: boolean; made
   return (
     <>
       <h3 className="section-subtitle">
-        <bdi>{visible(commandLabel(step.command))}</bdi> {added && <Tag>{t('card.added')}</Tag>}
+        <bdi>{visible(commandLabel(step.command))}</bdi> {origin === 'added' && <Tag>{t('card.added')}</Tag>}
       </h3>
+      {origin === 'other-request' && <p className="muted">{t('card.fromOther')}</p>}
       {[...modules].map(([module, name]) => (
         <FromModule key={module} name={name} module={module} />
       ))}

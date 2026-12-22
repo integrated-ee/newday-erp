@@ -463,6 +463,7 @@ Names in braces are filled in. Existing texts are used where they exist: *Approv
 | T54 | Your version waits for another person. Until then the original waits too. | Sinu variant ootab teist inimest. Seni ootab ka algne taotlus. |
 | T55 | This request approves one of your own, or your agent's. Another person has to approve it. | See taotlus kinnitab sinu enda või sinu agendi taotluse. Selle peab kinnitama teine inimene. |
 | T56 | This comes from the module “{module}”. Its name and the names of its fields are the module's own. | See tuleb moodulist „{module}”. Nimetus ja väljade nimed on mooduli enda antud. |
+| T57 | Comes from another request that this one approves | Tuleb teisest taotlusest, mille see taotlus kinnitab |
 
 | Where | en | et |
 | --- | --- | --- |
@@ -578,6 +579,12 @@ The Estonian texts say *kinnitama* and never *heaks kiitma* (#887).
 - **RVA34.** When the request itself cannot be read, the page says *Could not load the request.* / *Taotlust ei õnnestunud
   laadida.*, with *Try again* and T30.
 - **RVA35.** The times in the queue are in the company's time zone, as on the card. They were in the browser's.
+- **RVA36.** A step that runs because the request approves another one has T57 in place of T11: a person asked for it, in that
+  request. It holds for that request's commands and for what they add. A step is known by its place: after the command that
+  approves the other request, up to the next command of this one. Which request it is and a link to it come with increment C.
+- **RVA37.** The UI metadata names in `messages.commands`, in every language, each internal command that a person can approve
+  (`ApproverOperation`, [invoice-logo-and-address](invoice-logo-and-address.md) erratum E2 of part B) and the operation that is the right
+  to it. No client can send them, so `commands` does not list them, but a card, a text or an error can name them.
 
 ## Known limits
 

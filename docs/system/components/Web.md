@@ -20,7 +20,7 @@
 [company-archive](../../specs/company-archive.md) (section 6, archived companies in the web),
 [sales-invoice-drafts](../../specs/sales-invoice-drafts.md) (section 6, *Save draft* and the field type `custom`),
 [standard-reports](../../specs/standard-reports.md) (section 5 and errata SRG1–SRG11, the VAT reconciliation page),
-[approval-review-card](../../specs/approval-review-card.md) (increment A2 and its errata RVA20–RVA35, the approval card),
+[approval-review-card](../../specs/approval-review-card.md) (increment A2 and its errata RVA20–RVA37, the approval card),
 [slice-1](../../specs/slice-1.md) (acceptance test).
 **ADRs:** [0004 web UI shell](../../adr/0004-web-ui-shell.md),
 [0005 record and explain UI](../../adr/0005-record-and-explain-ui.md),
@@ -424,7 +424,9 @@ decision 8a, E29–E33).
   attributes, ADR 0016); `text()` falls back to the other language.
 - Server texts (refusals, explain facts) use the message catalogue from `/contracts` (`src/i18n/serverText.ts`), with
   dates and decimals formatted per language (`src/format/`). An argument with fixed values is shown by the words the
-  catalogue has for its value (`errors[code].args`), in the form the sentence needs.
+  catalogue has for its value (`errors[code].args`), in the form the sentence needs. A command or a route operation is named by
+  its label (the session's `commandLabel`); one that nobody can send but somebody can approve has its label in
+  `messages.commands` (#116).
 - Initial language: stored choice, else Estonian when the browser prefers it, else English. `<html lang>` follows.
 
 ## Extension points
@@ -805,7 +807,7 @@ names a receipt, a return or a charge; the standalone credit memo has no receipt
 
 ## The approval card (#116)
 
-Spec [approval-review-card](../../specs/approval-review-card.md), increment A2 with its errata RVA20–RVA35. Code in
+Spec [approval-review-card](../../specs/approval-review-card.md), increment A2 with its errata RVA20–RVA37. Code in
 `src/approvals/`; `/approvals/:approvalId` shows one request, what approving it does, and takes the person's answer.
 
 **The queue** (`home/Queue.tsx`) leads there. An item of the `kind` `approval` has its title, in the reader's language, as the
@@ -823,6 +825,8 @@ simulation only when the person may approve and the request is not their own. Bo
 and sources; each stored command with its input (`RequestParts.tsx`); the effect, with its warnings first and then each step
 with its events, the records it saves and its journal entries (`Effect.tsx`); the actions.
 
+- A step of the effect that the request does not ask for itself says where it comes from (`originsOf`): *Added
+  automatically*, or, when it runs because the request approves another one, that it comes from another request (RVA36).
 - Labels, the order of the members, the words of fixed values and the kind of record an id names come from the contracts of
   the commands, events and records, which `Contracts` (`labels.ts`) indexes once per catalogue. So a new command needs
   nothing here, and what the catalogue does not know keeps its contract name. The members of events have English labels
