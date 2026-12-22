@@ -23,7 +23,7 @@ public static class EArveSchema
     /// <summary>The variable that names the local copy.</summary>
     public const string PathVariable = "NEWDAY_EARVE_XSD";
 
-    /// <summary>The variable that turns a missing copy from a skip into a failure (CI sets it to <c>1</c>).</summary>
+    /// <summary>The variable that turns a missing copy from a skip into a failure when it is <c>1</c> (no CI script sets it yet).</summary>
     public const string RequireVariable = "NEWDAY_REQUIRE_SCHEMAS";
 
     /// <summary>The pinned schema from <see cref="PathVariable"/>; skips the test when it is not set, unless <see cref="RequireVariable"/> is <c>1</c>.</summary>
