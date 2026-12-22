@@ -74,7 +74,7 @@ public sealed class CostingFailedException : Exception
 /// directory), never a stock stream, and takes no locks. Redelivery, a second worker or a crash end only in skips,
 /// duplicates and stale refusals (COST73). The host runs it in <c>CostingService</c>; tests drive it directly.
 /// </summary>
-public sealed class CostingWorker
+public sealed partial class CostingWorker
 {
     /// <summary>The most movements one batch the worker sends may span (toVersion at most fromVersion + 499); a batch never costs more than 500 lines.</summary>
     private const long MaxBatchMovements = CostAdjustment.MaxBatchLines;

@@ -32,6 +32,15 @@ public static class InventoryServer
     /// <summary>The default wait between cycle settlement passes.</summary>
     public static readonly TimeSpan DefaultCyclePassInterval = TimeSpan.FromMinutes(15);
 
+    /// <summary>
+    /// Configuration key of the wait between the costing service's passes over the items listed as pending (a
+    /// <see cref="TimeSpan"/>; default <see cref="DefaultPendingPassInterval"/>; zero: no pass at all, also not at the start).
+    /// </summary>
+    public const string PendingPassIntervalKey = "Costing:PendingPassInterval";
+
+    /// <summary>The default wait between passes over the pending items.</summary>
+    public static readonly TimeSpan DefaultPendingPassInterval = TimeSpan.FromMinutes(15);
+
     /// <summary>Registers the costing service when the PostgreSQL kernel runs.</summary>
     /// <param name="services">The services.</param>
     /// <param name="context">The host context.</param>
