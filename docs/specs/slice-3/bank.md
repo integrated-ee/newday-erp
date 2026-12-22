@@ -752,8 +752,8 @@ Everything else is new (B110–B128). B10–B21, B99, BW60–BW67 and IN70–IN8
   entries each bank account has open on each booking date (`bank.open-entry-counts`, #867). Cleared entries cost the
   close nothing (`BankCloseOpenSetPostgresTests` closes a month of 542 entries under a footprint limit of 150), and the
   row grows with the booking dates that have open entries, not with the entries. Every command that opens or clears an
-  entry rewrites the row; what that costs at 20,000 and 50,000 open entries is not measured yet, and the figures will be
-  in `docs/system/components/Modules.Banking.md`, Known limits. An app server of the previous release that still commits
-  during a rolling deploy does not count the entries it imports and does not take off those it clears. A count can then
-  be too low, or gone with its warning, or too high, also after such an entry is cleared by this release, until the
-  projections are rebuilt (#826).
+  entry rewrites the row: at 20,000 and 50,000 open entries a single post took 8–15 ms with it and 7–12 ms without it
+  (measured 22 Dec 2026; `docs/system/components/Modules.Banking.md`, Known limits). An app server of the previous
+  release that still commits during a rolling deploy does not count the entries it imports and does not take off those
+  it clears. A count can then be too low, or gone with its warning, or too high, also after such an entry is cleared by
+  this release, until the projections are rebuilt (#826).
