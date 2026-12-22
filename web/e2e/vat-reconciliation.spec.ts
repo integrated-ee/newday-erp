@@ -10,8 +10,8 @@ test.use({ timezoneId: 'Europe/Tallinn' });
 const KMD = '/reports/vat-reconciliation?returnCode=KMD&from=2026-11-01&to=2026-12-31';
 const NOT_CONFIRMED = 'It is not confirmed that the return reconciles with the books.';
 
-async function signIn(page: Page) {
-  await page.addInitScript(() => window.localStorage.setItem('newday.locale', 'en'));
+async function signIn(page: Page, locale: 'en' | 'et' = 'en') {
+  await page.addInitScript((l) => window.localStorage.setItem('newday.locale', l), locale);
   await page.goto('/');
   await page.getByRole('button', { name: /admin@dev/ }).click();
   await expect(page.getByRole('heading', { level: 1 }).first()).toBeVisible();
@@ -38,27 +38,39 @@ test('SR70: from Reports to the reconciliation, a period and back', async ({ pag
   await expect(figures(page)).toBeVisible();
 });
 
-test('SRG11: at 320 px the tables scroll in their own boxes, and the verdict is in view', async ({ page }) => {
-  await page.setViewportSize({ width: 320, height: 700 });
-  await signIn(page);
-  await page.goto(KMD);
-  await expect(figures(page)).toBeVisible();
+for (const { locale, title, notConfirmed, lastColumn, fields } of [
+  { locale: 'en', title: 'VAT reconciliation', notConfirmed: NOT_CONFIRMED, lastColumn: 'Reconciles', fields: ['Return', 'From', 'To'] },
+  {
+    locale: 'et',
+    title: 'Käibemaksu võrdlus',
+    notConfirmed: 'Pole kinnitatud, et deklaratsioon klapib raamatupidamisega.',
+    lastColumn: 'Klapib',
+    fields: ['Deklaratsioon', 'Alates', 'Kuni'],
+  },
+] as const) {
+  test(`SRG11: at 320 px the tables scroll in their own boxes, and the verdict is in view (${locale})`, async ({ page }) => {
+    await page.setViewportSize({ width: 320, height: 700 });
+    await signIn(page, locale);
+    await page.goto(KMD);
+    const table = page.getByRole('table', { name: title });
+    await expect(table).toBeVisible();
 
-  expect(await sideways(page)).toBeLessThanOrEqual(0);
-  const verdict = (await page.getByText(NOT_CONFIRMED).boundingBox())!;
-  expect(verdict.x).toBeGreaterThanOrEqual(0);
-  expect(verdict.x + verdict.width).toBeLessThanOrEqual(320);
+    expect(await sideways(page)).toBeLessThanOrEqual(0);
+    const verdict = (await page.getByText(notConfirmed).boundingBox())!;
+    expect(verdict.x).toBeGreaterThanOrEqual(0);
+    expect(verdict.x + verdict.width).toBeLessThanOrEqual(320);
 
-  // The last column can be reached: its box scrolls to it.
-  const last = figures(page).getByRole('columnheader', { name: 'Reconciles' });
-  await last.scrollIntoViewIfNeeded();
-  await expect(last).toBeInViewport();
-  for (const field of ['Return', 'From', 'To']) {
-    const box = (await page.getByLabel(field, { exact: true }).boundingBox())!;
-    expect(box.x + box.width, field).toBeLessThanOrEqual(320);
-  }
-  expect(await sideways(page)).toBeLessThanOrEqual(0);
-});
+    // The last column can be reached: its box scrolls to it.
+    const last = table.getByRole('columnheader', { name: lastColumn });
+    await last.scrollIntoViewIfNeeded();
+    await expect(last).toBeInViewport();
+    for (const field of fields) {
+      const box = (await page.getByLabel(field, { exact: true }).boundingBox())!;
+      expect(box.x + box.width, field).toBeLessThanOrEqual(320);
+    }
+    expect(await sideways(page)).toBeLessThanOrEqual(0);
+  });
+}
 
 /** What is painted behind and on a cell: a row can be marked on itself or on its cells. Empty for a row just replaced. */
 const paintNow = (cell: Locator) =>
