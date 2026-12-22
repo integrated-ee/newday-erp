@@ -76,28 +76,61 @@ write".
 - *List indexes, or a higher limit.* As in ADR 0046: an index is not in a command's read set, so a posting between the decision
   and the commit of a close would be missed; a limit only postpones the refusal.
 
-**Measured, with 12 posted rows.** PostgreSQL 17 in a container on a laptop (Apple M5, 10 cores) that ran other builds at the
-same time, load 40 to 80. So read the differences, not the milliseconds. Each figure is the median and, after the slash, the lower quartile of 60
-runs in ms, first without the rows and then with them, taken in turn.
+**Measured.** PostgreSQL 17 in a container on a laptop (Apple M5, 10 cores). The design doc's target for a commit is 250 ms at
+p95 ([Platform](../design/platform.md)).
 
-| Items and locations in the lists | Largest posted and reached row | Issue of 1 line | Issue of 64 items | Cost batch of 1 movement |
-|---|---|---|---|---|
-| none | - | 18.1/15.0, 20.3/14.1 | 124/108, 118/103 | 12.2/8.5, 11.0/8.2 |
-| 1,000 | 3 and 4 KB | 25.5/17.7, 24.8/16.6 | 188/123, 151/131 | 18.6/11.6, 16.2/11.0 |
-| 10,000 | 27 and 39 KB | 21.7/16.6, 27.3/18.2 | 129/116, 145/130 | 11.1/9.1, 16.3/12.3 |
-| 50,000 | 131 and 194 KB | 20.5/15.1, 26.8/21.0 | 116/104, 223/199 | 10.2/8.3, 25.9/21.1 |
+*How many posted rows.* 12, 128 and 256 rows and no lists at all (the module without the rows and the blocker) were taken in
+turn in one process. Every commit was written to disk. The load was 10 to 21, mostly from the measurement itself.
 
-- With 1,000 items and locations in the lists the rows cost nothing one can measure here. With 10,000 an issue of one line
-  takes some 2 to 6 ms longer, a cost batch 3 to 5 ms, and an issue of 64 items, which rewrites nearly every posted row, about
-  15 ms. The last line is a company that never closes, or one that moves 50,000 items and locations between two closes.
-- While another server posted and costed without pause, a posting took 32.9/25.7 ms with 10,000 in the lists and 30.1/24.5
-  without the rows, and was decided again as often (2 times in 240).
-- Tried first with 16 and 4 rows and an object an entry, a cost batch went from 8.7/7.2 to 17.6/13.8 ms at 10,000 and from
-  15.5/8.0 to 65.6/59.1 ms at 50,000, and the issue of 64 items at 50,000 from 133/99 to 330/249 ms.
+Eight writers posted issues without pause, each with a location, items and a number series of its own, and 10,000 items and
+locations were in the lists. Documents per second, the median of 16 rounds of 2 seconds; in brackets the share of "no lists",
+first by these medians and then as the median of the comparisons within a round:
+
+| Posted rows | 5 lines a document | 10 lines a document |
+|---|---|---|
+| no lists | 363 | 249 |
+| 12 | 121 (33 %, 34 %) | 75 (30 %, 30 %) |
+| 128 | 315 (87 %, 87 %) | 194 (78 %, 77 %) |
+| 256 | 335 (92 %, 93 %) | 197 (79 %, 85 %) |
+
+The limits set beforehand were 90 % at 5 lines and 80 % at 10. With 256 rows the two ways of counting fell on both sides of the
+second one, so 10 lines were measured again in 30 rounds, with the rule fixed before it that the comparisons within a round
+count (load 13 to 21):
+
+| Posted rows | 10 lines a document |
+|---|---|
+| no lists | 254 |
+| 256 | 226 (89 %, 87 %) |
+| 512 | 238 (94 %, 95 %) |
+
+So 256 rows hold the limits, and 128 do not. 512 would help postings a little more, for 256 more names in every close; its close
+took 60 ms where that with 256 rows took 55. No document was decided again in either run.
+
+One writer, with 50,000 items and locations in the lists: a company that never closes, or one that moves that many between two
+closes. Median and p95 of 150 rounds in ms:
+
+| Posted rows | Largest posted row | Issue of 1 line | Issue of 64 items |
+|---|---|---|---|
+| no lists | - | 7.0, 12.7 | 49, 60 |
+| 12 | 133 KB | 12.1, 21.5 | 122, 140 |
+| 128 | 13 KB | 7.3, 15.0 | 86, 104 |
+| 256 | 7 KB | 7.3, 14.7 | 66, 77 |
+
+With 10,000 in the lists the issue of 64 items took 47 ms without them, 60 with 12 rows and 52 with 256. On a busy machine (load
+40 to 80) the one at 50,000 took 223 ms with 12 rows, close to the target.
+
+The whole `period.close` with 10,000 items and locations that moved in the period took 57 ms with 256 rows, p95 68 (55 and 66 in
+the second run). With 12 rows it took 52 and 72, without the lists and the blocker 6 and 11 (100 rounds).
+
+*Earlier, with 12 posted rows*, on the same laptop while it ran other builds (load 40 to 80), so read the differences:
+- A cost batch of one movement, which writes no posted row, took 16 ms instead of 11 with 10,000 items and locations in the
+  lists and 26 instead of 10 with 50,000. With 4 reached rows and an object an entry it was 18 instead of 9 and 66 instead of
+  16, which is why there are 8 and an entry is one text.
+- While another server posted and costed without pause, a posting was decided again as often as without the rows (2 times in
+  240).
 - A company with 10,000 items, all received and costed: the blocker alone read for 5 to 8 seconds before; all close
-  blockers together now take 28 to 44 ms, and 95 ms with 100 items pending. `period.close` took 64 ms and, a month later, 49.
-  The first start built the rows from the event log in 0.4 s. They held 526 KB, and 5 KB after a month in which 100 items moved
-  was closed.
+  blockers together took 28 to 44 ms with the rows, and 95 ms with 100 items pending. The first start built the rows from the
+  event log in 0.4 s. They held 526 KB, and 5 KB after a month in which 100 items moved was closed.
 - *The rejected single list*, in 16 rows: the commit of a posting took 47.6 ms behind a full batch of 500 lines in the same
   row, 4.5 ms beside one in another row (medians of 30, load 12 to 30). In one row for the company, postings that ran beside
   batches took 98 ms, against 33.5 without the list and 38.5 with 16 rows (medians, 5,000 pending).
