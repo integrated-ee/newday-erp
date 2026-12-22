@@ -625,10 +625,13 @@ public sealed class CompanyLogoHostTests(Postgres postgres) : IClassFixture<Post
     {
         // Erratum E2: the exception is documents.set-company-logo and nothing else, whatever the approver holds.
         await using var s = await StartAsync();
-        var other = new RecordDocumentRenderFailure(Guid.NewGuid(), "sales-invoice", "SI-1", null, "test.forged", "forged");
+        var other = new RecordDocumentRenderFailure(Guid.NewGuid(), "sales-credit-memo", "SC-1", null, "test.forged", "forged");
 
-        // The invoice is posted in the same plan, so the render worker cannot make its PDF first.
-        var post = new NewDay.Modules.Sales.PostSalesInvoice(Guid.NewGuid(), Acme, Nov5, [Line(1m, 10.00m)]);
+        // The credit memo is posted in the same plan, so the render worker cannot make its PDF first. The plan does not hold an
+        // invoice: ScopedTestModules has a type of its own named sales.post-invoice, and once that is loaded the kernel rightly
+        // stores no command of that name.
+        await PostInvoiceAsync(s);
+        var post = new NewDay.Modules.Sales.PostSalesCreditMemo(Guid.NewGuid(), "SI-1", Nov5, Reason: "Wrong amount");
         Command[] plan = withLogo ? [new SetCompanyLogo(Guid.NewGuid(), Sha(P1), P1.Length, "image/png", 400, 120), post, other] : [post, other];
         var approval = await ProposedAsync(s, "documents.record-render-failure", plan);
         await MakeApproverAdminAsync(s);
