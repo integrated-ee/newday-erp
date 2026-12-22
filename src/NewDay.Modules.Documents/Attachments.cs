@@ -39,6 +39,14 @@ public static class RetentionClasses
 /// read of its category says <see cref="RecordReadDefinition.Attachments"/>; rule <c>attachable-record</c>, decided
 /// before anything is read) and exist, a record created by an earlier step of the plan included (rule
 /// <c>record-exists</c>): otherwise <c>attachment.record-not-found</c> (#407).
+/// <para>
+/// Creating a record and attaching to it in one plan is safe only when the caller chooses the record's key: the id of
+/// a customer, vendor, project entry or inbound e-invoice. Attach a document whose number its posting draws (an invoice,
+/// a credit memo, a journal) after the posting has committed, by the committed number or the record read's
+/// <c>stream</c>. In one plan the attach can only name the number the caller expects. If another posting takes that
+/// number before the plan commits, the plan is decided again, its posting draws the next number, and the file lands on
+/// the other posting's document, which exists, so the existence check cannot tell (file-upload decision 4).
+/// </para>
 /// </summary>
 /// <param name="CommandId">The idempotency key; also the attachment id.</param>
 /// <param name="Record">The record's stream as its record read returns it (<c>stream</c>), e.g. <c>sales.invoice/{company}:SI-1</c>.</param>
@@ -53,8 +61,8 @@ public static class RetentionClasses
 public sealed record AddAttachment(
     Guid CommandId,
     [Label("en", "Record"), Label("et", "Kirje")]
-    [Hint("en", "The record's stream, exactly as its record read returns it in the field stream (GET /records/{entity}/{id}, or get_record); never build it by hand. Only a record that takes attachments: one whose page has an Attachments tab.")]
-    [Hint("et", "Kirje voog täpselt nii, nagu kirje lugemine selle väljal stream tagastab (GET /records/{entity}/{id} või get_record); ära koosta seda käsitsi. Ainult kirje, millele saab faile lisada: selle lehel on vahekaart Manused.")]
+    [Hint("en", "The record's stream, exactly as its record read returns it in the field stream (GET /records/{entity}/{id}, or get_record); never build it by hand. Only a record type whose entry in describe_read (kind record) or GET /contracts has attachments true.")]
+    [Hint("et", "Kirje voog täpselt nii, nagu kirje lugemine selle väljal stream tagastab (GET /records/{entity}/{id} või get_record); ära koosta seda käsitsi. Ainult kirjetüüp, mille kirjel describe_read'is (kind record) või GET /contracts vastuses on attachments true.")]
     string Record,
     [Label("en", "SHA-256"), Label("et", "SHA-256")] string Sha256,
     [Label("en", "Size (bytes)"), Label("et", "Suurus (baiti)")] long Length,

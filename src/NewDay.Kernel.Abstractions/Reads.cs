@@ -91,6 +91,14 @@ public interface IReadContext
     /// does (that step's own write depends on the same version). The kernel's contexts answer false for a category no
     /// installed module stores state under, and record nothing; a context that does not implement it reads through
     /// <see cref="Use{TState, TValue}"/>.
+    /// <para>
+    /// It says that a stream has state, not which command created it. A command that names a record an earlier step of
+    /// its plan creates is safe only when the caller chose the record's key (the id of a customer, vendor, project
+    /// entry or inbound e-invoice). When the key is a number that a posting draws, the caller can only name the number
+    /// it expects. If another plan takes that number before this plan commits, the plan is decided again, its posting
+    /// draws the next number, and the stream the command names exists: it is the other plan's record, and this read
+    /// cannot tell (file-upload decision 4).
+    /// </para>
     /// </summary>
     /// <param name="stream">The stream.</param>
     bool Exists(StreamId stream) => Use<object, bool>(stream, static state => state is not null);
@@ -119,10 +127,12 @@ public interface IReadContext
     /// True when a record read of an installed module shows attachments on records of <paramref name="category"/>
     /// (<see cref="RecordReadDefinition.Attachments"/>): the records a file may be attached to (#407). Each module says it
     /// for its own record types; there is no list in the core. Part of the catalog, not of the state: reading it records
-    /// nothing. A context without a catalog knows no such category (false).
+    /// nothing.
     /// </summary>
     /// <param name="category">A stream category, e.g. the category of a record read's <c>stream</c>.</param>
-    bool TakesAttachments(string category) => false;
+    /// <exception cref="NotSupportedException">This read context knows no record reads (it has no catalog).</exception>
+    bool TakesAttachments(string category) =>
+        throw new NotSupportedException("This read context knows no record reads.");
 
     /// <summary>
     /// True when the actor is a person who signed in within <see cref="RequiresRecentSignInAttribute.Window"/> of the

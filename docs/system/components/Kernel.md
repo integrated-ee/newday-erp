@@ -75,7 +75,9 @@ what lives where.
   `VersionRead` like `Get` and also returns the stream version the read saw (overlay included). `Exists` (#407) loads
   the stream without a state type and records `ValueRead(stream, exists, state is not null)`, or the committed
   `VersionRead` when an earlier step of the plan changed the stream (as `Use`); for a category with no registered state
-  type it answers false and records nothing (the footprint counts nothing either). `TakesAttachments` answers
+  type it answers false and records nothing (the footprint counts nothing either). Phase 2 flags the read only when the
+  answer changes: a "does not exist" read once the stream appears, never for a new event in an existing stream
+  (`ExistsReadTests`; on PostgreSQL `AttachmentRecordBetweenPhasesTests`, no rerun). `TakesAttachments` answers
   `ModuleCatalog.TakesAttachments`: the categories of the record reads marked `Attachments`, a frozen set built once
   from `RecordReads`; it records nothing.
 - **Named hooks, advisory validators and defaulter field ownership** (`ModuleCatalog.NamedHooks.cs`, #34, #35): modules (such as `WasmPluginModule`) can register validators (enforcing or advisory, attaching findings to `StepResult.Warnings`), defaulters (with per-`(command, field)` conflict checks), contributors, providers, decision-rule providers and sync reactors by contract name, resolved after all modules register. `PlanRunner` catches `HookRefusedException` to turn sandboxed hook failures into typed refusals while keeping recorded reads.

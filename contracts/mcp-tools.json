@@ -1145,7 +1145,7 @@
         "properties": {
           "record": {
             "title": "Record",
-            "description": "The record's stream, exactly as its record read returns it in the field stream (GET /records/{entity}/{id}, or get_record); never build it by hand. Only a record that takes attachments: one whose page has an Attachments tab.",
+            "description": "The record's stream, exactly as its record read returns it in the field stream (GET /records/{entity}/{id}, or get_record); never build it by hand. Only a record type whose entry in describe_read (kind record) or GET /contracts has attachments true.",
             "type": "string"
           },
           "sha256": {

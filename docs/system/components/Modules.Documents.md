@@ -304,14 +304,30 @@ in this order and refuses with `attachment.record-not-found` on field `record`:
 2. **`record-exists`**: the stream has state as the plan sees it (`IReadContext.Exists`). A record that an earlier step
    of the same plan creates or posts counts; a record whose state says archived counts. The read is a predicate (a
    `ValueRead` of "exists"), not the record's version, so a concurrent change to the record (a new event or version)
-   does not conflict with the attach; a stream an earlier step of the plan wrote is recorded at its committed version,
-   as `Use` does.
+   does not conflict with the attach (`AttachmentRecordBetweenPhasesTests`: a credit memo of the invoice between the
+   attach's phases, no rerun). A stream an earlier step of the plan wrote is recorded at its committed version, as
+   `Use` does.
+
+**Create and attach in one plan: only with a key the caller chooses.** The existence check says that the stream has
+state, not which plan created it. Creating a record and attaching to it in one plan is safe when the caller chooses the
+record's key: the id of a customer, vendor, project entry or inbound e-invoice. A document whose number its posting
+draws (an invoice, a credit memo, a journal) is attached after the posting has committed, by the committed number or
+the `stream` of its record read, as the web forms do (file-upload decision 4). In one plan the attach can only name the
+number the caller expects. If another posting takes that number between the plan's phases, the plan is decided again,
+its posting draws the next number, and the file lands on the other posting's document, which exists. The check cannot
+tell, and this was possible before #407 too. The tests that post and attach in one plan
+(`AttachmentRecordExistsTests.An_invoice_posted_by_an_earlier_step_of_the_same_plan_takes_the_attachment`,
+`AttachmentRecordTests.Posting_the_invoice_and_attaching_its_file_in_one_plan_commits_both`,
+`AttachmentRecordPostgresTests.Posting_and_attaching_in_one_plan_and_creating_a_vendor_and_attaching_in_one_plan_commit`)
+hold for a single writer only. Plan-step references would close the gap (#856).
 
 Both refusals tell where the name comes from (the `stream` of `GET /records/{entity}/{id}` or `get_record`) and carry
-no suggestion (no command resolves them, explain-palette E28) and no record content. The `record` field has the same
-hint in en and et. `inbox.complete`'s `inbox.record-invalid` message no longer gives `purchase.invoice/...` as its
+no suggestion (no command resolves them, explain-palette E28) and no record content. The `record` field's hint (en and
+et) says the same and points at `attachments: true` in the record type's entry of `describe_read` (kind `record`) or
+`GET /contracts`. `inbox.complete`'s `inbox.record-invalid` message no longer gives `purchase.invoice/...` as its
 example (the spec's IN10 and IN13 still use it, #845); `inbox.complete` still does not check that the record exists
-(#846).
+(#846). The design doc's Attachments row still says "files on any record or line" (#857, for Villem); documents
+decision 16 and file-upload decision 7 still say there is no existence check (#845).
 
 ## Transient kernel answers (#318)
 
