@@ -163,7 +163,11 @@ public static class ProvenanceSealing
     /// (decision 9): with <paramref name="shared"/>, each text goes to it once with the carrier's whole list (sealing,
     /// opening, the fingerprints); without it, <paramref name="replace"/> is asked for each person of the list with the
     /// text as stored (hiding, masking, listing): <c>[erased]</c> from anyone wins, else the first answer. An
-    /// <c>[erased]</c> text is never handed over. True when anything changed.
+    /// <c>[erased]</c> text is never handed over. A carrier whose list names nobody (missing, empty, or no subject that
+    /// parses) kept its texts as written; of those only a text that has a sealed form goes to <paramref name="shared"/>,
+    /// with no people, so opening reads it as <c>[erased]</c> rather than showing ciphertext (PV104: a copied ciphertext an
+    /// old server stored before decision 3 refused one), and sealing keeps it (a text is sealed for its people only).
+    /// True when anything changed.
     /// </summary>
     /// <param name="node">The carrier's JSON object.</param>
     /// <param name="replace">The replacement of one text for one person (null: kept).</param>
@@ -171,21 +175,25 @@ public static class ProvenanceSealing
     /// <exception cref="InvalidOperationException">An answer of <paramref name="replace"/> has a sealed form: these forms cannot seal.</exception>
     internal static bool WalkCarrier(JsonObject node, Func<PersonalText, string?> replace, Func<SharedPersonalText, string?>? shared)
     {
-        if (node["provenance"] is not JsonObject provenance || node["provenanceSealedFor"] is not JsonArray seals || seals.Count == 0)
+        if (node["provenance"] is not JsonObject provenance)
         {
             return false;
         }
 
         var people = new List<PersonalTextHolder>();
-        foreach (var seal in seals.OfType<JsonObject>())
+        if (node["provenanceSealedFor"] is JsonArray seals)
         {
-            if (PersonalDataLedgers.Parse(seal["subject"]?.GetValue<string>()) is { } subject)
+            foreach (var seal in seals.OfType<JsonObject>())
             {
-                people.Add(new PersonalTextHolder(subject, string.Equals(seal["key"]?.GetValue<string>(), "master", StringComparison.Ordinal) ? PersonalDataKeyKind.Master : PersonalDataKeyKind.Document));
+                if (PersonalDataLedgers.Parse(seal["subject"]?.GetValue<string>()) is { } subject)
+                {
+                    people.Add(new PersonalTextHolder(subject, string.Equals(seal["key"]?.GetValue<string>(), "master", StringComparison.Ordinal) ? PersonalDataKeyKind.Master : PersonalDataKeyKind.Document));
+                }
             }
         }
 
-        if (people.Count == 0)
+        // Nobody to ask: hiding, masking and listing leave the texts as written.
+        if (people.Count == 0 && shared is null)
         {
             return false;
         }
@@ -193,7 +201,8 @@ public static class ProvenanceSealing
         var changed = false;
         void Replace(JsonObject owner, string member, string path)
         {
-            if (owner[member] is JsonValue value && value.TryGetValue<string>(out var text) && text != ErasedPersonalData.Placeholder)
+            if (owner[member] is JsonValue value && value.TryGetValue<string>(out var text) && text != ErasedPersonalData.Placeholder
+                && (people.Count > 0 || HasSealedForm(text)))
             {
                 var next = shared is not null ? shared(new SharedPersonalText(path, text, people)) : EachPerson(people, path, text, replace);
                 if (next is not null && !string.Equals(next, text, StringComparison.Ordinal))

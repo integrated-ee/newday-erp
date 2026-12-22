@@ -1450,6 +1450,35 @@ public sealed class SharedKeyProvenancePostgresScenarios(PostgresServer server)
     }
 
     [Fact]
+    public async Task PSK31_a_ciphertext_pasted_as_the_reason_of_an_old_approval_that_names_nobody_reads_erased()
+    {
+        // [SCENARIO] PSK31, with an empty list (review of #866): an approval an old server stored before decision 3 refused a
+        // sealed reason. Its proposal names nobody, so its list (provenanceSealedFor) is empty and its texts were stored as
+        // written, the reason being X, P's pd1: ciphertext pasted in. Read every copy: the reason [erased], never X; the
+        // label as written.
+        await using var kernel = await StartAsync();
+        var cs = Cs(kernel);
+        await kernel.Under.GivenAsync(PdData.RegisterP());
+        await kernel.Under.GivenAsync(PdData.Person(_clock), ApprovalRule());
+        var earlier = new PostGroup(PdData.Id(), [PdData.P], []);
+        await kernel.Under.GivenAsync(Person("Earlier refund to Mari", "Mari Maasikas private.pdf"), earlier);
+        var x = await SharedKeyDb.ReadAsync(cs, StoredCopy.Audit(earlier.CommandId), TextAt.Reason) ?? "";
+        Assert.StartsWith("pd1:d:", x, StringComparison.Ordinal);
+        var nobody = new PostGroup(PdData.Id(), [], []);
+        var (approvalId, requestId) = await ProposeAsync(kernel, nobody, "Reason replaced below", "Plain label.pdf");
+        foreach (var copy in StoredCopy.OfApproval(requestId, Approvals.Stream(Ctx.Company, approvalId)))
+        {
+            Assert.True(await SharedKeyDb.ReadAsync(cs, copy, TextAt.Reason) == "Reason replaced below", $"Given: {copy.Name} keeps the reason as written (the proposal names nobody).");
+            await SharedKeyDb.WriteAsync(cs, copy, TextAt.Reason, x);
+        }
+
+        await using var fresh = await kernel.RestartAsync();
+
+        Assert.Equal(Approval(Show(Erased, "Plain label.pdf")), await ApprovalAsync(fresh, approvalId, requestId));
+        Assert.Equal(Show("Earlier refund to Mari", "Mari Maasikas private.pdf"), await AuditAsync(fresh, earlier.CommandId));
+    }
+
+    [Fact]
     public async Task PSK32_a_damaged_shared_text_reads_erased_in_an_audit_record_and_is_a_fault_in_a_waiting_approval()
     {
         // [SCENARIO] PSK32: a pd2: text of P and Q with one changed character in the body; one whose letters are dd where

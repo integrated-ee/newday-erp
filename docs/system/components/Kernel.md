@@ -647,7 +647,10 @@ text grew by about a third per person and a command that named many people could
   matched to the candidates in order, each candidate tried about once, and the first share nobody opens gives `[erased]`.
   Anybody erased or restricted reads `[erased]` first; then a lost key, letters that do not match the list or a body
   that does not open are a fault (`PersonalDataKeyMissingException`) with an exact list and `[erased]` with candidates.
-  Sealing when a person's key is erased, or the person is being erased in the same commit, stores `[erased]`.
+  Sealing when a person's key is erased, or the person is being erased in the same commit, stores `[erased]`. An
+  approval whose list names nobody kept its texts as written; a text there that has a sealed form (pasted before
+  decision 3 refused one) is handed to the keyring with no people and reads `[erased]` (`ProvenanceSealing.WalkCarrier`).
+  A stored value that is no longer exactly a form (damaged) is plain text and shows as written (spec Known limits).
 - **Keys in batches.** `IPersonalDataKeyStoreSync.LookupMany` (PostgreSQL: one statement) fetches the keys a read needs
   at once; a deferred read notes every person of a text; `FetchForAsync` / `SubjectsSealedIn` recognise both forms.
   The commit creates, in its one key call, the keys of every step whose provenance has a reason or a label
