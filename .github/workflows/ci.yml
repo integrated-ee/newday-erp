@@ -195,8 +195,8 @@ jobs:
               for result in root.iter(f"{ns}UnitTestResult"):
                   if result.get("outcome") == "Failed":
                       message = result.findtext(f"{ns}Output/{ns}ErrorInfo/{ns}Message") or ""
-                      text = " / ".join([l.strip() for l in message.splitlines() if l.strip()][:3]) or "(no message)"
-                      failed.append(f"{result.get('testName')}: {text[:400]}{'...' if len(text) > 400 else ''}")
+                      brief = " / ".join([l.strip() for l in message.splitlines() if l.strip()][:3]) or "(no message)"
+                      failed.append(f"{result.get('testName')}: {brief[:400]}{'...' if len(brief) > 400 else ''}")
               if "$XunitDynamicSkip$PostgreSQL" in text:
                   problems.append("PostgreSQL tests were skipped (NEWDAY_SKIP_POSTGRES_TESTS set?)")
           if not files:
