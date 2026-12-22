@@ -275,7 +275,9 @@ postings of the same item and location serialise.
     posting date, so the order never hears of a line before it costed it (review N1). Followers are listed also when
     they were reversed: one that a listed line reverses no longer counts as back (`Split`). At
     most 1,000 takes per layer per batch: the rest waits in `CostState.Forwarding` and the next `cost.adjust` with no
-    versions continues it first. `cost.applied` carries `fromNotice`/`toNotice`, `revaluation` (added to the
+    versions continues it first. A batch given by hand, with versions or sources, leaves what waits in the state (#976);
+    when it brings a waiting layer another late cost, the takes left get both in one share, dated no earlier than either.
+    `cost.applied` carries `fromNotice`/`toNotice`, `revaluation` (added to the
     adjustment total), `poolRevaluation` and `forwarding`.
   - **Goods that come back** (costing.md, erratum of 22 Dec 2026, #911; COST83–COST95). A same-stream `follows` line (the
     reversal of an issue, count shortage, shipment, consumption or purchase return, or a customer's return) costs base +
