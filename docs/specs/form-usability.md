@@ -59,6 +59,10 @@ starting point). A committed form is clean again.
 
 Estonian: "Lahkuda kinnitamata?" — "Sisestatud andmed ei ole kinnitatud ja lähevad kaotsi." — **Jää** / **Lahku**.
 
+*Amended by [sales-invoice-drafts](sales-invoice-drafts.md) (#350):* on a form whose view names a draft command (the
+invoice form), unposted input can also be kept by saving a draft (*Save draft* / *Salvesta mustand*). The leave question
+itself does not change; a saved form is committed, so it lands on the draft's record without the question.
+
 ## 4. Invoice header defaults (#238)
 
 A form view may declare `defaults`: field name → `$today` or a literal. `$today` is the form's today (the

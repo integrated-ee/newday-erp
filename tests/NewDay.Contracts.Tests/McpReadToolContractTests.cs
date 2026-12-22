@@ -250,7 +250,7 @@ public sealed class McpReadToolGenerationTests
         Assert.Equal(["name", "params", "q", "sort", "limit", "after"], PropertyNames(query));
         Assert.Equal(["name"], Required(query));
         Assert.Equal(queries, Strings(Property(query, "name")["enum"]));
-        Assert.Equal(102, queries.Length); // sales-assistant (#582): follow-up.list, follow-up.history, sales-account.list
+        Assert.Equal(103, queries.Length); // sales-invoice-drafts (#350): sales.invoice-draft-list
         var limit = Property(query, "limit");
         Assert.Equal((1m, 500m), (Num(limit["minimum"]), Num(limit["maximum"])));
         Assert.Contains("integer", Types(limit["type"]));
@@ -266,7 +266,7 @@ public sealed class McpReadToolGenerationTests
         Assert.Equal(["entity", "id"], PropertyNames(record));
         Assert.Equal(["entity", "id"], Required(record));
         Assert.Equal(entities, Strings(Property(record, "entity")["enum"]));
-        Assert.Equal(65, entities.Length); // annual report (#89, AR71): annual-report-year
+        Assert.Equal(66, entities.Length); // sales-invoice-drafts (#350): sales-invoice-draft
     }
 
     [Theory]

@@ -12,7 +12,8 @@
 [provenance-and-activity-log](../../specs/provenance-and-activity-log.md) §1, [explain-palette-et](../../specs/explain-palette-et.md),
 [ui-permissions](../../specs/ui-permissions.md), [slice-4/ui-hints](../../specs/slice-4/ui-hints.md),
 [slice-4/custom-fields](../../specs/slice-4/custom-fields.md) (CF48–CF53), [slice-4/feature-flags](../../specs/slice-4/feature-flags.md) (FF26–FF31),
-[paged-read-models](../../specs/paged-read-models.md), [filter-pickers](../../specs/filter-pickers.md).
+[paged-read-models](../../specs/paged-read-models.md), [filter-pickers](../../specs/filter-pickers.md),
+[sales-invoice-drafts](../../specs/sales-invoice-drafts.md) (*Contracts*: a custom-values member of a record view).
 **ADRs:** [0002 contract surfaces](../../adr/0002-contract-surfaces.md), [0002 audit and explain](../../adr/0002-audit-and-explain.md),
 [0008 read surface](../../adr/0008-slice1-read-surface.md), [0016 UI texts](../../adr/0016-ui-texts-as-code-attributes.md),
 [0026 list usability](../../adr/0026-list-usability-on-every-list.md), [0028 provenance envelope](../../adr/0028-provenance-envelope-and-activity-log.md).
@@ -210,6 +211,12 @@ when either `warnings` member is no longer where it references `TypedError`.
 array; options with `[Option]` labels are written as `{ value, label: { en, et } }`; `keepWhenEmpty: true` comes from
 `[KeepWhenEmpty]` on a lines member. The JSON Schemas carry `x-options` and `x-keep-when-empty`; the MCP tool schemas
 drop every `x-` keyword, so the tools' property lists are unchanged.
+
+**Custom field values on a record view (#350, [sales-invoice-drafts](../../specs/sales-invoice-drafts.md) *Contracts*).**
+`ReadMetadata.Field` describes a `CustomValues` member of a record view or query row as a field of type `custom`
+without `fields` (not as `lines` of key and value, which its `IEnumerable` would otherwise make it), e.g. the invoice
+draft's `{ "name": "custom", "type": "custom", "hints": { "hidden": true } }`. The member must be `[Hidden]`: the web
+app shows none and only prefills a form from them, so one that is not is a generation problem naming the member.
 
 Closing entries (#71, [year-end close](../../specs/year-end-close.md)): the explain wire
 (`ExplainedEntryOutcome.Closing`, `ExplainedLineOutcome.Closing`) and the simulate/execute outcome

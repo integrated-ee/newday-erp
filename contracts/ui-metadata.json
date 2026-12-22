@@ -1,5 +1,5 @@
 {
-  "version": "sha256:e93848ae6defbbcc",
+  "version": "sha256:1d20d721ec10cdc3",
   "languages": [
     "en",
     "et"
@@ -45225,6 +45225,121 @@
       ]
     },
     {
+      "name": "sales.discard-invoice-draft",
+      "module": "sales",
+      "tool": "sales_discard_invoice_draft",
+      "labels": {
+        "en": "Discard invoice draft",
+        "et": "Loobu arve mustandist"
+      },
+      "hints": {},
+      "schema": {
+        "title": "Discard invoice draft",
+        "x-contract": "sales.discard-invoice-draft",
+        "x-module": "sales",
+        "type": "object",
+        "properties": {
+          "draftId": {
+            "title": "Draft",
+            "description": "The draft to discard.",
+            "type": "string",
+            "format": "uuid",
+            "x-reference": "sales-invoice-draft",
+            "x-labels": {
+              "en": "Draft",
+              "et": "Mustand"
+            },
+            "x-hints": {
+              "en": "The draft to discard.",
+              "et": "Mustand, millest loobutakse."
+            }
+          },
+          "draftVersion": {
+            "title": "Draft version",
+            "description": "The version the draft's record read returned; required.",
+            "type": [
+              "integer",
+              "null"
+            ],
+            "default": null,
+            "x-labels": {
+              "en": "Draft version",
+              "et": "Mustandi versioon"
+            },
+            "x-hints": {
+              "en": "The version the draft's record read returned; required.",
+              "et": "Versioon, mille mustandi kirje lugemine andis; kohustuslik."
+            },
+            "x-ui": {
+              "hidden": true
+            }
+          },
+          "commandId": {
+            "title": "Command id",
+            "description": "Idempotency key: a new UUID for each intent, reused unchanged when the same command is retried.",
+            "type": "string",
+            "format": "uuid",
+            "x-labels": {
+              "en": "Command id"
+            },
+            "x-hints": {
+              "en": "Idempotency key: a new UUID for each intent, reused unchanged when the same command is retried."
+            }
+          }
+        },
+        "required": [
+          "draftId",
+          "commandId"
+        ],
+        "additionalProperties": false,
+        "x-labels": {
+          "en": "Discard invoice draft",
+          "et": "Loobu arve mustandist"
+        }
+      },
+      "fields": [
+        {
+          "path": "draftId",
+          "kind": "uuid",
+          "required": true,
+          "nullable": false,
+          "labels": {
+            "en": "Draft",
+            "et": "Mustand"
+          },
+          "hints": {
+            "en": "The draft to discard.",
+            "et": "Mustand, millest loobutakse."
+          },
+          "scale": null,
+          "options": null,
+          "reference": "sales-invoice-draft"
+        },
+        {
+          "path": "draftVersion",
+          "kind": "integer",
+          "required": false,
+          "nullable": true,
+          "labels": {
+            "en": "Draft version",
+            "et": "Mustandi versioon"
+          },
+          "hints": {
+            "en": "The version the draft's record read returned; required.",
+            "et": "Versioon, mille mustandi kirje lugemine andis; kohustuslik."
+          },
+          "scale": null,
+          "options": null,
+          "ui": {
+            "hidden": true
+          }
+        }
+      ],
+      "scopes": [
+        "sales.post"
+      ]
+    },
+    {
       "name": "sales.expire-quote",
       "module": "crm",
       "tool": "sales_expire_quote",
@@ -46144,6 +46259,48 @@
               "et": "Number, millega arve on mujal väljastatud (nt süsteemis, kust see üle tuuakse); ettevõttes unikaalne. Tühjaks jättes väljastatakse arve tema enda numbriga."
             }
           },
+          "draftId": {
+            "title": "Draft",
+            "description": "The invoice draft this posting closes; optional.",
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "uuid",
+            "default": null,
+            "x-reference": "sales-invoice-draft",
+            "x-labels": {
+              "en": "Draft",
+              "et": "Mustand"
+            },
+            "x-hints": {
+              "en": "The invoice draft this posting closes; optional.",
+              "et": "Arve mustand, mille see kinnitamine sulgeb; valikuline."
+            },
+            "x-ui": {
+              "hidden": true
+            }
+          },
+          "draftVersion": {
+            "title": "Draft version",
+            "description": "The version the draft's record read returned; required with the draft.",
+            "type": [
+              "integer",
+              "null"
+            ],
+            "default": null,
+            "x-labels": {
+              "en": "Draft version",
+              "et": "Mustandi versioon"
+            },
+            "x-hints": {
+              "en": "The version the draft's record read returned; required with the draft.",
+              "et": "Versioon, mille mustandi kirje lugemine andis; mustandi korral kohustuslik."
+            },
+            "x-ui": {
+              "hidden": true
+            }
+          },
           "commandId": {
             "title": "Command id",
             "description": "Idempotency key: a new UUID for each intent, reused unchanged when the same command is retried.",
@@ -46533,6 +46690,45 @@
           },
           "scale": null,
           "options": null
+        },
+        {
+          "path": "draftId",
+          "kind": "uuid",
+          "required": false,
+          "nullable": true,
+          "labels": {
+            "en": "Draft",
+            "et": "Mustand"
+          },
+          "hints": {
+            "en": "The invoice draft this posting closes; optional.",
+            "et": "Arve mustand, mille see kinnitamine sulgeb; valikuline."
+          },
+          "scale": null,
+          "options": null,
+          "reference": "sales-invoice-draft",
+          "ui": {
+            "hidden": true
+          }
+        },
+        {
+          "path": "draftVersion",
+          "kind": "integer",
+          "required": false,
+          "nullable": true,
+          "labels": {
+            "en": "Draft version",
+            "et": "Mustandi versioon"
+          },
+          "hints": {
+            "en": "The version the draft's record read returned; required with the draft.",
+            "et": "Versioon, mille mustandi kirje lugemine andis; mustandi korral kohustuslik."
+          },
+          "scale": null,
+          "options": null,
+          "ui": {
+            "hidden": true
+          }
         }
       ],
       "scopes": [
@@ -48283,6 +48479,741 @@
           "scale": null,
           "options": null,
           "reference": "sales-quote"
+        }
+      ],
+      "scopes": [
+        "sales.post"
+      ]
+    },
+    {
+      "name": "sales.save-invoice-draft",
+      "module": "sales",
+      "tool": "sales_save_invoice_draft",
+      "labels": {
+        "en": "Save invoice draft",
+        "et": "Salvesta arve mustand"
+      },
+      "hints": {},
+      "schema": {
+        "title": "Save invoice draft",
+        "x-contract": "sales.save-invoice-draft",
+        "x-module": "sales",
+        "type": "object",
+        "properties": {
+          "customerId": {
+            "title": "Customer",
+            "type": "string",
+            "format": "uuid",
+            "x-reference": "customer",
+            "x-labels": {
+              "en": "Customer",
+              "et": "Klient"
+            }
+          },
+          "lines": {
+            "title": "Lines",
+            "type": [
+              "array",
+              "null"
+            ],
+            "items": {
+              "type": "object",
+              "properties": {
+                "description": {
+                  "title": "Description",
+                  "type": [
+                    "string",
+                    "null"
+                  ],
+                  "default": null,
+                  "x-labels": {
+                    "en": "Description",
+                    "et": "Kirjeldus"
+                  }
+                },
+                "quantity": {
+                  "title": "Quantity",
+                  "type": [
+                    "number",
+                    "null"
+                  ],
+                  "default": null,
+                  "multipleOf": 0.000001,
+                  "x-scale": 6,
+                  "x-labels": {
+                    "en": "Quantity",
+                    "et": "Kogus"
+                  }
+                },
+                "unitPrice": {
+                  "title": "Unit price",
+                  "type": [
+                    "number",
+                    "null"
+                  ],
+                  "default": null,
+                  "multipleOf": 0.000001,
+                  "x-scale": 6,
+                  "x-labels": {
+                    "en": "Unit price",
+                    "et": "Ühikuhind"
+                  },
+                  "x-money": true,
+                  "x-currency-field": "currency"
+                },
+                "productGroup": {
+                  "title": "Product posting group",
+                  "type": [
+                    "string",
+                    "null"
+                  ],
+                  "default": null,
+                  "x-reference": "product-posting-group",
+                  "x-labels": {
+                    "en": "Product posting group",
+                    "et": "Toote konteerimisgrupp"
+                  }
+                },
+                "taxCategory": {
+                  "title": "Tax category",
+                  "description": "Left empty, the product posting group's default for this customer.",
+                  "type": [
+                    "string",
+                    "null"
+                  ],
+                  "default": null,
+                  "x-reference": "tax-category",
+                  "x-labels": {
+                    "en": "Tax category",
+                    "et": "Maksukategooria"
+                  },
+                  "x-hints": {
+                    "en": "Left empty, the product posting group's default for this customer.",
+                    "et": "Tühjaks jättes toote konteerimisgrupi vaikimisi kategooria selle kliendi jaoks."
+                  }
+                },
+                "dimensions": {
+                  "title": "Dimensions",
+                  "type": [
+                    "array",
+                    "null"
+                  ],
+                  "items": {
+                    "type": "object",
+                    "properties": {
+                      "dimension": {
+                        "title": "Dimension",
+                        "type": "string",
+                        "x-labels": {
+                          "en": "Dimension",
+                          "et": "Dimensioon"
+                        }
+                      },
+                      "value": {
+                        "title": "Value",
+                        "type": "string",
+                        "x-labels": {
+                          "en": "Value",
+                          "et": "Väärtus"
+                        }
+                      }
+                    },
+                    "required": [
+                      "dimension",
+                      "value"
+                    ],
+                    "additionalProperties": false
+                  },
+                  "default": null,
+                  "x-labels": {
+                    "en": "Dimensions",
+                    "et": "Dimensioonid"
+                  }
+                },
+                "shipmentNo": {
+                  "title": "Shipment no.",
+                  "type": [
+                    "string",
+                    "null"
+                  ],
+                  "default": null,
+                  "x-reference": "sales-shipment-to-invoice",
+                  "x-labels": {
+                    "en": "Shipment no.",
+                    "et": "Lähetuse nr"
+                  },
+                  "x-ui": {
+                    "importance": "tertiary"
+                  }
+                },
+                "shipmentLineNo": {
+                  "title": "Shipment line no.",
+                  "type": [
+                    "integer",
+                    "null"
+                  ],
+                  "default": null,
+                  "x-reference": "sales-shipment-line-to-invoice",
+                  "x-labels": {
+                    "en": "Shipment line no.",
+                    "et": "Lähetuse rea nr"
+                  },
+                  "x-ui": {
+                    "importance": "tertiary"
+                  }
+                },
+                "supplyDate": {
+                  "title": "Supply date",
+                  "type": [
+                    "string",
+                    "null"
+                  ],
+                  "format": "date",
+                  "default": null,
+                  "x-labels": {
+                    "en": "Supply date",
+                    "et": "Tarne kuupäev"
+                  },
+                  "x-ui": {
+                    "importance": "tertiary"
+                  }
+                }
+              },
+              "additionalProperties": false
+            },
+            "default": null,
+            "x-labels": {
+              "en": "Lines",
+              "et": "Read"
+            }
+          },
+          "postingDate": {
+            "title": "Posting date",
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "date",
+            "default": null,
+            "x-labels": {
+              "en": "Posting date",
+              "et": "Kande kuupäev"
+            }
+          },
+          "documentDate": {
+            "title": "Document date",
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "date",
+            "default": null,
+            "x-labels": {
+              "en": "Document date",
+              "et": "Dokumendi kuupäev"
+            }
+          },
+          "supplyDate": {
+            "title": "Supply date",
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "date",
+            "default": null,
+            "x-labels": {
+              "en": "Supply date",
+              "et": "Tarne kuupäev"
+            }
+          },
+          "dueDate": {
+            "title": "Due date",
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "date",
+            "default": null,
+            "x-labels": {
+              "en": "Due date",
+              "et": "Maksetähtaeg"
+            }
+          },
+          "currency": {
+            "title": "Currency",
+            "type": [
+              "string",
+              "null"
+            ],
+            "default": null,
+            "x-labels": {
+              "en": "Currency",
+              "et": "Valuuta"
+            }
+          },
+          "reference": {
+            "title": "Reference",
+            "type": [
+              "string",
+              "null"
+            ],
+            "default": null,
+            "x-labels": {
+              "en": "Reference",
+              "et": "Viide"
+            }
+          },
+          "quoteId": {
+            "title": "Quote",
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "uuid",
+            "default": null,
+            "x-reference": "sales-quote",
+            "x-labels": {
+              "en": "Quote",
+              "et": "Pakkumine"
+            }
+          },
+          "custom": {
+            "title": "Custom fields",
+            "type": [
+              "object",
+              "null"
+            ],
+            "properties": {},
+            "additionalProperties": false,
+            "x-custom-fields": "sales-invoice",
+            "default": null,
+            "x-labels": {
+              "en": "Custom fields",
+              "et": "Lisaväljad"
+            }
+          },
+          "issuedNo": {
+            "title": "Issued no.",
+            "type": [
+              "string",
+              "null"
+            ],
+            "default": null,
+            "x-labels": {
+              "en": "Issued no.",
+              "et": "Väljastatud nr"
+            }
+          },
+          "draftId": {
+            "title": "Draft",
+            "description": "The draft to change. Left empty, a new draft is saved.",
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "uuid",
+            "default": null,
+            "x-reference": "sales-invoice-draft",
+            "x-labels": {
+              "en": "Draft",
+              "et": "Mustand"
+            },
+            "x-hints": {
+              "en": "The draft to change. Left empty, a new draft is saved.",
+              "et": "Muudetav mustand. Tühjaks jättes salvestatakse uus mustand."
+            },
+            "x-ui": {
+              "hidden": true
+            }
+          },
+          "draftVersion": {
+            "title": "Draft version",
+            "description": "The version the draft's record read returned; required with the draft.",
+            "type": [
+              "integer",
+              "null"
+            ],
+            "default": null,
+            "x-labels": {
+              "en": "Draft version",
+              "et": "Mustandi versioon"
+            },
+            "x-hints": {
+              "en": "The version the draft's record read returned; required with the draft.",
+              "et": "Versioon, mille mustandi kirje lugemine andis; mustandi korral kohustuslik."
+            },
+            "x-ui": {
+              "hidden": true
+            }
+          },
+          "commandId": {
+            "title": "Command id",
+            "description": "Idempotency key: a new UUID for each intent, reused unchanged when the same command is retried.",
+            "type": "string",
+            "format": "uuid",
+            "x-labels": {
+              "en": "Command id"
+            },
+            "x-hints": {
+              "en": "Idempotency key: a new UUID for each intent, reused unchanged when the same command is retried."
+            }
+          }
+        },
+        "required": [
+          "customerId",
+          "commandId"
+        ],
+        "additionalProperties": false,
+        "x-labels": {
+          "en": "Save invoice draft",
+          "et": "Salvesta arve mustand"
+        }
+      },
+      "fields": [
+        {
+          "path": "customerId",
+          "kind": "uuid",
+          "required": true,
+          "nullable": false,
+          "labels": {
+            "en": "Customer",
+            "et": "Klient"
+          },
+          "hints": {},
+          "scale": null,
+          "options": null,
+          "reference": "customer"
+        },
+        {
+          "path": "lines",
+          "kind": "array",
+          "required": false,
+          "nullable": true,
+          "labels": {
+            "en": "Lines",
+            "et": "Read"
+          },
+          "hints": {},
+          "scale": null,
+          "options": null
+        },
+        {
+          "path": "lines[].description",
+          "kind": "text",
+          "required": false,
+          "nullable": true,
+          "labels": {
+            "en": "Description",
+            "et": "Kirjeldus"
+          },
+          "hints": {},
+          "scale": null,
+          "options": null
+        },
+        {
+          "path": "lines[].quantity",
+          "kind": "number",
+          "required": false,
+          "nullable": true,
+          "labels": {
+            "en": "Quantity",
+            "et": "Kogus"
+          },
+          "hints": {},
+          "scale": 6,
+          "options": null
+        },
+        {
+          "path": "lines[].unitPrice",
+          "kind": "number",
+          "required": false,
+          "nullable": true,
+          "labels": {
+            "en": "Unit price",
+            "et": "Ühikuhind"
+          },
+          "hints": {},
+          "scale": 6,
+          "options": null,
+          "money": true,
+          "currencyField": "currency"
+        },
+        {
+          "path": "lines[].productGroup",
+          "kind": "text",
+          "required": false,
+          "nullable": true,
+          "labels": {
+            "en": "Product posting group",
+            "et": "Toote konteerimisgrupp"
+          },
+          "hints": {},
+          "scale": null,
+          "options": null,
+          "reference": "product-posting-group"
+        },
+        {
+          "path": "lines[].taxCategory",
+          "kind": "text",
+          "required": false,
+          "nullable": true,
+          "labels": {
+            "en": "Tax category",
+            "et": "Maksukategooria"
+          },
+          "hints": {
+            "en": "Left empty, the product posting group's default for this customer.",
+            "et": "Tühjaks jättes toote konteerimisgrupi vaikimisi kategooria selle kliendi jaoks."
+          },
+          "scale": null,
+          "options": null,
+          "reference": "tax-category"
+        },
+        {
+          "path": "lines[].dimensions",
+          "kind": "array",
+          "required": false,
+          "nullable": true,
+          "labels": {
+            "en": "Dimensions",
+            "et": "Dimensioonid"
+          },
+          "hints": {},
+          "scale": null,
+          "options": null
+        },
+        {
+          "path": "lines[].dimensions[].dimension",
+          "kind": "text",
+          "required": true,
+          "nullable": false,
+          "labels": {
+            "en": "Dimension",
+            "et": "Dimensioon"
+          },
+          "hints": {},
+          "scale": null,
+          "options": null
+        },
+        {
+          "path": "lines[].dimensions[].value",
+          "kind": "text",
+          "required": true,
+          "nullable": false,
+          "labels": {
+            "en": "Value",
+            "et": "Väärtus"
+          },
+          "hints": {},
+          "scale": null,
+          "options": null
+        },
+        {
+          "path": "lines[].shipmentNo",
+          "kind": "text",
+          "required": false,
+          "nullable": true,
+          "labels": {
+            "en": "Shipment no.",
+            "et": "Lähetuse nr"
+          },
+          "hints": {},
+          "scale": null,
+          "options": null,
+          "reference": "sales-shipment-to-invoice",
+          "ui": {
+            "importance": "tertiary"
+          }
+        },
+        {
+          "path": "lines[].shipmentLineNo",
+          "kind": "integer",
+          "required": false,
+          "nullable": true,
+          "labels": {
+            "en": "Shipment line no.",
+            "et": "Lähetuse rea nr"
+          },
+          "hints": {},
+          "scale": null,
+          "options": null,
+          "reference": "sales-shipment-line-to-invoice",
+          "ui": {
+            "importance": "tertiary"
+          }
+        },
+        {
+          "path": "lines[].supplyDate",
+          "kind": "date",
+          "required": false,
+          "nullable": true,
+          "labels": {
+            "en": "Supply date",
+            "et": "Tarne kuupäev"
+          },
+          "hints": {},
+          "scale": null,
+          "options": null,
+          "ui": {
+            "importance": "tertiary"
+          }
+        },
+        {
+          "path": "postingDate",
+          "kind": "date",
+          "required": false,
+          "nullable": true,
+          "labels": {
+            "en": "Posting date",
+            "et": "Kande kuupäev"
+          },
+          "hints": {},
+          "scale": null,
+          "options": null
+        },
+        {
+          "path": "documentDate",
+          "kind": "date",
+          "required": false,
+          "nullable": true,
+          "labels": {
+            "en": "Document date",
+            "et": "Dokumendi kuupäev"
+          },
+          "hints": {},
+          "scale": null,
+          "options": null
+        },
+        {
+          "path": "supplyDate",
+          "kind": "date",
+          "required": false,
+          "nullable": true,
+          "labels": {
+            "en": "Supply date",
+            "et": "Tarne kuupäev"
+          },
+          "hints": {},
+          "scale": null,
+          "options": null
+        },
+        {
+          "path": "dueDate",
+          "kind": "date",
+          "required": false,
+          "nullable": true,
+          "labels": {
+            "en": "Due date",
+            "et": "Maksetähtaeg"
+          },
+          "hints": {},
+          "scale": null,
+          "options": null
+        },
+        {
+          "path": "currency",
+          "kind": "text",
+          "required": false,
+          "nullable": true,
+          "labels": {
+            "en": "Currency",
+            "et": "Valuuta"
+          },
+          "hints": {},
+          "scale": null,
+          "options": null
+        },
+        {
+          "path": "reference",
+          "kind": "text",
+          "required": false,
+          "nullable": true,
+          "labels": {
+            "en": "Reference",
+            "et": "Viide"
+          },
+          "hints": {},
+          "scale": null,
+          "options": null
+        },
+        {
+          "path": "quoteId",
+          "kind": "uuid",
+          "required": false,
+          "nullable": true,
+          "labels": {
+            "en": "Quote",
+            "et": "Pakkumine"
+          },
+          "hints": {},
+          "scale": null,
+          "options": null,
+          "reference": "sales-quote"
+        },
+        {
+          "path": "custom",
+          "kind": "object",
+          "required": false,
+          "nullable": true,
+          "labels": {
+            "en": "Custom fields",
+            "et": "Lisaväljad"
+          },
+          "hints": {},
+          "scale": null,
+          "options": null
+        },
+        {
+          "path": "issuedNo",
+          "kind": "text",
+          "required": false,
+          "nullable": true,
+          "labels": {
+            "en": "Issued no.",
+            "et": "Väljastatud nr"
+          },
+          "hints": {},
+          "scale": null,
+          "options": null
+        },
+        {
+          "path": "draftId",
+          "kind": "uuid",
+          "required": false,
+          "nullable": true,
+          "labels": {
+            "en": "Draft",
+            "et": "Mustand"
+          },
+          "hints": {
+            "en": "The draft to change. Left empty, a new draft is saved.",
+            "et": "Muudetav mustand. Tühjaks jättes salvestatakse uus mustand."
+          },
+          "scale": null,
+          "options": null,
+          "reference": "sales-invoice-draft",
+          "ui": {
+            "hidden": true
+          }
+        },
+        {
+          "path": "draftVersion",
+          "kind": "integer",
+          "required": false,
+          "nullable": true,
+          "labels": {
+            "en": "Draft version",
+            "et": "Mustandi versioon"
+          },
+          "hints": {
+            "en": "The version the draft's record read returned; required with the draft.",
+            "et": "Versioon, mille mustandi kirje lugemine andis; mustandi korral kohustuslik."
+          },
+          "scale": null,
+          "options": null,
+          "ui": {
+            "hidden": true
+          }
         }
       ],
       "scopes": [
@@ -90078,6 +91009,429 @@
       }
     },
     {
+      "name": "sales.invoice-draft-discarded",
+      "module": "sales",
+      "labels": {
+        "en": "Sales invoice draft discarded",
+        "et": "Arve mustandist loobutud"
+      },
+      "hints": {},
+      "schema": {
+        "title": "Sales invoice draft discarded",
+        "x-contract": "sales.invoice-draft-discarded",
+        "x-module": "sales",
+        "type": "object",
+        "properties": {
+          "draftId": {
+            "title": "Draft id",
+            "type": "string",
+            "format": "uuid",
+            "x-labels": {
+              "en": "Draft id"
+            }
+          }
+        },
+        "required": [
+          "draftId"
+        ],
+        "additionalProperties": false,
+        "x-labels": {
+          "en": "Sales invoice draft discarded",
+          "et": "Arve mustandist loobutud"
+        }
+      }
+    },
+    {
+      "name": "sales.invoice-draft-posted",
+      "module": "sales",
+      "labels": {
+        "en": "Sales invoice draft posted",
+        "et": "Arve mustand kinnitatud arvena"
+      },
+      "hints": {},
+      "schema": {
+        "title": "Sales invoice draft posted",
+        "x-contract": "sales.invoice-draft-posted",
+        "x-module": "sales",
+        "type": "object",
+        "properties": {
+          "draftId": {
+            "title": "Draft id",
+            "type": "string",
+            "format": "uuid",
+            "x-labels": {
+              "en": "Draft id"
+            }
+          },
+          "invoiceNo": {
+            "title": "Invoice no",
+            "type": "string",
+            "x-labels": {
+              "en": "Invoice no"
+            }
+          }
+        },
+        "required": [
+          "draftId",
+          "invoiceNo"
+        ],
+        "additionalProperties": false,
+        "x-labels": {
+          "en": "Sales invoice draft posted",
+          "et": "Arve mustand kinnitatud arvena"
+        }
+      }
+    },
+    {
+      "name": "sales.invoice-draft-saved",
+      "module": "sales",
+      "labels": {
+        "en": "Sales invoice draft saved",
+        "et": "Arve mustand salvestatud"
+      },
+      "hints": {},
+      "schema": {
+        "title": "Sales invoice draft saved",
+        "x-contract": "sales.invoice-draft-saved",
+        "x-module": "sales",
+        "type": "object",
+        "properties": {
+          "draftId": {
+            "title": "Draft id",
+            "type": "string",
+            "format": "uuid",
+            "x-labels": {
+              "en": "Draft id"
+            }
+          },
+          "customerId": {
+            "title": "Customer id",
+            "type": "string",
+            "format": "uuid",
+            "x-labels": {
+              "en": "Customer id"
+            }
+          },
+          "customerName": {
+            "title": "Customer name",
+            "type": "string",
+            "x-labels": {
+              "en": "Customer name"
+            }
+          },
+          "savedOn": {
+            "title": "Saved on",
+            "type": "string",
+            "format": "date",
+            "x-labels": {
+              "en": "Saved on"
+            }
+          },
+          "lines": {
+            "title": "Lines",
+            "type": "array",
+            "items": {
+              "type": "object",
+              "properties": {
+                "description": {
+                  "title": "Description",
+                  "type": [
+                    "string",
+                    "null"
+                  ],
+                  "default": null,
+                  "x-labels": {
+                    "en": "Description",
+                    "et": "Kirjeldus"
+                  }
+                },
+                "quantity": {
+                  "title": "Quantity",
+                  "type": [
+                    "number",
+                    "null"
+                  ],
+                  "default": null,
+                  "multipleOf": 0.000001,
+                  "x-scale": 6,
+                  "x-labels": {
+                    "en": "Quantity",
+                    "et": "Kogus"
+                  }
+                },
+                "unitPrice": {
+                  "title": "Unit price",
+                  "type": [
+                    "number",
+                    "null"
+                  ],
+                  "default": null,
+                  "multipleOf": 0.000001,
+                  "x-scale": 6,
+                  "x-labels": {
+                    "en": "Unit price",
+                    "et": "Ühikuhind"
+                  }
+                },
+                "productGroup": {
+                  "title": "Product posting group",
+                  "type": [
+                    "string",
+                    "null"
+                  ],
+                  "default": null,
+                  "x-reference": "product-posting-group",
+                  "x-labels": {
+                    "en": "Product posting group",
+                    "et": "Toote konteerimisgrupp"
+                  }
+                },
+                "taxCategory": {
+                  "title": "Tax category",
+                  "description": "Left empty, the product posting group's default for this customer.",
+                  "type": [
+                    "string",
+                    "null"
+                  ],
+                  "default": null,
+                  "x-reference": "tax-category",
+                  "x-labels": {
+                    "en": "Tax category",
+                    "et": "Maksukategooria"
+                  },
+                  "x-hints": {
+                    "en": "Left empty, the product posting group's default for this customer.",
+                    "et": "Tühjaks jättes toote konteerimisgrupi vaikimisi kategooria selle kliendi jaoks."
+                  }
+                },
+                "dimensions": {
+                  "title": "Dimensions",
+                  "type": [
+                    "array",
+                    "null"
+                  ],
+                  "items": {
+                    "type": "object",
+                    "properties": {
+                      "dimension": {
+                        "title": "Dimension",
+                        "type": "string",
+                        "x-labels": {
+                          "en": "Dimension",
+                          "et": "Dimensioon"
+                        }
+                      },
+                      "value": {
+                        "title": "Value",
+                        "type": "string",
+                        "x-labels": {
+                          "en": "Value",
+                          "et": "Väärtus"
+                        }
+                      }
+                    },
+                    "required": [
+                      "dimension",
+                      "value"
+                    ],
+                    "additionalProperties": false
+                  },
+                  "default": null,
+                  "x-labels": {
+                    "en": "Dimensions",
+                    "et": "Dimensioonid"
+                  }
+                },
+                "shipmentNo": {
+                  "title": "Shipment no.",
+                  "type": [
+                    "string",
+                    "null"
+                  ],
+                  "default": null,
+                  "x-reference": "sales-shipment-to-invoice",
+                  "x-labels": {
+                    "en": "Shipment no.",
+                    "et": "Lähetuse nr"
+                  }
+                },
+                "shipmentLineNo": {
+                  "title": "Shipment line no.",
+                  "type": [
+                    "integer",
+                    "null"
+                  ],
+                  "default": null,
+                  "x-reference": "sales-shipment-line-to-invoice",
+                  "x-labels": {
+                    "en": "Shipment line no.",
+                    "et": "Lähetuse rea nr"
+                  }
+                },
+                "supplyDate": {
+                  "title": "Supply date",
+                  "type": [
+                    "string",
+                    "null"
+                  ],
+                  "format": "date",
+                  "default": null,
+                  "x-labels": {
+                    "en": "Supply date",
+                    "et": "Tarne kuupäev"
+                  }
+                }
+              },
+              "additionalProperties": false
+            },
+            "x-labels": {
+              "en": "Lines"
+            }
+          },
+          "postingDate": {
+            "title": "Posting date",
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "date",
+            "x-labels": {
+              "en": "Posting date"
+            }
+          },
+          "documentDate": {
+            "title": "Document date",
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "date",
+            "x-labels": {
+              "en": "Document date"
+            }
+          },
+          "supplyDate": {
+            "title": "Supply date",
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "date",
+            "x-labels": {
+              "en": "Supply date"
+            }
+          },
+          "dueDate": {
+            "title": "Due date",
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "date",
+            "x-labels": {
+              "en": "Due date"
+            }
+          },
+          "currency": {
+            "title": "Currency",
+            "type": [
+              "string",
+              "null"
+            ],
+            "x-labels": {
+              "en": "Currency"
+            }
+          },
+          "reference": {
+            "title": "Reference",
+            "type": [
+              "string",
+              "null"
+            ],
+            "x-labels": {
+              "en": "Reference"
+            }
+          },
+          "quoteId": {
+            "title": "Quote id",
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "uuid",
+            "x-labels": {
+              "en": "Quote id"
+            }
+          },
+          "custom": {
+            "title": "Custom",
+            "type": [
+              "object",
+              "null"
+            ],
+            "additionalProperties": {
+              "type": [
+                "string",
+                "number",
+                "boolean",
+                "null"
+              ]
+            },
+            "x-labels": {
+              "en": "Custom"
+            }
+          },
+          "issuedNo": {
+            "title": "Issued no",
+            "type": [
+              "string",
+              "null"
+            ],
+            "x-labels": {
+              "en": "Issued no"
+            }
+          },
+          "net": {
+            "title": "Net",
+            "type": "number",
+            "x-labels": {
+              "en": "Net"
+            }
+          },
+          "netCurrency": {
+            "title": "Net currency",
+            "type": "string",
+            "x-labels": {
+              "en": "Net currency"
+            }
+          }
+        },
+        "required": [
+          "draftId",
+          "customerId",
+          "customerName",
+          "savedOn",
+          "lines",
+          "postingDate",
+          "documentDate",
+          "supplyDate",
+          "dueDate",
+          "currency",
+          "reference",
+          "quoteId",
+          "custom",
+          "issuedNo",
+          "net",
+          "netCurrency"
+        ],
+        "additionalProperties": false,
+        "x-labels": {
+          "en": "Sales invoice draft saved",
+          "et": "Arve mustand salvestatud"
+        }
+      }
+    },
+    {
       "name": "sales.invoice-posted",
       "module": "sales",
       "labels": {
@@ -102004,6 +103358,108 @@
       "filterLookups": {
         "customerId": "customer"
       }
+    },
+    {
+      "name": "sales.invoice-draft-list",
+      "label": {
+        "en": "Invoice drafts",
+        "et": "Arvete mustandid"
+      },
+      "entity": "sales-invoice-draft",
+      "columns": [
+        {
+          "name": "id",
+          "type": "text",
+          "required": true,
+          "label": {
+            "en": "Id"
+          },
+          "hints": {
+            "hidden": true
+          }
+        },
+        {
+          "name": "customerId",
+          "type": "text",
+          "required": true,
+          "label": {
+            "en": "Customer",
+            "et": "Klient"
+          },
+          "hints": {
+            "hidden": true
+          }
+        },
+        {
+          "name": "customerName",
+          "type": "text",
+          "required": true,
+          "label": {
+            "en": "Customer",
+            "et": "Klient"
+          }
+        },
+        {
+          "name": "savedOn",
+          "type": "date",
+          "required": true,
+          "label": {
+            "en": "Saved on",
+            "et": "Salvestatud"
+          }
+        },
+        {
+          "name": "postingDate",
+          "type": "date",
+          "required": false,
+          "label": {
+            "en": "Posting date",
+            "et": "Kande kuupäev"
+          }
+        },
+        {
+          "name": "reference",
+          "type": "text",
+          "required": false,
+          "label": {
+            "en": "Reference",
+            "et": "Viide"
+          }
+        },
+        {
+          "name": "currency",
+          "type": "text",
+          "required": true,
+          "label": {
+            "en": "Currency",
+            "et": "Valuuta"
+          }
+        },
+        {
+          "name": "net",
+          "type": "money",
+          "required": true,
+          "label": {
+            "en": "Net",
+            "et": "Neto"
+          },
+          "currencyField": "currency"
+        }
+      ],
+      "filters": [
+        "customerId"
+      ],
+      "search": [
+        "customerName",
+        "reference"
+      ],
+      "sortable": [
+        "customerName",
+        "savedOn"
+      ],
+      "ranges": [],
+      "defaultSort": "-savedOn",
+      "filterLookups": {}
     },
     {
       "name": "contact.list",
@@ -116498,6 +117954,13 @@
               }
             },
             {
+              "value": "sales.discard-invoice-draft",
+              "label": {
+                "en": "Discard invoice draft",
+                "et": "Loobu arve mustandist"
+              }
+            },
+            {
               "value": "sales.expire-quote",
               "label": {
                 "en": "Expire quote",
@@ -116593,6 +118056,13 @@
               "label": {
                 "en": "Revise quote",
                 "et": "Koosta pakkumisest uus versioon"
+              }
+            },
+            {
+              "value": "sales.save-invoice-draft",
+              "label": {
+                "en": "Save invoice draft",
+                "et": "Salvesta arve mustand"
               }
             },
             {
@@ -119734,6 +121204,383 @@
           },
           "whenPresent": {
             "field": "invoice"
+          }
+        }
+      ]
+    },
+    {
+      "entity": "sales-invoice-draft",
+      "label": {
+        "en": "Invoice draft",
+        "et": "Arve mustand"
+      },
+      "stream": "sales.invoice-draft",
+      "titleField": "customer",
+      "statusField": "status",
+      "searchable": false,
+      "history": true,
+      "journal": false,
+      "fields": [
+        {
+          "name": "id",
+          "type": "text",
+          "required": true,
+          "label": {
+            "en": "Id"
+          },
+          "hints": {
+            "hidden": true
+          }
+        },
+        {
+          "name": "status",
+          "type": "enum",
+          "required": true,
+          "label": {
+            "en": "Status",
+            "et": "Olek"
+          },
+          "options": [
+            {
+              "value": "draft",
+              "label": {
+                "en": "Draft",
+                "et": "Mustand"
+              }
+            },
+            {
+              "value": "posted",
+              "label": {
+                "en": "Posted",
+                "et": "Kinnitatud"
+              }
+            },
+            {
+              "value": "discarded",
+              "label": {
+                "en": "Discarded",
+                "et": "Loobutud"
+              }
+            }
+          ]
+        },
+        {
+          "name": "customer",
+          "type": "reference",
+          "required": true,
+          "label": {
+            "en": "Customer",
+            "et": "Klient"
+          },
+          "reference": {
+            "entity": "customer"
+          },
+          "hints": {
+            "importance": "primary"
+          }
+        },
+        {
+          "name": "savedOn",
+          "type": "date",
+          "required": true,
+          "label": {
+            "en": "Saved on",
+            "et": "Salvestatud"
+          },
+          "hints": {
+            "importance": "primary"
+          }
+        },
+        {
+          "name": "postingDate",
+          "type": "date",
+          "required": false,
+          "label": {
+            "en": "Posting date",
+            "et": "Kande kuupäev"
+          }
+        },
+        {
+          "name": "documentDate",
+          "type": "date",
+          "required": false,
+          "label": {
+            "en": "Document date",
+            "et": "Dokumendi kuupäev"
+          }
+        },
+        {
+          "name": "supplyDate",
+          "type": "date",
+          "required": false,
+          "label": {
+            "en": "Supply date",
+            "et": "Tarne kuupäev"
+          }
+        },
+        {
+          "name": "dueDate",
+          "type": "date",
+          "required": false,
+          "label": {
+            "en": "Due date",
+            "et": "Maksetähtaeg"
+          }
+        },
+        {
+          "name": "currency",
+          "type": "text",
+          "required": false,
+          "label": {
+            "en": "Currency",
+            "et": "Valuuta"
+          }
+        },
+        {
+          "name": "netCurrency",
+          "type": "text",
+          "required": true,
+          "label": {
+            "en": "Net currency",
+            "et": "Neto valuuta"
+          },
+          "hints": {
+            "hidden": true
+          }
+        },
+        {
+          "name": "reference",
+          "type": "text",
+          "required": false,
+          "label": {
+            "en": "Reference",
+            "et": "Viide"
+          }
+        },
+        {
+          "name": "quoteId",
+          "type": "reference",
+          "required": false,
+          "label": {
+            "en": "Quote",
+            "et": "Pakkumine"
+          },
+          "reference": {
+            "entity": "sales-quote"
+          }
+        },
+        {
+          "name": "issuedNo",
+          "type": "text",
+          "required": false,
+          "label": {
+            "en": "Issued no.",
+            "et": "Väljastatud nr"
+          }
+        },
+        {
+          "name": "custom",
+          "type": "custom",
+          "required": false,
+          "label": {
+            "en": "Custom fields",
+            "et": "Lisaväljad"
+          },
+          "hints": {
+            "hidden": true
+          }
+        },
+        {
+          "name": "lines",
+          "type": "lines",
+          "required": true,
+          "label": {
+            "en": "Lines",
+            "et": "Read"
+          },
+          "fields": [
+            {
+              "name": "description",
+              "type": "text",
+              "required": false,
+              "label": {
+                "en": "Description",
+                "et": "Kirjeldus"
+              }
+            },
+            {
+              "name": "quantity",
+              "type": "decimal",
+              "required": false,
+              "label": {
+                "en": "Quantity",
+                "et": "Kogus"
+              },
+              "scale": 6
+            },
+            {
+              "name": "unitPrice",
+              "type": "money",
+              "required": false,
+              "label": {
+                "en": "Unit price",
+                "et": "Ühikuhind"
+              },
+              "currencyField": "netCurrency"
+            },
+            {
+              "name": "productGroup",
+              "type": "text",
+              "required": false,
+              "label": {
+                "en": "Product posting group",
+                "et": "Toote konteerimisgrupp"
+              }
+            },
+            {
+              "name": "taxCategory",
+              "type": "text",
+              "required": false,
+              "label": {
+                "en": "Tax category",
+                "et": "Maksukategooria"
+              }
+            },
+            {
+              "name": "dimensions",
+              "type": "lines",
+              "required": false,
+              "label": {
+                "en": "Dimensions",
+                "et": "Dimensioonid"
+              },
+              "fields": [
+                {
+                  "name": "dimension",
+                  "type": "text",
+                  "required": true,
+                  "label": {
+                    "en": "Dimension",
+                    "et": "Dimensioon"
+                  }
+                },
+                {
+                  "name": "value",
+                  "type": "text",
+                  "required": true,
+                  "label": {
+                    "en": "Value",
+                    "et": "Väärtus"
+                  }
+                }
+              ]
+            },
+            {
+              "name": "shipmentNo",
+              "type": "text",
+              "required": false,
+              "label": {
+                "en": "Shipment no.",
+                "et": "Lähetuse nr"
+              }
+            },
+            {
+              "name": "shipmentLineNo",
+              "type": "integer",
+              "required": false,
+              "label": {
+                "en": "Shipment line no.",
+                "et": "Lähetuse rea nr"
+              }
+            },
+            {
+              "name": "supplyDate",
+              "type": "date",
+              "required": false,
+              "label": {
+                "en": "Supply date",
+                "et": "Tarne kuupäev"
+              }
+            },
+            {
+              "name": "amount",
+              "type": "money",
+              "required": false,
+              "label": {
+                "en": "Amount",
+                "et": "Summa"
+              },
+              "currencyField": "netCurrency"
+            }
+          ]
+        },
+        {
+          "name": "net",
+          "type": "money",
+          "required": true,
+          "label": {
+            "en": "Net",
+            "et": "Neto"
+          },
+          "currencyField": "netCurrency",
+          "hints": {
+            "importance": "primary"
+          }
+        },
+        {
+          "name": "invoiceNo",
+          "type": "reference",
+          "required": false,
+          "label": {
+            "en": "Invoice",
+            "et": "Arve"
+          },
+          "reference": {
+            "entity": "sales-invoice"
+          }
+        }
+      ],
+      "related": [],
+      "actions": [
+        {
+          "command": "sales.post-invoice",
+          "label": {
+            "en": "Open in the invoice form",
+            "et": "Ava arve vormis"
+          },
+          "prefill": {
+            "currency": "currency",
+            "custom": "custom",
+            "customerId": "customer",
+            "documentDate": "documentDate",
+            "draftId": "$self",
+            "draftVersion": "$version",
+            "dueDate": "dueDate",
+            "issuedNo": "issuedNo",
+            "lines": "lines",
+            "postingDate": "postingDate",
+            "quoteId": "quoteId",
+            "reference": "reference",
+            "supplyDate": "supplyDate"
+          },
+          "when": {
+            "field": "status",
+            "equals": "draft"
+          }
+        },
+        {
+          "command": "sales.discard-invoice-draft",
+          "label": {
+            "en": "Discard draft",
+            "et": "Loobu mustandist"
+          },
+          "prefill": {
+            "draftId": "$self",
+            "draftVersion": "$version"
+          },
+          "when": {
+            "field": "status",
+            "equals": "draft"
           }
         }
       ]
@@ -144487,6 +146334,34 @@
         "nextStep": {
           "en": "Leave the return out of the line.",
           "et": "Jäta tagastus realt välja."
+        }
+      },
+      "sales.invoice-draft-closed": {
+        "message": {
+          "en": "The draft is closed[: it was posted as {invoiceNo}].",
+          "et": "Mustand on suletud[: see on kinnitatud arvena {invoiceNo}]."
+        },
+        "nextStep": {
+          "en": "Save a new draft if you need one.",
+          "et": "Vajadusel salvesta uus mustand."
+        }
+      },
+      "sales.invoice-draft-not-found": {
+        "message": {
+          "en": "The invoice draft does not exist.",
+          "et": "Arve mustandit ei ole olemas."
+        }
+      },
+      "sales.invoice-draft-version-conflict": {
+        "message": {
+          "en": "The draft is at version {version}; reload it and try again.",
+          "et": "Mustand on versioonis {version}; laadi see uuesti ja proovi uuesti."
+        }
+      },
+      "sales.invoice-draft-version-required": {
+        "message": {
+          "en": "Name the version of the draft you worked on.",
+          "et": "Nimeta mustandi versioon, millega töötasid."
         }
       },
       "sales.issued-no-duplicate": {

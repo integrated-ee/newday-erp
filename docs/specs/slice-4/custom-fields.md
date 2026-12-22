@@ -27,7 +27,8 @@ and writes nothing (design rule 3).
   kernel's `schema.*` commands write the category (`kernel.reserved-stream` otherwise). Schema commands read field sets
   only, never entity rows (spike finding "schema commands never read entity rows").
 - **Slots.** A command carries values in a member marked `[CustomFields(entity)]`, JSON name `custom`, type
-  `CustomValues` (an immutable JSON object of field name to value). This increment has five slots:
+  `CustomValues` (an immutable JSON object of field name to value). This increment has five slots (six since
+  sales-invoice-drafts, #350: its erratum adds the draft's partial slot, last row):
 
   | Command | Entity | Slot |
   | --- | --- | --- |
@@ -36,6 +37,7 @@ and writes nothing (design rule 3).
   | `vendor.create` | `vendor` | full |
   | `vendor.update` | `vendor` | partial |
   | `sales.post-invoice` (header) | `sales-invoice` | full |
+  | `sales.save-invoice-draft` (header; [sales-invoice-drafts](../sales-invoice-drafts.md) decision 9) | `sales-invoice` | partial |
 
   The values live inside existing JSON state: `CustomerState.Custom`, `VendorState.Custom`,
   `SalesInvoicePosted.Custom` (so the invoice stream and its replay carry them). No kernel migration.
@@ -252,7 +254,7 @@ vendor **V** (DOMESTIC). "Person" is `TestContexts.Default`. Fields used below, 
 
 | # | Given | When | Then |
 | --- | --- | --- | --- |
-| CF48 | shipped distribution | generate contracts | the five slots are closed empty objects with `x-custom-fields`, not required; `sales.invoice-posted` has `custom`; no other command has a slot; `schema.*` are MCP tools with labels en/et and scope `setup.admin` |
+| CF48 | shipped distribution | generate contracts | the five slots (six with `sales.save-invoice-draft`, erratum of sales-invoice-drafts, #350) are closed empty objects with `x-custom-fields`, not required; `sales.invoice-posted` has `custom`; no other command has a slot; `schema.*` are MCP tools with labels en/et and scope `setup.admin` |
 | CF49 | company field sets | `WithCustomFields` | merged `custom` per decision "Contract": types, enum, min/max, maxLength, format, x-reference, x-scale, labels, placement order, required on full slots only (and `custom` required then), nothing required on partial slots, removed fields left out, other commands unchanged, provider-safe tool schemas |
 | CF50 | CF49 | UI metadata | `fields` entries for `custom.<name>` as in "Contract" |
 | CF51 | two sets that differ / equal | `WithCustomFields` | versions differ / are equal; no active field → the static contracts unchanged |

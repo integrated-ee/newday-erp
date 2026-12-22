@@ -25,6 +25,7 @@ public sealed class CustomFieldContractTests
     private static readonly (string Command, string Entity)[] Slots =
     [
         ("customer.create", "customer"), ("customer.update", "customer"), ("vendor.create", "vendor"), ("vendor.update", "vendor"), ("sales.post-invoice", "sales-invoice"),
+        ("sales.save-invoice-draft", "sales-invoice"), // sales-invoice-drafts.md DR59a (#350), a partial slot
     ];
 
     private static ContractSet Shipped() => ContractSet.Generate(ModuleCatalog.Build(global::NewDay.Server.Distribution.Modules()))
@@ -86,6 +87,7 @@ public sealed class CustomFieldContractTests
     [InlineData("vendor.create", "vendor")]
     [InlineData("vendor.update", "vendor")]
     [InlineData("sales.post-invoice", "sales-invoice")]
+    [InlineData("sales.save-invoice-draft", "sales-invoice")] // sales-invoice-drafts.md DR59a (#350)
     public void CF48_each_slot_is_a_closed_empty_object_tagged_with_its_entity_and_never_required(string command, string entity)
     {
         var schema = Shipped().FindCommand(command)!.Schema();
