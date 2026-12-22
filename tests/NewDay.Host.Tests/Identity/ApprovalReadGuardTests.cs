@@ -1,6 +1,7 @@
 using System.Text.Json;
 using System.Text.Json.Nodes;
 using NewDay.Kernel;
+using NewDay.Modules.Finance;
 using static NewDay.Host.Tests.Identity.ReadSurface;
 
 namespace NewDay.Host.Tests.Identity;
@@ -32,8 +33,8 @@ public sealed class ApprovalReadGuardTests(ApprovalHistoryHost given) : IClassFi
     [InlineData("schedule.update")]
     public async Task RV5_a_schedule_that_invites_somebody_is_withheld_as_the_invitation_is(string command)
     {
-        // [SCENARIO] RV5, RVA4: the customer beside it is shown, and nothing of the answer holds the address.
-        var asked = await HoldAsync(Customer(Guid.NewGuid(), "Uus Klient OÜ", "10000901"), Saving(command, Rate, Invitation));
+        // [SCENARIO] RV5, RVA4: the account beside it is shown, and nothing of the answer holds the address.
+        var asked = await HoldAsync(new CreateAccount(Guid.NewGuid(), "9990", "Muud kulud", AccountCategory.Expense), Saving(command, Rate, Invitation));
 
         foreach (var token in new[] { given.Accountant, given.AdminWithoutScope })
         {
@@ -131,7 +132,7 @@ public sealed class ApprovalReadGuardTests(ApprovalHistoryHost given) : IClassFi
     private static void AssertWithheld(string command, JsonObject body)
     {
         var steps = Arr(body["steps"]).Select(Obj).ToArray();
-        Assert.Equal(["customer.create", command], steps.Select(s => (string?)s["command"]));
+        Assert.Equal(["account.create", command], steps.Select(s => (string?)s["command"]));
         Assert.Equal([false, true], steps.Select(s => (bool)s["withheld"]!));
         Assert.Equal([null, "not-permitted"], steps.Select(s => (string?)s["withheldReason"]));
         Assert.NotNull(steps[0]["input"]);

@@ -187,7 +187,7 @@ public sealed class StoredArgumentsRedactionTests
                 }
 
                 var stored = Object("code", "nightly", ["name"], () => "Nightly");
-                stored["commandId"] = Guid.NewGuid();
+                stored["commandId"] = Guid.NewGuid().ToString("D");
                 stored["recurrence"] = Json(Mornings);
                 stored[steps] = new JsonArray(new JsonObject { [command] = "letters.record", [arguments] = letter });
                 var shown = stored.DeepClone();

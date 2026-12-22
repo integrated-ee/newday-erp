@@ -226,13 +226,12 @@ public sealed class ApprovalLabelTests
     [InlineData("""{"commandId":"00000000-0000-4000-8000-000000000116","contractName":"NAME"}""", true)]
     [InlineData("""{"commandId":"00000000-0000-4000-8000-000000000116","itemNo":"I-1"}""", true)]
     [InlineData("""{"commandId":"not-an-id","contractName":7,"payload":{"itemNo":"I-1"}}""", false)]
-    [InlineData("""{"commandId":7,"contractName":{"a":1},"payload":[]}""", false)]
-    [InlineData("""["I-1"]""", false)]
-    [InlineData("\"I-1\"", false)]
-    [InlineData("null", false)]
+    [InlineData("""{"commandId":"not-an-id","contractName":{"a":1},"payload":[]}""", false)]
+    [InlineData("""{"itemNo":"I-1"}""", false)]
     public async Task RVA9_what_is_no_envelope_of_the_command_is_shown_to_a_person_as_it_was_stored(string input, bool hasId)
     {
-        // [SCENARIO] RVA9: whatever is stored can be read, for a module that is installed and for one that is gone.
+        // [SCENARIO] RVA9: every object can be read, for a module that is installed and for one that is gone. The kernel stores nothing
+        // else: its queue reads the command id of each step.
         var (app, kernel) = await StartAsync();
         await using var host = app;
         string[] names = ["acme.inspect", "gone.send"];
