@@ -13,6 +13,9 @@ namespace NewDay.Modules.Manufacturing;
 /// </summary>
 internal static class ProductionCosting
 {
+    /// <summary>The text of a reversal difference's line on the cost difference account, after the entry's number.</summary>
+    internal const string ReversalDifferenceText = "reversal difference";
+
     public static Decision Adjust(AdjustProductionCost c, IReadContext reads)
     {
         var company = reads.Context.Company;
@@ -191,6 +194,31 @@ internal static class ProductionCosting
             }
         }
 
+        // The reversal difference (#910): what the units taken by the order's output reversals cost beyond the values those
+        // outputs were posted at. In WIP while the order is open; on the cost difference account once it is closed with a
+        // good output (with none it is part of the abnormal loss above). A function of totals too: a batch posts the change,
+        // so the reopen's batch returns what was posted. Never dated before the close.
+        var reversal = 0m;
+        if (wip is not null && detail?.Setup is { } differenceSetup)
+        {
+            reversal = (work.ClosedOn is null || work.ClosedWithoutOutput ? 0m : work.ReversalDifference) - state.ReversalDifferencePosted;
+            if (reversal != 0m)
+            {
+                var day = work.ClosedOn is { } closed ? Later(date, closed) : date;
+                postings.Add((day, new JournalLine(differenceSetup.CostDifferenceAccount, new Money(reversal, currency), detail.Dimensions, Description: ReversalDifferenceText, CostObject: reference)));
+                postings.Add((day, new JournalLine(wip, new Money(-reversal, currency), detail.Dimensions, Description: "WIP", CostObject: reference)));
+            }
+        }
+
+        IReadOnlyList<ProductionReversalCost> reversals = reversal == 0m
+            ? []
+            : [.. work.Reversals().Select(r => new ProductionReversalCost(
+                reads.Get<ProductionMovementRow>(ProductionStreams.Movement(company, c.OrderNo, r.Output.Version))?.DocumentNo ?? "",
+                r.Output.ItemNo,
+                r.Output.ReversedOn ?? date,
+                r.Output.Attributed.Total,
+                r.Cost))];
+
         // The entries post on their dates, or on the first later day a period accepts the command, as cost.adjust's do
         // (review minor): a cost date in a closed period does not block the order's costing.
         if (postings.Count > 0)
@@ -215,12 +243,21 @@ internal static class ProductionCosting
             }
         }
 
-        var newState = work.State(to < from ? state.Position : to, toNotice ?? state.NoticesApplied, date) with { AbnormalLoss = state.AbnormalLoss + abnormal };
+        var newState = work.State(to < from ? state.Position : to, toNotice ?? state.NoticesApplied, date) with
+        {
+            AbnormalLoss = state.AbnormalLoss + abnormal,
+            ReversalDifferencePosted = state.ReversalDifferencePosted + reversal,
+        };
         newState = newState with { Marks = Mark(state.Marks, FixedOverhead.Month(date), to >= from ? to : null, toNotice) };
         var dependants = notify.Values.Select(n => new StockStreamRef(n.Stock.ItemNo, n.Stock.LocationCode)).Distinct().ToArray();
         Decision Finish(string? no)
         {
-            var applied = new ProductionCostApplied(c.OrderNo, from, to, fromNotice, toNotice, date, no, changes, abnormal, dependants);
+            var applied = new ProductionCostApplied(c.OrderNo, from, to, fromNotice, toNotice, date, no, changes, abnormal, dependants)
+            {
+                ReversalDifference = reversal,
+                ReversalDifferencePosted = newState.ReversalDifferencePosted,
+                Reversals = reversals,
+            };
             var decision = Decision.Emit(stream, ProductionCostRowChanged.Between(stored, newState)).AndEmit(ProductionStreamsM2.CostLog(company, c.OrderNo), applied);
             if (ProductionVariances.Relevant(newState))
             {
@@ -300,24 +337,25 @@ internal static class ProductionCosting
     /// <summary>
     /// The order as of <paramref name="end"/> for a cycle settlement's period pool (M3b): whether it was closed, its
     /// progress, and the abnormal loss the costing worker would have expensed by then (the same rule as a batch), so rows
-    /// dated after the period never change the period's system.
+    /// dated after the period never change the period's system. An order closed with no good output expensed its reversal
+    /// difference too; that is not in the pool, so it is left out of the loss here (#910).
     /// </summary>
     internal static (bool Closed, decimal Progress, decimal AbnormalLoss) PeriodEnd(ProductionCostState state, DateOnly end, int decimals)
     {
         var (work, asOf) = AsOfWork(state, end, decimals);
-        var loss = work.ClosedWithoutOutput && asOf.Detail?.Standard != true ? work.Charged - work.Recognised : work.Abnormal.Total;
+        var loss = work.ClosedWithoutOutput && asOf.Detail?.Standard != true ? work.Charged - work.Recognised - work.ReversalDifference : work.Abnormal.Total;
         return (asOf.Closed, asOf.Progress, loss);
     }
 
     private static (Work Work, ProductionCostState State) AsOfWork(ProductionCostState state, DateOnly end, int decimals)
     {
-        var lines = state.Lines
+        var lines = OutputReversals.Link(state.Lines, state.Outputs)
             .Where(l => l.Date <= end)
             .Select(l => l.Deltas.Any(d => d.Date > end) ? l with { Actual = Elements.Subtract(l.Actual, Elements.Sum(l.Deltas.Where(d => d.Date > end).Select(d => d.Delta))) } : l)
             .ToArray();
         var outputs = state.Outputs
             .Where(o => (o.Date ?? DateOnly.MinValue) <= end)
-            .Select(o => o.Reversed && o.ReversedOn is { } on && on > end ? o with { Frozen = false, Reversed = false, ReversedOn = null } : o)
+            .Select(o => o.Reversed && o.ReversedOn is { } on && on > end ? o with { Frozen = false, Reversed = false, ReversedOn = null, ReversalDifference = 0m } : o)
             .ToArray();
         var closed = state.ClosedOn is { } closedOn && closedOn <= end;
         var progress = state.Progresses.LastOrDefault(p => p.Date <= end)?.Progress ?? (state.Progresses.Count == 0 ? state.Progress : 0m);
@@ -386,7 +424,7 @@ internal static class ProductionCosting
         public Work(ProductionCostState state)
         {
             _start = state;
-            _lines = [.. state.Lines];
+            _lines = [.. OutputReversals.Link(state.Lines, state.Outputs)];
             _outputs = [.. state.Outputs.Select(o => new OutputWork(o, o.Attributed, DateOf(state, o)))];
             Detail = state.Detail;
             _progress = state.Progress;
@@ -401,6 +439,32 @@ internal static class ProductionCosting
         public decimal Charged => _lines.Sum(l => l.Actual.Total) - Frozen.Total;
 
         private CostElements Frozen => Elements.Sum(_outputs.Where(o => o.Cost.Frozen).Select(o => o.Cost.Attributed));
+
+        /// <summary>The date the order was closed on; null while it is open.</summary>
+        public DateOnly? ClosedOn => _closed ? _closedOn ?? DateOnly.MinValue : null;
+
+        /// <summary>
+        /// What the units taken by the output reversals cost now beyond the values the outputs were posted at (#910): never
+        /// part of the pools, whatever becomes of the order.
+        /// </summary>
+        public decimal ReversalDifference { get; private set; }
+
+        /// <summary>The reversed outputs whose units cost something else than they were posted at, or did before the batch, with that cost.</summary>
+        public IEnumerable<(ProductionOutputCost Output, decimal Cost)> Reversals()
+        {
+            var taken = Taken();
+            var before = _start.Outputs.Where(o => o.ReversalDifference != 0m).Select(OutputReversals.Key).ToHashSet(StringComparer.Ordinal);
+            foreach (var output in _outputs.Select(o => o.Cost))
+            {
+                var key = OutputReversals.Key(output);
+                if (taken.TryGetValue(key, out var cost) && (cost != output.Attributed.Total || before.Contains(key)))
+                {
+                    yield return (output, cost);
+                }
+            }
+        }
+
+        private Dictionary<string, decimal> Taken() => OutputReversals.Taken(_lines, _outputs.Select(o => o.Cost));
 
         public IReadOnlyList<ProductionOutputCost> OutputCosts => [.. _outputs.Select(o => o.Cost)];
 
@@ -449,7 +513,8 @@ internal static class ProductionCosting
             };
             if (row.Kind == ProductionMovementKind.Reversal && kind == ProductionPostingKind.Output)
             {
-                foreach (var output in _outputs.Where(o => o.Cost.Version == row.Reverses && !o.Cost.Reversed))
+                var reversed = _outputs.Where(o => o.Cost.Version == row.Reverses && !o.Cost.Reversed).ToList();
+                foreach (var output in reversed)
                 {
                     // Frozen at its posted value, by element as the reversal brings it back; the R sent to it comes back
                     // (decision 18).
@@ -459,19 +524,44 @@ internal static class ProductionCosting
                     output.Freeze = true;
                 }
 
+                // What the takes were posted at beyond the reversed values (erratum E18): one line for the whole posting.
+                var posted = row.Lines.FirstOrDefault(OutputReversals.IsPostedDifference);
+                var rest = posted?.Value.Material ?? 0m;
+                var apart = reversed.Where(o => OutputReversals.HasDifference(o.Cost)).Select(o => o.Cost.Line).ToList();
                 for (var i = 0; i < row.Lines.Count; i++)
                 {
                     var line = row.Lines[i];
                     if (line.OutputLineNo is null)
                     {
-                        Add(row, line, kind);
+                        if (line != posted)
+                        {
+                            Add(row, line, kind);
+                        }
+
                         continue;
                     }
 
-                    // The reversal's actual comes back to the shared pool (+posted), as the frozen line leaves it (−posted),
-                    // so the other outputs' attribution is unchanged (MF101). Its stock take hears later R changes as notices.
+                    // The take of stock: at what its units cost when the row says it, else at the reversed value. The frozen
+                    // line leaves the order at the reversed value, so the order's other outputs are unchanged (MF101), and
+                    // what the units cost beyond it is reversal difference (#910). The take hears later R changes as notices.
                     var stock = i < row.StockLines.Count ? row.StockLines[i] : null;
-                    _lines.Add(new ProductionCostLine(Key(row.Version, line.Line), ProductionPostingKind.Consumption, null, Elements.Negate(line.Value), row.PostingDate, line.ItemNo, null, null, 0m, 0m, 0m, stock));
+                    var value = Elements.Negate(line.Value);
+                    if (apart.Contains(line.Line) && i < row.StockValues.Count)
+                    {
+                        var more = row.StockValues[i] - value.Total;
+                        value = value with { Material = value.Material + more };
+                        rest -= more;
+                    }
+
+                    _lines.Add(new ProductionCostLine(Key(row.Version, line.Line), ProductionPostingKind.Consumption, null, value, row.PostingDate, line.ItemNo, null, null, 0m, 0m, 0m, stock) { Reverses = Key(row.Reverses, line.Line) });
+                }
+
+                if (rest != 0m)
+                {
+                    // What is left is a cycle output's, which stays in the pool; or the row was written before #910 and does not
+                    // say what each output's units took: then it goes to the posting's first output.
+                    posted ??= new ProductionPostedLine(row.Lines.Max(l => l.Line) + 1, null, null, null, null, 0m, 0m, Elements.Zero, null, null, null);
+                    Add(row, posted with { Value = new CostElements(Material: rest) }, kind, reverses: row.StockValues.Count == 0 && apart.Count > 0 ? Key(row.Reverses, apart[0]) : null);
                 }
 
                 return;
@@ -509,8 +599,8 @@ internal static class ProductionCosting
             }
         }
 
-        private void Add(ProductionMovementRow row, ProductionPostedLine line, ProductionPostingKind kind, StockLineRef? stock = null) =>
-            _lines.Add(new ProductionCostLine(Key(row.Version, line.Line), kind, line.ForUnit, line.Value, row.PostingDate, line.ItemNo, line.ComponentLineNo, line.OperationNo, line.Quantity, line.Hours, line.LabourHours, stock));
+        private void Add(ProductionMovementRow row, ProductionPostedLine line, ProductionPostingKind kind, StockLineRef? stock = null, string? reverses = null) =>
+            _lines.Add(new ProductionCostLine(Key(row.Version, line.Line), kind, line.ForUnit, line.Value, row.PostingDate, line.ItemNo, line.ComponentLineNo, line.OperationNo, line.Quantity, line.Hours, line.LabourHours, stock) { Reverses = reverses });
 
         public void Notice(CostNoticeState notice)
         {
@@ -738,12 +828,16 @@ internal static class ProductionCosting
             var active = sharing.Where(o => !earlier.Contains(o)).ToList();
             decimal Weight(string item) => WeightOf(item);
 
+            // What the output reversals left is kept out of the pool, with the values the reversed outputs were posted at (#910).
+            var taken = Taken();
+            var frozen = Elements.Sum(_outputs.Where(o => o.Cost.Frozen && !taken.ContainsKey(OutputReversals.Key(o.Cost))).Select(o => o.Cost.Attributed));
+
             var units = _lines.Where(l => l.Unit is not null).Select(l => l.Unit!).Distinct().ToList();
             var outputUnits = active.Select(UnitOf).Where(u => u is not null).Select(u => u!).ToHashSet();
             // Shared pool (#528): subtract earlier outputs' Shared (not Attributed, which includes Direct), and on close add
             // any unattributed remainder of unit pools that have no active outputs (total pool minus what earlier outputs of
             // that unit already took as Direct).
-            var shared = Elements.Sum(_lines.Where(l => l.Unit is null).Select(l => l.Actual));
+            var shared = Elements.Sum(_lines.Where(l => l.Unit is null && !OutputReversals.IsApart(l, taken)).Select(l => l.Actual));
             if (_closed)
             {
                 foreach (var unit in units.Where(u => !outputUnits.Contains(u)))
@@ -754,7 +848,7 @@ internal static class ProductionCosting
                 }
             }
 
-            shared = Elements.Subtract(shared, Frozen);
+            shared = Elements.Subtract(shared, frozen);
             Abnormal = ComputeAbnormal(decimals);
             shared = Elements.Subtract(shared, Abnormal);
             shared = Elements.Subtract(shared, Elements.Sum(earlier.Select(o => o.Cost.Shared)));
@@ -811,6 +905,19 @@ internal static class ProductionCosting
             {
                 var attributed = Elements.Add(output.Shared, output.Direct);
                 output.Cost = output.Cost with { Shared = output.Shared, Direct = output.Direct, Attributed = attributed };
+            }
+
+            // Each reversed output's difference, for the reads and explain. With no good output on a closed order it is part of
+            // the abnormal loss (erratum E1), so nothing is left to show.
+            ReversalDifference = 0m;
+            foreach (var output in _outputs)
+            {
+                if (taken.TryGetValue(OutputReversals.Key(output.Cost), out var cost))
+                {
+                    var difference = cost - output.Cost.Attributed.Total;
+                    ReversalDifference += difference;
+                    output.Cost = output.Cost with { ReversalDifference = ClosedWithoutOutput ? 0m : difference };
+                }
             }
 
             // Variances of standard outputs: the formula types on quantities attributed like costs (round6), the rest types
@@ -1007,7 +1114,8 @@ internal static class ProductionCosting
         public decimal SharedTotal()
         {
             var output = _outputs.Where(o => !o.Cost.Frozen).Select(UnitOf).Where(u => u is not null).ToHashSet();
-            return _lines.Where(l => l.Unit is null || (_closed && !output.Contains(l.Unit))).Sum(l => l.Actual.Total) - ByProductCredit();
+            var taken = Taken();
+            return _lines.Where(l => (l.Unit is null || (_closed && !output.Contains(l.Unit))) && !OutputReversals.IsApart(l, taken)).Sum(l => l.Actual.Total) - ByProductCredit();
         }
 
         public ProductionCostState State(long position, long notices, DateOnly date)
@@ -1016,7 +1124,8 @@ internal static class ProductionCosting
             var output = _outputs.Where(o => !o.Cost.Frozen).Select(UnitOf).Where(u => u is not null).ToHashSet();
             bool Shared(ProductionCostLine l) => l.Unit is null || (_closed && !output.Contains(l.Unit));
             var units = _lines.Where(l => !Shared(l)).GroupBy(l => l.Unit!).Select(g => new ProductionUnitPool(g.Key, Elements.Sum(g.Select(l => l.Actual)))).ToArray();
-            var shared = Elements.Sum(_lines.Where(Shared).Select(l => l.Actual));
+            var taken = Taken();
+            var shared = Elements.Sum(_lines.Where(l => Shared(l) && !OutputReversals.IsApart(l, taken)).Select(l => l.Actual));
             shared = shared with { Material = shared.Material - ByProductCredit() };
             return _start with
             {
@@ -1042,7 +1151,7 @@ internal static class ProductionCosting
             : null;
     }
 
-    private static string Key(long version, int line) => string.Create(CultureInfo.InvariantCulture, $"{version}:{line}");
+    private static string Key(long version, int line) => OutputReversals.Key(version, line);
 
     private sealed class OutputWork(ProductionOutputCost cost, CostElements recognised, DateOnly date)
     {

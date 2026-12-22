@@ -212,7 +212,7 @@ public sealed record OverheadRuleState(string Code, IReadOnlyList<OverheadRuleVe
 /// <param name="MachineEfficiencyVarianceAccount">Machine efficiency variance.</param>
 /// <param name="OverheadVarianceAccount">Overhead variance.</param>
 /// <param name="SubcontractingVarianceAccount">Subcontracting variance.</param>
-/// <param name="CostDifferenceAccount">Cost an actual-cost order cannot give to any unit.</param>
+/// <param name="CostDifferenceAccount">The reversal difference of a closed actual-cost order, and what a cycle settlement on fixed values leaves.</param>
 /// <param name="AbnormalLossAccount">Abnormal scrap, labour and overhead above the tolerance (IAS 2.16).</param>
 [ContractName("manufacturing.set-posting-setup")]
 [Label("en", "Set manufacturing posting setup")]
