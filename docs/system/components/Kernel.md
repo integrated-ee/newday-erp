@@ -1021,13 +1021,19 @@ how it reads: [Kernel.Abstractions](Kernel.Abstractions.md#global-search-122).
   erasing commit, rebuilt by `RebuildProjectionsAsync` and by replay.
 - **Existing databases.** There is no schema migration. At the first start with a new or changed source
   `BuildOnFirstUseAsync` finds `search.{entity}` missing from `list_index` (or at another version) and builds it from the
-  stored states before the first command or read is served. It runs in one transaction that locks `stream` in SHARE mode:
-  reads by another kernel go on, commits wait (one that waits over its 30 s command timeout fails and must be sent again).
-  The states are read and their entries written 1,000 at a time, and the personal-data keys of a page are fetched in one
-  round trip, so the build's memory does not grow with the category and the lock is short. Old and new servers must not run side by side (ADR 0015 item 4).
+  stored states before the first command or read is served. It runs in one transaction that locks `stream` in SHARE mode
+  **for the whole build**: reads by another kernel go on, every commit waits until the build ends (one that waits over its
+  30 s command timeout fails and must be sent again). It took 17 s for 90,000 parties ([SearchBench](SearchBench.md)), and
+  the time grows with their number. The states are read and their entries written 1,000 at a time, and the personal-data
+  keys of a page are fetched in one round trip, so the build's memory does not grow with the category. Only the indexes
+  that are missing or changed are computed and checked.
+  A **lost key** (a subject's key missing from the key store although it was never erased) stops the first start with
+  `PersonalDataKeyMissingException`, as it does for every other list index over states with personal data: restore the key
+  store. The build is rolled back, so the next start does it again. Old and new servers must not run side by side (ADR 0015 item 4).
 - **Personal data.** `CheckListIndexEntries` skips the entries that a term declared not personal gives; those texts are
   plaintext in the stored state anyway. The others go through `PersonalDataRules.CheckSearchIndex`: no four runes of a
-  sealed text, folded, may appear in a key or a partition (a text without a letter counts whole); GUIDs and the labels
+  sealed text, folded, may appear in a key or a partition (a window needs a letter; a text without letters counts only as a
+  whole, from four runes); GUIDs and the labels
   `|codes`, `|starts` and `|words` are masked. The refusal is `personal-data.in-list-index`. The kernel's own entries hold
   three runes, so only a broken layout is refused. A card that returns a personal term although its source does not declare
   `PersonalTerms` is refused with the same code: a search would never read that term's group.

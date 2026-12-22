@@ -1685,10 +1685,10 @@ public sealed partial class PostgresKernel : IKernel, IPlanLimits, IKernelHistor
         // search index is left out of it and logged, and start goes on (docs/specs/global-search.md decision 3).
         IReadOnlyList<ListIndexPlacement> EntriesOf(StreamId stream, object? state) => committedView is not null
             ? Catalog.ListIndexEntries(stream, state, collations)
-            : Catalog.ListIndexEntriesForRebuild(stream, state, collations, (index, refused) => LogLeftOutOfSearch(_options.Logger, index, refused, null));
+            : Catalog.ListIndexEntriesForRebuild(stream, state, collations, only, (index, refused) => LogLeftOutOfSearch(_options.Logger, index, refused, null));
         var entries = states
             .Where(s => Catalog.HasListIndexes(s.Stream.Category))
-            .SelectMany(s => EntriesOf(s.Stream, s.State).Where(p => only is null || only.Contains(p.Index)).Select(p => (s.Stream, Placement: p)))
+            .SelectMany(s => EntriesOf(s.Stream, s.State).Select(p => (s.Stream, Placement: p)))
             .ToArray();
         return Sql.Command(
             """

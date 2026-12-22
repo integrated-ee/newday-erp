@@ -246,15 +246,16 @@ public sealed partial class ModuleCatalog
     /// <param name="state">Its state, or null.</param>
     /// <param name="collations">The collation of a stream's company (<see cref="Collations"/>); null for the invariant one.</param>
     public IReadOnlyList<ListIndexPlacement> ListIndexEntries(StreamId stream, object? state, Func<StreamId, TextCollation>? collations) =>
-        Entries(stream, state, collations, null, out _);
+        Entries(stream, state, collations, null, null, out _);
 
     /// <summary>
     /// <see cref="ListIndexEntries(StreamId, object?, Func{StreamId, TextCollation})"/>, and the index whose collated key
     /// held a NUL or <see cref="ListKeys.Separator"/> (a broken collation), or null. <paramref name="search"/> is told what the
-    /// personal-data check of the search indexes needs (docs/specs/global-search.md decision 3).
+    /// personal-data check of the search indexes needs (docs/specs/global-search.md decision 3). <paramref name="only"/> names
+    /// the indexes to give entries of; null for all.
     /// </summary>
     private List<ListIndexPlacement> Entries(
-        StreamId stream, object? state, Func<StreamId, TextCollation>? collations, SearchFindings? search, out string? brokenCollation)
+        StreamId stream, object? state, Func<StreamId, TextCollation>? collations, IReadOnlySet<string>? only, SearchFindings? search, out string? brokenCollation)
     {
         brokenCollation = null;
         if (state is null || !_listIndexesByCategory.TryGetValue(stream.Category, out var indexes))
@@ -266,6 +267,11 @@ public sealed partial class ModuleCatalog
         GuardedCollation? collation = null;
         foreach (var index in indexes)
         {
+            if (only is not null && !only.Contains(index.Name))
+            {
+                continue;
+            }
+
             if (index.Search is { } source)
             {
                 var card = source.CardOf(stream, state);
@@ -420,7 +426,7 @@ public sealed partial class ModuleCatalog
     {
         var seen = new HashSet<ListIndexPlacement>();
         var search = new SearchFindings();
-        var placements = Entries(stream, state, collations, search, out var brokenCollation);
+        var placements = Entries(stream, state, collations, null, search, out var brokenCollation);
         if (brokenCollation is not null)
         {
             // A collation key with the separator would merge with the next key part, one with NUL cannot be stored, and one with
@@ -471,17 +477,19 @@ public sealed partial class ModuleCatalog
     /// <summary>
     /// <see cref="ListIndexEntries(StreamId, object?, Func{StreamId, TextCollation})"/> for a rebuild from stored states, which
     /// has no command to refuse: a state whose search card a commit would refuse is left out of that search index and given to
-    /// <paramref name="refused"/>, the other states and indexes are built (docs/specs/global-search.md decision 3).
+    /// <paramref name="refused"/>, the other states and indexes are built (docs/specs/global-search.md decision 3). An index
+    /// that is not built is neither computed nor checked, so a state is not reported as left out of an index nobody rebuilds.
     /// </summary>
     /// <param name="stream">The stream, record or synchronous projection row.</param>
     /// <param name="state">Its state, or null.</param>
     /// <param name="collations">The collation of a stream's company.</param>
+    /// <param name="only">The indexes that are built, or null for all.</param>
     /// <param name="refused">Told the search index and the stream left out of it.</param>
     internal IReadOnlyList<ListIndexPlacement> ListIndexEntriesForRebuild(
-        StreamId stream, object? state, Func<StreamId, TextCollation>? collations, Action<string, StreamId> refused)
+        StreamId stream, object? state, Func<StreamId, TextCollation>? collations, IReadOnlySet<string>? only, Action<string, StreamId> refused)
     {
         var search = new SearchFindings();
-        var placements = Entries(stream, state, collations, search, out _);
+        var placements = Entries(stream, state, collations, only, search, out _);
         search.Undeclared.ForEach(index => refused(index, stream));
         foreach (var index in placements.Where(IsSearch).GroupBy(p => p.Index, StringComparer.Ordinal).ToArray())
         {

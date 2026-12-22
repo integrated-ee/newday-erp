@@ -81,7 +81,10 @@ day.
    and any other value of a declared filter, is searched like any text (docs/specs/list-usability-2.md LV70-LV74,
    LV78, LV79, ADR 0026 item 9). **Search indexes (amended 22 Dec 2026, #122, docs/specs/global-search.md decision 3 and
    errata 3 and 8):** in a `search.*` index the keys built from terms the card declares not personal are left out of the
-   check (they come from members that are not sealed); every other key is compared folded, in windows of four runes; a card
+   check (they come from members that are not sealed). Every other key, and every partition without its GUIDs and its label, is compared
+   with the sealed texts of the state, both folded (case and marks ignored) and counted in runes: a text with a letter in
+   windows of four runes of which at least one is a letter, a text without letters (a postal code, a phone number) only as
+   a whole, and texts under four runes not at all. A window or whole text found inside a key refuses it. A card
    with a personal term its source does not declare is refused with the same code. The check of a search index also runs
    when the index is rebuilt: the state is then left out of it and logged, and start goes on. The check is a safety net for trusted in-process modules, not a boundary against
    adversarial plugin code (an encoded or reversed text gets past it); it applies no Unicode normalisation, and a whole
