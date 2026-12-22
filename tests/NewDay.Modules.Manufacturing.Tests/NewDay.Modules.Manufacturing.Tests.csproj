@@ -47,4 +47,9 @@
     <None Include="ItemNotice\Fixtures\*.json.gz" CopyToOutputDirectory="PreserveNewest" />
   </ItemGroup>
 
+  <!-- #910 MF363: a database written before the fix (ReversedOutput/ReversedOutputPostgresTests). -->
+  <ItemGroup>
+    <None Include="ReversedOutput\Fixtures\*.json.gz" CopyToOutputDirectory="PreserveNewest" />
+  </ItemGroup>
+
 </Project>
