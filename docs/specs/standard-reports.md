@@ -414,8 +414,8 @@ All are on operation `reporting.read`. Each is declared as an `EndpointContract`
 `MapContract`, and so is in the OpenAPI, is an MCP read tool and has generated web types (mcp-parity, #578;
 generated-module-routes, #376). Refusals are those of the existing report routes: 400 typed errors, 401, 403
 `auth.missing-scope`, 404 company, 500 `read.too-many-rows`, 503. The VAT reconciliation also answers 404 for an
-unknown return, as the VAT period routes do (`TaxPeriodRoutes`). Without the projects module, the project
-profitability route is not mapped (decision 1).
+unknown return, as the VAT period routes do (`TaxPeriodRoutes`), and 503 when the server already reads as many as it
+can at once (SRE11). Without the projects module, the project profitability route is not mapped (decision 1).
 
 | Route | MCP tool | Module | Answers |
 | --- | --- | --- | --- |
@@ -523,6 +523,7 @@ Each module owns its codes (decision 1). Rules of existing codes are unchanged.
 | `vat.reconciliation-no-checks` (new, a warning; SRE9) | TaxReturns | `reconciliation` | `return-has-checks` | 200, in `warnings` | the return has no settlement setup, or one without checks |
 | `vat.amendment-pending` (exists, a warning; SRE9) | TaxReturns | `periods[i]` | `tax-return-amended` | 200, in `warnings` | a filed period has late documents; args `returnCode`, `periodStart`, `count` (the late documents); suggests `vat.amend-return` |
 | `vat.reconciliation-filed-differs` (new, a warning; SRE9) | TaxReturns | `periods[i]` | `filed-equals-declared` | 200, in `warnings` | a filed period without a late document would be filed otherwise now; args `returnCode`, `periodStart`; suggests `vat.amend-return` |
+| `vat.reconciliation-busy` (new; SRE11) | TaxReturns | — | `reconciliation-slots` | 503, `Retry-After: 10` | no place for one more range reconciliation became free in time |
 | `project.not-found` (exists) | Projects | `project` | `project-exists` | 400 | the `project` filter names no project of the company. The answer is the company's report, so an unknown filter value is 400, not 404 |
 
 Each error has `en` and `et` texts and a suggestion where one exists (for example `account.update` with
@@ -762,6 +763,8 @@ Both columns exclude closing entries (`closingEntries: Exclude`).
   returned. Each check's `reconciles` then compares declared and booked only, as the preview does, and the report's is
   false (SRE9). The range's scan starts earlier than a later period's own scan, so the range can lose its ledger figures
   where that period's page still has them.
+- **At once:** a server process reads at most 2 range reconciliations at once. A further one waits, and is refused when
+  no place becomes free in time (SRE11).
 - **Warnings:** one for each reason the report's `reconciles` is false that no check's row shows (SRE9). A difference
   shows in its row (`reconciles` false); it is not repeated as a warning.
 - **Not read now:** no known at and no dimension filter (decisions 12, 13).
@@ -1056,7 +1059,7 @@ From the test author's questions on section 5 (#95):
   a test module.
 
 From the review of the implementation (#888), decided by the orchestrator, 22 Dec 2026. The codes, fields, rules and
-texts are the test author's choice.
+texts of SRE9 are the test author's choice.
 
 - **SRE9 (the report's `reconciles`)** covered less than a reader or an agent would think. It was true over the cap, for a
   return without checks, for a range without a period, and for a filed return that no longer matched the books. It is now
@@ -1085,9 +1088,28 @@ texts are the test author's choice.
     has no period starting then, it is the next day on which the version in force has one.
   - So a return that is monthly, and quarterly from 1 August, has its months until July and then the quarters from
     1 October. The walk of vat-returns-history decision 1 goes on from 1 August to 1 November there, to periods that
-    `get_tax_period` refuses (`vat.period-start-invalid`); this read does not follow it.
+    `get_tax_period` refuses (`vat.period-start-invalid`); this read does not follow it. The period list still shows
+    them (#908).
   - August and September are then in no period. Their lines are in the accounts' `movement` and in no period's `ledger`,
     so they show as `taxDateDifference`.
+- **SRE11 (how many are read at once; decided by the orchestrator, 22 Dec 2026).** A server process reads at most 2
+  range reconciliations at once. The route, the tool, and all companies and tenants share the 2 places.
+  - **Waiting.** A further one waits up to 30 seconds for a place, and nothing is read from the journal while it waits.
+    Then it is refused with `vat.reconciliation-busy` (*Errors*): 503 with `Retry-After: 10`, without a field, args or a
+    suggested command. The tool gives the same error, without the header.
+  - **Options of the module's reads:** `MaxConcurrentReconciliations` (default 2, at least 1) and `ReconciliationWait`
+    (default 30 seconds, from 0 to 1 hour; with 0 a further one is refused at once). Any other value throws
+    `ArgumentOutOfRangeException`.
+  - **These never wait:** an unknown return (404), a range that is not valid or is too long (400), and a range without a
+    period (200). A return without checks does take a place.
+  - **The place is free again** when the read ends or fails, or when its client goes away. The read ends with its
+    documents, which come after the journal (SRE5). A client that goes away while it waits takes no place.
+  - **Not limited:** `get_tax_period`, the period list and the home page.
+  - **Texts:**
+
+    | Code | Text | Next step |
+    | --- | --- | --- |
+    | `vat.reconciliation-busy` | The server is already reading as many VAT reconciliations as it can at once. / *Server loeb juba nii palju käibemaksu võrdlusi, kui korraga saab.* | Try again in a moment. / *Proovi hetke pärast uuesti.* |
 
 | # | Given | When | Then |
 | --- | --- | --- | --- |
@@ -1100,6 +1122,15 @@ texts are the test author's choice.
 | SRE10a | A return that is monthly, and quarterly from 1 Aug 2026; 5.00 on the output tax account on 20 Nov that no document carries | June to December; then August to December | June, July and October–December; then October–December. The ledger difference of 5.00 shows in the October quarter; false |
 | SRE10b | The same, quarterly from 1 July 2026 | June to December | June, July–September and October–December, with the 5.00 in the last |
 | SRE10c | The same books; a return that is quarterly, and monthly from 1 Aug 2026 | June to December; then August to December | July–September, October, November and December; then October, November and December: August and September are in the July quarter, which starts before the range |
+| SRE11a | One place, no wait. One reconciliation is being read, asked for by the route or by the tool | Another, by the route and by the tool: for the same company, for another company, and in another tenant | Each is refused at once with `vat.reconciliation-busy`, and none has read the journal. When the first one has ended, each is answered |
+| SRE11b | Two places, no wait. Two reconciliations are being read | A third | Refused as in SRE11a |
+| SRE11c | The default options. Two reconciliations are being read | A third | It waits, and has read nothing from the journal. When the two have ended, it is answered as they were |
+| SRE11d | One place, a wait of 2 seconds. One reconciliation is being read, and does not end | Another | Refused as in SRE11a, after 2 seconds and not before |
+| SRE11e | One place, no wait. One reconciliation is being read | An unknown return; `from` after `to`; more than 24 periods; a range without a period; a return without checks (VD) | 404, 400, 400 and 200, each as without the limit. The last is refused as in SRE11a |
+| SRE11f | One place. One reconciliation is being read, and another waits | The first one fails, or its client goes away (the route's, the tool's) | The other is read then |
+| SRE11g | One place. One reconciliation is being read, and others wait | The clients of those that wait go away, and then the first one's client | The next one is read at once |
+| SRE11h | One place. One reconciliation has read the journal and is reading its documents, and another waits | — | The other is read only when the first has ended |
+| SRE11i | One place, no wait. One reconciliation is being read | The period page, the period list and the home page | 200, each as without the limit |
 
 ## Errata to other specs and to code
 
