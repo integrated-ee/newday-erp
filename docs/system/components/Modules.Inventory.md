@@ -261,7 +261,7 @@ postings of the same item and location serialise.
     most 1,000 takes per layer per batch: the rest waits in `CostState.Forwarding` and the next `cost.adjust` with no
     versions continues it first. `cost.applied` carries `fromNotice`/`toNotice`, `revaluation` (added to the
     adjustment total), `poolRevaluation` and `forwarding`.
-  - **Goods that come back** (costing.md, erratum of 22 Dec 2026, #911; COST83–COST91). A same-stream `follows` line (the
+  - **Goods that come back** (costing.md, erratum of 22 Dec 2026, #911; COST83–COST94). A same-stream `follows` line (the
     reversal of an issue, count shortage, shipment, consumption or purchase return, or a customer's return) costs base +
     share: its part of the base cost taken, and what was forwarded to those goods while they were out, credits included.
     The share is the same split as in *Forwarding*, taken per take of the source and rounded per take, so it does not
@@ -275,12 +275,21 @@ postings of the same item and location serialise.
       is their part of what the line has left (`CostLineState.Later` − `CostFollowed.Share`). A late cost notes on a
       customer return's line what its goods got in the pool, and a notice on a transfer-in's line; the `fixed` line that
       reverses either takes that out with the goods. A notice that comes after the transfer-in was reversed goes on to the
-      source location in the same batch.
+      source location in the same batch. A customer return's note stands beside its actual cost, not in it, so the
+      method-change effect read counts it once.
+      Known limit (#929): when other postings took the last goods of the pool, they took the returned goods' share too,
+      and reversing the return posts it a second time, so it is on the wrong account.
+    - *After a method change from average to FIFO* a line costed on average still has `CostLineState.Later` set, so its goods
+      come back into a layer once, at what they cost then and got later (COST92).
     - *A reversed transfer on FIFO* comes back at one amount, base and share together.
     - *Books of before #911.* Nothing is corrected: shares that stayed in an expense, cost of goods sold or work in progress
       stay until a person moves them (the spec says how), and a later late cost brings back only its own share. Old events
       and rows are read as they are: `CostFollowed.Share` null means its `Actual` includes a part of the source's early share, and
       an average outbound line's row without `Later` holds only what came later.
+      A reversed transfer and a reversed return are not listed with the average line they undo, so a late cost
+      looks for them among the movements between the receipt and the charge (`CostWork.PoolTakes`, COST93). It normally
+      stops where the received goods are used up; it reads on to the charge only for a transfer-out with nothing listed or a
+      return of before #911, and only until that line has had its first share.
       Average items have two limits, because the old rows do not say more: when a part of a shipment was returned
       before #911 without its share, the return of the rest brings that share too; and a customer return that got a late
       cost in the pool before #911 is reversed without it.
@@ -533,7 +542,7 @@ costing worker consumes `stock.movement-posted`, `cost.applied`, any other event
 | `standard-cost.list` | query | items with a standard (or planned) cost: active version, from and total; filters `costingMethod`, `activeVersion` (picker `cost-version`) |
 | `standard-cost.version-items` | query, `versionCode` required | the version's entries with the active standard, on-hand quantity and the revaluation activating would post; refuses a request without `versionCode` (`query.invalid-filter`); an unknown version is an empty list |
 | `standard-cost` | record, id = item no. | the item's entries per version (single-level and rolled-up elements, cost sheet); actions *Set standard cost*, *Activate* |
-| `cost.layers` | query, `itemNo` and `locationCode` | a FIFO item's open layers oldest first; an average item's pool as one row |
+| `cost.layers` | query, `itemNo` and `locationCode` | a FIFO item's open layers oldest first, each with its base value and, from the page's layer rows, the later costs left (R); an average item's pool as one row |
 | `cost.pending` | query | from the directory: each item and location with cost pending, its first pending version and date (the close workbench's list) |
 | `inventory-posting-setup` | record, id = product group | setup record, its `UnreferencedBalance` from `IExplainService.StockBalancesAsync` and the warning `inventory.unreferenced-balance` (a `[Hidden, Warnings]` member, shown as a notice since #517) |
 | `inventory.setup-warnings` | query | `inventory.setup-not-applied` for each pack setup (`InventorySlots.PackSetups`) the company lacks, read over committed state (`ReadScope.Committed`, else a state store or host service that is the kernel; the query fails rather than answers empty when the host has none). The warning names the adjustment account when it is unusable (missing, blocked or without direct posting), else the inventory account |

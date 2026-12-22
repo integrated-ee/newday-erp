@@ -1,5 +1,5 @@
 {
-  "version": "sha256:77efdc04d0223c44",
+  "version": "sha256:530f656039f201d5",
   "languages": [
     "en",
     "et"
@@ -109710,6 +109710,15 @@
             "et": "Ühiku hind"
           },
           "scale": 6
+        },
+        {
+          "name": "laterCostsLeft",
+          "type": "money",
+          "required": false,
+          "label": {
+            "en": "Later costs left",
+            "et": "Hilisemaid kulusid alles"
+          }
         }
       ],
       "filters": [

@@ -719,7 +719,7 @@ internal static class CostAdjustment
                     // a receipt line takes its share, not the whole line's cost). Reversing a follows line (a customer's
                     // return, a transfer-in) takes out what that line cost and what later costs gave its goods (#911).
                     actual = Math.Min(
-                        Line(own) is { Valuation: StockValuation.Follows } inbound ? PartOf(CurrentLine(own).Actual.Total, quantity, Math.Abs(inbound.Quantity)) : provisional,
+                        Line(own) is { Valuation: StockValuation.Follows } inbound ? PartOf(OwnCost(own, inbound), quantity, Math.Abs(inbound.Quantity)) : provisional,
                         _poolValue);
                 }
                 else if (_poolQuantity <= 0)
@@ -765,6 +765,16 @@ internal static class CostAdjustment
             }
 
             return takes.Sum(t => t.Value) + _share;
+        }
+
+        /// <summary>
+        /// What the goods of an average <c>follows</c> line cost now: a transfer-in's actual cost holds what notices brought
+        /// it, a customer return's share of later costs is noted beside its actual cost (<see cref="NoteLater"/>).
+        /// </summary>
+        private decimal OwnCost(StockLineRef own, StockMovementLine inbound)
+        {
+            var row = CurrentLine(own);
+            return row.Actual.Total + (SameStream(inbound.Paired!, _item.No, _location) ? row.Later ?? 0m : 0m);
         }
 
         /// <summary>True when a specific item's layer holds the lot or one of the serials the outbound line names.</summary>
@@ -937,7 +947,7 @@ internal static class CostAdjustment
             {
                 var cumulative = 0m;
                 var takes = PoolTakes(row, receipt, received);
-                foreach (var (take, taken, net) in takes.Where(t => t.Net > 0m))
+                foreach (var (take, taken, net, _) in takes.Where(t => t.Net > 0m))
                 {
                     var before = cumulative;
                     cumulative = Math.Min(received, cumulative + net);
@@ -954,13 +964,13 @@ internal static class CostAdjustment
 
                 // Goods a customer returned are in the pool with their share. It is noted on the return's line, so that they take it
                 // along when the return is reversed (#911).
-                foreach (var returned in takes.SelectMany(t => StillBack(CostLine(t.Take.Version, t.Take.Line)?.Followers ?? [])).Where(f => Row(f)?.Kind == StockMovementKind.SalesReturn))
+                foreach (var returned in takes.SelectMany(t => StillBack(t.Undone)).Where(f => Row(f)?.Kind == StockMovementKind.SalesReturn))
                 {
                     var before = cumulative;
                     cumulative = Math.Min(received, cumulative + Math.Abs(Line(returned)!.Quantity));
                     if (Share(difference, cumulative, received) - Share(difference, before, received) is var share and not 0m)
                     {
-                        AddToLine(returned.Version, returned.Line, share);
+                        NoteLater(returned, share);
                     }
                 }
             }
@@ -972,46 +982,65 @@ internal static class CostAdjustment
 
         /// <summary>
         /// The outbound and fixed lines after the receipt, oldest first, until their goods are the received quantity: each with
-        /// what is still out of it. What was brought back counts net, so a cancelled sale gets no share (review minor 6), nor
-        /// does a transfer that was reversed (#911). A line that reverses a return or a transfer-in takes those goods out at their
-        /// own cost and is no take of the receipt: a reversed return's goods count as out with the shipment again.
+        /// what is still out of it and the lines that undid it. What was brought back counts net, so a cancelled sale gets no share
+        /// (review minor 6), nor does a transfer that was reversed (#911). A line that reverses a return or a transfer-in takes
+        /// those goods out at their own cost and is no take of the receipt: a reversed return's goods count as out with the
+        /// shipment again.
+        /// <para>
+        /// Books of before #911 do not list a reversed transfer or a reversed return with the line it undoes; those lines are found
+        /// among the later movements. So when the received quantity is reached and one of the takes may have been undone that way
+        /// (<see cref="MayBeUndone"/>), the rest of the movements up to the charge is read too.
+        /// </para>
         /// </summary>
-        private List<(StockLineRef Take, StockMovementRow Row, decimal Net)> PoolTakes(StockMovementRow row, StockLineRef receipt, decimal received)
+        private List<(StockLineRef Take, StockMovementRow Row, decimal Net, List<StockLineRef> Undone)> PoolTakes(StockMovementRow row, StockLineRef receipt, decimal received)
         {
-            var takes = new List<(StockLineRef Take, StockMovementRow Row, decimal Net)>();
+            var takes = new List<(StockLineRef Take, StockMovementRow Row, decimal Out, List<StockLineRef> Undone)>();
             var total = 0m;
-            for (var version = receipt.Version + 1; version < row.Version && total < received; version++)
+            var unsure = false;
+            for (var version = receipt.Version + 1; version < row.Version && (total < received || unsure); version++)
             {
                 if (Row(new StockLineRef(_item.No, _location, version, 1)) is not { } movement)
                 {
                     continue;
                 }
 
-                for (var i = 0; i < movement.Lines.Count && total < received; i++)
+                for (var i = 0; i < movement.Lines.Count; i++)
                 {
                     var line = movement.Lines[i];
                     var self = new StockLineRef(_item.No, _location, version, i + 1);
                     var reverses = line.Valuation == StockValuation.Fixed && line.Paired is { } own && Line(own) is { Valuation: StockValuation.Follows };
                     if (line.Valuation is StockValuation.Outbound or StockValuation.Fixed && line.Quantity < 0m && !reverses)
                     {
-                        var net = Math.Abs(line.Quantity) - (CostLine(version, i + 1)?.Followers ?? []).Sum(f => Line(f)?.Quantity ?? 0m);
-                        takes.Add((self, movement, net));
-                        total += Math.Max(net, 0m);
+                        List<StockLineRef> undone = [.. CostLine(version, i + 1)?.Followers ?? []];
+                        takes.Add((self, movement, Math.Abs(line.Quantity), undone));
+                        unsure |= total < received && MayBeUndone(self, movement, undone);
+                        total += Math.Max(Net(takes[^1].Out, undone), 0m);
                     }
                     else if (movement.Kind == StockMovementKind.Reversal && BringsBack(line) is { } source
-                        && takes.FindIndex(t => t.Take == source) is var at and >= 0
-                        && CostLine(source.Version, source.Line)?.Followers.Contains(self) != true)
+                        && takes.FindIndex(t => t.Take == source) is var at and >= 0 && !takes[at].Undone.Contains(self))
                     {
-                        // Costed before #911, which did not list reversed transfers and reversed returns with the line they undo.
-                        var net = takes[at].Net - line.Quantity;
-                        total += Math.Max(net, 0m) - Math.Max(takes[at].Net, 0m);
-                        takes[at] = takes[at] with { Net = net };
+                        var before = Math.Max(Net(takes[at].Out, takes[at].Undone), 0m);
+                        takes[at].Undone.Add(self);
+                        total += Math.Max(Net(takes[at].Out, takes[at].Undone), 0m) - before;
                     }
                 }
             }
 
-            return takes;
+            return [.. takes.Select(t => (t.Take, t.Row, Net(t.Out, t.Undone), t.Undone))];
         }
+
+        private decimal Net(decimal taken, List<StockLineRef> undone) => taken - undone.Sum(f => Line(f)?.Quantity ?? 0m);
+
+        /// <summary>
+        /// Whether a line not listed with the take can have undone it: a transfer-out with nothing listed, or a shipment with a
+        /// customer's return that is listed as still back and was costed before #911 (<see cref="CostAppliedLine.Share"/>). Not when
+        /// the transfer-out or the return already has a share of a late cost (<see cref="CostLineState.Later"/>): the movements were
+        /// read to the end for that one, and whatever undid it since is listed. So a take asks for the longer read until its first share.
+        /// </summary>
+        private bool MayBeUndone(StockLineRef take, StockMovementRow taken, List<StockLineRef> undone) =>
+            taken.Kind == StockMovementKind.TransferOut
+                ? undone.Count == 0 && CostLine(take.Version, take.Line)?.Later is null
+                : StillBack(undone).Any(f => Row(f)?.Kind == StockMovementKind.SalesReturn && CostLine(f.Version, f.Line)?.Later is null && CostOf(f).Share is null);
 
         /// <summary>
         /// The outbound line of this stream whose goods the line brings back (a <c>follows</c> line; for a reversed transfer
@@ -1134,10 +1163,10 @@ internal static class CostAdjustment
             var early = EarlyShare(sourceActual, takes);
             var done = Followed(source, early, sourceQuantity);
             var pooled = takes.Count == 0 ? brought ?? 0m : PartOf(done.Share, followsQuantity, done.Quantity);
-            if (_average && CostLine(own.Version, own.Line)?.Later is { } later and not 0m)
+            if (CostLine(own.Version, own.Line)?.Later is { } later and not 0m)
             {
                 // Out with the shipment again, and with what the pool gave them meanwhile.
-                AddToLine(source.Version, source.Line, PartOf(later, quantity, followsQuantity));
+                NoteLater(source, PartOf(later, quantity, followsQuantity));
             }
 
             var baseCost = followsActual - (brought ?? PartOf(early, followsQuantity, sourceQuantity));
@@ -1668,8 +1697,19 @@ internal static class CostAdjustment
         private void AddToLine(long version, int line, decimal delta)
         {
             var row = CurrentLine(new StockLineRef(_item.No, _location, version, line));
-            _costLines[(version, line)] = row with { Actual = row.Actual with { Material = row.Actual.Material + delta }, Later = _average ? row.Later + delta : row.Later };
+            _costLines[(version, line)] = row with { Actual = row.Actual with { Material = row.Actual.Material + delta }, Later = row.Later + delta };
             _costLinesChanged.Add((version, line));
+        }
+
+        /// <summary>
+        /// A share of a late cost that stays in the pool or was posted for another line: it is noted for goods that may leave or come
+        /// back later, and is no part of this line's actual cost.
+        /// </summary>
+        private void NoteLater(StockLineRef line, decimal share)
+        {
+            var row = CurrentLine(line);
+            _costLines[(line.Version, line.Line)] = row with { Later = (row.Later ?? 0m) + share };
+            _costLinesChanged.Add((line.Version, line.Line));
         }
 
         private void AddFollower(StockLineRef source, StockLineRef follower)
@@ -1682,8 +1722,9 @@ internal static class CostAdjustment
         private CostLineState CurrentLine(StockLineRef line) => Current(line, CostLine(line.Version, line.Line));
 
         /// <summary>
-        /// A costed line's row with its current actual cost, made from its cost movement row when there is none. On average
-        /// <see cref="CostLineState.Later"/> is set: before #911 such a row held only what a pool had forwarded to an outbound line.
+        /// A costed line's row with its current actual cost, made from its cost movement row when there is none.
+        /// <see cref="CostLineState.Later"/> is set on average, and for a taking that was costed on average before the item became
+        /// FIFO: null would say that its actual cost is only what came later, as in a row written before #911.
         /// </summary>
         private CostLineState Current(StockLineRef line, CostLineState? row)
         {
@@ -1693,12 +1734,13 @@ internal static class CostAdjustment
             }
 
             var (actual, takes, _) = CostOf(line);
+            var pooled = takes.Count == 0 && Line(line)?.Valuation is StockValuation.Outbound or StockValuation.Fixed;
             if (row is null)
             {
-                return new CostLineState(InventoryM2Streams.StockTarget(line.ItemNo, line.LocationCode), line.Version, line.Line, new CostElements(Material: actual)) { Later = _average ? 0m : null };
+                return new CostLineState(InventoryM2Streams.StockTarget(line.ItemNo, line.LocationCode), line.Version, line.Line, new CostElements(Material: actual)) { Later = _average || pooled ? 0m : null };
             }
 
-            return takes.Count == 0 && Line(line)?.Valuation is StockValuation.Outbound or StockValuation.Fixed
+            return pooled
                 ? row with { Actual = new CostElements(Material: actual + row.Actual.Total), Later = row.Actual.Total }
                 : row with { Later = 0m };
         }
