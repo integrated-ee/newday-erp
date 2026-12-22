@@ -595,6 +595,55 @@ in-memory kernel; the others are on PostgreSQL.
 | WL15 | The work on an event fails on a bug just as the server stops, which ends the work as a lost lease does. Production costing: the event reaches three orders and the first fails. An inbox worker: the last attempt at an item has failed, and recording that fails | The next server starts | The event is not skipped, as it is after a bug at another time (MF346, IN95). It comes again: all three orders are costed, and the item gets its `inbox.hand-on-failed`. COST116 says the same for item costing |
 | WL16 | An inbox worker: the last attempt at an item has failed, and the database cannot record that at the moment: the connection is lost, a failover ends the session, conflicts do not end, or the lock table is full. Or it refuses the record each time | The database can again; or it never takes the record | The event is not skipped. It comes again, the attempts it had still count, and the item gets its `inbox.hand-on-failed`. A refusal that would come each time is logged instead, and the worker goes on to the next item, as before |
 
+### Erratum, 23 Dec 2026: an error that comes each time (#964)
+
+*Written with the code, 23 Dec 2026.* The workers above follow one log, in order, for all tenants. An event whose work fails
+comes again, and until it is done or left, nothing behind it is done for anybody. So a worker must know which failures it may
+wait for. The number series index, rendering and e-mail waited for every error of the database, also for one that would come
+each time.
+
+**A failure that passes** may be waited for without a limit: the database is away or too busy (a lost connection, a failover,
+too many connections, a full disk), conflicts go on for longer than the kernel's own attempts, or the lock table is full.
+Nothing behind the event could be done meanwhile either. `SubscriberFailures.Passes` is the one place that knows these
+failures. It asks the database driver which of its errors are transient.
+
+**Any other failure may come each time**: a value that the database refuses, a right that is missing, a bug. The event gets a
+number of attempts, and then the worker goes on. It may do that only where the work is found again, or where a person sees
+that it was not done.
+
+| Worker | A failure that passes | One that may come each time | The work is found by |
+| --- | --- | --- | --- |
+| `number-series.index` | Waited for | 3 attempts, then an error in the log. The pass over the companies goes on with the next one, comes back to those that failed, and ends after 3 rounds | The next pass: at the next start, or when the lease is taken again. Or the company's next number series |
+| `documents.render` | Waited for | 5 attempts, then `documents.document-render-failed` with `document.render-error` (D23a) | A person, on the document: *Render again* |
+| `documents.email` | Waited for | The message waits by itself, at most 15 minutes between two tries, and the others go on. After 5 attempts `email.failed` with `email.send-failed`. A message that the mail server took is never failed (E58): its record is tried until it is stored | A person, on the document; the worker, for a message that was taken |
+| `bank.inbox`, `e-invoicing.inbox` | Counts as an attempt; waited for when the attempts are over and that cannot be recorded (WL16) | 10 attempts, then `inbox.hand-on-failed` on the item (IN95). When the database refuses that too, an error in the log | A person, on the item, which is still new |
+| `e-invoicing.send` | Counts as an attempt | 5 attempts, then `e-invoice.send-failed`, or `e-invoice.auto-send-refused` for a document that is sent by itself | A person, on the document |
+| `inventory.costing`, `manufacturing.costing` | 3 attempts, then an error in the log | The same for an error of the database; at the first attempt for any other | The next pass over the pending items (#924); the order's next event. The close shows both as pending |
+| `tax-returns.filing` | Waited for | **Waited for too.** A return that is left out would never be filed, and nobody would know | #444 is to give it another way |
+
+**When the failure itself cannot be recorded** on a document, rendering and e-invoice sending do wait: the event comes again and
+has one attempt each time. That record is small and holds no text that the database could refuse, so when it is refused, the
+records of other documents are too. And a *Render again* that is left out would stay pending, which refuses every later one
+(D24c).
+
+**What the renderer or the mail server answered** is stored without the character U+0000, with U+FFFD in its place. PostgreSQL
+cannot store that character, so with it in an answer somebody outside could cause an error that comes each time.
+
+**The limit.** The driver counts its own time limit for a statement as transient. A statement that is too slow each time is
+waited for.
+
+WL17 and WL21 to WL23 are on the in-memory kernel, WL18 to WL20 and the server's part of WL22 on PostgreSQL.
+
+| # | Given | When | Then |
+| --- | --- | --- | --- |
+| WL17 | Failures of PostgreSQL, of the connection to it and of the kernel, plain and inside another; and a bug | It is asked whether they pass | Yes: a shutdown or a failover, no connection, too many of them, a full disk, conflicts that do not end, a full lock table. No: a value or a text that is refused, a broken rule of a table, a missing right or table, an error that a trigger raises, the bug |
+| WL18 | A new company; the connection is lost, or a failover ends the session, each time its number series index is made, more often than an event has attempts | The database can again | The index is made; nothing was skipped |
+| WL19 | Two new companies; the database refuses the first one's index each time | The worker follows the log; later a server starts for which the database takes it | The second one's index is made and the worker reaches the end of the log. The log has an error with the first company and the failure. The next start makes its index |
+| WL20 | Three companies without an index; the database refuses the first one's each time; or the connection is lost at the first one, twice | A server starts | The other two get theirs in the same round, then the first is tried again, and the log has an error with it. When the connection is lost, the round ends there and starts again |
+| WL21 | Rendering; the database cannot store the record of a PDF for a while; or refuses the one of SI-1 each time; or refuses the record of the failure too | The events come again, more often than an event has attempts | It is waited for, then the PDF is there. SI-1 gets `document.render-error` after its attempts, and SI-2 is rendered. The request stays pending until the database takes the failure; the first attempt after that records it |
+| WL22 | The mail server took message 1, and the database refuses the record of that each time; message 2 is requested too | The worker follows the log; then time passes; then the database takes the record | Message 2 is sent. Message 1 stays `requested`, with an error in the log; it is tried again after a wait, never sent again and never failed. Then it is `sent` |
+| WL23 | The answer of the renderer, or of the mail server when it takes or refuses a message, holds the character U+0000 | It is recorded | The record has U+FFFD there |
+
 ### 4. Receiving
 
 Now is 5 Nov 2026 12:00 UTC unless stated.
