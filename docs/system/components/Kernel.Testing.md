@@ -45,6 +45,11 @@ fingerprints, where each committed plan sits in the event log (the first and las
 events, the last position before it, recorded as it commits and copied by `Replay()`; `FindPlanLogPositionsAsync`,
 #270; exact, since plans commit one at a time, so `StreamsBefore` stays null), audit records, and personal-data references. Personal-data keys and the erasure log are in memory too
 (`InMemoryPersonalDataKeyStore`, `InMemoryPersonalDataErasureLog`; share one log between kernels to model a restore).
+The kernel keeps texts as written and hides them on read; its personal-data export lists a provenance text of several
+people (an approval's reason and labels) by the PostgreSQL kernel's rule (spec
+[provenance-shared-key](../../specs/provenance-shared-key.md) decisions 10 and 11, #811): for each exported person of
+its list when nobody in it is erased, a restricted person's only with restricted data and when that person is exported
+too, marked restricted when any of its people is.
 
 Test-only setters: `Seed(stream, events)` appends events without a command, `SeedRecord(record, state)` seeds a versioned record state (for migration tests, #552), `DefineNumberSeries(definition,
 lastSequence, company)` defines a series directly. Inspectors: `State<T>(stream)`, `Streams()` (in stream order, `KernelRebuild.InStreamOrder`), `NumberSeries()`,
