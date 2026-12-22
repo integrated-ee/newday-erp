@@ -355,7 +355,8 @@ Registered as an `IEInvoiceProviderSource` (`e-invoicing.providers`):
 
 ## Document templates
 
-`EstonianDocumentTemplates` (an `ISystemTemplateSource`, country `EE`, version 1): `ee.sales-invoice.et`,
+`EstonianDocumentTemplates` (an `ISystemTemplateSource`, country `EE`, the version of the core layout,
+`SalesDocumentLayout.Version`, 2 since #503): `ee.sales-invoice.et`,
 `ee.sales-invoice.en`, `ee.sales-credit-memo.et`, `ee.sales-credit-memo.en`. They use the core
 `SalesDocumentLayout` with Estonian or English labels (registrikood, KMKR, viitenumber, kreeditarve); drafts print
 "MUSTAND / DRAFT". Golden files: `tests/NewDay.Localization.EE.Tests/Golden/`.

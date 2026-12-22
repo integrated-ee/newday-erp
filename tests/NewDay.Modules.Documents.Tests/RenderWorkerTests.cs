@@ -54,7 +54,7 @@ public sealed class RenderWorkerTests
             DocumentTypes.SalesInvoice,
             "SI-1",
             attachmentId,
-            new TemplateRef(TemplateSource.System, EstonianDocumentTemplates.SalesInvoiceEt, 1, DocumentLanguages.Et),
+            new TemplateRef(TemplateSource.System, EstonianDocumentTemplates.SalesInvoiceEt, 2, DocumentLanguages.Et),
             DocumentContract.Version,
             FakePdfRenderer.Version,
             hash,
@@ -437,7 +437,7 @@ public sealed class RenderWorkerTests
         var memo = Assert.Single(outcomes, o => o.DocumentType == DocumentTypes.SalesCreditMemo);
         Assert.Equal(RenderOutcomeKind.Rendered, memo.Kind);
         Assert.Equal(("SC-1", "SC-1.pdf"), (memo.DocumentNo, memo.Rendered!.FileName));
-        Assert.Equal(new TemplateRef(TemplateSource.System, EstonianDocumentTemplates.SalesCreditMemoEt, 1, DocumentLanguages.Et), memo.Rendered.Template);
+        Assert.Equal(new TemplateRef(TemplateSource.System, EstonianDocumentTemplates.SalesCreditMemoEt, 2, DocumentLanguages.Et), memo.Rendered.Template);
         var attachments = kernel.State<RecordAttachmentsState>(DocumentStreams.Attachments(Company, CreditMemoRecord("SC-1")))!;
         Assert.Equal("SC-1.pdf", Assert.Single(attachments.Attachments).FileName);
         Assert.Equal(2, outcomes.Count(o => o.Kind == RenderOutcomeKind.Rendered));
