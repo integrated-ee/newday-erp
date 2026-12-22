@@ -251,12 +251,12 @@ internal sealed class ScheduleHandlers(ModuleCatalog catalog)
                 return Decision.None;
             }
 
-            var personOnly = state.Steps
-                .Select((step, i) => PersonOnlyProblem(step?.Command, string.Create(CultureInfo.InvariantCulture, $"steps[{i}]")))
+            var byPerson = state.Steps
+                .Select((step, i) => PersonProblem(step?.Command, string.Create(CultureInfo.InvariantCulture, $"steps[{i}]")))
                 .OfType<TypedError>()
                 .ToArray();
-            return personOnly.Length > 0
-                ? Decision.Refuse(personOnly)
+            return byPerson.Length > 0
+                ? Decision.Refuse(byPerson)
                 : Decision.Save(record, state with { Enabled = true, RunAs = reads.Context.Actor, RunAsOnBehalfOf = reads.Context.OnBehalfOf, Scopes = ScopesOf(reads.Context) });
         });
 
@@ -414,9 +414,9 @@ internal sealed class ScheduleHandlers(ModuleCatalog catalog)
             return InternalStep(step.Command, field);
         }
 
-        if (PersonOnlyProblem(step.Command, field) is { } personOnly)
+        if (PersonProblem(step.Command, field) is { } byPerson)
         {
-            return personOnly;
+            return byPerson;
         }
 
         if (!IsSchedulable(type, step.Command))
@@ -504,9 +504,28 @@ internal sealed class ScheduleHandlers(ModuleCatalog catalog)
             field + ".command",
             RequiresSignedInPersonAttribute.DefaultRule);
 
-    /// <summary>The refusal of a step naming a command declared <see cref="RequiresSignedInPersonAttribute"/>, else null.</summary>
-    private TypedError? PersonOnlyProblem(string? command, string field) =>
-        command is not null && catalog.PersonOnly(command) is not null ? PersonOnlyStep(command, field) : null;
+    /// <summary>
+    /// The refusal of a step that decides on an approval (<c>approval.approve</c>, <c>approval.reject</c>), else null: that is
+    /// a person's decision at that moment, checked against what they may do then, so a schedule never makes it, whoever saved
+    /// it (spec policy-engine decision 17, #921). Code <see cref="ScheduleErrorCodes.CommandNotSchedulable"/>, field
+    /// <c>steps[i].command</c>, rule <c>approval-by-person</c>.
+    /// </summary>
+    internal static TypedError? ApprovalStep(string? command, string field) =>
+        command is not null && (command == ContractNameAttribute.Of(typeof(ApproveApproval)) || command == ContractNameAttribute.Of(typeof(RejectApproval)))
+            ? new(
+                ScheduleErrorCodes.CommandNotSchedulable,
+                $"'{command}' cannot run on a schedule: a person decides on an approval at that moment.",
+                field + ".command",
+                "approval-by-person")
+            : null;
+
+    /// <summary>
+    /// The refusal of a step that only a person may run then and there: a decision on an approval, or a command declared
+    /// <see cref="RequiresSignedInPersonAttribute"/>; else null.
+    /// </summary>
+    private TypedError? PersonProblem(string? command, string field) =>
+        ApprovalStep(command, field)
+        ?? (command is not null && catalog.PersonOnly(command) is not null ? PersonOnlyStep(command, field) : null);
 
     private bool IsSchedulable(Type type, string name) =>
         catalog.IsSurfaced(type)

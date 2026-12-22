@@ -86,10 +86,11 @@ describe('adapting the report wire (exact decimals, RN12)', () => {
       'gl-detail::period',
       'aged-receivables::as-of',
       'aged-payables::as-of',
+      'vat-reconciliation::period',
       'statement:PL:period',
     ]);
     expect(catalog[3]!.code).toBeNull();
-    expect(catalog[6]!.translations).toEqual([]);
+    expect(catalog[7]!.translations).toEqual([]);
   });
 
   it('a G/L detail page: amounts and balances exact, sequences as text, the line index a number', () => {
@@ -154,7 +155,7 @@ describe('HttpApiClient reports (the report routes, R81-R84)', () => {
 
     const catalog = await api.listReports('co-7');
 
-    expect(catalog).toHaveLength(7);
+    expect(catalog).toHaveLength(8);
     expect(url().pathname).toBe('/api/reports');
     expect(headers().get('X-Company-Id')).toBe('co-7');
     expect(headers().get('Authorization')).toBe('Bearer tok');

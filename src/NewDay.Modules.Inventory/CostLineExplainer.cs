@@ -34,7 +34,8 @@ internal sealed class CostLineExplainer : ILineExplainer
             var lines = movement.Select(l =>
             {
                 var takes = l.Takes.Count == 0 ? "" : ", takes " + string.Join(", ", l.Takes.Select(t => string.Create(CultureInfo.InvariantCulture, $"{t.Quantity:0.######} × {Amount(t.Value)} (v{t.LayerVersion}/{t.LayerLine})")));
-                return string.Create(CultureInfo.InvariantCulture, $"line {l.Line} {InventoryRules.Wire(l.Kind)}: provisional {Amount(l.Provisional)}, actual {Amount(l.Actual)}, adjustment {Amount(l.Adjustment)}{takes}");
+                var later = l.Share is { } share and not 0m ? $", later costs of the goods {Amount(share)}" : "";
+                return string.Create(CultureInfo.InvariantCulture, $"line {l.Line} {InventoryRules.Wire(l.Kind)}: provisional {Amount(l.Provisional)}, actual {Amount(l.Actual)}, adjustment {Amount(l.Adjustment)}{later}{takes}");
             });
             var document = movement.First().DocumentNo ?? "?";
             facts.Add(Fact(

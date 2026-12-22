@@ -2,6 +2,7 @@ import { screen, within } from '@testing-library/react';
 import { VatReturnsRequestError } from '../api/vatReturns';
 import type { AuthUser } from '../auth/auth';
 import type { Session } from '../shell/session';
+import { UNAVAILABLE, unavailableServer } from '../test/unavailableServer';
 import { FILER_SCOPES, renderVat, rowTexts, sessionWith, userWith, vatClient } from '../test/vatReturnPages';
 
 // docs/specs/vat-returns-web.md VR50, VR51 (#373): the tax periods to file at /vat-returns, in the server's order, each
@@ -113,6 +114,24 @@ describe('VR51 without reporting.read', () => {
     renderVat(['/vat-returns']);
 
     expect(await screen.findByText('You do not have permission to read VAT returns.')).toBeInTheDocument();
+    expect(screen.queryByRole('table')).not.toBeInTheDocument();
+  });
+});
+
+describe('a server that cannot read right now (503 read.not-available, #95)', () => {
+  it.each([
+    ['/vat-returns', 'en'],
+    ['/vat-returns', 'et'],
+    ['/vat-returns/KMD/2026-11-01', 'en'],
+    ['/vat-returns/KMD/2026-11-01', 'et'],
+  ] as const)('%s says so in the UI language (%s)', async (address, locale) => {
+    const client = given();
+    const server = unavailableServer();
+    client.listTaxPeriods.mockImplementation((...args) => server.listTaxPeriods(...args));
+    client.getTaxPeriod.mockImplementation((...args) => server.getTaxPeriod(...args));
+    renderVat([address], locale);
+
+    expect((await screen.findByRole('alert')).textContent).toBe(UNAVAILABLE[locale]);
     expect(screen.queryByRole('table')).not.toBeInTheDocument();
   });
 });

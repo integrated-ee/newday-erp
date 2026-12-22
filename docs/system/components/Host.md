@@ -45,7 +45,7 @@
   #632), so the accountant and the dev MCP agent preview documents.
 - **Grant ceiling**: a principal may only give, remove or revoke what its own active roles cover, for at least the same
   companies; an agent is bounded by its owner. The system actor has no ceiling.
-- **Hosted module**: a module that also brings services, workers and HTTP routes (`IHostedModule`). The host CORS policy exposes `WWW-Authenticate`, `Location`, `X-Next-After` and `X-Query-Summary` (#538).
+- **Hosted module**: a module that also brings services, workers and HTTP routes (`IHostedModule`). The host CORS policy exposes `WWW-Authenticate`, `Location`, `Retry-After` (a busy server's seconds, #95), `X-Next-After` and `X-Query-Summary` (#538).
 - **Subscriber lease**: a PostgreSQL session advisory lock that makes a background subscriber run on one instance.
 
 ## Streams and state
@@ -209,7 +209,9 @@ the catalog's declared endpoints and reports `Undeclared`, `Unmapped`, `Mismatch
 operation but not mapped with `MapContract`). Contract generation fails on any problem.
 
 **Seams the host fills for the kernel and the contracts surface** (registered by `AddNewDayIdentity` when a database is
-configured): `ICommandAccess` (`CommandAccess`), `ISchedulePrincipals` (`IdentitySchedulePrincipals`), `ICallerContext`
+configured): `ICommandAccess` (`CommandAccess`), `ISchedulePrincipals` (`IdentitySchedulePrincipals`; its
+`RefusalOfAsync` answers for whoever asked for a plan that approves another approval, with their role now; unlike a schedule
+they may run a tenant-level command, #921), `ICallerContext`
 (`IdentityCallerContext`), `ICommandAccessPolicy`, `IReadAccessPolicy`, `ICompanyAccess`, `IPrincipalDirectory`; the
 platform services `IBlobStore` (`LocalFolderBlobStore`; `Storage:Provider` other than `Local` stops start-up) and
 `ISecretStore` (`ConfigurationSecretStore`: secret `x` is configuration `Secrets:x`).
