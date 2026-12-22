@@ -506,6 +506,23 @@ The Estonian texts say *kinnitama* and never *heaks kiitma* (#887).
   (*Snoozed* today) with A2.
 - `docs/system/components/`: `Contracts.md` with A1; `Web.md` with A2; `Kernel.Abstractions.md` and `Kernel.md` with F and H.
 
+## Errata to A1
+
+*Chosen by the test author, 22 Dec 2026*, while the tests were written; for the orchestrator to confirm or change.
+
+- **RVA1.** `get_approval` stands after `search` and before `describe_read` in the tool list, and `GET /approvals/{approvalId}`
+  last in `ReadRoutes.All`. Its input is `approvalId`.
+- **RVA2.** `redacted` of a step or a command that runs along holds the paths within its own `input` (`text`,
+  `lines[].description`), null when nothing is hidden. What is hidden outside the inputs (`reason`, `sources[].label`) is
+  named in the answer's own `redacted`, as in every read (agent-redaction decision 10). A withheld input has no paths.
+- **RVA3.** A person's own token over MCP, and an agent over REST, get the redacted answer: only a person on REST sees text
+  from outside (agent-redaction decision 1). `own` does not change that.
+- **RVA4.** "Without `identity.admin`" is the check a command makes: the scope in the token and the role, at the time of the
+  read.
+- **RVA5.** The labels of the reasons are labelled options of the field `reason` of `approval.reject` (`{ value, label }`), as
+  other fields with labelled options have them.
+- **RVA6.** An item of the queue that names no kind is a `problem`, with `labels` null.
+
 ## Known limits
 
 - Decision 14: a change in the instant between the last simulation and the commit is not shown to the person. The server
