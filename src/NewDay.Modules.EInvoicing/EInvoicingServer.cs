@@ -89,14 +89,15 @@ public static class EInvoicingServer
 
     /// <summary>
     /// Throws when the server must not start with these channels (spec e-invoice-channel-seams, decision 3): one in an
-    /// environment that nobody knows, a live one that <see cref="EInvoiceLiveGuard"/> does not allow, or two connections for
-    /// one channel.
+    /// environment that nobody knows, a live one that <see cref="EInvoiceLiveGuard"/> does not allow, one whose module names
+    /// another environment than its connection (decision 11, #925), or two connections for one channel.
     /// </summary>
     /// <param name="channels">The channels' I/O implementations.</param>
+    /// <param name="described">The installed formats and channel descriptions; null for none.</param>
     /// <param name="allowLive">The value of <see cref="EInvoiceLiveGuard.AllowLiveKey"/>.</param>
     /// <param name="hostEnvironment">The host environment's name.</param>
     /// <exception cref="InvalidOperationException">The server must not start; the message says why.</exception>
-    internal static void CheckChannels(IReadOnlyCollection<IEInvoiceChannel> channels, bool allowLive, string hostEnvironment)
+    internal static void CheckChannels(IReadOnlyCollection<IEInvoiceChannel> channels, EInvoiceProviderSet? described, bool allowLive, string hostEnvironment)
     {
         foreach (var channel in channels)
         {
@@ -107,6 +108,15 @@ public static class EInvoicingServer
             }
 
             EInvoiceLiveGuard.Check(channel.Environment, allowLive, hostEnvironment);
+
+            // A send request records the environment the channel's module names and is sent only there, so with another
+            // connection none would ever be sent (decision 11).
+            if (described?.Channel(channel.Code) is { } info && !string.Equals(info.Environment, channel.Environment, StringComparison.Ordinal))
+            {
+                throw new InvalidOperationException(
+                    $"The e-invoice channel '{channel.Code}' is described by its module as '{info.Environment}', and its connection on this server names '{channel.Environment}'. "
+                    + "A send request records the module's environment and is sent only there, so none would be sent. Configure the module and the connection for the same environment.");
+            }
         }
 
         if (channels.GroupBy(c => c.Code, StringComparer.Ordinal).FirstOrDefault(g => g.Skip(1).Any()) is { } twice)
@@ -167,21 +177,16 @@ public sealed record InstalledEInvoiceProviders(EInvoiceProviderSet Providers, b
 /// time (a subscriber lease, like the render worker): it follows the event log and, once a minute, goes through the sends
 /// that wait (<see cref="EInvoiceDeliveries"/>), never both at once. It asks before every call and in every round, also when
 /// there is nothing to send, whether it still has the lease; when that is lost, both stop until it has the lease again. A failure that is not "the channel cannot be
-/// reached" is counted per event (<see cref="EInvoiceRetries"/>): after <see cref="EInvoicingServer.MaxAttemptsKey"/> tries (30
-/// while the PDF is still being rendered) a send request is recorded as failed and an automatic send as refused, so one poison
-/// event never blocks the event log. Every instance polls; leases and locks in the database keep two from doing the same.
+/// reached" is counted per event (<see cref="EInvoiceRetries"/>): after <see cref="EInvoicingServer.MaxAttemptsKey"/> tries a
+/// send request is recorded as failed and an automatic send as refused, so one poison event never blocks the event log. A send
+/// whose PDF is not there yet waits in a row from its first delivery, and is tried again within seconds
+/// (<see cref="EInvoicePdfWaits"/>). Every instance polls; leases and locks in the database keep two from doing the same.
 /// Nothing here gives a logger an exception that may come from a channel: it gets <see cref="EInvoiceCause.ForLog"/>.
 /// </summary>
 internal sealed partial class EInvoicingWorker(IServiceProvider services, ILogger<EInvoicingWorker> logger) : BackgroundService, IHostedLifecycleService
 {
     /// <summary>The subscriber's name: its position in the event log is kept under it.</summary>
     public const string SubscriberName = "e-invoicing.send";
-
-    /// <summary>
-    /// How many deliveries a send request waits for its document's PDF; then the attempt is recorded as failed with
-    /// <c>e-invoice.channel-rejected</c> ("the PDF was not rendered in time") and a person can send again.
-    /// </summary>
-    private const int PdfAttempts = 30;
 
     /// <summary>The time from the end of one round through the waiting sends to the next one (spec e-invoice-channel-seams, decision 11).</summary>
     private static readonly TimeSpan RoundInterval = TimeSpan.FromMinutes(1);
@@ -197,6 +202,13 @@ internal sealed partial class EInvoicingWorker(IServiceProvider services, ILogge
     /// <summary>Held for one event of the log or one waiting send at a time. Never disposed: it holds nothing, and a loop that is still stopping may use it.</summary>
     private readonly SemaphoreSlim _turn = new(1, 1);
 
+    /// <summary>
+    /// The short waits of the sends whose PDF is not there yet, for every tenant. Timed by the time that really passes, not by
+    /// the server's clock: they only make a round run earlier for rows that are due by their own rule (decision 14a as changed
+    /// on 23 Dec 2026), and a PDF a few seconds late is sent a few seconds late also where the clock stands still.
+    /// </summary>
+    private readonly EInvoicePdfWaits _pdfWaits = new(TimeProvider.System);
+
     /// <summary>The lease this instance sends under; the workers are made once and ask about whichever it is.</summary>
     private volatile SubscriberLease? _lease;
 
@@ -207,6 +219,7 @@ internal sealed partial class EInvoicingWorker(IServiceProvider services, ILogge
         var configuration = services.GetService<IConfiguration>();
         EInvoicingServer.CheckChannels(
             [.. services.GetServices<IEInvoiceChannel>()],
+            services.GetService<InstalledEInvoiceProviders>()?.Providers,
             configuration?.GetValue<bool?>(EInvoiceLiveGuard.AllowLiveKey) ?? false,
             services.GetRequiredService<IHostEnvironment>().EnvironmentName);
         _ = EInvoicingServer.RegisterSyncAt(configuration);
@@ -259,9 +272,13 @@ internal sealed partial class EInvoicingWorker(IServiceProvider services, ILogge
             async (lease, held) =>
             {
                 _lease = lease;
+
+                // Set once the log has delivered what it had when this instance got the lease: only then is a pending request
+                // without a row one whose row was lost, not one the log has yet to come to (decision 11a).
+                var caughtUp = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
                 await Task.WhenAll(
-                    FollowAsync(kernel, subscriber, interval, held),
-                    GoThroughWaitingAsync(kernel, new PostgresEInvoiceWaitStore(dataSource), interval, held)).ConfigureAwait(false);
+                    FollowAsync(kernel, subscriber, interval, caughtUp, held),
+                    GoThroughWaitingAsync(kernel, new PostgresEInvoiceWaitStore(dataSource), interval, caughtUp.Task, held)).ConfigureAwait(false);
             },
             failure => LogLeaseMissing(logger, failure is null ? "the connection that held it was cut" : EInvoiceCause.ForLog(failure)),
             stoppingToken);
@@ -291,11 +308,20 @@ internal sealed partial class EInvoicingWorker(IServiceProvider services, ILogge
     /// <summary>
     /// Delivers the events of the log until the lease is lost or the server stops. It asks for the lease in every round, also
     /// when there is nothing to send, but between two sends: hence not <see cref="SubscriberLease.FollowAsync"/>.
+    /// <para>
+    /// It sets <paramref name="caughtUp"/> once it has delivered what the log had when this instance got the lease. The first
+    /// time a poll finds nothing, it waits until every event the log has by then can be delivered
+    /// (<see cref="EventSubscriber.WaitUntilDeliverableAsync"/>); the next poll that finds nothing has delivered all of them.
+    /// While one event cannot be delivered, that never happens (decision 11a), as nothing later is sent either; the first
+    /// failure before it says so in the log, once.
+    /// </para>
     /// </summary>
-    private async Task FollowAsync(PostgresKernel kernel, EventSubscriber subscriber, TimeSpan interval, CancellationToken held)
+    private async Task FollowAsync(PostgresKernel kernel, EventSubscriber subscriber, TimeSpan interval, TaskCompletionSource caughtUp, CancellationToken held)
     {
         var failures = 0;
         var handling = false;
+        var deliverable = false;
+        var toldHeldUp = false;
         while (!held.IsCancellationRequested)
         {
             try
@@ -312,6 +338,14 @@ internal sealed partial class EInvoicingWorker(IServiceProvider services, ILogge
                     cancellationToken: held).ConfigureAwait(false);
                 if (delivered == 0)
                 {
+                    if (!deliverable)
+                    {
+                        await subscriber.WaitUntilDeliverableAsync(interval, held).ConfigureAwait(false);
+                        deliverable = true;
+                        continue;
+                    }
+
+                    caughtUp.TrySetResult();
                     await Task.Delay(interval, held).ConfigureAwait(false);
                 }
             }
@@ -322,6 +356,12 @@ internal sealed partial class EInvoicingWorker(IServiceProvider services, ILogge
                 // as a copy, because a logger writes the exceptions inside one too. No channel was asked for anything then.
                 failures++;
                 LogFailed(logger, failures, EInvoiceCause.ForLog(e), !handling && e is InvalidOperationException ? new InvalidOperationException(e.Message) : null);
+                if (!toldHeldUp && !caughtUp.Task.IsCompleted)
+                {
+                    toldHeldUp = true;
+                    LogRecoveryHeldUp(logger);
+                }
+
                 handling = false;
                 await Task.Delay(RenderRetries.Backoff(interval, failures), held).ConfigureAwait(false);
             }
@@ -374,23 +414,91 @@ internal sealed partial class EInvoicingWorker(IServiceProvider services, ILogge
     /// <summary>
     /// A round through the waiting sends at the start and then a minute after the last one ended. The minute is the server's
     /// clock's (<see cref="TimeProvider"/>), which is looked at every second; a clock that was set back does not stop the rounds.
+    /// In between, a short round tries the sends whose short wait for their PDF is over (<see cref="EInvoicePdfWaits"/>).
+    /// <para>
+    /// Once the log has delivered what it had at the start (<paramref name="caughtUp"/>), the pending send requests without a
+    /// row get one again, and a round follows at once (spec e-invoice-channel-seams, decision 11a). So this happens each time the
+    /// instance gets the lease. When the requests cannot be listed, or one could not be looked at for a reason that may pass,
+    /// they are looked for again a minute later.
+    /// </para>
     /// </summary>
-    private async Task GoThroughWaitingAsync(PostgresKernel kernel, PostgresEInvoiceWaitStore waiting, TimeSpan interval, CancellationToken held)
+    private async Task GoThroughWaitingAsync(PostgresKernel kernel, PostgresEInvoiceWaitStore waiting, TimeSpan interval, Task caughtUp, CancellationToken held)
     {
         var clock = ClockOf(services);
         var look = interval < TimeSpan.FromSeconds(1) ? interval : TimeSpan.FromSeconds(1);
         DateTimeOffset? last = null;
+        var recovered = false;
+        DateTimeOffset? notListed = null;
         while (!held.IsCancellationRequested)
         {
-            if (last is not { } ended || (clock.GetUtcNow() - ended).Duration() >= RoundInterval)
+            var recover = !recovered && caughtUp.IsCompleted && (notListed is not { } failed || (clock.GetUtcNow() - failed).Duration() >= RoundInterval);
+            if (recover || last is not { } ended || (clock.GetUtcNow() - ended).Duration() >= RoundInterval)
             {
                 await EnsureLeaseInTurnAsync(held).ConfigureAwait(false);
+                if (recover)
+                {
+                    recovered = await RecoverAsync(kernel, waiting, held).ConfigureAwait(false);
+                    notListed = recovered ? null : clock.GetUtcNow();
+                }
+
                 await RoundAsync(kernel, waiting, held).ConfigureAwait(false);
                 last = clock.GetUtcNow();
+            }
+            else if (_pdfWaits.AnyOver())
+            {
+                await EnsureLeaseInTurnAsync(held).ConfigureAwait(false);
+                await PdfRoundAsync(kernel, held).ConfigureAwait(false);
             }
 
             await Task.Delay(look, held).ConfigureAwait(false);
         }
+    }
+
+    /// <summary>
+    /// Gives every pending send request without a waiting row one again (spec e-invoice-channel-seams, decision 11a), in the
+    /// tenants this instance serves (<see cref="TenancyGuard"/>), has worked for, or has waiting sends of. False when the requests
+    /// of a tenant could not be listed, or one of them could not be looked at for a reason that may pass
+    /// (<see cref="EInvoiceRecovery.Complete"/>).
+    /// </summary>
+    private async Task<bool> RecoverAsync(PostgresKernel kernel, PostgresEInvoiceWaitStore waiting, CancellationToken cancellationToken)
+    {
+        var tenants = new HashSet<TenantId>(_workers.Keys);
+        try
+        {
+            tenants.UnionWith(await waiting.TenantsAsync(cancellationToken).ConfigureAwait(false));
+            if (services.GetService<TenancyGuard>() is { } tenancy)
+            {
+                // None while the identity store holds more than one tenant outside Development and Testing (#449).
+                tenants.UnionWith((await tenancy.TenantsToServeAsync("The e-invoicing send recovery", cancellationToken).ConfigureAwait(false)).Select(t => new TenantId(t)));
+            }
+        }
+        catch (Exception e) when (!cancellationToken.IsCancellationRequested)
+        {
+            LogRecoveryFailed(logger, EInvoiceCause.ForLog(e));
+            return false;
+        }
+
+        var complete = true;
+        foreach (var tenant in tenants)
+        {
+            try
+            {
+                var recovery = await Workers(kernel, tenant).Deliveries.RecoverAllAsync(cancellationToken).ConfigureAwait(false);
+                foreach (var outcome in recovery.Outcomes)
+                {
+                    Log(outcome);
+                }
+
+                complete &= recovery.Complete;
+            }
+            catch (Exception e) when (!cancellationToken.IsCancellationRequested)
+            {
+                LogRecoveryFailed(logger, EInvoiceCause.ForLog(e));
+                complete = false;
+            }
+        }
+
+        return complete;
     }
 
     /// <summary>
@@ -414,6 +522,29 @@ internal sealed partial class EInvoicingWorker(IServiceProvider services, ILogge
             try
             {
                 foreach (var outcome in await Workers(kernel, tenant).Deliveries.RetryDueAsync(cancellationToken).ConfigureAwait(false))
+                {
+                    Log(outcome);
+                }
+            }
+            catch (Exception e) when (!cancellationToken.IsCancellationRequested)
+            {
+                LogRoundFailed(logger, EInvoiceCause.ForLog(e));
+            }
+        }
+    }
+
+    /// <summary>
+    /// A round through only the waiting sends whose short wait for their PDF is over, in the tenants that have one
+    /// (<see cref="EInvoicePdfWaits"/>, spec e-invoice-channel-seams, decision 14a as changed on 23 Dec 2026). When it fails,
+    /// the rows are tried by the next round.
+    /// </summary>
+    private async Task PdfRoundAsync(PostgresKernel kernel, CancellationToken cancellationToken)
+    {
+        foreach (var tenant in _pdfWaits.TenantsOver())
+        {
+            try
+            {
+                foreach (var outcome in await Workers(kernel, tenant).Deliveries.RetryPdfWaitsAsync(cancellationToken).ConfigureAwait(false))
                 {
                     Log(outcome);
                 }
@@ -564,7 +695,11 @@ internal sealed partial class EInvoicingWorker(IServiceProvider services, ILogge
             return (
                 outbound,
                 new EInvoiceInboundWorker(kernel, kernel, content, installed.Providers, channels, t, clock, leases, _holder),
-                new EInvoiceDeliveries(outbound, kernel, t, new PostgresEInvoiceWaitStore(dataSource), new EInvoiceRetries(Math.Max(1, maxAttempts), PdfAttempts), clock) { Turn = _turn });
+                new EInvoiceDeliveries(outbound, kernel, t, new PostgresEInvoiceWaitStore(dataSource), new EInvoiceRetries(Math.Max(1, maxAttempts)), clock)
+                {
+                    Turn = _turn,
+                    PdfWaits = _pdfWaits,
+                });
         });
 
     private static TimeProvider ClockOf(IServiceProvider services) => services.GetService<TimeProvider>() ?? TimeProvider.System;
@@ -613,4 +748,11 @@ internal sealed partial class EInvoicingWorker(IServiceProvider services, ILogge
 
     [LoggerMessage(EventId = 4919, Level = LogLevel.Information, Message = "E-invoicing: {Kind} {DocumentType} {DocumentNo}: {Codes}")]
     private static partial void LogRefused(ILogger logger, EInvoiceOutcomeKind kind, string? documentType, string? documentNo, string codes);
+
+    // 4920 and 4921 are EInvoiceWorkerLog's.
+    [LoggerMessage(EventId = 4922, Level = LogLevel.Error, Message = "E-invoicing: the send requests without a waiting row could not be looked for; they are looked for again in a minute: {Cause}")]
+    private static partial void LogRecoveryFailed(ILogger logger, string cause);
+
+    [LoggerMessage(EventId = 4923, Level = LogLevel.Warning, Message = "E-invoicing: the event log is held up at a point it cannot get past. Until it gets past it, nothing later in the log is sent, and the send requests without a waiting row are not looked for")]
+    private static partial void LogRecoveryHeldUp(ILogger logger);
 }

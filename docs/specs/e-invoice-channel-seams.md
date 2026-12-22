@@ -129,9 +129,9 @@ slot. The existing slots (VAT code, electronic address) stay as they are.
    refused, set aside, connected) is an event written by a command. An event per register row was rejected: it would put
    a public list into the log every night. **What is lost if the tables are:** the register is fetched again. The mailbox
    is listed again for 30 days only, so an older message that was still pending would be missed. A waiting send would not
-   be tried again; a request shows as pending and an automatic send is missing. So a backup covers these tables too.
-   Such a request cannot be sent again either: `e-invoice.send-pending` refuses that to everybody. The same holds while a
-   version from before this change runs; its waiting sends are tried again when the newer version is back *(review)*.
+   be tried again until the send loop starts: then a request gets its row back (decision 11a). An automatic send that was not
+   requested yet is missing. So a backup covers these tables too. While a version from before this change runs, waiting
+   sends stand still; they are tried again when the newer version is back *(review)*.
 
 ### Receiver register
 
@@ -222,10 +222,12 @@ slot. The existing slots (VAT code, electronic address) stay as they are.
       ends without any call, whether a round or the log comes to it: a request as `e-invoice.send-failed`, a posting as
       `e-invoice.auto-send-refused`, both with `e-invoice.channel-unavailable` and a text that names both environments. The
       checks before the call still come first (a finished attempt is `AlreadyRecorded`).
-    - **A request that was never tried has no row,** so nothing says which environment it was meant for *(open points)*. The
-      command that makes the request knows only what a channel says about itself, not which service this server is connected
-      to. So nothing may be pending when a database moves to another server or a channel's environment changes.
-      `infra/README.md` says so, and how to see it.
+    - **A request says which environment it was asked in** *(22 Dec, #925)*: `e-invoice.send-requested` records the one the
+      channel's module names (`EInvoiceChannelInfo.Environment`). The request goes by it from its first try on, so one of
+      another environment ends as above, also when it was never tried. **A server does not start** when that environment and
+      its connection's are not the same; the message names the channel and both.
+      `infra/README.md` still asks that nothing is pending when a database moves: an automatic send that was not requested yet
+      says no environment.
     - **Only the holder of the lease calls** *(review)*. When the connection that holds the subscriber's lease is cut, the
       worker makes no further call until it holds the lease again. It asks over that connection before every call and every
       round. A database that cannot be asked for the lease is asked again, at least once a minute *(open points)*. A machine
@@ -240,6 +242,25 @@ slot. The existing slots (VAT code, electronic address) stay as they are.
     - **A clock that was set back** *(review)*: a row whose next try lies more than 15 minutes beyond the longest normal wait
       (15 minutes), so more than 30 minutes ahead, is due now. A channel's pause that began in the future, and a first failure
       that lies in the future, count from now *(open points)*.
+11a. **A pending request without a row gets one again** *(22 Dec, #925)*, each time the send loop starts, that is when a server
+    gets the lease. A row can be lost with its table, or was never written because an older version ran for a while.
+    - **The row is as after a first failure now:** due at once, 24 hours from now, under the key of the request, so the operator
+      can tell a repeat from a second invoice. Its environment is the one the request was asked in, never the one the channel
+      has at that moment. A row that is there stays as it is, so starting again does not start the 24 hours again.
+    - **A request made more than 24 hours ago that a try may have reached the channel with** is not sent again by itself
+      *(23 Dec, review of #971)*: it becomes `e-invoice.send-failed` with `e-invoice.channel-unavailable`, and the text says
+      that it is not known whether the e-invoice arrived and that the operator or the buyer should be asked first. A person then
+      sends it again with a reason (N29). One that no try can have reached gets its row at any age.
+    - **An older request, which does not say its environment, is not sent by itself.** When it has no row either, it becomes
+      `e-invoice.send-failed` with `e-invoice.channel-unavailable`. The text says that the environment was not recorded and that
+      it is not known whether the e-invoice arrived. A person then sends it again with a reason (N29), after asking the operator
+      or the buyer. The same holds when the log delivers such a request for the first time. One that has a row goes by the row.
+    - **A request that cannot be looked at now, for a reason that may pass** (the database, the network, a time limit, a
+      conflict), is logged and looked for again a minute later *(23 Dec, review of #971)*. **One that can never be read** (its
+      event is not in the log, or this version cannot read it) is logged once and left out until the next start. The others
+      get their rows.
+    - An automatic send that was not requested yet and lost its row is not found: nothing tells it from a buyer who is not a
+      receiver.
 12. **After 24 hours, counted from the first failure, it is given up visibly.** This happens at a try that fails again,
     whatever the failure. **A round that ends because the channel is unreachable, or because of the pause,** also gives
     up every row of that channel that is due and has waited 24 hours, without a call. The checks before the call still come
@@ -271,7 +292,8 @@ slot. The existing slots (VAT code, electronic address) stay as they are.
       *(review)*.
     - **A row whose event is not in the log** is removed after 24 hours with an Error in the log *(review)*. A log that cannot be
       read is another matter: the row stays.
-13. **Other failures keep their limits:** 5 tries for an unexpected error, 30 for a PDF that is not rendered yet. Outside a
+13. **Other failures keep their limits:** 5 tries for an unexpected error. A PDF that is not there yet gets a row at its
+    first delivery (decision 14a; it used to fail, #907; the 30 deliveries were dropped on 23 Dec, see the erratum). Outside a
     round the event is delivered again as today. What is given up is always visible:
     - An automatic send that used up its 5 tries becomes `e-invoice.auto-send-refused` with `e-invoice.channel-rejected`.
       Today it is dropped. An unmarked posting is never recorded.
@@ -286,6 +308,25 @@ slot. The existing slots (VAT code, electronic address) stay as they are.
 14. **How this differs from sending e-mail.** `EmailWorker` also waits 24 hours, but counts from the request and blocks its
     queue while the mail server cannot be reached. Counting from the first failure lets a server that was itself off for
     two days still send. Only its way of setting messages aside and going through them later is copied.
+14a. **No e-invoice without its PDF** *(Villem, 22 Dec 2026, #907; the details below were decided with the tests)*. When the PDF could not be made, the send request waits like
+    one whose channel cannot be reached: a row, the same pauses, 24 hours from the first failure. N28 of slice 3 used to send
+    it without the PDF.
+    - **Each try that finds the failure asks for the PDF again** (`documents.request-render`, by the worker), unless a request
+      for it is open already. Waiting alone would help nobody, because the documents module tries a rendering only a few times.
+      The last try, the one that gives up, asks for nothing.
+    - **While the PDF is asked for and not there yet, the row waits on.** This uses up none of the tries of decision 13,
+      and the row keeps why the PDF failed.
+    - **It is no fault of the channel:** nothing is called, no pause starts, and a round goes on with the other rows.
+    - **When the time is up:** `e-invoice.send-failed` with `e-invoice.pdf-required`. The text says that the e-invoice was
+      **not sent**, and why the PDF could not be made. This is an exception to "the code is the same whatever the last
+      failure was" (decision 12). It holds when the last failure is the PDF's; a row that got its PDF and then finds the
+      channel unreachable ends as decision 12 says.
+    - **A PDF that does not come at all** *(decided 22 Dec)*, for example because the renderer cannot be reached, counts as one
+      that failed for the moment. The documents module records nothing then and goes on trying, so the worker asks for nothing:
+      a second request would make a second version. Its first delivery gives the request a row, due at once, and the log goes
+      on *(23 Dec, review of #971)*. The server looks for the PDF again after 2, 4, 8, 16 and 32 seconds and then every minute.
+      Its 24 hours count from that delivery. The text says that the PDF was not made.
+    - **A document that has a PDF is sent with it,** also when making a newer version failed.
 
 ### Receiving
 
@@ -416,7 +457,8 @@ All are `e-invoice.business-rule` with the rule id. Every broken rule is reporte
 | Rounded to 4 decimals, half away from zero | `ItemAmount`, `ItemPrice` (`ItemSum` is not recomputed) |
 | Left out | `PaymentRefId` unless it is 1 to 20 digits; the PDF still shows the reference |
 
-A cut never splits a surrogate pair. Accounts after the first that break E-ARVE-05 are left out of `AccountInfo`.
+A cut never splits a surrogate pair: the character is left out whole. Only the file is cut; the model and the printed
+invoice keep the full text *(22 Dec, #900: this holds for the address of either party)*. Accounts after the first that break E-ARVE-05 are left out of `AccountInfo`.
 
 ## Scenarios
 
@@ -484,11 +526,11 @@ command scenario is also simulated: same events and errors, nothing written, the
 | ES28a | Three due requests that have waited 24 hours, the channel still unreachable | One round | One call; all three failed |
 | ES28b | ES28, and the last cause has several lines and control characters, an address with a password, a path and a query, a header, or 5,000 characters; or it is an error no channel reported | T + 24 h | One line of at most 200 characters without any of these, in the waiting row and on the document; or only the error's type. The register's status keeps its error in the same way |
 | ES29 | A row at T with 3 failures | Restart; deliver the event again; read the pauses | The row is as it was: T, 3 failures, its next try, its cause; the pauses after failures 1 to 6 are 1, 2, 4, 8, 15, 15 minutes |
-| ES29a | A send request with a format that throws `InvalidOperationException`; with a PDF that is never rendered; without a channel connection | Deliveries | Failed after 5; after 30; at once. No row is written (as today) |
+| ES29a | A send request with a format that throws `InvalidOperationException`; with a PDF that is never rendered; without a channel connection | Deliveries | Failed after 5; *(#907, #971)* a row at the first delivery, then as ES29v9; failed at once. No row for the first and the last |
 | ES29c | A marked posting whose handling throws an unexpected error each time; an unmarked one | Five deliveries | `e-invoice.auto-send-refused` with `e-invoice.channel-rejected`; nothing recorded |
 | ES29d | Auto-send on, SI-1 posted (marked) and SI-2 requested; the server is started again without the channel's connection | The subscriber gets both | SI-1: `e-invoice.auto-send-refused` with `e-invoice.channel-unavailable`; SI-2: failed with the same code. The same when both had waiting rows |
 | ES29e | Due rows for SI-1, SI-2 and SI-3, in this order; reading SI-1's stored file throws; the channel is up | Rounds | In the first round SI-1 only moves to its next pause, and SI-2 and SI-3 are sent. SI-1 is failed at its fifth such error |
-| ES29f | The channel was unreachable 10 seconds ago | The subscriber gets an unmarked posting; a request that is sent already; a request whose PDF is not rendered; a request with its PDF | `Ignored`; `AlreadyRecorded`; `EInvoicePdfNotReadyException` as today; `Waiting`. Only the last has a row, and the channel is not called |
+| ES29f | The channel was unreachable 10 seconds ago | The subscriber gets an unmarked posting; a request that is sent already; a request whose PDF is not rendered; a request with its PDF | `Ignored`; `AlreadyRecorded`; *(#971)* `Waiting`; `Waiting`. Only the last two have a row, and the channel is not called |
 | ES29g | The channel was unreachable 10 seconds ago; due rows: one whose request a person's later step has finished, one that needs a call and has waited 1 hour | A round | The first is `AlreadyRecorded` and its row is gone; the round ends at the second, whose row is unchanged; no call |
 | ES29h | The channel was unreachable 10 seconds ago; the rows, the longest due first: a request that has waited 1 hour; a request and an automatic send that have waited 24 hours; a request that has waited 24 hours and is finished already; one that has waited 24 hours and is not due yet | A round | No call. The first is unchanged; `e-invoice.send-failed` with `e-invoice.channel-unavailable`; `e-invoice.auto-send-refused` with `e-invoice.receiver-check-unavailable`; `AlreadyRecorded`; the last is unchanged and is given up in the first round after it is due |
 | ES29b | PostgreSQL; two tenants with the same stream and version | Waiting rows | Kept apart |
@@ -521,6 +563,170 @@ command scenario is also simulated: same events and errors, nothing written, the
 | ES29t3 | Never synced; the list cannot be stored; or the channel cannot be reached | Poll cycles | Due again after 15 minutes, not before; due in the next cycle |
 | ES29t4 | The clock was set back: the last success or the last failed try lies a day ahead; it lies half an hour ahead | Poll cycles | Due; not due |
 | ES29u | The channel fails with a text, or with an inner error, that has a password, a token and a bearer header; when sending, when checking a receiver and when listing | Deliveries, rounds, a sync | None of the three is in a row, on a document, in the register's status or anywhere in the log. The log has the cleaned cause |
+| ES29v | SI-1 requested; its PDF could not be made | The subscriber gets the request | `Waiting`; a row with T, T + 1 min and the reason; `documents.render-requested` by the worker; no call, no pause |
+| ES29v1 | ES29v; the PDF can be made again from T + 10 min; the server is started again and the log delivers SI-1 again | Rounds | Sent once, with the PDF, under the key of the request; no row |
+| ES29v2 | ES29v; the PDF can never be made | Rounds up to T + 24 h and one pause | The PDF is tried at every try. `requested` until T + 24 h; then `e-invoice.send-failed` with `e-invoice.pdf-required`, "not sent" and the reason; no call, no row. With a reason a person sends it again: attempt 2 |
+| ES29v3 | ES29v; the PDF that was asked for is not made for 2 hours, then it is | Rounds | One request for it, the row waits on with its first reason; then sent |
+| ES29v4 | ES29v; the PDF that was asked for is never made | Rounds up to T + 24 h and one pause | Not failed after 30 tries; then as ES29v2 |
+| ES29v5 | SI-1's PDF could not be made; SI-2 waits for a channel that answers again | A round that comes to SI-1 first | SI-2 is sent in it |
+| ES29v6 | SI-1 has a PDF; making version 2 failed | The subscriber gets the request | Sent at once, with version 1 |
+| ES29v7 | ES29v; the PDF is made at T + 2 h, but the channel cannot be reached from then on | Rounds up to T + 24 h and one pause | `e-invoice.send-failed` with `e-invoice.channel-unavailable`; it is not known whether it arrived |
+| ES29v8 | Auto-send; the PDF of SI-1 could not be made | The subscriber gets the posting and the request | `Requested`, then as ES29v |
+| ES29v9 | SI-1 requested; the renderer cannot be reached, so nothing is recorded; it answers again after 3 hours | The subscriber gets the request; rounds | *(#971)* The first delivery gives a row with T, due at once; no request for the PDF; then sent once with version 1, the only one |
+| ES29v10 | ES29v9; the renderer never answers | Rounds up to T + 24 h and one pause | `requested` until T + 24 h; then `e-invoice.send-failed` with `e-invoice.pdf-required`, "not sent" and that the PDF is missing; no call, no row |
+| ES29w | Channel `local`, `test`, `live` | `e-invoice.send`, also simulated; an automatic send | `e-invoice.send-requested` has that environment |
+| ES29w1 | SI-1 waits after a lost answer; its row is lost; *(#971)* 3 hours pass | The server starts; a round | A row with now as its first failure, due at once, the environment of the request; then the same file under the same key; the buyer gets one document |
+| ES29w2 | After a rollback: SI-1 pending without a row, SI-2 pending with one, SI-3 sent, SI-4 failed, SI-5 never requested, SI-6 pending in attempt 2 without a row | The send loop starts; a round | Rows for SI-1 and SI-6 (attempt 2) only; SI-2's row is unchanged; the two are sent |
+| ES29w3 | ES29w1, the channel unreachable; the server is started again every 6 hours | Rounds up to T + 24 h and one pause | Given up once, 24 hours after the first start |
+| ES29w4 | SI-1 requested in `test`, never tried; the channel is `live` now; and the other way round | The send loop starts, or the log delivers it; rounds | No call; `e-invoice.send-failed` with `e-invoice.channel-unavailable` and both environments in the text |
+| ES29w5 | A pending request that does not say its environment, without a row; with a row | The send loop starts, or the log delivers it | `e-invoice.send-failed` with `e-invoice.channel-unavailable`, no call; with a reason a person sends it as attempt 2. With a row it is sent |
+| ES29w6 | Requests without rows; two servers start at once; PostgreSQL too | Both go on | One row and one call for each |
+| ES29w7 | 1,200 requests without rows | The send loop starts | 1,200 rows |
+| ES29w8 | Three requests without rows; the events of one cannot be read | The send loop starts; again when they can | Two rows; then the third |
+| ES29w9 | The channel's module says `test`, its connection `live` | The server starts | It does not, and names the channel and both environments; no call |
+
+### Erratum, 22 Dec 2026: every worker's lease (#906)
+
+*Decided by the orchestrator, 22 Dec 2026.* ES29l is about the e-invoicing worker. The other background workers took their
+lease once at the start and never learned that it was lost, so two servers could work at the same time. The rule is now the
+same for all of them. It stands here because the shared way (`SubscriberLease`) came with ES29l; no other spec is about all
+workers.
+
+**When the lease is lost** (its connection is cut by a network fault or a database failover), the worker:
+
+1. stops: it makes no further call to anybody outside and sends no further batch or command;
+2. takes the lease again when it can, by itself, also when there is no new work and no other server; then it goes on from its
+   stored position;
+3. does nothing twice and skips nothing. Command ids come from what triggered them, so a step that both servers try is
+   committed once.
+
+**When it asks.** With `SubscriberLease.EnsureHeldAsync`: in every round, also an empty one; and before each step, after the
+work for the step was read and before anything is done with it. A step is one call to the outside or one command. A question
+only at the start of a round is not enough: what was read then may belong to another server by now.
+
+**What is under way.** A call that was already made cannot be taken back. Its answer is recorded, although the lease is gone;
+the worker does not ask between the call and the record of its answer. If another server takes over before that record is
+committed, it may make the same call again. The at-least-once rule of each worker is for that case, as for a crash: an
+e-mail has the same Message-ID, and the tax authority is asked for the submission first. After a submission that fails, the
+worker asks the authority once whether it has the return all the same. That question belongs to the submission and goes out
+without asking for the lease: it changes nothing there, and only its answer tells what to record.
+
+**The limit.** The answer about the lease is true for the moment it is given. In two rare cases two servers can still take the
+same step: a machine stands still between the answer and the step for longer than the minute after which PostgreSQL gives its
+lease away; or, after a failover, the former primary still answers its servers while the new one has given the lease to
+another. A command is committed once even then. Rendering sends nothing, and an e-invoice and a tax return carry a key that
+the other side recognises. E-mail is the exposed one: the message can go out twice, with the same Message-ID.
+
+| Worker (its lease) | A step, which needs the lease | Also under the lease |
+| --- | --- | --- |
+| `inventory.costing` | One `cost.adjust` | The cycle pass: each `cost.settle-cycle`. The pass over the pending items (#924): each `cost.adjust` |
+| `manufacturing.costing` | One `production.adjust-cost`, or another command of the worker | The period-end pass: each `production.settle-variances` |
+| `number-series.index` | One `number-series.index-prefixes` | The same for all companies at the start |
+| `documents.render` | One PDF from the renderer | — |
+| `documents.email` | One message to the mail server | The sweep of messages that were put off |
+| `bank.inbox` | One `bank-import.propose`, or a refusal recorded on the item | — |
+| `e-invoicing.inbox` | One `e-invoice.receive`, or a refusal recorded on the item | — |
+| `tax-returns.filing` | One submission to the tax authority | — |
+| `e-invoicing.send` | ES29l to ES29l3 | — |
+
+A new worker with a lease gets a row here and takes the lease with `SubscriberLease.RunWhileHeldAsync`.
+
+**One start-up step takes no lease and needs none:** the upgrade of seller details (`slice-4/seller-master-data.md`), which every
+server runs when it starts. Its command id comes from the tenant and the company (SM56), and the command is refused once the
+company has details. Two servers that start together save one version for each company (SM73).
+
+WL1 to WL9 are on PostgreSQL. "Each worker" is the first eight rows above. WL10 to WL16 were written with the code, and so were
+the case of one round in WL2 and the last two checks of WL9: WL10 and WL11 are about the steps inside one piece of work, on the
+in-memory kernel; the others are on PostgreSQL.
+
+| # | Given | When | Then |
+| --- | --- | --- | --- |
+| WL1 | Each worker, idle; its lease connection is cut and another holds the lease | Two units of work come; time passes; then the lease is free | No step while another holds the lease; then both are done, once each |
+| WL2 | Rendering, e-mail, tax filing; two units; the first call has no answer yet when the lease is cut and another holds it. The number series index, the two inbox workers and tax filing: both units are there before the worker looks, so one round brings both, and the first step is not recorded yet | The answer comes, or the first step is recorded; time passes; then the lease is free | The answer is recorded and no further step is taken; then the second unit is done. One step for each unit |
+| WL3 | Each worker; servers a and b; the lease is cut until b holds it | Four units come | All are done once, and a takes no step |
+| WL4 | One server; every lease is cut at once while there is no work | Time passes; then a unit comes for each worker | Every lease is held again, by a new session; every unit is done once |
+| WL5 | One healthy server without work | Five seconds pass; then a unit comes for each worker | The same session holds each lease all the time |
+| WL6 | The mail server put a message off; the lease is cut and another holds it | The message becomes due; then the lease is free | No call while another holds the lease; then the message is sent once |
+| WL7 | A cost cycle that can always be settled; the lease is cut and another holds it | Time passes; then the lease is free | At most the settlement under way ends; then the pass goes on |
+| WL8 | A server with every module | It has started | The session locks it holds are those of the nine workers above and no others |
+| WL9 | The product's code | It is scanned | Nobody calls `AcquireAsync`; only the register sync calls `TryAcquireAsync`; whoever calls `RunWhileHeldAsync` also calls `EnsureHeldAsync`; no other code takes a session lock, except the two start-up locks. A worker class that asks through `BeforeStep` gets it wherever it is made, except for the preview of a document, which records nothing. Whoever follows the event log calls `RunWhileHeldAsync` |
+| WL10 | Item costing and production costing: one event that makes three batches or more; a cycle pass and a period-end pass with two settlements each; a pass over the pending items of two locations | The worker does it; or the lease is lost at the first, second or third question, and the work comes again, to the same worker or to another | It asks before each batch and each settlement, after what it needs was read. A lost lease leaves the batches made before it and ends the work at once, also in a pass that goes on after an item or an order that fails. Then the rest is done once, with the batches of a worker that never lost its lease |
+| WL11 | Rendering, e-mail, the two inbox workers and tax filing: one unit; also one that ends in a recorded failure or refusal | The worker does it; or the lease is lost at the question, and the unit comes again | It asks once, after everything was read; tax filing asks again between the question to the authority and the submission. It never asks between a call, or a refused command, and the record of it. Without the lease nothing is called, sent or recorded, and no attempt is counted; then the unit is done once |
+| WL12 | Production costing as the server runs it; an order with a variance in November; another holds the lease | November ends in the company's time zone; time passes; then the lease is free | No `production.settle-variances` while another holds the lease; then one |
+| WL13 | Servers a and b; another holds the lease of `number-series.index`; a new company | Server b starts; time passes; then the lease is free | Neither server goes over the companies while another holds the lease; then the company's index is made once |
+| WL14 | A worker that follows the log under its lease; three events, of which the second fails twice and the last once; or no event at all, and the lock is lost | It runs | It is told of each failure with its number in a row, the event comes again, and none is left out. Without events it still ends when the lock is lost, and that is no failure |
+| WL15 | The work on an event fails on a bug just as the server stops, which ends the work as a lost lease does. Production costing: the event reaches three orders and the first fails. An inbox worker: the last attempt at an item has failed, and recording that fails | The next server starts | The event is not skipped, as it is after a bug at another time (MF346, IN95). It comes again: all three orders are costed, and the item gets its `inbox.hand-on-failed`. COST116 says the same for item costing |
+| WL16 | An inbox worker: the last attempt at an item has failed, and the database cannot record that at the moment: the connection is lost, a failover ends the session, conflicts do not end, or the lock table is full. Or it refuses the record each time | The database can again; or it never takes the record | The event is not skipped. It comes again, the attempts it had still count, and the item gets its `inbox.hand-on-failed`. A refusal that would come each time is logged instead, and the worker goes on to the next item, as before |
+
+### Erratum, 23 Dec 2026: a PDF that is late, and requests without a row (review of #971)
+
+*Decided by the orchestrator, 23 Dec 2026, from the review of #971.* Two rules of 22 Dec held up more than they should, and a
+few texts said more than is known.
+
+**A PDF that is not there yet holds up nothing** (decisions 13 and 14a). Such a request was delivered again up to 30 times,
+with pauses of 2, 4, 8 and up to 60 seconds: some 25 minutes per invoice, during which no company's e-invoice was sent and the
+requests without a row (11a) were not looked for. Now:
+
+1. Its first delivery writes the row, due at once, and the log goes on. Every round tries it, and its 24 hours count from that
+   delivery. Nothing is asked for: the documents module is still at it.
+2. Between the rounds the server looks for the PDF after 2, 4, 8, 16 and 32 seconds and then every minute, so an invoice whose
+   PDF is a few seconds late goes a few seconds late, as before. These short waits are kept in memory and count the time that
+   really passes. They only make the try of a row that is due come sooner: they never send a row that is not due by its own
+   rule, and a restart loses nothing but them; the next round tries the row.
+3. A PDF that could not be made, or that was asked for again and is not made yet, waits with the pauses of decision 11 and is
+   asked for as 14a says. Both end after 24 hours with `e-invoice.pdf-required`.
+4. The send loop's warning that the log is held up (4923) is now only for an event that cannot be delivered at all.
+
+**"Not sent" only when it is known** (14a). A request given up without its PDF says that the e-invoice was not sent only when
+no try of it can have reached the channel. When one may have, the text says that it is not known whether it arrived, as
+decision 12 does: a try whose answer was lost before the PDF left the content store, or a try by an earlier version, which
+sent without the PDF.
+
+**Requests without a row** (11a):
+
+- A request made more than 24 hours ago that a try may have reached the channel with is not sent again by itself (ES29w1a).
+  Without such a try it gets its row at any age (ES29w1b). ES29w1 now says 3 hours.
+- A request that cannot be looked at for a reason that may pass leaves the search unfinished: it is logged (4921), and the
+  send loop looks again a minute later (ES29w10). One that can never be read is logged once (4924) and left out until the
+  server starts again (ES29w11).
+- The pending requests are read page by page, and only their stream and attempt are kept. Finding them without reading every
+  sent invoice is #982.
+- They are looked for once the log has delivered what it had when the server got the lease, again each time it gets the lease,
+  also in the same process, and again a minute after a listing that failed (ES29w12 to ES29w14).
+
+**Smaller points.** A request is sent in the environment it was asked in; only an older one, which does not say it, goes by its
+row's. A channel's module must say its environment: `EInvoiceChannelInfo.Environment` is required and has no default. The
+attempt has that environment from its request on, so `outbound-e-invoice` shows it while the request is pending and after it
+failed, not only once it was sent (ES7a).
+
+**Known limit.** The requests without a row are looked for in the tenants this server serves (`TenancyGuard`), has worked for
+since it started, or has waiting rows of. Outside Development and Testing a database with more than one tenant serves none
+(#449); then only the last two count.
+
+Changed rows: ES29a, ES29f and ES29v9 (a row at the first delivery) and ES29w1 (3 hours). The rows below were written with the
+code. ES29a5 and ES29w12 to ES29w14 are on the server and PostgreSQL, with a clock that stands still unless the test moves it.
+
+| # | Given | When | Then |
+| --- | --- | --- | --- |
+| ES29a1 | SI-1 requested; its PDF is not there | The first delivery; then the short waits | `Waiting` and a row at T, due at once. A try after 2, 4, 8, 16, 32, 60 and 60 seconds, none earlier; the row stays due at T, with 8 failures; no call. Once rendered, sent at the next look, with its PDF; no PDF was asked for |
+| ES29a2 | SI-1's PDF was not there at its first try; at the next, the channel cannot be reached | Minutes pass; the channel answers again | The row waits its pause (T + 2 minutes, 2 failures); no short wait brings it forward and no call is made |
+| ES29a3 | SI-1 waits for its PDF, which is made now | The server starts again; minutes pass | No short wait is left and nothing is called; the next round sends SI-1 |
+| ES29a4 | SI-1 without a PDF, then SI-2 with one | The subscriber gets both | SI-1 waits in a row; SI-2 is sent at once |
+| ES29a5 | ES29a4 on the server: SI-1's PDF was rendered and is gone from the content store | The server starts; then the PDF is back | SI-2 is sent; SI-1's row is due at once and SI-1 was not offered. Then SI-1 is sent within seconds; one version of its PDF, none asked for |
+| ES29v11 | SI-1 went to the operator with its PDF and the answer was lost; then the PDF is gone from the content store | Rounds up to T + 24 h and one pause | `e-invoice.send-failed` with `e-invoice.pdf-required`; it is not known whether the e-invoice arrived |
+| ES29v12 | An earlier version sent SI-1 without a PDF and lost the answer; the PDF is never there | Rounds up to T + 24 h and one pause | As ES29v11 |
+| ES29w1a | ES29w1, but 30 hours pass | The server starts | `e-invoice.send-failed` with `e-invoice.channel-unavailable`; it is not known whether it arrived; no row and no call |
+| ES29w1b | SI-1 requested and never tried; it has no row; 30 hours pass | The server starts; a round | A row with now as its first failure; then sent |
+| ES29w10 | SI-1 to SI-3 without rows; reading SI-2 fails: an I/O error, a time limit, the database, a conflict, a transient result, one of these inside another error, or several | The send loop starts; again; then when SI-2 can be read | SI-1 and SI-3 get rows; unfinished twice, logged twice (4921); then SI-2's row |
+| ES29w11 | SI-1 to SI-3 without rows; SI-2's event is of a module that is not installed, or its stream has no send request | The send loop starts; again; then the server starts again | Finished; logged once (4924); SI-2 is not read again; after the start it gets its row |
+| ES29w12 | SI-1 lost its row; a transaction that began before SI-2's posting is still open | The server starts; rounds pass; the transaction ends | SI-1 is not offered until the log has delivered SI-2's posting; then it is sent once, under its key |
+| ES29w13 | The start gave SI-1, which had lost its row, a row; SI-1 loses it again | Rounds pass; the lease connection is cut | No round offers SI-1; once the same server has the lease again, it is sent once, under its key |
+| ES29w14 | SI-1 lost its row; the waiting sends cannot be read when the server starts | The server starts; then they can be read | The failure is logged once (4922) and nothing is offered; a minute later SI-1 is found and sent once, under its key |
+| ES7a | A request in `test` or `live` | Requested; then failed | `outbound-e-invoice` shows that environment both times |
+
+The property of 11a: under any mix of deliveries, lost rows, lost and kept answers, an unreachable channel, restarts and a
+channel in another environment, every pending request has a row once the send loop has started. Then each ends once, none
+went to the channel under two keys, and the buyer got none twice.
 
 ### Erratum, 22 Dec 2026: every worker's lease (#906)
 
@@ -672,6 +878,7 @@ Now is 5 Nov 2026 12:00 UTC unless stated.
 | ES75 | VAT number "EE 100 000 001", account "ee38 2200 2210 2014 5685", BIC "lhvbee22" | Validate, serialize | Valid; written as `EE100000001`, `EE382200221020145685`, `LHVBEE22`, the last one also as `PayToBIC` |
 | ES76 | A name of 101 characters, a description of 501, a postal code of 11, a reference "RF18 5390", price 1.23456, quantity 0.33335 | Serialize | 100, 500 and 10 characters; 70 in `PayToName`; no `PaymentRefId` and no `PaymentReferenceNumber`; `1.2346`; `0.3334` |
 | ES76a | SI-1 (N66) | Serialize | As N66, and also `AppId` `NewDay` between `FileId` and `Version`; `PaymentReferenceNumber` 13 between `InvoiceNumber` and `InvoiceDate`; `Currency` EUR in the block's `VAT` after `VATSum`; `RowNo` 1 and 2 first in the lines; `PaymentDescription` "Arve SI-1" |
+| ES76b | A street of 101 characters, a city of 140, a post code of 11, for the buyer and for the seller; exactly 100, 100 and 10; a character of two halves at the limit | Serialize; print the invoice | 100, 100 and 10 characters; unchanged; the character is left out whole. The print and the model have the full text |
 | ES77 | A line in `OUTSIDE-SCOPE` and one in the tenant's category `DEPOSIT` (outside scope, note "Tagatisraha") | Send; parse | Two blocks: one with `KMS15-4-1` as in N68a, one with `VATEX-EU-O` and "Tagatisraha". Both lines are read as O. In Peppol there is one O group, as today |
 | ES78 | `DEPOSIT` without a note | Serialize | The reference's text is `VATEX-EU-O` |
 | ES79 | A reference " kms15-4-1 " | Parse | O (the missing test row of #340) |
@@ -696,7 +903,11 @@ Now is 5 Nov 2026 12:00 UTC unless stated.
   recorded *(open points)*.
 - **No stranger:** on a channel with a register no automatic send goes to a buyer whose country is unknown. On any channel
   no agent's send does, and the country in an e-invoice is never the company's own when the snapshot has another.
+- **No request is left behind** (#925): once the send loop has started, every pending request has a row or has failed on the
+  document, and no request is offered to a channel of another environment than the one it was asked in.
 - **No blocking:** the subscriber delivers an event whose channel is unreachable once.
+- **No e-invoice without its PDF** (#907): for any sequence of failed and successful renderings, outages and restarts, every
+  file a channel gets comes with the PDF, and every request ends as sent or as failed within the longest wait.
 - **No received message is lost:** for any sequence of listings, failures and restarts, every offered message is in the end
   recorded once, settled as a file we have, or set aside and in `e-invoice.mailbox-problems`; the window never starts
   after a pending offer.
@@ -760,6 +971,8 @@ public static class EInvoiceLiveGuard
 }
 
 // EInvoiceChannelInfo gains:       public bool Onboards { get; init; }
+// EInvoiceChannelInfo gains (#925): public string Environment { get; init; } = EInvoiceEnvironments.Local;
+// EInvoiceSendRequested gains (#925): string? Environment = null                     (trailing; null on older requests)
 // EInvoiceSendResult gains:        public string? Detail { get; init; }              Ok(...) gains a trailing string? detail = null
 // EInvoiceSerializeContext gains:  string? DocumentId = null, bool? Test = null      (trailing)
 // EInvoiceParseResult gains:       public ReadOnlyMemory<byte>? Pdf { get; init; }
@@ -813,6 +1026,7 @@ public sealed class EInvoiceDeliveries(EInvoiceOutboundWorker worker, IStreamLog
     public static TimeSpan Pause(int failures);                                                                                       // 1, 2, 4, 8, 15, 15, … minutes
     public Task<EInvoiceOutcome> HandleAsync(RecordedEvent recorded, CancellationToken cancellationToken = default);                  // an event from the log; a failure that is not "unreachable" is thrown on as EInvoiceRetries does
     public Task<IReadOnlyList<EInvoiceOutcome>> RetryDueAsync(CancellationToken cancellationToken = default);                         // one round
+    public Task<IReadOnlyList<EInvoiceOutcome>> RecoverAsync(CancellationToken cancellationToken = default);                          // decision 11a (#925), at the start of the send loop: Waiting for a request that got a row, Failed for an older one
 }
 // EInvoiceRetries no longer counts EInvoiceChannelUnavailableException, EInvoiceCallPausedException and EInvoiceReceiversUnknownException: it lets them through.
 /// The pause after an unreachable answer, per channel code, in memory, shared by the workers of one server process.
@@ -907,7 +1121,7 @@ of a refused automatic send and a command warning; it has no arguments and gets 
   payment account); and the tests that pin the e-invoicing contracts, scopes and the host's tables.
   `LocalOperatorRegistrationTests` gains the case of ES8. E-invoice
   tests whose customer has a country that differs from the VAT prefix's or the company's expect that country.
-- **Must not change:** N37–N48, N80–N123, `PoisonTests` and the `LocalOperatorChannel` tests.
+- **Must not change:** N37–N48, N80–N123, `PoisonTests` (except the one about a PDF that never comes, #907) and the `LocalOperatorChannel` tests.
 - **Documentation:** `Modules.EInvoicing.md`, `Modules.Documents.md`, `Localization.EE.md`, `Host.md`, `Server.md`, and
   the generated reference.
 

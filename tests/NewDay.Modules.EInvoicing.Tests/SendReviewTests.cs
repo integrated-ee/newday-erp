@@ -43,7 +43,7 @@ public sealed class SendReviewTests
         // service. A test invoice must not go to a buyer, and a real one must not vanish into a test service. After a crash
         // before the cursor moved the log hands both over again, before any round.
         var clock = new TestClock(T);
-        var kernel = NewCompanyKernel(clock, SetUp(autoSend: true), Buyer(), InvoiceTo(Buyer1), SetUp(), InvoiceTo(Buyer1), Send("SI-2"));
+        var kernel = NewCompanyKernelIn(before, clock, SetUp(autoSend: true), Buyer(), InvoiceTo(Buyer1), SetUp(), InvoiceTo(Buyer1), Send("SI-2"));
         var old = new SeamChannel(clock, before);
         old.GoDown();
         var rig = new SendRig(kernel, clock, old);
