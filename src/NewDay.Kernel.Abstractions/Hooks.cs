@@ -148,8 +148,12 @@ public sealed class ProviderSlot<TRequest, TResult>
     // The result check of a decision rule (docs/specs/rule-bindings.md decision 7); null when none is declared.
     private readonly Func<TRequest, TResult, string?>? _check;
 
-    private ProviderSlot(string name, SlotMode mode, Func<TRequest, TResult>? initial, Func<TRequest, TResult, string?>? check = null)
+    // What a chained provider must keep of the answer it was given (docs/specs/slice-4/period-close.md erratum #909).
+    private readonly Func<TResult, TResult, string?>? _keeps;
+
+    private ProviderSlot(string name, SlotMode mode, Func<TRequest, TResult>? initial, Func<TRequest, TResult, string?>? check, Func<TResult, TResult, string?>? keeps)
     {
+        _keeps = keeps;
         _check = check;
         if (!ContractNameAttribute.IsValid(name))
         {
@@ -167,8 +171,8 @@ public sealed class ProviderSlot<TRequest, TResult>
     /// <summary>How providers combine.</summary>
     public SlotMode Mode { get; }
 
-    internal static ProviderSlot<TRequest, TResult> Create(string name, SlotMode mode, Func<TRequest, TResult>? initial, Func<TRequest, TResult, string?>? check = null) =>
-        new(name, mode, initial, check);
+    internal static ProviderSlot<TRequest, TResult> Create(string name, SlotMode mode, Func<TRequest, TResult>? initial, Func<TRequest, TResult, string?>? check = null, Func<TResult, TResult, string?>? keeps = null) =>
+        new(name, mode, initial, check, keeps);
 
     /// <summary>
     /// Checks a provider's result (docs/specs/rule-bindings.md decision 7): null when no check is declared or the result
@@ -177,6 +181,17 @@ public sealed class ProviderSlot<TRequest, TResult>
     /// <param name="request">The request.</param>
     /// <param name="result">A provider step's result.</param>
     public string? Check(TRequest request, TResult result) => _check?.Invoke(request, result);
+
+    /// <summary>True when a provider of this chained slot must keep what the providers before it answered.</summary>
+    public bool KeepsEarlierAnswers => _keeps is not null;
+
+    /// <summary>
+    /// Compares a provider step's result with the answer it was given: null when the slot has no such rule or everything
+    /// is kept, otherwise what is missing or weaker, in English. Applied after every provider's step.
+    /// </summary>
+    /// <param name="previous">The answer the provider was given.</param>
+    /// <param name="result">The provider's result.</param>
+    public string? CheckKept(TResult previous, TResult result) => throw new NotImplementedException("#909");
 
     /// <summary>The starting value of a chained slot.</summary>
     /// <param name="request">The request.</param>
@@ -206,8 +221,12 @@ public static class ProviderSlot
     /// Optional check of every provider step's result (docs/specs/rule-bindings.md decision 7): null when acceptable,
     /// otherwise the problem in English. Never applied to <paramref name="initial"/>.
     /// </param>
-    public static ProviderSlot<TRequest, TResult> Chained<TRequest, TResult>(string name, Func<TRequest, TResult> initial, Func<TRequest, TResult, string?>? check = null) =>
-        ProviderSlot<TRequest, TResult>.Create(name, SlotMode.Chained, initial ?? throw new ArgumentNullException(nameof(initial)), check);
+    /// <param name="keeps">
+    /// Optional: what every provider must keep of the answer before it, for a slot whose answers protect something. Gets
+    /// the answer before and after the step; null when all is kept, otherwise what is missing or weaker, in English.
+    /// </param>
+    public static ProviderSlot<TRequest, TResult> Chained<TRequest, TResult>(string name, Func<TRequest, TResult> initial, Func<TRequest, TResult, string?>? check = null, Func<TResult, TResult, string?>? keeps = null) =>
+        ProviderSlot<TRequest, TResult>.Create(name, SlotMode.Chained, initial ?? throw new ArgumentNullException(nameof(initial)), check, keeps);
 }
 
 /// <summary>Fills an exclusive <see cref="ProviderSlot{TRequest, TResult}"/>. Pure.</summary>

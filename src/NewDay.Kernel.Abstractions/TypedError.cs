@@ -379,6 +379,17 @@ public static class KernelErrorCodes
     [NextStep("et", "Vali teine pakkuja või sisseehitatud reegel.")]
     public const string RuleResultInvalid = "kernel.rule-result-invalid";
 
+    /// <summary>
+    /// A provider of a chained slot dropped or weakened what a provider before it answered, in a slot whose answers must be
+    /// kept (<see cref="ProviderSlot{TRequest, TResult}.KeepsEarlierAnswers"/>; spec docs/specs/slice-4/period-close.md
+    /// erratum #909). No field; rule <c>earlier-answers-kept</c>; args <c>slot</c>, <c>provider</c> (the module), <c>problem</c>.
+    /// </summary>
+    [Text("en", "The module {provider} removed or weakened what another module reported ({slot}): {problem}")]
+    [Text("et", "Moodul {provider} eemaldas või nõrgendas teise mooduli teadet ({slot}): {problem}")]
+    [NextStep("en", "Update or remove the module {provider}.")]
+    [NextStep("et", "Uuenda moodulit {provider} või eemalda see.")]
+    public const string ProviderDroppedAnswer = "kernel.provider-dropped-answer";
+
     /// <summary>A read-side computation's providers read more streams than the cap. Rule <c>provider-reads-bounded</c>; args <c>slot</c>, <c>provider</c>, <c>max</c>.</summary>
     [Text("en", "Answering the rule {slot} would read more than {max:number} records ({provider} reads too much).")]
     [Text("et", "Reeglile {slot} vastamine loeks rohkem kui {max:number} kirjet ({provider} loeb liiga palju).")]

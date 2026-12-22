@@ -572,6 +572,47 @@ Clarifications from writing the tests (no change of intent):
 11. **§9's givens** also have USD at 0.92 from 1 Oct, since they post and pay USD invoices in October.
 12. **Months in §7's row keys** are `yyyy-MM` strings.
 
+### Erratum #909 (22 Dec 2026): a provider keeps what the others reported
+
+A chained provider gets the answer so far and returns a new one. For most slots replacing it is the point: a decision is an
+extension point another module may answer differently. The blockers are not a decision but what several modules each report,
+so none may take back another's.
+
+- **The rule.** After every provider's step the kernel compares the list the provider was given with the list it returned. A
+  blocker is identified by its error code and subject. Each must still be there, as many times as before, and a `Hard` one
+  must still be `Hard`. A provider may add blockers, reorder them, make a `Warning` `Hard`, and change a blocker's text.
+- **The refusal.** `kernel.provider-dropped-answer`, rule `earlier-answers-kept`, no field, args `slot`, `provider` (the
+  module) and `problem` (names the code and subject). It is the only error: the list is not known, so no
+  `period.close-blocked` is given. Simulate and execute answer the same and nothing is written. It is checked step by step,
+  so a later provider that puts the blocker back does not help, and against the list as it was before the step, so changing
+  that list in place is found too. A missing list (null) counts as an empty one. It holds wherever the slot is asked.
+- **Other chained slots.** The same guard (`ProviderSlot.Chained(..., keeps)`) is on a slot only where dropping an answer
+  would hide a protection:
+
+  | Slot | A provider must keep |
+  | --- | --- |
+  | `account.uses` | every use (account, use, owner), and its `NoDirectPosting`: it protects accounts from direct posting |
+  | `finance.party-numbers` | every problem (number, code): each refuses the command |
+  | `tax-returns.period-status` | the status or a later one (open, filed, amended): a filed period is not open again |
+  | `person-data.subjects` | that the subject is a natural person, and every linked subject: an erasure must reach them |
+  | `company.member` | that a membership is revoked: it does not become active |
+  | `inventory.document-sources` | the command given: a source document is reversed through its source |
+  | `purchase.receipt-match`, `sales.shipment-match`, `purchase.subcontract-link` | every error of the answer: each refuses the line |
+
+  In every other chained slot a provider may replace the answer. They are decisions (prices, due dates, series, dates,
+  codes, planning), content another module may supply (packs, formats, channels, calendars), names and links for display,
+  and whether a module is installed. `tax-returns.period-warnings` is one of them: it only adds to a preview and never
+  refuses. A test lists all chained slots, so a new one has to be put on one side.
+
+| # | Given | When | Then |
+| --- | --- | --- | --- |
+| PC100 | A reports a hard blocker (and a warning); C, after A, drops one of them, returns only its own, returns null, or removes it from the list in place | `period.close`, simulated and executed | `kernel.provider-dropped-answer` naming C and the blocker; November open, nothing written |
+| PC101 | C turns A's `Hard` into `Warning` | as PC100 | as PC100 |
+| PC102 | A reports two blockers of one code; C drops one; or C drops the one of two with the same code and subject | as PC100 | as PC100 |
+| PC103 | C drops A's blocker; D puts it back | as PC100 | as PC100, naming C |
+| PC104 | C reorders, adds a warning, makes a warning hard, changes a text | as PC100 | decided by the list C returned |
+| PC105 | C registers by the slot's name, as a plugin's adapter does, and drops A's blocker | as PC100 | as PC100 |
+
 ## Known limits (follow-up issue)
 
 - **Read cost on big companies (after #318).** The close's read set, and so its advisory locks, grows with the work

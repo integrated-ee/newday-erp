@@ -81,6 +81,20 @@
 - **WPH27 — Wasm sync reactor.**
   - Wasm sync reactor reacts to a committed/decided event and returns follow-up commands with deterministic `CommandId`s that execute in the same atomic plan (and appear in `simulate`).
 
+- **Erratum #854 (22 Dec 2026): a follow-up is read as a command from outside.** A plugin is not trusted code, so what its
+  sync reactor returns is read with the rules of a command sent over REST or MCP (`CommandReader`), before any of it runs.
+  A follow-up that breaks them refuses the whole plan with `plugin.invalid-output` (args `plugin`, `function` and
+  `command`), in simulate and execute alike, and nothing is written. An in-process module's reactor is trusted code and is
+  not limited by this.
+  - **WPH33** — the follow-up is an internal command (`[InternalCommand]`): rule `internal-command`.
+  - **WPH34** — the follow-up's input names a member only the server fills (`[ServerFilled]`): rule `server-filled`, arg
+    `member` (its JSON name). The error has no `field`: that would point into the command the person sent.
+  - **WPH35** — the input has a member the command does not have: refused in the same way.
+  - **WPH36** — an ordinary follow-up runs as before (WPH27), and an in-process reactor may still return an internal command.
+  - Unchanged: a command that only a person signed in now may run (`kernel.person-only-in-follow-up`), a step-up command
+    (`kernel.step-up-in-follow-up`) and a governance command (`kernel.governance-not-follow-up`) are refused as a follow-up
+    of any reactor, a plugin's too.
+
 ### 4. Signed packages and `extensions.install` / `extensions.uninstall`
 
 - **WPH28 — Valid Ed25519 signed package installs cleanly (simulate = execute).** Given a package signed by a trusted key in `ExtensionTrustStore` and a person actor, when `extensions.install` is simulated then executed, then simulate returns the exact same saved records and writes nothing; execute saves `extensions.package/{tenant}:{id}` and adds the extension to `extensions.registry/{tenant}`.
