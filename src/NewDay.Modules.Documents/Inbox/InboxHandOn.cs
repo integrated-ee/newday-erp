@@ -358,10 +358,17 @@ public sealed class InboxHandOnRunner
     /// <summary>Handles one committed event.</summary>
     /// <param name="recorded">The event as committed.</param>
     /// <param name="build">Builds the hand-on command from the item and its bytes (typed fields only), or refuses.</param>
+    /// <param name="beforeStep">
+    /// Asked once before the hand-on command, or before the refusal of an item for which none could be built; everything is read
+    /// by then. What it throws ends the step as it is, and nothing is recorded. Not asked between a refused command and the
+    /// record of its refusal. A host that runs the worker under a lease asks here whether it still has the lease (#906). Null
+    /// asks nothing.
+    /// </param>
     /// <param name="cancellationToken">Cancels the step.</param>
     public async Task<InboxHandOnOutcome> HandleAsync(
         RecordedEvent recorded,
         Func<InboxHandOnInput, CancellationToken, Task<InboxHandOnStep>> build,
+        Func<CancellationToken, Task>? beforeStep,
         CancellationToken cancellationToken = default)
     {
         ArgumentNullException.ThrowIfNull(recorded);
@@ -404,25 +411,23 @@ public sealed class InboxHandOnRunner
         // The content store is write-once: bytes that are missing now will not appear, and bytes that no longer hash to
         // the item's will not heal, so both are refusals (open question 10, IN93). Any other failure is thrown (IN94).
         var context = Context(company, item);
-        byte[]? bytes;
+        byte[]? bytes = null;
+        var unusable = new TypedError(
+            InboxErrors.ContentMissing, $"The file {item.ContentSha256} of inbox item {itemId:D} is not in the content store.", "contentSha256", "content-stored");
         try
         {
             bytes = await _content.ReadAsync(_tenant, company, item.ContentSha256, cancellationToken).ConfigureAwait(false);
         }
         catch (ContentIntegrityException)
         {
-            return await RecordRefusalAsync(
-                context,
-                company,
-                itemId,
-                [new TypedError(InboxErrors.ContentDamaged, $"The stored file {item.ContentSha256} of inbox item {itemId:D} does not match its hash.", "contentSha256", "content-intact")],
-                cancellationToken).ConfigureAwait(false);
+            unusable = new TypedError(
+                InboxErrors.ContentDamaged, $"The stored file {item.ContentSha256} of inbox item {itemId:D} does not match its hash.", "contentSha256", "content-intact");
         }
 
         var step = bytes is null
-            ? InboxHandOnStep.Refuse([new TypedError(
-                InboxErrors.ContentMissing, $"The file {item.ContentSha256} of inbox item {itemId:D} is not in the content store.", "contentSha256", "content-stored")])
+            ? InboxHandOnStep.Refuse([unusable])
             : await build(new InboxHandOnInput(company, item, bytes), cancellationToken).ConfigureAwait(false);
+        await AskAsync(beforeStep, cancellationToken).ConfigureAwait(false);
         if (step.Command is not { } command)
         {
             return await RecordRefusalAsync(context, company, itemId, step.Errors!, cancellationToken).ConfigureAwait(false);
@@ -466,6 +471,7 @@ public sealed class InboxHandOnRunner
     /// <param name="kind">The kind of items the worker hands on.</param>
     /// <param name="target">The contract name of the worker's hand-on command.</param>
     /// <param name="recorded">The event whose hand-on kept failing.</param>
+    /// <param name="beforeStep">Asked before the command, once the item was read; what it throws ends the call as it is. Null asks nothing.</param>
     /// <param name="cancellationToken">Cancels the call.</param>
     public static async Task<ExecutionResult?> RecordFailureAsync(
         IKernel kernel,
@@ -475,6 +481,7 @@ public sealed class InboxHandOnRunner
         string kind,
         string target,
         RecordedEvent recorded,
+        Func<CancellationToken, Task>? beforeStep,
         CancellationToken cancellationToken = default)
     {
         ArgumentNullException.ThrowIfNull(kernel);
@@ -496,8 +503,12 @@ public sealed class InboxHandOnRunner
 
         var command = new RecordInboxHandOnRefusal(
             InboxIds.HandOnRefusalCommandId(tenant, company, itemId), itemId, target, [new InboxHandOnError(InboxErrors.HandOnFailed, null, "hand-on-completes")], 1);
+        await AskAsync(beforeStep, cancellationToken).ConfigureAwait(false);
         return await kernel.ExecuteAsync(Context(tenant, company, actor, item), CommandPlan.Of(command), cancellationToken).ConfigureAwait(false);
     }
+
+    private static Task AskAsync(Func<CancellationToken, Task>? beforeStep, CancellationToken cancellationToken) =>
+        beforeStep?.Invoke(cancellationToken) ?? Task.CompletedTask;
 
     /// <summary>
     /// Records the refusal on the item: codes, fields and rules only, so no received text is copied; at most the first

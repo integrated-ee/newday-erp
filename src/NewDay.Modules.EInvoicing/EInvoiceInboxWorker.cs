@@ -41,6 +41,12 @@ public sealed class EInvoiceInboxWorker
     /// <summary>The system actor the worker commits as.</summary>
     public static Actor Actor { get; } = new("e-invoicing.inbox", ActorKind.System);
 
+    /// <summary>
+    /// Asked before an item is received or its refusal recorded, once the item was read; what it throws ends the step as it is
+    /// (see <see cref="InboxHandOnRunner.HandleAsync"/>). Null asks nothing.
+    /// </summary>
+    public Func<CancellationToken, Task>? BeforeStep { get; init; }
+
     /// <summary>The channel code of e-invoices handed on from the inbox.</summary>
     public const string ChannelCode = "inbox";
 
@@ -62,7 +68,7 @@ public sealed class EInvoiceInboxWorker
     /// <param name="recorded">The event as committed.</param>
     /// <param name="cancellationToken">Cancels the step.</param>
     public Task<InboxHandOnOutcome> HandleAsync(RecordedEvent recorded, CancellationToken cancellationToken = default) =>
-        _runner.HandleAsync(recorded, BuildAsync, cancellationToken);
+        _runner.HandleAsync(recorded, BuildAsync, BeforeStep, cancellationToken);
 
     /// <summary>The receive of one item: read exactly as the operator channel reads a message, the vendor matched by identifiers.</summary>
     private async Task<InboxHandOnStep> BuildAsync(InboxHandOnInput input, CancellationToken cancellationToken)
