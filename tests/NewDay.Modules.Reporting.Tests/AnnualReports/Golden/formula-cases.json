@@ -1,0 +1,86 @@
+[
+  {
+    "name": "adds and subtracts from left to right",
+    "lines": [{ "code": "A", "formula": null }, { "code": "B", "formula": null }, { "code": "C", "formula": null }, { "code": "T", "formula": "A - B - C" }],
+    "entered": { "A": "10.00", "B": "3.00", "C": "4.00" },
+    "totals": { "T": "3.00" }
+  },
+  {
+    "name": "multiplies before it adds",
+    "lines": [{ "code": "A", "formula": null }, { "code": "B", "formula": null }, { "code": "T", "formula": "A + B * 2" }],
+    "entered": { "A": "10.00", "B": "3.00" },
+    "totals": { "T": "16.00" }
+  },
+  {
+    "name": "parentheses come first",
+    "lines": [{ "code": "A", "formula": null }, { "code": "B", "formula": null }, { "code": "T", "formula": "(A + B) * 2" }],
+    "entered": { "A": "10.00", "B": "3.00" },
+    "totals": { "T": "26.00" }
+  },
+  {
+    "name": "a parenthesis after a minus is subtracted whole",
+    "lines": [{ "code": "A", "formula": null }, { "code": "B", "formula": null }, { "code": "C", "formula": null }, { "code": "T", "formula": "A - (B - C)" }],
+    "entered": { "A": "10.00", "B": "3.00", "C": "4.00" },
+    "totals": { "T": "11.00" }
+  },
+  {
+    "name": "sum of a list",
+    "lines": [{ "code": "A", "formula": null }, { "code": "B", "formula": null }, { "code": "C", "formula": null }, { "code": "T", "formula": "sum(A, C)" }],
+    "entered": { "A": "1.00", "B": "20.00", "C": "300.00" },
+    "totals": { "T": "301.00" }
+  },
+  {
+    "name": "sum of a range has every line between, ends included",
+    "lines": [{ "code": "Z", "formula": null }, { "code": "A", "formula": null }, { "code": "M", "formula": null }, { "code": "B", "formula": null }, { "code": "T", "formula": "sum(Z..M)" }],
+    "entered": { "Z": "1.00", "A": "20.00", "M": "300.00", "B": "4000.00" },
+    "totals": { "T": "321.00" }
+  },
+  {
+    "name": "a total of totals, written before them",
+    "lines": [{ "code": "T", "formula": "S + B" }, { "code": "A", "formula": null }, { "code": "S", "formula": "A * 2" }, { "code": "B", "formula": null }],
+    "entered": { "A": "1.50", "B": "0.25" },
+    "totals": { "S": "3.00", "T": "3.25" }
+  },
+  {
+    "name": "cents add exactly",
+    "lines": [{ "code": "A", "formula": null }, { "code": "B", "formula": null }, { "code": "T", "formula": "A + B" }],
+    "entered": { "A": "0.10", "B": "0.20" },
+    "totals": { "T": "0.30" }
+  },
+  {
+    "name": "large amounts keep their cents",
+    "lines": [{ "code": "A", "formula": null }, { "code": "B", "formula": null }, { "code": "T", "formula": "A - B" }],
+    "entered": { "A": "99999999999999.99", "B": "0.01" },
+    "totals": { "T": "99999999999999.98" }
+  },
+  {
+    "name": "a minus in front of a line negates it",
+    "lines": [{ "code": "A", "formula": null }, { "code": "B", "formula": null }, { "code": "T", "formula": "-A + B" }],
+    "entered": { "A": "10.00", "B": "3.00" },
+    "totals": { "T": "-7.00" }
+  },
+  {
+    "name": "a minus in front of a factor and of a parenthesis",
+    "lines": [{ "code": "A", "formula": null }, { "code": "B", "formula": null }, { "code": "T", "formula": "A - -B * 2 + -(A - B)" }],
+    "entered": { "A": "10.00", "B": "3.00" },
+    "totals": { "T": "9.00" }
+  },
+  {
+    "name": "parentheses inside parentheses",
+    "lines": [{ "code": "A", "formula": null }, { "code": "B", "formula": null }, { "code": "C", "formula": null }, { "code": "T", "formula": "((A - (B + C)) * 2) - (A - (B - (C - A)))" }],
+    "entered": { "A": "10.00", "B": "3.00", "C": "4.00" },
+    "totals": { "T": "5.00" }
+  },
+  {
+    "name": "sum over expressions",
+    "lines": [{ "code": "A", "formula": null }, { "code": "B", "formula": null }, { "code": "C", "formula": null }, { "code": "D", "formula": null }, { "code": "T", "formula": "sum(A - B, C * 2, -D)" }],
+    "entered": { "A": "10.00", "B": "3.00", "C": "4.00", "D": "1.00" },
+    "totals": { "T": "14.00" }
+  },
+  {
+    "name": "a range written from the last line to the first is the same range",
+    "lines": [{ "code": "Z", "formula": null }, { "code": "A", "formula": null }, { "code": "M", "formula": null }, { "code": "B", "formula": null }, { "code": "T", "formula": "sum(M..Z)" }],
+    "entered": { "Z": "1.00", "A": "20.00", "M": "300.00", "B": "4000.00" },
+    "totals": { "T": "321.00" }
+  }
+]

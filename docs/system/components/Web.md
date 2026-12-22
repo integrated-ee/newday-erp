@@ -142,7 +142,7 @@ Not consumed. Event labels from the catalog name a command's result events (E21)
 ## Read side
 
 **API client.** `ApiClient` (`src/api/client.ts`) is the interface; `HttpApiClient` (`src/api/http.ts`) implements it
-and the module clients (documents, reports, bank, downloads, VAT returns, key figures, system). It sends the bearer
+and the module clients (documents, reports, bank, downloads, VAT returns, annual reports, key figures, system). It sends the bearer
 token and `X-Company-Id`, pages with `after` and the `X-Next-After` header (plus `X-Query-Summary` for grid summaries such as WIP reconciliation unreferenced-balance checks, #538), reloads the catalog after `feature.*` or
 `release-ring.set` commits (FF43), and on 401 signs in again. `src/api/adapt.ts` adapts the wire format (including
 commands that arrive as JSON Schema with `x-` annotations) to the client model and parses JSON with exact decimals.
@@ -152,7 +152,8 @@ A command's own `hints` become `CommandMeta.hint`, per language and without fall
 Routes it reads: `/contracts`, `/views`, `/companies?includeArchived=true` (company-archive CA29), `/queue`, `/me/commands`, `/queries/{name}`, `/lookup/{entity}`,
 `/records/{entity}/{id}`, `/history/{category}/{key}`, `/explain`, `/principals/{id}`, `/home/key-figures`,
 `/reports`, `/reports/run/{code}`, `/reports/gl-detail`, `/reports/aged/{kind}`, `/reports/explain`, `/vat/periods`,
-`/vat/periods/{returnCode}/{periodStart}`, `/system/modules`, `/bank/statements`, `/attachments/content`,
+`/vat/periods/{returnCode}/{periodStart}`, `/annual-reports`, `/annual-reports/{definition}/{fiscalYearStart}` (and its
+`/file`), `/annual-reports/{definition}/mapping`, `/system/modules`, `/bank/statements`, `/attachments/content`,
 `/attachments/{id}/content`, `/documents/{type}/{number}`; it posts plans to `/simulate` and `/plans`.
 
 **Generated route types.** `scripts/generate-contracts.mjs` (`npm run contracts:generate`) runs `openapi-typescript` on
@@ -229,6 +230,20 @@ the test `reports.generatedTypes.test.ts` run it. Used by `src/api/reports.ts`, 
    History tab (`/history`), attachments and issued documents; amounts with an explain hint open the explain panel
    (`/explain`). `/records/:entity/:id/do/:command` opens a command offered on the record, prefilled from it and
    simulated at once (e.g. credit a posted invoice).
+   **Lists on change forms (#360, #391, #358).** `buildPayload` compares with what the form opened with
+   (`openingValues`: the start values without the lists its caller did not give). An optional list the form opened
+   without (a blank Ctrl+K *Change project*, *Change contract* or *Change recurring journal*) is left out while it has
+   no line, so the server keeps the stored lines (a list that is sent replaces them); once it has a line it is sent. A
+   list the caller gave (a record's Edit, a list action) is sent: unchanged as it is, emptied as `[]` (the person
+   removed its lines; a list prefilled empty, J77, too). A `keepWhenEmpty` list is the exception: emptied, it is left
+   out and the stored lines stay (production mechanism 3 below). A required list is always sent, so the server names it when it is
+   empty. In a form opened from a record (`prefilledFromRecord`, the record's actions), a cell of a prefilled line that
+   still holds the record's value counts as filled, also empty text (`givenRows` in `formValues.ts`, read by
+   `cellFilled` in `FormRenderer`): a budget line stored with an empty description neither holds back the simulation
+   nor is marked "Required."; the server judges it. A form given lines by another caller, and a new line, still wait
+   for their required cells.
+   `prefillFor` keeps a required text line member the record holds empty as `""` (#360 item 3), so the line goes out
+   with it rather than without a member the command requires.
    **One plan from a list** (`each`, spec operations-web OW55–OW58; `records/eachPlan.ts`, `records/EachAction.tsx`).
    A record action may carry `each: { query, filters, rowPrefill, asked }` (*Activate all* on a cost version). Its
    button opens a small dialog that asks the `asked` fields once (a date defaults to the company's today), reads every
@@ -260,7 +275,8 @@ production screens need, generic for every command and record:
    and leaves an optional one out; a prefilled object fills its fields by member name (`initialValues`). Maps,
    `custom` and arrays of objects inside lines stay out.
 3. *keepWhenEmpty*: a lines field so marked drops its blank lines and is left out when none is left (keep the stored
-   lines); other optional lists are still sent as `[]`. An optional member the metadata marks `nullable: false` (a server
+   lines); another optional list emptied is sent as `[]`, unless the form opened without it (then it is left out,
+   *Lists on change forms* above). An optional member the metadata marks `nullable: false` (a server
    default, e.g. a production order's cost sharing) is adapted with `omitWhenEmpty` and left out when empty, as null
    would be refused as missing (found by PW136).
 4. *Record warnings*: a record member with `hints.warnings` (C# `[Hidden, Warnings]`) shows as one amber notice per
@@ -336,13 +352,14 @@ e.g. *Created orders* / *Loodud tellimused* on a planning proposal set (spec pla
 | `/reports`, `/reports/run/:code`, `/reports/gl-detail`, `/reports/aged/:kind` | Report catalog, statement reports, G/L detail, aged receivables/payables (CSV export guarded against formula injection) |
 | `/bank/statements/upload` | Bank statement upload |
 | `/vat-returns`, `/vat-returns/:returnCode/:periodStart` | VAT returns and one period (annex warnings, filing) |
+| `/annual-report` | Annual report (`page: "annual-report"`, [annual-report](../../specs/annual-report.md) §7, #89; `src/annualReport`): the fiscal year (newest ended first) and, with several, the report form. Tabs *Statements* (errors and warnings with their next step as a button, the statements with explainable amounts, the filings with their files as filed), *Mapping* (every account with its line, source and amounts, the prior ones headed by the books' own prior fiscal year and left out without one; only changed rows are simulated and the dialog shows the rows the company will have; a save without an answer that is then cancelled reads the mapping and the report again, keeping the choices the server does not have) and *Comparatives* (the prior year's figures; totals and checks computed while typing by `totals.ts` from the server's formulas, exact decimals, and shown again from the server after saving; a line says that saved figures replace the whole column while the books give it). *Download* and *Record filing* are disabled with the reason while the report has errors; recording simulates with the hash of the report shown and commits the same command. *Download* hashes the bytes: when they are not the file of the report shown, nothing is saved, the page says that the report has changed and reads it again. The filing dialog names the year, form, date, file and hash, asks the person to tick that they uploaded this file (each time it opens; *Record* waits for it) and warns, without blocking, when no file with this hash was downloaded on the page since sign-in (kept in memory only; also when the browser cannot hash). A notice says when the current file differs from this form's latest filing |
 | `/setup/system` | System and modules (`/system/modules`): each country pack's status from the server (Up to date, Update available, Needs confirmation, Automatic update refused); an unread automatic update has a notice under the packs table (a refusal's notice no longer once the pack is up to date) (role `status`) saying what was added, what waits or why it was refused, with *Mark as read* (`countrypack.acknowledge-update`, its own permission) and a link to the activity log of `countrypack.apply-additions` (#505, spec auto-pack-updates §7). `adaptSystemModules` also reads `demoDataAllowed` (false when an older server leaves it out; demo data spec 1.3); the page does not show it (#406) |
 | `/manufacturing/shop-floor` | Shop floor terminal (`page: "shop-floor"`, [shop-floor-planning-board](../../specs/shop-floor-planning-board.md), #154): released order selector with scan/search, shortage warnings, and touch-friendly Time (`production.post-time`), Consumption (`production.post-consumption`), and Output (`production.post-output`) capture gated by `permitted` |
 | `/manufacturing/planning-board` | Planning board (`page: "planning-board"`, [shop-floor-planning-board](../../specs/shop-floor-planning-board.md), #154): 14-day schedule timeline grouped by work center (with remaining load hours) or by order, status filter, order inspector, and rescheduling via `production.change-order` gated by `permitted` |
 | `/crm/follow-ups` | Follow-ups (`page: "follow-ups"`, [sales-assistant](../../specs/sales-assistant.md) SA83, SA84, #582): `follow-up.list` grouped by target in the list's order, with a Kind filter and, for `follow-up.manage-all` (`operationPermitted`), the Salesperson column and filter. Each row: *Done* (a dialog: kind call, meeting or email, contact from the lookup `follow-up.target-contact`, subject, time; an opportunity row also logs on its `opportunityId` (SA62); a target with no contact and no opportunity gets a hint instead of a submit that would be refused; simulates and then executes one plan through `PlanClient`: `crm.log-interaction`, then `follow-up.complete` for every row of the target), *Snooze* (until, one week ahead), *Not relevant* (reason code and the command's reason as `provenance.reason`), and *Open customer*; each row's buttons are described (`aria-describedby`) by the target and the reason |
 | `/catalog` | Widget catalog (development aid) |
 
-Report, bank, VAT and system pages load lazily, so the first load stays small. The app frame has the top bar (company
+Report, bank, VAT, annual report and system pages load lazily, so the first load stays small. The app frame has the top bar (company
 switch, palette, language, user), the grouped sidebar and the page.
 **Company switch and archived companies** (spec company-archive section 6). The switcher lists the active companies by
 name; below them, when there are archived ones, a separator and a closed group "Archived (n)" / "Arhiveeritud (n)": a
@@ -370,7 +387,8 @@ decision 8a, E29–E33).
 - Contract labels (commands, fields, options, views) come in both languages from the metadata (generated from C#
   attributes, ADR 0016); `text()` falls back to the other language.
 - Server texts (refusals, explain facts) use the message catalogue from `/contracts` (`src/i18n/serverText.ts`), with
-  dates and decimals formatted per language (`src/format/`).
+  dates and decimals formatted per language (`src/format/`). An argument with fixed values is shown by the words the
+  catalogue has for its value (`errors[code].args`), in the form the sentence needs.
 - Initial language: stored choice, else Estonian when the browser prefers it, else English. `<html lang>` follows.
 
 ## Extension points
@@ -394,7 +412,8 @@ change with journal lines; admin@dev's dev token carries the production scopes, 
 planning (`mock/planning.ts`, `mock/planningViews.ts`, MRP87: the server's planning views, MRP51's requirement rows
 and proposals for DOOR at PLANT on 7 Dec 2026, the set PLN-1, canned save, accept (the three draft orders from MO-100
 in the production mock) and discard; admin@dev also carries `planning.setup`, `planning.propose` and
-`planning.approve`).
+`planning.approve`), the annual report (`mock/annualReports.ts`: the generic report T-AR of the spec with the account
+1700 unmapped; mapping, comparatives and filings change it, and `POST /__annual-report/late-posting` posts after a filing).
 `npm run screenshots` writes images to `docs/design/screenshots`. |
 | Acceptance e2e | `npm run test:e2e:real` (`e2e-real/`, `playwright.real.config.ts`) | The Slice 1 acceptance test, CRM and UI polish on the real stack: `tools/NewDay.E2EHost` (the shipped server on a throwaway PostgreSQL 17 in Docker, seeded) on port 5181 and Vite on 5174, signing in through the token service. |
 | Generated types | `npm run contracts:check` | `src/api/generated/openapi.ts` matches `contracts/openapi.json`. |

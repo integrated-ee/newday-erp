@@ -164,7 +164,7 @@ public sealed class YearEndHostTests(Postgres postgres) : IClassFixture<Postgres
             ownsHttpClient: true);
         try
         {
-            return await McpClient.CreateAsync(transport, null, null, Ct);
+            return await McpClient.CreateAsync(transport, McpTestOptions.Client(), null, Ct);
         }
         catch
         {

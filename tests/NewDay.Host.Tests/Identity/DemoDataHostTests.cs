@@ -278,7 +278,7 @@ public sealed class DemoDataHostTests(Postgres postgres) : IClassFixture<Postgre
             http,
             NullLoggerFactory.Instance,
             ownsHttpClient: true);
-        return await McpClient.CreateAsync(transport, null, null, Ct);
+        return await McpClient.CreateAsync(transport, McpTestOptions.Client(), null, Ct);
     }
 
     /// <summary>The tool's answer as text: an error result's content, or a protocol error's message.</summary>

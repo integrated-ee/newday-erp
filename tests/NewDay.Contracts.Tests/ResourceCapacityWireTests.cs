@@ -313,7 +313,7 @@ public sealed class ResourceCapacityWireTests
                 http,
                 NullLoggerFactory.Instance,
                 ownsHttpClient: true);
-            return await McpClient.CreateAsync(transport, null, null, Ct);
+            return await McpClient.CreateAsync(transport, McpTestClient.Options(), null, Ct);
         }
 
         public async ValueTask DisposeAsync()

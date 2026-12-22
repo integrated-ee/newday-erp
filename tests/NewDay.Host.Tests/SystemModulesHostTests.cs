@@ -379,7 +379,7 @@ public sealed class SystemModulesHostTests(Postgres postgres) : IClassFixture<Po
             ownsHttpClient: true);
         try
         {
-            return await McpClient.CreateAsync(transport, null, null, Ct);
+            return await McpClient.CreateAsync(transport, McpTestOptions.Client(), null, Ct);
         }
         catch
         {

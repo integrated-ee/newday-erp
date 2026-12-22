@@ -21,6 +21,7 @@
 [vat-from-item.md](../../specs/vat-from-item.md) (decision 15, T37, T43),
 [vat-treatment-person-only.md](../../specs/vat-treatment-person-only.md),
 [slice-3/e-invoicing.md](../../specs/slice-3/e-invoicing.md) §9 (N65–N76),
+[e-invoice-channel-seams.md](../../specs/e-invoice-channel-seams.md) (decisions 25 and 30; ES72, ES74, ES80; #339),
 [slice-2/documents.md](../../specs/slice-2/documents.md) (D34–D39),
 [slice-3/services.md](../../specs/slice-3/services.md) (J3, J68),
 [slice-4/company-time-zone.md](../../specs/slice-4/company-time-zone.md) (Z2),
@@ -343,7 +344,21 @@ Registered as an `IEInvoiceProviderSource` (`e-invoicing.providers`):
 - `EArveFormat` (`e-arve-1.2`): `E_Invoice` with one `Invoice`, header and footer; PDF not embedded. Credit notes are
   type `CRE` with negative amounts and TotalToPay 0.00. VAT blocks: `TAX` (taxable, any rate), `TAXEX` (exempt);
   outside-scope is written as `TAX` 0% with reference `KMS15-4-1`; `NOTTAX` is read, never written. Validation:
-  `E-ARVE-01` (seller registry code), `E-ARVE-XML-TEXT`. Parsing refuses DTDs and files with more than one invoice.
+  `E-ARVE-01` (seller registry code), `E-ARVE-02` (no payment account, field `invoice.paymentAccounts`, suggestion
+  `company.set-details`), `E-ARVE-XML-TEXT`; all are `e-invoice.business-rule`, every broken rule is reported, and
+  `Serialize` still writes a model that breaks one. Parsing refuses DTDs and files with more than one invoice.
+- The address and the account as the official e-arve 1.2 schema requires them (spec e-invoice-channel-seams, #339);
+  what can still break the schema is under [Known limits](#known-limits-and-follow-ups):
+  - **Address (decision 25).** A party's `ContactData/LegalAddress` (`PostalAddress1`, `City`, `PostalCode` when
+    known, `Country`, in the schema's order) is written only when both its street and its city are known; a blank one
+    is not known. Otherwise the party has no `ContactData` at all: no city is invented and nothing is refused (the PDF
+    still shows the address). Parties have one-line addresses until #503 gives them a city, so today's files carry no
+    `LegalAddress`, and such a file read back has no address (a received one breaks BR-08 and BR-10, so it needs
+    attention).
+  - **Account (decision 30).** `PayToAccount`, which the schema requires, is the first payment account and comes right
+    before `PayToName`, on credit notes too: the core gives a credit note the seller's accounts like an invoice
+    ([Modules.EInvoicing](Modules.EInvoicing.md)). A model without any account is refused with `E-ARVE-02`, so
+    `e-invoice.send` is refused and an automatic send records the refusal.
 - `EstonianOperator.Info`: channel `ee-operator`, carries `e-arve-1.2`, sends and receives, 10 MB message limit.
   `LocalOperatorChannel` is its in-memory stand-in (receiver register, a mailbox per tenant and registry code,
   "already sent" for a repeated message key); the server uses it in Development or with
@@ -424,6 +439,8 @@ with `countrypack.already-applied`.
 | KMD settles to 1350 within rounding | `Settlement/KmdSettlementTests` |
 | INF leaves out internal correction pairs | `AnnexInternalPairs/KmdInternalPairsTests` |
 | e-arve round-trips and refuses hostile input | `EArveTests`, `EstonianEInvoicingTests`, `EstonianOperatorTests`, `EstonianPoisonTests` |
+| An address without a street or a city is never written; every other field round-trips (decision 25); credit notes carry `PayToAccount`, no account is E-ARVE-02, which suggests `company.set-details` (decision 30) | `EArveAddressTests`, `EArveAccountTests`, Modules.EInvoicing `EArveAccountSendTests` |
+| The whole e-arve file of the ES80 models, and of a posted invoice and its credit memo as sent, is valid against the official e-arve 1.2 XSD (only when `NEWDAY_EARVE_XSD` names a copy; the cases under Known limits are not) | `EArveSchemaTests`, `EArveTests.Optional_outside_scope_and_mixed_invoices_validate_against_the_official_XSD`, `EstonianEInvoicingTests.ES80_the_e_arve_files_sent_for_a_posted_invoice_and_its_credit_memo_are_valid_against_the_official_schema` |
 | Templates print what the law requires | `EstonianDocumentTemplateTests`, `EstonianPdfATests` |
 | Party number and VAT-number rules | `EstonianPartyNumberTests`, Sales/Purchasing `VatTreatmentPersonOnlyTests` |
 | Demo seed is idempotent per tenant | `EstonianDemoCompanyTests`, `EstonianDemoCompanyTenantIdTests`, `EstonianDemoDataTests`, `EstonianDemoTreatmentsTests` |
@@ -436,6 +453,21 @@ with `countrypack.already-applied`.
 - KMD boxes 3.2.1, 4¹, 5.1–5.4, 7.1, 9, 10 and 11 have no rule; the KMD6 elements `selfSupply20`, `selfSupply9`,
   `numberOfCars`, `numberOfCarsPartial` are not written.
 - Registry codes and VAT numbers are checked for format only, not check digits (parties open question 2).
+- The official e-arve 1.2 XSD is not committed (its header says "License rules: no"). `EArveSchema` (tests) pins its
+  address and SHA-256 and reads it with DTDs prohibited and no resolver. The schema tests are skipped unless
+  `NEWDAY_EARVE_XSD` names a local copy, and fail instead of skipping when `NEWDAY_REQUIRE_SCHEMAS=1`. No CI script
+  fetches it yet (#840).
+- An e-arve file can still break the official schema in cases that decision 32 and ES76 handle and #339 does not; they
+  stay with #84 (E-ARVE-03 to 07): unit prices or quantities with 5 or 6 decimals (`ItemPrice` and `ItemAmount` allow
+  4), names or `PayToName` over 100 characters, line descriptions or notes over 500, a post code over 10, a credited
+  invoice number (`SourceInvoice`) over 20, a registry or VAT number over 15, and a payment reference that is not 1 to
+  20 digits.
+- A document posted while the company details named no bank account cannot be sent in e-arve, not even after the
+  account is added: the e-invoice is built from the seller snapshot frozen at posting (spec documents-as-posted), so
+  `E-ARVE-02` stays. Only documents posted after `company.set-details` names the account carry it.
+- Until #503 the parties' addresses are one line, so e-arve files carry no `LegalAddress` (decision 25).
+- Accounts and BICs are written as the model has them; the schema wants an account in capitals and digits without
+  spaces. Bank accounts are stored that way, but nothing normalises or refuses others yet (E-ARVE-05, #841).
 
 ## Estonian list order (#327)
 

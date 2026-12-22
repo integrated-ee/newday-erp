@@ -88,6 +88,7 @@ public sealed class NavigationSectionsContractTests
         ("open-item.list", "finance", 30, null),
         ("reporting.reports", "finance", 40, "reporting.read"),
         ("tax-returns.vat-returns", "finance", 45, "reporting.read"),
+        ("reporting.annual-report", "finance", 47, "reporting.read"), // annual-report.md AR60 (#89): the page, right after VAT returns
         ("currency.list", "finance", 50, null),
         ("fiscal-year.list", "finance", 60, "setup.admin"), // year-end-close section 9, erratum YEE25 (#71)
         ("project.list", "projects", 10, null),
@@ -199,7 +200,8 @@ public sealed class NavigationSectionsContractTests
             .ToDictionary(v => v.GetProperty("navOrder").GetInt32(), v => v.GetProperty("id").GetString());
 
         // Amended by recurring-journal-ui RJ70 (#366): Recurring journals at 25, right after General journals.
-        Assert.Equal(["account.list", "journal.list", "journal.recurring-list", "open-item.list", "reporting.reports", "tax-returns.vat-returns", "currency.list", "fiscal-year.list"], finance.OrderBy(e => e.Key).Select(e => e.Value).ToArray());
+        // Amended by annual-report.md AR60 (#89): Annual report at 47, right after VAT returns.
+        Assert.Equal(["account.list", "journal.list", "journal.recurring-list", "open-item.list", "reporting.reports", "tax-returns.vat-returns", "reporting.annual-report", "currency.list", "fiscal-year.list"], finance.OrderBy(e => e.Key).Select(e => e.Value).ToArray());
         if (finance.TryGetValue(20, out var journals))
         {
             Assert.Contains("journal", journals, StringComparison.Ordinal);

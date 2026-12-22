@@ -1,6 +1,18 @@
 import type { CommandResult, ContractCatalog, DocumentStatus, ExplainTarget, Explanation, RecordData, RecordHistory, TypedError } from '../contracts/types';
 import type { ViewDefinition } from '../views/viewDefinition';
 import type { LookupOption } from '../widgets/types';
+import {
+  adaptAnnualReportList,
+  adaptAnnualReportMapping,
+  adaptAnnualReportPreview,
+  annualReportMappingPath,
+  annualReportPath,
+  AnnualReportRequestError,
+  type AnnualReportList,
+  type AnnualReportMapping,
+  type AnnualReportPreview,
+  type AnnualReportsClient,
+} from './annualReports';
 import { adaptCatalog, adaptError, adaptExplanation, adaptHistory, adaptPlanResult, adaptRecord, adaptResult, parseJsonExact } from './adapt';
 import type { PlanBody, PlanClient, PlanOutcome } from './plans';
 import type { ApiClient, CommandPayload, Company, Principal, QueryPage, QueueItem } from './client';
@@ -90,7 +102,7 @@ function changesContracts(command: string): boolean {
 }
 
 /** The ApiClient over HTTP. Routes: see docs/adr/0004-web-ui-shell.md. */
-export class HttpApiClient implements ApiClient, DocumentsClient, ReportsClient, BankClient, DownloadClient, VatReturnsClient, KeyFiguresClient, SystemClient, PlanClient {
+export class HttpApiClient implements ApiClient, DocumentsClient, ReportsClient, BankClient, DownloadClient, VatReturnsClient, AnnualReportsClient, KeyFiguresClient, SystemClient, PlanClient {
   private catalog: ContractCatalog | undefined;
   private readonly fetchImpl: typeof fetch;
 
@@ -435,6 +447,35 @@ export class HttpApiClient implements ApiClient, DocumentsClient, ReportsClient,
   /** GET /vat/periods/{returnCode}/{periodStart} (spec vat-returns-web VR52). */
   getTaxPeriod(returnCode: string, periodStart: string, companyId: string, signal?: AbortSignal): Promise<TaxPeriodDetail> {
     return this.vatRead(`/vat/periods/${encodeURIComponent(returnCode)}/${encodeURIComponent(periodStart)}`, adaptTaxPeriodDetail, companyId, signal);
+  }
+
+  // ---- The annual report (spec annual-report section 7, #89; the reporting routes GET /annual-reports...) ----
+
+  /** An annual report read: the body exactly (parseJsonExact); a typed 400, 403 or 404 rejects with AnnualReportRequestError. */
+  private async annualReportRead<T>(path: string, adapt: (json: unknown) => T, companyId: string, signal?: AbortSignal): Promise<T> {
+    const { status, json } = await this.request('GET', path, undefined, companyId, signal, true);
+    if (status >= 200 && status < 300) return adapt(json);
+    const raw = typeof json === 'object' && json !== null ? (json as Record<string, unknown>).errors : undefined;
+    const errors = Array.isArray(raw) ? raw.map(adaptError).filter((e): e is TypedError => e !== null) : [];
+    if ((status === 400 || status === 403 || status === 404) && errors.length > 0) {
+      throw new AnnualReportRequestError(`GET ${path} was refused (${status}).`, status, errors);
+    }
+    throw new ApiError(`GET ${path} failed (${status}).`, status);
+  }
+
+  /** GET /annual-reports (AR71): the definitions offered, and the fiscal years with their filings. */
+  listAnnualReports(companyId: string, signal?: AbortSignal): Promise<AnnualReportList> {
+    return this.annualReportRead('/annual-reports', adaptAnnualReportList, companyId, signal);
+  }
+
+  /** GET /annual-reports/{definition}/{fiscalYearStart}?on= (AR60). */
+  getAnnualReport(definition: string, fiscalYearStart: string, on: string, companyId: string, signal?: AbortSignal): Promise<AnnualReportPreview> {
+    return this.annualReportRead(annualReportPath(definition, fiscalYearStart, on), adaptAnnualReportPreview, companyId, signal);
+  }
+
+  /** GET /annual-reports/{definition}/mapping?fiscalYearStart= (AR63). */
+  getAnnualReportMapping(definition: string, fiscalYearStart: string, companyId: string, signal?: AbortSignal): Promise<AnnualReportMapping> {
+    return this.annualReportRead(annualReportMappingPath(definition, fiscalYearStart), adaptAnnualReportMapping, companyId, signal);
   }
 
   // ---- System and modules (spec system-modules §5, #408) ----
