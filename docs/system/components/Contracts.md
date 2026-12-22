@@ -179,7 +179,12 @@ source never takes a label or content hash from a caller (PV8), so those are `co
 exception is `tax-return-start` without a recorded first period, see TaxReturns), so citing a record costs no committed
 read or provider call, and a record whose read would throw is accepted when its state row exists; another company's record, by id or in its stream key form, is refused like a missing one); `CommandReader.Read` with strict JSON (numbers as numbers, exact member names, no duplicates,
 enum names; server-filled members refused) → 400 `contract.invalid-payload` naming the field; refuse UUID version 8 ids
-(`kernel.reserved-id`); approver ceiling; copy the token's scopes into the context and refuse plan steps outside them;
+(`kernel.reserved-id`); approver ceiling (`ApproverCeilingAsync`: who
+approves must be allowed, scope and role, every stored command of the approval; a stored `approval.approve` is followed into
+the pending approval it names, to any depth and each approval once, and everyone whose plan approves that one must be
+allowed its commands too: the scopes stored with their plan, and their role now through `ISchedulePrincipals.RefusalOfAsync`;
+one refusal per command in run order, 403, naming the command and the right but not who lacks it or which approval; #921);
+copy the token's scopes into the context and refuse plan steps outside them;
 call `IKernel`. A plan of one `ICreatesCompany` command runs in the new company's context. Results: 200 with
 `CommandResult` (plan id, mode, committed, duplicate, steps with events, journal entries with account names, numbers,
 records, warnings, errors, policy; the wire `policy` (`PolicyResult`) carries `followUp` naming the sync-reactor

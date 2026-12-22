@@ -159,7 +159,7 @@ public sealed class PlanRunner
         // Per approval the plan runs, its approve step and the policy facts it stores (spec policy-order-totals decision 8).
         var storedFacts = new Dictionary<Guid, (int Step, IReadOnlyList<PolicyFactsEntry> Facts)>();
 
-        // Commands an approval runs (and their follow-ups) run as the stored actor on behalf of the approver; their
+        // Commands an approval runs (and their follow-ups) run as the stored actor on behalf of the person it worked for; their
         // step-up is the approver's (spec policy-engine decision 8).
         var approved = new Dictionary<Command, ApprovedStep>(ReferenceEqualityComparer.Instance);
         var origins = new Dictionary<Guid, StepOrigin>();
@@ -569,8 +569,10 @@ public sealed class PlanRunner
                 queue.InsertRange(i + 1, reactions);
                 if (step.Command is ApproveApproval approve)
                 {
-                    // The approval runs exactly the stored commands, with their ids, right after it in this plan.
-                    var (stored, storedFollowUps, problem, storedFactsOf) = StoredCommands(context, approve.ApprovalId, overlay);
+                    // The approval runs exactly the stored commands, with their ids, right after it in this plan. When an
+                    // approval's plan approves this one, the step ran as whoever asked for that plan (stepContext), within the
+                    // scopes everyone so far agreed to; whoever approves now answers for it too (decision 16).
+                    var (stored, storedFollowUps, problem, storedFactsOf) = StoredCommands(origin?.Approver ?? context, stepContext.Scopes, nested: origin is not null, approve.ApprovalId, overlay);
                     if (problem is not null)
                     {
                         steps[^1] = Refused(step.Command, step.Reads, problem);
@@ -836,20 +838,28 @@ public sealed class PlanRunner
 
     /// <summary>
     /// The commands an approval stores, read as their types, each with the context it runs in: the requesting actor and
-    /// the person it acted for, with the stored provenance and correlation id and the scopes both tokens allow (spec
-    /// policy-engine decision 8); the approver's context checks the step-up. Also the follow-ups it stores (null for an
+    /// the person it acted for, with the stored provenance and correlation id and the scopes its token and
+    /// <paramref name="ceiling"/> allow (spec policy-engine decisions 8 and 16: the approver's, and in a nested approval those
+    /// of everyone whose plan approves it); the approver's context checks the step-up. Also the follow-ups it stores (null for an
     /// approval stored before they were recorded). The problem when a stored command can no longer be read.
     /// </summary>
-    private (IReadOnlyList<(Command Command, ApprovedStep Step)> Commands, IReadOnlyList<ProposedStep>? FollowUps, TypedError? Problem, IReadOnlyList<PolicyFactsEntry>? Facts) StoredCommands(CommandContext approver, Guid approvalId, OverlayStateView state)
+    private (IReadOnlyList<(Command Command, ApprovedStep Step)> Commands, IReadOnlyList<ProposedStep>? FollowUps, TypedError? Problem, IReadOnlyList<PolicyFactsEntry>? Facts) StoredCommands(
+        CommandContext approver, IReadOnlyCollection<string>? ceiling, bool nested, Guid approvalId, OverlayStateView state)
     {
         if (state.Load(Approvals.Stream(approver.Company, approvalId)).State is not ApprovalState approval)
         {
             return ([], null, new TypedError(ApprovalErrorCodes.NotFound, "There is no such approval in this company.", "approvalId", "approval-exists"), null);
         }
 
+        // The step itself checked four eyes for the actor it ran as; in a nested approval that is not the person approving now.
+        if (nested && PolicyHandlers.SelfApproval(approval, approver.Actor) is { } own)
+        {
+            return ([], null, own, null);
+        }
+
         // The original actor and the person it acted for (the approver is recorded in the policy decision), with the
-        // scopes both the requester's and the approver's tokens allow; null on one side sets no ceiling from it.
-        IReadOnlyCollection<string>? scopes = (approval.Scopes, approver.Scopes) switch
+        // scopes the requester's token and everyone who approves it allow; null on one side sets no ceiling from it.
+        IReadOnlyCollection<string>? scopes = (approval.Scopes, ceiling) switch
         {
             (null, null) => null,
             (null, { } theirs) => [.. theirs.Distinct(StringComparer.Ordinal).Order(StringComparer.Ordinal)],
@@ -1587,7 +1597,7 @@ public sealed record PlanOutcome(
 
 /// <summary>
 /// The audit origin of a step (spec policy-engine decisions 8, 12): the context it ran in when not the plan's (a command
-/// an approval ran: the stored actor on behalf of the approver, with the stored provenance), the policy decisions that
+/// an approval ran: the stored actor on behalf of the person it worked for, with the stored provenance), the policy decisions that
 /// let it run, and the command as stored when it is not one of the plan's own (for its idempotency key).
 /// </summary>
 /// <param name="Context">The context, with provenance; null for the plan's.</param>

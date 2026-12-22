@@ -206,6 +206,15 @@ acting for Ann), **Bot2** (`agent-2`), **Plug** (a plugin). The kernel's clock i
       asked for by a person signed in, and the approver must be one.
     - **The record.** `approval.approved` of the inner approval names the person whose plan approved it; the audit of every
       command that ran names the person who approved now.
+17. **A schedule never decides on an approval (erratum, #921; decided by the orchestrator, 22 Dec 2026).** Approving and
+    rejecting are a person's decision at that moment, so `approval.approve` and `approval.reject` cannot be a step of a
+    schedule, whoever saves it. `schedule.create`, `schedule.update` and `schedule.resume` refuse such a step with
+    `schedule.command-not-schedulable` (field `steps[i].command`, rule `approval-by-person`), simulated and executed. A
+    schedule saved before this rule is refused when it runs, with the same error, before its principal is authorised: the
+    occurrence is recorded refused and, as after any refused step, none of its steps run; the schedule stays as it is until
+    somebody changes it. The refusal is in the work queue and on the schedule, as every refused occurrence; a person saves
+    the schedule without the step or pauses it, and decides on the approval themselves. Neither is a follow-up of another command, which
+    [reactor-follow-up-policy](../reactor-follow-up-policy.md) decision 2 already refuses.
 
 ## Scenarios
 
@@ -347,7 +356,16 @@ approval; the plan waits as approval B.
 | PE89 | the same | Ben without a known sign-in time wraps it; Ben signed in wraps it and Cy without one approves; Cy signed in approves | the command's own code twice; then it runs |
 | PE90 | on the kernel alone: a seeded cycle; a seeded missing A | Cy approves | `approval.not-pending`; `approval.not-found` |
 | PE91 | A holds a person-only command and was not asked for by a person signed in (flag false or null); a signed-in person's plan wraps it | Cy, signed in, approves | the command's own code; nothing runs |
-| PE92 | with real roles: `account.create` waits; the administrator's plan approves it and creates a customer | the accountant approves: without `setup.admin`; with it in the token but the role taken away; with both, but the administrator's role taken away; everyone with the role | 403 `auth.missing-scope` (rule `setup.admin`); 403 `auth.not-permitted`; 403 `auth.*`; both run |
+| PE92 | with real roles: `account.create` waits; the administrator's plan approves it and changes a customer | the accountant approves: without `setup.admin`; with it in the token but the role taken away; with both, but the administrator's role taken away; everyone with the role | 403 `auth.missing-scope` (rule `setup.admin`); 403 `auth.not-permitted`; 403 `auth.*`; both run |
+| PE96 | A waits, wrapped (B); on PostgreSQL | at the same moment one person approves B and another approves or rejects A | one of them commits, the other is refused `approval.not-pending`; B's plan ran whole or not at all, and the payment once at most |
+
+### A schedule and an approval (decision 17, #921)
+
+| Id | Given | When | Then |
+| --- | --- | --- | --- |
+| PE93 | an approval waits, plain or around another one | a person, an agent or the system creates or updates a schedule to have an `approval.approve` or `approval.reject` step, or resumes one that has it | `schedule.command-not-schedulable` (`steps[i].command`, `approval-by-person`), simulated and executed; nothing saved |
+| PE94 | a schedule saved before the rule with such a step, alone or after a deposit | two occurrences are due, one after the other | each recorded refused with that error; the principal is not asked about the step; nothing deposited; every approval pending |
+| PE95 | a synchronous reactor answers a command with such a decision | a person runs the command | `kernel.governance-not-follow-up`; nothing written |
 
 ## Invariants (property tests)
 
