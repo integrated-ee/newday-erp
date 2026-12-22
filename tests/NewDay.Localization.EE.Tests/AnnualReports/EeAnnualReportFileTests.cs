@@ -57,7 +57,7 @@ public sealed class EeAnnualReportFileTests
 
         Assert.NotNull(open);
         Assert.Equal(-1220.00m, closedBooks.Journal.SelectMany(e => e.Entry.Lines).Where(l => l.Account == "2990").Sum(l => l.Amount.Amount));
-        Assert.Equal([AnnualReportErrors.NoComparatives], Codes(closed.Warnings));
+        Assert.Equal([AnnualReportErrors.NoComparatives, EeAnnualReportShippedTests.AcceptanceUnproven], Codes(closed.Warnings));
         Assert.Equal(new UTF8Encoding(false).GetBytes(open.Content), new UTF8Encoding(false).GetBytes(closed.File!.Content));
         Assert.Equal(open.Sha256, closed.File.Sha256);
     }

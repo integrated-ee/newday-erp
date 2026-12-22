@@ -73,7 +73,7 @@ public sealed class EeAnnualReportTests
         Assert.Equal(3500.00m, Current(preview, "ST_PAYABLES"));
         Assert.Equal((V2026, "et-gaap 2026-01-01"), (preview.Version, preview.Taxonomy));
         Assert.Equal(AnnualReportComparativesSource.None, preview.PriorYear.Source);
-        Assert.Equal([AnnualReportErrors.NoComparatives, AnnualReportErrors.YearNotClosed], Codes(preview.Warnings));
+        Assert.Equal([AnnualReportErrors.NoComparatives, AnnualReportErrors.YearNotClosed, EeAnnualReportShippedTests.AcceptanceUnproven], Codes(preview.Warnings));
         Assert.NotNull(preview.File);
     }
 
@@ -176,7 +176,7 @@ public sealed class EeAnnualReportTests
         Assert.Equal((200.00m, 200.00m), (Prior(preview, "PROFIT"), Prior(preview, "YEAR_RESULT")));
         // The year is Givens EE's, with the opening balances on top.
         AssertColumn(preview, Ee2With(("CASH", 6820.00m), ("ST_PAYABLES", 3700.00m), ("RETAINED", 200.00m)));
-        Assert.Equal([AnnualReportErrors.YearNotClosed], Codes(preview.Warnings));
+        Assert.Equal([AnnualReportErrors.YearNotClosed, EeAnnualReportShippedTests.AcceptanceUnproven], Codes(preview.Warnings));
     }
 
     [Fact]
@@ -187,7 +187,7 @@ public sealed class EeAnnualReportTests
 
         var warning = Assert.Single(preview.Warnings, w => w.Code == AnnualReportErrors.YearPartlyBooked);
         AssertArgs(warning, ("firstEntry", "2026-12-10"));
-        Assert.Equal([AnnualReportErrors.YearNotClosed, AnnualReportErrors.YearPartlyBooked], Codes(preview.Warnings));
+        Assert.Equal([AnnualReportErrors.YearNotClosed, AnnualReportErrors.YearPartlyBooked, EeAnnualReportShippedTests.AcceptanceUnproven], Codes(preview.Warnings));
     }
 
     /// <summary>The entered 2025 of EE9, as mapped lines (YEAR_RESULT 200.00 equals the entered result).</summary>
