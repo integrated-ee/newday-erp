@@ -23,8 +23,8 @@
 [home-key-figures.md](../../specs/home-key-figures.md),
 [vat-returns-history.md](../../specs/vat-returns-history.md) (VH1–VH80: definition versions, the first period, the
 late-lines index),
-[standard-reports.md](../../specs/standard-reports.md) section 5 (SR60–SR68, SR122, SR126, SR133: the reconciliation
-over a range of periods).
+[standard-reports.md](../../specs/standard-reports.md) section 5 (SR60–SR68, SR122, SR126, SR133, SRE1–SRE11: the
+reconciliation over a range of periods).
 **ADRs:** [0018 multi-key sync projections](../../adr/0018-multi-key-sync-projections.md).
 **Reference:** [commands and events](../reference/tax-returns.md) (generated).
 
@@ -240,12 +240,18 @@ while a date exists (DF29a). A reversal that still has no date stays pending; th
     ([standard-reports](../../specs/standard-reports.md) section 5, decision 9 and *Errata to increment F*).
     - **Periods.** Those of the return whose first day is in [`from`, `to`], none before the definition's first
       period. The company's effective first period does not cut the range: earlier unfiled periods show as open, as
-      `get_tax_period` shows them. At most 24, else `vat.reconciliation-range-too-long` (field `to`); a range that
-      ends before it starts or starts before 1900 is `vat.reconciliation-range-invalid` (field `from`). The return is
-      checked before the range. A range without a period answers empty lists and `reconciles` true. `from` and `to` in
-      the answer are the request's.
-    - **Per period and check** the figures of the period page, by the same code (`TaxReturnPreviews.Read`,
+      `get_tax_period` shows them. They are counted from the definition's first period, so they do not depend on `from`,
+      also when a later version has another period length (SRE10). At most 24, else `vat.reconciliation-range-too-long`
+      (field `to`); a range that ends before it starts or starts before 1900 is `vat.reconciliation-range-invalid`
+      (field `from`). The return is checked before the range. `from` and `to` in the answer are the request's.
+    - **Per period and check** the figures of the period page, by the same code (`TaxReturnPreviews.Figures`,
       `LedgerSide`, `Checks`), plus `filed`: the check's boxes of the counting filing.
+    - **`reconciles`** is true only when the ledger was read, at least one check was compared, every check of every
+      period reconciles and no filed period needs an amendment (SRE9). `warnings` names each reason that no check's row
+      shows, in this order: `vat.reconciliation-no-period` (alone: the lists are empty), `vat.reconciliation-no-checks` or
+      `vat.reconciliation-unavailable` (over the cap), then per filed period, oldest first, `vat.amendment-pending` (late
+      documents) or else `vat.reconciliation-filed-differs` (the return would be filed otherwise now), also while a
+      filing waits for its answer.
     - **Per check's accounts**, by posting date from the first period's start to the last one's end: opening balance,
       movement, settlements (the module's own entries and their reversals, for any return and period) and closing
       balance, times the check's sign; the periods' ledger side, and `taxDateDifference` = movement − ledger.
@@ -253,10 +259,16 @@ while a date exists (DF29a). A reversal that still has no date stays pending; th
       `ReadJournalBatchAsync` call, so from one snapshot: opening + movement + settlements = closing also while others
       post. The lines are one page of cap + 1, along the index by account and date, so the read costs the accounts'
       own lines. When there are more than the cap, they are dropped before anything is added up: ledger, movement,
-      settlements and both differences to the ledger are null, with `vat.reconciliation-unavailable`. Then one scan of
-      the period states gives the settlements and the range's states, and the lines are added up into sums per period;
-      no line is kept. Last, period by period, the documents' rows: loaded for one period and forgotten before the
-      next.
+      settlements and both differences to the ledger are null, with `vat.reconciliation-unavailable`. Otherwise they are
+      added up into sums per period at once; only those whose text is a settlement's wait for the period states.
+      Then one scan of the company's period states, a few at a time, gives every settlement and the range's filings. Of a
+      page only the returns that count are kept, without their files, while the documents' rows of the page's periods are
+      loaded; both are forgotten before the next page.
+    - **At most two at once per server** (`VatReconciliationSlots`, one per host): the two places are shared by all
+      companies and tenants of the server, and by REST and MCP. A further read waits up to 30 seconds for one, then it is
+      refused with 503 `vat.reconciliation-busy` and `Retry-After: 10`. Options `MaxConcurrentReconciliations` and
+      `ReconciliationWait` of `TaxReturnReadOptions`. An unknown return, a refused range and a range without a period take
+      no place.
   - `PeriodToFileAsync(asOf)`: the home page's VAT figure — the first (by code) offered return with a settlement setup,
     its oldest ended unfiled period from the effective first period on, else the current one; null when the current
     period is before the effective first period and unfiled.
@@ -350,6 +362,10 @@ between deliveries (DF31). Which channel implementations exist is decided by the
 | The preview equals the simulation; books reconcile except stray postings | `VatReturnsWeb/VatReturnsPropertyTests`, `ReconciliationTests`, `TaxPeriodPreviewTests` |
 | Over a range: opening + movement + settlements = closing for each check's accounts, each period's figures equal its page's, totals are the sums, both kernels agree | `Reconciliation/RangeReconciliationPropertyTests` (SR122), `RangeReconciliationTests`, `RangeReconciliationPostgresTests` (SR126), `Estonia/Reconciliation/*` (SR60–SR68, SR133) |
 | The same identity while a posting commits during the read | `Reconciliation/RangeReconciliationSnapshotPostgresTests` |
+| `reconciles` over a range is true only when everything was compared and nothing needs an amendment; each reason has its warning | `Reconciliation/RangeReconciliationVerdictTests` (SRE9), `RangeReconciliationPropertyTests`, `Estonia/Reconciliation/VatReconciliationAmendmentTests` |
+| The periods of a range do not depend on where it starts, also when their length changes | `Reconciliation/RangePeriodLengthTests` (SRE10) |
+| A server reads at most two reconciliations over a range at once, for all tenants, REST and MCP; each place is freed whatever ends its read | `tests/NewDay.Host.Tests/VatReconciliationBusyTests`, `Reconciliation/RangeReconciliationLimitTests` (SRE11) |
+| The files of filed periods are never all in memory; no read starts over per customer | `Reconciliation/RangeReconciliationStatesTests`, `Estonia/Reconciliation/VatReconciliationReadCostTests` (SR133) |
 | The period-warnings answer comes last in the preview and is never asked by a command or simulation | `History/PeriodWarningsSlotTests` (KD10) |
 | Unfiled periods and pending amendments warn on close, never refuse | `PeriodCloseVatTests` (PC40–PC44) |
 | Each period resolves to exactly one version; versions of one code conform | `History/DefinitionVersionPropertyTests`, `DefinitionVersionTests` |
@@ -389,21 +405,28 @@ contracts mark them `personOnly` (see [Contracts](Contracts.md)). The code's tex
   `UnattributedPersonalData` notes on `TaxReturnAnnexRow` and `TaxReturnPartyRow`).
 - A ledger line whose tax date is more than a year after its posting date is not counted in the reconciliation's
   ledger side.
-- **Memory of the reconciliation over a range.** One read holds all its journal lines at once, because no later page
-  can be bound to the first one's snapshot; a paged scan inside one snapshot is #884. Measured on PostgreSQL at the cap
-  (100 000 lines on the checks' accounts) with 24 monthly periods, 4 166 documents a month, 1 processor and a 768 MiB
-  heap limit (what .NET takes in a 1 GiB container):
+- **Memory of the reads.** Opening one large state costs far more than the state: a month's tax lines or a filed period
+  with its file. Period states and months of tax lines are therefore read four at a time, by every read of the module.
+  The reconciliation over a range also holds all its journal lines while it adds them up, because no later page can be
+  bound to the first one's snapshot (a paged scan inside one snapshot is #884). Measured in a container of 1 GiB with 1
+  processor, where .NET takes at most 768 MiB for its heap: a company with 24 filed monthly periods of 4 000 documents and
+  annex rows each, and 100 000 journal lines on the checks' accounts, each the richest a posting writes (foreign currency,
+  own tax date, long texts):
 
-  | | Sales tax line in the base currency | Richest tax line a posting writes (foreign currency, own tax date, long texts) |
+  | | Largest heap | Largest process |
   |---|---|---|
-  | Lines held at once | 46 MiB | 73 MiB |
-  | Heap growth, one read | 115–134 MiB | 142–179 MiB |
-  | Heap growth, two reads at once | 201–207 MiB | 250–260 MiB |
-  | Time, one read | 4–6 s | 4–5 s |
+  | Reconciliation of the 24 periods | 183–227 MiB | 282–301 MiB |
+  | Two of them at once, the most a server reads | 272–342 MiB | 350–420 MiB |
+  | One period's page | 209 MiB | 284 MiB |
+  | The period list | 314 MiB | 387 MiB |
+  | The home page's VAT figure | 158 MiB | 231 MiB |
+  | Three of them at once | 242–329 MiB | 312–392 MiB |
 
-  What grows above the held lines is garbage not collected yet: two of the richest reads at once also finish in a heap
-  of 320 MiB, in 14–19 s instead of 9–10 s.
-  - The cap does not limit the documents read, which cause much of the growth.
-  - Nothing limits how many such reads run at once, so many large ones together could still exhaust the container.
-- The reconciliation over a range reads the documents after its journal snapshot. A document posted in between is
-  booked but not yet in the ledger figures, and shows as a ledger difference until the next read.
+  Two reconciliations also finish with the heap limited to 320 MiB. One takes 17–22 s of processor time, so with two such
+  companies reading, a third can wait its 30 seconds and be refused.
+  - The cap limits the journal lines, not the documents read.
+  - Nothing limits how many period pages, period lists and home pages are read at once.
+- The reconciliation over a range reads the filed returns and the documents after its journal snapshot, so one read can
+  see what its journal part does not hold yet. A filing that commits in between shows its period as filed without its
+  settlement in the accounts. A document posted in between is booked but not in the ledger: it shows as a ledger
+  difference, or hides one of the same amount. The next read has both (SRE5).
