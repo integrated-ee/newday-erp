@@ -13,7 +13,7 @@ import { useI18n } from '../i18n';
 import { ATTACHMENT_ADD, ATTACHMENT_UPLOAD } from '../records/AttachmentUpload';
 import { REQUEST_RENDER } from '../records/DocumentSections';
 import { LazyRecordView } from '../records/lazy';
-import { actionSearch, lockedFieldsFor, prefillFor, prefillsContent, recordHref, recordTitle, rowRecord } from '../records/recordModel';
+import { actionSearch, lockedFieldsFor, prefillFor, prefillsContent, recordHref, recordTitle, rowRecord, versionFieldsOf } from '../records/recordModel';
 import { applyFieldHints } from '../views/fieldHints';
 import { GridViewRenderer } from '../views/GridViewRenderer';
 import { listParamsFromSearch, listParamsToSearch } from '../views/listParams';
@@ -503,6 +503,7 @@ export function RecordActionPage() {
         initialValues={initial}
         lockedFields={lockedFieldsFor(action, initial)}
         landingOrigin={{ entity: meta.entity, id: record.id }}
+        versionFields={action === documentAction ? [] : versionFieldsOf(action)}
         simulateOnOpen
         prefilledFromRecord
         commandLabel={commandLabel}

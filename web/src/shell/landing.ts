@@ -60,18 +60,31 @@ function duplicateNotice(number: string | undefined, posted: boolean): Localized
   return { en: 'Already saved; nothing new was saved', et: 'Juba salvestatud; uut ei salvestatud' };
 }
 
+/** The landing with a sentence added to its notice. */
+function withSentence(landing: CommitLanding, sentence: LocalizedText): CommitLanding {
+  return { ...landing, notice: { en: `${landing.notice.en}. ${sentence.en}`, et: `${landing.notice.et}. ${sentence.et}` } };
+}
+
 /**
  * The landing of a commit sent after an earlier send of the same form got no answer and was not found committed (review 2
  * of #871): its notice adds that the earlier one may still wait for a person's approval.
  */
 export function withEarlierMayWait(landing: CommitLanding): CommitLanding {
-  return {
-    ...landing,
-    notice: {
-      en: `${landing.notice.en}. What you sent before, whose answer was lost, may still wait for approval: see the queue`,
-      et: `${landing.notice.et}. Varem saadetu, mille vastus kadus, võib veel kinnitamist oodata: vaata töölauda`,
-    },
-  };
+  return withSentence(landing, {
+    en: 'What you sent before, whose answer was lost, may still wait for approval: see the queue',
+    et: 'Varem saadetu, mille vastus kadus, võib veel kinnitamist oodata: vaata töölauda',
+  });
+}
+
+/**
+ * The landing of a posting committed while a *Save draft* of the same form waits for a person's approval (review 3 of
+ * #871): its notice says that the save still waits, so a draft approved later does not come as a surprise.
+ */
+export function withDraftSaveWaits(landing: CommitLanding): CommitLanding {
+  return withSentence(landing, {
+    en: 'The draft save you sent before still waits for approval: see the queue',
+    et: 'Varem saadetud mustandi salvestamine ootab veel kinnitamist: vaata töölauda',
+  });
 }
 
 /**

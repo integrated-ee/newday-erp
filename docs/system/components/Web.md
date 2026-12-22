@@ -584,19 +584,47 @@ input and the notice; the planning board's notice belongs to the order it was se
 show it); the Attachments tab says *{name} is not attached yet: attaching it waits for approval.*; *Render again* and
 *Mark as read* held show the notice; a changed prior year start clears the comparatives' notice.
 
-**Other content after a lost answer (review 2 of #871).** Sending again after no answer is safe for the same content
-only: *No answer from the server, so the result is unknown. Sending again is safe if nothing is changed: it is never
-saved twice.* Other content goes under new ids, so before the form posts it, it simulates each payload whose answer was
-lost under that payload's own ids (`lookUpUnanswered` in `views/commandIds.ts`). The kernel answers a committed id from
-what it keeps, with `duplicate: true`: then that document is the result (`storedCommit`, its numbers final) and nothing
-is sent. Otherwise the form sends and says that the earlier one may still wait for approval: *What you sent before,
-whose answer was lost, may still wait for approval: see the queue.* on the result page and in the landing's notice
-(`withEarlierMayWait` in `shell/landing.ts`), *... may still wait for approval too.* beside a hold; each lost send is
-told once (`check`). A lookup that fails sends nothing and says the request failed; a lost send that was rejected
-spends its ids. Proven by `FormRenderer.lostAnswer.test.tsx`, and by a property over every order of up to five actions
-(post A or B, an answer lost before or after the server acted, approve, reject, a refusal for access, a hold, an
-invalid payload; `commandIds.orders.test.ts`): no answered id is sent with other content, no two approvals wait for the
-same content, no rejection is answered twice and no other content is sent while a lost send is untold.
+**Other content after a lost answer (reviews 2 and 3 of #871).** Sending again after no answer is safe for the same
+content only: *No answer from the server, so the result is unknown. Sending again is safe if nothing is changed: it is
+never saved twice.* Other content goes under new ids, so before the form posts it, it simulates every payload whose
+answer was lost under that payload's own ids (`lookUpUnanswered` in `views/commandIds.ts`), before the fresh simulation
+of what it sends (which would refuse a record change such a payload made: its version moved on). The lookup returns
+the commits it found together with the payloads that may still wait:
+
+- The kernel answers a committed id from what it keeps, with `duplicate: true` (`found`, `storedCommit`, its numbers
+  final). Then nothing is sent, and the form does not show the commit as the result of the change: it stays, with the
+  change on it, and says what was done (`views/FoundNotice.tsx`, focused): *What you sent before was posted as SI-1.
+  Your changes since then were not.* (*saved as {number}* when it posted no journal lines, *What you sent before was
+  saved.* without a number; et *Varem saadetu kinnitati numbriga {number}. Hilisemaid muudatusi ei kinnitatud.*), with
+  *Open SI-1* for each document found. The form is not clean while the notice shows, so leaving asks; sending again
+  sends the change as a new entry. A change of the record a record action was opened on (no number drawn, and the action
+  fills a field from `$version`: `versionFields`, e.g. `expectedVersion`) re-reads that record and takes its new version,
+  so the next press sends the change (*They are still on the form, with the record as it is now: send it again to save
+  them.*). Files on the form are not attached to the document found (*The files on the form were not attached:
+  {names}.*). *Already posted as …* stays for a retry of the same content (below).
+- Any other answer of the kernel, a refusal by a rule included, means nothing committed under the ids: the payload may
+  still wait for approval. With a find, the same notice says *Another send whose answer was lost may still wait for
+  approval: see the queue.*; otherwise the form sends and says *What you sent before, whose answer was lost, may still
+  wait for approval: see the queue.* on the result page and in the landing's notice (`withEarlierMayWait` in
+  `shell/landing.ts`), *... may still wait for approval too.* beside a hold. Each is told once (`check`).
+- A refusal before the kernel (`CommandResult.gatewayStatus`: `HttpApiClient` keeps the status of a refusal that is not
+  a 422, the only status of the kernel's refusals) says nothing of what the id keeps: a 503 (`tenant.check-unavailable`)
+  or a 403 stops the lookup, nothing is settled or sent, and the form shows that refusal. A 400 (the contract does not
+  take the payload) was the answer to that send too: its ids are spent. A lookup that fails sends nothing and says the
+  request failed; a lost send that was rejected spends its ids.
+
+*Save draft* looks up the posts first, the content on the form included: found, no draft is saved; the same content is
+the posting's retry (it lands on the document, *Already posted as SI-1*), other content stays with the notice and *No
+draft was saved.* Not found, the draft is saved and its landing says the post may still wait. A posting that commits
+while a *Save draft* of the form waits for approval says so on its result and landing: *The draft save you sent before
+still waits for approval: see the queue.* (`withDraftSaveWaits`). Proven by `FormRenderer.lostAnswer.test.tsx`,
+`FormRenderer.foundEarlier.test.tsx`, `foundEarlier.records.test.tsx` (an edited customer with the server's version check,
+a corrected invoice), `invoiceDraftFoundPost.test.tsx`, `commandIds.lookup.test.ts`, `http.gatewayStatus.test.ts`, and
+by a property over every order of up to five actions (post A or B, an answer lost before or after the server acted,
+approve, reject, a refusal for access, a hold, an invalid payload; `commandIds.orders.test.ts`): no answered id is sent
+with other content, no two approvals wait for the same content, no rejection is answered twice, no other content is sent
+while a lost send is untold, and a lost send counts as told only when the lookup found it, or said it may wait while it
+was not committed.
 
 **Duplicates (review 2 of #871).** `CommandResult.duplicate` is the server's `duplicate` of a commit or a simulation
 (the kernel answered it from what it keeps under the id); a retry of what waits for approval and a refusal are never
@@ -605,12 +633,17 @@ kinnitatud numbriga {number}; uut ei kinnitatud* (with a number and no journal l
 new was saved*, with neither *Already saved; nothing new was saved*), and the form's result page adds *Already done by
 an earlier send; nothing new was done.*
 
-**The same work booked again on the shop floor (review 2 of #871).** After a hold, the shop floor's Post stays off
-until an input is touched (the order, an operation, a date, the hours or a quick hours button, a quantity, a lot or a
-serial): that drops the held binding (`release`), so the next post is a new booking with new ids, never swallowed by the
-first one's approval. A retry after no answer stays the same booking; a duplicate answer reads *Already posted as
-{documentNo}; nothing new was booked.* / *Juba konteeritud: {documentNo}; uut kannet ei tehtud.* The shop floor does not
-look up a lost booking before other content: its bookings are separate documents.
+**The same work booked again on the shop floor (reviews 2 and 3 of #871).** After a hold, a booking's Post stays off,
+with *Enter the next booking to post again.* / *Uuesti konteerimiseks sisesta järgmine kanne.* as its description,
+until an input of its own tab is touched (an operation, the hours or a quick hours button; a component, a quantity, a
+lot or a serial; an output line and its inputs): that drops the held binding (`release`), so the next post is a new
+booking with new ids, never swallowed by the first one's approval. The other tabs' holds stay; the order and the posting
+date belong to every booking and drop them all. Typing the same value again counts (each tab's `onInput`), and so does a
+touch while the booking was on its way: held then, its button is not held back (`touches`). A retry after no answer
+stays the same booking: *No answer from the server, so the result is unknown. Posting again is safe if nothing is
+changed: it is never booked twice.*; a duplicate answer reads *Already posted as {documentNo}; nothing new was booked.* /
+*Juba konteeritud: {documentNo}; uut kannet ei tehtud.* The shop floor does not look up a lost booking before other
+content: its bookings are separate documents (`ShopFloorPage.touchTab.test.tsx`).
 
 **A second filing (review 2 of #871).** The VAT period's and the annual report's filing bind their ids to the content
 and to the number of filings recorded so far, so a filing after one was recorded (approved meanwhile, then sent back by
@@ -634,7 +667,9 @@ plan of committed steps answers with their commit (one committed step among new 
 `commandIds.orders.test.ts`, `invoiceDraftHeld.test.tsx`, `invoiceDraftHeldPost.test.tsx`, `AnnualReport.approval.test.tsx`,
 `AnnualReport.heldIds.test.tsx`, `AnnualReport.filedAgain.test.tsx`, `VatPeriodView.heldIds.test.tsx`,
 `VatPeriodView.filedAgain.test.tsx`, `ShopFloorPage.held.test.tsx`, `ShopFloorPage.heldTouched.test.tsx`,
-`adapt.duplicate.test.ts`, `landing.duplicate.test.ts`,
+`ShopFloorPage.touchTab.test.tsx`, `adapt.duplicate.test.ts`, `landing.duplicate.test.ts`, `http.gatewayStatus.test.ts`,
+`commandIds.lookup.test.ts`, `FormRenderer.foundEarlier.test.tsx`, `foundEarlier.records.test.tsx`,
+`invoiceDraftFoundPost.test.tsx`,
 `PlanningBoardPage.held.test.tsx`, `SystemModulesPage.held.test.tsx`, `DecisionRules.held.test.tsx`,
 `DocumentSections.held.test.tsx`,
 `EachAction.held.test.tsx`, `FollowUpsPage.held.test.tsx`, `mock/approvals.test.ts`, `mock/approvals.duplicate.test.ts`,
@@ -765,3 +800,8 @@ knows invoices: a form view names its draft command, and the shipped view `sales
   opened in another tab) and the filing recorded again, is a second command with a new id: a second approval of the
   same filing waits beside the first, and approving both records two filings. Whether the server should refuse that is
   #898 (review 2 of #871).
+- After a lost answer whose send turned out committed (review 3 of #871), the form keeps the change and says it was not
+  sent; sending it again makes it a new entry (a second document, as the person chose after the notice), not a
+  correction of the one found. The files on the form are not attached to the document found: the person attaches them
+  on its record. A refusal of a retry keeps the ids bound whatever refused it, so after a rule refused the retry of a
+  send that never arrived, the next other content still says that send may wait.

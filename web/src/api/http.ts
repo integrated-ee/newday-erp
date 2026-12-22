@@ -192,7 +192,9 @@ export class HttpApiClient implements ApiClient, DocumentsClient, ReportsClient,
     if (result.errors.length > 0) {
       // The view this client holds is stale: someone switched the feature off (spec feature-flags FF43).
       if (result.errors.some((e) => e.code === FEATURE_NOT_ENABLED)) await this.refreshContracts();
-      return { ...result, status: 'refused' };
+      // Only the kernel's refusals are 422 (CommandGateway): any other status refused the call before the kernel looked at
+      // the command id, so it says nothing of what is kept under it (review 3 of #871).
+      return { ...result, status: 'refused', ...(status !== 422 ? { gatewayStatus: status } : {}) };
     }
     throw new ApiError(`POST ${path} failed (${status}).`, status);
   }

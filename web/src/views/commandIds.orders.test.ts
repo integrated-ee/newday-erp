@@ -6,9 +6,12 @@ import { BoundIds, lookUpUnanswered, outcomeOf, spendsIds } from './commandIds';
 // (the reviewer's probe Probe.ordersFixed.test.ts, its findings turned into assertions). A kept id answers by its content
 // and state: another content is a reused id, a rejected approval refuses, a commit answers as a duplicate (a simulation
 // too), a waiting approval answers the same approval (a simulation answers as any); the gateway's refusal of a lost right
-// comes before the kernel looks at the id. The screen posts as FormRenderer.submit does: a simulation of exactly what it
-// sends (or none, as the shop floor and the document screens), the lookup of what got no answer before other content
-// goes out, then the execute, whose answer may be lost on the way there or back.
+// comes before the kernel looks at the id (`gatewayStatus`, as HttpApiClient marks a refusal that is not a 422). The
+// screen posts as FormRenderer.submit does: a simulation of exactly what it sends (or none, as the shop floor and the
+// document screens), the lookup of what got no answer before other content goes out, then the execute, whose answer may
+// be lost on the way there or back. Third review of #871 (its probe Probe.ordersStrict.test.ts): an earlier send counts
+// as told only when the lookup returns it as `found`, and "may still wait" tells only of what was not committed, so the
+// property catches a lookup that misses a commit.
 
 type State = 'pending' | 'committed' | 'rejected';
 const answer = (status: CommandResult['status'], fields: Partial<CommandResult> = {}): CommandResult => ({
@@ -22,6 +25,8 @@ const answer = (status: CommandResult['status'], fields: Partial<CommandResult> 
   ...fields,
 });
 const refused = (code: string) => answer('refused', { errors: [{ code, message: code } as TypedError] });
+/** A refusal before the kernel (the gateway's access check): a 403, as HttpApiClient marks it (`gatewayStatus`). */
+const gatewayRefused = (code: string) => answer('refused', { errors: [{ code, message: code } as TypedError], gatewayStatus: 403 });
 
 class Kernel {
   readonly kept = new Map<string, { content: string; state: State }>();
@@ -30,7 +35,7 @@ class Kernel {
   readonly invalid = new Set<string>();
 
   answer(mode: 'simulate' | 'execute', id: string, content: string): CommandResult {
-    if (!this.access) return refused('auth.missing-scope');
+    if (!this.access) return gatewayRefused('auth.missing-scope');
     const kept = this.kept.get(id);
     if (kept) {
       if (kept.content !== content) return refused('kernel.command-id-reused');
@@ -92,6 +97,11 @@ async function run(ops: readonly Op[], screen: Screen): Promise<string[]> {
     known.add(id);
   };
 
+  /** "May still wait for approval" is only true of what waits (or was never kept), not of what was committed. */
+  const mayStillWait = (id: string) => {
+    if (kernel.kept.get(id)?.state !== 'committed') told(id);
+  };
+
   const post = async (content: string, loss: Loss) => {
     const key = content;
     const id = ids.for(key);
@@ -114,12 +124,19 @@ async function run(ops: readonly Op[], screen: Screen): Promise<string[]> {
         const looked = kernel.answer('simulate', earlier.id, earlier.content);
         heard(earlier.id, looked);
         lookedUp.set(earlier.content, earlier.id);
-        // Found committed, the form shows that document.
-        if (looked.duplicate === true) told(earlier.id, looked);
         return looked;
       });
-      // Nothing else goes out.
-      if ('found' in lookup) return;
+      // Refused before the kernel: nothing else goes out, and nothing is known of the earlier sends.
+      if ('refused' in lookup) return;
+      // Found committed: the form tells each one found, and that the others may still wait; nothing else goes out.
+      if (lookup.found.length > 0) {
+        for (const send of lookup.found) told(lookedUp.get(send.key) ?? '', send.result);
+        for (const key of lookup.mayWait) {
+          ids.check(key);
+          mayStillWait(lookedUp.get(key) ?? '');
+        }
+        return;
+      }
       mayWait = lookup.mayWait;
     }
     ids.send(key, { id, content });
@@ -138,7 +155,7 @@ async function run(ops: readonly Op[], screen: Screen): Promise<string[]> {
     // Told with this answer ("may still wait for approval"): not looked up again.
     for (const key of mayWait) {
       ids.check(key);
-      told(lookedUp.get(key) ?? '');
+      mayStillWait(lookedUp.get(key) ?? '');
     }
     // Other content accepted while an earlier send's fate is unknown to the person, and that one is (or may become) a
     // document: two documents where one was meant, and the person was never told.
@@ -272,7 +289,7 @@ describe('#812 lookUpUnanswered (second review of #871)', () => {
     const lookup = await lookUpUnanswered(ids, 'B', simulate);
 
     expect(simulate).toHaveBeenCalledWith(sentA);
-    expect(lookup).toEqual({ found: answer('committed', { duplicate: true, numbers: [{ series: 'SI', number: 'SI-2', preview: false }] }) });
+    expect(lookup).toEqual({ found: [{ key: 'A', result: answer('committed', { duplicate: true, numbers: [{ series: 'SI', number: 'SI-2', preview: false }] }) }], mayWait: [] });
     expect(ids.isBound('A')).toBe(false);
   });
 
@@ -280,16 +297,16 @@ describe('#812 lookUpUnanswered (second review of #871)', () => {
     const ids = withA();
     const simulate = vi.fn(async () => answer('simulated'));
 
-    expect(await lookUpUnanswered(ids, 'B', simulate)).toEqual({ mayWait: ['A'] });
+    expect(await lookUpUnanswered(ids, 'B', simulate)).toEqual({ found: [], mayWait: ['A'] });
     ids.check('A');
-    expect(await lookUpUnanswered(ids, 'C', simulate)).toEqual({ mayWait: [] });
+    expect(await lookUpUnanswered(ids, 'C', simulate)).toEqual({ found: [], mayWait: [] });
     expect(simulate).toHaveBeenCalledTimes(1);
   });
 
   it('a rejected approval spends the ids: nothing waits', async () => {
     const ids = withA();
 
-    expect(await lookUpUnanswered(ids, 'B', async () => refused('approval.rejected'))).toEqual({ mayWait: [] });
+    expect(await lookUpUnanswered(ids, 'B', async () => refused('approval.rejected'))).toEqual({ found: [], mayWait: [] });
     expect(ids.isBound('A')).toBe(false);
   });
 
@@ -297,7 +314,7 @@ describe('#812 lookUpUnanswered (second review of #871)', () => {
     const ids = withA();
     const simulate = vi.fn(async () => answer('simulated'));
 
-    expect(await lookUpUnanswered(ids, 'A', simulate)).toEqual({ mayWait: [] });
+    expect(await lookUpUnanswered(ids, 'A', simulate)).toEqual({ found: [], mayWait: [] });
     expect(simulate).not.toHaveBeenCalled();
   });
 
@@ -306,7 +323,7 @@ describe('#812 lookUpUnanswered (second review of #871)', () => {
     ids.settle('A', 'held', 'approval-1');
     const simulate = vi.fn(async () => answer('simulated'));
 
-    expect(await lookUpUnanswered(ids, 'B', simulate)).toEqual({ mayWait: [] });
+    expect(await lookUpUnanswered(ids, 'B', simulate)).toEqual({ found: [], mayWait: [] });
     expect(simulate).not.toHaveBeenCalled();
   });
 

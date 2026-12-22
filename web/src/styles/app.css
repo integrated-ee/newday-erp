@@ -2529,6 +2529,11 @@ td.annual-report-hash {
   min-height: var(--palette-input-height);
 }
 
+/* Why a booking's button is off after a hold (review 3 of #871). */
+.shop-floor-held-hint {
+  margin: var(--space-2) 0 0;
+}
+
 /* ---------- Planning board (#154) ---------- */
 
 .planning-board-toolbar {

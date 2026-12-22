@@ -1,0 +1,194 @@
+import { act, screen, waitFor, within } from '@testing-library/react';
+import { createMemoryRouter, Outlet, RouterProvider, useLocation } from 'react-router';
+import type { Company } from '../api/client';
+import type { AuthUser } from '../auth/auth';
+import type { CommandPayload } from '../api/client';
+import type { CommandResult, RecordData } from '../contracts/types';
+import { approvalServer } from '../test/approvalServer';
+import { fakeClient, result } from '../test/fixtures';
+import { draftCatalog, draftInvoiceView, draftListView, POST } from '../test/invoiceDraftFixtures';
+import { renderIn } from '../test/render';
+import { RecordActionPage, ViewPage } from './pages';
+import type { Session } from './session';
+
+// #812, third review of #871 (major): a change sent from a form whose answer was lost, then corrected and sent again.
+// The earlier send was committed: the correction is not sent, the form says what was done and keeps the correction.
+// - A change of an existing record (Edit customer, no number drawn): the form takes the record's new version, so the next
+//   press sends the correction, which the server's version check takes.
+// - A posted document: the form says it was posted as SI-1, links it, and the correction stays on the form, which asks
+//   before it is left.
+// From the reviewer's probes Probe.found.test.tsx and Probe.found2.test.tsx, with their findings turned into assertions.
+
+const auth: { user: AuthUser | null } = { user: null };
+const session: { value: Session | null } = { value: null };
+vi.mock('../auth/AuthProvider', () => ({ useAuth: () => ({ user: auth.user }) }));
+vi.mock('./session', () => ({ useSession: () => session.value }));
+
+const company: Company = { id: 'c1', name: 'Demo OÜ', baseCurrency: 'EUR', timeZone: 'Europe/Tallinn' };
+const catalog = draftCatalog();
+const UPDATE_CUSTOMER = 'customer.update';
+const label = (name: string) => catalog.commands.find((c) => c.name === name)!.label.en;
+
+function Landed() {
+  const location = useLocation();
+  return <pre aria-label="Landed">{JSON.stringify(location.state)}</pre>;
+}
+
+type Client = ReturnType<typeof fakeClient>;
+
+function open(path: string, client: Client) {
+  client.lookup.mockImplementation(async (entity) => (entity === 'customer' ? [{ id: 'cust-1', label: 'Test Customer One' }] : []));
+  auth.user = { id: 'u1', name: 'Dev', email: 'dev@dev', tenant: 'dev', scopes: ['sales.post'], accessToken: 'dev:dev@dev' };
+  session.value = {
+    client,
+    catalog,
+    views: [draftInvoiceView, draftListView],
+    companies: [company],
+    company,
+    switchCompany: () => {},
+    commandLabel: (name) => catalog.commands.find((c) => c.name === name)?.label.en ?? name,
+    userScopes: ['sales.post'],
+    permitted: () => true,
+  };
+  const router = createMemoryRouter(
+    [
+      {
+        element: <Outlet />,
+        children: [
+          { path: '/views/:id', element: <ViewPage /> },
+          { path: '/records/:entity/:id/do/:command', element: <RecordActionPage /> },
+          { path: '/records/:entity/:id', element: <Landed /> },
+        ],
+      },
+    ],
+    { initialEntries: [path] },
+  );
+  return { router, ...renderIn(<RouterProvider router={router} />) };
+}
+
+const settle = () => act(() => new Promise<void>((r) => setTimeout(r, 60)));
+const sentField = (client: Client, field: string) => client.execute.mock.calls.map(([, p]) => (p as Record<string, unknown>)[field]);
+
+describe('#812 a corrected change after a lost answer whose send was committed (third review of #871)', () => {
+  it('Edit customer: the form takes the new version and says so; the next press saves the correction', async () => {
+    const client = fakeClient();
+    let version = 1;
+    let name = 'Old name';
+    const customer = (): RecordData => ({
+      id: 'cust-1',
+      entity: 'customer',
+      stream: 'sales.customer/c1:cust-1',
+      version,
+      values: { id: 'cust-1', name, postingGroup: 'DOMESTIC', paymentTermsDays: 14, blocked: false },
+    });
+    client.getRecord.mockImplementation(async (entity) => (entity === 'customer' ? customer() : null));
+    // The server's version check (customer.version-conflict), before and after the kernel's id check.
+    const conflict = (p: CommandPayload): CommandResult | null =>
+      Number(p.expectedVersion) === version
+        ? null
+        : result({ status: 'refused', errors: [{ code: 'customer.version-conflict', message: `The customer is at version ${version}; reload it and try again.`, field: 'expectedVersion' }] });
+    const server = approvalServer(client, {
+      hold: () => false,
+      simulated: (_n, p) => conflict(p) ?? result({ status: 'simulated', commandId: String(p.commandId) }),
+      committed: (_n, p) => {
+        const refused = conflict(p);
+        if (refused) return refused;
+        version += 1;
+        name = String(p.name);
+        return result({ status: 'committed', commandId: String(p.commandId), events: [{ type: 'customer.updated', stream: 'sales.customer/c1:cust-1', data: {} }] });
+      },
+    });
+    const { user, router } = open(`/records/customer/cust-1/do/${UPDATE_CUSTOMER}?expected=1`, client);
+    await waitFor(() => expect(screen.getByLabelText(/^Name/)).toHaveValue('Old name'));
+    const rename = async (text: string) => {
+      await user.clear(screen.getByLabelText(/^Name/));
+      await user.type(screen.getByLabelText(/^Name/), text);
+      await user.tab();
+      await settle();
+    };
+    const save = async () => {
+      await user.click(await screen.findByRole('button', { name: label(UPDATE_CUSTOMER) }));
+      await settle();
+    };
+    await rename('Acme');
+    server.loseNextAnswer();
+    await save();
+    await rename('Acme Holding');
+
+    await save();
+
+    expect(sentField(client, 'name'), 'the correction is not sent with the old version').toEqual(['Acme']);
+    const notice = await screen.findByText('What you sent before was saved. Your changes since then were not.');
+    expect(notice).toHaveTextContent(
+      'What you sent before was saved. Your changes since then were not. They are still on the form, with the record as it is now: send it again to save them.',
+    );
+    expect(screen.getByLabelText(/^Name/)).toHaveValue('Acme Holding');
+    expect(screen.queryByText(/version-conflict|reload it and try again/)).not.toBeInTheDocument();
+    expect(router.state.location.pathname).toBe(`/records/customer/cust-1/do/${UPDATE_CUSTOMER}`);
+
+    await save();
+
+    expect(sentField(client, 'name')).toEqual(['Acme', 'Acme Holding']);
+    expect(sentField(client, 'expectedVersion')).toEqual([1, 2]);
+    await waitFor(() => expect(router.state.location.pathname).toBe('/records/customer/cust-1'));
+    expect(name).toBe('Acme Holding');
+    expect(screen.getByLabelText('Landed')).toHaveTextContent('"en":"Saved"');
+  });
+
+  it('a posted invoice: the correction is not posted; the form says it was posted as SI-1, links it, and asks before it is left', async () => {
+    const client = fakeClient();
+    let n = 0;
+    const server = approvalServer(client, {
+      hold: () => false,
+      committed: (_n, p) => {
+        const no = `SI-${++n}`;
+        return result({
+          status: 'committed',
+          commandId: String(p.commandId),
+          events: [{ type: 'sales.invoice-posted', stream: `sales.invoice/c1:${no}`, data: {} }],
+          journalLines: [{ account: '1200', debit: '100.00', credit: '0' } as never],
+          numbers: [{ series: 'SI', number: no, preview: false }],
+        });
+      },
+    });
+    const { user, router } = open('/views/sales.invoice', client);
+    await user.type(await screen.findByRole('combobox', { name: /^Customer/ }), 'Test Customer One');
+    await user.click(await screen.findByRole('option', { name: /Test Customer One/ }));
+    if (screen.queryAllByLabelText(/^Description/).length === 0) await user.click(screen.getByRole('button', { name: 'Add line' }));
+    await user.type(screen.getAllByLabelText(/^Description/)[0]!, 'Consulting');
+    const price = async (text: string) => {
+      const field = screen.getAllByLabelText(/^Unit price/)[0]!;
+      await user.clear(field);
+      await user.type(field, text);
+      await user.tab();
+      await settle();
+    };
+    const postIt = async () => {
+      await user.click(await screen.findByRole('button', { name: label(POST) }));
+      await settle();
+    };
+    await price('100');
+    server.loseNextAnswer();
+    await postIt();
+    await price('120');
+
+    await postIt();
+
+    const prices = () => client.execute.mock.calls.map(([, p]) => String(((p as Record<string, unknown>).lines as Record<string, unknown>[])[0]!.unitPrice));
+    expect(prices(), 'only the first price was posted').toEqual(['100']);
+    const notice = await screen.findByText(/What you sent before was posted as SI-1\. Your changes since then were not\./);
+    expect(screen.getAllByLabelText(/^Unit price/)[0]).toHaveValue('120.00');
+    expect(router.state.location.pathname).toBe('/views/sales.invoice');
+
+    // Its link opens SI-1, but the form is not clean: leaving asks first.
+    await user.click(within(notice).getByRole('link', { name: 'Open SI-1' }));
+    const ask = await screen.findByRole('alertdialog', { name: 'Leave without posting?' });
+    await user.click(within(ask).getByRole('button', { name: 'Stay' }));
+    expect(router.state.location.pathname).toBe('/views/sales.invoice');
+    expect(screen.getAllByLabelText(/^Unit price/)[0]).toHaveValue('120.00');
+    await user.click(within(notice).getByRole('link', { name: 'Open SI-1' }));
+    await user.click(within(await screen.findByRole('alertdialog')).getByRole('button', { name: 'Leave' }));
+    await waitFor(() => expect(router.state.location.pathname).toBe('/records/sales-invoice/SI-1'));
+    expect(prices()).toEqual(['100']);
+  });
+});

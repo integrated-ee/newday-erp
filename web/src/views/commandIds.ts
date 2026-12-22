@@ -22,8 +22,8 @@ import { newId } from './formValues';
  * - after a commit, unbinds them: the next identical entry is a new one, with new ids;
  * - after a hold for approval, or no answer at all, keeps them bound.
  *
- * Other content after no answer is a second command, so a screen that posts documents first looks the unanswered one up
- * (`lookUpUnanswered`): committed, it is shown and nothing else is sent (review 2 of #871).
+ * Other content after no answer is a second command, so a screen that posts documents first looks every unanswered one
+ * up (`lookUpUnanswered`): one that committed is told, and nothing else is sent (reviews 2 and 3 of #871).
  *
  * `key` is any text that is equal exactly when the payloads are: usually `JSON.stringify` of the payload without its
  * ids (and with the reason, when the screen asks for one: a corrected reason alone is a new payload).
@@ -142,10 +142,11 @@ export class BoundIds<T> {
   }
 
   /**
-   * The payloads other than `key` whose execute went out with `sent` and was never answered (no answer, or only refusals
-   * of retries), not known to wait for approval and not looked up yet: what `lookUpUnanswered` looks up.
+   * The payloads other than `key` (all, without one) whose execute went out with `sent` and was never answered (no
+   * answer, or only refusals of retries), not known to wait for approval and not looked up yet: what `lookUpUnanswered`
+   * looks up.
    */
-  unanswered(key: string): { key: string; sent: unknown }[] {
+  unanswered(key?: string): { key: string; sent: unknown }[] {
     return [...this.#bound].filter(([k, b]) => k !== key && !b.held && !b.checked && b.sent !== undefined).map(([k, b]) => ({ key: k, sent: b.sent }));
   }
 
@@ -169,34 +170,49 @@ export function storedCommit(result: CommandResult): CommandResult {
   return { ...result, status: 'committed', numbers: result.numbers.map((n) => ({ ...n, preview: false })) };
 }
 
+/** An earlier send the lookup found committed: its payload's key, and that commit as its execute would have answered it. */
+export interface FoundSend {
+  key: string;
+  result: CommandResult;
+}
+
 /** What the lookup of payloads sent without an answer found (`lookUpUnanswered`). */
 export type UnansweredLookup =
-  /** One of them committed: that commit, as its execute would have answered it. Nothing else is to be sent. */
-  | { found: CommandResult }
-  /** None committed. `mayWait`: the keys of those that may still wait for a person's approval. */
-  | { mayWait: string[] };
+  /**
+   * The server refused a lookup before it reached the kernel, for access, a feature or a check that could not run now
+   * (`gatewayStatus`, a 503 `tenant.check-unavailable` among them): what became of that send is unknown, so nothing else
+   * is to be sent. The refusal says why.
+   */
+  | { refused: CommandResult }
+  /** `found`: the sends that committed; `mayWait`: the keys of the others, which may still wait for a person's approval. */
+  | { found: FoundSend[]; mayWait: string[] };
 
 /**
- * Before other content goes out after no answer (review 2 of #871): the unanswered payload may have been committed, and
- * the other content would then be a second document. Each one is simulated under its own ids (`simulate(sent)`), which
- * the server answers from what it keeps under them: a duplicate is a commit (`found`; its binding is settled), a rejected
- * approval (or ids used otherwise) spends its ids, and any other answer means nothing committed under them, although it
- * may wait for approval (a retry of what waits is simulated as any payload is): `mayWait`. The screen tells that with
- * the answer of what it sends next, and once that is accepted calls `check` for each. A lookup that fails throws: then
- * nothing is to be sent.
+ * Before other content goes out after no answer (reviews 2 and 3 of #871): an unanswered payload may have been committed,
+ * and the other content would then be a second document. Every one is simulated under its own ids (`simulate(sent)`),
+ * which the server answers from what it keeps under them: a duplicate is a commit (`found`), a rejected approval (or
+ * ids used otherwise) spends its ids, and any other answer of the kernel, a refusal by a rule included, means that
+ * nothing committed under them, although it may wait for approval (a retry of what waits is simulated as any payload
+ * is): `mayWait`. A payload the contract does not take (a 400 before the kernel) was refused so when it was sent too:
+ * nothing is kept under its ids, which are spent. Any other refusal before the kernel (`gatewayStatus`) tells nothing:
+ * the lookup stops with it (`refused`), and a lookup that fails throws; either way nothing is to be sent. The found ones
+ * are settled once every lookup has answered, so a lookup stopped part way finds them again. The screen tells what it
+ * found and what may wait, and once that is told, or accepted with what it sends next, calls `check` for each that may
+ * wait.
  */
-export async function lookUpUnanswered<T>(ids: BoundIds<T>, key: string, simulate: (sent: unknown) => Promise<CommandResult>): Promise<UnansweredLookup> {
+export async function lookUpUnanswered<T>(ids: BoundIds<T>, key: string | undefined, simulate: (sent: unknown) => Promise<CommandResult>): Promise<UnansweredLookup> {
+  const found: FoundSend[] = [];
   const mayWait: string[] = [];
   for (const earlier of ids.unanswered(key)) {
     const answer = await simulate(earlier.sent);
-    if (answer.duplicate === true && answer.status !== 'refused') {
-      ids.settle(earlier.key, 'committed');
-      return { found: storedCommit(answer) };
-    }
-    if (answer.status === 'refused' && spendsIds(answer.errors)) ids.spend(earlier.key);
+    if (answer.status === 'refused' && answer.gatewayStatus === 400) ids.spend(earlier.key);
+    else if (answer.status === 'refused' && answer.gatewayStatus !== undefined) return { refused: answer };
+    else if (answer.duplicate === true && answer.status !== 'refused') found.push({ key: earlier.key, result: storedCommit(answer) });
+    else if (answer.status === 'refused' && spendsIds(answer.errors)) ids.spend(earlier.key);
     else mayWait.push(earlier.key);
   }
-  return { mayWait };
+  for (const send of found) ids.settle(send.key, 'committed');
+  return { found, mayWait };
 }
 
 /** A screen's bound ids, kept for as long as the screen is open. */

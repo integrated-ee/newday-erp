@@ -720,6 +720,13 @@ export interface CommandResult {
    * Nothing ran again. A retry of what waits for approval is not a duplicate (review 2 of #871).
    */
   duplicate?: boolean;
+  /**
+   * The HTTP status of a refusal the server gave before the command reached the kernel (review 3 of #871): only the
+   * kernel's refusals are 422 (CommandGateway), so any other status is one of the gateway's checks, which run before the
+   * kernel looks at the command id: a payload the contract does not take (400), access or a feature (403, 404), or a
+   * check that could not run now (503, e.g. `tenant.check-unavailable`). Absent on the kernel's own answers.
+   */
+  gatewayStatus?: number;
   commandId: string;
   events: EventSummary[];
   journalLines: JournalLine[];

@@ -65,7 +65,9 @@ async function press({ user }: Opened) {
 const sentNotes = (o: Opened) => o.client.execute.mock.calls.map(([, p]) => String(p.note));
 
 describe('#812 other content after a lost answer (second review of #871, major 1)', () => {
-  it('the lost post was committed: the form shows it, says nothing new was done, and never posts the change', async () => {
+  // Third review of #871 (major): the change is not shown as done. The form says what the earlier send did and keeps the
+  // change, which was not sent.
+  it('the lost post was committed: the form says so, keeps the change, and never posts it unasked', async () => {
     const o = open(false);
     await type(o, 'Invoice for 100');
     o.server.loseNextAnswer();
@@ -78,8 +80,9 @@ describe('#812 other content after a lost answer (second review of #871, major 1
     expect(sentNotes(o), 'only the first content was executed').toEqual(['Invoice for 100']);
     const lookups = o.client.simulate.mock.calls.filter(([, p]) => p.commandId === o.client.execute.mock.calls[0]![1].commandId && p.note === 'Invoice for 100');
     expect(lookups.length, 'the lost payload is simulated under its own id').toBeGreaterThan(0);
-    expect(await screen.findByText('PR-Invoice for 100')).toBeInTheDocument();
-    expect(screen.getByText('Already done by an earlier send; nothing new was done.')).toBeInTheDocument();
+    expect(await screen.findByText('What you sent before was saved as PR-Invoice for 100. Your changes since then were not.')).toBeInTheDocument();
+    expect(note()).toHaveValue('Invoice for 100, ref 7');
+    expect(screen.queryByText(/nothing new was done/)).not.toBeInTheDocument();
     expect(screen.queryByText(/may still wait for approval/)).not.toBeInTheDocument();
   });
 
