@@ -377,6 +377,7 @@ internal sealed class LengthsModule((string Code, int Months, DateOnly From)[] v
 
     public void Register(IModuleBuilder builder) => builder
         .Provide(TaxReturnSlots.Definitions, new Definitions(versions, omitsPairs))
+        .Provide(TaxReturnSlots.Format, new Formats())
         .Provide(TaxReturnSlots.Settlement, new Setups(versions));
 
     private static Dictionary<string, string> Labels(string text) => new(StringComparer.Ordinal) { ["en"] = text, ["et"] = text };
@@ -399,6 +400,12 @@ internal sealed class LengthsModule((string Code, int Months, DateOnly From)[] v
                     ? [new TaxReturnAnnexDefinition("SALES", Labels("SALES"), Finance.TaxDirection.Sales, Rules, 0m, null, false, null, InternalPairs: TaxReturnInternalPairs.Omit)]
                     : [])),
         ];
+    }
+
+    private sealed class Formats : IChainedProvider<TaxReturnFormatRequest, ITaxReturnFormat?>
+    {
+        public ITaxReturnFormat? Provide(TaxReturnFormatRequest request, ITaxReturnFormat? previous, IReadContext reads) =>
+            request.Code == TestReturnModule.FormatCode ? new TestJsonFormat() : previous;
     }
 
     private sealed class Setups((string Code, int Months, DateOnly From)[] versions) : IChainedProvider<TaxSettlementRequest, TaxSettlementSetup?>
