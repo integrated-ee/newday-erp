@@ -13,6 +13,7 @@ internal static class SalesOrderHandlers
 {
     public static Decision Create(CreateSalesOrder c, IReadContext reads)
     {
+        OrderRules.PrefetchOrder(SalesStreams.Customer(reads.Context.Company, c.CustomerId), c.LocationCode, (c.Lines ?? []).Select(l => l?.ItemNo), reads);
         if (OrderRules.AccountingCurrency(reads) is not { } accounting)
         {
             return Decision.Refuse(OrderRules.CompanyNotFound());

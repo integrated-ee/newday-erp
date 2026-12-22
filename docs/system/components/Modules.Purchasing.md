@@ -234,3 +234,15 @@ Spec [list-usability-2 section 7](../../specs/list-usability-2.md). `purchasing.
 (v3) displays in that order and folds its word keys; the `vendorName` sorts of `purchasing.invoice-list` (v3) and
 `purchasing.credit-memo-list` (v3) are collated; `purchasing.invoice-lookup` and `purchasing.credit-memo-lookup` (v2)
 fold their word keys.
+
+## Global search (#122)
+
+Spec [global-search](../../specs/global-search.md). The module declares the search source `vendor` (`PurchaseReads.VendorCard`, list index
+`search.vendor`, see [Kernel](Kernel.md#search-indexes-122)). A hit's title is the name and its detail the number and the
+registration number (`V-0001 · 10000001`). It is found by its number (whole, from its start or from a later word start) and, as
+personal terms, by name, registration number, VAT number and e-mail. A registration or VAT number typed whole, in any
+spelling `PartyDetails.Key` treats as the same, is also read from the party number index (`purchasing.vendor-number-index`), which
+holds no natural person's numbers; a natural person is found by theirs through the three-character group of the text; the source declares
+`PersonalTerms` for it. An erased vendor
+is found by nothing. Raise `VendorSearchVersion` when the card changes.
+Proved with the customers in `NewDay.Modules.Sales.Tests` (`PartySearchTests`, `PartySearchPropertyTests`).

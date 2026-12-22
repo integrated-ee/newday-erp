@@ -1,3 +1,4 @@
+using System.Data.Common;
 using System.Globalization;
 using System.Net;
 using System.Net.Sockets;
@@ -90,6 +91,43 @@ public sealed class LocalTarget : DemoTarget, IAsyncDisposable
         return hosts.Length > 0 && hosts.All(IsLoopback);
     }
 
+    /// <summary>
+    /// The connection string of the embedded host with Npgsql's automatic statement preparation on
+    /// (https://www.npgsql.org/doc/prepare.html): a statement text used <see cref="AutoPrepareMinUsages"/> times on a
+    /// connection is prepared on the server, so a run that sends the same few hundred texts a million times parses and plans
+    /// each once per connection. Only here, not in the host: Npgsql has it off by default, and production is to run behind
+    /// PgBouncer in transaction mode (docs/design/platform.md), where a prepared statement belongs to a server connection the
+    /// client does not keep, so turning it on there is a decision of its own. This target talks to a local PostgreSQL
+    /// directly. It changes how a statement is sent, never what it answers. A connection string that names
+    /// <c>Max Auto Prepare</c> itself is returned as it is, so <c>Max Auto Prepare=0</c> keeps it off; one that names only
+    /// <c>Auto Prepare Min Usages</c> keeps that number.
+    /// </summary>
+    /// <param name="connectionString">The connection string given.</param>
+    internal static string WithAutomaticPreparation(string connectionString)
+    {
+        // The plain builder holds only the keywords the string has; Npgsql's answers for every keyword it knows.
+        var given = new DbConnectionStringBuilder { ConnectionString = connectionString };
+        bool Names(string keyword) => given.Keys.Cast<string>().Any(k => string.Equals(k.Replace(" ", "", StringComparison.Ordinal), keyword, StringComparison.OrdinalIgnoreCase));
+        if (Names(nameof(NpgsqlConnectionStringBuilder.MaxAutoPrepare)))
+        {
+            return connectionString;
+        }
+
+        var builder = new NpgsqlConnectionStringBuilder(connectionString) { MaxAutoPrepare = MaxAutoPrepare };
+        if (!Names(nameof(NpgsqlConnectionStringBuilder.AutoPrepareMinUsages)))
+        {
+            builder.AutoPrepareMinUsages = AutoPrepareMinUsages;
+        }
+
+        return builder.ConnectionString;
+    }
+
+    /// <summary>The statements kept prepared per connection, least recently used out: more than the kernel and the modules send.</summary>
+    private const int MaxAutoPrepare = 200;
+
+    /// <summary>The uses after which a statement is prepared: at once on its second.</summary>
+    private const int AutoPrepareMinUsages = 2;
+
     private static bool IsLoopback(string host)
     {
         if (host.StartsWith('/'))
@@ -151,7 +189,7 @@ public sealed class LocalTarget : DemoTarget, IAsyncDisposable
             _host ??= ServerApp.Build(
                 [
                     "--environment=Development",
-                    $"--ConnectionStrings:{NewDayHost.DatabaseName}={_connectionString}",
+                    $"--ConnectionStrings:{NewDayHost.DatabaseName}={WithAutomaticPreparation(_connectionString)}",
                     .. _hostArguments,
                 ],
                 new KernelClock(Clock));

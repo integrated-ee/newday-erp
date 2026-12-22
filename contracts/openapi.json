@@ -2,7 +2,7 @@
   "openapi": "3.1.0",
   "info": {
     "title": "New Day ERP",
-    "version": "sha256:5b02effb832ddcd6",
+    "version": "sha256:1d20d721ec10cdc3",
     "description": "Every state change is a typed command. Each command can be simulated before it is executed; both return the same result shape."
   },
   "paths": {
@@ -40574,6 +40574,190 @@
         }
       }
     },
+    "/commands/sales.discard-invoice-draft": {
+      "post": {
+        "operationId": "sales_discard_invoice_draft",
+        "summary": "Discard invoice draft",
+        "description": "Discard invoice draft. Executes and commits the command.",
+        "tags": [
+          "sales"
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/sales.discard-invoice-draft"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Executed (or the stored result of an earlier execution with the same commandId).",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/CommandResult"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "The input is not valid JSON or does not match the schema (contract.invalid-payload), or names an unknown command in a plan.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Not signed in (auth.unauthenticated).",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "The caller may not use the command.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "No such command (contract.unknown-command).",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Refused: the result carries the typed errors; nothing was committed.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/CommandResult"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "No kernel is configured (contract.kernel-unavailable).",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/commands/sales.discard-invoice-draft/simulate": {
+      "post": {
+        "operationId": "sales_discard_invoice_draft_simulate",
+        "summary": "Discard invoice draft (simulate)",
+        "description": "Simulates the command: the same result an execution would give now. Nothing is written; numbers are previewed, not consumed.",
+        "tags": [
+          "sales"
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/sales.discard-invoice-draft"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Simulated; nothing was written.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/CommandResult"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "The input is not valid JSON or does not match the schema (contract.invalid-payload), or names an unknown command in a plan.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Not signed in (auth.unauthenticated).",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "The caller may not use the command.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "No such command (contract.unknown-command).",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Refused: the result carries the typed errors; nothing was committed.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/CommandResult"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "No kernel is configured (contract.kernel-unavailable).",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/commands/sales.expire-quote": {
       "post": {
         "operationId": "sales_expire_quote",
@@ -43082,6 +43266,190 @@
             "application/json": {
               "schema": {
                 "$ref": "#/components/schemas/sales.revise-quote"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Simulated; nothing was written.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/CommandResult"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "The input is not valid JSON or does not match the schema (contract.invalid-payload), or names an unknown command in a plan.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Not signed in (auth.unauthenticated).",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "The caller may not use the command.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "No such command (contract.unknown-command).",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Refused: the result carries the typed errors; nothing was committed.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/CommandResult"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "No kernel is configured (contract.kernel-unavailable).",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/commands/sales.save-invoice-draft": {
+      "post": {
+        "operationId": "sales_save_invoice_draft",
+        "summary": "Save invoice draft",
+        "description": "Save invoice draft. Executes and commits the command.",
+        "tags": [
+          "sales"
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/sales.save-invoice-draft"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Executed (or the stored result of an earlier execution with the same commandId).",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/CommandResult"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "The input is not valid JSON or does not match the schema (contract.invalid-payload), or names an unknown command in a plan.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Not signed in (auth.unauthenticated).",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "The caller may not use the command.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "No such command (contract.unknown-command).",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Refused: the result carries the typed errors; nothing was committed.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/CommandResult"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "No kernel is configured (contract.kernel-unavailable).",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/commands/sales.save-invoice-draft/simulate": {
+      "post": {
+        "operationId": "sales_save_invoice_draft_simulate",
+        "summary": "Save invoice draft (simulate)",
+        "description": "Simulates the command: the same result an execution would give now. Nothing is written; numbers are previewed, not consumed.",
+        "tags": [
+          "sales"
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/sales.save-invoice-draft"
               }
             }
           }
@@ -52585,6 +52953,97 @@
         }
       }
     },
+    "/search": {
+      "get": {
+        "operationId": "search",
+        "summary": "Search records",
+        "description": "Finds records of the caller's company by number, code or name over every record type the UI metadata's records mark searchable: per record type the best hits (exact, then prefix, then word) with the id GET /records/{entity}/{id} takes, a title and a detail; more is true when the type may hold more hits than shown. A type with no hits and more true was not searched to the end, and the record may exist. A longer text alone does not help: names, e-mail addresses and personal codes are looked up by their first three characters. Another word of the name, the record's whole number, a legal person's whole registration or VAT number, or the type's list with the same q, read to its last page, can find it (the list does not search e-mail addresses). A type without a group has no match. The answer is not paged.",
+        "tags": [
+          "read"
+        ],
+        "parameters": [
+          {
+            "name": "q",
+            "in": "query",
+            "required": true,
+            "description": "Search text, 2 to 100 characters: a number, a code, or the start of a name or of a word in it. Case and accents do not matter.",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "types",
+            "in": "query",
+            "required": false,
+            "description": "Record types to search, separated by commas, e.g. customer,vendor; without it every type you may search. Searchable: customer, vendor.",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "limit",
+            "in": "query",
+            "required": false,
+            "description": "Hits per record type, 1 to 20 (default 5).",
+            "schema": {
+              "type": "integer"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Search records.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SearchResponse"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "The text is too short or too long (search.query-too-short, search.query-too-long), a type the caller cannot search (search.unknown-type), a bad limit (query.invalid-paging), a parameter given twice (query.repeated-filter) or not known (query.unknown-filter), or no company named (auth.company-required).",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Not signed in (auth.unauthenticated).",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "The caller may not read the books of this company (auth.not-permitted).",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "No kernel is configured on this server (read.not-available).",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/views": {
       "get": {
         "operationId": "list_views",
@@ -58414,6 +58873,227 @@
         ],
         "additionalProperties": false
       },
+      "SearchResponse": {
+        "type": "object",
+        "properties": {
+          "groups": {
+            "title": "Groups",
+            "type": "array",
+            "items": {
+              "type": "object",
+              "properties": {
+                "entity": {
+                  "title": "Entity",
+                  "type": "string",
+                  "x-labels": {
+                    "en": "Entity"
+                  }
+                },
+                "hits": {
+                  "title": "Hits",
+                  "type": "array",
+                  "items": {
+                    "type": "object",
+                    "properties": {
+                      "id": {
+                        "title": "Id",
+                        "type": "string",
+                        "x-labels": {
+                          "en": "Id"
+                        }
+                      },
+                      "title": {
+                        "title": "Title",
+                        "type": "string",
+                        "x-labels": {
+                          "en": "Title"
+                        }
+                      },
+                      "detail": {
+                        "title": "Detail",
+                        "type": [
+                          "string",
+                          "null"
+                        ],
+                        "x-labels": {
+                          "en": "Detail"
+                        }
+                      },
+                      "match": {
+                        "title": "Match",
+                        "enum": [
+                          "exact",
+                          "prefix",
+                          "word"
+                        ],
+                        "x-labels": {
+                          "en": "Match"
+                        }
+                      }
+                    },
+                    "required": [
+                      "id",
+                      "title",
+                      "detail",
+                      "match"
+                    ],
+                    "additionalProperties": false
+                  },
+                  "x-labels": {
+                    "en": "Hits"
+                  }
+                },
+                "more": {
+                  "title": "More",
+                  "type": "boolean",
+                  "x-labels": {
+                    "en": "More"
+                  }
+                }
+              },
+              "required": [
+                "entity",
+                "hits",
+                "more"
+              ],
+              "additionalProperties": false
+            },
+            "x-labels": {
+              "en": "Groups"
+            }
+          }
+        },
+        "required": [
+          "groups"
+        ],
+        "additionalProperties": false
+      },
+      "SearchGroup": {
+        "type": "object",
+        "properties": {
+          "entity": {
+            "title": "Entity",
+            "type": "string",
+            "x-labels": {
+              "en": "Entity"
+            }
+          },
+          "hits": {
+            "title": "Hits",
+            "type": "array",
+            "items": {
+              "type": "object",
+              "properties": {
+                "id": {
+                  "title": "Id",
+                  "type": "string",
+                  "x-labels": {
+                    "en": "Id"
+                  }
+                },
+                "title": {
+                  "title": "Title",
+                  "type": "string",
+                  "x-labels": {
+                    "en": "Title"
+                  }
+                },
+                "detail": {
+                  "title": "Detail",
+                  "type": [
+                    "string",
+                    "null"
+                  ],
+                  "x-labels": {
+                    "en": "Detail"
+                  }
+                },
+                "match": {
+                  "title": "Match",
+                  "enum": [
+                    "exact",
+                    "prefix",
+                    "word"
+                  ],
+                  "x-labels": {
+                    "en": "Match"
+                  }
+                }
+              },
+              "required": [
+                "id",
+                "title",
+                "detail",
+                "match"
+              ],
+              "additionalProperties": false
+            },
+            "x-labels": {
+              "en": "Hits"
+            }
+          },
+          "more": {
+            "title": "More",
+            "type": "boolean",
+            "x-labels": {
+              "en": "More"
+            }
+          }
+        },
+        "required": [
+          "entity",
+          "hits",
+          "more"
+        ],
+        "additionalProperties": false
+      },
+      "SearchHit": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "title": "Id",
+            "type": "string",
+            "x-labels": {
+              "en": "Id"
+            }
+          },
+          "title": {
+            "title": "Title",
+            "type": "string",
+            "x-labels": {
+              "en": "Title"
+            }
+          },
+          "detail": {
+            "title": "Detail",
+            "type": [
+              "string",
+              "null"
+            ],
+            "x-labels": {
+              "en": "Detail"
+            }
+          },
+          "match": {
+            "title": "Match",
+            "enum": [
+              "exact",
+              "prefix",
+              "word"
+            ],
+            "x-labels": {
+              "en": "Match"
+            }
+          }
+        },
+        "required": [
+          "id",
+          "title",
+          "detail",
+          "match"
+        ],
+        "additionalProperties": false
+      },
       "QueueItemResponse": {
         "type": "object",
         "properties": {
@@ -58686,6 +59366,7 @@
                     "routing",
                     "sales-credit-memo",
                     "sales-invoice",
+                    "sales-invoice-draft",
                     "sales-order",
                     "sales-quote",
                     "sales-return",
@@ -81839,6 +82520,73 @@
           "et": "Lükka pakkumine tagasi"
         }
       },
+      "sales.discard-invoice-draft": {
+        "title": "Discard invoice draft",
+        "x-contract": "sales.discard-invoice-draft",
+        "x-module": "sales",
+        "type": "object",
+        "properties": {
+          "draftId": {
+            "title": "Draft",
+            "description": "The draft to discard.",
+            "type": "string",
+            "format": "uuid",
+            "x-reference": "sales-invoice-draft",
+            "x-labels": {
+              "en": "Draft",
+              "et": "Mustand"
+            },
+            "x-hints": {
+              "en": "The draft to discard.",
+              "et": "Mustand, millest loobutakse."
+            }
+          },
+          "draftVersion": {
+            "title": "Draft version",
+            "description": "The version the draft's record read returned; required.",
+            "type": [
+              "integer",
+              "null"
+            ],
+            "default": null,
+            "x-labels": {
+              "en": "Draft version",
+              "et": "Mustandi versioon"
+            },
+            "x-hints": {
+              "en": "The version the draft's record read returned; required.",
+              "et": "Versioon, mille mustandi kirje lugemine andis; kohustuslik."
+            },
+            "x-ui": {
+              "hidden": true
+            }
+          },
+          "commandId": {
+            "title": "Command id",
+            "description": "Idempotency key: a new UUID for each intent, reused unchanged when the same command is retried.",
+            "type": "string",
+            "format": "uuid",
+            "x-labels": {
+              "en": "Command id"
+            },
+            "x-hints": {
+              "en": "Idempotency key: a new UUID for each intent, reused unchanged when the same command is retried."
+            }
+          },
+          "provenance": {
+            "$ref": "#/components/schemas/Provenance"
+          }
+        },
+        "required": [
+          "draftId",
+          "commandId"
+        ],
+        "additionalProperties": false,
+        "x-labels": {
+          "en": "Discard invoice draft",
+          "et": "Loobu arve mustandist"
+        }
+      },
       "sales.expire-quote": {
         "title": "Expire quote",
         "x-contract": "sales.expire-quote",
@@ -82489,6 +83237,48 @@
             "x-hints": {
               "en": "The number the invoice was issued under elsewhere (e.g. in the system it is migrated from); unique in the company. Left empty, the invoice is issued under its own number.",
               "et": "Number, millega arve on mujal väljastatud (nt süsteemis, kust see üle tuuakse); ettevõttes unikaalne. Tühjaks jättes väljastatakse arve tema enda numbriga."
+            }
+          },
+          "draftId": {
+            "title": "Draft",
+            "description": "The invoice draft this posting closes; optional.",
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "uuid",
+            "default": null,
+            "x-reference": "sales-invoice-draft",
+            "x-labels": {
+              "en": "Draft",
+              "et": "Mustand"
+            },
+            "x-hints": {
+              "en": "The invoice draft this posting closes; optional.",
+              "et": "Arve mustand, mille see kinnitamine sulgeb; valikuline."
+            },
+            "x-ui": {
+              "hidden": true
+            }
+          },
+          "draftVersion": {
+            "title": "Draft version",
+            "description": "The version the draft's record read returned; required with the draft.",
+            "type": [
+              "integer",
+              "null"
+            ],
+            "default": null,
+            "x-labels": {
+              "en": "Draft version",
+              "et": "Mustandi versioon"
+            },
+            "x-hints": {
+              "en": "The version the draft's record read returned; required with the draft.",
+              "et": "Versioon, mille mustandi kirje lugemine andis; mustandi korral kohustuslik."
+            },
+            "x-ui": {
+              "hidden": true
             }
           },
           "commandId": {
@@ -83409,6 +84199,384 @@
         "x-labels": {
           "en": "Revise quote",
           "et": "Koosta pakkumisest uus versioon"
+        }
+      },
+      "sales.save-invoice-draft": {
+        "title": "Save invoice draft",
+        "x-contract": "sales.save-invoice-draft",
+        "x-module": "sales",
+        "type": "object",
+        "properties": {
+          "customerId": {
+            "title": "Customer",
+            "type": "string",
+            "format": "uuid",
+            "x-reference": "customer",
+            "x-labels": {
+              "en": "Customer",
+              "et": "Klient"
+            }
+          },
+          "lines": {
+            "title": "Lines",
+            "type": [
+              "array",
+              "null"
+            ],
+            "items": {
+              "type": "object",
+              "properties": {
+                "description": {
+                  "title": "Description",
+                  "type": [
+                    "string",
+                    "null"
+                  ],
+                  "default": null,
+                  "x-labels": {
+                    "en": "Description",
+                    "et": "Kirjeldus"
+                  }
+                },
+                "quantity": {
+                  "title": "Quantity",
+                  "type": [
+                    "number",
+                    "null"
+                  ],
+                  "default": null,
+                  "multipleOf": 0.000001,
+                  "x-scale": 6,
+                  "x-labels": {
+                    "en": "Quantity",
+                    "et": "Kogus"
+                  }
+                },
+                "unitPrice": {
+                  "title": "Unit price",
+                  "type": [
+                    "number",
+                    "null"
+                  ],
+                  "default": null,
+                  "multipleOf": 0.000001,
+                  "x-scale": 6,
+                  "x-labels": {
+                    "en": "Unit price",
+                    "et": "Ühikuhind"
+                  },
+                  "x-money": true,
+                  "x-currency-field": "currency"
+                },
+                "productGroup": {
+                  "title": "Product posting group",
+                  "type": [
+                    "string",
+                    "null"
+                  ],
+                  "default": null,
+                  "x-reference": "product-posting-group",
+                  "x-labels": {
+                    "en": "Product posting group",
+                    "et": "Toote konteerimisgrupp"
+                  }
+                },
+                "taxCategory": {
+                  "title": "Tax category",
+                  "description": "Left empty, the product posting group's default for this customer.",
+                  "type": [
+                    "string",
+                    "null"
+                  ],
+                  "default": null,
+                  "x-reference": "tax-category",
+                  "x-labels": {
+                    "en": "Tax category",
+                    "et": "Maksukategooria"
+                  },
+                  "x-hints": {
+                    "en": "Left empty, the product posting group's default for this customer.",
+                    "et": "Tühjaks jättes toote konteerimisgrupi vaikimisi kategooria selle kliendi jaoks."
+                  }
+                },
+                "dimensions": {
+                  "title": "Dimensions",
+                  "type": [
+                    "array",
+                    "null"
+                  ],
+                  "items": {
+                    "type": "object",
+                    "properties": {
+                      "dimension": {
+                        "title": "Dimension",
+                        "type": "string",
+                        "x-labels": {
+                          "en": "Dimension",
+                          "et": "Dimensioon"
+                        }
+                      },
+                      "value": {
+                        "title": "Value",
+                        "type": "string",
+                        "x-labels": {
+                          "en": "Value",
+                          "et": "Väärtus"
+                        }
+                      }
+                    },
+                    "required": [
+                      "dimension",
+                      "value"
+                    ],
+                    "additionalProperties": false
+                  },
+                  "default": null,
+                  "x-labels": {
+                    "en": "Dimensions",
+                    "et": "Dimensioonid"
+                  }
+                },
+                "shipmentNo": {
+                  "title": "Shipment no.",
+                  "type": [
+                    "string",
+                    "null"
+                  ],
+                  "default": null,
+                  "x-reference": "sales-shipment-to-invoice",
+                  "x-labels": {
+                    "en": "Shipment no.",
+                    "et": "Lähetuse nr"
+                  },
+                  "x-ui": {
+                    "importance": "tertiary"
+                  }
+                },
+                "shipmentLineNo": {
+                  "title": "Shipment line no.",
+                  "type": [
+                    "integer",
+                    "null"
+                  ],
+                  "default": null,
+                  "x-reference": "sales-shipment-line-to-invoice",
+                  "x-labels": {
+                    "en": "Shipment line no.",
+                    "et": "Lähetuse rea nr"
+                  },
+                  "x-ui": {
+                    "importance": "tertiary"
+                  }
+                },
+                "supplyDate": {
+                  "title": "Supply date",
+                  "type": [
+                    "string",
+                    "null"
+                  ],
+                  "format": "date",
+                  "default": null,
+                  "x-labels": {
+                    "en": "Supply date",
+                    "et": "Tarne kuupäev"
+                  },
+                  "x-ui": {
+                    "importance": "tertiary"
+                  }
+                }
+              },
+              "additionalProperties": false
+            },
+            "default": null,
+            "x-labels": {
+              "en": "Lines",
+              "et": "Read"
+            }
+          },
+          "postingDate": {
+            "title": "Posting date",
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "date",
+            "default": null,
+            "x-labels": {
+              "en": "Posting date",
+              "et": "Kande kuupäev"
+            }
+          },
+          "documentDate": {
+            "title": "Document date",
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "date",
+            "default": null,
+            "x-labels": {
+              "en": "Document date",
+              "et": "Dokumendi kuupäev"
+            }
+          },
+          "supplyDate": {
+            "title": "Supply date",
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "date",
+            "default": null,
+            "x-labels": {
+              "en": "Supply date",
+              "et": "Tarne kuupäev"
+            }
+          },
+          "dueDate": {
+            "title": "Due date",
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "date",
+            "default": null,
+            "x-labels": {
+              "en": "Due date",
+              "et": "Maksetähtaeg"
+            }
+          },
+          "currency": {
+            "title": "Currency",
+            "type": [
+              "string",
+              "null"
+            ],
+            "default": null,
+            "x-labels": {
+              "en": "Currency",
+              "et": "Valuuta"
+            }
+          },
+          "reference": {
+            "title": "Reference",
+            "type": [
+              "string",
+              "null"
+            ],
+            "default": null,
+            "x-labels": {
+              "en": "Reference",
+              "et": "Viide"
+            }
+          },
+          "quoteId": {
+            "title": "Quote",
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "uuid",
+            "default": null,
+            "x-reference": "sales-quote",
+            "x-labels": {
+              "en": "Quote",
+              "et": "Pakkumine"
+            }
+          },
+          "custom": {
+            "title": "Custom fields",
+            "type": [
+              "object",
+              "null"
+            ],
+            "properties": {},
+            "additionalProperties": false,
+            "x-custom-fields": "sales-invoice",
+            "default": null,
+            "x-labels": {
+              "en": "Custom fields",
+              "et": "Lisaväljad"
+            }
+          },
+          "issuedNo": {
+            "title": "Issued no.",
+            "type": [
+              "string",
+              "null"
+            ],
+            "default": null,
+            "x-labels": {
+              "en": "Issued no.",
+              "et": "Väljastatud nr"
+            }
+          },
+          "draftId": {
+            "title": "Draft",
+            "description": "The draft to change. Left empty, a new draft is saved.",
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "uuid",
+            "default": null,
+            "x-reference": "sales-invoice-draft",
+            "x-labels": {
+              "en": "Draft",
+              "et": "Mustand"
+            },
+            "x-hints": {
+              "en": "The draft to change. Left empty, a new draft is saved.",
+              "et": "Muudetav mustand. Tühjaks jättes salvestatakse uus mustand."
+            },
+            "x-ui": {
+              "hidden": true
+            }
+          },
+          "draftVersion": {
+            "title": "Draft version",
+            "description": "The version the draft's record read returned; required with the draft.",
+            "type": [
+              "integer",
+              "null"
+            ],
+            "default": null,
+            "x-labels": {
+              "en": "Draft version",
+              "et": "Mustandi versioon"
+            },
+            "x-hints": {
+              "en": "The version the draft's record read returned; required with the draft.",
+              "et": "Versioon, mille mustandi kirje lugemine andis; mustandi korral kohustuslik."
+            },
+            "x-ui": {
+              "hidden": true
+            }
+          },
+          "commandId": {
+            "title": "Command id",
+            "description": "Idempotency key: a new UUID for each intent, reused unchanged when the same command is retried.",
+            "type": "string",
+            "format": "uuid",
+            "x-labels": {
+              "en": "Command id"
+            },
+            "x-hints": {
+              "en": "Idempotency key: a new UUID for each intent, reused unchanged when the same command is retried."
+            }
+          },
+          "provenance": {
+            "$ref": "#/components/schemas/Provenance"
+          }
+        },
+        "required": [
+          "customerId",
+          "commandId"
+        ],
+        "additionalProperties": false,
+        "x-labels": {
+          "en": "Save invoice draft",
+          "et": "Salvesta arve mustand"
         }
       },
       "sales.unmark-internal-correction": {

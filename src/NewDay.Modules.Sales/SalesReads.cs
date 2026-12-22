@@ -6,7 +6,8 @@ namespace NewDay.Modules.Sales;
 
 /// <summary>
 /// The sales module's read surface (ADR 0008): customer, invoice and credit memo records, their lists,
-/// lookups, the customer balances read model and the designed views. Reads only.
+/// lookups, the customer balances read model and the designed views; the invoice drafts' in <see cref="InvoiceDraftReads"/>.
+/// Reads only.
 /// </summary>
 internal static class SalesReads
 {
@@ -24,6 +25,9 @@ internal static class SalesReads
     /// Version 2 (spec slice-4/parties decision 8): the option's detail and search keys have the customer's number.
     /// </summary>
     private const int CustomerLookupVersion = 3;
+
+    /// <summary>The version of the customer's search card (<see cref="CustomerCard"/>): raise it when the card changes, so the index <c>search.customer</c> is built again.</summary>
+    private const int CustomerSearchVersion = 1;
 
     /// <summary>
     /// Invoices by posting date, then number in number order (read descending: newest first); per company, per customer
@@ -69,6 +73,21 @@ internal static class SalesReads
     /// <summary>The order of the customer list without <c>sort</c>: by name.</summary>
     private static readonly QuerySort ByName = new("name", Descending: false);
 
+    /// <summary>
+    /// The customer in the global search (docs/specs/global-search.md, section 1): found by its number and, as personal
+    /// terms, by name, registration number, VAT number and e-mail.
+    /// </summary>
+    private static SearchCard CustomerCard(CustomerState c) => new(
+        c.Name,
+        string.Join(" · ", new[] { c.Number, c.RegistrationNumber }.Where(t => !string.IsNullOrWhiteSpace(t))) is { Length: > 0 } detail ? detail : null,
+        [
+            new(c.Number ?? "", SearchTermKind.Code),
+            new(c.Name, SearchTermKind.Name, Personal: true),
+            new(c.RegistrationNumber ?? "", SearchTermKind.Code, Personal: true),
+            new(c.VatNumber ?? "", SearchTermKind.Code, Personal: true),
+            new(c.Email ?? "", SearchTermKind.Code, Personal: true),
+        ]);
+
     internal static IModuleBuilder Register(IModuleBuilder builder)
     {
         builder
@@ -100,6 +119,11 @@ internal static class SalesReads
                 CreditMemoLookupVersion,
                 SalesStreams.CreditMemoCategory,
                 (stream, s) => Reversible(s) ? ListKeys.PersonalLookup(ListKeys.Company(stream), ListKeys.Number(s.CreditMemo.No), CreditMemoOption(s)) : [])
+            .Search(SearchDefinition.For<CustomerState>(SalesReadNames.Customer, SalesStreams.CustomerCategory, CustomerSearchVersion, (_, c) => CustomerCard(c)) with
+            {
+                PersonalTerms = true,
+                Exact = (scope, text, cancellationToken) => PartyNumberIndex.FindAsync(SalesStreams.CustomerNumberIndexCategory, scope, text, SalesStreams.Customer, cancellationToken),
+            })
             .RecordRead(RecordReadDefinition.For<CustomerView>(SalesReadNames.Customer, SalesStreams.CustomerCategory, ReadCustomerAsync) with
             {
                 GuidIds = true, // The read parses the id as a GUID and keys it in "D" format (#745).
@@ -210,6 +234,7 @@ internal static class SalesReads
             .Lookup(new LookupDefinition(SalesReadNames.Customer, CustomerLookupAsync))
             .Lookup(new LookupDefinition(SalesReadNames.Invoice, InvoiceLookupAsync))
             .Lookup(new LookupDefinition(SalesReadNames.CreditMemo, CreditMemoLookupAsync));
+        InvoiceDraftReads.Register(builder);
         foreach (var view in SalesViews.All)
         {
             builder.View(view);

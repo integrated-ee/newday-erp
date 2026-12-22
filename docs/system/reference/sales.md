@@ -11,11 +11,13 @@
 | `customer.reject-vat-treatment` | Reject VAT treatment / Lükka käibemaksukohtlemine tagasi | `customerId`, `expectedVersion`?, `commandId` |
 | `customer.restore-version` | Restore customer version / Taasta kliendi versioon | `customerId`, `version`, `expectedVersion`?, `commandId` |
 | `customer.update` | Change customer / Muuda klienti | `customerId`, `name`?, `postingGroup`?, `paymentTermsDays`?, `registrationNumber`?, `vatNumber`?, `address`?, `expectedVersion`?, `vatTreatment`?, `email`?, `phone`?, `contactName`?, `postalCode`?, `city`?, `countryCode`?, `languageCode`?, `blocked`?, `custom`?, `naturalPerson`?, `commandId` |
+| `sales.discard-invoice-draft` | Discard invoice draft / Loobu arve mustandist | `draftId`, `draftVersion`?, `commandId` |
 | `sales.mark-internal-correction` | Mark as internal correction / Märgi sisemiseks parandukseks | `creditMemoNo`, `commandId` |
 | `sales.post-credit-memo` | Post credit memo / Kinnita kreeditarve | `invoiceNo`, `postingDate`, `documentDate`?, `reason`?, `issuedNo`?, `lines`?, `commandId` |
-| `sales.post-invoice` | Post sales invoice / Kinnita müügiarve | `customerId`, `postingDate`, `lines`, `documentDate`?, `supplyDate`?, `dueDate`?, `currency`?, `reference`?, `quoteId`?, `custom`?, `issuedNo`?, `commandId` |
+| `sales.post-invoice` | Post sales invoice / Kinnita müügiarve | `customerId`, `postingDate`, `lines`, `documentDate`?, `supplyDate`?, `dueDate`?, `currency`?, `reference`?, `quoteId`?, `custom`?, `issuedNo`?, `draftId`?, `draftVersion`?, `commandId` |
 | `sales.post-standalone-credit-memo` | Post credit memo with lines / Kinnita kreeditarve ridadega | `customerId`, `postingDate`, `originalInvoiceNo`, `lines`, `documentDate`?, `originalInvoiceDate`?, `currency`?, `reason`?, `issuedNo`?, `commandId` |
 | `sales.reverse-credit-memo` | Reverse credit memo / Tühista kreeditarve | `creditMemoNo`, `postingDate`, `commandId` |
+| `sales.save-invoice-draft` | Save invoice draft / Salvesta arve mustand | `customerId`, `lines`?, `postingDate`?, `documentDate`?, `supplyDate`?, `dueDate`?, `currency`?, `reference`?, `quoteId`?, `custom`?, `issuedNo`?, `draftId`?, `draftVersion`?, `commandId` |
 | `sales.unmark-internal-correction` | Unmark internal correction / Eemalda sisemise paranduse märge | `creditMemoNo`, `commandId` |
 
 ## Events
@@ -28,4 +30,7 @@
 | `sales.internal-correction-unmarked` | Sales internal correction unmarked / Sisemise paranduse märge eemaldatud | `creditMemoNo`, `invoiceNo`, `version` |
 | `sales.invoice-credit-reversed` | Sales invoice credit reversed / Müügiarve kreeditarve tühistatud | `invoiceNo`, `creditMemoNo` |
 | `sales.invoice-credited` | Sales invoice credited / Müügiarvele kreeditarve tehtud | `invoiceNo`, `creditMemoNo`, `lines`? |
+| `sales.invoice-draft-discarded` | Sales invoice draft discarded / Arve mustandist loobutud | `draftId` |
+| `sales.invoice-draft-posted` | Sales invoice draft posted / Arve mustand kinnitatud arvena | `draftId`, `invoiceNo` |
+| `sales.invoice-draft-saved` | Sales invoice draft saved / Arve mustand salvestatud | `draftId`, `customerId`, `customerName`, `savedOn`, `lines`, `postingDate`, `documentDate`, `supplyDate`, `dueDate`, `currency`, `reference`, `quoteId`, `custom`, `issuedNo`, `net`, `netCurrency` |
 | `sales.invoice-posted` | Sales invoice posted / Müügiarve kinnitatud | `no`, `customerId`, `customerName`, `reference`, `postingDate`, `documentDate`, `vatDate`, `dueDate`, `currency`, `exchangeRate`, `net`, `tax`, `total`, `totalAccounting`, `receivablesAccount`, `lines`, `taxLines`, `customer`?, `quoteId`?, `postingGroup`?, `paymentTermsDays`?, `custom`?, `issuedNo`?, `dueDateRule`? |
