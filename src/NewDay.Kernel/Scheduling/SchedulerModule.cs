@@ -270,13 +270,13 @@ public sealed record ScheduleListRow(
 
 /// <summary>One step of a schedule as its record shows it.</summary>
 /// <param name="Command">The command's contract name.</param>
-/// <param name="Arguments">The arguments as JSON text.</param>
+/// <param name="Arguments">The arguments as JSON text; null for a reader that may not see them.</param>
 [Label("en", "Step")]
 [Label("et", "Samm")]
 public sealed record ScheduleStepView(
     [Label("en", "Command"), Label("et", "Käsk")] string Command,
     [AgentVisible("a stored command's arguments, redacted by its own command type for a redacted reader (agent-redaction decision 6)")] [StoredArguments(nameof(Command))]
-    [Label("en", "Arguments"), Label("et", "Argumendid")] string Arguments);
+    [Label("en", "Arguments"), Label("et", "Argumendid")] string? Arguments);
 
 /// <summary>A schedule as its record shows it (<c>GET /records/schedule/{code}</c>).</summary>
 /// <param name="Code">The schedule code.</param>
