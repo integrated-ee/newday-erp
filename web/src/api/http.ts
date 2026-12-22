@@ -368,6 +368,11 @@ export class HttpApiClient implements ApiClient, DocumentsClient, ReportsClient,
     return { ok: false, error: await this.refusalOf(response, 'POST /documents/logo') };
   }
 
+  /** GET /documents/logo/approvals/{approvalId} (spec invoice-logo-and-address CL39-CL46, #920). */
+  async getWaitingCompanyLogo(_approvalId: string, _companyId: string): Promise<CompanyLogoRead> {
+    throw new Error('Not implemented (#920).');
+  }
+
   /** The logo route. No Content-Type: the browser writes the multipart boundary itself. */
   private async companyLogo(method: 'GET' | 'POST', companyId: string, body?: FormData): Promise<Response> {
     const headers: Record<string, string> = { [COMPANY_HEADER]: companyId };
