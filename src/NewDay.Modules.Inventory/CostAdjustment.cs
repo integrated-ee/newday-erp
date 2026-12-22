@@ -20,9 +20,6 @@ internal static class CostAdjustment
     /// </summary>
     public const int MaxBatchLines = 500;
 
-    /// <summary>The notices of a run read ahead; a run stops at its first change of date, so most are short.</summary>
-    private const int PrefetchedNotices = 20;
-
     /// <summary>The most takes one batch forwards a layer's revaluation to (costing part C, "Forwarding is paged").</summary>
     public const int MaxForwardTakes = 1000;
 
@@ -51,6 +48,7 @@ internal static class CostAdjustment
         var position = state?.Position ?? 0;
         var target = InventoryM2Streams.StockTarget(item.No, c.LocationCode);
         var inbox = reads.Get<CostInboxState>(InventoryM2Streams.CostInbox(company, target));
+        var sequence = new ItemCostSequence(company, target, position, inbox, reads);
         if (c.Sources is { } run)
         {
             if (run.FromNotice != (inbox?.Applied ?? 0) + 1)
@@ -70,21 +68,21 @@ internal static class CostAdjustment
                 return Decision.Refuse(UpToDate(item.No, c.LocationCode));
             }
 
-            return Notices(c, item, state, inbox, run.ToNotice, reads);
+            return Notices(c, item, state, inbox, sequence, sequence.Run(run.ToNotice), reads);
         }
 
         if (c.FromVersion is null && c.ToVersion is null)
         {
-            // Auto: a forwarding page first, then notices dated before the next movement, then movements.
+            // Auto: a forwarding page first, then the notices or the movements, whichever go first (ItemCostSequence).
             if (state is { Forwarding.Count: > 0 })
             {
                 return Forward(c, item, state, reads);
             }
 
             var nextRow = reads.Get<StockMovementRow>(InventoryStreams.Movement(company, item.No, c.LocationCode, position + 1));
-            if (inbox is { PendingMinDate: { } pending } && inbox.Applied < inbox.Counter && (nextRow is null || pending < nextRow.PostingDate))
+            if (inbox is not null && inbox.Applied < inbox.Counter && (nextRow is null || sequence.Before(nextRow.PostingDate).NoticesFrom is not null))
             {
-                return Notices(c, item, state, inbox, inbox.Counter, reads);
+                return Notices(c, item, state, inbox, sequence, sequence.NextRun(), reads);
             }
         }
 
@@ -111,13 +109,14 @@ internal static class CostAdjustment
             return Decision.Refuse(UpToDate(item.No, c.LocationCode));
         }
 
-        if (inbox is { PendingMinDate: { } earlier } && inbox.Applied < inbox.Counter && earlier < first.PostingDate)
+        var (noticesFrom, upTo) = sequence.Before(first.PostingDate);
+        if (noticesFrom is { } earlier)
         {
             // Batches go in date order: a notice dated before the movement is applied first (rows before notices on a date).
             var day = InventoryRules.Day(earlier);
             return Decision.Refuse(new TypedError(
                 InventoryErrors.CostSourcePending,
-                $"A cost notice of {item.No} at {c.LocationCode} dated {day} must be applied first.",
+                string.Create(CultureInfo.InvariantCulture, $"A cost notice of {item.No} at {c.LocationCode} dated {day} must be applied first; the next notice in order is {inbox!.Applied + 1}."),
                 "itemNo",
                 "notices-first",
                 Suggest(item.No, c.LocationCode),
@@ -147,7 +146,10 @@ internal static class CostAdjustment
         var currency = InventoryRules.AccountingCurrency(reads)!.Value;
         var work = new CostWork(company, item, c.LocationCode, state, currency, reads);
         var end = 0L;
-        for (var version = from; c.ToVersion is not { } max || version <= max; version++)
+
+        // While the next notice waits for a movement, the batch ends with that one: then the notices go first again (#889).
+        var max = Math.Min(c.ToVersion ?? long.MaxValue, upTo ?? long.MaxValue);
+        for (var version = from; version <= max; version++)
         {
             var row = version == from ? first : reads.Get<StockMovementRow>(InventoryStreams.Movement(company, item.No, c.LocationCode, version));
             if (row is null || row.PostingDate != first.PostingDate || (version != from && work.LineCount + row.Lines.Count > MaxBatchLines))
@@ -161,7 +163,7 @@ internal static class CostAdjustment
                 {
                     return Decision.Refuse(new TypedError(
                         InventoryErrors.CostSourcePending,
-                        $"The cost of {source.ItemNo} at {source.LocationCode} must be adjusted first.",
+                        $"The cost of {source.ItemNo} at {source.LocationCode} must be brought up to date in order first.",
                         "itemNo",
                         "source-costed",
                         Suggest(source.ItemNo, source.LocationCode),
@@ -210,7 +212,7 @@ internal static class CostAdjustment
         };
         if (c.Sources is { } run)
         {
-            for (var n = run.FromNotice; n <= run.ToNotice && n < run.FromNotice + PrefetchedNotices; n++)
+            for (var n = run.FromNotice; n <= run.ToNotice && n < run.FromNotice + ItemCostSequence.PrefetchedNotices; n++)
             {
                 soon.Add(InventoryM2Streams.CostNotice(company, target, n));
             }
@@ -229,38 +231,29 @@ internal static class CostAdjustment
         reads.Prefetch(soon);
     }
 
-    /// <summary>A notice run: each notice line revalues its layer (R) and the change is forwarded to the layer's takes.</summary>
-    private static Decision Notices(AdjustCost c, ItemState item, CostState? state, CostInboxState inbox, long toNotice, IReadContext reads)
+    /// <summary>
+    /// A notice run: each notice line revalues its layer (R) and the change is forwarded to the layer's takes. Refused whole
+    /// when one of the notices waits for a movement that is not costed yet.
+    /// </summary>
+    private static Decision Notices(AdjustCost c, ItemState item, CostState? state, CostInboxState inbox, ItemCostSequence sequence, IReadOnlyList<CostNoticeState> notices, IReadContext reads)
     {
         var company = reads.Context.Company;
         var target = InventoryM2Streams.StockTarget(item.No, c.LocationCode);
-        var notices = new List<CostNoticeState>();
-        for (var n = inbox.Applied + 1; n <= toNotice && n <= inbox.Counter && notices.Count < MaxBatchLines; n++)
-        {
-            var notice = reads.Get<CostNoticeState>(InventoryM2Streams.CostNotice(company, target, n));
-            if (notice is null || (notices.Count > 0 && notice.Date != notices[0].Date))
-            {
-                break;
-            }
-
-            notices.Add(notice);
-        }
-
         if (notices.Count == 0)
         {
             return Decision.Refuse(UpToDate(item.No, c.LocationCode));
         }
 
         var position = state?.Position ?? 0;
-        if (notices.SelectMany(n => n.Lines).FirstOrDefault(l => l.Version > position) is { } early)
+        if (notices.Select(sequence.WaitsFor).FirstOrDefault(v => v is not null) is { } waited)
         {
             return Decision.Refuse(new TypedError(
                 InventoryErrors.CostSourcePending,
-                string.Create(CultureInfo.InvariantCulture, $"Stock movement {early.Version} of {item.No} at {c.LocationCode} must be costed before its notice."),
+                string.Create(CultureInfo.InvariantCulture, $"Stock movement {waited} of {item.No} at {c.LocationCode} must be costed before its notice."),
                 "itemNo",
                 "source-costed",
                 Suggest(item.No, c.LocationCode),
-                ErrorArgs.Of(("item", item.No), ("location", c.LocationCode), ("version", Text(early.Version)))));
+                ErrorArgs.Of(("item", item.No), ("location", c.LocationCode), ("version", Text(waited)))));
         }
 
         var currency = InventoryRules.AccountingCurrency(reads)!.Value;
@@ -429,7 +422,7 @@ internal static class CostAdjustment
         ErrorArgs.Of(("item", item), ("location", location), ("version", Text(version))));
 
     internal static SuggestedCommand Suggest(string item, string location) =>
-        new(InventoryRules.Name<AdjustCost>(), $"Adjust the cost of {item} at {location} (itemNo {item}, locationCode {location}).");
+        new(InventoryRules.Name<AdjustCost>(), $"Send cost.adjust with only item {item} and location {location}, without versions or notices (itemNo {item}, locationCode {location}).");
 
     private static string Text(long value) => value.ToString(CultureInfo.InvariantCulture);
 

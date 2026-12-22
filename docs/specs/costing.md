@@ -166,7 +166,9 @@ same posting date as the first one. A movement is **never split**. The batch **e
 | --- | --- |
 | `fromVersion` given and not position + 1 | `cost.stale-batch` (`fromVersion`, args `position`). So the same movements in other batch boundaries change nothing |
 | Nothing to cost (row position + 1 missing) | `cost.up-to-date` (`itemNo`). Nothing is written |
-| The first movement has a cross-stream `follows` line whose source is not costed | `cost.source-pending` (`itemNo`, args `item`, `location`, `version` of the source), suggesting `cost.adjust` for the source |
+| The first movement has a cross-stream `follows` line whose source is not costed | `cost.source-pending` (`itemNo`, rule `source-costed`, args `item`, `location`, `version` of the source), suggesting `cost.adjust` for the source |
+| `sources` with a notice that names a movement not costed yet (*erratum of 22 Dec 2026, #889, below*) | `cost.source-pending` (`itemNo`, rule `source-costed`, args `item`, `location`, `version` of that movement), suggesting `cost.adjust` for the item and location |
+| Movements given while a cost notice is dated before them and the next notice can be applied (*the same erratum*) | `cost.source-pending` (`itemNo`, rule `notices-first`, args `item`, `location`, `date` of the earliest notice), suggesting the same |
 | An unknown item or location | `item.not-found`, `location.not-found` |
 
 The worker derives each batch's command id from (company, item, location, from, to), so a batch sent twice is a
@@ -284,6 +286,71 @@ after most batches there is nothing to find. So the worker may leave out two rea
    skipped after a failure is there a difference in time: its remaining `dependants` are not handled, and one whose own
    re-read was left out finds the notice at its next movement or a period event instead of at that re-read. It stays cost
    pending until then, so `cost.pending` blocks the close.
+
+**Erratum, 22 Dec 2026 (#889, decided by the orchestrator; the rule of #879 for production orders): a notice that waits for
+its movement.** An item and location's cost notices (`manufacturing.md`, *Costing part C*) are applied in the order they were
+sent. They go before its movements while one of them is dated before the next movement. Together these two stopped an item
+for good when item costing was behind: the next notice named a movement not costed yet, so it was refused, and that movement
+was refused because a notice sent later was dated earlier. Nothing was thrown, nothing committed, and `cost.pending` blocked
+the close. Now:
+
+1. A notice **waits** while it names a movement of the item and location that is not costed yet. A notice that names several
+   waits for the last of them.
+2. A run of notices the worker sends, or `cost.adjust` picks itself, **ends before the first notice that waits**, also when
+   the notices before and after it have the same date.
+3. When the **next** notice waits, the movements go first, whatever the notices' dates: from the position up to and including
+   the movement it names, and **no further** while a notice is dated before them. A batch that would go further ends early
+   there, as at another posting date. After that the old order holds again: notices first while one is dated before the next
+   movement.
+4. **One rule in three places:** the worker's next batch, the check of `cost.adjust` with versions, and what `cost.adjust`
+   with neither versions nor `sources` does. That last form is what the close blocker suggests, so sending it again and again
+   costs everything, unless a transfer's source is not costed or no period takes the entry. The order is a deterministic
+   calculation, not a choice a company makes, so it is no replaceable rule.
+5. **Given by hand too early** it is refused `cost.source-pending`, field `itemNo`, with nothing written; simulate says the
+   same. The code, field, rules and args have not changed. The texts have: the old catalogue text told a person to adjust the
+   cost of the item whose cost they were adjusting (*Labels*). Both suggest `cost.adjust` with the item and location only,
+   which now commits:
+
+   | Given | Rule | Args | Message |
+   | --- | --- | --- | --- |
+   | `sources` with a notice that waits. The whole run is refused, also when the notices before it could be applied | `source-costed` | `item`, `location`, `version` (a movement the notice names that is not costed yet) | Stock movement {version} of {item} at {location} must be costed before its notice. |
+   | Movements while the next notice can be applied and one is dated before them | `notices-first` | `item`, `location`, `date` (the earliest notice) | A cost notice of {item} at {location} dated {date} must be applied first; the next notice in order is {n}. |
+
+6. **Amounts.** Nothing is lost or counted twice, and every history ends with nothing pending. The amounts per month and
+   account are those of a worker that was never behind, with the exceptions below. All of them are older than this erratum
+   and need no dead end; they are open.
+   - *Cents.* A share posted with its movement or later, in a notice, can fall a cent apart, in a month and in a balance.
+   - *A later notice before an earlier movement.* "Notices first" looks at every notice, but they are applied in the order they
+     were sent. So a notice dated in December goes before a movement of November that waits, when a notice sent after it is dated
+     earlier still. The movement then takes its share of the December cost in November. Balances are the same.
+   - *A reversed output or receipt* (#894). Balances are the same.
+   - *Goods brought back.* When an issue, consumption or shipment is reversed **after** it was given a share of a late cost, the
+     reversal brings back its base value only and the share stays in the expense, work in progress or COGS. A late cost that
+     comes after the reversal comes back whole (MF83). This also happens when costing is never behind, and it makes balances
+     depend on what came first. It is a fault of its own, not decided here (#911).
+   - *Average items* (#923). A notice goes into the average pool and is never shared with units already issued. So the balance
+     depends on whether costing was behind: 2 units at 8.00 come to SHOP on 28 Nov, 1 is issued on 5 Dec, and freight dated 30 Nov
+     adds 2.00 to the two. Never behind, the issue is costed first and 10.00 is left in stock; behind, the notice goes
+     first and 9.00 is left. The other 1.00 is in the expense.
+7. **Items stuck before this release** do not continue by themselves, since the worker acts on new events only (#924). One
+   `cost.adjust` with the item and location starts such an item, and so does any period event, or a new movement or notice of
+   the item there.
+
+Given **G-N**: `manufacturing.md`'s G-STOCK; MO-1 and MO-2, KIT 10 each, released 20 Nov. On 28 Nov MO-1 consumes SCREW 40
+(4.00) and outputs KIT 4 (v1, 1.60). All of this is costed; then item costing is stopped, and production costing runs on.
+
+| # | Part | Given | When | Then |
+| --- | --- | --- | --- | --- |
+| COST76 | C | G-N; KIT 1 issued 5 Dec (v2); 10 Dec MO-2 outputs KIT 4 (v3) and consumes RESIN 1 of L-R1: notice 1, +3.40, names v3; 30 Nov MO-1 consumes SCREW 10: notice 2, +0.40, names v1 | Item costing starts | KIT/PLANT: movements 2–2, 3–3, notice 1, notice 2, in this order. KIT is 2.00 in November and +2.70 in December (MO-2's 3.20, RESIN's lot being 8.00, less the 0.50 issued); 1520 is 3.00 and 4.80; 4000 has the 0.50 in December. Nothing is pending; November and December close |
+| COST77 | C | COST76, item costing still stopped | `cost.adjust` KIT PLANT, again and again; and the refusals: `sources` {1, 1} and {1, 2} | {1, 1} and {1, 2} are refused `source-costed`, version 3. `cost.adjust` commits the four batches of COST76, simulated and executed alike, then `cost.up-to-date` |
+| COST78 | C | COST76 with KIT 1 issued on 10 Dec (v4) and on 12 Dec (v5), both posted before SCREW | Movements from 2, from 3 (to 5), then from 4 | 2–2; 3–3 and no further, although v4 has the same date; from 4 is refused `notices-first`, date 2026-11-30. The worker's order is 2–2, 3–3, notice 1, notice 2, 4–4, 5–5 |
+| COST79 | C | G-N; MO-2 outputs KIT 4 on 5 Dec (v2) and on 10 Jan (v4), each followed by RESIN 1; KIT 1 issued 8 Dec (v3); then MO-1's SCREW of 30 Nov (notice 3) | Item costing starts | 2–2, notice 1, 3–3, 4–4, notice 2, notice 3: each notice right after its movement |
+| COST80 | C | G-N and MO-2's output of 10 Dec with its RESIN, costed; KIT 1 issued 12 Dec (v3); on 12 Jan that output is reversed (v4), KIT 2 is output (v5) and RESIN 0.5 consumed; MO-1's SCREW of 30 Nov. Notices 3, 4 and 5 are dated 12 Jan; 3 names v2, 4 and 5 name v5; 6 is dated 30 Nov | `sources` {3, 5}; item costing starts | {3, 5} is refused `source-costed`, version 5. Notice 3, 3–3, 4–5, notices 4–5, notice 6 |
+| COST81 | C | An ordinary month end: K with CNC hours, OH-CNC `fixed`; KIT output on 28 Nov, costed; KIT issued 2 Dec, output by MO-2 on 3 Dec, then hours; November's fixed overhead settled (dated 30 Nov) | Item costing starts | 2–2, 3–3, notice 1, notice 2; November closes |
+| COST82 | C | No production: RESIN moved to SHOP from SUB-V3 (28 Nov, costed) and from PLANT (10 Dec, v3), issued from SHOP on 5 Dec (v2); freight on both receipts; a person costs PLANT, then SUB-V3 | Item costing starts | RESIN/SHOP: 2–2, 3–3, notice 1, notice 2 |
+
+COST76 and COST78–COST82 hold on both kernels, and COST78 also with two workers at once. After each, delivering every event
+again to new workers changes nothing. A property over random histories proves point 6.
 
 **It never writes what a posting locks, and never reads it.** A `cost.adjust` commit:
 - writes only its cost stream, its cost movement rows, the journal and the `CA` series;
@@ -529,5 +596,5 @@ The spike's broken variants carry over as tests that must each fail a check:
 | `cost.layers` | Cost layers | Kulukihid |
 | `cost.pending` | Cost is pending for {item} at {location} from {date}. | Kauba {item} kulu laos {location} on alates {date} arvestamata. |
 | `cost.stale-batch` | This cost batch does not start where costing stands (version {position}). | See kulupakett ei alga sealt, kus kuluarvestus on (versioon {position}). |
-| `cost.source-pending` | The cost of {item} at {location} must be adjusted first. | Kõigepealt tuleb korrigeerida kauba {item} kulu laos {location}. |
+| `cost.source-pending` | The cost of {item} at {location} must be brought up to date in order first. | Kauba {item} kulu laos {location} tuleb enne järjekorras lõpuni arvestada. |
 | `cost.version-invalid` | Stock movement {version} of {item} at {location} does not exist. | Kauba {item} laoliikumist {version} laos {location} pole olemas. |

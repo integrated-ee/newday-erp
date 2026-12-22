@@ -160,8 +160,9 @@ postings of the same item and location serialise.
   item's adjustment account for a `fixed` reversal, or the other stream's inventory for a cross-stream line (a
   transfer). The entry date is the batch's date, or the start of the first open (or soft-closed, allowing
   `cost.adjust`) period after it. Refusals `item.not-found`, `location.not-found`, `cost.stale-batch` (`fromVersion` is
-  not the position + 1), `cost.version-invalid`, `cost.up-to-date`, `cost.source-pending` (a cross-stream source is not
-  costed yet), `period.not-open` (suggests `period.open`). A batch with no adjustment emits `cost.applied` without an
+  not the position + 1), `cost.version-invalid`, `cost.up-to-date`, `cost.source-pending` (rule
+  `source-costed`: a cross-stream source, or a movement a notice of the run names, is not costed yet; rule `notices-first`:
+  movements were given while the notices go first, see *The sequence of movements and notices*), `period.not-open` (suggests `period.open`). A batch with no adjustment emits `cost.applied` without an
   entry or a number. It reads the cost streams, cost movement rows, stock movement rows, the item, the setup, the
   period calendar and the series, never a stock stream, so it never makes a posting rerun. Its `CA` entry still takes
   the ledger's `account_period_balance` row locks, so it can wait briefly on a posting to the same accounts and period.
@@ -238,9 +239,19 @@ postings of the same item and location serialise.
     `cost.up-to-date` when the stream has no inbox or nothing unapplied in it, MF273) or
     with no versions applies the unapplied notices of one date, at most 500 (the same limit): each line's delta is R on the named layer (the sender
     already posted it to this stream's inventory; a notice naming no layer is a bug and throws), or, for an average stream, goes to the pool
-    (`cost.applied.poolRevaluation`). A notice naming a movement not yet costed is refused `cost.source-pending`; a
-    row batch is refused `cost.source-pending` (rule `notices-first`) while a notice dated earlier is unapplied. Rows
-    go before notices on the same date.
+    (`cost.applied.poolRevaluation`). Which goes first, movements or notices, is the next point.
+  - **The sequence of movements and notices** (`ItemCostSequence`, pure; costing.md, erratum of 22 Dec 2026, #889). Notices
+    are applied in the order they were sent, not by date. They go before the next movement while any of them is dated before
+    it; movements go first on the same date. The exception: a notice *waits* while it names a movement that is not costed yet
+    (one that names several waits for the last). While the *next* notice waits and one is dated before the movements, the
+    movements go first, up to and including the one it names; a batch that would go further ends there. Without it the
+    movement and the notice held each other for good. The worker's next batch, the check of `cost.adjust` with versions and
+    `cost.adjust` with neither versions nor `sources` all ask this one class, so the last form, which the close blocker
+    suggests, always finds the next step. The worker and that form end a run of notices before the first that waits. By hand, `sources` with a
+    notice that waits in its first date is refused whole, `cost.source-pending` with rule `source-costed`; movements while
+    the notices go first are refused `cost.source-pending` with rule `notices-first`. The rule reads one notice at most to
+    choose between the two, however many movements and notices are left. An item stuck before #889 does not continue by
+    itself: one `cost.adjust` with item and location, a period event, or a new movement or notice of it starts it (#924).
   - **Forwarding.** A layer whose R changed forwards the change d of each take's share, one line pair per take, dated
     max(notice, take): a transfer-out to the paired stream's inventory with a notice to its transfer-in; a destination's
     transfer-reversal line to the source's inventory with a notice to the source's `follows` line that brought it back
@@ -575,9 +586,9 @@ the position it costs that item and location; for `cost.applied` it continues it
 (`DerivedIds.For(tenant, "inventory.cost-batch", company, item, location, from, to)`), sent as the system actor
 `inventory.costing`; it continues on committed, duplicate and `cost.stale-batch`, and stops on any other refusal
 (logged; the item stays pending). Part C: before the rows it sends a pending forwarding page (`cost.adjust` with no
-versions, id from `inventory.cost-forward`, position, applied notice, layer and cursor), then the inbox's unapplied
-notices when they are dated before the next row or no row is left (`cost.adjust` with `sources`, id from
-`inventory.cost-notices` and the run); a notice run refused `cost.source-pending` lets the rows go first. An event that
+versions, id from `inventory.cost-forward`, position, applied notice, layer and cursor), then the inbox's next
+run of notices when `ItemCostSequence` puts it before the next row or no row is left (`cost.adjust` with `sources`, id from
+`inventory.cost-notices` and the run, which ends with its date and before a notice that waits for a movement). An event that
 implements `ICostDependants` (a `production.cost-applied` that sent notices to output streams) wakes the streams it
 names. It reads committed state only and takes no locks; redelivery, a second worker or a
 crash end only in skips, duplicates and stale refusals.
