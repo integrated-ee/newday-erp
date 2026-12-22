@@ -2,6 +2,7 @@ using NewDay.Kernel;
 using NewDay.Kernel.Postgres;
 using NewDay.Kernel.Testing;
 using NewDay.Modules.Inventory;
+using NewDay.Modules.Manufacturing.Tests.ReversedOutput;
 using static NewDay.Modules.Manufacturing.Tests.M2Data;
 using static NewDay.Modules.Manufacturing.Tests.ManufacturingTestData;
 
@@ -156,6 +157,46 @@ public sealed class ReplayedCloseTests(ManufacturingPostgres postgres) : IClassF
         await new Workers(kernel).DeliverAsync();
 
         AssertNothingNew([.. (await kernel.ReadLogAsync(Ct)).Skip(log)], (await kernel.ReadJournalAsync(Ct)).Count - journal);
+    }
+
+    [Theory]
+    [InlineData("reopened, closed next month")]
+    [InlineData("reopened next month, closed")]
+    [InlineData("reopened, still open")]
+    [InlineData("reopened next month, still open")]
+    public void An_order_at_actual_cost_has_the_same_values_when_its_close_is_read_late_or_again(string history)
+    {
+        // [SCENARIO] #912 for an order at actual cost, which has no variances to settle. Example B of #910: the first of two outputs is
+        // reversed from the second, so the close posts a cost difference and the reopening takes it back. Both are rows of its cost.
+        ManufacturingHarness Company(bool behind)
+        {
+            var h = ReversedOutputKit.Harness(Routing(K, V1Code, Nov(1), 1m, new RoutingOperation(20, Assy, "Assembly", RunHours: 0.5m)), CertifyRouting(K, V1Code));
+            var order = ReversedOutputKit.ExampleB(h).Order;
+            if (behind)
+            {
+                h.StopProduction();
+            }
+
+            foreach (var command in Of(history, order))
+            {
+                h.Run(command);
+            }
+
+            h.StartProduction();
+            return h;
+        }
+
+        var (keptUp, late) = (Company(behind: false), Company(behind: true));
+        Assert.Contains(PrimaryLines(keptUp.Kernel), l => l.Account == CostDifference);
+        Assert.Equal(keptUp.Values(), late.Values());
+        foreach (var h in new[] { keptUp, late })
+        {
+            var (log, journal) = (h.Kernel.Log.Count, h.Kernel.Journal.Count);
+            h.Redeliver();
+            h.Redeliver(freshWorkers: true);
+            Assert.Empty(h.SettleEndedPeriods(Jan(1)));
+            AssertNothingNew([.. h.Kernel.Log.Skip(log)], h.Kernel.Journal.Count - journal);
+        }
     }
 
     /// <summary>Both costing workers, with their place in the log.</summary>
