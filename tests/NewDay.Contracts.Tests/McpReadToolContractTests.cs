@@ -250,7 +250,7 @@ public sealed class McpReadToolGenerationTests
         Assert.Equal(["name", "params", "q", "sort", "limit", "after"], PropertyNames(query));
         Assert.Equal(["name"], Required(query));
         Assert.Equal(queries, Strings(Property(query, "name")["enum"]));
-        Assert.Equal(103, queries.Length); // sales-invoice-drafts (#350): sales.invoice-draft-list
+        Assert.Equal(104, queries.Length); // changed cycle members (#983): cost.cycle-changed-members
         var limit = Property(query, "limit");
         Assert.Equal((1m, 500m), (Num(limit["minimum"]), Num(limit["maximum"])));
         Assert.Contains("integer", Types(limit["type"]));
