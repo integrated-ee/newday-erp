@@ -162,6 +162,12 @@ public static class GlobalSearch
     /// <summary>The most index rows the three-character reads of one type read.</summary>
     public const int PersonalBudget = 1000;
 
+    /// <summary>The most index rows read of the group of each later word of the search text.</summary>
+    public const int WordBudget = 500;
+
+    /// <summary>The most later words' groups one type's search reads.</summary>
+    public const int WordGroups = 4;
+
     /// <summary>The fewest runes of a search text after folding.</summary>
     public const int MinLength = 2;
 

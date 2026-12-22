@@ -169,6 +169,13 @@ public static class SearchOracle
         }
     }
 
+    /// <summary>
+    /// The groups of the later words of a search text that a search may read (erratum 1): the first three runes from each
+    /// word start after the first character, each group once, the first <see cref="GlobalSearch.WordGroups"/> of them.
+    /// </summary>
+    public static string[] LaterGroups(string q) =>
+        [.. WordTails(ListKeys.SearchFold(q).Trim()).Select(t => Runes(t, 3)).Distinct(StringComparer.Ordinal).Take(GlobalSearch.WordGroups)];
+
     /// <summary>The first <paramref name="count"/> runes of a text.</summary>
     public static string Runes(string text, int count) => string.Concat(text.EnumerateRunes().Take(count).Select(r => r.ToString()));
 

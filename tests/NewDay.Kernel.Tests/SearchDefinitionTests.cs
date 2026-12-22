@@ -149,10 +149,22 @@ public sealed class SearchDefinitionTests
         Assert.Null(definition.CardOf(stream, new SearchPart(Guid.NewGuid(), "DRAFT", "Puit plank", null, null)));
     }
 
+    [Theory]
+    [InlineData("acme", 0)]
+    [InlineData("acme oü", 1)]
+    [InlineData("kala zu", 1)]
+    [InlineData("puit puidu puitmaja", 1)]
+    [InlineData("mari@example.com", 2)]
+    [InlineData("ee 100 000 001", 3)]
+    [InlineData("kala uks aken laud tool sein", 4)]
+    public void GS80_the_tests_count_the_later_groups_as_the_spec_does(string q, int groups) =>
+        Assert.Equal(groups, SearchOracle.LaterGroups(q).Length); // the row bound's examples; the kit is the test's own
+
     [Fact]
     public void The_limits_and_codes_are_the_specs()
     {
         // The numbers the spec's scenarios are written against, and the stable error codes of GS22.
+        Assert.Equal((500, 4), (GlobalSearch.WordBudget, GlobalSearch.WordGroups));
         Assert.Equal((1, 1000, 2, 100, 5, 20), (GlobalSearch.LayoutVersion, GlobalSearch.PersonalBudget, GlobalSearch.MinLength, GlobalSearch.MaxLength, GlobalSearch.DefaultLimit, GlobalSearch.MaxLimit));
         Assert.Equal(
             ("search.query-too-short", "search.query-too-long", "search.unknown-type"),
