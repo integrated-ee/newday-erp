@@ -18,8 +18,8 @@ namespace NewDay.Modules.Documents.Inbox;
 /// time (a subscriber lease). A failure that is not a refusal is retried on the same event, waiting
 /// <see cref="Backoff"/> between attempts; after <see cref="MaxAttempts"/> failed attempts the subscriber records
 /// <c>inbox.hand-on-failed</c> on the item as the worker's actor and moves on (IN94, IN95). When the lease is lost, it
-/// issues no further command until it holds the lease again (#906). While the database fails it does not move on: the
-/// failure could not be recorded, and an item must not be left new without a sign.
+/// issues no further command until it holds the lease again (#906). While the database is away or too busy it does not move
+/// on: the failure could not be recorded, and an item must not be left new without a sign.
 /// </summary>
 public sealed partial class InboxHandOnService : BackgroundService
 {
@@ -194,9 +194,9 @@ public sealed partial class InboxHandOnService : BackgroundService
     }
 
     /// <summary>
-    /// Records <c>inbox.hand-on-failed</c> on the item; when that is refused or fails too, logs it and moves on. What the
-    /// database fails with goes on to the caller, and so does everything once the lease is lost or the server stops: the
-    /// event is delivered again then, and while this instance runs the attempts it had still count.
+    /// Records <c>inbox.hand-on-failed</c> on the item; when that is refused or fails too, logs it and moves on. A failure
+    /// of the database that passes goes on to the caller, and so does everything once the lease is lost or the server stops:
+    /// the event is delivered again then, and while this instance runs the attempts it had still count.
     /// </summary>
     private async Task RecordFailureAsync(PostgresKernel kernel, TenantId tenant, RecordedEvent recorded, CancellationToken cancellationToken)
     {
@@ -219,10 +219,13 @@ public sealed partial class InboxHandOnService : BackgroundService
         }
     }
 
-    /// <summary>True for a failure that says nothing about the item: the database is away, or was too busy.</summary>
+    /// <summary>
+    /// True for a failure that passes: the database is away, or was too busy. An error that it would give each time, such as a
+    /// value that it refuses, is none: waiting for that would hold every item of every tenant behind this one for good.
+    /// </summary>
     private static bool IsOfTheMoment(Exception exception) => exception switch
     {
-        NpgsqlException or KernelConflictException or TransientResultException => true,
+        NpgsqlException { IsTransient: true } or KernelConflictException or TransientResultException => true,
         { InnerException: { } inner } when !ReferenceEquals(inner, exception) => IsOfTheMoment(inner),
         _ => false,
     };

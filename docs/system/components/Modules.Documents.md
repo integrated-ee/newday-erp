@@ -254,7 +254,9 @@ as an `unreadable` item. The mail subject and body are never read (design rule 7
 module's command. At most 10 attempts, backoff doubling up to 5 minutes, at most 50 recorded errors. After the last attempt
 it records `inbox.hand-on-failed` on the item and goes on. If the database cannot record that at the moment, or the server
 stops or loses its lease just then, it does not go on: the event comes again (#906). The attempts are counted in memory, so
-they still count while the server runs. The sender counts as authenticated when DMARC passed or a person uploaded the file.
+they still count while the server runs. An error that the database would give each time, such as a value it refuses, is
+logged (event 4954) and the worker goes on, so that one item never holds those of all tenants behind it. The sender counts
+as authenticated when DMARC passed or a person uploaded the file.
 
 **Inbox limits**: file 25 MiB; classification reads up to 10 MiB; statement parsing up to 5 MiB; raw mail message up
 to 30 MiB; message id up to 255 characters. `InboundMediaTypes` detects the type from the bytes; `message/rfc822` is

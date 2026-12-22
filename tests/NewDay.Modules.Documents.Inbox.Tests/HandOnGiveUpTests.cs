@@ -1,6 +1,7 @@
 using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Hosting;
+using Microsoft.Extensions.Logging;
 using NewDay.Kernel;
 using NewDay.Kernel.Postgres;
 using Npgsql;
@@ -22,6 +23,7 @@ public sealed class HandOnGiveUpTests(InboxPostgres postgres) : IClassFixture<In
 
     [Theory]
     [InlineData("the connection is lost")]
+    [InlineData("a failover ends the session")]
     [InlineData("conflicts do not end")]
     [InlineData("the lock table is full")]
     public async Task WL16_a_failure_that_the_database_could_not_take_is_recorded_when_it_can(string trouble)
@@ -31,7 +33,8 @@ public sealed class HandOnGiveUpTests(InboxPostgres postgres) : IClassFixture<In
         var database = await postgres.CreateDatabaseAsync();
         await using var kernel = await KernelAsync(database, new AtTheRefusal(() => trouble switch
         {
-            "the connection is lost" => throw new NpgsqlException("injected"),
+            "the connection is lost" => throw new NpgsqlException("injected", new IOException("injected")),
+            "a failover ends the session" => throw new PostgresException("injected", "FATAL", "FATAL", PostgresErrorCodes.AdminShutdown),
             "conflicts do not end" => throw new KernelConflictException("injected"),
             _ => [new TypedError(KernelErrorCodes.LocksExhausted, "injected")],
         }));
@@ -42,6 +45,25 @@ public sealed class HandOnGiveUpTests(InboxPostgres postgres) : IClassFixture<In
 
         await AssertGivenUpOnceAsync(kernel);
         Assert.Equal(InboxHandOnService.MaxAttempts + 1, worker.Attempts);
+    }
+
+    [Fact]
+    public async Task WL16_an_error_that_the_database_would_give_each_time_is_logged_and_holds_no_other_item()
+    {
+        // [SCENARIO] WL16: the database never takes the record of the failure, as with a value that it refuses. The worker logs that
+        // and goes on: one that waited here would never come to the items behind this one, of whichever tenant.
+        var database = await postgres.CreateDatabaseAsync();
+        await using var kernel = await KernelAsync(
+            database, new AtTheRefusal(() => throw new PostgresException("injected", "ERROR", "ERROR", PostgresErrorCodes.StringDataRightTruncation), eachTime: true));
+        await ReceiveAsync(kernel);
+        var worker = new FailingWorker();
+        var log = new ListLogger();
+
+        await RunAsync(kernel, database, worker, () => worker.WentOn, log: log);
+
+        Assert.Equal(InboxHandOnService.MaxAttempts, worker.Attempts);
+        Assert.Equal([typeof(InboxItemReceived)], (await kernel.ReadStreamAsync(Tenant, StreamOf(P1), Ct)).Select(e => e.Event.GetType()));
+        Assert.Single(log.Entries, e => e.Level == LogLevel.Error && e.Message.Contains("could not record inbox.hand-on-failed", StringComparison.Ordinal) && e.Exception is PostgresException);
     }
 
     [Fact]
@@ -87,8 +109,11 @@ public sealed class HandOnGiveUpTests(InboxPostgres postgres) : IClassFixture<In
         Assert.Equal(InboxErrors.HandOnFailed, Assert.Single(((InboxHandOnRefused)events[1]).Errors).Code);
     }
 
-    /// <summary>Runs the hosted service of the worker until <paramref name="until"/>, and stops it; <paramref name="stopping"/> runs once the stop has begun.</summary>
-    private static async Task RunAsync(PostgresKernel kernel, string database, FailingWorker worker, Func<Task> until, Func<Task>? stopping = null)
+    /// <summary>
+    /// Runs the hosted service of the worker until <paramref name="until"/>, and stops it; <paramref name="stopping"/> runs once the
+    /// stop has begun, and <paramref name="log"/> gets what was logged.
+    /// </summary>
+    private static async Task RunAsync(PostgresKernel kernel, string database, FailingWorker worker, Func<Task> until, Func<Task>? stopping = null, ListLogger? log = null)
     {
         var builder = Microsoft.Extensions.Hosting.Host.CreateApplicationBuilder(new HostApplicationBuilderSettings { EnvironmentName = "Testing", DisableDefaults = true });
         builder.Configuration.AddInMemoryCollection(new Dictionary<string, string?>
@@ -96,7 +121,7 @@ public sealed class HandOnGiveUpTests(InboxPostgres postgres) : IClassFixture<In
             [InboxHandOnService.IntervalKey] = "00:00:00.050",
             [InboxHandOnService.RetryDelayKey] = "00:00:00.001",
         });
-        builder.Services.AddLogging();
+        builder.Services.AddLogging(logging => logging.AddProvider(new Kept(log ?? new ListLogger())));
         builder.Services.AddSingleton<IKernel>(kernel);
         builder.Services.AddSingleton(_ => NpgsqlDataSource.Create(database));
         InboxHandOnService.Add(builder.Services, Subscriber, InboundKinds.Other, new Actor(Subscriber, ActorKind.System), "test.hand-on", (_, _, _, _) => worker.HandleAsync);
@@ -154,8 +179,18 @@ public sealed class HandOnGiveUpTests(InboxPostgres postgres) : IClassFixture<In
         }
     }
 
-    /// <summary>A module that has its say once, when the first failure is being recorded, and no objection after that.</summary>
-    private sealed class AtTheRefusal(Func<IEnumerable<TypedError>> once) : IModule, ICommandValidator<RecordInboxHandOnRefusal>
+    /// <summary>Everything the host logs, in one list.</summary>
+    private sealed class Kept(ListLogger log) : ILoggerProvider
+    {
+        public ILogger CreateLogger(string categoryName) => log;
+
+        public void Dispose()
+        {
+        }
+    }
+
+    /// <summary>A module that has its say when the first failure is being recorded, and no objection after that, or the same <paramref name="eachTime"/>.</summary>
+    private sealed class AtTheRefusal(Func<IEnumerable<TypedError>> say, bool eachTime = false) : IModule, ICommandValidator<RecordInboxHandOnRefusal>
     {
         private int _asked;
 
@@ -163,6 +198,6 @@ public sealed class HandOnGiveUpTests(InboxPostgres postgres) : IClassFixture<In
 
         public void Register(IModuleBuilder builder) => builder.Validate<RecordInboxHandOnRefusal>(this);
 
-        public IEnumerable<TypedError> Validate(RecordInboxHandOnRefusal command, IReadContext reads) => Interlocked.Increment(ref _asked) == 1 ? once() : [];
+        public IEnumerable<TypedError> Validate(RecordInboxHandOnRefusal command, IReadContext reads) => Interlocked.Increment(ref _asked) == 1 || eachTime ? say() : [];
     }
 }
