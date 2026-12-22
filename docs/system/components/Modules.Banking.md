@@ -483,8 +483,8 @@ refused with `QuotesOutsideText()`, and the upload answer goes through `Contract
   company's whole open set: 98 bytes of JSON an entry, 1.96 MB at 20,000 entries. Measured 22 Dec 2026 (PostgreSQL
   kernel, Testcontainers PostgreSQL 17, developer laptop with other test runs going; fee lines imported in 500-line
   parts, then 20 single `bank-entry.post` commands; "without" is the same build with the open set not registered):
-  a single post took 74–98 ms at 20,000 open entries and 200–226 ms at 50,000, against 8–12 ms without, so about
-  4 ms more per 1,000 open entries. A 20,000-line import took 10.4–10.9 s against 9.0 s; a 50,000-line import took
+  a single post (the 19 after a first, warm-up one) took 74–98 ms at 20,000 open entries and 201–226 ms at 50,000,
+  against 8–12 ms without, so about 4 ms more per 1,000 open entries. A 20,000-line import took 10.4–10.9 s against 9.0 s; a 50,000-line import took
   39.0 s against 29.0 s, its last part about 600 ms against 400 ms. The fold is O(log n). The cost is the row: 12 ms
   to deserialize and 4 ms to serialize at 20,000 entries, and the rest is PostgreSQL reading and writing the jsonb
   value. Shrinking the row (buckets by entry id, which raise bank.md decision 28's bounds, or counts per bank account
