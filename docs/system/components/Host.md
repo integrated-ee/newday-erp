@@ -309,7 +309,8 @@ the CSPRNG at the edge, issues `identity.issue-invitation-link` with only its ha
 `{issuer}account/invitation?tenant={slug}&id={id}&key={key}` once. Only a person's token issued to the web client
 `newday-web` may call it. Keys are compared in constant time (`InviteLinkKeys.Matches`). `LogRedaction` wraps the logger
 factory so any `key=` query value is masked in every log message, structured value and exception text; start-up fails
-if the factory was replaced.
+if the factory was replaced. The value of any `q=` parameter (a search text) is masked the same way
+([below](#search-text-in-logs-and-traces-122)).
 
 **Command access** (`CommandAccess.Decide`), in order: a valid token (`auth.unauthenticated`), the command has a scope
 (`auth.unknown-command`), the token carries it (`auth.missing-scope`), a company when the command is company-level
@@ -535,3 +536,16 @@ one no schedule runs and nothing is refused), and only when the module catalogue
 `schedule.open-refusals`, which SchedulerModule declares: a host without that module answers `GET /queue` and
 `get_queue` with the other sources' items (spec §8.9). `GET /queue` and MCP `get_queue` then list a `schedule:{code}` item for
 each schedule whose latest occurrence was refused while its refusal is open ([Contracts](Contracts.md)).
+
+## Search text in logs and traces (#122)
+
+Spec [global-search](../../specs/global-search.md) decision 12 (GS46). A search text can be a person's name or personal
+code. `SearchTextRedaction` (`NewDay.ServiceDefaults`) replaces the value of every `q` query parameter by `***`, also when
+the parameter's name or the whole URL is percent-encoded, and when `q` comes first in a query string written without its
+question mark (`url.query`). `LogRedaction` applies it to every log message, structured value,
+scope and exception text; `AddServiceDefaults` applies it to every text tag of a request's activity (`url.query`), whatever
+the instrumentation's own redaction is set to. It covers every route that takes a `q`, lists and lookups included. A search
+is not stored: no history, no audit record. Proved by `SearchHostTests` and `SearchTraceTests` (GS46) and by `SearchTextRedactionTests`.
+
+Not covered: the arguments of an MCP `search` call in the MCP library's own trace-level message log, and PostgreSQL's
+statement log if an operator turns it on.

@@ -1,5 +1,5 @@
 {
-  "version": "sha256:3d35976786639514",
+  "version": "sha256:1d20d721ec10cdc3",
   "languages": [
     "en",
     "et"
@@ -118557,6 +118557,7 @@
       },
       "stream": "finance.currency",
       "titleField": "code",
+      "searchable": false,
       "history": true,
       "journal": false,
       "fields": [
@@ -118691,6 +118692,7 @@
       "stream": "finance.account",
       "titleField": "name",
       "numberField": "no",
+      "searchable": false,
       "history": true,
       "journal": false,
       "fields": [
@@ -118851,6 +118853,7 @@
       },
       "stream": "finance.calendar",
       "titleField": "name",
+      "searchable": false,
       "history": true,
       "journal": false,
       "fields": [
@@ -118958,6 +118961,7 @@
       },
       "stream": "finance.customer-posting-group",
       "titleField": "code",
+      "searchable": false,
       "history": true,
       "journal": false,
       "fields": [
@@ -119033,6 +119037,7 @@
       },
       "stream": "finance.vendor-posting-group",
       "titleField": "code",
+      "searchable": false,
       "history": true,
       "journal": false,
       "fields": [
@@ -119108,6 +119113,7 @@
       },
       "stream": "finance.product-posting-group",
       "titleField": "code",
+      "searchable": false,
       "history": true,
       "journal": false,
       "fields": [
@@ -119164,6 +119170,7 @@
       },
       "stream": "finance.resource-posting-group",
       "titleField": "code",
+      "searchable": false,
       "history": true,
       "journal": false,
       "fields": [
@@ -119252,6 +119259,7 @@
       },
       "stream": "finance.general-posting-setup",
       "titleField": "id",
+      "searchable": false,
       "history": true,
       "journal": false,
       "fields": [
@@ -119346,6 +119354,7 @@
       },
       "stream": "finance.tax-category",
       "titleField": "code",
+      "searchable": false,
       "history": true,
       "journal": false,
       "fields": [
@@ -119544,6 +119553,7 @@
       },
       "stream": "finance.tax-treatment-mapping",
       "titleField": "treatment",
+      "searchable": false,
       "history": true,
       "journal": false,
       "fields": [
@@ -119672,6 +119682,7 @@
       "stream": "finance.accounting-period",
       "titleField": "id",
       "statusField": "status",
+      "searchable": false,
       "history": true,
       "journal": false,
       "fields": [
@@ -119786,6 +119797,7 @@
       },
       "stream": "number-series.definition",
       "titleField": "code",
+      "searchable": false,
       "history": true,
       "journal": false,
       "fields": [
@@ -119869,6 +119881,7 @@
       },
       "stream": "sales.customer",
       "titleField": "name",
+      "searchable": true,
       "history": true,
       "journal": false,
       "attachments": true,
@@ -120328,6 +120341,7 @@
       "titleField": "number",
       "numberField": "number",
       "statusField": "status",
+      "searchable": false,
       "history": true,
       "journal": true,
       "document": "sales-invoice",
@@ -120767,6 +120781,7 @@
       "titleField": "number",
       "numberField": "number",
       "statusField": "status",
+      "searchable": false,
       "history": true,
       "journal": true,
       "document": "sales-credit-memo",
@@ -121202,6 +121217,7 @@
       "stream": "sales.invoice-draft",
       "titleField": "customer",
       "statusField": "status",
+      "searchable": false,
       "history": true,
       "journal": false,
       "fields": [
@@ -121577,6 +121593,7 @@
       },
       "stream": "crm.contact",
       "titleField": "name",
+      "searchable": false,
       "history": true,
       "journal": false,
       "fields": [
@@ -121852,6 +121869,7 @@
       "stream": "crm.opportunity",
       "titleField": "name",
       "statusField": "status",
+      "searchable": false,
       "history": true,
       "journal": false,
       "fields": [
@@ -122137,6 +122155,7 @@
       "stream": "crm.interaction",
       "titleField": "subject",
       "statusField": "status",
+      "searchable": false,
       "history": true,
       "journal": false,
       "fields": [
@@ -122333,6 +122352,7 @@
       "titleField": "title",
       "numberField": "number",
       "statusField": "status",
+      "searchable": false,
       "history": true,
       "journal": false,
       "fields": [
@@ -122826,6 +122846,7 @@
       },
       "stream": "purchasing.vendor",
       "titleField": "name",
+      "searchable": true,
       "history": true,
       "journal": false,
       "attachments": true,
@@ -123387,6 +123408,7 @@
       "titleField": "number",
       "numberField": "number",
       "statusField": "status",
+      "searchable": false,
       "history": true,
       "journal": true,
       "attachments": true,
@@ -123796,6 +123818,7 @@
       "stream": "purchasing.credit-memo",
       "titleField": "number",
       "numberField": "number",
+      "searchable": false,
       "history": true,
       "journal": true,
       "attachments": true,
@@ -124188,6 +124211,7 @@
       "stream": "tax-returns.period",
       "titleField": "id",
       "statusField": "status",
+      "searchable": false,
       "history": true,
       "journal": false,
       "fields": [
@@ -124474,6 +124498,7 @@
       },
       "stream": "tax-return-start",
       "titleField": "id",
+      "searchable": false,
       "history": true,
       "journal": false,
       "fields": [
@@ -124565,6 +124590,7 @@
       "titleField": "number",
       "numberField": "number",
       "statusField": "status",
+      "searchable": false,
       "history": true,
       "journal": true,
       "fields": [
@@ -124804,6 +124830,7 @@
       },
       "stream": "projects.project",
       "titleField": "name",
+      "searchable": false,
       "history": true,
       "journal": false,
       "fields": [
@@ -125543,6 +125570,7 @@
       },
       "stream": "projects.resource",
       "titleField": "name",
+      "searchable": false,
       "history": true,
       "journal": false,
       "fields": [
@@ -125832,6 +125860,7 @@
       "stream": "projects.entry",
       "titleField": "description",
       "statusField": "status",
+      "searchable": false,
       "history": true,
       "journal": false,
       "attachments": true,
@@ -126104,6 +126133,7 @@
       },
       "stream": "projects.resource-role",
       "titleField": "name",
+      "searchable": false,
       "history": true,
       "journal": false,
       "fields": [
@@ -126156,6 +126186,7 @@
       },
       "stream": "projects.billing-settings",
       "titleField": "personOnInvoiceLines",
+      "searchable": false,
       "history": true,
       "journal": false,
       "fields": [
@@ -126228,6 +126259,7 @@
       "stream": "bank.import-proposal",
       "titleField": "title",
       "statusField": "status",
+      "searchable": false,
       "history": true,
       "journal": false,
       "fields": [
@@ -126443,6 +126475,7 @@
       },
       "stream": "bank.account",
       "titleField": "name",
+      "searchable": false,
       "history": true,
       "journal": false,
       "fields": [
@@ -126587,6 +126620,7 @@
       "stream": "bank.statement",
       "titleField": "title",
       "statusField": "status",
+      "searchable": false,
       "history": true,
       "journal": false,
       "fields": [
@@ -126783,6 +126817,7 @@
       "titleField": "title",
       "numberField": "postingNo",
       "statusField": "status",
+      "searchable": false,
       "history": true,
       "journal": true,
       "fields": [
@@ -127342,6 +127377,7 @@
       "stream": "bank.payment-file",
       "titleField": "messageId",
       "statusField": "status",
+      "searchable": false,
       "history": true,
       "journal": false,
       "fields": [
@@ -127598,6 +127634,7 @@
       "titleField": "number",
       "numberField": "number",
       "statusField": "status",
+      "searchable": false,
       "history": true,
       "journal": true,
       "attachments": true,
@@ -127814,6 +127851,7 @@
       },
       "stream": "ledger.recurring-journal",
       "titleField": "code",
+      "searchable": false,
       "history": true,
       "journal": false,
       "fields": [
@@ -128039,6 +128077,7 @@
       "stream": "ledger.year-end",
       "titleField": "start",
       "statusField": "status",
+      "searchable": false,
       "history": true,
       "journal": false,
       "fields": [
@@ -128259,6 +128298,7 @@
       },
       "stream": "contracts.contract",
       "titleField": "description",
+      "searchable": false,
       "history": true,
       "journal": false,
       "fields": [
@@ -128635,6 +128675,7 @@
       },
       "stream": "annual-report.year",
       "titleField": "id",
+      "searchable": false,
       "history": true,
       "journal": false,
       "fields": [
@@ -128733,6 +128774,7 @@
       "stream": "inbox.item",
       "titleField": "fileName",
       "statusField": "status",
+      "searchable": false,
       "history": true,
       "journal": false,
       "fields": [
@@ -128966,6 +129008,7 @@
       "titleField": "title",
       "numberField": "number",
       "statusField": "status",
+      "searchable": false,
       "history": true,
       "journal": false,
       "attachments": true,
@@ -129484,6 +129527,7 @@
       "titleField": "documentNo",
       "numberField": "documentNo",
       "statusField": "status",
+      "searchable": false,
       "history": true,
       "journal": false,
       "fields": [
@@ -129730,6 +129774,7 @@
       },
       "stream": "schedule",
       "titleField": "name",
+      "searchable": false,
       "history": true,
       "journal": false,
       "fields": [
@@ -130026,6 +130071,7 @@
       },
       "stream": "inventory.item",
       "titleField": "description",
+      "searchable": false,
       "history": true,
       "journal": false,
       "fields": [
@@ -130307,6 +130353,7 @@
       },
       "stream": "inventory.location",
       "titleField": "name",
+      "searchable": false,
       "history": true,
       "journal": false,
       "fields": [
@@ -130411,6 +130458,7 @@
       "titleField": "no",
       "numberField": "no",
       "statusField": "status",
+      "searchable": false,
       "history": true,
       "journal": true,
       "fields": [
@@ -130734,6 +130782,7 @@
       },
       "stream": "inventory.posting-setup",
       "titleField": "productGroup",
+      "searchable": false,
       "history": true,
       "journal": false,
       "fields": [
@@ -130831,6 +130880,7 @@
       "stream": "inventory.cost-version",
       "titleField": "description",
       "numberField": "code",
+      "searchable": false,
       "history": true,
       "journal": false,
       "fields": [
@@ -130916,6 +130966,7 @@
       },
       "stream": "inventory.standard-cost",
       "titleField": "itemNo",
+      "searchable": false,
       "history": true,
       "journal": false,
       "fields": [
@@ -131292,6 +131343,7 @@
       },
       "stream": "inventory.lot",
       "titleField": "lot",
+      "searchable": false,
       "history": true,
       "journal": false,
       "fields": [
@@ -131477,6 +131529,7 @@
       },
       "stream": "order-posting-setup",
       "titleField": "productGroup",
+      "searchable": false,
       "history": true,
       "journal": false,
       "fields": [
@@ -131566,6 +131619,7 @@
       "titleField": "no",
       "numberField": "no",
       "statusField": "status",
+      "searchable": false,
       "history": true,
       "journal": false,
       "fields": [
@@ -132218,6 +132272,7 @@
       "titleField": "no",
       "numberField": "no",
       "statusField": "status",
+      "searchable": false,
       "history": true,
       "journal": true,
       "fields": [
@@ -132697,6 +132752,7 @@
       "titleField": "no",
       "numberField": "no",
       "statusField": "status",
+      "searchable": false,
       "history": true,
       "journal": false,
       "fields": [
@@ -133368,6 +133424,7 @@
       "titleField": "no",
       "numberField": "no",
       "statusField": "status",
+      "searchable": false,
       "history": true,
       "journal": true,
       "fields": [
@@ -133805,6 +133862,7 @@
       "titleField": "no",
       "numberField": "no",
       "statusField": "status",
+      "searchable": false,
       "history": true,
       "journal": true,
       "fields": [
@@ -134037,6 +134095,7 @@
       "titleField": "no",
       "numberField": "no",
       "statusField": "status",
+      "searchable": false,
       "history": true,
       "journal": true,
       "fields": [
@@ -134268,6 +134327,7 @@
       },
       "stream": "manufacturing.bom",
       "titleField": "itemNo",
+      "searchable": false,
       "history": true,
       "journal": false,
       "fields": [
@@ -134640,6 +134700,7 @@
       },
       "stream": "manufacturing.routing",
       "titleField": "itemNo",
+      "searchable": false,
       "history": true,
       "journal": false,
       "fields": [
@@ -134880,6 +134941,7 @@
       "titleField": "no",
       "numberField": "no",
       "statusField": "status",
+      "searchable": false,
       "history": true,
       "journal": false,
       "fields": [
@@ -136258,6 +136320,7 @@
       "titleField": "no",
       "numberField": "no",
       "statusField": "status",
+      "searchable": false,
       "history": true,
       "journal": true,
       "fields": [
@@ -136515,6 +136578,7 @@
       },
       "stream": "manufacturing.work-center",
       "titleField": "name",
+      "searchable": false,
       "history": true,
       "journal": false,
       "fields": [
@@ -136675,6 +136739,7 @@
       },
       "stream": "manufacturing.overhead-rule",
       "titleField": "code",
+      "searchable": false,
       "history": true,
       "journal": false,
       "fields": [
@@ -136846,6 +136911,7 @@
       "titleField": "no",
       "numberField": "no",
       "statusField": "status",
+      "searchable": false,
       "history": true,
       "journal": false,
       "fields": [
@@ -146888,6 +146954,24 @@
         "message": {
           "en": "The value of {name} is not a valid {type}.",
           "et": "Välja {name} väärtus ei ole sobiv ({type})."
+        }
+      },
+      "search.query-too-long": {
+        "message": {
+          "en": "The search text is too long.",
+          "et": "Otsingutekst on liiga pikk."
+        }
+      },
+      "search.query-too-short": {
+        "message": {
+          "en": "The search text is too short.",
+          "et": "Otsingutekst on liiga lühike."
+        }
+      },
+      "search.unknown-type": {
+        "message": {
+          "en": "There is no such searchable record type.",
+          "et": "Sellist otsitavat kirjeliiki pole."
         }
       },
       "settlement.account-mismatch": {
