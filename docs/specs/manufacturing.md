@@ -930,6 +930,8 @@ against the take's offset:
 
 A new take from a layer with R ≠ 0 gets its share at once. Because shares depend only on R and cumulative quantities,
 the result is the same whether a revaluation comes before or after a take is costed.
+The same holds for goods that come back: a `follows` line costed after its source got a share brings that share back
+(`costing.md`, erratum of 22 Dec 2026, #911).
 
 **Cost notices.** A source tells a target that a line it follows has a new value:
 - `cost-inbox/{company}:{target}` is the target's counter n; `cost-notice/{company}:{target}:{n}` holds the source,

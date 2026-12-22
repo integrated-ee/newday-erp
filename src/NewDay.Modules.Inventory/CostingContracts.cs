@@ -82,7 +82,15 @@ public sealed record CostAppliedLine(
     decimal Adjustment,
     IReadOnlyList<CostTake> Takes,
     string? DocumentNo = null,
-    CostFollowed? Follow = null);
+    CostFollowed? Follow = null)
+{
+    /// <summary>
+    /// A same-stream <c>follows</c> line: the part of <see cref="Actual"/> that later costs had given its goods while they were
+    /// out (#911); on FIFO and specific the opened layer's revaluation, not in its value. Null for every other line, and for a
+    /// line costed before #911, whose actual cost is all in its layer's value.
+    /// </summary>
+    public decimal? Share { get; init; }
+}
 
 /// <summary>
 /// How much of an outbound line of the same stream later <c>follows</c> lines brought back (a customer return follows its
@@ -93,7 +101,15 @@ public sealed record CostAppliedLine(
 /// <param name="Line">The followed line, from 1.</param>
 /// <param name="Quantity">The quantity followed (in a delta: signed).</param>
 /// <param name="Actual">The actual cost followed (in a delta: signed).</param>
-public sealed record CostFollowed(long Version, int Line, decimal Quantity, decimal Actual);
+public sealed record CostFollowed(long Version, int Line, decimal Quantity, decimal Actual)
+{
+    /// <summary>
+    /// What was followed of the later costs a pool forwarded to the line (in a delta: signed); <see cref="Actual"/> is then base
+    /// cost only. Null when followed before #911: no later cost came back, and <see cref="Actual"/> holds a part of the
+    /// share the line had when it was costed.
+    /// </summary>
+    public decimal? Share { get; init; }
+}
 
 /// <summary>
 /// A batch of an item and location's movements was costed, in <c>inventory.cost/{company}:{item}:{location}</c>. The fold
@@ -229,7 +245,11 @@ public sealed record CostMovementRow(
     IReadOnlyList<CostTake> Takes,
     long BatchFromVersion,
     long BatchToVersion,
-    string? DocumentNo);
+    string? DocumentNo)
+{
+    /// <summary>The part of <see cref="Actual"/> goods brought back of later costs (<see cref="CostAppliedLine.Share"/>), or null.</summary>
+    public decimal? Share { get; init; }
+}
 
 /// <summary>Whether a stock ledger line has its actual cost yet.</summary>
 public enum CostStatus

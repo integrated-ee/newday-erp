@@ -99,6 +99,70 @@ stopped.
 - A `follows` line in the same stream (a reversal of an issue) follows an earlier version of that stream. It is costed
   in order, and its batch posts its own adjustment.
 
+**Erratum, 22 Dec 2026 (#911, decided by the orchestrator): goods that come back bring back what was forwarded to them.** A
+reversal used the cost its goods had when their taking was costed. A share of a late cost forwarded to them after that
+(`manufacturing.md`, *Costing part C*) stayed in the expense, COGS or work in progress for good, and stock was too low by the
+same amount. A late cost after the reversal was right (MF83), so the balances depended on the order of the bookings. Now:
+
+1. **Rule.** Goods that come back by a reversal come back at the cost they were taken at **plus everything forwarded to them
+   later**, credits included. Stock, the account of the taking, COGS and WIP end the same whether a late cost comes before or
+   after the reversal.
+2. **Which movements.** Everything that brings an outbound line back: the reversal of an issue, a count shortage, a shipment,
+   a consumption, a transfer or a purchase return, and a customer's return, also of a part. FIFO, specific and average items;
+   a standard item's takes get no share, so nothing changes there.
+3. **How much.** For each take of the line: round(share × quantity back / quantity of the line), cumulative over what came
+   back, less what earlier ones got. It is the split of MF111, so the last part gets exactly the rest.
+4. **Where it goes.** Out of the account the share was posted to, with its party, dimensions and order, into the item's
+   inventory, in the `CA` entry of the batch that costs the reversal.
+   - *FIFO and specific:* the new layer's base is the base cost taken, without any share; the share is the layer's revaluation R,
+     also a share that was there when the taking was costed. So the layer is the same whenever the late cost came, and
+     so are the cents of later takes. When the layer is taken again, its R goes along.
+   - *Average:* into the pool.
+   - *Consumption:* the order hears of the share once, in the reversal's cost or in a notice, never in both.
+5. **Average items, two more cases.** They follow from the rule and were wrong too:
+   - *A transfer that was reversed* takes no share of a late cost that comes afterwards, as a reversed shipment already does not.
+     Before, the share went to the other location and stayed there without stock.
+   - *A customer's return that was reversed* takes the returned goods out again with their share, so COGS holds what it would
+     without the return.
+6. **Date.** The entry has the date of the batch that costs the reversal: the reversal's date, or the first later day a period
+   accepts `cost.adjust` (COST21). The month in which the share reached the goods does not change, so a closed month stays as it is.
+   A share dated after the reversal but posted before it comes back on the reversal's date too, as a new take of a layer
+   gets its share at once; the months can then differ from the other order of the bookings (#894), the balances cannot.
+7. **Cents.** FIFO and specific items without transfers: the same to the cent. With an average item's one pool, or a transfer
+   that was reversed (it comes back at one amount, base and share together), a balance can differ by some cents.
+8. **Books that already hold such a rest.** There is no migration, and nothing is corrected by itself: `cost.up-to-date` still
+   holds for reversals that are costed. A later late cost brings back **its own share only**. It never picks up the old rest,
+   because a person may have corrected it. A reversal posted before the fix but not costed yet is costed by the new rule.
+   What a person can do:
+   - *Issue, COGS and the like:* `stock.post-issue` of the units, then `stock.post-receipt` of the same units at what they just
+     cost plus the rest, per unit; both with the account that holds the rest as offset account. (The unit cost has 6
+     decimals.) The rest is then in stock.
+   - *WIP:* a rest on an open order is part of the order's cost and goes to its outputs. Without outputs, closing the order posts it
+     as abnormal loss (`manufacturing.md`, E1).
+   - Work in progress of an order with nothing on it shows such a rest. For expenses and COGS there is no list; the
+     `CA` lines of a document that was reversed later show it.
+9. **Not here:** the reversal of a production output (#910, its ruling is in the issue, after #904), and of a receipt.
+
+Given **G-F**: `manufacturing.md`'s G-STOCK, late-cost rule 2; PASTE (FIFO), WIDGET (average) and BOARD (standard) 10 each and
+CONTROLLER (specific) S-1 and S-2, all received at 2.00 on 2 Nov; freight is 5.00. Given **G-S**: MO-1 (KIT 10) and MO-2
+(KIT-BOX 10); on 28 Nov MO-1 consumes SCREW 40 and outputs KIT 4 (1.60); SCREW 10 more later is +0.40 for them.
+
+| # | Part | Given | When | Then |
+| --- | --- | --- | --- | --- |
+| COST83 | C | G-F; 4 (S-1) taken on 5 Nov by an issue, count, transfer, consumption, purchase return or shipment; or 4 shipped and 1 returned by the customer | Freight before the reversal; twice before; before and after; after; before the taking and again before the reversal; before the taking and credited before the reversal | Every balance is as if the goods had never been taken (the customer's return: as if 3 had been shipped). PASTE with one freight: stock 25.00, the taking's account 0.00 |
+| COST84 | C | G-S; KIT 2 issued, shipped or consumed by MO-2 on 29 Nov; SCREW 10 on 30 Nov; reversed 5 Dec | `cost.adjust` KIT PLANT, simulated and executed | One entry, 5 Dec: 1530 +0.20; 4000, 4010 or 1520 (MO-2) −0.20. The new layer: base 0.80, R 0.20. KIT 2.00, MO-2's WIP 0.00. Again: `cost.up-to-date`. When MO-2 then uses 2 other KIT and outputs 2 boxes, they cost what they would without the first two |
+| COST85 | C | G-F; PASTE 3 shipped; freight 3.33 (their share 1.00) | 1 returned; freight 0.03 (share 1.01); 1 returned; 1 returned | The first return brings 0.33. At the end the three layers have R 0.34, 0.33, 0.34; COGS 0.00, stock 23.36. Two units of two receipts, freight 0.01 on each, one returned: 0.02 comes back (each take rounded), not 0.01 |
+| COST86 | C | G-F; PASTE 4 issued, freight, reversed; then all 10 shipped | Freight again; the shipment reversed | COGS has freight 5.00, then 10.00, then 0.00; stock 30.00 |
+| COST87 | C | G-F; WIDGET 4 to SHOP and back | Freight before the reversal; after it | PLANT 25.00, SHOP 0.00 both times |
+| COST88 | C | G-F; 4 shipped, 1 returned, the return reversed (CONTROLLER 1, 1) | Freight before the return; between; after | COGS has the share of all 4: 2.00 (CONTROLLER 2.50) |
+| COST89 | C | G-S; KIT 2 issued 28 Nov | (a) SCREW 30 Nov, November closed, reversed 5 Dec. (b) SCREW 30 Nov, reversed 30 Nov with item costing behind, November soft-closed without `cost.adjust`. (c) SCREW 5 Dec, then reversed 29 Nov | The 0.20 comes back on (a) 5 Dec, November unchanged; (b) 1 Dec; (c) 29 Nov |
+| COST90 | C | COST84, item costing behind for both the late cost and the reversal | Item costing starts | Every month has the amounts of a company whose late cost of 30 Nov was posted after the reversal |
+| COST91 | C | PostgreSQL, books written before the fix: rests of 2.00 on 4000 (PASTE), 2.00 on 4010 (WIDGET) and 1.00 in MO-1's WIP; the reversal of an issue of S-1 not costed | Every event again to new workers; freight on each item; a person's issue and receipt; MO-1 closed | S-1 comes back whole. The rests do not change until the person moves them: then 4000 and 4010 are free of them, and MO-1's 1.00 is abnormal loss |
+
+COST83, COST84 and COST87 also hold on PostgreSQL, COST84 with two workers at once. After each, delivering every event again to new workers
+changes nothing. **Property:** random histories of taking and bringing back, once with the late costs anywhere and once
+with all of them last, have the same balances (point 7), and an order with nothing on it has no work in progress.
+
 ### Movements from orders (added 4 Dec 2026, `orders.md` C1, C2)
 
 Orders O1 and O2 shipped before part B, so their movements exist and part B costs them. The rules above apply by

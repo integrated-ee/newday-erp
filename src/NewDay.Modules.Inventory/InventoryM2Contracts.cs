@@ -170,9 +170,18 @@ public sealed record CostLineState(string Stream, long Version, int Line, CostEl
 {
     /// <summary>
     /// The <c>follows</c> lines that brought this line back in part or whole, in cost order: same-stream returns, and for a
-    /// destination's transfer-reversal line the source's line that brought it back (review M2).
+    /// destination's transfer-reversal line the source's line that brought it back (review M2). Since #911 also the line that
+    /// reversed such a return (its quantity is negative), and on average the line that brought a transfer-out back and
+    /// the one that reversed a transfer-in.
     /// </summary>
     public IReadOnlyList<StockLineRef> Followers { get; init; } = [];
+
+    /// <summary>
+    /// Average only: the part of <see cref="Actual"/> that came after the line was costed, for the goods that are still where the
+    /// line brought them (#911). Null on FIFO and specific, and on a row written before #911, where an average outbound line's
+    /// <see cref="Actual"/> is this part alone.
+    /// </summary>
+    public decimal? Later { get; init; }
 }
 
 /// <summary>
