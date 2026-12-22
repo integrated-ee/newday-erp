@@ -75,26 +75,97 @@ internal static class SalesViews
         }
         """;
 
-    /// <summary>The customer form.</summary>
+    /// <summary>
+    /// The customer form: the address in its own section, after every other field of the command
+    /// (docs/specs/invoice-logo-and-address.md BA29). A form with sections hides an optional field that it does not place,
+    /// so a new member of the command is placed here too.
+    /// </summary>
     internal const string CreateCustomer = """
         {
           "id": "customer.create",
-          "version": 1,
+          "version": 2,
           "kind": "form",
           "title": { "et": "Uus klient", "en": "New customer" },
           "command": "customer.create",
-          "defaults": { "vatTreatment": "domestic" }
+          "defaults": { "vatTreatment": "domestic" },
+          "sections": [
+            {
+              "id": "main",
+              "columns": 2,
+              "fields": [
+                { "field": "name" },
+                { "field": "postingGroup" },
+                { "field": "paymentTermsDays" },
+                { "field": "registrationNumber" },
+                { "field": "vatNumber" },
+                { "field": "vatTreatment" },
+                { "field": "email" },
+                { "field": "phone" },
+                { "field": "contactName" },
+                { "field": "languageCode" },
+                { "field": "naturalPerson" }
+              ]
+            },
+            {
+              "id": "address",
+              "title": { "et": "Aadress", "en": "Address" },
+              "columns": 2,
+              "fields": [
+                { "field": "address" },
+                { "field": "street2" },
+                { "field": "postalCode" },
+                { "field": "city" },
+                { "field": "region" },
+                { "field": "countryCode" }
+              ]
+            }
+          ]
         }
         """;
 
-    /// <summary>The customer change form.</summary>
+    /// <summary>The customer change form, laid out like the customer form.</summary>
     internal const string UpdateCustomer = """
         {
           "id": "customer.update",
-          "version": 1,
+          "version": 2,
           "kind": "form",
           "title": { "et": "Muuda klienti", "en": "Change customer" },
-          "command": "customer.update"
+          "command": "customer.update",
+          "sections": [
+            {
+              "id": "main",
+              "columns": 2,
+              "fields": [
+                { "field": "customerId" },
+                { "field": "name" },
+                { "field": "postingGroup" },
+                { "field": "paymentTermsDays" },
+                { "field": "registrationNumber" },
+                { "field": "vatNumber" },
+                { "field": "expectedVersion" },
+                { "field": "vatTreatment" },
+                { "field": "email" },
+                { "field": "phone" },
+                { "field": "contactName" },
+                { "field": "languageCode" },
+                { "field": "blocked" },
+                { "field": "naturalPerson" }
+              ]
+            },
+            {
+              "id": "address",
+              "title": { "et": "Aadress", "en": "Address" },
+              "columns": 2,
+              "fields": [
+                { "field": "address" },
+                { "field": "street2" },
+                { "field": "postalCode" },
+                { "field": "city" },
+                { "field": "region" },
+                { "field": "countryCode" }
+              ]
+            }
+          ]
         }
         """;
 
