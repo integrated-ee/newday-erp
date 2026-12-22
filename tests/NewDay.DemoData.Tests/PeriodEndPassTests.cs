@@ -51,7 +51,10 @@ public sealed class PeriodEndPassTests(ManufacturingRunFixture baseline, PeriodE
         // instead of 0: SH-42 of OFF-002 368.16, MP-92 of PAINT-BLK 50.81 and of WIRE-08 6.53, each what its movement posted. Plan and
         // ledger unchanged; the journal is identical.
         // Was c348c5dca838f938a397f4d15894d0b0b771e59fcfc7f4126e68b7f76fc72187.
-        State: "073bc209a2e642e8a6a6ddf03b2ca387e416af88187dc83de6406cefb315342f");
+        // Re-pinned again for #911 (a late cost reads old movements on only once): the first cost.applied of each average item and location
+        // gains backListedFrom 1, 15 events. Plan and ledger unchanged; with only that member left out of the JSON, the old value exactly.
+        // Was 073bc209a2e642e8a6a6ddf03b2ca387e416af88187dc83de6406cefb315342f.
+        State: "b2b42c7e2242b735bd8a848cf9789cff281ddf247ad74a3fdd87097adf81ab11");
 
     private RecordedRun Run => fixture.Run.AssertComplete();
 
