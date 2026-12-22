@@ -239,6 +239,42 @@ public abstract class PrefetchScenarios(Func<int?, IModule[], Task<IKernelUnderT
         Assert.Equal([7m, 5m, 7m, null, null, null, null], Readings(result).Select(r => r.Sum));
     }
 
+    /// <summary>
+    /// A plan whose second step names exactly 1,000 streams that count towards the bound, then two more: a (read already),
+    /// c (changed by the first step), b and 997 cells that do not exist, among 50 default ids and 50 repeats of b, which do
+    /// not count. It then reads b, the 997 and the two after the bound.
+    /// </summary>
+    public static CellOp[][] FullBound()
+    {
+        string[] fill = [.. Enumerable.Range(0, IReadContext.MaxPrefetch - 3).Select(i => FormattableString.Invariant($"m{i}"))];
+        return
+        [
+            [Add(10m, "c")],
+            [
+                Get("a"),
+                Hint([.. Enumerable.Repeat(DefaultKey, 50), "a", "c", .. Enumerable.Repeat("b", 51), .. fill, "after1", "after2"]),
+                Get(["b", "c", .. fill, "after1", "after2"]),
+            ],
+        ];
+    }
+
+    [Fact]
+    public async Task Default_ids_and_repeats_do_not_count_towards_the_bound_and_every_other_stream_does()
+    {
+        // [SCENARIO] ADR 0047 "Bound" (ruling on #786): the bound changes no answer and no recorded read, whatever counts. How
+        // many are loaded together on PostgreSQL is the case "what counts towards the bound" of PrefetchPostgresTests.
+        await using var pair = await StartAsync();
+
+        var result = await pair.RunAsync([.. FullBound().Select(ops => new RunCells(Id(), ops))]);
+
+        Assert.True(result.Committed, Canon.Json(result.Errors));
+        var sums = Readings(result).Select(r => r.Sum).ToArray();
+        Assert.Equal(1 + 2 + (IReadContext.MaxPrefetch - 3) + 2, sums.Length);
+        Assert.Equal([7m, 5m, 17m], sums.Take(3));
+        Assert.All(sums.Skip(3), Assert.Null);
+        await pair.AssertSameStateAsync();
+    }
+
     [Fact]
     public async Task Null_is_an_argument_null_exception_in_a_command_and_in_a_committed_read()
     {

@@ -145,6 +145,38 @@ public sealed class OverheadPassScopeTests
         Assert.Equal([(Nov1, 100.00m, 12.00m)], Settlements(h));
     }
 
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task A_rule_that_takes_an_account_away_settles_nothing_until_a_posting_to_an_account_it_still_names(bool passes)
+    {
+        // [SCENARIO] Ruling on #786: a rule version that removes an expense account does not settle the month again, with or
+        // without a pass, nor does a posting to the removed account; one to a still-named account does, on the whole actual
+        // overhead of the accounts now named. November has 2,000.00 on 4300 (the givens).
+        var (h, _) = Settled();
+        await HandOnAsync(h, Rule(Nov(15), payroll: true));
+        using (passes ? h.Production.BeginPass() : null)
+        {
+            await HandOnAsync(h, Journal(Nov(20), Payroll, -1900.00m)); // The pass reads 4300 and 4200.
+            Assert.Equal([(Nov1, 100.00m, 12.00m)], Settlements(h));
+
+            await HandOnAsync(h, Rule(Nov(16), payroll: false));
+            await HandOnAsync(h, Journal(Nov(21), Payroll, 1.00m));
+            Assert.Single(Settlements(h));
+        }
+
+        using (passes ? h.Production.BeginPass() : null)
+        {
+            await HandOnAsync(h, Journal(Nov(21), Payroll, 1.00m));
+            Assert.Single(Settlements(h));
+
+            await HandOnAsync(h, Journal(Nov(22), Depreciation, 10.00m));
+        }
+
+        // F = 2,000 + 10 on 4300 alone; A = min(20 x 12, 2,010 x 12 / 100) = 240.00.
+        Assert.Equal([(Nov1, 100.00m, 12.00m), (Nov1, 2010.00m, 240.00m)], Settlements(h));
+    }
+
     [Fact]
     public async Task A_period_event_inside_a_pass_reads_the_rules_anew()
     {

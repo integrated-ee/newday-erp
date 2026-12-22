@@ -74,6 +74,9 @@ public sealed class PrefetchPostgresTests(PostgresServer server) : IAsyncDisposa
         "over the bound" => ([[Hint(Cells("m", 1003)), Get(Cells("m", 1003))]], 999),
         "only the rest is read" => ([[Hint(Cells("m", 1003)), Get("m1000", "m1001", "m1002")]], -1),
         "the bound counts distinct streams" => ([[Hint([.. Enumerable.Repeat("m0", 999), .. Cells("m", 1000), .. Cells("m", 1000)]), Get(Cells("m", 1000))]], 999),
+        // Default ids and repeats do not count; a stream read already, one changed already and those that do not exist do. So
+        // b and the 997 are loaded together, and the two after them are read one by one.
+        "what counts towards the bound" => (PrefetchScenarios.FullBound(), 997),
         // A later step of the plan: what the plan changed is not asked for again, what it loaded is kept.
         "all but one changed by an earlier step" => ([[Add(1m, "e0", "e1")], [Hint("e0", "e1", "e2"), Get("e0", "e1", "e2")]], 0),
         "loaded by an earlier step" => ([[Hint("e0", "e1", "e2")], [Hint("e0", "e1", "e2"), Get("e0", "e1", "e2")]], 2),
@@ -85,7 +88,7 @@ public sealed class PrefetchPostgresTests(PostgresServer server) : IAsyncDisposa
         "twenty existing", "two existing", "every form of read", "twenty missing", "duplicates and default ids", "one stream", "nothing",
         "one stream named twice", "one left after those read already", "two left after those read already", "named twice", "page by page",
         "named in vain", "over the bound", "only the rest is read", "the bound counts distinct streams",
-        "all but one changed by an earlier step", "loaded by an earlier step",
+        "what counts towards the bound", "all but one changed by an earlier step", "loaded by an earlier step",
     ];
 
     [Theory]
