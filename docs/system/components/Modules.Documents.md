@@ -16,6 +16,7 @@
 [slice-4/seller-master-data.md](../../specs/slice-4/seller-master-data.md) (SM*),
 [company-time-zone.md](../../specs/slice-4/company-time-zone.md) (Z42),
 [standalone-credit-memos.md](../../specs/standalone-credit-memos.md) (SCM45),
+[invoice-logo-and-address.md](../../specs/invoice-logo-and-address.md) (increment A, #503),
 [provenance-and-activity-log.md](../../specs/provenance-and-activity-log.md),
 [generated-module-routes.md](../../specs/generated-module-routes.md).
 **Reference:** [documents](../reference/documents.md), [inbox](../reference/inbox.md) (generated).
@@ -178,6 +179,14 @@ spelling of the GUID, from one state row, never running the full read.
 `quantity`, `percent`, `date`. `raw` and filters that grow output are refused. `TemplateContractCheck` allows nesting
 up to 100 and ranges up to 10,000. A render has 5 s and a 256 MiB allocation cap. The page's Content-Security-Policy
 blocks scripts and network. Font: Roboto (Apache-2.0), which the PDF/A files do not use yet (Known limits, #805).
+
+**The buyer's address (#503).** `document.customer.address` is the one text a document prints: the line composed at posting
+(`PartySnapshot.PrintedAddress`, see [Modules.Finance](Modules.Finance.md)), else the address as entered. It is never
+composed when rendering, so a document rendered again prints the same line. Beside it `document.customer.address_parts`
+has `street`, `street2`, `postal_code`, `city`, `region` and `country_code`, for company templates and the e-invoice. It is
+empty when the snapshot has no address value besides the street, and when any of the texts reads `[erased]`: after an
+erasure the address prints as one `[erased]`. The contract version stays `1.0.0` (members were only added), and the
+shipped templates did not change.
 
 ## Shipped sales layout
 

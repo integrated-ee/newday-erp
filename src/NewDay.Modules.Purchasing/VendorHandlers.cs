@@ -7,9 +7,10 @@ namespace NewDay.Modules.Purchasing;
 /// Handlers of vendors, built like customers (ADR 0007 item 2): a vendor is a versioned master-data record whose
 /// every save is a version in the kernel's change log. Bank accounts never change directly (spec purchases P11–P20):
 /// <c>vendor.create</c> and <c>vendor.request-bank-account-change</c> only propose a list, which becomes the pending
-/// change; only <c>vendor.confirm-bank-account-change</c> run by a person (<see cref="ActorKind.Person"/>, from the
-/// authenticated session) makes it the vendor's bank accounts. Provenance never decides (design rule 7): the actor
-/// does.
+/// change; only <c>vendor.confirm-bank-account-change</c> run by a person signed in now makes it the vendor's bank
+/// accounts. The kernel refuses anyone else for that command, the callback phone and the callback, before these handlers
+/// run (<see cref="RequiresSignedInPersonAttribute"/>, #859): an agent, a plugin or the system never makes a bank account
+/// take effect, whatever it read and whoever it acts for (#60). Provenance never decides (design rule 7): the actor does.
 /// </summary>
 internal static class VendorHandlers
 {
@@ -426,16 +427,6 @@ internal static class VendorHandlers
         }
 
         var errors = new List<TypedError>();
-        if (!IsPerson(reads))
-        {
-            // #60's done-when: an agent, a plugin or the system - whatever it read and whoever it acts for - never
-            // makes a bank account take effect.
-            errors.Add(new TypedError(
-                PurchaseErrors.VendorBankAccountChangeNeedsPerson,
-                "Only a signed-in person can confirm a vendor's bank account change; an agent, a plugin or the system cannot.",
-                rule: "confirm-by-person"));
-        }
-
         CheckVersion(state, c.ExpectedVersion, errors);
         if (state.PendingBankAccounts is null)
         {
@@ -503,17 +494,9 @@ internal static class VendorHandlers
             return refusal!;
         }
 
+        // "Call us on ..." read from an e-mail must never become the number that confirms a bank change (B80): the kernel
+        // refuses anyone but a person signed in now before this runs (#859).
         var errors = new List<TypedError>();
-        if (reads.Context.Actor.Kind != ActorKind.Person)
-        {
-            // "Call us on ..." read from an e-mail must never become the number that confirms a bank change (B80).
-            errors.Add(new TypedError(
-                PurchaseErrors.VendorCallbackPhoneNeedsPerson,
-                "Only a signed-in person can put a vendor's callback phone on file; an agent, a plugin or the system cannot.",
-                "phone",
-                "callback-phone-by-person"));
-        }
-
         var phone = string.IsNullOrWhiteSpace(c.Phone) ? null : Phones.Normalize(c.Phone);
         if (c.Phone is not null && !string.IsNullOrWhiteSpace(c.Phone) && phone is null)
         {
@@ -587,15 +570,8 @@ internal static class VendorHandlers
             return refusal!;
         }
 
+        // The caller is the person who called the vendor: the kernel refuses anyone but a person signed in now (#859).
         var errors = new List<TypedError>();
-        if (reads.Context.Actor.Kind != ActorKind.Person)
-        {
-            errors.Add(new TypedError(
-                PurchaseErrors.VendorCallbackNeedsPerson,
-                "Only a signed-in person who called the vendor can record the callback; an agent, a plugin or the system cannot.",
-                rule: "callback-by-person"));
-        }
-
         CheckVersion(state, c.ExpectedVersion, errors);
         var company = reads.Context.Company;
         var control = Control(company, state.VendorId, reads);

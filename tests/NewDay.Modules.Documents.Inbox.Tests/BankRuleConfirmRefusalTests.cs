@@ -41,7 +41,7 @@ public sealed class BankRuleConfirmRefusalTests
         Given(rig.Kernel, Person, new SetRuleBinding(Id(), Slot, BankRuleToys.Hint));
         Given(rig.Kernel, Person, new SetToyBankHint(Id(), "F1", new BankProposedMatch(BankProposalKind.RecordMade, PendingBank.Custom, V, null, [new PaymentApplication("PI-9", 2.50m)])));
 
-        var result = rig.Kernel.Execute(Person, CommandPlan.Of(new ConfirmBankImport(Id(), ItemOf(S1))));
+        var result = rig.Kernel.Execute(SignedInPerson, CommandPlan.Of(new ConfirmBankImport(Id(), ItemOf(S1))));
 
         Assert.False(result.Committed);
         var error = Assert.Single(result.Errors, e => e.Code == KernelErrorCodes.RuleResultInvalid);

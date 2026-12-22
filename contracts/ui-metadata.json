@@ -1,5 +1,5 @@
 {
-  "version": "sha256:4904b626314ff976",
+  "version": "sha256:4cd4d8e41ec40600",
   "languages": [
     "en",
     "et"
@@ -2864,7 +2864,8 @@
       ],
       "scopes": [
         "payment.post"
-      ]
+      ],
+      "personOnly": true
     },
     {
       "name": "bank-import.reject",
@@ -6061,12 +6062,12 @@
         "et": "Taasta ettevõte arhiivist"
       },
       "hints": {
-        "en": "Brings the company you are in, whose name is in the top bar, back from the archive: it is listed again and can be changed again. Only a person can do this.",
-        "et": "Taastab ettevõtte, milles oled (selle nimi on ülaribal), arhiivist: see on jälle loendis ja selles saab jälle muudatusi teha. Seda saab teha ainult inimene."
+        "en": "Brings the company you are in, whose name is in the top bar, back from the archive: it is listed again and can be changed again.",
+        "et": "Taastab ettevõtte, milles oled (selle nimi on ülaribal), arhiivist: see on jälle loendis ja selles saab jälle muudatusi teha."
       },
       "schema": {
         "title": "Unarchive company",
-        "description": "Brings the company you are in, whose name is in the top bar, back from the archive: it is listed again and can be changed again. Only a person can do this.",
+        "description": "Brings the company you are in, whose name is in the top bar, back from the archive: it is listed again and can be changed again.",
         "x-contract": "company.unarchive",
         "x-module": "company",
         "type": "object",
@@ -6093,8 +6094,8 @@
           "et": "Taasta ettevõte arhiivist"
         },
         "x-hints": {
-          "en": "Brings the company you are in, whose name is in the top bar, back from the archive: it is listed again and can be changed again. Only a person can do this.",
-          "et": "Taastab ettevõtte, milles oled (selle nimi on ülaribal), arhiivist: see on jälle loendis ja selles saab jälle muudatusi teha. Seda saab teha ainult inimene."
+          "en": "Brings the company you are in, whose name is in the top bar, back from the archive: it is listed again and can be changed again.",
+          "et": "Taastab ettevõtte, milles oled (selle nimi on ülaribal), arhiivist: see on jälle loendis ja selles saab jälle muudatusi teha."
         }
       },
       "fields": [],
@@ -6113,7 +6114,8 @@
           "näita ettevõtet"
         ]
       },
-      "requiresReason": true
+      "requiresReason": true,
+      "personOnly": true
     },
     {
       "name": "contact.create",
@@ -10920,6 +10922,7 @@
           },
           "address": {
             "title": "Address",
+            "description": "Only the street and house. Postal code, city and region have their own fields.",
             "type": [
               "string",
               "null"
@@ -10928,6 +10931,10 @@
             "x-labels": {
               "en": "Address",
               "et": "Aadress"
+            },
+            "x-hints": {
+              "en": "Only the street and house. Postal code, city and region have their own fields.",
+              "et": "Ainult tänav ja maja. Postiindeksil, linnal ja maakonnal on oma väljad."
             }
           },
           "vatTreatment": {
@@ -11077,6 +11084,30 @@
               "et": "Tühjaks jättes on registri- ja KMKR numbrita klient füüsiline isik (tema andmed on isikuandmed). Märgi füüsilisest isikust ettevõtjale."
             }
           },
+          "street2": {
+            "title": "Address line 2",
+            "type": [
+              "string",
+              "null"
+            ],
+            "default": null,
+            "x-labels": {
+              "en": "Address line 2",
+              "et": "Aadressi 2. rida"
+            }
+          },
+          "region": {
+            "title": "Region",
+            "type": [
+              "string",
+              "null"
+            ],
+            "default": null,
+            "x-labels": {
+              "en": "Region",
+              "et": "Maakond"
+            }
+          },
           "commandId": {
             "title": "Command id",
             "description": "Idempotency key: a new UUID for each intent, reused unchanged when the same command is retried.",
@@ -11196,7 +11227,10 @@
             "en": "Address",
             "et": "Aadress"
           },
-          "hints": {},
+          "hints": {
+            "en": "Only the street and house. Postal code, city and region have their own fields.",
+            "et": "Ainult tänav ja maja. Postiindeksil, linnal ja maakonnal on oma väljad."
+          },
           "scale": null,
           "options": null
         },
@@ -11343,6 +11377,32 @@
             "en": "Left empty, a customer without a registration or VAT number is a natural person (its data is personal data). Set it for a sole trader.",
             "et": "Tühjaks jättes on registri- ja KMKR numbrita klient füüsiline isik (tema andmed on isikuandmed). Märgi füüsilisest isikust ettevõtjale."
           },
+          "scale": null,
+          "options": null
+        },
+        {
+          "path": "street2",
+          "kind": "text",
+          "required": false,
+          "nullable": true,
+          "labels": {
+            "en": "Address line 2",
+            "et": "Aadressi 2. rida"
+          },
+          "hints": {},
+          "scale": null,
+          "options": null
+        },
+        {
+          "path": "region",
+          "kind": "text",
+          "required": false,
+          "nullable": true,
+          "labels": {
+            "en": "Region",
+            "et": "Maakond"
+          },
+          "hints": {},
           "scale": null,
           "options": null
         }
@@ -11803,6 +11863,7 @@
           },
           "address": {
             "title": "Address",
+            "description": "Only the street and house. Postal code, city and region have their own fields. Left out, the stored value is kept; null clears it.",
             "type": [
               "string",
               "null"
@@ -11811,7 +11872,10 @@
               "en": "Address",
               "et": "Aadress"
             },
-            "description": "Left out, the stored value is kept; null clears it.",
+            "x-hints": {
+              "en": "Only the street and house. Postal code, city and region have their own fields.",
+              "et": "Ainult tänav ja maja. Postiindeksil, linnal ja maakonnal on oma väljad."
+            },
             "x-null-clears": true
           },
           "expectedVersion": {
@@ -11997,6 +12061,32 @@
             },
             "x-null-clears": true
           },
+          "street2": {
+            "title": "Address line 2",
+            "type": [
+              "string",
+              "null"
+            ],
+            "x-labels": {
+              "en": "Address line 2",
+              "et": "Aadressi 2. rida"
+            },
+            "description": "Left out, the stored value is kept; null clears it.",
+            "x-null-clears": true
+          },
+          "region": {
+            "title": "Region",
+            "type": [
+              "string",
+              "null"
+            ],
+            "x-labels": {
+              "en": "Region",
+              "et": "Maakond"
+            },
+            "description": "Left out, the stored value is kept; null clears it.",
+            "x-null-clears": true
+          },
           "commandId": {
             "title": "Command id",
             "description": "Idempotency key: a new UUID for each intent, reused unchanged when the same command is retried.",
@@ -12120,7 +12210,10 @@
             "en": "Address",
             "et": "Aadress"
           },
-          "hints": {},
+          "hints": {
+            "en": "Only the street and house. Postal code, city and region have their own fields.",
+            "et": "Ainult tänav ja maja. Postiindeksil, linnal ja maakonnal on oma väljad."
+          },
           "scale": null,
           "options": null,
           "nullClears": true
@@ -12304,6 +12397,34 @@
             "en": "Left empty, a customer without a registration or VAT number is a natural person (its data is personal data). Set it for a sole trader.",
             "et": "Tühjaks jättes on registri- ja KMKR numbrita klient füüsiline isik (tema andmed on isikuandmed). Märgi füüsilisest isikust ettevõtjale."
           },
+          "scale": null,
+          "options": null,
+          "nullClears": true
+        },
+        {
+          "path": "street2",
+          "kind": "text",
+          "required": false,
+          "nullable": true,
+          "labels": {
+            "en": "Address line 2",
+            "et": "Aadressi 2. rida"
+          },
+          "hints": {},
+          "scale": null,
+          "options": null,
+          "nullClears": true
+        },
+        {
+          "path": "region",
+          "kind": "text",
+          "required": false,
+          "nullable": true,
+          "labels": {
+            "en": "Region",
+            "et": "Maakond"
+          },
+          "hints": {},
           "scale": null,
           "options": null,
           "nullClears": true
@@ -23669,7 +23790,8 @@
         "et": [
           "uus maksefail"
         ]
-      }
+      },
+      "personOnly": true
     },
     {
       "name": "payment-file.mark-sent",
@@ -23823,7 +23945,8 @@
       ],
       "scopes": [
         "payment.post"
-      ]
+      ],
+      "personOnly": true
     },
     {
       "name": "payment-setup.set",
@@ -56681,7 +56804,8 @@
       "scopes": [
         "vendor.write"
       ],
-      "requiresReason": true
+      "requiresReason": true,
+      "personOnly": true
     },
     {
       "name": "vendor.create",
@@ -57620,7 +57744,8 @@
       ],
       "scopes": [
         "vendor.write"
-      ]
+      ],
+      "personOnly": true
     },
     {
       "name": "vendor.reject-bank-account-change",
@@ -58210,7 +58335,8 @@
       ],
       "scopes": [
         "vendor.write"
-      ]
+      ],
+      "personOnly": true
     },
     {
       "name": "vendor.update",
@@ -60982,6 +61108,42 @@
                   "en": "Natural person",
                   "et": "Füüsiline isik"
                 }
+              },
+              "street2": {
+                "title": "Address line 2",
+                "type": [
+                  "string",
+                  "null"
+                ],
+                "default": null,
+                "x-labels": {
+                  "en": "Address line 2",
+                  "et": "Aadressi 2. rida"
+                }
+              },
+              "region": {
+                "title": "Region",
+                "type": [
+                  "string",
+                  "null"
+                ],
+                "default": null,
+                "x-labels": {
+                  "en": "Region",
+                  "et": "Maakond"
+                }
+              },
+              "printedAddress": {
+                "title": "Printed address",
+                "type": [
+                  "string",
+                  "null"
+                ],
+                "default": null,
+                "x-labels": {
+                  "en": "Printed address",
+                  "et": "Trükitud aadress"
+                }
               }
             },
             "required": [
@@ -61431,6 +61593,42 @@
                 "x-labels": {
                   "en": "Natural person",
                   "et": "Füüsiline isik"
+                }
+              },
+              "street2": {
+                "title": "Address line 2",
+                "type": [
+                  "string",
+                  "null"
+                ],
+                "default": null,
+                "x-labels": {
+                  "en": "Address line 2",
+                  "et": "Aadressi 2. rida"
+                }
+              },
+              "region": {
+                "title": "Region",
+                "type": [
+                  "string",
+                  "null"
+                ],
+                "default": null,
+                "x-labels": {
+                  "en": "Region",
+                  "et": "Maakond"
+                }
+              },
+              "printedAddress": {
+                "title": "Printed address",
+                "type": [
+                  "string",
+                  "null"
+                ],
+                "default": null,
+                "x-labels": {
+                  "en": "Printed address",
+                  "et": "Trükitud aadress"
                 }
               }
             },
@@ -84246,6 +84444,42 @@
                   "en": "Natural person",
                   "et": "Füüsiline isik"
                 }
+              },
+              "street2": {
+                "title": "Address line 2",
+                "type": [
+                  "string",
+                  "null"
+                ],
+                "default": null,
+                "x-labels": {
+                  "en": "Address line 2",
+                  "et": "Aadressi 2. rida"
+                }
+              },
+              "region": {
+                "title": "Region",
+                "type": [
+                  "string",
+                  "null"
+                ],
+                "default": null,
+                "x-labels": {
+                  "en": "Region",
+                  "et": "Maakond"
+                }
+              },
+              "printedAddress": {
+                "title": "Printed address",
+                "type": [
+                  "string",
+                  "null"
+                ],
+                "default": null,
+                "x-labels": {
+                  "en": "Printed address",
+                  "et": "Trükitud aadress"
+                }
               }
             },
             "required": [
@@ -85069,6 +85303,42 @@
                 "x-labels": {
                   "en": "Natural person",
                   "et": "Füüsiline isik"
+                }
+              },
+              "street2": {
+                "title": "Address line 2",
+                "type": [
+                  "string",
+                  "null"
+                ],
+                "default": null,
+                "x-labels": {
+                  "en": "Address line 2",
+                  "et": "Aadressi 2. rida"
+                }
+              },
+              "region": {
+                "title": "Region",
+                "type": [
+                  "string",
+                  "null"
+                ],
+                "default": null,
+                "x-labels": {
+                  "en": "Region",
+                  "et": "Maakond"
+                }
+              },
+              "printedAddress": {
+                "title": "Printed address",
+                "type": [
+                  "string",
+                  "null"
+                ],
+                "default": null,
+                "x-labels": {
+                  "en": "Printed address",
+                  "et": "Trükitud aadress"
                 }
               }
             },
@@ -86051,6 +86321,42 @@
                 "x-labels": {
                   "en": "Natural person",
                   "et": "Füüsiline isik"
+                }
+              },
+              "street2": {
+                "title": "Address line 2",
+                "type": [
+                  "string",
+                  "null"
+                ],
+                "default": null,
+                "x-labels": {
+                  "en": "Address line 2",
+                  "et": "Aadressi 2. rida"
+                }
+              },
+              "region": {
+                "title": "Region",
+                "type": [
+                  "string",
+                  "null"
+                ],
+                "default": null,
+                "x-labels": {
+                  "en": "Region",
+                  "et": "Maakond"
+                }
+              },
+              "printedAddress": {
+                "title": "Printed address",
+                "type": [
+                  "string",
+                  "null"
+                ],
+                "default": null,
+                "x-labels": {
+                  "en": "Printed address",
+                  "et": "Trükitud aadress"
                 }
               }
             },
@@ -89949,6 +90255,42 @@
                   "en": "Natural person",
                   "et": "Füüsiline isik"
                 }
+              },
+              "street2": {
+                "title": "Address line 2",
+                "type": [
+                  "string",
+                  "null"
+                ],
+                "default": null,
+                "x-labels": {
+                  "en": "Address line 2",
+                  "et": "Aadressi 2. rida"
+                }
+              },
+              "region": {
+                "title": "Region",
+                "type": [
+                  "string",
+                  "null"
+                ],
+                "default": null,
+                "x-labels": {
+                  "en": "Region",
+                  "et": "Maakond"
+                }
+              },
+              "printedAddress": {
+                "title": "Printed address",
+                "type": [
+                  "string",
+                  "null"
+                ],
+                "default": null,
+                "x-labels": {
+                  "en": "Printed address",
+                  "et": "Trükitud aadress"
+                }
               }
             },
             "required": [
@@ -90693,6 +91035,42 @@
                 "x-labels": {
                   "en": "Natural person",
                   "et": "Füüsiline isik"
+                }
+              },
+              "street2": {
+                "title": "Address line 2",
+                "type": [
+                  "string",
+                  "null"
+                ],
+                "default": null,
+                "x-labels": {
+                  "en": "Address line 2",
+                  "et": "Aadressi 2. rida"
+                }
+              },
+              "region": {
+                "title": "Region",
+                "type": [
+                  "string",
+                  "null"
+                ],
+                "default": null,
+                "x-labels": {
+                  "en": "Region",
+                  "et": "Maakond"
+                }
+              },
+              "printedAddress": {
+                "title": "Printed address",
+                "type": [
+                  "string",
+                  "null"
+                ],
+                "default": null,
+                "x-labels": {
+                  "en": "Printed address",
+                  "et": "Trükitud aadress"
                 }
               }
             },
@@ -92097,6 +92475,42 @@
                 "x-labels": {
                   "en": "Natural person",
                   "et": "Füüsiline isik"
+                }
+              },
+              "street2": {
+                "title": "Address line 2",
+                "type": [
+                  "string",
+                  "null"
+                ],
+                "default": null,
+                "x-labels": {
+                  "en": "Address line 2",
+                  "et": "Aadressi 2. rida"
+                }
+              },
+              "region": {
+                "title": "Region",
+                "type": [
+                  "string",
+                  "null"
+                ],
+                "default": null,
+                "x-labels": {
+                  "en": "Region",
+                  "et": "Maakond"
+                }
+              },
+              "printedAddress": {
+                "title": "Printed address",
+                "type": [
+                  "string",
+                  "null"
+                ],
+                "default": null,
+                "x-labels": {
+                  "en": "Printed address",
+                  "et": "Trükitud aadress"
                 }
               }
             },
@@ -120145,6 +120559,24 @@
             "en": "Blocked",
             "et": "Blokeeritud"
           }
+        },
+        {
+          "name": "street2",
+          "type": "text",
+          "required": false,
+          "label": {
+            "en": "Address line 2",
+            "et": "Aadressi 2. rida"
+          }
+        },
+        {
+          "name": "region",
+          "type": "text",
+          "required": false,
+          "label": {
+            "en": "Region",
+            "et": "Maakond"
+          }
         }
       ],
       "related": [
@@ -120261,7 +120693,9 @@
             "phone": "phone",
             "postalCode": "postalCode",
             "postingGroup": "postingGroup",
+            "region": "region",
             "registrationNumber": "registrationNumber",
+            "street2": "street2",
             "vatNumber": "vatNumber",
             "vatTreatment": "vatTreatment"
           }
@@ -120709,6 +121143,24 @@
           "hints": {
             "hidden": true
           }
+        },
+        {
+          "name": "customerStreet2",
+          "type": "text",
+          "required": false,
+          "label": {
+            "en": "Customer address line 2",
+            "et": "Kliendi aadressi 2. rida"
+          }
+        },
+        {
+          "name": "customerRegion",
+          "type": "text",
+          "required": false,
+          "label": {
+            "en": "Customer region",
+            "et": "Kliendi maakond"
+          }
         }
       ],
       "related": [
@@ -121153,6 +121605,24 @@
           "label": {
             "en": "Reversed on",
             "et": "Tühistatud"
+          }
+        },
+        {
+          "name": "customerStreet2",
+          "type": "text",
+          "required": false,
+          "label": {
+            "en": "Customer address line 2",
+            "et": "Kliendi aadressi 2. rida"
+          }
+        },
+        {
+          "name": "customerRegion",
+          "type": "text",
+          "required": false,
+          "label": {
+            "en": "Customer region",
+            "et": "Kliendi maakond"
           }
         }
       ],
@@ -138866,8 +139336,8 @@
       },
       "bank-import.needs-person": {
         "message": {
-          "en": "Only a person can confirm a bank statement import.",
-          "et": "Pangaväljavõtte importi saab kinnitada ainult inimene."
+          "en": "Only a person who is signed in can confirm a bank statement import.",
+          "et": "Pangaväljavõtte importi saab kinnitada ainult sisse loginud inimene."
         }
       },
       "bank-import.not-found": {
@@ -139318,8 +139788,8 @@
       },
       "company.unarchive-needs-person": {
         "message": {
-          "en": "Only a person can unarchive a company.",
-          "et": "Ettevõtet saab arhiivist taastada ainult inimene."
+          "en": "Only a person who is signed in can unarchive a company.",
+          "et": "Ettevõtet saab arhiivist taastada ainult sisse loginud inimene."
         },
         "nextStep": {
           "en": "Ask a person with the company setup role to do it.",
@@ -143018,8 +143488,8 @@
       },
       "payment-file.needs-person": {
         "message": {
-          "en": "Only a person can create or regenerate a payment file.",
-          "et": "Maksefaili saab luua või uuesti koostada ainult inimene."
+          "en": "Only a person who is signed in can create or regenerate a payment file.",
+          "et": "Maksefaili saab luua või uuesti koostada ainult sisse loginud inimene."
         }
       },
       "payment-file.no-lines": {
@@ -147942,8 +148412,8 @@
       },
       "vendor.bank-account-change-needs-person": {
         "message": {
-          "en": "A person must confirm a bank account change.",
-          "et": "Pangakonto muudatuse peab kinnitama inimene."
+          "en": "Only a person who is signed in can confirm a bank account change.",
+          "et": "Pangakonto muudatust saab kinnitada ainult sisse loginud inimene."
         }
       },
       "vendor.bank-account-change-pending": {
@@ -147986,8 +148456,8 @@
       },
       "vendor.callback-needs-person": {
         "message": {
-          "en": "Only a person can record a callback.",
-          "et": "Tagasihelistamist saab registreerida ainult inimene."
+          "en": "Only a person who is signed in can record a callback.",
+          "et": "Tagasihelistamist saab registreerida ainult sisse loginud inimene."
         }
       },
       "vendor.callback-not-confirmed": {
@@ -148022,8 +148492,8 @@
       },
       "vendor.callback-phone-needs-person": {
         "message": {
-          "en": "Only a person can set the callback phone.",
-          "et": "Tagasihelistamise telefoni saab määrata ainult inimene."
+          "en": "Only a person who is signed in can set the callback phone.",
+          "et": "Tagasihelistamise telefoni saab määrata ainult sisse loginud inimene."
         }
       },
       "vendor.callback-required": {
