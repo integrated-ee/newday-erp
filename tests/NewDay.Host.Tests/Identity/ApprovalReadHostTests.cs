@@ -35,8 +35,8 @@ public sealed class ApprovalReadHostTests(Postgres postgres) : IClassFixture<Pos
             await GivenAsync(kernel, Demo, Customer(Acme, "Põhja Kohvik OÜ", "10000001"));
             var saved = await kernel.ExecuteAsync(PersonOf("owner"), CommandPlan.Of(new UpdatePolicy(Guid.NewGuid(),
             [
-                new PolicyRule("agent-invoices", ActorKind.Agent, "sales.post-invoice", AutonomyLevel.ApprovalRequired),
-                new PolicyRule("people", ActorKind.Person, "customer.create", AutonomyLevel.ApprovalRequired),
+                new PolicyRule("agent-invoices", ActorKind.Agent, "sales.post-standalone-credit-memo", AutonomyLevel.ApprovalRequired),
+                new PolicyRule("people", ActorKind.Person, "customer.update", AutonomyLevel.ApprovalRequired),
             ])), Ct);
             Assert.True(saved.Committed, KernelJson.Canonical(saved.Errors));
             return (host, kernel);
@@ -68,7 +68,7 @@ public sealed class ApprovalReadHostTests(Postgres postgres) : IClassFixture<Pos
         // [SCENARIO] RV1, RV2: Mari is the admin, Peeter the accountant.
         var (host, kernel) = await StartAsync();
         await using var _ = host;
-        var invoice = new global::NewDay.Modules.Sales.PostSalesInvoice(Guid.NewGuid(), Acme, new DateOnly(2026, 12, 22), [Line(1m, 100.00m)]);
+        var invoice = new PostStandaloneSalesCreditMemo(Guid.NewGuid(), Acme, new DateOnly(2026, 12, 22), "2025-0142", [Line(1m, 100.00m)]);
         var before = DateTimeOffset.UtcNow.AddSeconds(-1);
         var approval = await AskAsync(kernel, AgentForAdmin(new SourceReference("customer", Acme.ToString("D"), Label: "Põhja Kohvik OÜ")), invoice);
         var after = DateTimeOffset.UtcNow.AddSeconds(1);
@@ -79,7 +79,7 @@ public sealed class ApprovalReadHostTests(Postgres postgres) : IClassFixture<Pos
         var body = Obj(await OkAsync(host, path, peeter, DemoId));
 
         Assert.Equal("pending", (string?)body["status"]);
-        Assert.Equal(("Post sales invoice", "agent-invoices", false), ((string?)body["labels"]!["en"], (string?)body["policy"]!["rule"], (bool)body["own"]!));
+        Assert.Equal(("Post credit memo with lines", "agent-invoices", false), ((string?)body["labels"]!["en"], (string?)body["policy"]!["rule"], (bool)body["own"]!));
         Assert.InRange(DateTimeOffset.Parse((string)body["openedAt"]!, System.Globalization.CultureInfo.InvariantCulture), before, after);
         Assert.Equal((DevTenant.McpAgentId.ToString("D"), DevTenant.AdminPersonId.ToString("D")), ((string?)body["requestedBy"]!["id"], (string?)body["onBehalfOf"]!["id"]));
         Assert.Equal("Monthly fee for December", (string?)body["reason"]);
@@ -102,7 +102,7 @@ public sealed class ApprovalReadHostTests(Postgres postgres) : IClassFixture<Pos
         await GivenAsync(kernel, Second, CompanyPlan(Second, "Second AS", "87654321"));
         await GivenAsync(kernel, Third, CompanyPlan(Third, "Third AS", "87654322"));
         await GivenAsync(kernel, Guid.Empty, new AssignRole(Guid.NewGuid(), DevTenant.AccountantPersonId, "Admin", [Second]));
-        var approval = await AskAsync(kernel, PersonOf("asker"), Customer(Guid.NewGuid(), "Acme OÜ", "10000002"));
+        var approval = await AskAsync(kernel, PersonOf("asker"), new UpdateCustomer(Guid.NewGuid(), Acme, Name: "Acme OÜ"));
         var path = "/approvals/" + approval.ToString("D");
         var token = (await host.SignInWebAsync(DevTenant.Accountant, AccountantScopes)).RequireAccessToken();
         async Task<string> NotFoundAsync(string at)
@@ -132,7 +132,7 @@ public sealed class ApprovalReadHostTests(Postgres postgres) : IClassFixture<Pos
         var approval = await AskAsync(
             kernel,
             PersonOf("asker"),
-            Customer(Guid.NewGuid(), "Uus Klient OÜ", "10000002"),
+            new UpdateCustomer(Guid.NewGuid(), Acme, Name: "Uus Klient OÜ"),
             new InvitePerson(Guid.NewGuid(), Guid.NewGuid(), "kati@example.com", DateOnly.FromDateTime(DateTime.UtcNow).AddDays(7), [new RoleGrant("Accountant", [Demo])]));
         var path = "/approvals/" + approval.ToString("D");
         async Task<(JsonObject Customer, JsonObject Invitation, string Text)> ReadAsync(string user, string scopes)
