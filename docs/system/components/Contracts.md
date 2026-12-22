@@ -364,7 +364,9 @@ outside. Everyone else is a redacted reader:
   an approval's input) by its own command type from the catalog. A stored command has the names its caller typed, so its
   members are found in any casing, as the kernel reads them; the paths keep the contract's names. It is nulled whole when
   the type is unknown or it does not read as its type. `ApplyStored` is that rule for one command by itself (null: show
-  nothing of it). Applying twice changes nothing more.
+  nothing of it). A text member with the marker holds that JSON as text (the `arguments` of a step in a schedule's record,
+  #960): it is read, redacted by the same rule and written back as text, or left to the letter when there is nothing to
+  hide. Applying twice changes nothing more.
 - `ContractEndpoints.ReadJson` writes a module's JSON answer (today the bank statement upload): a person gets today's
   bytes; a redacted reader gets the nulled answer and the hidden paths in a `redacted` member (object answers) or the
   `X-Redacted-Fields` header (lists). `GET /records/...` sends both. The other module routes (documents status and
@@ -376,7 +378,8 @@ outside. Everyone else is a redacted reader:
   redact)`) are redacted by event and state type, stored commands (an approval's `steps[].input`, a schedule's
   `steps[].arguments`) by their own command
   type; a history field change at, under or above an untrusted path (a list such as `statements`, written whole) keeps
-  its name with null values. An error marked as quoting an outside file is also hidden in command results.
+  its name with null values. A field above stored commands (`steps`) is withheld only when a command in the state before
+  or after has something to hide (#960). An error marked as quoting an outside file is also hidden in command results.
 - `Caller.Surface` is `Unknown` until a surface stamps it, and only a person on `Rest` sees untrusted text (fail closed). Explain free text is only for a reader that sees untrusted text.
 - Queries: `ReadEndpoints` passes `QueryRequest.SeesUntrustedText`, so search skips untrusted members; a query whose
   searchable members are all untrusted refuses `q`; a sort by an untrusted column is refused with `query.invalid-sort`

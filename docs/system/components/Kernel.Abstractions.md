@@ -436,7 +436,8 @@ Spec [agent-redaction](../../specs/agent-redaction.md), [ADR 0042](../../adr/004
 statement, an e-invoice); `[AgentVisible(reason)]` marks a member or type every reader may see
 (`TrustReasons.CompanyText` for text entered by a principal or built by the system). The architecture tests require
 every text member of a read type to carry one of them. `[StoredArguments(commandMember)]` marks a JSON member that holds the
-fields of the command named by that sibling (`ScheduledStep.Arguments`): a redacted reader gets them by that command's own
+fields of the command named by that sibling (`ScheduledStep.Arguments`), or a text member that holds them as JSON text
+(`ScheduleStepView.Arguments`): a redacted reader gets them by that command's own
 markers, or not at all. It says nothing about personal data, unlike `[PersonalDataCommand]`, which does the same for a
 whole stored command (`ProposedStep.Input`) and also tells what to seal. `ReadScope.SeesUntrustedText` and
 `QueryRequest.SeesUntrustedText` default to false (fail closed); `ListPaging` searches untrusted members only when it is
