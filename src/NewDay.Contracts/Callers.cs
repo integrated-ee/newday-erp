@@ -126,14 +126,20 @@ public interface IReadAccessPolicy
     ValueTask<TypedError?> CheckHistoryAsync(Caller caller, StreamId record, CancellationToken cancellationToken) => ValueTask.FromResult<TypedError?>(null);
 
     /// <summary>
-    /// Returns null when the caller may see what was read of <paramref name="record"/>, otherwise the refusal (answered as
-    /// not found, so whether the record exists is not given away). For records whose contents decide who may read them:
-    /// it is asked with what is about to be answered, so it needs no read of its own.
+    /// Returns null when the caller may see what is about to be shown of <paramref name="record"/>, otherwise the refusal. A
+    /// route that answers with the record says then that there is none, so whether it exists is not given away; an answer
+    /// that is about more than it names it without its contents. For records whose contents decide who may read them: it is
+    /// asked with what would be shown, so it needs no read of its own.
     /// </summary>
     /// <param name="caller">The caller.</param>
-    /// <param name="record">The record that was read.</param>
+    /// <param name="record">
+    /// The record the contents are of. The commands of a plan are those of the approval the plan has, or would have if it
+    /// had to wait (<see cref="Approvals.Id"/>).
+    /// </param>
     /// <param name="states">
-    /// What the answer would show: every state of its history, or its state or view now; empty when there is no such record.
+    /// What would be shown: every state of the record's history, its state or view now, an event, or a part of it: one step
+    /// or follow-up of an approval (a <see cref="ProposedStep"/> or the <see cref="Command"/>). Empty when there is no such
+    /// record.
     /// </param>
     TypedError? CheckContents(Caller caller, StreamId record, IReadOnlyCollection<object> states) => null;
 }

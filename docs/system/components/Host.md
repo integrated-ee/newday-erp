@@ -152,10 +152,13 @@ the answer for a record that does not exist, on REST and through the MCP read to
   tenant-level command is neither guarded nor listed as open, when a new type stores or shows commands the rule does not
   read, and when an approval or a schedule gets a view it does not know.
 - **`IdentityReadAccessPolicy` asks it twice.** `CheckHistoryAsync` judges a record by its category before anything is read.
-  `CheckContents` judges what is about to be shown: every version of a history, the view of a record, the state a command
-  saved. An approval counts by its steps and follow-ups, and a held `schedule.create` or `schedule.update` by the steps of
-  the schedule it saves (`CarriedCommands`, [Kernel](Kernel.md)). What cannot be told, e.g. a stored command that no longer
-  reads, is refused. The check reads nothing itself: it judges what the surface has read.
+  `CheckContents` judges what is about to be shown: every version of a history, the view of a record, a state or an event a
+  command answers with. An approval counts by its steps and follow-ups, and a held `schedule.create` or `schedule.update` by
+  the steps of the schedule it saves (`CarriedCommands`, [Kernel](Kernel.md)). What cannot be told, e.g. a stored command that
+  no longer reads, is refused. The check reads nothing itself: it judges what the surface has read.
+- **One step is asked about with the same call.** `CheckContents(caller, approval, [step])` says whether this caller may see
+  what one step or follow-up (a `ProposedStep`), or one command of a plan, contains. A surface that shows a request step by
+  step asks so and keeps no list of its own. What a command answers with is judged so ([Contracts](Contracts.md)).
 - **Approvals and schedules of ordinary commands stay open** to every member of the company. A schedule whose steps are
   ordinary now is open as a record, also when an earlier version closes its history.
 - **Partner modules and plugins.** A partner cannot add a command to these families (`ScopeCatalog.WithScopes` and the

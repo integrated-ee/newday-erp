@@ -340,9 +340,10 @@ consume them; no module reacts to them.
   truncated), totals it in memory instead of running the aggregate as well, so a small explanation reads each entry
   once (E93).
 - **`CarriedCommands`**: the contract names of the commands an approval (its steps and follow-ups) or a schedule (its
-  steps) carries, from its state or its view. A stored `schedule.create` or `schedule.update` counts with the steps of the
-  schedule it saves. Null when they cannot be told: a type it does not know, or a stored schedule command that no longer
-  reads. Pure; who may read such a record is the host's to say
+  steps) carries, from its state, its view or the command and event that make it. One stored step, and a command, count
+  themselves. A `schedule.create` or `schedule.update` counts with the steps of the schedule it saves, stored or not. Null when
+  they cannot be told: a type it does not know, or a stored schedule command that no longer reads. Pure; who may read such a
+  record is the host's to say
   ([Host](Host.md#records-about-access-and-personal-data), spec [identity](../../specs/slice-2/identity.md), I61).
 - **Balances** (`BalanceReads`, `PostgresKernel.Balances.cs`): a range is split into whole months, answered from
   `account_period_balance`, and the partial months at its ends, answered from journal lines; G/L detail pages along

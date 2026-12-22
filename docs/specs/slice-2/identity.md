@@ -246,6 +246,19 @@ I61: The history and versions of an approval or a schedule that carries `identit
 its steps or follow-ups), and its record while it carries them, are read only by a person who may read those commands' own
 history; anyone else gets the same 404 as for one that does not exist.
 
+That there is such a request is no secret; what it contains is:
+
+- **Lists and the approval card.** The queue, the schedule list and the approval card show that the request exists, and
+  never its contents. The card is answered with 200 and withholds the input of each of these commands
+  ([approval-review-card](../approval-review-card.md), RV5).
+- **What a command answers with** follows the same rule, run or simulated, on REST and MCP. Whoever ran it sees every
+  step and how it ended. Of a step with one of these commands, someone without the right sees the errors and warnings by
+  code, field and rule, and the records and events by their kind, without their contents. A schedule that was saved with
+  such a command is shown in the same way.
+- **The asker's reason** is free text: the history of an approval gives it only when free text is asked for, for every
+  approval ([ADR 0005](../../adr/0005-record-and-explain-ui.md), decision 2). In the activity log people see the reason of
+  every command, by design ([provenance-and-activity-log](../provenance-and-activity-log.md), PV70 and PV71).
+
 ## Open questions (choices made)
 
 1. **Where identity state lives.** The source of truth is the identity module's records in the

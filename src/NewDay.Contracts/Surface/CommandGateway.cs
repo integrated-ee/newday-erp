@@ -319,13 +319,14 @@ internal static partial class CommandGateway
             : await kernel.ExecuteAsync(context, plan, cancellationToken).ConfigureAwait(false);
         var logger = services.GetService<ILoggerFactory>()?.CreateLogger("NewDay.Contracts.CommandGateway");
         var reads = services.GetRequiredService<IReadAccessPolicy>();
+        var approval = Approvals.Stream(context.Company, Approvals.Id(context.Tenant, context.Company, result.PlanId));
         var body = CommandResult.From(result, services.GetRequiredService<ModuleCatalog>(), context, e =>
         {
             if (logger is not null)
             {
                 LogPartyNameFailed(logger, e, result.PlanId);
             }
-        }, redact: !caller.SeesUntrustedText, readable: (record, state) => reads.CheckContents(caller, record, [state]) is null);
+        }, redact: !caller.SeesUntrustedText, readable: (record, shown) => reads.CheckContents(caller, record ?? approval, [shown]) is null);
         return new GatewayOutcome(body.Succeeded ? HttpStatus.Ok : HttpStatus.Unprocessable, body);
     }
 

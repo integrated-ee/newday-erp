@@ -190,8 +190,9 @@ internal sealed class IdentityReadAccessPolicy(IHttpContextAccessor http, IServi
     /// <summary>
     /// A guarded record is for who may read its history, also where its state is shown elsewhere. An approval or a schedule is
     /// read by every member unless something of it that is shown carries a guarded command: then it is for who may read that
-    /// command's own history (spec identity I61). To anyone else one that does not exist, or whose commands cannot be told, is
-    /// refused as well, so the refusal says nothing about the record.
+    /// command's own history (spec identity I61). Asked with one step or follow-up of an approval, or with a command of a plan,
+    /// it answers for that one alone. To anyone else one that does not exist, or whose commands cannot be told, is refused as
+    /// well, so the refusal says nothing about the record.
     /// </summary>
     public TypedError? CheckContents(Caller caller, StreamId record, IReadOnlyCollection<object> states)
     {

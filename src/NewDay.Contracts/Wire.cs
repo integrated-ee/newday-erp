@@ -187,8 +187,11 @@ public sealed record CommandResult(
     /// record's by its state type, and each says what was hidden (spec agent-redaction decisions 6 and 10).
     /// </param>
     /// <param name="readable">
-    /// Whether the caller may read a saved record in this state (<see cref="IReadAccessPolicy.CheckContents"/>); one it may
-    /// not read is named with its version, and every member of its data is hidden. Null when the caller may read them all.
+    /// Whether the caller may read this (<see cref="IReadAccessPolicy.CheckContents"/>, spec identity I61): a saved record's
+    /// state or an event, with its stream, or a step's command, with no stream. Null when the caller may read it all. A
+    /// record or an event it may not read is named by its category only (its key belongs to its contents), and every member
+    /// of its data is hidden. A step whose command it may not read is shown so whole, and its errors and warnings are given
+    /// by code, field and rule. What a step posts and the numbers it draws are the books', which every member reads.
     /// </param>
     public static CommandResult From(
         ExecutionResult result,
@@ -196,42 +199,69 @@ public sealed record CommandResult(
         CommandContext? context,
         Action<Exception>? onNameFailure = null,
         bool redact = false,
-        Func<StreamId, object, bool>? readable = null)
+        Func<StreamId?, object, bool>? readable = null)
     {
         ArgumentNullException.ThrowIfNull(result);
         ArgumentNullException.ThrowIfNull(catalog);
-        var steps = result.Steps.Select((step, index) => new StepOutcome(
+        var steps = result.Steps.Select((step, index) =>
+        {
+            var open = readable is null || readable(null, step.Command);
+            return new StepOutcome(
                 catalog.CommandNameOf(step.Command) ?? ContractNameAttribute.Of(step.Command.GetType()) ?? step.Command.GetType().Name,
                 step.Command.CommandId,
                 step.Succeeded,
                 step.Events.Select(e =>
                 {
-                    var (data, hidden) = Data(e.Event);
+                    var (stream, data, hidden) = Contents(e.Stream, e.Event, open);
                     return new EventOutcome(
-                        e.Stream.ToString(),
+                        stream,
                         catalog.EventNameOf(e.Event) ?? ContractNameAttribute.Of(e.Event.GetType()) ?? e.Event.GetType().Name,
                         data) { Redacted = hidden };
                 }).ToArray(),
                 JournalEntries(step, index),
                 step.Numbers,
-                Shown(step.Errors),
+                Shown(step.Errors, open),
                 step.Records.Select(r =>
                 {
-                    var (data, hidden) = readable is null || readable(r.Record, r.State) ? Data(r.State) : Hidden(r.State);
-                    return new RecordOutcome(r.Record.ToString(), r.Version, data) { Redacted = hidden };
+                    var (record, data, hidden) = Contents(r.Record, r.State, open);
+                    return new RecordOutcome(record, r.Version, data) { Redacted = hidden };
                 }).ToArray(),
-                Shown(step.Warnings)))
-            .ToArray();
+                Shown(step.Warnings, open));
+        }).ToArray();
         var policy = result.Policy is { } p
             ? new PolicyResult(p.Level, p.Rule, p.PolicyVersion, p.ConsequenceClass, p.ApprovalId, p.NoticeId, p.FollowUp)
             : null;
-        return new CommandResult(result.PlanId, result.Mode, result.Committed, result.Duplicate, result.Succeeded, steps, Shown(result.Errors), Shown(result.Warnings), policy);
 
-        // An error that quotes an outside file reaches a redacted reader with the fixed message (decision 8).
-        IReadOnlyList<TypedError> Shown(IReadOnlyList<TypedError> errors) =>
-            !redact || !errors.Any(e => e.QuotesOutside)
-                ? errors
-                : [.. errors.Select(e => e.QuotesOutside ? new TypedError(e.Code, ContractEndpoints.OutsideTextHiddenMessage, e.Field, e.Rule, e.Suggestion, e.Args) : e)];
+        // The plan's own lists are those of its steps, as they are shown.
+        return new CommandResult(
+            result.PlanId,
+            result.Mode,
+            result.Committed,
+            result.Duplicate,
+            result.Succeeded,
+            steps,
+            [.. steps.SelectMany(s => s.Errors)],
+            [.. steps.SelectMany(s => s.Warnings)],
+            policy);
+
+        // The text, the arguments and the suggestion of an error can quote the command, so none of them is sent when the
+        // command may not be read. An error that quotes an outside file reaches a redacted reader with the fixed message (decision 8).
+        IReadOnlyList<TypedError> Shown(IReadOnlyList<TypedError> errors, bool open) =>
+            !open ? [.. errors.Select(e => new TypedError(e.Code, ContractEndpoints.ContentsHiddenMessage, e.Field, e.Rule))]
+            : !redact || !errors.Any(e => e.QuotesOutside) ? errors
+            : [.. errors.Select(e => e.QuotesOutside ? new TypedError(e.Code, ContractEndpoints.OutsideTextHiddenMessage, e.Field, e.Rule, e.Suggestion, e.Args) : e)];
+
+        (string Stream, JsonElement Data, IReadOnlyList<string>? Redacted) Contents(StreamId stream, object value, bool open)
+        {
+            if (open && (readable is null || readable(stream, value)))
+            {
+                var (data, redacted) = Data(value);
+                return (stream.ToString(), data, redacted);
+            }
+
+            string[] members = [.. JsonSerializer.SerializeToElement(value, value.GetType(), ContractJson.Options).EnumerateObject().Select(m => m.Name)];
+            return (stream.Category, JsonSerializer.SerializeToElement(members.ToDictionary(m => m, _ => (string?)null), ContractJson.Options), members);
+        }
 
         (JsonElement Data, IReadOnlyList<string>? Redacted) Data(object value)
         {
@@ -243,12 +273,6 @@ public sealed record CommandResult(
             // Stored commands (e.g. an approval's ProposedStep.Input) by their own command type (decision 6).
             var paths = ReadRedaction.Apply(node, value.GetType(), catalog.CommandType);
             return (JsonSerializer.SerializeToElement(node, ContractJson.Options), paths.Count > 0 ? paths : null);
-        }
-
-        static (JsonElement Data, IReadOnlyList<string>? Redacted) Hidden(object state)
-        {
-            string[] members = [.. JsonSerializer.SerializeToElement(state, state.GetType(), ContractJson.Options).EnumerateObject().Select(m => m.Name)];
-            return (JsonSerializer.SerializeToElement(members.ToDictionary(m => m, _ => (string?)null), ContractJson.Options), members);
         }
 
         JournalEntryOutcome[] JournalEntries(StepResult step, int index)
@@ -301,7 +325,7 @@ public sealed record StepOutcome(
     IReadOnlyList<TypedError> Warnings);
 
 /// <summary>A master-data record version a step saved.</summary>
-/// <param name="Record">The record, <c>category/key</c>.</param>
+/// <param name="Record">The record, <c>category/key</c>; its category alone when the caller may not read it.</param>
 /// <param name="Version">The new version, from 1.</param>
 /// <param name="Data">The record's state in that version.</param>
 public sealed record RecordOutcome(string Record, long Version, JsonElement Data)
@@ -312,7 +336,7 @@ public sealed record RecordOutcome(string Record, long Version, JsonElement Data
 }
 
 /// <summary>An event a step appended.</summary>
-/// <param name="Stream">The stream, <c>category/key</c>.</param>
+/// <param name="Stream">The stream, <c>category/key</c>; its category alone when the caller may not read the event.</param>
 /// <param name="Type">The event's contract name.</param>
 /// <param name="Data">The event, as its schema describes it.</param>
 public sealed record EventOutcome(string Stream, string Type, JsonElement Data)

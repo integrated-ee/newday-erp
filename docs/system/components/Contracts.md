@@ -262,10 +262,21 @@ Testing):
 
 `IReadAccessPolicy` is asked in three steps: `CheckRead` whether the caller may read in the company at all (403),
 `CheckHistoryAsync` about one record before its history is read, and `CheckContents` about what a surface is about to show of
-one record: every state of a history, the view of `GET /records/...`, or a state a command saved (spec
-[identity](../../specs/slice-2/identity.md), I61). The routes answer a refusal of the last two exactly as a record that does
-not exist. A command's answer names the saved record with its version, and every member of its `data` is null and listed in
-`redacted`. The last two let everything through unless a policy says otherwise.
+one record: every state of a history, the view of `GET /records/...`, a state or an event a command answers with, or one step
+of an approval or a plan (spec [identity](../../specs/slice-2/identity.md), I61). The routes answer a refusal of the last two
+exactly as a record that does not exist. The last two let everything through unless a policy says otherwise.
+
+**What a command answers with** (`CommandResult.From`, `readable`) is about more than the contents, so a refusal of
+`CheckContents` hides only those, the same on REST and MCP, for a run, a retry and a simulation. The gateway asks about each
+step's command as a step of the approval the plan has, or would have (`Approvals.Id`), and about each record and event of the
+steps that are open:
+
+- A record or an event that is not open keeps its type or version. It is named by its category alone (its key belongs to its
+  contents), and every member of its `data` is null and listed in `redacted`.
+- A step that is not open has all its records and events shown so. Its errors and warnings keep their code, field and rule;
+  the message is `ContractEndpoints.ContentsHiddenMessage`, and there are no arguments and no suggestion. The plan's own
+  `errors` and `warnings` are those of its steps, as they are shown.
+- What a step posts and the numbers it draws are always shown: every member reads the books.
 
 `ContractRouteMarker` marks routes mapped through the host's `MapContract`, which check their declared route operation
 or command; an unmarked declared route is not served as an MCP tool and the drift check reports it
