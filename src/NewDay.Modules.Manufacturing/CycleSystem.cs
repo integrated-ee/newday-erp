@@ -132,6 +132,9 @@ internal sealed class CycleSystem
         FixedExternal,
         Cancelled,
         Charge,
+
+        /// <summary>Goods moved to another member location and sent back in the period: the two lines at the location they came from (#923).</summary>
+        SentBack,
     }
 
     internal sealed class StreamInput(string itemNo, string locationCode, int index)
@@ -708,6 +711,7 @@ internal sealed class CycleSystem
             BuildOrder(order);
         }
 
+        SendBack();
         foreach (var stream in Streams)
         {
             var quantity = stream.StartQuantity;
@@ -717,6 +721,11 @@ internal sealed class CycleSystem
             {
                 var (q, _) = Signed(line.Line, 0m);
                 closing += q;
+                if (line.Role is Role.SentBack or Role.Cancelled)
+                {
+                    continue;
+                }
+
                 switch (line.Line.Valuation)
                 {
                     case StockValuation.Revalue:
@@ -756,11 +765,6 @@ internal sealed class CycleSystem
                         continue;
                 }
 
-                if (line.Role == Role.Cancelled)
-                {
-                    continue;
-                }
-
                 quantity += line.Quantity;
                 if (line.Row.Kind == StockMovementKind.Output && line.Line.CostObject is { Kind: CostObjectKinds.ProductionOrder } reference
                     && Orders.FirstOrDefault(o => o.OrderNo == reference.Id) is { } order
@@ -773,9 +777,11 @@ internal sealed class CycleSystem
                 }
 
                 if (line.Line.Paired is { } paired && StreamOf(paired.ItemNo, paired.LocationCode) is { } from && from != stream.Index
-                    && Find(paired) is { } pairedLine && pairedLine.Line.Date >= Start && line.Line.Valuation is StockValuation.Follows or StockValuation.Stated)
+                    && Find(paired) is { } pairedLine && pairedLine.Line.Date >= Start && pairedLine.Line.Line.Valuation != StockValuation.Fixed
+                    && line.Line.Valuation is StockValuation.Follows or StockValuation.Stated)
                 {
-                    // A transfer-in from, or a follows line of an outbound of, another member stream in the period.
+                    // A transfer-in from, or a follows line of an outbound of, another member stream in the period. Goods of an earlier
+                    // month sent back leave the other location at their own value, not at its unit cost, so they are external here (#923).
                     line.Role = Role.Member;
                     line.Source = from;
                     line.SourceLine = paired;
@@ -808,7 +814,7 @@ internal sealed class CycleSystem
         // notice brought it is a part of its own value, not one more known value (#923).
         foreach (var stream in Streams)
         {
-            foreach (var (line, delta) in stream.Arrivals.Where(a => a.Line.Role is Role.Member or Role.Cancelled))
+            foreach (var (line, delta) in stream.Arrivals.Where(a => a.Line.Role is Role.Member or Role.Cancelled or Role.SentBack))
             {
                 line.Noticed += delta;
                 stream.Revaluations -= delta;
@@ -823,6 +829,29 @@ internal sealed class CycleSystem
             {
                 Streams[output.Stream!.Value].Terms.Add(output.Value);
                 Streams[output.Stream.Value].TermTexts.Add(output.Cost.Quantity.ToString("0.######", CultureInfo.InvariantCulture) + " from " + order.OrderNo + ": " + output.Value.Text(Streams, Decimals));
+            }
+        }
+    }
+
+    /// <summary>
+    /// A transfer between member streams reversed in the same period leaves nothing behind: its four lines enter no equation. Where the goods
+    /// went, both lines keep their value; where they came from, both take the value of the line on the other side (#923).
+    /// </summary>
+    private void SendBack()
+    {
+        foreach (var stream in Streams)
+        {
+            foreach (var back in stream.Lines)
+            {
+                if (back.Line is { Valuation: StockValuation.Follows, Paired: { } left } && Find(left) is { } leaving && leaving.Stream != stream
+                    && leaving.Line.Date >= Start && leaving.Line.Line is { Valuation: StockValuation.Fixed, Paired: { } arrived }
+                    && Find(arrived) is { } arrival && arrival.Line.Date >= Start && arrival.Line.Line is { Valuation: StockValuation.Follows, Paired: { } sent }
+                    && Find(sent) is { } first && first.Stream == stream && first.Line.Date >= Start && first.Line.Line.Valuation == StockValuation.Outbound)
+                {
+                    (leaving.Line.Role, leaving.Line.SourceLine, arrival.Line.Role) = (Role.Cancelled, arrived, Role.Cancelled);
+                    (back.Role, back.Source, back.SourceLine) = (Role.SentBack, leaving.Stream.Index, left);
+                    (first.Line.Role, first.Line.Source, first.Line.SourceLine) = (Role.SentBack, leaving.Stream.Index, arrived);
+                }
             }
         }
     }

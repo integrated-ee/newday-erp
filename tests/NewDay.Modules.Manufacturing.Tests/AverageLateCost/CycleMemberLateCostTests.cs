@@ -32,6 +32,12 @@ public sealed class CycleMemberLateCostTests(ManufacturingPostgres postgres) : I
         /// <summary>Moved in December, and the transfer reversed when SOLVENT was a member.</summary>
         SentBack,
 
+        /// <summary>As <see cref="SentBack"/>, and L1 has 10 of its own at 3.00.</summary>
+        SentBackFromStock,
+
+        /// <summary>Moved in November, and the transfer reversed in December when SOLVENT was a member.</summary>
+        SentBackNextMonth,
+
         /// <summary>Moved in November, 4 issued in January before December was settled.</summary>
         IssuedAfter,
 
@@ -52,7 +58,7 @@ public sealed class CycleMemberLateCostTests(ManufacturingPostgres postgres) : I
             return h.Run(c);
         }
 
-        var december = way is Way.InThePeriod or Way.SentBack;
+        var december = way is Way.InThePeriod or Way.SentBack or Way.SentBackFromStock;
         DateOnly Day(int day) => december ? Dec(1) : Nov(day);
         PostStockTransfer Moved(string from, string to, DateOnly date, decimal quantity) => new(Id(), date, from, to, [new StockTransferLine(Solvent, quantity, Lot: "S-1")]);
         PostStockIssue Out(DateOnly date, decimal quantity) => StockOut(date, L1, new StockIssueLine(Solvent, quantity, Lot: "S-1"));
@@ -60,6 +66,13 @@ public sealed class CycleMemberLateCostTests(ManufacturingPostgres postgres) : I
         var po = No(Go(Po(V1, Day(2), Plant, PoLine(Solvent, 100m, 2.00m))), "PO");
         Go(IssuePo(po));
         var receipt = No(Go(Receive(po, Day(2), RcLine(1, 100m, "S-1"))), "GR");
+        if (way == Way.SentBackFromStock)
+        {
+            var own = No(Go(Po(V1, Nov(2), L1, PoLine(Solvent, 10m, 3.00m))), "PO");
+            Go(IssuePo(own));
+            Go(Receive(own, Nov(2), RcLine(1, 10m, "S-1")));
+        }
+
         if (behind)
         {
             h.StopCosting();
@@ -98,7 +111,7 @@ public sealed class CycleMemberLateCostTests(ManufacturingPostgres postgres) : I
             case Way.InThePeriod:
                 Go(Moved(L1, Plant, Dec(6), 5m));
                 break;
-            case Way.SentBack:
+            case Way.SentBack or Way.SentBackFromStock or Way.SentBackNextMonth:
                 Go(Undo(transfer, Dec(6)));
                 break;
             case Way.IssuedAfter:
@@ -141,6 +154,12 @@ public sealed class CycleMemberLateCostTests(ManufacturingPostgres postgres) : I
             Assert.Equal((21.00m, 21.00m, 168.00m), (CycleStreamOf(h.Kernel, Solvent, L1, Dec26)!.StartValue, CycleStreamOf(h.Kernel, Solvent, L1, Dec26)!.ClosingValue, CycleStreamOf(h.Kernel, Solvent, Plant, Dec26)!.StartValue));
         }
 
+        if (way == Way.SentBackFromStock)
+        {
+            // L1 has its own 10 at 3.00 again, as if nothing had been moved.
+            Assert.Equal(30.00m, CycleStreamOf(h.Kernel, Solvent, L1, Dec26)!.ClosingValue);
+        }
+
         EveryEntryBalances(h.Kernel);
         ReplayAssert.RebuildsIdenticalState(h.Kernel);
     }
@@ -150,6 +169,8 @@ public sealed class CycleMemberLateCostTests(ManufacturingPostgres postgres) : I
     [InlineData(Way.MovedOn)]
     [InlineData(Way.InThePeriod)]
     [InlineData(Way.SentBack)]
+    [InlineData(Way.SentBackFromStock)]
+    [InlineData(Way.SentBackNextMonth)]
     [InlineData(Way.IssuedAfter)]
     [InlineData(Way.SentBackAfter)]
     public void COST135_the_balances_do_not_depend_on_how_fast_costing_ran(Way way)
@@ -171,6 +192,7 @@ public sealed class CycleMemberLateCostTests(ManufacturingPostgres postgres) : I
     [InlineData(Way.Issued, true)]
     [InlineData(Way.InThePeriod, false)]
     [InlineData(Way.SentBack, false)]
+    [InlineData(Way.SentBackNextMonth, true)]
     public async Task On_PostgreSQL_COST135_has_the_balances_of_the_company_in_memory(Way way, bool behind)
     {
         // [SCENARIO] COST135 on PostgreSQL

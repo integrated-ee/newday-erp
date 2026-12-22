@@ -1154,6 +1154,8 @@ code; cycle orders by order no.
     outbound line of member stream t dated in the period: q × c_t;
   - a `fixed` outbound line whose source is a cycle output of this period: minus that output's term (the line and
     its source cancel, and neither enters the average);
+  - *(#923)* a transfer between member streams that is reversed in the period: none of its four lines enters an equation, and
+    the goods come back at the value they left with. Reversed in a later period, the arrival is in K_s at that value;
   - a `returned` output of q from component j in order o: its cumulative share of V_oj ÷ q_oj, where q_oj is the
     order's cumulative consumed quantity of j and V_oj its value: the consumptions of earlier periods at their settled
     values, those of this period at q × c of the stream they came from;
