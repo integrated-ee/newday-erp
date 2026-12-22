@@ -11,35 +11,51 @@ namespace NewDay.Modules.TaxReturns;
 /// <param name="Allowance">The rounding allowance between declared and booked.</param>
 internal sealed record TaxReconciliationBase(TaxReconciliationRule Rule, decimal Declared, decimal Booked, decimal Allowance);
 
-/// <summary>What the preview of one period computed in a read context (spec vat-returns-web §2).</summary>
+/// <summary>
+/// The figures of one period, computed in a read context: what its page (spec vat-returns-web §2, §4) and the VAT
+/// reconciliation over a range (docs/specs/standard-reports.md section 5) both show.
+/// </summary>
+/// <param name="Company">The company.</param>
 /// <param name="Definition">The definition.</param>
 /// <param name="State">The period's state, or null when it has no filing.</param>
 /// <param name="Return">The return as it would be filed now.</param>
-/// <param name="File">The file as it would be filed now, or null.</param>
-/// <param name="Errors">What filing would be refused with that comes from the books.</param>
+/// <param name="Booked">The tax the period's tax lines booked.</param>
 /// <param name="Next">What filing the period needs next.</param>
 /// <param name="Difference">Against the counting filing, or null.</param>
+/// <param name="Changed">The return as it would be filed now differs from the counting filing.</param>
 /// <param name="Required">False for a period without nil returns that declares nothing and has no counting filing.</param>
-/// <param name="Channels">The channels that carry the definition's format, <c>manual</c> first.</param>
 /// <param name="Reconciliation">The reconciliation rules with their declared and booked sides.</param>
-/// <param name="Decimals">The accounting currency's precision.</param>
+internal sealed record TaxPeriodFigures(
+    CompanyState Company,
+    TaxReturnDefinition Definition,
+    TaxPeriodState? State,
+    TaxReturn Return,
+    IReadOnlyList<TaxBookedAmount> Booked,
+    TaxReturnNextStep Next,
+    TaxReturnDifference? Difference,
+    bool Changed,
+    bool Required,
+    IReadOnlyList<TaxReconciliationBase> Reconciliation)
+{
+    /// <summary>The accounting currency's precision.</summary>
+    public int Decimals => Company.BaseCurrencyDecimals;
+}
+
+/// <summary>What the preview of one period computed in a read context (spec vat-returns-web §2).</summary>
+/// <param name="Figures">The period's figures.</param>
+/// <param name="File">The file as it would be filed now, or null.</param>
+/// <param name="Errors">What filing would be refused with that comes from the books.</param>
+/// <param name="Channels">The channels that carry the definition's format, <c>manual</c> first.</param>
 /// <param name="AnnexWarnings">
 /// The parties the annexes leave out for want of an identifier (spec issued-numbers-and-annex-warnings IN30), then the
 /// documents posted in the period but dated before the return's first period (<see cref="TaxReturnErrors.BeforeFirstPeriod"/>).
 /// </param>
 /// <param name="WarningParties">The party of each annex warning with its current name, in the warnings' order.</param>
 internal sealed record TaxPeriodRead(
-    TaxReturnDefinition Definition,
-    TaxPeriodState? State,
-    TaxReturn Return,
+    TaxPeriodFigures Figures,
     TaxReturnFile? File,
     IReadOnlyList<TypedError> Errors,
-    TaxReturnNextStep Next,
-    TaxReturnDifference? Difference,
-    bool Required,
     IReadOnlyList<TaxFilingChannelInfo> Channels,
-    IReadOnlyList<TaxReconciliationBase> Reconciliation,
-    int Decimals,
     IReadOnlyList<TypedError> AnnexWarnings,
     IReadOnlyList<TaxWarningParty> WarningParties);
 
@@ -50,9 +66,13 @@ internal sealed record TaxPeriodRead(
 /// </summary>
 internal static class TaxReturnPreviews
 {
-    /// <summary>The preview of <paramref name="returnCode"/>'s period from <paramref name="periodStart"/>.</summary>
+    /// <summary>
+    /// The figures of <paramref name="returnCode"/>'s period from <paramref name="periodStart"/>: the return as it would be
+    /// filed now, what the period needs next and the checks' declared and booked sides. Writes no file and asks for no
+    /// warning, so a range of periods does not pay for them.
+    /// </summary>
     /// <exception cref="TaxReturnReadException">No company, the return is not offered, or the date starts no period of it.</exception>
-    public static TaxPeriodRead Read(string returnCode, DateOnly periodStart, IReadContext reads)
+    public static TaxPeriodFigures Figures(string returnCode, DateOnly periodStart, IReadContext reads)
     {
         var (company, definition, problems) = TaxReturnHandlers.ResolveDefinition(returnCode, periodStart, reads);
         if (problems.Count > 0 || company is null || definition is null)
@@ -60,16 +80,9 @@ internal static class TaxReturnPreviews
             throw new TaxReturnReadException(problems.Count > 0 ? problems[0] : new TypedError(TaxReturnErrors.ReturnUnknown, "The return is not offered.", "returnCode", "return-offered"));
         }
 
-        var channels = TaxReturnHandlers.Channels(company, definition, reads);
-        IReadOnlyList<TaxFilingChannelInfo> ordered = [.. channels.Where(c => c.Code == TaxFilingChannels.Manual), .. channels.Where(c => c.Code != TaxFilingChannels.Manual)];
-        var manual = ordered.FirstOrDefault(c => c.Code == TaxFilingChannels.Manual) ?? new TaxFilingChannelInfo(TaxFilingChannels.Manual, false, null);
-        var setup = new TaxReturnHandlers.Setup(company, definition, manual, TaxReturnHandlers.Filer(company, reads));
-
-        var stream = TaxReturnStreams.Period(reads.Context.Company, definition.Code, periodStart);
-        var state = reads.Get<TaxPeriodState>(stream);
+        var state = reads.Get<TaxPeriodState>(TaxReturnStreams.Period(reads.Context.Company, definition.Code, periodStart));
         var counting = TaxReturnFolds.Counting(state);
-        var (taxReturn, booked, annexWarnings) = TaxReturnHandlers.Compute(setup, periodStart, reads);
-        var (file, formatErrors) = TaxReturnHandlers.Write(setup, taxReturn, reads);
+        var (taxReturn, booked) = TaxReturnHandlers.Compute(company, definition, periodStart, reads);
         var difference = counting is null ? null : TaxReturnCalculator.Difference(counting.Return, taxReturn);
         var changed = difference is not null && TaxReturnCalculator.NeedsAmendment(difference);
         var pending = state?.Filings.Any(f => f.Status == TaxFilingStatus.Pending) == true;
@@ -79,10 +92,28 @@ internal static class TaxReturnPreviews
             : changed || state!.LateDocuments.Count > 0 ? TaxReturnNextStep.Amend
             : TaxReturnNextStep.None;
 
+        var settlement = reads.Provide(TaxReturnSlots.Settlement, new TaxSettlementRequest(reads.Context.Company, company.Country, definition.Code));
+        var reconciliation = Reconcile(settlement?.Reconciliation ?? [], taxReturn, booked, company.BaseCurrencyDecimals);
+        return new TaxPeriodFigures(company, definition, state, taxReturn, booked, next, difference, changed, required, reconciliation);
+    }
+
+    /// <summary>The preview of <paramref name="returnCode"/>'s period from <paramref name="periodStart"/>.</summary>
+    /// <exception cref="TaxReturnReadException">No company, the return is not offered, or the date starts no period of it.</exception>
+    public static TaxPeriodRead Read(string returnCode, DateOnly periodStart, IReadContext reads)
+    {
+        var figures = Figures(returnCode, periodStart, reads);
+        var (company, definition, state, taxReturn, next) = (figures.Company, figures.Definition, figures.State, figures.Return, figures.Next);
+        var channels = TaxReturnHandlers.Channels(company, definition, reads);
+        IReadOnlyList<TaxFilingChannelInfo> ordered = [.. channels.Where(c => c.Code == TaxFilingChannels.Manual), .. channels.Where(c => c.Code != TaxFilingChannels.Manual)];
+        var manual = ordered.FirstOrDefault(c => c.Code == TaxFilingChannels.Manual) ?? new TaxFilingChannelInfo(TaxFilingChannels.Manual, false, null);
+        var setup = new TaxReturnHandlers.Setup(company, definition, manual, TaxReturnHandlers.Filer(company, reads));
+        var (file, formatErrors) = TaxReturnHandlers.Write(setup, taxReturn, reads);
+        var annexWarnings = TaxReturnHandlers.AnnexWarnings(company, definition, periodStart, reads);
+
         // The refusals the next command meets from the books, in the handlers' order: the format, then the settlement.
         // An amendment without a difference files nothing, so it meets neither.
         IReadOnlyList<TypedError> errors;
-        if (next == TaxReturnNextStep.File || (next == TaxReturnNextStep.Amend && changed))
+        if (next == TaxReturnNextStep.File || (next == TaxReturnNextStep.Amend && figures.Changed))
         {
             if (formatErrors.Count > 0)
             {
@@ -91,7 +122,8 @@ internal static class TaxReturnPreviews
             else
             {
                 var command = next == TaxReturnNextStep.File ? TaxReturnHandlers.Name<FileTaxReturn>() : TaxReturnHandlers.Name<AmendTaxReturn>();
-                var settled = TaxReturnHandlers.SettleFiling(Decision.None, stream, setup, taxReturn, booked, state, (state?.Filings.Count ?? 0) + 1, command, reads);
+                var stream = TaxReturnStreams.Period(reads.Context.Company, definition.Code, periodStart);
+                var settled = TaxReturnHandlers.SettleFiling(Decision.None, stream, setup, taxReturn, figures.Booked, state, (state?.Filings.Count ?? 0) + 1, command, reads);
                 errors = settled.IsRefused ? settled.Errors : [];
             }
         }
@@ -99,9 +131,6 @@ internal static class TaxReturnPreviews
         {
             errors = next == TaxReturnNextStep.None ? formatErrors : [];
         }
-
-        var settlement = reads.Provide(TaxReturnSlots.Settlement, new TaxSettlementRequest(reads.Context.Company, company.Country, definition.Code));
-        var reconciliation = Reconcile(settlement?.Reconciliation ?? [], taxReturn, booked, company.BaseCurrencyDecimals);
 
         // Documents posted in the period but dated before the company's first period of the return (spec
         // vat-returns-history decision 16): read from the period's posting months of the late-lines index only.
@@ -120,7 +149,7 @@ internal static class TaxReturnPreviews
                     w.Args.GetValueOrDefault("partyId") ?? string.Empty,
                     TaxReturnHandlers.PartyRecord(w.Args.GetValueOrDefault("partyKind") ?? string.Empty, w.Args.GetValueOrDefault("partyId") ?? string.Empty, reads)?.Name)),
         ];
-        return new TaxPeriodRead(definition, state, taxReturn, file, errors, next, difference, required, ordered, reconciliation, company.BaseCurrencyDecimals, warnings, parties);
+        return new TaxPeriodRead(figures, file, errors, ordered, warnings, parties);
     }
 
     /// <summary>
@@ -172,6 +201,12 @@ internal static class TaxReturnPreviews
         return warnings;
     }
 
+    /// <summary>What <paramref name="taxReturn"/> declares for <paramref name="rule"/>: its boxes times their factors, at the currency's precision.</summary>
+    public static decimal Declared(TaxReconciliationRule rule, TaxReturn taxReturn, int decimals) => decimal.Round(
+        rule.Boxes.Sum(t => t.Factor * (taxReturn.Boxes.FirstOrDefault(b => string.Equals(b.Code, t.Box, StringComparison.Ordinal))?.Amount ?? 0m)),
+        decimals,
+        MidpointRounding.AwayFromZero);
+
     /// <summary>
     /// The declared and booked sides of each rule: the boxes times their factors; the tax the period's lines booked on the
     /// rule's accounts times its sign; the allowance as the settlement guard's (one unit per taxed document line behind
@@ -184,10 +219,7 @@ internal static class TaxReturnPreviews
         [
             .. rules.Select(rule =>
             {
-                var declared = decimal.Round(
-                    rule.Boxes.Sum(t => t.Factor * (taxReturn.Boxes.FirstOrDefault(b => string.Equals(b.Code, t.Box, StringComparison.Ordinal))?.Amount ?? 0m)),
-                    decimals,
-                    MidpointRounding.AwayFromZero);
+                var declared = Declared(rule, taxReturn, decimals);
                 var mine = booked.Where(b => rule.Accounts.Contains(b.Account, StringComparer.Ordinal)).ToArray();
                 var allowance = unit * mine.DistinctBy(b => (b.DocumentKind, b.DocumentNo, b.Line)).Sum(b => b.DocumentLines * (b.ForeignCurrency ? 2 : 1));
                 return new TaxReconciliationBase(rule, declared, rule.AccountSign * mine.Sum(b => b.Amount), allowance);
