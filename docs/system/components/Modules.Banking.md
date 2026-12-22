@@ -426,7 +426,9 @@ the id as a GUID, so the key-form probe finds them by any spelling of it, in "D"
 - **`BankInboxWorker`** — subscriber `bank.inbox` (registered through `InboxHandOnService` only with a database and the
   inbox module installed). On a committed `inbox.item-received` / `inbox.item-reopened` of kind `bank-statement` it
   reads the stored bytes with the format the classifier named and runs `bank-import.propose`; read failures are
-  recorded on the item (`bank-file.unreadable`). Command id derived from tenant, company and item. No schedule.
+  recorded on the item (`bank-file.unreadable`). Command id derived from tenant, company and item. No schedule. One server
+  does it at a time, under the lease `bank.inbox`: the worker asks through `BeforeStep` before the proposal, or the refusal of
+  an item, whether its server still has it, and stops when it does not (#906, [Host](Host.md), *Subscriber leases*).
 - **HTTP edge (`BankServer`)**, under the host's signed-in group:
   - `POST /bank/statements` (multipart `file`, ≤ 50 MiB, optional `reason`; `?simulate=true|false`, anything else
     `bank-file.invalid-parameter`). Access as for `bank-statement.import`. Tries every installed statement format, finds

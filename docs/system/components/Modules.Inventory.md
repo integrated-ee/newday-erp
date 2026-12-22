@@ -540,10 +540,10 @@ Spec [manufacturing](../../specs/manufacturing.md), "Cyclic production (M3b)", d
 - **`CycleCostEvents.PoolRevaluation`** builds the `cost.applied` a cycle settlement emits on a member stream (no lines,
   position unchanged, `PoolRevaluation` and `Revaluation` = the pool's change, pending forwarding kept), so Manufacturing
   never builds Inventory's event by hand. `cost.cycle-history-too-long` (E79) is one of `CycleErrors`.
-- **Hosted pass.** While `CostingService` holds the `inventory.costing` lease it runs the cycle pass at startup and every
-  `Costing:CyclePassInterval` (default 15 minutes; zero turns it off; for its bounds see *The pass over the pending
-  items*), next to its event loop: for each tenant the
-  `TenancyGuard` serves and each tenant it has seen, it finds the companies with a `inventory.cost-cycle-order` index row
+- **Hosted pass.** While `CostingService` holds the `inventory.costing` lease it runs the cycle pass next to its event loop,
+  when it gets the lease and then every `Costing:CyclePassInterval` (default 15 minutes; zero turns it off; for its bounds
+  see *The pass over the pending items*): for each tenant the `TenancyGuard` serves and each tenant it has seen, it finds
+  the companies with a `inventory.cost-cycle-order` index row
   (one read per company, so a restart forgets none) and calls the pass with `TimeProvider`'s now. Outcomes are logged
   (5306 settled or duplicate, 5307 refused, e.g. singular or negative, which leaves the close blocked; 5308 a failed
   pass, retried on the next tick). Test: `CycleSettlementHostTests` (Host.Tests).
@@ -655,6 +655,11 @@ implements `ICostDependants` (a `production.cost-applied` that sent notices to o
 names. It reads committed state only and takes no locks; redelivery, a second worker or a
 crash end only in skips, duplicates and stale refusals.
 
+**One server costs (#906).** Before every command, once what it needs was read, the worker asks through
+`CostingWorker.BeforeStep` whether its server still has the lease; the service sets it. When the lease is gone, the event
+loop and both passes stop, and all three start again under the next lease ([Host](Host.md), *Subscriber leases*). That is
+no failed attempt. The event that was not finished comes again, and its batches go on where they stopped.
+
 **Reads per batch (#786).** `cost.adjust`, the worker's own read and `CostCloseBlockers.Pending` name the streams they
 nearly always read ahead (`IReadContext.Prefetch`, [ADR 0047](../../adr/0047-prefetch-hint.md)): company, item, location,
 cost stream, cost inbox, period calendar and the batch's first movement rows; the blocker its close rows and the directory,
@@ -687,9 +692,9 @@ none), archived ones too; each one's tenant is that of the command that created 
 each listed item costs one, and one after each batch that may have left something. An item that waits for a period or for
 another item's cost takes one look: its refusal is neither stored nor logged above Debug. The log names what a pass costed
 (5311) and every item that failed, with its location and company (5309); when the pass itself fails, for example because
-the database is away, that is event 5310. A failed pass is not repeated before the next one. Two servers may both run a
-pass for a time, because one that lost its lease does not notice yet (#906): the derived ids and the version check still
-cost each movement once (COST120).
+the database is away, that is event 5310. A failed pass is not repeated before the next one. A server that has lost its
+lease ends its pass before the next batch (#906). A batch that was under way can meet the same one of the next server: the
+derived ids and the version check still cost each movement once (COST120).
 
 **Failures (review of PR #480, M1).** A `cost.adjust` that throws never holds the subscriber. `CostingService`
 counts failed attempts per event (stream and version, in memory, like the documents worker's `RenderRetries`): a
@@ -704,11 +709,11 @@ notices, so the close stays blocked until then.
 One that fails does not hold the others (#927). A pass, a period event's list, a `cost.applied`'s own item and dependants,
 and the notices of a production event each give every item and location its turn; what failed is thrown at the end, one
 failure as its `CostingFailedException`, several as an `AggregateException` of these. The event is delivered again when any
-of them is transient, and the attempts sent are logged also when something failed. Only two things end the work at once: a
-server that stops, and a database that cannot be reached. A command or a lock that timed out is that item's own failure, but
-the database's client calls it transient as it does a lost connection, so after such an error the worker asks the database
-with an empty read and goes on while it answers. What fails as the server stops is no attempt: the event counts as not
-delivered, and the next server gets it again.
+of them is transient, and the attempts sent are logged also when something failed. Only three things end the work at once: a
+server that stops, a lease that is lost (#906), and a database that cannot be reached. A command or a lock that timed out is
+that item's own failure, but the database's client calls it transient as it does a lost connection, so after such an error
+the worker asks the database with an empty read and goes on while it answers. What fails as the server stops or as the lease
+is lost is no attempt: the event counts as not delivered, and the next server gets it again.
 
 A pool emptied below what a line takes, or a FIFO stream without a layer to take from, is a bug guard
 (`InvalidOperationException`), handled as such a failure.

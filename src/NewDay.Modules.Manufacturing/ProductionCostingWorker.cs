@@ -57,6 +57,13 @@ public sealed partial class ProductionCostingWorker
     public IExplainService? Explain { get; init; }
 
     /// <summary>
+    /// Asked before every command, once what the command needs was read; what it throws ends the work as it is, also in the
+    /// middle of an event that reaches several orders. A host that runs the worker under a lease asks here whether it still
+    /// has the lease (#906), and cancels the work's token when it does not. Null asks nothing.
+    /// </summary>
+    public Func<CancellationToken, Task>? BeforeStep { get; init; }
+
+    /// <summary>
     /// The committed state store the period-end pass lists a company's <c>production-variance-pending</c> rows from, in
     /// pages of <see cref="PendingPage"/> (one query each) instead of one read per standard order ever costed (#602). When
     /// null, <see cref="Reads"/> is used if it is also a state store (both kernels are); else the pass reads the kernel's
@@ -314,6 +321,22 @@ public sealed partial class ProductionCostingWorker
         }
     }
 
+    /// <summary>
+    /// Sends one command, after <see cref="BeforeStep"/>. A refusal that is of the moment is thrown, as a conflict is
+    /// (period-close decision 18).
+    /// </summary>
+    private async Task<ExecutionResult> SendAsync(CommandContext context, Command command, CancellationToken cancellationToken)
+    {
+        if (BeforeStep is { } before)
+        {
+            await before(cancellationToken).ConfigureAwait(false);
+        }
+
+        var result = await Kernel.ExecuteAsync(context, CommandPlan.Of(command), cancellationToken).ConfigureAwait(false);
+        TransientResultException.ThrowIfTransient(result);
+        return result;
+    }
+
     /// <summary>The derived id of a variance settlement: a hash of (order, period, fingerprint).</summary>
     /// <param name="tenant">The tenant.</param>
     /// <param name="company">The company.</param>
@@ -568,8 +591,7 @@ public sealed partial class ProductionCostingWorker
             month,
             cancellationToken).ConfigureAwait(false)).Sum(a => a.Amount);
         var commandId = SettlementCommandId(Tenant, company, rule, month, h, actual, n);
-        var result = await Kernel.ExecuteAsync(context, CommandPlan.Of(new SettleFixedOverhead(commandId, rule, month, actual)), cancellationToken).ConfigureAwait(false);
-        TransientResultException.ThrowIfTransient(result); // as a conflict (period-close decision 18)
+        var result = await SendAsync(context, new SettleFixedOverhead(commandId, rule, month, actual), cancellationToken).ConfigureAwait(false);
         var error = result.Errors.Count > 0 ? result.Errors[0] : null;
         var outcome = result switch
         {
@@ -617,8 +639,7 @@ public sealed partial class ProductionCostingWorker
         }
 
         var id = SettlementCommandId(Tenant, company, rule, month, settled.Hours, actual, settlement.Count);
-        var result = await Kernel.ExecuteAsync(context, CommandPlan.Of(new SettleFixedOverhead(id, rule, month, actual)), cancellationToken).ConfigureAwait(false);
-        TransientResultException.ThrowIfTransient(result); // as a conflict (period-close decision 18)
+        var result = await SendAsync(context, new SettleFixedOverhead(id, rule, month, actual), cancellationToken).ConfigureAwait(false);
         var error = result.Errors.Count > 0 ? result.Errors[0] : null;
         var outcome = result switch
         {
@@ -696,8 +717,7 @@ public sealed partial class ProductionCostingWorker
             }
 
             var id = VarianceCommandId(Tenant, company, order, found.Item1, found.Item2);
-            var result = await Kernel.ExecuteAsync(context, CommandPlan.Of(new SettleProductionVariances(id, order, found.Item1)), cancellationToken).ConfigureAwait(false);
-            TransientResultException.ThrowIfTransient(result); // as a conflict (period-close decision 18)
+            var result = await SendAsync(context, new SettleProductionVariances(id, order, found.Item1), cancellationToken).ConfigureAwait(false);
             var error = result.Errors.Count > 0 ? result.Errors[0] : null;
             var outcome = result switch
             {
@@ -850,8 +870,7 @@ public sealed partial class ProductionCostingWorker
             }
 
             var id = SettlementCommandId(Tenant, company, settlement.RuleCode, settlement.Period, hours, actual, settlement.Count);
-            var result = await Kernel.ExecuteAsync(context, CommandPlan.Of(new SettleFixedOverhead(id, settlement.RuleCode, settlement.Period, actual)), cancellationToken).ConfigureAwait(false);
-            TransientResultException.ThrowIfTransient(result); // as a conflict (period-close decision 18)
+            var result = await SendAsync(context, new SettleFixedOverhead(id, settlement.RuleCode, settlement.Period, actual), cancellationToken).ConfigureAwait(false);
             var error = result.Errors.Count > 0 ? result.Errors[0] : null;
             var outcome = result switch
             {
@@ -915,8 +934,7 @@ public sealed partial class ProductionCostingWorker
             }
 
             var (command, from, to, fromNotice, toNotice) = next.Value;
-            var result = await Kernel.ExecuteAsync(context, CommandPlan.Of(command), cancellationToken).ConfigureAwait(false);
-            TransientResultException.ThrowIfTransient(result); // as a conflict (period-close decision 18)
+            var result = await SendAsync(context, command, cancellationToken).ConfigureAwait(false);
             var error = result.Errors.Count > 0 ? result.Errors[0] : null;
             var outcome = result switch
             {
