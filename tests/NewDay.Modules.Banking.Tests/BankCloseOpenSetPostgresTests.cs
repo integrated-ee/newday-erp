@@ -11,7 +11,7 @@ namespace NewDay.Modules.Banking.Tests;
 
 /// <summary>
 /// #773, the bank half, on PostgreSQL (Testcontainers; needs Docker): an entry that enters or leaves the open set between
-/// the close's phases makes the close rerun with it; the open-set rows (<see cref="BankOpenEntries"/>, ADR 0045) are
+/// the close's phases makes the close rerun with it; the open-set rows (<see cref="BankOpenEntries"/>, ADR 0017) are
 /// written in the commit, rebuilt identically by <c>RebuildProjectionsAsync</c> and replay, and built before the first
 /// command in a database written without them; both kernels give the same warning, rows and entry reads; and a month
 /// with many cleared entries closes under a small footprint limit (today the close reads every entry of the month).
@@ -138,7 +138,7 @@ public sealed class BankCloseOpenSetPostgresTests(BankPostgres postgres) : IClas
     [Fact]
     public async Task The_open_set_rows_the_commits_wrote_are_what_a_rebuild_and_a_replay_give()
     {
-        // [INVARIANT] ADR 0045 / period-close PC83 for the bank open set: RebuildProjectionsAsync and replay give every row
+        // [INVARIANT] Period-close PC83 for the bank open set: RebuildProjectionsAsync and replay give every row
         // identical (key, version, content) to what the commits wrote.
         await using var kernel = await KernelAsync(await postgres.CreateDatabaseAsync());
         await OkAsync(kernel, History());

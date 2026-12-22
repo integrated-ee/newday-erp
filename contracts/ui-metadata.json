@@ -1,5 +1,5 @@
 {
-  "version": "sha256:41f5b3d46845a61e",
+  "version": "sha256:ed1016bc8209d265",
   "languages": [
     "en",
     "et"
@@ -145278,8 +145278,12 @@
       },
       "production.cost-up-to-date": {
         "message": {
-          "en": "The production cost is up to date.",
-          "et": "Tootmiskulu on ajakohane."
+          "en": "The production cost is up to date[ as far as the order's own postings go; its cost notices from {notice} on wait to be applied].",
+          "et": "Tootmiskulu on ajakohane[ tellimuse enda kannete osas; tellimuse kuluteated alates numbrist {notice} ootavad rakendamist]."
+        },
+        "nextStep": {
+          "en": "Apply the order's cost notices, starting with {notice}.",
+          "et": "Rakenda tellimuse kuluteated alates numbrist {notice}."
         }
       },
       "production.cycle-method": {
@@ -145436,6 +145440,16 @@
         "message": {
           "en": "A posting cannot be dated before the order's start date.",
           "et": "Kanne ei saa olla enne tellimuse alguskuupäeva."
+        }
+      },
+      "production.posting-not-costed": {
+        "message": {
+          "en": "Posting {posting} of order {order} is not costed yet, so cost notice {notice} cannot be applied.",
+          "et": "Tellimuse {order} kande {posting} kulu on veel töötlemata, seega ei saa kuluteadet {notice} rakendada."
+        },
+        "nextStep": {
+          "en": "First apply any waiting cost notices numbered below {notice}. Then cost the order's own postings: adjust the cost of order {order} with the notice run left empty.",
+          "et": "Rakenda kõigepealt ootel kuluteated, mille number on väiksem kui {notice}. Seejärel töötle tellimuse enda kannete kulu: korrigeeri tellimuse {order} kulu, jättes teadete vahemiku tühjaks."
         }
       },
       "production.posting-not-found": {

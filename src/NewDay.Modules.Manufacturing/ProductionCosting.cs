@@ -13,8 +13,6 @@ namespace NewDay.Modules.Manufacturing;
 /// </summary>
 internal static class ProductionCosting
 {
-    private const int MaxRows = 1000;
-
     public static Decision Adjust(AdjustProductionCost c, IReadContext reads)
     {
         var company = reads.Context.Company;
@@ -23,6 +21,7 @@ internal static class ProductionCosting
         var legacy = stored is null ? reads.Get<ProductionCostState>(ProductionStreams.LegacyCost(company, c.OrderNo)) : null;
         var state = stored ?? legacy ?? new ProductionCostState(c.OrderNo, 0, 0, Elements.Zero, [], [], 0m, 0m, 1m, false);
         var target = InventoryM2Streams.ProductionTarget(c.OrderNo);
+        var sequence = new ProductionCostSequence(company, c.OrderNo, state, reads);
         var work = new Work(state);
         DateOnly date;
         long from, to;
@@ -55,6 +54,12 @@ internal static class ProductionCosting
             date = notices[0].Date;
             foreach (var notice in notices)
             {
+                // A run is applied whole or not at all, so one notice that waits for its posting refuses it (#814).
+                if (sequence.WaitsFor(notice) is { } posting)
+                {
+                    return Decision.Refuse(NotCosted(c.OrderNo, posting.DocumentNo, notice.N));
+                }
+
                 work.Notice(notice);
             }
 
@@ -82,12 +87,12 @@ internal static class ProductionCosting
             var first = reads.Get<ProductionMovementRow>(ProductionStreams.Movement(company, c.OrderNo, from));
             if (first is null)
             {
-                return Decision.Refuse(UpToDate(c.OrderNo));
+                return Decision.Refuse(UpToDate(c.OrderNo, sequence.Notices()));
             }
 
             date = first.PostingDate;
-            var inbox = reads.Get<CostInboxState>(InventoryM2Streams.CostInbox(company, target));
-            if (inbox is { PendingMinDate: { } pending } && inbox.Applied < inbox.Counter && pending < date)
+            var (rows, noticesFrom) = sequence.Rows(first, c.ToVersion);
+            if (noticesFrom is { } pending)
             {
                 return Decision.Refuse(new TypedError(
                     ProductionErrors.SourcePending,
@@ -99,16 +104,10 @@ internal static class ProductionCosting
             }
 
             to = from - 1;
-            for (var version = from; version - from < MaxRows && (c.ToVersion is not { } max || version <= max); version++)
+            foreach (var row in rows)
             {
-                var row = version == from ? first : reads.Get<ProductionMovementRow>(ProductionStreams.Movement(company, c.OrderNo, version));
-                if (row is null || row.PostingDate != date)
-                {
-                    break;
-                }
-
                 work.Row(row);
-                to = version;
+                to = row.Version;
             }
         }
 
@@ -340,12 +339,38 @@ internal static class ProductionCosting
         "batch-in-order",
         args: ErrorArgs.Of(("order", order), ("position", position.ToString(CultureInfo.InvariantCulture))));
 
-    private static TypedError UpToDate(string order) => new(
-        ProductionErrors.CostUpToDate,
-        $"The cost of {order} is up to date.",
-        "orderNo",
-        "cost-pending",
-        args: ErrorArgs.Of(("order", order)));
+    private static TypedError NotCosted(string order, string? posting, long notice)
+    {
+        var n = notice.ToString(CultureInfo.InvariantCulture);
+        return new TypedError(
+            ProductionErrors.PostingNotCosted,
+            $"Posting {posting} of order {order} is not costed yet, so cost notice {n} cannot be applied.",
+            "sources",
+            "source-costed",
+            new SuggestedCommand(
+                ManufacturingRules.Name<AdjustProductionCost>(),
+                $"First apply any waiting cost notices numbered below {n}. Then cost the order's own postings: adjust the cost of order {order} with the notice run left empty."),
+            ErrorArgs.Of(("order", order), ("posting", posting), ("notice", n)));
+    }
+
+    /// <summary>Nothing to cost. When only the order's own postings are costed and notices wait, it says so and names the next run.</summary>
+    private static TypedError UpToDate(string order, IReadOnlyList<CostNoticeState>? waiting = null)
+    {
+        if (waiting is not { Count: > 0 })
+        {
+            return new TypedError(ProductionErrors.CostUpToDate, $"The cost of {order} is up to date.", "orderNo", "cost-pending", args: ErrorArgs.Of(("order", order)));
+        }
+
+        var from = waiting[0].N.ToString(CultureInfo.InvariantCulture);
+        var to = waiting[^1].N.ToString(CultureInfo.InvariantCulture);
+        return new TypedError(
+            ProductionErrors.CostUpToDate,
+            $"The postings of {order} are costed, but its cost notices from {from} on wait to be applied.",
+            "orderNo",
+            "cost-pending",
+            new SuggestedCommand(ManufacturingRules.Name<AdjustProductionCost>(), $"Apply the next cost notices of {order}: adjust its cost with the notice run {from} to {to}."),
+            ErrorArgs.Of(("order", order), ("notice", from)));
+    }
 
     /// <summary>The stream's state while a batch works on it.</summary>
     private sealed class Work
@@ -506,12 +531,12 @@ internal static class ProductionCosting
                 return;
             }
 
+            var named = notice.Lines.Select(l => PostedStockLine.NamedBy(notice, l)).ToArray();
             var matched = new bool[notice.Lines.Count];
             for (var i = 0; i < _lines.Count; i++)
             {
                 var line = _lines[i];
-                if (line.Stock is not { } stock || line.Kind == ProductionPostingKind.Output
-                    || InventoryM2Streams.StockTarget(stock.ItemNo, stock.LocationCode) != notice.Source)
+                if (line.Kind == ProductionPostingKind.Output)
                 {
                     continue;
                 }
@@ -519,7 +544,7 @@ internal static class ProductionCosting
                 for (var k = 0; k < notice.Lines.Count; k++)
                 {
                     var delta = notice.Lines[k];
-                    if (delta.Version == stock.Version && delta.Line == stock.Line)
+                    if (named[k]?.Is(line.Stock) == true)
                     {
                         line = line with { Actual = Elements.Add(line.Actual, delta.Delta), Deltas = [.. line.Deltas, new DatedDelta(notice.Date, delta.Delta)] };
                         matched[k] = true;
@@ -529,7 +554,8 @@ internal static class ProductionCosting
                 _lines[i] = line;
             }
 
-            // A bug guard (review minor): a stock stream only notifies the order about lines the order posted.
+            // A bug guard (review minor): a stock stream only notifies the order about lines the order posted. One it has posted
+            // and not costed yet is refused before this (ProductionCostSequence.WaitsFor), so what is left here is no line of it.
             if (Array.IndexOf(matched, false) is var at and >= 0)
             {
                 throw new InvalidOperationException(FormattableString.Invariant(
@@ -547,19 +573,16 @@ internal static class ProductionCosting
             for (var k = 0; k < notice.Lines.Count; k++)
             {
                 var delta = notice.Lines[k];
-                var (kind, item, location) = InventoryM3bStreams.ParseNote(delta.Note);
-                if (kind == InventoryM3bStreams.DifferenceNote)
+                if (PostedStockLine.NamedBy(notice, delta) is not { } named)
                 {
                     _lines.Add(new ProductionCostLine(string.Create(CultureInfo.InvariantCulture, $"{CycleSettlement.DifferenceKeyPrefix}{notice.N}:{k}"), ProductionPostingKind.Time, null, delta.Delta, notice.Date, null, null, null, 0m, 0m, 0m, null));
                     continue;
                 }
 
-                bool Names(StockLineRef? stock) =>
-                    stock is not null && stock.Version == delta.Version && stock.Line == delta.Line && stock.ItemNo == item && stock.LocationCode == location;
                 var found = false;
-                if (kind == InventoryM3bStreams.OutputNote)
+                if (named.Output)
                 {
-                    foreach (var o in _outputs.Where(o => Names(o.Cost.Stock)))
+                    foreach (var o in _outputs.Where(o => named.Is(o.Cost.Stock)))
                     {
                         var total = delta.Delta.Total;
                         o.Cost = o.Cost with { Posted = o.Cost.Posted + total, Recognised = o.Cost.Recognised + total };
@@ -572,7 +595,7 @@ internal static class ProductionCosting
                     for (var i = 0; i < _lines.Count; i++)
                     {
                         var line = _lines[i];
-                        if (line.Kind != ProductionPostingKind.Output && Names(line.Stock))
+                        if (line.Kind != ProductionPostingKind.Output && named.Is(line.Stock))
                         {
                             _lines[i] = line with { Actual = Elements.Add(line.Actual, delta.Delta), Deltas = [.. line.Deltas, new DatedDelta(notice.Date, delta.Delta)] };
                             found = true;
@@ -582,7 +605,7 @@ internal static class ProductionCosting
 
                 if (!found)
                 {
-                    throw new InvalidOperationException(FormattableString.Invariant($"Cycle notice {notice.N} names {item}/{location} v{delta.Version}/{delta.Line}, which is no stock line of the order."));
+                    throw new InvalidOperationException(FormattableString.Invariant($"Cycle notice {notice.N} names {named.Stream} v{delta.Version}/{delta.Line}, which is no stock line of the order."));
                 }
             }
         }
