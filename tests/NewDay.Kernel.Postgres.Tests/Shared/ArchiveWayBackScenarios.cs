@@ -5,7 +5,7 @@ using static NewDay.Kernel.Postgres.Tests.PolicyKit;
 namespace NewDay.Kernel.Postgres.Tests;
 
 /// <summary>
-/// Spec docs/specs/company-archive.md erratum #994, CA72–CA76: a company is not archived while its policy lets no person
+/// Spec docs/specs/company-archive.md erratum #994, CA72–CA78: a company is not archived while its policy lets no person
 /// unarchive it. On both kernels; every archiving is simulated and executed.
 /// </summary>
 public abstract class ArchiveWayBackScenarios(IKernelFactory factory, PolicyClock clock, PropertyBudget budget)
@@ -77,6 +77,7 @@ public abstract class ArchiveWayBackScenarios(IKernelFactory factory, PolicyCloc
     [InlineData("a person needs approval", "second")]
     [InlineData("only one named person may", "nobody")]
     [InlineData("a condition decides", "sometimes")]
+    [InlineData("a condition decides on a notice", "sometimes")]
     [InlineData("a more specific rule lets everyone", null)]
     [InlineData("one named person may not", null)]
     [InlineData("only agents may not", null)]
@@ -88,6 +89,7 @@ public abstract class ArchiveWayBackScenarios(IKernelFactory factory, PolicyCloc
             "a person needs approval" => [For("second", Unarchive, AutonomyLevel.ApprovalRequired)],
             "only one named person may" => [For("nobody", Unarchive, AutonomyLevel.SuggestOnly), For("ben", Unarchive, AutonomyLevel.AutoRunSilent, "ben")],
             "a condition decides" => [For("sometimes", Unarchive, AutonomyLevel.SuggestOnly, condition: "actor.id == 'cy'")],
+            "a condition decides on a notice" => [For("sometimes", Unarchive, AutonomyLevel.AutoRunWithNotice, condition: "actor.id == 'cy'")],
             "a more specific rule lets everyone" => [For("all", "*", AutonomyLevel.SuggestOnly), For("this", Unarchive, AutonomyLevel.AutoRunWithNotice)],
             "one named person may not" => [For("cy", Unarchive, AutonomyLevel.SuggestOnly, "cy")],
             _ => [Rule("agents", ActorKind.Agent, "*", AutonomyLevel.SuggestOnly)],
@@ -112,13 +114,45 @@ public abstract class ArchiveWayBackScenarios(IKernelFactory factory, PolicyCloc
     }
 
     [Fact]
-    public async Task A_company_is_archived_exactly_when_the_policy_lets_some_person_unarchive_it()
+    public async Task CA77_an_archiving_that_waits_is_refused_at_its_approval_when_the_policy_has_changed_meanwhile()
     {
-        // [INVARIANT] #994: asked of the policy itself, before the archiving. Cy is named by no rule, so he stands for everybody else.
-        var rule = Gen.Select(Gen.OneOf(Unarchive, "company.*", "*"), Gen.OneOf(Enum.GetValues<AutonomyLevel>()), Gen.OneOf<string?>(null, "ann", "ben"));
-        await Check.SampleAsync(rule.Array[0, 5], async rules =>
+        // [SCENARIO] CA77
+        clock.Now = At;
+        await using var kernel = await factory.StartAsync(Modules());
+        var held = For("held", "company.archive", AutonomyLevel.ApprovalRequired);
+        await kernel.SetPolicyAsync(held);
+        var asked = await kernel.Kernel.ExecuteAsync(Ann, CommandPlan.Of(new ArchiveCompany(Id())), Ct);
+        var approval = asked.Policy!.ApprovalId!.Value;
+        await kernel.SetPolicyAsync(held, For("nobody", Unarchive, AutonomyLevel.SuggestOnly));
+
+        IsNoWayBack(await kernel.Kernel.ExecuteAsync(Ben, CommandPlan.Of(new ApproveApproval(Id(), approval)), Ct), "nobody");
+
+        Assert.Equal(ApprovalStatus.Pending, (await kernel.StateAsync<ApprovalState>(Approvals.Stream(Ctx.Company, approval)))?.Status);
+        Assert.False(await ArchivedAsync(kernel));
+    }
+
+    [Fact]
+    public async Task CA78_a_plan_that_first_repairs_the_policy_archives_the_company()
+    {
+        // [SCENARIO] CA78
+        await using var kernel = await StartAsync(For("nobody", Unarchive, AutonomyLevel.SuggestOnly));
+
+        IsArchivedWithWarning(await kernel.Kernel.ExecuteAsync(Ann, CommandPlan.Of(new UpdatePolicy(Id(), []), new ArchiveCompany(Id())), Ct), null);
+
+        Assert.True(await ArchivedAsync(kernel));
+    }
+
+    [Fact]
+    public async Task A_company_is_never_archived_when_its_policy_certainly_lets_no_person_unarchive_it_and_never_silently_when_it_may()
+    {
+        // [INVARIANT] #994: asked of the policy itself, before the archiving. Cy is named as an actor by no rule, so he stands for everybody else.
+        var rule = Gen.Select(
+            Gen.OneOf(Unarchive, "company.*", "*"), Gen.OneOf(Enum.GetValues<AutonomyLevel>()), Gen.OneOf<string?>(null, "ann", "ben"), Gen.OneOf<string?>(null, null, "ann", "cy"));
+        await Check.SampleAsync(rule.Array[0, 5], async sample =>
         {
-            await using var kernel = await StartAsync([.. rules.Select((r, i) => For("r" + i, r.Item1, r.Item2, r.Item3))]);
+            // Only a rule for one command may have a condition.
+            PolicyRule[] rules = [.. sample.Select((r, i) => For("r" + i, r.Item1, r.Item2, r.Item3, r.Item1 == Unarchive && r.Item4 is { } id ? $"actor.id == '{id}'" : null))];
+            await using var kernel = await StartAsync(rules);
             var levels = new List<AutonomyLevel>();
             foreach (var person in new[] { Ann, Ben, Cy })
             {
@@ -128,8 +162,15 @@ public abstract class ArchiveWayBackScenarios(IKernelFactory factory, PolicyCloc
 
             var result = await ArchiveAsync(kernel);
 
-            Assert.Equal(levels.Exists(l => l != AutonomyLevel.SuggestOnly), result.Committed);
-            Assert.Equal(result.Committed && levels[^1] <= AutonomyLevel.ApprovalRequired, result.Warnings.Count == 1);
+            var nobody = levels.TrueForAll(l => l == AutonomyLevel.SuggestOnly);
+            Assert.True(result.Committed || nobody, "Refused, although the policy lets a person unarchive it.");
+            Assert.True(!nobody || !result.Committed || result.Warnings.Count == 1, "Archived without a word, although nobody can unarchive it.");
+            if (rules.All(r => r.Condition is null))
+            {
+                // Without conditions the answer is exact.
+                Assert.Equal(!nobody, result.Committed);
+                Assert.Equal(result.Committed && levels[^1] <= AutonomyLevel.ApprovalRequired, result.Warnings.Count == 1);
+            }
         }, iter: budget.Iterations, threads: 1);
     }
 }

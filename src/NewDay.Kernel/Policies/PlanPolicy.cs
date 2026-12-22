@@ -352,14 +352,14 @@ internal static class PlanPolicy
         IReadOnlyList<string> claimedSources)
     {
         var name = catalog.CommandNameOf(command) ?? "";
-        var candidates = new List<(PolicyRule Rule, int Specificity)>();
+        var candidates = new List<(PolicyRule Rule, int Weight)>();
         IReadOnlyList<Type>? factsTypes = null;
         Dictionary<string, JsonElement>? derived = null;
         foreach (var rule in rules)
         {
             if (rule.ActorKind != actor.Kind
                 || (rule.ActorId is not null && !string.Equals(rule.ActorId, actor.Id, StringComparison.Ordinal))
-                || CommandSpecificity(rule.Command, name) is not { } specificity)
+                || Weight(rule, name) is not { } weight)
             {
                 continue;
             }
@@ -390,7 +390,7 @@ internal static class PlanPolicy
                 }
             }
 
-            candidates.Add((rule, (specificity * 2) + (rule.ActorId is null ? 0 : 1)));
+            candidates.Add((rule, weight));
         }
 
         if (candidates.Count == 0)
@@ -398,8 +398,8 @@ internal static class PlanPolicy
             return (null, null);
         }
 
-        var best = candidates.Max(c => c.Specificity);
-        var winner = candidates.Where(c => c.Specificity == best).OrderBy(c => c.Rule.Level).First().Rule;
+        var best = candidates.Max(c => c.Weight);
+        var winner = candidates.Where(c => c.Weight == best).OrderBy(c => c.Rule.Level).First().Rule;
         return (new Match(winner.Level, winner.Code), null);
     }
 
@@ -420,8 +420,15 @@ internal static class PlanPolicy
         return derived;
     }
 
+    /// <summary>
+    /// How specific a rule is for a command (decision 4): first its command pattern, then whether it names the actor. Null when
+    /// the pattern does not match the command.
+    /// </summary>
+    internal static int? Weight(PolicyRule rule, string command) =>
+        CommandSpecificity(rule.Command, command) is { } specificity ? (specificity * 2) + (rule.ActorId is null ? 0 : 1) : null;
+
     /// <summary>2 for the exact command, 1 for a matching <c>&lt;prefix&gt;.*</c>, 0 for <c>*</c>; null when the pattern does not match.</summary>
-    internal static int? CommandSpecificity(string pattern, string name) => pattern switch
+    private static int? CommandSpecificity(string pattern, string name) => pattern switch
     {
         "*" => 0,
         _ when string.Equals(pattern, name, StringComparison.Ordinal) => 2,

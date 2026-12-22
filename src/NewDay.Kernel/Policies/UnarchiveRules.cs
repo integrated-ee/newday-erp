@@ -16,13 +16,13 @@ internal static class UnarchiveRules
     /// <param name="rules">The company's policy rules.</param>
     public static (PolicyRule? Nobody, PolicyRule? NotEverybody) Of(IReadOnlyList<PolicyRule> rules)
     {
-        (PolicyRule Rule, int Specificity)[] matching =
+        (PolicyRule Rule, int Weight)[] matching =
         [
             .. rules
                 .Where(r => r.ActorKind == ActorKind.Person)
-                .Select(r => (Rule: r, Command: PlanPolicy.CommandSpecificity(r.Command, Command)))
-                .Where(r => r.Command is not null)
-                .Select(r => (r.Rule, (r.Command!.Value * 2) + (r.Rule.ActorId is null ? 0 : 1))),
+                .Select(r => (Rule: r, Weight: PlanPolicy.Weight(r, Command)))
+                .Where(r => r.Weight is not null)
+                .Select(r => (r.Rule, r.Weight!.Value)),
         ];
 
         // Everybody no rule names (null), and each person one does.
@@ -30,21 +30,22 @@ internal static class UnarchiveRules
         if (!matching.Select(r => r.Rule.ActorId).Append(null).Distinct(StringComparer.Ordinal)
             .Any(person => MayRun([.. matching.Where(r => r.Rule.ActorId is null || r.Rule.ActorId == person)])))
         {
-            return (everybody.Where(r => r.Rule is { Condition: null, Level: AutonomyLevel.SuggestOnly }).MaxBy(r => r.Specificity).Rule, null);
+            return (everybody.Where(r => r.Rule is { Condition: null, Level: AutonomyLevel.SuggestOnly }).MaxBy(r => r.Weight).Rule, null);
         }
 
-        // The rule that applies when no condition holds; a condition that does can only bring in one at least as specific.
-        var certain = everybody.Where(r => r.Rule.Condition is null).Select(r => r.Specificity).DefaultIfEmpty(-1).Max();
+        // The rule that applies when no condition holds. A rule with a condition counts whatever its level: one that cannot be
+        // evaluated refuses the unarchiving.
+        var certain = everybody.Where(r => r.Rule.Condition is null).Select(r => r.Weight).DefaultIfEmpty(-1).Max();
         return (null, everybody
-            .Where(r => r.Rule.Level <= AutonomyLevel.ApprovalRequired && r.Specificity >= certain)
+            .Where(r => r.Rule.Condition is not null || (r.Rule.Level <= AutonomyLevel.ApprovalRequired && r.Weight >= certain))
             .OrderBy(r => r.Rule.Level)
             .FirstOrDefault().Rule);
     }
 
     /// <summary>Whether a person these rules apply to may get past suggest-only, whatever the conditions say.</summary>
-    private static bool MayRun((PolicyRule Rule, int Specificity)[] rules)
+    private static bool MayRun((PolicyRule Rule, int Weight)[] rules)
     {
-        var stopped = rules.Where(r => r.Rule is { Condition: null, Level: AutonomyLevel.SuggestOnly }).Select(r => r.Specificity).DefaultIfEmpty(-1).Max();
-        return stopped < 0 || rules.Any(r => r.Rule.Level != AutonomyLevel.SuggestOnly && r.Specificity > stopped);
+        var stopped = rules.Where(r => r.Rule is { Condition: null, Level: AutonomyLevel.SuggestOnly }).Select(r => r.Weight).DefaultIfEmpty(-1).Max();
+        return stopped < 0 || rules.Any(r => r.Rule.Level != AutonomyLevel.SuggestOnly && r.Weight > stopped);
     }
 }
