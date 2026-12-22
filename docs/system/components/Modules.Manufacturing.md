@@ -269,7 +269,9 @@ What is built of increment M2 (spec [manufacturing](../../specs/manufacturing.md
   whole actual overhead. A command committed during a pass is outside this contract: its line on an account added in the
   same pass waits for one of those three. On `production.order-closed` it runs the order's
   cost batches and then settles its variances oldest month first up to the close month (ids derived from order, month
-  and fingerprint).
+  and fingerprint), but only while the order is closed: a close that comes after the order was reopened (delivered again,
+  or read by a worker that was behind) settles nothing, and the order's months wait for the period-end pass or its next
+  close (#912).
 - **The sequence of rows and notices** (`ProductionCostSequence`, pure; spec erratum E14, #879). Notices are numbered and
   applied in the order they were sent, not by date. They go before the order's next movement row while any of them is
   dated before it (rows go first on the same date). The exception: while the *next* notice names a posting that is not

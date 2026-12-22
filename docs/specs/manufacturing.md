@@ -821,6 +821,8 @@ labour efficiency, not rate.
   "changes to earlier units".
 - **Closing the order settles the remainder**: after `production.close-order` the worker sends the settlements of
   every unsettled period up to the close date's period at once, oldest first, without waiting for the period's end.
+  It does so only while the order is closed. A close that reaches the worker after the order was reopened (delivered
+  again, or late) settles nothing; its periods wait for the period-end pass or the next close (#912).
   A cost that reaches the order after its close is settled at once in the same way (*Amended by #598*, decision 93,
   *Amendment: late costs on closed orders*).
 - Unfinished work stays in WIP. So between settlements WIP holds the cost charged minus the standard credits minus the
