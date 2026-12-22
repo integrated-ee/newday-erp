@@ -133,6 +133,8 @@ same amount. A late cost after the reversal was right (MF83), so the balances de
    gets its share at once; the months can then differ from the other order of the bookings (#894), the balances cannot.
 7. **Cents.** FIFO and specific items without transfers: the same to the cent. With an average item's one pool, or a transfer
    that was reversed (it comes back at one amount, base and share together), a balance can differ by some cents.
+   An average transfer that is reversed after **other** goods left the location it went to is not covered by point 1. A moving
+   average mixes them, so there the balances depend on which was booked first, the late cost or the reversal.
 8. **Books that already hold such a rest.** There is no migration, and nothing is corrected by itself: `cost.up-to-date` still
    holds for reversals that are costed. A later late cost brings back **its own share only**. It never picks up the old rest,
    because a person may have corrected it. A reversal posted before the fix but not costed yet is costed by the new rule.
