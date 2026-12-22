@@ -536,19 +536,25 @@ server() { az rest --method post --url "https://management.azure.com/subscriptio
 image="$(az_ containerapp show -n server -g $rg --query "properties.template.containers[0].image" -o tsv)"
 az_ containerapp job update -n rebuild-projections -g $rg --image "$image" -o none    # the version that runs
 server stop
-run="$(az_ containerapp job start -n rebuild-projections -g $rg --query name -o tsv)"
-az_ containerapp job execution show -n rebuild-projections -g $rg --job-execution-name "$run" --query properties.status -o tsv
-server start
+az_ containerapp show -n server -g $rg --query properties.runningStatus -o tsv    # repeat until it says Stopped
 ```
 
-Repeat the last but one until it says `Succeeded`. If it says `Failed`, the reason is in Log Analytics; the
-projections are as they were, and `server` can start all the same.
+Then the rebuild. Repeat its last line until it says `Succeeded` or `Failed`:
+
+```
+run="$(az_ containerapp job start -n rebuild-projections -g $rg --query name -o tsv)"
+az_ containerapp job execution show -n rebuild-projections -g $rg --job-execution-name "$run" --query properties.status -o tsv
+```
+
+Then run `server start`, also after `Failed`: a failed run leaves the projections as they were, and Log
+Analytics has the reason.
 
 **None of this has run on Azure yet.** The scripts' logic is tested against a fake `az` only
 (`tools/test-release-projections.sh`, `tools/test-release-projection-steps.sh`), and the template with the two
 jobs has not even been compiled. So before the first live release that asks, it is tried on dev, by Villem or
-on Villem's word. dev's template has no such job (#877), so it is made by hand and removed afterwards. In
-bash, from a checkout of the version to try, while dev's database runs ("Office hours" above):
+on Villem's word. dev's template has no such job (#877), so it is made by hand and removed afterwards. dev's
+apps and its database must run ("Cost guard" and "Office hours" above say how to start them). In bash, from a
+checkout of the version to try, one step at a time:
 
 ```
 az bicep build -f infra/live/main.bicep --stdout > /dev/null && echo "the template compiles"
@@ -578,6 +584,9 @@ stop_old_server; echo "stopped $?"
 az_ containerapp show -n server -g $rg --query properties.runningStatus -o tsv
 bash infra/dev/release.sh "$server_image" "$web_image"
 new_projections "$server_image"; echo "answer $?"
+stop_old_server; echo "stopped $?"                      # the new one now: dev's images are named by a tag
+az_ containerapp revision activate -n server -g $rg --revision <the revision it just deactivated> -o none
+curl --max-time 60 https://api.dev.newdayerp.com/health # repeat until it answers
 
 az_ containerapp job delete -n check-new-projections -g $rg --yes
 ```
@@ -587,11 +596,12 @@ What it has to show, because `release.sh` relies on it and only Azure can tell:
 1. The first question prints names and `answer 3`, when dev ran a version from before a new projection: the
    job's log can be read while the job runs, the answer is in it in one piece, and a job whose program ends
    with 3 counts as `Failed`. The second prints `answer 0`.
-2. `stopped 0`: the only active revision can be deactivated, and the number of its replicas then falls to 0.
+2. Both stops print `stopped 0`: the only active revision can be deactivated, and the number of its replicas
+   then falls to 0.
 3. The app is not `Stopped` after that; otherwise `release.sh` would refuse to go on after a failure.
 4. dev's own release then brings up the new version, although no revision was active.
-5. `az containerapp revision activate` starts a deactivated revision again. That is how going back works when
-   the new version never came up; try it between the stop and dev's release.
+5. A deactivated revision answers again after `revision activate`. `release.sh` needs that to go back when the
+   new version never came up.
 
 ### Restore
 
