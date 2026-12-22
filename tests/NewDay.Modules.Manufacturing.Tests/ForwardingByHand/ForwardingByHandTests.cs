@@ -172,8 +172,8 @@ public sealed class ForwardingByHandTests(ManufacturingPostgres postgres) : ICla
         Assert.Equal(Takes, await SharedAsync(world, location));
         var (expense, stock) = what is ByHand.Issue or ByHand.IssueAfterTransfer ? (14.00m, 18.00m) : (12.00m, 30.00m);
         Assert.Equal((expense, stock), (await BalanceAsync(world, Adjustment) - issued, await BalanceAsync(world, InventoryAccount, new StockRef(Long, location))));
-        var layers = (await StateAsync<CostState>(world, InventoryStreams.Cost(Company, Long, location))).Layers;
-        Assert.Equal(stock, layers.Sum(l => l.ValueLeft + l.RevaluationLeft));
+        var layers = (await world.Streams()).Values.Select(x => x.State).OfType<CostLayerState>().Where(l => l.ItemNo == Long && l.LocationCode == location);
+        Assert.Equal(stock, layers.Sum(l => l.BaseLeft + l.RevaluationLeft));
 
         // Twice changes nothing.
         var entries = (await world.Journal()).Length;
