@@ -110,7 +110,8 @@ function asCommandValue(field: FieldMeta | undefined, value: unknown): unknown {
  * One line of a record as a line of the command: the members the command's line `fields` declare, plus nested
  * lists the line editor does not show (a line's `dimensions`, which the server's line contract has but the
  * form metadata leaves out), carried as they are. Read-only members (line number, amounts, tax) are left
- * out, and so are empty values, except a required, nullable member, which is kept as null.
+ * out, and so are empty values, except a required, nullable member, which is kept as null, and a required text
+ * member stored empty, which is kept as "".
  */
 function commandValues(fields: readonly FieldMeta[], source: Record<string, unknown>): Record<string, unknown> {
   const values: Record<string, unknown> = {};
@@ -120,6 +121,9 @@ function commandValues(fields: readonly FieldMeta[], source: Record<string, unkn
     // A member the command requires but allows null (a budget line's optional resource, #352) is kept as null: the
     // line goes out as it is, with the member, as a blank cell does.
     else if (field.required && field.nullable) values[field.name] = null;
+    // A required text the record holds empty (a budget line's description, #360 item 3) is kept as "": an Edit saved
+    // unchanged sends the line as it is stored, rather than without the member the command requires.
+    else if (field.required && field.type === 'text' && value === '') values[field.name] = '';
   }
   for (const [name, value] of Object.entries(source)) {
     if (!(name in values) && Array.isArray(value) && value.length > 0 && value.every(isObject)) values[name] = value;
