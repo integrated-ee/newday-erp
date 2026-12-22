@@ -59,6 +59,7 @@ public sealed class BackgroundWaitSettingTests
         ServerApp.Build(
         [
             "--environment=Testing", "--ConnectionStrings:newday=Host=127.0.0.1;Port=1;Database=none;Username=x;Password=y",
-            "--Email:Smtp:Host=localhost", "--Email:From=invoices@example.com", .. settings.Select(s => $"--{s.Key}={s.Value}"),
+            "--ExchangeRates:UseFixed=true", "--Email:Smtp:Host=localhost", "--Email:From=invoices@example.com",
+            .. settings.Select(s => $"--{s.Key}={s.Value}"),
         ]);
 }

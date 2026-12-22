@@ -4,8 +4,9 @@ namespace NewDay.Architecture.Tests;
 
 /// <summary>
 /// MF373 (docs/specs/manufacturing.md, A1, "The host"; #951): a background service reads how long it waits through <c>PassInterval</c>,
-/// which bounds it, and into a field, so that a wrong value keeps the server from starting. Any other time read from the configuration
-/// under <c>src/</c> is found here, and so is a wait that is read only once the service runs.
+/// which bounds it, and into a field, so that a wrong value keeps the server from starting. The scan finds the other ways to read a time
+/// from the configuration under <c>src/</c> (as a <c>TimeSpan</c>, by parsing one, or as a number whose key names a time) and a
+/// <c>PassInterval</c> that sets no field.
 /// </summary>
 public sealed partial class BackgroundWaitArchitectureTests
 {
@@ -15,7 +16,7 @@ public sealed partial class BackgroundWaitArchitectureTests
         ["NewDay.Host/DatabaseStartCheck.cs"] = "how long the start waits for the migrated database; no service waits for it",
         ["NewDay.Host/PassInterval.cs"] = "the bounds themselves",
         ["NewDay.Host/ProjectionModes.cs"] = "how long a command-line check stays after its answer",
-        ["NewDay.Modules.Finance/FinanceServer.cs"] = "a value that is no time does not stop this check (M6 of auto-pack-updates.md)",
+        ["NewDay.Modules.Finance/FinanceServer.cs"] = "a value that is negative or no time does not stop the server (M6 of PackUpdateHostTests)",
     };
 
     [Fact]
@@ -44,6 +45,6 @@ public sealed partial class BackgroundWaitArchitectureTests
     public void MF373_the_scan_finds_a_wait_without_bounds_and_one_that_is_read_late(string line, bool found) =>
         Assert.Equal(found, UnboundedOrLate().IsMatch(line));
 
-    [GeneratedRegex("""GetValue<TimeSpan\??>\(|TimeSpan\.(Try)?Parse(Exact)?\(|GetValue(<\w+\??>)?\(\s*[\w.:"]*(Interval|Delay|Wait|Seconds|Minutes|Hours|Days)\w*|(?<!\b_\w+\s*=\s*)PassInterval\.\w+\(""", RegexOptions.CultureInvariant)]
+    [GeneratedRegex("""Get(Value)?<TimeSpan\??>\(|TimeSpan\.(Try)?Parse(Exact)?\(|GetValue(<\w+\??>)?\(\s*[\w.:"]*(Interval|Delay|Wait|Seconds|Minutes|Hours|Days)\w*|(?<!\b_\w+\s*=\s*)PassInterval\.\w+\(""", RegexOptions.CultureInvariant)]
     private static partial Regex UnboundedOrLate();
 }
