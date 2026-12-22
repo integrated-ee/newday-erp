@@ -428,6 +428,10 @@ resource dbinit 'Microsoft.App/jobs@2024-03-01' = {
 // (#826, src/NewDay.Host/ProjectionModes.cs). They get only the settings their mode reads. So an older image,
 // which knows neither mode and would start the server instead, stops at once for want of the token service's
 // certificates, before it opens a connection: it cannot pass for an answer.
+//
+// They run with `migrate`'s identity, which may also read the owner's password, though they need only the app
+// role's. An identity of their own would keep nothing from them: the same image runs as `migrate` in every
+// release, with both passwords. And its new rights would have to spread before the first run that needs them.
 var appRoleSecrets = [
   { name: 'db-app-password', keyVaultUrl: '${kvSecret}db-app-password', identity: migrateIdentityId }
 ]

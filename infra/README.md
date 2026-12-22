@@ -448,17 +448,17 @@ bash infra/live/deploy.sh
 ```
 
 Needs `infra/.env` (the subscription, the alert address and, for Entra sign-in, the two ids `entra.sh`
-prints; "Your own identifiers" above), Owner on the
-subscription (it assigns roles), `az`, `openssl`, and Docker only when no image is
-deployed yet (then run it from a clean checkout of a commit that passed CI on `main`: uncommitted changes
-and files git does not know are refused, `main.bicepparam` included) or when the registry cannot fetch a
-third-party image itself (below). It deploys the base, creates any missing secret and certificate in Key
-Vault (never printed), imports the third-party images, deploys the rest with the images that are running
-(or `SERVER_IMAGE`/`WEB_IMAGE`), and runs `release.sh` (migrations, key database rights, the question about
-new projections, rollout, health check). On the very first deployment the database and the jobs are created and migrated before the
-server is: the server cannot start without its role and tables. Lasting choices (`location`,
-`resourceGroupName`, `privateNetwork`, `postgresSku`, `postgresServerName`, `serverMinReplicas`,
-`allowedIpRanges`) go in `main.bicepparam`.
+prints; "Your own identifiers" above), Owner on the subscription (it assigns roles), `az`, bash 4.4 or
+newer (macOS brings 3.2: `brew install bash`), `openssl`, and Docker only when no image is deployed yet
+(then run it from a clean checkout of a commit that passed CI on `main`: uncommitted changes and files git
+does not know are refused, `main.bicepparam` included) or when the registry cannot fetch a third-party
+image itself (below). It deploys the base, creates any missing secret and certificate in Key Vault (never
+printed), imports the third-party images, deploys the rest with the images that the apps have (or
+`SERVER_IMAGE`/`WEB_IMAGE`), and runs `release.sh` (migrations, key database rights, the question about new
+projections, rollout, health check). On the very first deployment the database and the jobs are created and
+migrated before the server is: the server cannot start without its role and tables. Lasting choices
+(`location`, `resourceGroupName`, `privateNetwork`, `postgresSku`, `postgresServerName`,
+`serverMinReplicas`, `allowedIpRanges`) go in `main.bicepparam`.
 
 A deployment that first gives the server a secret (the very first one, or the one that turns Entra sign-in
 on) grants the right to read it in the same step, and Azure may ask for the secret before the grant has
@@ -481,8 +481,18 @@ bash infra/live/release.sh <server-image> <web-image>
 ```
 
 `release.sh` prints the time just before it migrates: the point to restore to if the release goes wrong.
-It fails unless the new revisions are the ones running. It needs the `containerapp` extension of `az`
-(`az extension add --name containerapp`) and says so when that is missing.
+It fails unless the new revisions are the ones running. It needs bash 4.4 or newer and the `containerapp`
+extension of `az` (`az extension add --name containerapp`), and says so when one is missing.
+
+The first release after #826 goes through `deploy.sh` instead of `release.sh`, because it creates the two jobs
+that a release needs since then ("New projections" below):
+
+```
+SERVER_IMAGE=<server-image> WEB_IMAGE=<web-image> bash infra/live/deploy.sh
+```
+
+Without the two images `deploy.sh` keeps those that the apps have. That is no new version, and both scripts
+say so.
 
 ### New projections
 
@@ -495,26 +505,30 @@ the migration `release.sh` asks the new version what its first start would build
 | Answer | What `release.sh` does |
 | --- | --- |
 | Nothing | Rolls over without interruption |
-| Names | Prints them, stops the old server, waits until it is gone and starts the new one. The API does not answer in between; how long that takes is not measured yet |
+| Names | Prints them, stops the old server, waits until it is gone (that can take five minutes) and starts the new one. The API does not answer in between; how long that takes is not measured yet |
 | It cannot tell | Ends there, with nothing stopped or rolled |
 
+Once the new server answers, the script asks again, and then nothing may be left to build. If something is, an
+old server has started after the new one and removed it. The release then fails and says what to do.
+
 The job signs in as the server's role and only reads. `deploy.sh` creates it, so the first release that asks
-goes through `deploy.sh`.
+goes through `deploy.sh` with the new images ("Deploy or update" above).
 
 **It cannot tell** when the job fails or its whole answer cannot be read from its log; the script prints what
 it could read. The database is migrated by then, and if that raised its schema, the old server cannot start
 again after it next sleeps. So do not leave it there: run the release again, or run it without the question.
-It then always stops the old server first:
+It then always stops the old server first, before the migration:
 
 ```
 bash infra/live/release.sh --stop-old-server <server-image> <web-image>
 ```
 
 Use this option also for a version that removes a projection, and for going back to an older version: the
-question does not see those (#877).
+question does not see those (#877). And use it for a version whose migration fills a table from the books:
+otherwise the old server still saves while that runs, and the table can miss it (#877 names the tables).
 
-**A release that fails after the old server stopped** leaves the books without a server until one runs again.
-The script then prints both ways out:
+**A release that fails or is interrupted after the old server stopped** leaves the books without a server
+until one runs again. The script then prints both ways out, also after Ctrl-C:
 
 - **Go on**: put right what failed and run the same release again. Every step can be repeated, and a server of
   the new version that already runs is not stopped. If the script says that the live apps are stopped, start
@@ -523,18 +537,31 @@ The script then prints both ways out:
   older version's migration refuses a database whose schema is already newer. Then only going on helps, or
   a restore ("Restore" below).
 
-**Building everything again by hand.** If an old server did save something beside a new one, for example
-after a release made in some other way, the job `rebuild-projections` builds every projection and list index
-again from the books. It is one transaction, so a run that fails changes nothing. Nothing else may write
-meanwhile (the erasure log expects one writer too), so `server` is stopped for it:
+Keep what the first run printed. Its restore point and its two images are the ones that count, because a later
+run sees what the first one left.
+
+**When the first build takes longer than two minutes.** Azure gives a new server 120 seconds to answer (the
+startup probe in `infra/live/app.bicep`), and the first build happens within them. A server that needs longer
+is ended and started again, and its build begins again too. The release then ends with "the newest revision is
+not the ready one", and nothing answers. The job `rebuild-projections` makes the same build and has an hour
+for it. So take the steps below, whose first block gives the job the new image, and then run the same release
+again. The job may refuse, because the database still keeps projections that the new version no longer has.
+Here that is expected, so allow it, as described there.
+
+**Building everything again by hand.** If an old server did save something beside a new one, the job
+`rebuild-projections` builds every projection and list index again from the books. A run that fails leaves
+nothing half built. Nothing else may write meanwhile (the erasure log expects one writer too), so `server` is
+stopped for it. First deactivate an old revision if the release named one that runs: otherwise it starts again
+together with `server`.
 
 ```
 rg=rg-newdayerp-live-ne
 az_() { az "$@" --subscription "$AZURE_SUBSCRIPTION_ID"; }
 server() { az rest --method post --url "https://management.azure.com/subscriptions/$AZURE_SUBSCRIPTION_ID/resourceGroups/$rg/providers/Microsoft.App/containerApps/server/$1?api-version=2024-03-01"; }
 
+az_ containerapp revision deactivate -n server -g $rg --revision <old-revision> -o none    # only if one runs
 image="$(az_ containerapp show -n server -g $rg --query "properties.template.containers[0].image" -o tsv)"
-az_ containerapp job update -n rebuild-projections -g $rg --image "$image" -o none    # the version that runs
+az_ containerapp job update -n rebuild-projections -g $rg --image "$image" -o none    # the server's newest image
 server stop
 az_ containerapp show -n server -g $rg --query properties.runningStatus -o tsv    # repeat until it says Stopped
 ```
@@ -546,8 +573,28 @@ run="$(az_ containerapp job start -n rebuild-projections -g $rg --query name -o 
 az_ containerapp job execution show -n rebuild-projections -g $rg --job-execution-name "$run" --query properties.status -o tsv
 ```
 
-Then run `server start`, also after `Failed`: a failed run leaves the projections as they were, and Log
-Analytics has the reason.
+What it said is in Log Analytics after some minutes:
+
+```
+workspace="$(az_ containerapp env show -n cae-newdayerp-live -g $rg --query properties.appLogsConfiguration.logAnalyticsConfiguration.customerId -o tsv)"
+az_ monitor log-analytics query --workspace "$workspace" --query "[].Log_s" -o tsv \
+  --analytics-query "ContainerAppConsoleLogs_CL | where ContainerGroupName_s startswith '$run' | order by _timestamp_d asc"
+```
+
+- **It refuses** when the database keeps projections that the job's version does not know, because it would
+  delete them. As a rule the job then has an older image than the server, so give it the right one. Only when
+  the job's version is the newer one and no longer has them, allow it with the names that it printed, and run
+  it again:
+  `az_ containerapp job update -n rebuild-projections -g $rg --set-env-vars "RebuildProjections__Forget=<names>" -o none`.
+  Afterwards take the setting away: the same command with `--remove-env-vars RebuildProjections__Forget`.
+- **It warns** when somebody else is signed in as the server's role, and goes on: a server may still run. What
+  an older one saves after the rebuild is missing again. Then stop that server and run the job once more.
+
+Then run `server start`, also after `Failed`.
+
+**live may need this once.** Its release of 16 December 2026 was made with the script from before #826, so what
+the old server saved meanwhile may be missing. One run after the next release settles it, on Villem's word
+only (#893).
 
 **None of this has run on Azure yet.** The scripts' logic is tested against a fake `az` only
 (`tools/test-release-projections.sh`, `tools/test-release-projection-steps.sh`), and the template with the two
@@ -578,11 +625,17 @@ az_ containerapp job create -n check-new-projections -g $rg --environment cae-ne
     PGPASSWORD=secretref:db-app-password CheckNewProjections__HoldSeconds=60 -o none
 
 # The steps of release.sh themselves, on dev:
-eval "$(sed -nE '/^(new_projections|projection_answer|old_server_revisions|stop_old_server)\(\)/,/^}/p' infra/live/release.sh)"
+own="" worked="" old_server_image=""
+on_signal_exit() { :; }
+eval "$(sed -nE '/^(server_revisions|old_server_revisions|stop_old_server|ask_image|new_projections|projection_answer)\(\)/,/^}/p' infra/live/release.sh)"
+ready() { az_ containerapp show -n server -g $rg --query properties.latestReadyRevisionName -o tsv; }
+
 new_projections "$server_image"; echo "answer $?"
+ready; server_revisions                                 # a revision: its name, whether it is active, replicas, image
 stop_old_server; echo "stopped $?"
 az_ containerapp show -n server -g $rg --query properties.runningStatus -o tsv
-bash infra/dev/release.sh "$server_image" "$web_image"
+bash infra/dev/release.sh "$server_image" "$web_image" &
+while kill -0 $! 2>/dev/null; do ready; server_revisions; sleep 10; done; wait $!; echo "released $?"
 new_projections "$server_image"; echo "answer $?"
 stop_old_server; echo "stopped $?"                      # the new one now: dev's images are named by a tag
 az_ containerapp revision activate -n server -g $rg --revision <the revision it just deactivated> -o none
@@ -596,11 +649,18 @@ What it has to show, because `release.sh` relies on it and only Azure can tell:
 1. The first question prints names and `answer 3`, when dev ran a version from before a new projection: the
    job's log can be read while the job runs, the answer is in it in one piece, and a job whose program ends
    with 3 counts as `Failed`. The second prints `answer 0`.
-2. Both stops print `stopped 0`: the only active revision can be deactivated, and the number of its replicas
-   then falls to 0.
+2. Both stops print `stopped 0`: the only active revision can be deactivated, the number of its replicas then
+   falls to 0, and after that `replica list` gives an empty list for it and no error. The first of these may
+   change one day: the portal does not allow it, and Microsoft has called it a bug that the command line does
+   (microsoft/azure-container-apps#1345).
 3. The app is not `Stopped` after that; otherwise `release.sh` would refuse to go on after a failure.
-4. dev's own release then brings up the new version, although no revision was active.
-5. A deactivated revision answers again after `revision activate`. `release.sh` needs that to go back when the
+4. dev's own release then brings up the new version, although no revision was active, and the old revision is
+   `False` at every look. If the update makes it active again, `release.sh` will fail on live whenever it has
+   stopped the old server. The next step is then multiple revision mode (`activeRevisionsMode` in
+   `infra/live/app.bicep`), in which the script itself decides which revisions are active.
+5. `ready` gives the old revision until the new one is ready, also while no revision is active. A second run
+   relies on it to tell which server worked last.
+6. A deactivated revision answers again after `revision activate`. `release.sh` needs that to go back when the
    new version never came up.
 
 ### Restore
