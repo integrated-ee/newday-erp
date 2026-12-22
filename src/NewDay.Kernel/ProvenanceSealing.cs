@@ -13,6 +13,34 @@ namespace NewDay.Kernel;
 /// </summary>
 public static class ProvenanceSealing
 {
+    // stub for tests (#811): docs/specs/provenance-shared-key.md "Public surface". The old Seal and Open with
+    // Func<PersonalText, string?> go when the implementation lands.
+
+    /// <summary>
+    /// The provenance with each text (reason, every label) sealed once for everybody in <paramref name="seals"/>: calls
+    /// <paramref name="seal"/> once per text, not for an <c>[erased]</c> one, and not at all without seals.
+    /// </summary>
+    /// <param name="provenance">The provenance as given.</param>
+    /// <param name="seals">The people and key kinds, in sealing order.</param>
+    /// <param name="seal">Seals one text for its whole list.</param>
+    public static Provenance Seal(Provenance provenance, IReadOnlyList<ProvenanceSeal> seals, Func<SharedPersonalText, string> seal) =>
+        throw new NotImplementedException("stub for tests (#811)");
+
+    /// <summary>
+    /// The provenance as an ordinary read shows it: calls <paramref name="open"/> once per text that has a sealed form, at
+    /// most; a text that still has one after it, or has no candidates, is <c>[erased]</c>.
+    /// </summary>
+    /// <param name="provenance">The provenance as stored.</param>
+    /// <param name="candidates">The people it may be sealed for, in sealing order.</param>
+    /// <param name="open">Opens one text with the candidates.</param>
+    public static Provenance Open(Provenance provenance, IReadOnlyList<PersonalDataSubject> candidates, Func<SharedPersonalText, string> open) =>
+        throw new NotImplementedException("stub for tests (#811)");
+
+    /// <summary>The provenance with every reason or label that has a sealed form replaced by <c>[erased]</c> (decision 3).</summary>
+    /// <param name="provenance">The provenance as given.</param>
+    public static Provenance WithoutSealedForms(Provenance provenance) =>
+        throw new NotImplementedException("stub for tests (#811)");
+
     /// <summary>The member path of the reason, bound as associated data.</summary>
     public const string ReasonPath = "provenance.reason";
 

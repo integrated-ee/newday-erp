@@ -22,6 +22,16 @@ internal interface IPersonalDataKeyStoreSync
 /// </summary>
 internal sealed class PersonalDataKeyring
 {
+    // stub for tests (#811): docs/specs/provenance-shared-key.md "Public surface" (decisions 1, 3, 6 and 8).
+
+    /// <summary>The stored form of one provenance text for its whole list: <c>pd1:</c> for one person, <c>pd2:</c> for more.</summary>
+    /// <param name="text">The text with its people and key kinds, in sealing order.</param>
+    public string SealShared(SharedPersonalText text) => throw new NotImplementedException("stub for tests (#811)");
+
+    /// <summary>What an ordinary read shows of one stored provenance text: the text, or <c>[erased]</c>.</summary>
+    /// <param name="text">The stored text with its exact people (keys given) or its candidates (keys null).</param>
+    public string OpenShared(SharedPersonalText text) => throw new NotImplementedException("stub for tests (#811)");
+
     private readonly IPersonalDataKeyStore _store;
     private readonly Func<TenantId> _tenant;
     private readonly Func<CancellationToken, ValueTask<TenantId>> _tenantAsync;

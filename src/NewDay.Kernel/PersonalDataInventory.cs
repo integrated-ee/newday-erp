@@ -23,6 +23,30 @@ public readonly record struct PersonalText(PersonalDataSubject Subject, Personal
 /// </summary>
 public static class PersonalDataInventory
 {
+    // stub for tests (#811): docs/specs/provenance-shared-key.md "Public surface".
+
+    /// <summary>
+    /// As <see cref="Transform{T}(T, Func{PersonalText, string?})"/>, but a provenance text goes to <paramref name="shared"/>
+    /// once, with its whole list, and every other text to <paramref name="replace"/>.
+    /// </summary>
+    /// <typeparam name="T">The declared type.</typeparam>
+    /// <param name="value">The value.</param>
+    /// <param name="replace">The replacement of one text that is not a provenance text.</param>
+    /// <param name="shared">The replacement of one provenance text.</param>
+    public static T Transform<T>(T value, Func<PersonalText, string?> replace, Func<SharedPersonalText, string?> shared) =>
+        throw new NotImplementedException("stub for tests (#811)");
+
+    /// <summary>
+    /// As <see cref="Walk(JsonNode?, Type, Func{PersonalText, string?})"/>, but a provenance text goes to
+    /// <paramref name="shared"/> once, with its whole list, and every other text to <paramref name="replace"/>.
+    /// </summary>
+    /// <param name="node">The JSON.</param>
+    /// <param name="type">Its type.</param>
+    /// <param name="replace">The replacement of one text that is not a provenance text.</param>
+    /// <param name="shared">The replacement of one provenance text.</param>
+    public static bool Walk(JsonNode? node, Type type, Func<PersonalText, string?> replace, Func<SharedPersonalText, string?> shared) =>
+        throw new NotImplementedException("stub for tests (#811)");
+
     private static readonly ConcurrentDictionary<Type, TypePlan> Plans = new();
 
     /// <summary>
