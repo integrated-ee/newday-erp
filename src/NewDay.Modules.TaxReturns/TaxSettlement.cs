@@ -355,6 +355,16 @@ internal static class TaxSettlements
     public static string Description(string returnCode, DateOnly periodStart) =>
         string.Create(CultureInfo.InvariantCulture, $"{returnCode} {periodStart:yyyy-MM}");
 
+    /// <summary>
+    /// True when <paramref name="text"/> is the <see cref="Description"/> of some month of some return. An entry with such a
+    /// text may be a settlement's; only the period states say whether it is.
+    /// </summary>
+    /// <param name="text">An entry's text.</param>
+    public static bool IsDescription(string? text) =>
+        text is { Length: > 8 }
+        && DateOnly.TryParseExact(text.AsSpan(text.Length - 7), "yyyy-MM", CultureInfo.InvariantCulture, DateTimeStyles.None, out var month)
+        && string.Equals(text, Description(text[..^8], month), StringComparison.Ordinal);
+
     private static TypedError? AccountError(CompanyId company, string account, IReadContext reads)
     {
         var state = FinanceCodes.IsValid(account) ? reads.Get<AccountState>(FinanceStreams.Account(company, account)) : null;

@@ -396,7 +396,7 @@ public sealed class McpParityToolGenerationTests
     private static readonly string[] ShippedEndpointTools =
     [
         "preview_follow_ups",
-        "list_tax_periods", "get_tax_period", "get_tax_first_period_change",
+        "list_tax_periods", "get_tax_period", "get_tax_first_period_change", "get_vat_reconciliation",
         "upload_bank_statement", "download_payment_file",
         "get_attachment_content", "get_document_status", "preview_document", "upload_attachment_content",
         "list_reports", "run_report", "get_gl_detail", "get_aged_report", "preview_report", "explain_report_cell",

@@ -4,29 +4,46 @@ using NewDay.Kernel;
 namespace NewDay.Modules.Banking;
 
 /// <summary>
-/// The open set the period-close warning <c>bank-entry.not-cleared</c> reads (#773, spec bank-web BW70–BW73): the
-/// company's bank entries that are open now (neither matched, posted, duplicate nor void), and only those, with what the
-/// warning needs of each (bank account, booking date). A synchronous projection, one row per company,
-/// <c>bank.open-entries/{company}</c>, holding the entries in ordinal order of the id's "D" text.
+/// The open set the period-close warning <c>bank-entry.not-cleared</c> reads (#773, spec bank-web BW70–BW73), held as
+/// counts (#867): how many of the company's bank entries that are open now (neither matched, posted, duplicate nor
+/// void) each bank account has on each booking date. The warning needs only the count and the first booking date per
+/// bank account in the period, and both come from the counts. A synchronous projection, one row per company,
+/// <c>bank.open-entry-counts/{company}</c> (<see cref="BankOpenCountsRow"/>), so the row grows with the booking dates
+/// that have open entries, not with the entries.
 /// </summary>
 /// <remarks>
 /// <para>
-/// Pure folds, no reads and no clock. The fold sees the entry stream's state before and after the event (ADR 0017) and
-/// moves the entry in or out of the row. An event that cannot move an entry gives no key, so it writes no row and takes
-/// no lock on one (ADR 0045, no key without a change): a proposal saved or rejected (not registered), and a duplicate
-/// imported (an import lands only on a new entry or on one its statement's void made void, so a duplicate was never
-/// open and is not open after). Of the registered events, only the void of a duplicate entry keys the row and leaves it
-/// as it was (its version moves).
+/// Pure folds, no reads and no clock. The fold sees the entry stream's state before and after the event (ADR 0017): one
+/// off the count of the bank account and booking date the entry had when it was open before, one on the count of those
+/// it has when it is open after. A count that reaches zero leaves the row, so no count in it is below one. An event that
+/// cannot move an entry gives no key, so it writes no row and takes no lock on one: a proposal saved or rejected (not
+/// registered), and a duplicate imported (an import lands only on a new entry or on one its statement's void made void,
+/// so a duplicate was never open and is not open after). Of the registered events, only the void of a duplicate entry
+/// keys the row and leaves it as it was: the void event does not say the entry was never open, so the row's version
+/// moves by one and no count changes.
+/// </para>
+/// <para>
+/// An app server of the previous release, still running beside this one during a rolling deploy (ADR 0023 item 7; the
+/// release order is #826), commits without writing the counts: an entry it imports is not counted, and an entry it
+/// clears is not taken off. Clearing here an entry the row never counted still commits. Counts do not tell entries
+/// apart: if its bank account has a count for its date, the fold takes one off it, and at one the date leaves the row;
+/// if not, nothing changes. No count goes below one and no other count changes. So until
+/// <c>RebuildProjectionsAsync</c> folds the row again from the log, as for every projection, a count can be too low
+/// (or gone, and the warning with it) or too high, also after such an entry is cleared here.
 /// </para>
 /// <para>
 /// One row, not buckets (period-close decision 19 buckets a row only where one company row would be a hot spot):
 /// every bank-entry command already writes the company's one <see cref="BankAccountFigures.UnclearedCategory"/> row,
 /// so this row adds no lock a bank-entry command does not already take. Buckets would add up to 16 names to every plan
 /// of many entries, and the line cap of docs/specs/slice-3/bank.md (decision 28) is measured against those plans: a
-/// 500-line import was 1,009 names against B110's limit of 1,020, and the inbox's 500-line confirmation is held to 1,030
-/// (B124). One row adds one name (1,010). The cost is the row's size: every plan that moves an entry reads and rewrites
-/// the company's open entries (98 bytes each in JSON), about 4 ms more per 1,000 open entries on the PostgreSQL kernel;
-/// shrinking the row is #867. Within a plan the fold itself is O(log n) (<see cref="Put"/>).
+/// 500-line import is 1,010 names with this row against B110's limit of 1,020, and the inbox's 500-line confirmation is
+/// held to 1,030 (B124). Within a plan a fold is O(log n) in the row's counts (<see cref="Add"/>, <see cref="Remove"/>).
+/// </para>
+/// <para>
+/// The category name is its own, not the <c>bank.open-entries</c> of the row of entries it replaces (#773): a database
+/// of that release lists <c>bank.open-entries</c> as folded, so under that name the counts would never be folded from
+/// the log. Under a new name the kernel folds the counts on first use and forgets the old category and its rows, which
+/// no module registers any more. No migration and no manual step.
 /// </para>
 /// <para>
 /// The key is not state-aware (the <see cref="SyncFoldInput"/> keys of <c>IModuleBuilder.SyncProjectionByKeys</c>,
@@ -38,7 +55,7 @@ namespace NewDay.Modules.Banking;
 public static class BankOpenEntries
 {
     /// <summary>The category of the open-set rows.</summary>
-    public const string Category = "bank.open-entries";
+    public const string Category = "bank.open-entry-counts";
 
     /// <summary>The events that can move an entry into or out of the open set: those that set its status or import it again.</summary>
     internal static IReadOnlyCollection<Type> Events { get; } =
@@ -69,70 +86,75 @@ public static class BankOpenEntries
         return moves ? BankStreams.CompanyOf(stream) : null;
     }
 
-    /// <summary>The fold of a row: the entry taken out as it was before the event and put in as it is after, when open.</summary>
-    internal static BankOpenEntriesRow? Fold(BankOpenEntriesRow? row, SyncFoldInput input)
+    /// <summary>
+    /// The fold of a row: one off the count of the bank account and booking date the entry had when open before the event,
+    /// one on the count of those it has when open after. The row as it was when neither changes, and when the only change
+    /// is one off a count the row does not have (an entry the row never counted); null for no row when nothing is counted.
+    /// </summary>
+    internal static BankOpenCountsRow? Fold(BankOpenCountsRow? row, SyncFoldInput input)
     {
         ArgumentNullException.ThrowIfNull(input);
-        var after = Open(input.After);
-        if (Open(input.Before) == after || (input.After ?? input.Before) is not BankEntryState entry)
+        var (before, after) = (Open(input.Before), Open(input.After));
+        if (before == after)
         {
             return row;
         }
 
-        return new BankOpenEntriesRow(Put(row?.Entries, entry.Entry.EntryId, after));
-    }
-
-    /// <summary>The entry as the open set holds it; null when it is not open.</summary>
-    private static BankOpenEntry? Open(object? state) =>
-        state is BankEntryState { Status: BankEntryStatus.Open } open
-            ? new BankOpenEntry(open.Entry.EntryId, open.Entry.BankAccount, open.Entry.BookingDate)
-            : null;
-
-    /// <summary>
-    /// The entries with entry <paramref name="id"/> taken out and <paramref name="entry"/> put in its place (when not null),
-    /// in ordinal order of the id's "D" text. The row holds an immutable list: built once from a row read from storage,
-    /// then handed from fold to fold within the plan, so a fold is a binary search and one insert, removal or replacement,
-    /// O(log n), not a copy of the row. It serializes as the list it holds (the member is an <see cref="IReadOnlyList{T}"/>).
-    /// </summary>
-    private static ImmutableList<BankOpenEntry> Put(IReadOnlyList<BankOpenEntry>? entries, Guid id, BankOpenEntry? entry)
-    {
-        var list = entries as ImmutableList<BankOpenEntry> ?? (entries is null ? ImmutableList<BankOpenEntry>.Empty : ImmutableList.CreateRange(entries));
-        var at = list.BinarySearch(entry ?? new BankOpenEntry(id, string.Empty, default), ByEntryId.Instance);
-        if (at >= 0)
+        var counts = row?.Counts as ImmutableList<BankOpenCount> ?? (row is null ? [] : ImmutableList.CreateRange(row.Counts));
+        var folded = counts;
+        if (before is { } off)
         {
-            return entry is null ? list.RemoveAt(at) : list.SetItem(at, entry);
+            folded = Remove(folded, off.BankAccount, off.BookingDate);
         }
 
-        return entry is null ? list : list.Insert(~at, entry);
+        if (after is { } on)
+        {
+            folded = Add(folded, on.BankAccount, on.BookingDate);
+        }
+
+        return ReferenceEquals(folded, counts) ? row : new BankOpenCountsRow(folded);
     }
 
-    /// <summary>The row's order: the ordinal order of the entry id's "D" text, compared without allocating.</summary>
-    private sealed class ByEntryId : IComparer<BankOpenEntry>
-    {
-        public static readonly ByEntryId Instance = new();
+    /// <summary>The bank account and booking date of an entry that is open; null when it is not.</summary>
+    private static (string BankAccount, DateOnly BookingDate)? Open(object? state) =>
+        state is BankEntryState { Status: BankEntryStatus.Open } open ? (open.Entry.BankAccount, open.Entry.BookingDate) : null;
 
-        public int Compare(BankOpenEntry? x, BankOpenEntry? y)
+    /// <summary>The counts with one more on the bank account and date: a count of one put in its place when it has none.</summary>
+    private static ImmutableList<BankOpenCount> Add(ImmutableList<BankOpenCount> counts, string bankAccount, DateOnly bookingDate)
+    {
+        var at = counts.BinarySearch(new BankOpenCount(bankAccount, bookingDate, 0), ByAccountAndDate.Instance);
+        return at >= 0 ? counts.SetItem(at, counts[at] with { Count = counts[at].Count + 1 }) : counts.Insert(~at, new BankOpenCount(bankAccount, bookingDate, 1));
+    }
+
+    /// <summary>
+    /// The counts with one less on the bank account and date, which leave the row at zero; the counts as they are when
+    /// they have none for it (an entry the row never counted), so no count goes below one and no other count changes.
+    /// </summary>
+    private static ImmutableList<BankOpenCount> Remove(ImmutableList<BankOpenCount> counts, string bankAccount, DateOnly bookingDate)
+    {
+        var at = counts.BinarySearch(new BankOpenCount(bankAccount, bookingDate, 0), ByAccountAndDate.Instance);
+        if (at < 0)
+        {
+            return counts;
+        }
+
+        return counts[at].Count > 1 ? counts.SetItem(at, counts[at] with { Count = counts[at].Count - 1 }) : counts.RemoveAt(at);
+    }
+
+    /// <summary>The row's order: by bank account (ordinal), then booking date; the count is not part of it.</summary>
+    private sealed class ByAccountAndDate : IComparer<BankOpenCount>
+    {
+        public static readonly ByAccountAndDate Instance = new();
+
+        public int Compare(BankOpenCount? x, BankOpenCount? y)
         {
             if (x is null || y is null)
             {
                 return x is null ? (y is null ? 0 : -1) : 1;
             }
 
-            Span<char> left = stackalloc char[36];
-            Span<char> right = stackalloc char[36];
-            x.EntryId.TryFormat(left, out _, "D");
-            y.EntryId.TryFormat(right, out _, "D");
-            return left.SequenceCompareTo(right);
+            var byAccount = string.CompareOrdinal(x.BankAccount, y.BankAccount);
+            return byAccount != 0 ? byAccount : x.BookingDate.CompareTo(y.BookingDate);
         }
     }
 }
-
-/// <summary>A row of <see cref="BankOpenEntries.Category"/>: the company's open entries.</summary>
-/// <param name="Entries">The open entries, in ordinal order of the id's "D" text; an entry is listed once.</param>
-public sealed record BankOpenEntriesRow(IReadOnlyList<BankOpenEntry> Entries);
-
-/// <summary>An open bank entry in the open set.</summary>
-/// <param name="EntryId">The entry.</param>
-/// <param name="BankAccount">Its bank account's code.</param>
-/// <param name="BookingDate">Its booking date (the date the warning's period and first date go by).</param>
-public sealed record BankOpenEntry(Guid EntryId, string BankAccount, DateOnly BookingDate);
