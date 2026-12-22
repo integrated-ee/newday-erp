@@ -46,16 +46,16 @@ public sealed class ReturnedShareTests(ManufacturingPostgres postgres) : IClassF
     }
 
     [Theory]
-    [InlineData("invoice, return", Costing.KeepsUp)]
-    [InlineData("invoice, return", Costing.Behind)]
-    [InlineData("invoice, return", Costing.Postgres)]
-    [InlineData("invoice, return, return reversed", Costing.KeepsUp)]
-    [InlineData("invoice, return, return reversed", Costing.Behind)]
-    [InlineData("invoice, return, return reversed", Costing.Postgres)]
-    public async Task OR208_costing_posts_nothing_for_a_return_that_left_at_its_invoiced_cost(string history, Costing costing)
+    [InlineData("invoice, return", nameof(Costing.KeepsUp))]
+    [InlineData("invoice, return", nameof(Costing.Behind))]
+    [InlineData("invoice, return", nameof(Costing.Postgres))]
+    [InlineData("invoice, return, return reversed", nameof(Costing.KeepsUp))]
+    [InlineData("invoice, return, return reversed", nameof(Costing.Behind))]
+    [InlineData("invoice, return, return reversed", nameof(Costing.Postgres))]
+    public async Task OR208_costing_posts_nothing_for_a_return_that_left_at_its_invoiced_cost(string history, string costing)
     {
         // [SCENARIO] OR208: 7.50 is the 6.00 and the 1.50 of the layer. Not two amounts that cancel, on one account or on two.
-        var outcome = await RunAsync(Histories[history](), costing, postgres);
+        var outcome = await RunAsync(Histories[history](), Enum.Parse<Costing>(costing), postgres);
 
         Assert.DoesNotContain(outcome.Entries, e => e.DocumentNo.StartsWith("CA-", StringComparison.Ordinal));
         Assert.Contains(outcome.Entries, e => e.Lines.Any(l => l.Account == Grni && l.Amount.Amount == 7.50m && l.Party == Vendor(V1)));
