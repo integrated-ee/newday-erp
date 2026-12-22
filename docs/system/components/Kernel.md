@@ -200,7 +200,11 @@ whose module or type carries `[Feature]` is refused `feature.not-enabled` before
 `[RequiresSignedInPerson]` (#859, below): by anyone but a person signed in now it is refused
 `company.unarchive-needs-person` (rule `person-required`) before its handler. Either command with an empty company is
 refused `auth.company-required` (field `companyId`). `record.restore-version` on the category is refused
-`company.archive-restore-not-supported`. **The gate:** in `PlanRunner.RunStep`, after the feature gate and before
+`company.archive-restore-not-supported`. `company.archive` reads the company's policy (#994, `UnarchiveRules`): it is
+refused `company.nobody-can-unarchive` while the rules let no person run `company.unarchive`, since an archived company's
+policy cannot be changed, and warns `company.unarchive-depends-on-policy` when they ask for a second person, let only
+persons they name, or have a condition (rule `somebody-can-unarchive`, arg `policyRule`). The kernel does not know who has
+the right to the command. **The gate:** in `PlanRunner.RunStep`, after the feature gate and before
 defaulters, custom fields, validators and the handler, a step whose context names a company is refused
 `company.archived` (rule `company-not-archived`, arg `command`, suggests `company.unarchive`) while that company is
 archived. The archive record is read with `IReadContext.Use`, a value read, so it is in every company command's read set

@@ -421,7 +421,7 @@ internal static class PlanPolicy
     }
 
     /// <summary>2 for the exact command, 1 for a matching <c>&lt;prefix&gt;.*</c>, 0 for <c>*</c>; null when the pattern does not match.</summary>
-    private static int? CommandSpecificity(string pattern, string name) => pattern switch
+    internal static int? CommandSpecificity(string pattern, string name) => pattern switch
     {
         "*" => 0,
         _ when string.Equals(pattern, name, StringComparison.Ordinal) => 2,

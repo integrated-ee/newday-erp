@@ -8,7 +8,20 @@ namespace NewDay.Kernel;
 /// </summary>
 internal static class CompanyArchiveHandlers
 {
-    public static Decision Archive(ArchiveCompany c, IReadContext reads) => Change(reads, archived: true);
+    /// <summary>Archives the company, unless its policy lets no person unarchive it again (erratum #994).</summary>
+    public static Decision Archive(ArchiveCompany c, IReadContext reads)
+    {
+        var decision = Change(reads, archived: true);
+        if (decision.Records.Count == 0)
+        {
+            return decision;
+        }
+
+        var (nobody, notEverybody) = UnarchiveRules.Of(reads.Get<PolicyState>(Policies.Record(reads.Context.Company))?.Rules ?? []);
+        return nobody is not null ? Decision.Refuse(CompanyArchive.NobodyCanUnarchiveError(nobody.Code))
+            : notEverybody is not null ? decision.AndWarn(CompanyArchive.UnarchiveDependsWarning(notEverybody.Code))
+            : decision;
+    }
 
     public static Decision Unarchive(UnarchiveCompany c, IReadContext reads) => Change(reads, archived: false);
 
