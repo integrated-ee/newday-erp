@@ -111,6 +111,8 @@ internal static class CustomerHandlers
             ContactName = PartyDetails.Trimmed(c.ContactName),
             PostalCode = PartyDetails.Trimmed(c.PostalCode),
             City = PartyDetails.Trimmed(c.City),
+            Street2 = PartyDetails.Trimmed(c.Street2),
+            Region = PartyDetails.Trimmed(c.Region),
             CountryCode = country,
             LanguageCode = language,
 
@@ -232,6 +234,8 @@ internal static class CustomerHandlers
             ContactName = c.ContactName is { } contact ? PartyDetails.Trimmed(contact.Value) : state.ContactName,
             PostalCode = c.PostalCode is { } postalCode ? PartyDetails.Trimmed(postalCode.Value) : state.PostalCode,
             City = c.City is { } city ? PartyDetails.Trimmed(city.Value) : state.City,
+            Street2 = c.Street2 is { } street2 ? PartyDetails.Trimmed(street2.Value) : state.Street2,
+            Region = c.Region is { } region ? PartyDetails.Trimmed(region.Value) : state.Region,
             CountryCode = countryAfter,
             LanguageCode = c.LanguageCode is not null ? language : state.LanguageCode,
             Blocked = c.Blocked ?? state.Blocked,

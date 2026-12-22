@@ -84,11 +84,15 @@ public sealed class DefinitionVersionPropertyTests
 
     private static readonly Gen<Command> Commands = Gen.Frequency((5, SaleGen), (1, CreditGen), (3, FilingGen));
 
+    private static readonly Gen<Command[]> Amendment = Gen.OneOf(Year2026).Select(period =>
+        (Command[])[File(Testv, period), Sale(CustomerC, period.AddDays(24), Services(1m, 100.00m)), Amend(Testv, period)]);
+
     [Fact]
     public void VH9_replay_rebuilds_every_stream_simulate_equals_commit_and_each_return_is_its_versions_sum_of_lines() =>
-        KernelProperties.Check(
+        CheckWithFilings(
             () => NewCompanyKernel(VersionModules(), D(2026, 1, 1), TestVersionedReturnModule.Rate25(Id())),
             Commands,
+            Amendment,
             Invariants,
             iterations: 25,
             maxLength: 12);

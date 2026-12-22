@@ -1,7 +1,7 @@
 # Modules.Sales (`src/NewDay.Modules.Sales`)
 
-> Customers (versioned master data) and posted sales documents: invoices, credit memos of an invoice, standalone
-> credit memos (for an invoice that is not in New Day) and their reversals. Every document posts one journal entry
+> Customers (versioned master data), invoice drafts (saved, not posted) and posted sales documents: invoices, credit
+> memos of an invoice, standalone credit memos (for an invoice that is not in New Day) and their reversals. Every document posts one journal entry
 > through the kernel; accounts come from the finance posting setup, tax from the finance tax engine, numbers from the
 > module's series (SI, SC, C), defined per company by the setup pack. It is not where documents are rendered (Documents), sent (EInvoicing), paid
 > (Payments) or reported to the tax authority (TaxReturns): those modules read its events and states. People use it
@@ -13,10 +13,12 @@
 [slice-4/personal-data](../../specs/slice-4/personal-data.md), [vat-from-item](../../specs/vat-from-item.md),
 [vat-treatment-person-only](../../specs/vat-treatment-person-only.md),
 [registration-normalisation](../../specs/registration-normalisation.md), [party-snapshot](../../specs/party-snapshot.md),
+[invoice-logo-and-address](../../specs/invoice-logo-and-address.md) (increment A, #503),
 [issued-numbers-and-annex-warnings](../../specs/issued-numbers-and-annex-warnings.md),
 [standalone-credit-memos](../../specs/standalone-credit-memos.md), [annex-internal-pairs](../../specs/annex-internal-pairs.md),
 [ui-polish](../../specs/ui-polish.md), [list-usability-2](../../specs/list-usability-2.md),
-[reservation-due-date-numbering-rules](../../specs/reservation-due-date-numbering-rules.md) (#549, the due-date rule).
+[reservation-due-date-numbering-rules](../../specs/reservation-due-date-numbering-rules.md) (#549, the due-date rule),
+[sales-invoice-drafts](../../specs/sales-invoice-drafts.md) (#350).
 **ADRs:** [0007](../../adr/0007-customers-and-sales-invoices.md), [0009](../../adr/0009-slice1-polish.md),
 [0015](../../adr/0015-list-indexes.md), [0018](../../adr/0018-multi-key-sync-projections.md),
 [0023](../../adr/0023-kernel-warnings.md), [0024](../../adr/0024-personal-data-crypto-shredding.md).
@@ -35,7 +37,13 @@
   still draws its own number, which stays its key; the issued number is what the customer received.
 - **Internal correction mark**: a person asserts that an invoice and its credit memo were never issued to the
   customer, so the tax return annexes leave the pair out.
-- **Party snapshot**: the customer's name, numbers and address as they were when the document posted.
+- **Customer address**: `address` (the street line, or an old address in one text), `street2`, `postalCode`, `city`,
+  `region`, `countryCode`; all optional, none required by another. The hint of `address` on `customer.create` and
+  `customer.update` says that it is the street only and that postal code, city and region have their own fields.
+- **Party snapshot**: the customer's name, numbers and address as they were when the document posted, with the address
+  line the document prints.
+- **Invoice draft**: the content of an invoice saved without posting it (#350): only the customer is required. It is
+  `draft` until it is posted (through `sales.post-invoice`) or discarded; both ends are final.
 
 ## Streams and state
 
@@ -45,6 +53,7 @@
 | Customer number index | `sales.customer-number-index/…` | party-number rows | Record projection (`PartyNumberIndex`) by registration and VAT number key; feeds duplicate warnings. |
 | Invoice | `sales.invoice/{company}:{escaped no}` | `SalesInvoiceState(Invoice, CreditMemoNo, Credits)` | Folded by `InvoiceHandlers.ApplyInvoice` from `SalesInvoicePosted`, `SalesInvoiceCredited`, `SalesInvoiceCreditReversed`. `Credits` holds what partial credit memos credited per line (orders S4); `CreditMemoNo` is set only once the invoice is credited in full (by the last partial memo when they add up), so the status, lookups and issued-number rules treat a partly credited invoice as posted. |
 | Credit memo | `sales.credit-memo/{company}:{escaped no}` | `SalesCreditMemoState(CreditMemo, ReversedOn, InternalCorrection, InternalCorrectionVersion)` | Folded by `ApplyCreditMemo` from posted, reversed, marked, unmarked. |
+| Invoice draft | `sales.invoice-draft/{company}:{draftId:D}` | `SalesInvoiceDraftState(Content, Status, InvoiceNo)` | Folded by `InvoiceHandlers.ApplyDraft`: `SalesInvoiceDraftSaved` replaces the content (status `Draft`), `SalesInvoiceDraftDiscarded` and `SalesInvoiceDraftPosted` close it and keep the last content. See *Invoice drafts* below. |
 | Issued number row | `sales.issued-no/{company}:{sha256(upper(trim(no)))}` | `IssuedNoDocuments` (kind, no) | Sync projection of `SalesInvoicePosted`/`SalesCreditMemoPosted` with an issued number; two postings of one number touch the same row, so they conflict under concurrency. |
 
 Document numbers are escaped with `Uri.EscapeDataString` in the key (a prefix like `2026/` is allowed).
@@ -52,7 +61,8 @@ Document numbers are escaped with `Uri.EscapeDataString` in the key (a prefix li
 List indexes (ADR 0015): `sales.customer-list` (by name), `sales.customer-lookup`, `sales.invoice-list` (v2, by
 posting date, partitions per customer and status), `sales.invoice-lookup` (only invoices not credited),
 `sales.credit-memo-list` (v2, partitions per invoice and customer), `sales.credit-memo-lookup` (only standalone
-credit memos not reversed). Customer names are indexed as personal text.
+credit memos not reversed), `sales.invoice-draft-list` (v1, open drafts only: by saving date per company and per
+customer, and the customer name's sort key). Customer names are indexed as personal text.
 
 ## Commands
 
@@ -136,6 +146,7 @@ Both require a reason. They post nothing.
 | `sales.credit-memo-posted` | Payments, Documents, EInvoicing (auto-send only for a credit memo of an invoice), TaxReturns; issued-number projection |
 | `sales.credit-memo-reversed` | Payments, TaxReturns |
 | `sales.invoice-credited` | this module's invoice state only |
+| `sales.invoice-draft-saved`, `-discarded`, `-posted` | this module's draft state and list only; a partner's WebAssembly contributor of `sales.post-invoice` sees the closing event among the decision's events |
 | `sales.internal-correction-marked` / `-unmarked` | TaxReturns (`TaxReturnHandlers`: pairs left out of per-document annexes, and re-checks of filed periods) |
 
 ## Read side
@@ -148,13 +159,40 @@ Both require a reason. They post nothing.
 | `customer.list` | query | Customers by name; search over name, registration and VAT number; each row's balance from the ledger (`BalancesAsync` on the customer party), so anything posted to the customer counts. |
 | `sales.invoice-list` | query | Filters customer, status, posting-date range; search over number, customer name, issued number. |
 | `sales.credit-memo-list` | query | Filters customer, invoice, posting-date range; search adds the invoice number. |
+| `sales-invoice-draft` | record | An invoice draft with history (no journal, attachments or document); actions *Open in the invoice form* and *Discard draft* while `status` is `draft`. See *Invoice drafts*. |
+| `sales.invoice-draft-list` | query | Open drafts, newest save first; filter customer (no picker); search over customer name and reference. |
 | lookups | `customer`, `sales-invoice` (not credited), `sales-credit-memo` (reversible) | Pickers for forms. |
 
-Views (forms and grids) are JSON in `SalesViews`.
+Views (forms and grids) are JSON in `SalesViews`. The two customer forms have two sections, the command's other fields and
+then *Address* / *Aadress* (#503). A form with sections hides an optional field that it does not place, so a new member of
+`customer.create` or `customer.update` needs a place there; `CustomerFormViewTests` fails until it has one. The *Edit*
+action of `customer` takes its prefill from a list in `SalesReads`, which a new member has to join too.
 
 **Record existence probe (#745).** `customer` says `GuidIds`: its read parses the id as a GUID and keys it in "D"
 format, so the kernel's key-form probe (provenance sources, the activity log's record filter) finds the record by any
 spelling of the GUID, from one state row, never running the full read.
+
+## The buyer's address on a document (#503)
+
+Spec [invoice-logo-and-address](../../specs/invoice-logo-and-address.md), increment A.
+
+- `sales.post-invoice` and `sales.post-standalone-credit-memo` put the six address values into the party snapshot, and
+  `PrintedAddress`, the line the document prints (`BuyerAddresses.Printed`, see [Modules.Finance](Modules.Finance.md)).
+  The company's country, which decides whether the buyer's is printed, comes from the company's state.
+- `sales.post-credit-memo` and `sales.reverse-credit-memo` copy the snapshot of the document they are about, so they
+  carry the same line after the customer has moved.
+- `street2` and `region` are personal data like `city`: sealed in the commands, the customer's record and the snapshot
+  (`PrintedAddress` with it), part of the export, and `[erased]` after an erasure. The country is not personal data: it
+  stays on the customer's record, but in the snapshot, which is sealed as a whole, it reads `[erased]` too.
+- An erasure does not reach the copies outside this module, and the export does not list them: the buyer that a sent
+  e-invoice keeps in plain text (#897, [Modules.EInvoicing](Modules.EInvoicing.md), *Known limits and follow-ups*), and
+  stored PDFs ([personal-data](../../specs/slice-4/personal-data.md), *Not in this increment*).
+- `customer.create` leaves `street2` and `region` out of its JSON while they are null, so a command without them keeps its
+  canonical JSON and fingerprint.
+- Nothing was migrated. An event stored before #503 reads without a line and prints its `address` alone, as it did, also
+  when its snapshot has a city.
+- The records show the parts: `street2` and `region` on the customer, `customerStreet2` and `customerRegion` on the
+  invoice and the credit memo.
 
 ## Extension points
 
@@ -194,7 +232,10 @@ None. The module has no worker and no external channel.
 | Only a person changes a customer's treatment in effect; simulate equals commit at every step; a customer created by a non-person has no treatment until a person acts | `VatTreatmentPersonOnlyPropertyTests` |
 | Standalone credit memos and reversals | `StandaloneSalesCreditMemoTests` (SCM40–SCM44, SCM60, SCM71–SCM72) |
 | Simulate and commit run the same path | `SalesKernelParityTests` |
+| A one-text customer's snapshot has the values it had before #503; any other's has the expected line or none; no later change of the customer changes a posted snapshot; replay and simulate agree | `BuyerAddressPropertyTests` |
+| After an erasure every text of a customer's address reads `[erased]` in its record, which keeps the country, and in the snapshots of its posted documents; on PostgreSQL no table holds the second line or the region in plain text, before or after. Not covered: the copies in a sent e-invoice (#897) and in stored files | `BuyerAddressPersonalDataTests` |
 | Internal correction marks and their effect on annexes | `NewDay.Modules.TaxReturns.Tests/AnnexInternalPairs` (`MarkingTests`, `InternalPairsPropertyTests`) |
+| Invoice drafts DR100–DR107: at most one posting per draft, in the step of exactly one invoice; saves and discards touch nothing else; a draft adds only its closing event and its stream to a posting; the net is the sum of the rounded lines; a record sent back unchanged changes nothing; replay and PostgreSQL agree with the in-memory kernel | `InvoiceDrafts/InvoiceDraftPropertyTests`, `InvoiceDrafts/InvoiceDraftPostgresTests` (concurrent posts, saves and discards of one draft) |
 
 ## Person text on sales lines (#508)
 
@@ -211,6 +252,61 @@ Spec [invoice-line-person-names](../../specs/invoice-line-person-names.md).
 - Display rule `SalesLineText.Display(description, personText)`: the person text unless null or erased, else the
   description. The invoice and credit memo records, their lists and the document model show it.
 
+## Invoice drafts (#350)
+
+Spec [sales-invoice-drafts](../../specs/sales-invoice-drafts.md). Code: `InvoiceDrafts.cs` (contracts),
+`InvoiceDraftHandlers.cs` (handlers, part of `InvoiceHandlers`), `InvoiceDraftReads.cs` (record, list, index).
+
+- **`sales.save-invoice-draft`** (`SaveSalesInvoiceDraft`). Without `draftId` it creates a draft whose id is the
+  command's own; with it, it replaces the open draft's content, and `draftVersion` must be the stream's current version.
+  Checked in this order: the company; with a `draftId` the *draft check*, alone; then together the customer
+  (`customer.not-found`), each given line (`invoice.line-required` for a null line; a given quantity or unit price has
+  the posting's limits, `invoice.quantity-invalid` / `invoice.unit-price-invalid`) and a given currency, which must
+  exist (`currency.not-found`; no exchange rate is needed). Nothing else is checked until posting (product groups, tax
+  categories, dimensions, shipments, dates, quote, issued number). Blank texts are stored as null, everything else as
+  typed; a null currency stays null ("decide at posting"). `Net` is the sum of quantity × price per line that has both,
+  each rounded half away from zero to the decimals of `NetCurrency` (the given currency, else the base currency);
+  `invoice.amount-too-large` when the sum overflows. Custom values use the `sales-invoice` entity with a partial slot
+  (`[CustomFields(..., Partial = true)]`): a key left out keeps the stored value, null clears it
+  (`CustomFields.Apply`). The saving date is the kernel's UTC date (`[ServerFilled, ClockDate] On`). A save whose
+  content equals the stored one (saving date and name aside; amounts by value, so 3.00 is 3; no dimensions and an empty
+  list alike) emits nothing. Lines take no person text.
+- **`sales.discard-invoice-draft`** (`DiscardSalesInvoiceDraft`): the company, the draft check, one
+  `sales.invoice-draft-discarded`.
+- **`sales.post-invoice` with `draftId` and `draftVersion`**: right after the company check it runs the draft check, a
+  failure returned alone; the rest of the handler is unchanged (the invoice is posted from the command's content, not
+  the draft's), and an accepted posting also emits `sales.invoice-draft-posted(draftId, invoiceNo)` to the draft's
+  stream, after `sales.invoice-posted` and any dimension registrations. Both members are `[Hidden]` and
+  `JsonIgnore(WhenWritingNull)`, so a posting without a draft keeps its canonical JSON and fingerprint.
+- **Draft check** (`InvoiceHandlers.OpenDraft`), first failure only: `sales.invoice-draft-not-found` (`draftId`),
+  `sales.invoice-draft-closed` (`draftId`, args `status` and, when posted, `invoiceNo`; suggests
+  `sales.save-invoice-draft`), `sales.invoice-draft-version-required` (`draftVersion`),
+  `sales.invoice-draft-version-conflict` (`draftVersion`, arg `version`). The draft is read with
+  `IReadContext.GetWithVersion`, so the read is in the step's read set: of two postings, or a posting and a save or
+  discard, of one draft only one commits (K7).
+- **Personal data.** `SalesInvoiceDraftSaved.CustomerName` is `[PersonalData("customer", nameof(CustomerId))]`, sealed
+  under the customer's master key. The kernel refuses (`personal-data.subject-erased`) a step that would store an erased
+  customer again (a changed save, a posting); discarding, a save that changes nothing and a save that moves the draft to
+  another customer are accepted.
+- **Reads** (`InvoiceDraftReads`). Record `sales-invoice-draft` (`SalesInvoiceDraftView`, `GuidIds`, title the
+  customer, status `draft` / `posted` / `discarded`, history): the content as stored, `netCurrency` hidden, each line's
+  `amount` when it has a quantity and a price (rounded as the net), `quoteId` as a reference to the `sales-quote`
+  record (as on `sales.post-invoice`), `invoiceNo` once posted (a reference to the `sales-invoice`), and `custom` (`[Hidden]`,
+  contract type `custom`) without the values of fields the company has removed since, so the content can be sent back.
+  Actions while `draft`: `sales.post-invoice` (*Open in the invoice form*, prefilled `draftId` from `$self`,
+  `draftVersion` from `$version` and every content member) and `sales.discard-invoice-draft`. Query
+  `sales.invoice-draft-list` over list index `sales.invoice-draft-list` (v1): only open drafts have entries, so a closed
+  draft leaves the list. Partitions: the company and `customer` by `ListKeys.Date(savedOn)`, and `sort:customerName` by
+  the name's collated prefix (`ListKeys.PersonalText`). Rows are ordered by the sort key, then by the draft id in the
+  sort's direction (newest first by default, so ties come in descending id order).
+- **Scope.** Both commands fall under `sales.post` (pattern `sales.*`); no decision rule is added (ADR 0041).
+- Test-author decisions taken over (issue #350): a missing company is refused alone first; blank line texts, product
+  groups and tax categories are stored as null, other texts as typed; the record's `invoiceNo` is a reference to the
+  `sales-invoice`; no limit beyond the posting's; a retry after a lost answer reuses the command id; optional members
+  may be absent or null. One was changed: the test author chose ties in the list by id ascending, but here they follow
+  the sort's direction, as on every document list (`ListIndexReads.DocumentScan`). DR50 allows either, and only this
+  way is a descending sort the exact reverse of the ascending one; the default, newest first, is `savedOn` descending.
+
 ## Known limits and follow-ups
 
 - Sales setup per company does not exist yet: payment terms default to 14 days in code (ADR 0009 item 6).
@@ -219,6 +315,12 @@ Spec [invoice-line-person-names](../../specs/invoice-line-person-names.md).
 - A standalone credit memo is never issued from New Day (no PDF, e-mail or e-invoice; open question 8).
 - An issued number cannot be changed after posting; payment matching by issued number comes later.
 - Custom field values are not reached by personal-data erasure and export yet.
+- Vendors have no second address line or region: no document of ours prints a vendor's address.
+- `naturalPerson` is not in the *Edit* prefill or the customer's record view, so the form opens it empty; left empty, it
+  is not sent and keeps its value.
+- Invoice drafts: a renamed customer's draft shows the old name until a save changes something; a required custom field
+  that has a value in a draft cannot be emptied again (`schema.value-required`); the draft list's customer filter is not
+  a picker (not in the table of spec filter-pickers).
 
 ## Language-aware lists (#327)
 
@@ -229,3 +331,15 @@ and `sales.credit-memo-lookup` (v2) fold their word keys. Search on the lists an
 (`pohja` finds *Põhja Puit OÜ*). In an Estonian company customers sort Š, Z, Ž before T and Õ, Ä, Ö, Ü after W.
 
 **Reads ahead (#786, [ADR 0047](../../adr/0047-prefetch-hint.md)).** `sales.post-invoice` names the company, the customer and the customer's personal data subject before it reads them, so they are loaded together. A hint only: the reads recorded and every outcome are the same.
+
+## Global search (#122)
+
+Spec [global-search](../../specs/global-search.md). The module declares the search source `customer` (`SalesReads.CustomerCard`, list index
+`search.customer`, see [Kernel](Kernel.md#search-indexes-122)). A hit's title is the name and its detail the number and the
+registration number (`C-0001 · 10000001`). It is found by its number (whole, from its start or from a later word start) and, as
+personal terms, by name, registration number, VAT number and e-mail. A registration or VAT number typed whole, in any
+spelling `PartyDetails.Key` treats as the same, is also read from the party number index (`sales.customer-number-index`), which
+holds no natural person's numbers; a natural person is found by theirs through the three-character group of the text; the source declares
+`PersonalTerms` for it. An erased customer
+is found by nothing. Raise `CustomerSearchVersion` when the card changes.
+Proved by `PartySearchTests`, `PartySearchPropertyTests`, `SearchGroupTests` and `SearchReadBoundTests`.

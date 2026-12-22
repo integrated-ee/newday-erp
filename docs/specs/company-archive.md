@@ -65,7 +65,7 @@ command, `toy.note` (text), which emits `toy.noted`; host and web scenarios use 
 | CA6 | A, not archived | `company.archive` without a reason, by a person or a plugin / by an agent | `kernel.reason-required`, field `provenance.reason`, rule `requires-reason` / rule `agent-reason`; nothing saved. The simulation carries the same code as a warning. The same for `company.unarchive` by a person |
 | CA7 | — | `company.archive` / `company.unarchive` with no company | Over REST and MCP: 400 `auth.company-required`, field `companyId` (the access check, as for every company-scoped command). In-process, with an empty company in the context: the kernel refuses `auth.company-required`, field `companyId`, rule `company-required`, and that is the only error (finance's check of CA8 skips the empty company); nothing saved |
 | CA8 | The finance module installed; a company id that `company.create` never created | `company.archive` / `company.unarchive` in that company | `company.not-found` (rule `company-exists`): finance validates the kernel's command, as modules validate `record.restore-version`; nothing saved |
-| CA9 | A archived | `company.unarchive` in A, by an agent (also one acting for an administrator), a plugin or the system | `company.unarchive-needs-person` (rule `person-required`); A stays archived |
+| CA9 | A archived | `company.unarchive` in A, by an agent (also one acting for an administrator), a plugin or the system | `company.unarchive-needs-person` (rule `person-required`); A stays archived. *[erratum #859]* The person rule is the kernel's now ([ADR 0063](../adr/0063-person-only-commands.md)): a person with no known sign-in time gets the same refusal, a follow-up gets `kernel.person-only-in-follow-up`, and a schedule cannot hold the command. The contracts mark the command as person-only, so its hint no longer says it |
 | CA10 | A archived; B and C not | `toy.note` in B | Accepted, `toy.noted`: archiving one company changes nothing for another |
 | CA11 | — | — | Withdrawn: what keeps one tenant from another's archive record is the rule of one tenant in a database, which this feature neither adds to nor weakens (see "Not in this spec") |
 | CA12 | A unarchived (versions 1 and 2) | `record.restore-version` of `company-archive/{A:D}` to version 1, by anyone | `company.archive-restore-not-supported` (`record`), suggesting `company.archive`. Archiving and unarchiving are the only ways to change the record |
@@ -193,7 +193,8 @@ the commands after which the app reads the company list again.
 Modelled on the feature-flag properties: random plans of one to three steps (`toy.note`, `company.archive`,
 `company.unarchive`) with random actor kinds in two companies, some decided before and committed after another
 plan, each run checked with the standard kernel properties (`KernelProperties.Check`: simulation equals execution,
-replay equals state, duplicates commit once).
+replay equals state, duplicates commit once). *[erratum #859]* That check runs as a person signed in now (its
+`context`): as its default person, whose sign-in time is not known, no company would ever be unarchived.
 
 - A company is archived exactly when the last committed command of the two was `company.archive`.
 - No `toy.noted` of a person, an agent or a plugin is committed in a company while it is archived — including a

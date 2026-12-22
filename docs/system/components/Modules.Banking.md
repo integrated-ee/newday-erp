@@ -27,8 +27,9 @@ footprint and open sets the close reads, #773).
 [0027 bank postings and amount ranges](../../adr/0027-bank-postings-and-amount-ranges.md),
 [0030 home key figures read models](../../adr/0030-home-key-figures-read-models.md),
 [0041 replaceable decision rules](../../adr/0041-replaceable-decision-rules.md),
-[0017 multi-event projections](../../adr/0017-multi-event-projections-and-follow-up-retries.md) and
-[0045 state-aware projection keys](../../adr/0045-state-aware-projection-keys.md) (the open set, #773).
+[0017 multi-event projections](../../adr/0017-multi-event-projections-and-follow-up-retries.md),
+[0045 state-aware projection keys](../../adr/0045-state-aware-projection-keys.md) (the open set, #773) and
+[0063 person-only commands](../../adr/0063-person-only-commands.md) (#859).
 **Reference:** [commands and events](../reference/bank.md) (generated).
 
 ## Concepts
@@ -252,7 +253,7 @@ actor), which replaces the current proposal and clears a rejection. Posts nothin
 | Command | Who | Rules | Writes |
 |---|---|---|---|
 | `bank-import.propose` (internal, `[InternalCommand]`) | `BankInboxWorker` (system actor `bank.inbox`) | one proposal per item (`bank-import.exists`), inbox item checks (`InboxHandOn.Check`), `empty`, IBAN names a company account (`bank-account.not-found`), the line cap, every statement checked exactly as an import, duplicates within the file; errors under `statements[i]` | `bank.import-proposed` + the inbox item's completion, same commit |
-| `bank-import.confirm` | person only (`needs-person`) | `not-found`, `not-pending`, the line cap, every statement re-checked as an import | `bank.import-confirmed` + all import events |
+| `bank-import.confirm` | only a person signed in now (`needs-person` on `proposalId`, the kernel's check: [below](#only-a-person-signed-in-now-859-adr-0063)) | `not-found`, `not-pending`, the line cap, every statement re-checked as an import | `bank.import-confirmed` + all import events |
 | `bank-import.reject` | any | `not-pending`, `reason-required` | `bank.import-rejected` (compensates propose) |
 
 The whole file imports or nothing. **Line cap (#787, B124, B125):** when the file has more than 500 lines in total and
@@ -320,12 +321,28 @@ again with its proposal.
 
 | Command | Rules | Writes |
 |---|---|---|
-| `payment-file.create` | `[RequiresRecentSignIn]` and person only (`payment-file.needs-person`); file id new and non-empty (`exists`); account exists, not blocked; `no-lines`; per line: payment exists, once (`duplicate-payment`), made (`not-a-payment-made`), to a vendor (`not-a-vendor-payment`), not reversed, from the account's G/L account and currency, dated the execution date (`bank-account-mismatch`, `currency-mismatch`, `date-mismatch`), reference ≤ 35 (`reference-too-long`), not in another sent or open file (`payment-in-file`), vendor has an account in effect (`vendor-has-no-bank-account`), named IBAN in effect (`iban-not-confirmed`) or the only one (`iban-required`) | `bank.payment-file-created` (debtor = company name and account IBAN/BIC, control sum, transactions; end-to-end id = payment no.; remittance = reference, else vendor invoice numbers ≤ 140, else payment no.) |
-| `payment-file.regenerate` | recent sign-in, person, reason; file not sent or cancelled; every IBAN still in effect (`iban-not-confirmed`) | `bank.payment-file-regenerated` (version+1, new message id) |
+| `payment-file.create` | `[RequiresRecentSignIn]`, then only a person signed in now (`payment-file.needs-person`), both the kernel's checks ([below](#only-a-person-signed-in-now-859-adr-0063)); file id new and non-empty (`exists`); account exists, not blocked; `no-lines`; per line: payment exists, once (`duplicate-payment`), made (`not-a-payment-made`), to a vendor (`not-a-vendor-payment`), not reversed, from the account's G/L account and currency, dated the execution date (`bank-account-mismatch`, `currency-mismatch`, `date-mismatch`), reference ≤ 35 (`reference-too-long`), not in another sent or open file (`payment-in-file`), vendor has an account in effect (`vendor-has-no-bank-account`), named IBAN in effect (`iban-not-confirmed`) or the only one (`iban-required`) | `bank.payment-file-created` (debtor = company name and account IBAN/BIC, control sum, transactions; end-to-end id = payment no.; remittance = reference, else vendor invoice numbers ≤ 140, else payment no.) |
+| `payment-file.regenerate` | recent sign-in and person as `payment-file.create`; reason; file not sent or cancelled; every IBAN still in effect (`iban-not-confirmed`) | `bank.payment-file-regenerated` (version+1, new message id) |
 | `payment-file.mark-sent` | not sent or cancelled (`already-sent`, `cancelled`) | `bank.payment-file-sent` |
 | `payment-file.cancel` | reason; not sent or cancelled | `bank.payment-file-cancelled` (compensates create; frees its payments) |
 
 Payment files post nothing.
+
+### Only a person signed in now (#859, ADR 0063)
+
+`payment-file.create`, `payment-file.regenerate` and `bank-import.confirm` are declared `[RequiresSignedInPerson]` with
+the codes above, and their handlers no longer check it. The kernel refuses, in simulate and execute and before anything
+is read:
+
+- an agent, a plugin, the system, and an approval that no person signed in asked for, with the command's own code. It is
+  the only error, also when the file, account or proposal named does not exist;
+- a person whose sign-in time is not known, an approver too: `bank-import.needs-person`, and for the payment file
+  commands `kernel.recent-sign-in-required`, because step-up answers first;
+- a sync reactor's follow-up: `kernel.person-only-in-follow-up`, and for the payment file commands
+  `kernel.step-up-in-follow-up`.
+
+A schedule cannot hold any of the three (`schedule.command-not-schedulable`, rule `signed-in-person`).
+`bank-account.create` and `bank-account.update` keep the module's own check.
 
 ## Events
 
@@ -483,7 +500,7 @@ the id as a GUID, so the key-form probe finds them by any spelling of it, in "D"
 | A database of the #773 release, with its row of entries, has the counts before its first command, the same warnings and no `bank.open-entries` rows; posts and reversals of one date's entries in parallel on two servers each move its count by one | `BankOpenCountsPostgresTests` |
 | On PostgreSQL: the rows of entries of two companies become each company's own counts, with no old row left; voided duplicates take nothing off and an entry imported again on another date moves its count (the full scan's counts and warning, the version bound, replay); counts an old server left too low or too high stay so until `RebuildProjectionsAsync` | `BankOpenCountsEdgePostgresTests` |
 | A statement whose every line is a duplicate leaves the open-set row's version as it was; an entry voided and imported again in another month of a two-month period is counted once by that period's close (the month rows read before #773 counted it twice) | `BankOpenSetEdgeTests` |
-| Person-only and step-up rules | `BankAccountPersonOnlyTests`, `BankPostgres.Step_up_is_checked_on_postgres_too` |
+| Person-only and step-up rules | `BankAccountPersonOnlyTests`, `BankPostgres.Step_up_is_checked_on_postgres_too`; every route of the three commands of #859: `CreatePaymentFilePersonOnlyTests`, `RegeneratePaymentFilePersonOnlyTests`, `BankImportConfirmPersonOnlyTests` (inbox tests) |
 
 Bank entry rules (BER1–BER109): `ProposalRules/*` in the banking tests (built-in, gatherer, validator, refusals,
 `bank-entry.propose`, properties, the BER100 golden of today's import on 300 seeded worlds, PostgreSQL reruns),

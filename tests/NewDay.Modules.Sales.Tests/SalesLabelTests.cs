@@ -25,6 +25,8 @@ public sealed class SalesLabelTests
         "customer.accept-vat-treatment",
         "customer.reject-vat-treatment",
         "sales.post-invoice",
+        "sales.save-invoice-draft", // sales-invoice-drafts (#350)
+        "sales.discard-invoice-draft",
         "sales.post-credit-memo",
         "sales.post-standalone-credit-memo", // standalone-credit-memos SCM60 (#405)
         "sales.reverse-credit-memo",

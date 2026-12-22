@@ -9,8 +9,9 @@ import { useI18n } from '../i18n';
 import type { MessageKey } from '../i18n/messages';
 import { useSession } from '../shell/session';
 import { useDocumentTitle } from '../shell/useDocumentTitle';
-import { newId } from '../views/formValues';
+import { namedIds, placeholderIds, planOutcomeOf, useBoundIds, type NamedIds } from '../views/commandIds';
 import { ErrorDisplay } from '../widgets';
+import { ApprovalNotice } from '../widgets/ApprovalNotice';
 import { useReturnFocus } from '../widgets/useReturnFocus';
 import { NO_AUTOFILL } from '../widgets/noAutofill';
 
@@ -354,6 +355,12 @@ function ActionDialog({ action, plans, client, companyId, today, onClose, onFini
   const formId = useId();
   const [errors, setErrors] = useState<readonly TypedError[]>([]);
   const [busy, setBusy] = useState(false);
+  // The plan's ids (its own, its steps' and the interaction's), bound to the input they went out with (#812,
+  // commandIds.ts): the same input sent again while it waits for approval is the same plan, so the server answers the
+  // same approval; any other input is a new plan, with new ids.
+  const planIds = useBoundIds(namedIds);
+  /** The plan a policy rule held for a person's approval (#812): the input it was built from; nothing is done yet. */
+  const [held, setHeld] = useState<{ key: string; approvalId: string | undefined; earlier: number; shown: number } | null>(null);
 
   const [doneKind, setDoneKind] = useState<string>('call');
   const [contactId, setContactId] = useState('');
@@ -390,11 +397,12 @@ function ActionDialog({ action, plans, client, companyId, today, onClose, onFini
   // either, crm.log-interaction would only be refused, so the dialog says so instead.
   const noContacts = action.kind === 'done' && contacts !== null && contacts.length === 0 && row.opportunityId === null;
 
-  function plan(): PlanBody {
+  /** The plan of the input, with the ids `ids` draws by name (placeholders for the plan's key). */
+  function plan(ids: NamedIds): PlanBody {
     if (action.kind === 'done') {
-      const interactionId = newId();
+      const interactionId = ids('interaction');
       const log: Record<string, unknown> = {
-        commandId: newId(),
+        commandId: ids('log'),
         interactionId,
         kind: doneKind,
         subject: subject.trim(),
@@ -403,19 +411,29 @@ function ActionDialog({ action, plans, client, companyId, today, onClose, onFini
       if (contactId) log.contactId = contactId;
       if (row.opportunityId) log.opportunityId = row.opportunityId;
       return {
-        planId: newId(),
+        planId: ids('plan'),
         steps: [
           { command: 'crm.log-interaction', input: log },
-          { command: 'follow-up.complete', input: { commandId: newId(), followUpIds: [...row.targetFollowUpIds], interactionId } },
+          { command: 'follow-up.complete', input: { commandId: ids('complete'), followUpIds: [...row.targetFollowUpIds], interactionId } },
         ],
       };
     }
     if (action.kind === 'snooze') {
-      return { planId: newId(), steps: [{ command: 'follow-up.snooze', input: { commandId: newId(), followUpIds: [row.id], until } }] };
+      return { planId: ids('plan'), steps: [{ command: 'follow-up.snooze', input: { commandId: ids('snooze'), followUpIds: [row.id], until } }] };
     }
-    const input: Record<string, unknown> = { commandId: newId(), followUpId: row.id, reason: dismissReason };
+    const input: Record<string, unknown> = { commandId: ids('dismiss'), followUpId: row.id, reason: dismissReason };
+    // The reason is part of the input: a corrected reason alone is a new plan, with new ids.
     if (reasonText.trim()) input.provenance = { reason: reasonText.trim() };
-    return { planId: newId(), steps: [{ command: 'follow-up.dismiss', input }] };
+    return { planId: ids('plan'), steps: [{ command: 'follow-up.dismiss', input }] };
+  }
+
+  /** The input as text, equal exactly when the plans are (null while a date cannot be read). */
+  function planKey(): string | null {
+    try {
+      return JSON.stringify(plan(placeholderIds));
+    } catch {
+      return null;
+    }
   }
 
   async function submit(event: FormEvent) {
@@ -424,14 +442,27 @@ function ActionDialog({ action, plans, client, companyId, today, onClose, onFini
     setBusy(true);
     setErrors([]);
     try {
-      const body = plan();
+      const key = JSON.stringify(plan(placeholderIds));
+      const body = plan(planIds.for(key));
       const simulated = await plans.simulatePlan(body, companyId);
       if (!simulated.succeeded) {
+        // Rejected, or its ids used otherwise: the next send of this input is a new plan.
+        if (planOutcomeOf(simulated) === 'spent') planIds.spend(key);
+        setHeld((before) => (before && !planIds.isHeld(before.key) ? null : before));
         setErrors(simulated.errors);
         return;
       }
+      planIds.send(key);
       const executed = await plans.executePlan(body, companyId);
-      if (!executed.succeeded || !executed.committed) {
+      planIds.settle(key, planOutcomeOf(executed), executed.approvalId);
+      if (executed.succeeded && !executed.committed) {
+        // Held for a person's approval (#812, operations-web m3): nothing is done yet; the dialog stays with the input,
+        // and sending the same input again asks about the same approval.
+        setHeld((before) => ({ key, approvalId: executed.approvalId, earlier: planIds.waitingBesides(key).length, shown: (before?.shown ?? 0) + 1 }));
+        return;
+      }
+      if (!executed.succeeded) {
+        setHeld((before) => (before && !planIds.isHeld(before.key) ? null : before));
         setErrors(executed.errors);
         return;
       }
@@ -523,6 +554,18 @@ function ActionDialog({ action, plans, client, companyId, today, onClose, onFini
           </p>
           <form onSubmit={(e) => void submit(e)}>
             {fields}
+            {held !== null &&
+              (() => {
+                const changed = planKey() !== held.key;
+                return (
+                  <ApprovalNotice
+                    approvalId={held.approvalId}
+                    message={changed ? t('approval.earlierWaiting') : undefined}
+                    details={held.earlier > 0 && !changed ? [t('approval.earlierToo')] : []}
+                    focusKey={held.shown}
+                  />
+                );
+              })()}
             <ErrorDisplay errors={errors} />
             <div className="dialog-actions">
               <button type="submit" className="button button-primary" disabled={busy || noContacts}>

@@ -117,6 +117,36 @@ public static class PartyNumberIndex
         return holders;
     }
 
+    /// <summary>
+    /// The parties whose registration or VAT number a reader typed whole (docs/specs/global-search.md decision 5): two key
+    /// reads, whatever the number of parties. A natural person is never among them: their numbers are not indexed.
+    /// </summary>
+    /// <param name="category">The index's category.</param>
+    /// <param name="scope">The read's scope.</param>
+    /// <param name="text">The typed text, compared by <see cref="PartyDetails.Key"/>.</param>
+    /// <param name="stream">The stream of a party of the company.</param>
+    /// <param name="cancellationToken">Cancels the read.</param>
+    /// <returns>The parties' streams in number order, those of the registration number first, each once.</returns>
+    public static async Task<IReadOnlyList<StreamId>> FindAsync(
+        string category, ReadScope scope, string text, Func<CompanyId, Guid, StreamId> stream, CancellationToken cancellationToken)
+    {
+        ArgumentNullException.ThrowIfNull(scope);
+        ArgumentNullException.ThrowIfNull(stream);
+        if (PartyDetails.Key(text) is not { } key)
+        {
+            return [];
+        }
+
+        var found = new List<StreamId>();
+        foreach (var number in new[] { PartyNumber.RegistrationNumber, PartyNumber.VatNumber })
+        {
+            var row = await scope.State.GetStateAsync(scope.Tenant, Row(category, scope.Company, number, key), cancellationToken).ConfigureAwait(false);
+            found.AddRange((row?.State as PartyNumberIndexRow)?.Parties.Select(p => stream(scope.Company, p.Id)) ?? []);
+        }
+
+        return [.. found.Distinct()];
+    }
+
     /// <summary>Entries in the order of the parties' own numbers (C-9999 before C-10000), those without one last, then by id.</summary>
     /// <param name="entries">The entries.</param>
     public static IEnumerable<PartyNumberIndexEntry> InNumberOrder(IEnumerable<PartyNumberIndexEntry> entries) => entries

@@ -1,5 +1,5 @@
 import { permittedBy } from '../auth/permissions';
-import type { CommandMeta } from '../contracts/types';
+import type { CommandMeta, LookupMeta } from '../contracts/types';
 import { MESSAGES } from '../i18n/messages';
 import type { ViewDefinition } from '../views/viewDefinition';
 import { navPath } from './navigation';
@@ -18,7 +18,16 @@ export interface PaletteSource {
    * given it decides instead of the scope rule.
    */
   permitted?: (name: string) => boolean;
+  /**
+   * The entities that can be picked in a lookup (the catalogue's `lookups`, #799). When given, a command whose id nobody
+   * can pick here is left out (see `paletteEntries`); an older server sends none, and every command is offered as before.
+   */
+  lookups?: readonly LookupMeta[];
 }
+
+/** True when a top-level reference of `command` must be filled in, is shown, and cannot be picked (no lookup in `pickable`; #799). */
+const hasUnpickableReference = (command: CommandMeta, pickable: ReadonlySet<string>) =>
+  command.fields.some((field) => field.required && !field.hints?.hidden && field.reference !== undefined && !pickable.has(field.reference.entity));
 
 /** A palette entry with where it goes: `/views/<id>`, a page view's page (`/reports`), `/commands/<name>` or `/catalog`. */
 export interface PaletteEntry extends PaletteItem {
@@ -43,6 +52,8 @@ function mergeKeywords(...lists: (Keywords | undefined)[]): Keywords | undefined
  * - a command the user may not run is left out, and so is a form view of such a command;
  * - a command that has a form view is listed only as that view, which also carries the command's label (both
  *   languages) and keywords, so it is found by either;
+ * - with `lookups`, a command without a form view is left out when a required, visible, top-level reference names an
+ *   entity without a lookup: nobody could pick its id here (#799). It stays on its record, whose action fills the id in;
  * - every id is unique.
  */
 export function paletteEntries(source: PaletteSource): PaletteEntry[] {
@@ -77,8 +88,10 @@ export function paletteEntries(source: PaletteSource): PaletteEntry[] {
     });
   }
 
+  const pickable = source.lookups ? new Set(source.lookups.map((lookup) => lookup.entity)) : undefined;
   for (const command of source.commands) {
     if (withForm.has(command.name) || !permitted(command.name)) continue;
+    if (pickable && hasUnpickableReference(command, pickable)) continue;
     add({
       id: command.name,
       kind: 'command',

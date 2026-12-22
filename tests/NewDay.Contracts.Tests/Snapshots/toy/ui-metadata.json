@@ -1,5 +1,5 @@
 {
-  "version": "sha256:26803264edad3119",
+  "version": "sha256:9a1dae5ffc2e2ccb",
   "languages": [
     "en",
     "de",
@@ -1220,8 +1220,8 @@
       },
       "company.unarchive-needs-person": {
         "message": {
-          "en": "Only a person can unarchive a company.",
-          "et": "Ettevõtet saab arhiivist taastada ainult inimene."
+          "en": "Only a person who is signed in can unarchive a company.",
+          "et": "Ettevõtet saab arhiivist taastada ainult sisse loginud inimene."
         },
         "nextStep": {
           "en": "Ask a person with the company setup role to do it.",
@@ -2320,6 +2320,24 @@
         "message": {
           "en": "The value of {name} is not a valid {type}.",
           "et": "Välja {name} väärtus ei ole sobiv ({type})."
+        }
+      },
+      "search.query-too-long": {
+        "message": {
+          "en": "The search text is too long.",
+          "et": "Otsingutekst on liiga pikk."
+        }
+      },
+      "search.query-too-short": {
+        "message": {
+          "en": "The search text is too short.",
+          "et": "Otsingutekst on liiga lühike."
+        }
+      },
+      "search.unknown-type": {
+        "message": {
+          "en": "There is no such searchable record type.",
+          "et": "Sellist otsitavat kirjeliiki pole."
         }
       }
     },

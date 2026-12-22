@@ -190,8 +190,9 @@ whose module or type carries `[Feature]` is refused `feature.not-enabled` before
 
 **Archiving a company** (#699, [company-archive](../../specs/company-archive.md), ADR 0043): `company.archive` and
 `company.unarchive` (reason required, no company id: they act on the context's company) save the record
-`company-archive/{company}` only when the value changes, so a repeat saves nothing. `company.unarchive` by anyone but a
-person is refused `company.unarchive-needs-person` (rule `person-required`); either command with an empty company is
+`company-archive/{company}` only when the value changes, so a repeat saves nothing. `company.unarchive` is declared
+`[RequiresSignedInPerson]` (#859, below): by anyone but a person signed in now it is refused
+`company.unarchive-needs-person` (rule `person-required`) before its handler. Either command with an empty company is
 refused `auth.company-required` (field `companyId`). `record.restore-version` on the category is refused
 `company.archive-restore-not-supported`. **The gate:** in `PlanRunner.RunStep`, after the feature gate and before
 defaulters, custom fields, validators and the handler, a step whose context names a company is refused
@@ -451,7 +452,8 @@ number series), `PostgresPersonalDataKeyStore` (keys in a separate database, def
 categories registered after history exists or marked for a refold (`sync_projection.built_at = '-infinity'`) and rebuilds
 list indexes whose definition version changed (`BuildOnFirstUseAsync`). The first-use build and `RebuildProjectionsAsync`
 read the event log and the change log and write their batch without a command timeout, and log what they did and how
-long it took (Information, event ids 1 `ProjectionsBuiltOnFirstUse` and 2 `ProjectionsRebuilt`).
+long it took (Information, event ids 1 `ProjectionsBuiltOnFirstUse` and 2 `ProjectionsRebuilt`). A state left out of a
+search index is an Error, event id 4 `LeftOutOfSearchIndex` ([below](#search-indexes-122)).
 
 ## Invariants
 
@@ -469,6 +471,7 @@ long it took (Information, event ids 1 `ProjectionsBuiltOnFirstUse` and 2 `Proje
 | Read models apply every event exactly once | `ReadModelProjectorTests.Two_projectors_catching_up_at_once_and_a_small_batch_size_still_apply_each_event_once` |
 | One audit record per committed command | `AuditAssert`; the batch check in `WriteAsync` |
 | Only a person commits a command's person rule (a number series member or continued series); an agent's or plugin's simulation is a person's plus the warning (RDN215) | `NumberingPersonPropertyTests`, `NumberingPersonTests` (Orders.Tests), `NumberSeriesPersonScenarios` (both kernels) |
+| Only a person signed in now runs a command declared `[RequiresSignedInPerson]`, whatever the route; a refusal writes nothing and simulate decides as execute (#813, #859) | `PersonOnlyCommandScenarios` and `PersonOnlyProperties` (both kernels), `PersonOnlyScheduleTests`; the seven commands of #859 with their real modules: `SignedInPersonOnlyCommandTests` (a base class in Kernel.Tests, also compiled into the banking, inbox and purchasing tests) |
 
 Tests live in `tests/NewDay.Kernel.Tests` (in memory, toy modules in `Toy/`) and `tests/NewDay.Kernel.Postgres.Tests`
 (Testcontainers).
@@ -540,7 +543,9 @@ the database's default collation (a language order, e.g. `en_US.utf8`), while `L
 (category, key) for neither, so a page of a category sorted the whole table (a sequential scan and a top-N sort) and a
 list index page hashed every `stream` row. Now a page is an index range scan of `stream_pkey` that reads about one page
 of entries (a key prefix bounds the range too, which `starts_with` can do only in "C"), and a list index page is a
-nested loop of primary-key probes.
+nested loop of primary-key probes. Since #122 `ListIndexStatement` cuts the page before it joins `stream` and bounds a key
+prefix by a range only: PostgreSQL underestimated how many entries share a prefix and then read and sorted all of them for
+every page (`ListIndexPagePlanTests`).
 
 - **Order.** Nothing a reader sees changes order: the paged scan was already "C", keyset cursors stay valid, and
   equality is byte equality in both collations (a stream's point read and `PgStateView`'s batch read are as before). The
@@ -750,15 +755,14 @@ section 9 (RDN96–RDN105), invariant RDN215.
 
 ## Commands only a person signed in now may run (#813, ADR 0063)
 
-Decisions: the orchestrator's on #813 (logged on #194); [ADR 0063](../../adr/0063-person-only-commands.md).
+Decisions: the orchestrator's on #813, the decision lead's and the orchestrator's on #859 (all logged on #194);
+[ADR 0063](../../adr/0063-person-only-commands.md).
 
 - **Declared by the command.** `[RequiresSignedInPerson(Code, Rule)]` ([Kernel.Abstractions](Kernel.Abstractions.md));
   `ModuleCatalog.Build` reads the declarations once (`ModuleCatalog.PersonOnly.cs`: by command type for the plan
   runner, by contract name for the scheduler). A declared `[InternalCommand]` and a code that is not an error code are
-  catalog problems. Declared today: `vat.file-return`, `vat.amend-return`, `vat.set-first-period`
-  (`vat.person-required`, rule `file-by-person`), `annual-report.record-filing` (`annual-report.person-required`, rule
-  `file-by-person`), `year-end.reopen`, `year-end.hard-close` (`year-end.person-only`, field `start`, rule
-  `person-only`); the modules' own checks are gone.
+  catalog problems. Thirteen commands declare it today (the table below); the modules' own person checks for them are
+  gone.
 - **Checked per step by `PlanRunner.Decide`** (`PersonOnly`), in simulate and execute alike, after the step-up rule and
   before the reason checks and the step's hooks: a follow-up at any depth is refused `kernel.person-only-in-follow-up`
   (rule `person-only-not-follow-up`, no args) and nothing of the plan commits; any other step passes only for a
@@ -767,7 +771,28 @@ Decisions: the orchestrator's on #813 (logged on #194); [ADR 0063](../../adr/006
   approver is a person signed in now; an approval stored before the flag (null) is refused with the command's code and
   stays pending. Asking for approval decides the plan first, so an agent's or an unsigned person's proposal is refused
   and stores nothing. The idempotency check comes first: a retry of a committed id returns its stored result.
+- **Before anything is read.** The refusal is the only error, and it does not say whether the vendor, payment file or
+  pending import the caller named exists (#859).
+- **Step-up first.** For a declared command that also needs a recent sign-in, a person with no known sign-in time gets
+  `kernel.recent-sign-in-required` and a follow-up `kernel.step-up-in-follow-up`; an agent, a plugin and the system get
+  the command's own code.
 - **Schedules** never run such a command (above); `ScheduleRunner` clears `SignedInAt` from the principal's context.
+
+| Declared command | Code | Rule | Field | Step-up too |
+|---|---|---|---|---|
+| `vat.file-return`, `vat.amend-return`, `vat.set-first-period` | `vat.person-required` | `file-by-person` | | |
+| `annual-report.record-filing` | `annual-report.person-required` | `file-by-person` | | |
+| `year-end.reopen` | `year-end.person-only` | `person-only` | `start` | |
+| `year-end.hard-close` | `year-end.person-only` | `person-only` | `start` | yes |
+| `payment-file.create`, `payment-file.regenerate` (#859) | `payment-file.needs-person` | `payment-file-by-person` | | yes |
+| `bank-import.confirm` (#859) | `bank-import.needs-person` | `import-confirmed-by-person` | `proposalId` | |
+| `vendor.confirm-bank-account-change` (#859) | `vendor.bank-account-change-needs-person` | `confirm-by-person` | | yes |
+| `vendor.record-bank-account-callback` (#859) | `vendor.callback-needs-person` | `callback-by-person` | | |
+| `vendor.set-callback-phone` (#859) | `vendor.callback-phone-needs-person` | `callback-phone-by-person` | `phone` | yes |
+| `company.unarchive` (#859) | `company.unarchive-needs-person` | `person-required` | | |
+
+`PersonOnlyCommandTests` (Architecture.Tests) pins these commands with their codes, rules and fields, and the commands
+decided to keep their module's or the kernel's own check (listed in the ADR).
 
 ## Derived policy facts (#566)
 
@@ -1018,3 +1043,46 @@ use like any other (`PendingBuild`), with no schema migration. The users are the
 ([Modules.Projects](Modules.Projects.md)) and Manufacturing's `manufacturing.production-open`
 ([Modules.Manufacturing](Modules.Manufacturing.md), [ADR 0046](../../adr/0046-production-close-rows.md)), whose events come
 from two streams, the order's and its cost row's.
+
+## Search indexes (#122)
+
+Spec [global-search](../../specs/global-search.md), [ADR 0015](../../adr/0015-list-indexes.md) item 13. What a search is and
+how it reads: [Kernel.Abstractions](Kernel.Abstractions.md#global-search-122).
+
+- **Catalog.** `IModuleBuilder.Search` adds the source to `ModuleCatalog.Searches` and registers the list index
+  `search.{entity}`, whose entries the kernel builds from the card. The build fails (`ModuleCatalogException`) for a second
+  source of an entity, an entity without a record read, a record read over another category, a state type that is not the
+  category's, and any module's list index named `search.…` (the prefix is the kernel's). A module behind a feature flag may
+  register a source over its own categories only.
+- **Written like every list index**: in the commit of the change, never by a simulation or a refused plan, moved by an
+  erasing commit, rebuilt by `RebuildProjectionsAsync` and by replay.
+- **Existing databases.** There is no schema migration. At the first start with a new or changed source
+  `BuildOnFirstUseAsync` finds `search.{entity}` missing from `list_index` (or at another version) and builds it from the
+  stored states before the first command or read is served. It runs in one transaction that locks `stream` in SHARE mode
+  **for the whole build**: reads by another kernel go on, every commit waits until the build ends (one that waits over its
+  30 s command timeout fails and must be sent again). It took 17 s for 90,000 parties ([SearchBench](SearchBench.md)), and
+  the time grows with their number. The states are read and their entries written 1,000 at a time, and the personal-data
+  keys of a page are fetched in one round trip, so the build's memory does not grow with the category. Only the indexes
+  that are missing or changed are computed and checked.
+  A **lost key** (a subject's key missing from the key store although it was never erased) stops the first start with
+  `PersonalDataKeyMissingException`, as it does for every other list index over states with personal data: restore the key
+  store. The build is rolled back, so the next start does it again. Old and new servers must not run side by side (ADR 0015 item 4).
+- **Personal data.** `CheckListIndexEntries` skips the entries that a term declared not personal gives; those texts are
+  plaintext in the stored state anyway. The others go through `PersonalDataRules.CheckSearchIndex`: no four runes of a
+  sealed text, folded, may appear in a key or a partition (a window needs a letter; a text without letters counts only as a
+  whole, from four runes); GUIDs and the labels
+  `|codes`, `|starts` and `|words` are masked. The refusal is `personal-data.in-list-index`. The kernel's own entries hold
+  three runes, so only a broken layout is refused. A card that returns a personal term although its source does not declare
+  `PersonalTerms` is refused with the same code: a search would never read that term's group.
+- **Rebuilds** have no command to refuse: a state that fails either check is left out of that search index and logged by
+  index and stream, without text, and start goes on.
+- **Not checked at run time:** a card that declares a sealed member as not personal. `SearchSourceSentinelTests`
+  (Architecture.Tests) proves it for every shipped source, and that each declares `PersonalTerms` exactly when its cards
+  return them.
+
+| Invariant | Proved by |
+|---|---|
+| A search finds what the spec's oracle finds, in the same order, on both kernels, after replay and rebuild | `SearchPropertyTests`, `SearchPostgresTests` (Kernel.Postgres.Tests), `PartySearchPropertyTests` (Modules.Sales.Tests) |
+| A type with `more` false, or without a group, has exactly the matches, however large its three-character groups | `SearchCompletePropertyTests` (Kernel.Postgres.Tests), `SearchGroupTests` (Modules.Sales.Tests) |
+| A search reads a bounded number of rows whatever the number of records | `SearchReadBoundTests` (Modules.Sales.Tests) |
+| No more than three runes of a personal text in a search index | `SearchIndexCheckTests`, `SearchSourceSentinelTests`, `PartySearchTests` |

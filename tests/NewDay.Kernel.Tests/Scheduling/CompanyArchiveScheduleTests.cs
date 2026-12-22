@@ -15,10 +15,11 @@ public sealed class CompanyArchiveScheduleTests
 {
     private static readonly CommandContext InB = TestContexts.Default with { Company = ArchiveToys.B };
 
+    /// <summary>The person runs the commands at that time, signed in: only a person signed in now may unarchive a company (#859).</summary>
     private static SchedulingKit At(SchedulingKit kit, DateTimeOffset at, params Command[] commands)
     {
         kit.Clock.Now = at;
-        return kit.Given(commands);
+        return kit.GivenAs(TestContexts.SignedIn(at), commands);
     }
 
     private static ArchiveCompany Archive() => new(Guid.NewGuid());

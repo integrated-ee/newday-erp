@@ -355,7 +355,7 @@ public sealed class McpUploadToolServingTests
             var tools = await mcp.ListToolsAsync();
 
             Assert.Equal(
-                ["toy_deposit", "toy_issue_invoice", "toy_open_account", "simulate", "explain", "execute_plan", Upload, Statements, "list_companies", "get_queue", "query", "get_record", "lookup", "get_principal", "get_history", "describe_read"],
+                ["toy_deposit", "toy_issue_invoice", "toy_open_account", "simulate", "explain", "execute_plan", Upload, Statements, "list_companies", "get_queue", "query", "get_record", "lookup", "get_principal", "get_history", "search", "describe_read"],
                 tools.Select(t => t.Name).ToArray());
             Assert.All(tools.Where(t => t.Name is Upload or Statements), t => Assert.False(t.Annotations?.ReadOnlyHint ?? true, $"{t.Name} changes state: not read-only."));
         }
@@ -364,7 +364,7 @@ public sealed class McpUploadToolServingTests
         await using (var app = await StartUploadsAsync(new ToyUploadRoutesModule(), CommandRulePolicy.AgentCommands()))
         await using (var mcp = await McpTestClient.ConnectAsync(app))
         {
-            Assert.Equal(["simulate", "explain", "execute_plan", Upload, "list_companies", "get_queue", "query", "get_record", "lookup", "get_principal", "get_history", "describe_read"], (await mcp.ListToolsAsync()).Select(t => t.Name).ToArray());
+            Assert.Equal(["simulate", "explain", "execute_plan", Upload, "list_companies", "get_queue", "query", "get_record", "lookup", "get_principal", "get_history", "search", "describe_read"], (await mcp.ListToolsAsync()).Select(t => t.Name).ToArray());
         }
 
         // Every command but no operation for agents: the other way round.
@@ -373,7 +373,7 @@ public sealed class McpUploadToolServingTests
         await using (var mcp = await McpTestClient.ConnectAsync(app))
         {
             Assert.Equal(
-                ["toy_deposit", "toy_issue_invoice", "toy_open_account", "simulate", "explain", "execute_plan", Statements, "list_companies", "get_queue", "query", "get_record", "lookup", "get_principal", "get_history", "describe_read"],
+                ["toy_deposit", "toy_issue_invoice", "toy_open_account", "simulate", "explain", "execute_plan", Statements, "list_companies", "get_queue", "query", "get_record", "lookup", "get_principal", "get_history", "search", "describe_read"],
                 (await mcp.ListToolsAsync()).Select(t => t.Name).ToArray());
         }
     }

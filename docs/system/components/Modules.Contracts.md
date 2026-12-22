@@ -173,9 +173,11 @@ billing ledger. The credited period is then billed again only with `contract.bil
   timing in kebab case, bill-from ("Bill from", null when billing starts with the first period), lines, indexations
   and the billing ledger (`Periods`, linking invoice and credit memo). History
   on. `BillingProblem` (`ContractBillingProblemView`, "Billing problem"): the open refusal's period, first and latest
-  billing date and errors (code, field, rule, args, suggested command), null without one. The record returns the
-  refusal's data; the web app does not render it yet (#748, with the catalogue's text and next step per code). A line
-  (`ContractLineView`) carries every member `contract.update`'s line takes, its dimensions too (hidden on the record).
+  billing date and errors (code, field, rule, args, suggested command), null without one. Its `Errors` carry
+  `[StoredErrors]`, so the UI metadata types `billingProblem` as an `object` with its fields and the errors as lines with
+  hint `storedErrors`; the web shows the refusal above the details with each error's catalogue text and next step,
+  filled from its args in the reader's language, and the period and dates (#748, spec C54 and C68's record parts). A
+  line (`ContractLineView`) carries every member `contract.update`'s line takes, its dimensions too (hidden on the record).
   Record actions: `contract.update` (*Change*, #358: pre-filled code, description, the lines with their dimensions, end
   date, reference, bill-from and expected version, so saving it unchanged saves nothing; a bill-from sent back as stored
   is not checked again, so a first period closed since does not refuse an Edit that never touched it, CE5, CE7),

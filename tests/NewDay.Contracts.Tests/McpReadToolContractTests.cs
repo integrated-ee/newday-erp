@@ -14,7 +14,7 @@ public static class McpReadTools
 {
     /// <summary>The generic read tools in decision 3's table order and the fixed tool <c>describe_read</c> after them.</summary>
     public static readonly string[] Generic =
-        ["list_companies", "get_queue", "query", "get_record", "lookup", "get_principal", "get_history", "describe_read"];
+        ["list_companies", "get_queue", "query", "get_record", "lookup", "get_principal", "get_history", "search", "describe_read"];
 
     /// <summary>The company-scoped ones: everything but <c>list_companies</c>, listed only when the read check passes.</summary>
     public static readonly string[] CompanyScoped = [.. Generic.Skip(1)];
@@ -25,8 +25,8 @@ public static class McpReadTools
 }
 
 /// <summary>
-/// docs/specs/mcp-parity.md decision 3, MP103 and MP107 (#578 increment 2): the seven generic read routes are declared
-/// once in <see cref="ReadRoutes.All"/>, each with its input record, and the records and routes agree. No Docker.
+/// docs/specs/mcp-parity.md decision 3, MP103 and MP107 (#578 increment 2): the generic read routes (seven, and
+/// <c>search</c> as the eighth by docs/specs/global-search.md, #122) are declared once in <see cref="ReadRoutes.All"/>, each with its input record, and the records and routes agree. No Docker.
 /// </summary>
 public sealed class McpReadRouteDeclarationTests
 {
@@ -40,13 +40,14 @@ public sealed class McpReadRouteDeclarationTests
         { 4, "GET", "/lookup/{entity}", "lookup", typeof(LookupReadInput) },
         { 5, "GET", "/principals/{id}", "get_principal", typeof(PrincipalReadInput) },
         { 6, "GET", "/history/{category}/{key}", "get_history", typeof(HistoryReadInput) },
+        { 7, "GET", "/search", "search", typeof(SearchReadInput) }, // docs/specs/global-search.md (#122)
     };
 
     [Fact]
-    public void Decision_3_ReadRoutes_All_is_the_seven_routes_in_the_table_order()
+    public void Decision_3_ReadRoutes_All_is_the_eight_routes_in_the_table_order()
     {
         Assert.Equal(
-            ["list_companies", "get_queue", "query", "get_record", "lookup", "get_principal", "get_history"],
+            ["list_companies", "get_queue", "query", "get_record", "lookup", "get_principal", "get_history", "search"],
             ReadRoutes.All.Select(r => r.ToolName).ToArray());
     }
 
@@ -66,7 +67,7 @@ public sealed class McpReadRouteDeclarationTests
     public void Decision_3_the_paths_are_the_read_surfaces_paths_so_REST_clients_see_no_change()
     {
         Assert.Equal(
-            [ReadPaths.Companies, ReadPaths.Queue, ReadPaths.Query, ReadPaths.Record, ReadPaths.Lookup, ReadPaths.Principal, ContractEndpoints.HistoryPath],
+            [ReadPaths.Companies, ReadPaths.Queue, ReadPaths.Query, ReadPaths.Record, ReadPaths.Lookup, ReadPaths.Principal, ContractEndpoints.HistoryPath, "/search"],
             ReadRoutes.All.Select(r => r.Path).ToArray());
     }
 
@@ -104,6 +105,7 @@ public sealed class McpReadRouteDeclarationTests
     [InlineData(typeof(LookupReadInput), new[] { "entity", "q", "limit", "params" })]
     [InlineData(typeof(PrincipalReadInput), new[] { "id" })]
     [InlineData(typeof(HistoryReadInput), new[] { "category", "key" })]
+    [InlineData(typeof(SearchReadInput), new[] { "q", "types", "limit" })]
     [InlineData(typeof(DescribeReadInput), new[] { "kind", "name" })]
     public void Decision_3_each_input_record_has_exactly_the_tables_members(Type record, string[] members) =>
         Assert.Equal(members, McpReadTools.Members(record));
@@ -248,7 +250,7 @@ public sealed class McpReadToolGenerationTests
         Assert.Equal(["name", "params", "q", "sort", "limit", "after"], PropertyNames(query));
         Assert.Equal(["name"], Required(query));
         Assert.Equal(queries, Strings(Property(query, "name")["enum"]));
-        Assert.Equal(102, queries.Length); // sales-assistant (#582): follow-up.list, follow-up.history, sales-account.list
+        Assert.Equal(103, queries.Length); // sales-invoice-drafts (#350): sales.invoice-draft-list
         var limit = Property(query, "limit");
         Assert.Equal((1m, 500m), (Num(limit["minimum"]), Num(limit["maximum"])));
         Assert.Contains("integer", Types(limit["type"]));
@@ -264,7 +266,7 @@ public sealed class McpReadToolGenerationTests
         Assert.Equal(["entity", "id"], PropertyNames(record));
         Assert.Equal(["entity", "id"], Required(record));
         Assert.Equal(entities, Strings(Property(record, "entity")["enum"]));
-        Assert.Equal(65, entities.Length); // annual report (#89, AR71): annual-report-year
+        Assert.Equal(66, entities.Length); // sales-invoice-drafts (#350): sales-invoice-draft
     }
 
     [Theory]
@@ -275,6 +277,7 @@ public sealed class McpReadToolGenerationTests
     [InlineData("list_companies")]
     [InlineData("get_principal")]
     [InlineData("get_history")]
+    [InlineData("search")]
     [InlineData("describe_read")]
     public void MP2_each_generic_read_tool_is_read_only_not_destructive_idempotent_closed_world_and_provider_safe_unchanged(string name)
     {
@@ -307,6 +310,7 @@ public sealed class McpReadToolGenerationTests
     [InlineData("list_companies", new[] { "includeArchived" }, new string[0])]
     [InlineData("get_principal", new[] { "id" }, new[] { "id" })]
     [InlineData("get_history", new[] { "category", "key" }, new[] { "category", "key" })]
+    [InlineData("search", new[] { "q", "types", "limit" }, new[] { "q" })]
     [InlineData("describe_read", new[] { "kind", "name" }, new[] { "kind", "name" })]
     public void Decision_3_the_other_tools_take_their_records_members(string name, string[] properties, string[] required)
     {
