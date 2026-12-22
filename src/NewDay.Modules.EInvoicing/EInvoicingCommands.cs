@@ -54,6 +54,7 @@ public sealed record SendEInvoice(
 /// <param name="FileName">Its file name, e.g. <c>SI-1.xml</c>.</param>
 /// <param name="MessageId">The channel's id of the message.</param>
 /// <param name="AlreadySent">True when the channel answered that it already had this message.</param>
+/// <param name="Environment">The environment of the channel that sent it (<see cref="EInvoiceEnvironments"/>); null when recorded before it was kept.</param>
 [ContractName("e-invoice.record-sent")]
 [InternalCommand]
 [Label("en", "Record e-invoice sent")]
@@ -67,7 +68,8 @@ public sealed record RecordEInvoiceSent(
     [Label("en", "Size (bytes)"), Label("et", "Suurus (baiti)")] long Length,
     [AgentVisible(TrustReasons.CompanyText)] [Label("en", "File name"), Label("et", "Faili nimi")] string FileName,
     [Label("en", "Message id"), Label("et", "Sõnumi tunnus")] string MessageId,
-    [Label("en", "Already sent"), Label("et", "Juba saadetud")] bool AlreadySent = false) : Command(CommandId);
+    [Label("en", "Already sent"), Label("et", "Juba saadetud")] bool AlreadySent = false,
+    [Label("en", "Environment"), Label("et", "Keskkond")] string? Environment = null) : Command(CommandId); // stub for tests (#84): the handler does not record Environment yet
 
 /// <summary>Records that an attempt failed for good (spec N26, N27). Only the outbound worker runs it.</summary>
 /// <param name="CommandId">The idempotency key.</param>

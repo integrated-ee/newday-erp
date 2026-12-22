@@ -9,11 +9,13 @@ namespace NewDay.Modules.EInvoicing;
 /// <param name="VatCodes">The VAT code of each tax category on the document, by category code.</param>
 /// <param name="SellerAddress">The seller's electronic address, or null.</param>
 /// <param name="BuyerAddress">The buyer's electronic address, or null.</param>
+/// <param name="BuyerCountry">The country in the posted snapshot of the buyer, or null; used when it is two capital letters.</param>
 public sealed record EInvoiceBuildContext(
     string SellerCountry,
     IReadOnlyDictionary<string, EInvoiceVatCode> VatCodes,
     EInvoiceElectronicAddress? SellerAddress = null,
-    EInvoiceElectronicAddress? BuyerAddress = null);
+    EInvoiceElectronicAddress? BuyerAddress = null,
+    string? BuyerCountry = null); // stub for tests (#84): nothing reads BuyerCountry yet
 
 /// <summary>
 /// Builds the EN 16931 model from the documents module's model of a posted document (spec §2), so the e-invoice says

@@ -37,6 +37,7 @@ public sealed record EInvoiceSendRequested(
 /// <param name="FileName">Its file name.</param>
 /// <param name="MessageId">The channel's message id.</param>
 /// <param name="AlreadySent">True when the channel already had it.</param>
+/// <param name="Environment">The environment of the channel that sent it (<see cref="EInvoiceEnvironments"/>); null when recorded before it was kept.</param>
 [ContractName("e-invoice.sent")]
 [Label("et", "Elektrooniline arve saadetud")]
 public sealed record EInvoiceSent(
@@ -47,7 +48,8 @@ public sealed record EInvoiceSent(
     long Length,
     [AgentVisible(TrustReasons.CompanyText)] string FileName,
     string MessageId,
-    bool AlreadySent) : Event;
+    bool AlreadySent,
+    string? Environment = null) : Event; // stub for tests (#84): nothing fills Environment yet
 
 /// <summary>An attempt failed for good.</summary>
 /// <param name="DocumentType">The document type.</param>

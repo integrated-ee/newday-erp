@@ -42,6 +42,7 @@ public enum OutboundEInvoiceStatus
 /// <param name="MessageId">The channel's message id, once sent.</param>
 /// <param name="Error">The failure, when failed.</param>
 /// <param name="Detail">The channel's delivery detail, or null.</param>
+/// <param name="Environment">The environment of the channel that sent it (<see cref="EInvoiceEnvironments"/>), once sent; null when recorded before it was kept.</param>
 public sealed record OutboundEInvoiceAttempt(
     int Attempt,
     string Channel,
@@ -51,7 +52,8 @@ public sealed record OutboundEInvoiceAttempt(
     string? ContentSha256,
     string? MessageId,
     EInvoiceProblem? Error,
-    [UntrustedText("a remote mail server's or e-invoice operator's response")] string? Detail);
+    [UntrustedText("a remote mail server's or e-invoice operator's response")] string? Detail,
+    string? Environment = null); // stub for tests (#84): nothing fills Environment yet
 
 /// <summary>The e-invoice of one posted document (stream <see cref="EInvoicingStreams.Outbound"/>).</summary>
 /// <param name="DocumentType">The document type.</param>

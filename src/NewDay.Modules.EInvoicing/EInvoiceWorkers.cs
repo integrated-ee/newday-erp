@@ -64,6 +64,9 @@ public enum EInvoiceOutcomeKind
 
     /// <summary>Another instance is polling the company right now (it holds the poll lease); the channel was not called.</summary>
     PollInProgress,
+
+    /// <summary>It cannot be sent now; the event waits for its next try (<see cref="EInvoiceDeliveries"/>).</summary>
+    Waiting, // stub for tests (#84)
 }
 
 /// <summary>The result of one worker step.</summary>
@@ -131,6 +134,8 @@ public sealed class EInvoiceOutboundWorker
     /// <param name="channels">The channels' I/O implementations.</param>
     /// <param name="tenant">The tenant.</param>
     /// <param name="options">Settings; null for the defaults.</param>
+    /// <param name="receivers">The copies of the channels' receiver registers; null for one in memory.</param>
+    /// <param name="pause">The pause after an unreachable answer, shared by the process's workers; null for never paused.</param>
     public EInvoiceOutboundWorker(
         IKernel kernel,
         IStateStore state,
@@ -138,7 +143,9 @@ public sealed class EInvoiceOutboundWorker
         EInvoiceProviderSet providers,
         IReadOnlyList<IEInvoiceChannel> channels,
         TenantId tenant,
-        EInvoiceWorkerOptions? options = null)
+        EInvoiceWorkerOptions? options = null,
+        IEInvoiceReceiverStore? receivers = null, // stub for tests (#84): not used yet
+        EInvoiceCallPause? pause = null) // stub for tests (#84): not used yet
     {
         _kernel = kernel ?? throw new ArgumentNullException(nameof(kernel));
         _state = state ?? throw new ArgumentNullException(nameof(state));
@@ -168,6 +175,8 @@ public sealed class EInvoiceOutboundWorker
     /// <param name="options">Settings; null for the defaults. <see cref="EInvoiceWorkerOptions.Time"/> is the leases' clock.</param>
     /// <param name="leases">The leases shared by every instance.</param>
     /// <param name="holder">This instance's name in the lease (for diagnostics).</param>
+    /// <param name="receivers">The copies of the channels' receiver registers; null for one in memory.</param>
+    /// <param name="pause">The pause after an unreachable answer, shared by the process's workers; null for never paused.</param>
     public EInvoiceOutboundWorker(
         IKernel kernel,
         IStateStore state,
@@ -177,8 +186,10 @@ public sealed class EInvoiceOutboundWorker
         TenantId tenant,
         EInvoiceWorkerOptions? options,
         IEInvoicePollLeases leases,
-        string holder)
-        : this(kernel, state, content, providers, channels, tenant, options)
+        string holder,
+        IEInvoiceReceiverStore? receivers = null, // stub for tests (#84)
+        EInvoiceCallPause? pause = null) // stub for tests (#84)
+        : this(kernel, state, content, providers, channels, tenant, options, receivers, pause)
     {
         ArgumentNullException.ThrowIfNull(leases);
         ArgumentException.ThrowIfNullOrWhiteSpace(holder);

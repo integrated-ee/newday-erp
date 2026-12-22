@@ -87,6 +87,16 @@ public interface IEInvoiceChannel
     /// <param name="account">The receiver.</param>
     /// <param name="cancellationToken">Cancels the call.</param>
     Task<IReadOnlyList<EInvoiceInboundMessage>> FetchAsync(EInvoiceChannelAccount account, CancellationToken cancellationToken = default);
+
+    /// <summary>The environment the channel talks to (<see cref="EInvoiceEnvironments"/>); <c>local</c> unless the channel says otherwise.</summary>
+    string Environment => throw new NotImplementedException(); // stub for tests (#84): "local"
+
+    /// <summary>Whether the channel reports deliveries; true unless the channel says otherwise.</summary>
+    bool ReportsStatus => throw new NotImplementedException(); // stub for tests (#84): true
+
+    /// <summary>The id the channel wants the document to have in the file, or null for none.</summary>
+    /// <param name="request">The document.</param>
+    string? DocumentId(EInvoiceDocumentIdRequest request) => throw new NotImplementedException(); // stub for tests (#84): null
 }
 
 /// <summary>A delivery status a channel reports.</summary>
