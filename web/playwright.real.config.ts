@@ -19,6 +19,8 @@ const web = `http://localhost:${webPort}`;
 
 export default defineConfig({
   testDir: './e2e-real',
+  // Throwaway (#116): only the look at the approval card.
+  testMatch: 'approval-card-look.spec.ts',
   fullyParallel: false,
   workers: 1,
   retries: 0,
@@ -45,6 +47,21 @@ export default defineConfig({
       timeout: 600_000,
       stdout: 'ignore',
       stderr: 'pipe',
+      env: {
+        Identity__Entra__Fake__Enabled: 'true',
+        Identity__Entra__Fake__Tenants__0__Id: '11111111-1111-4111-8111-111111111111',
+        Identity__Entra__Fake__Tenants__0__Name: 'Example',
+        Identity__Entra__Fake__Tenants__0__Users__0__ObjectId: '22222222-2222-4222-8222-222222222221',
+        Identity__Entra__Fake__Tenants__0__Users__0__Email: 'mari@example.test',
+        Identity__Entra__Fake__Tenants__0__Users__0__Name: 'Mari Kask',
+        Identity__Entra__Fake__Tenants__0__Users__0__Amr__0: 'pwd',
+        Identity__Entra__Fake__Tenants__0__Users__0__Amr__1: 'mfa',
+        Identity__Entra__Fake__Tenants__0__Users__1__ObjectId: '22222222-2222-4222-8222-222222222222',
+        Identity__Entra__Fake__Tenants__0__Users__1__Email: 'peeter@example.test',
+        Identity__Entra__Fake__Tenants__0__Users__1__Name: 'Peeter Saar',
+        Identity__Entra__Fake__Tenants__0__Users__1__Amr__0: 'pwd',
+        Identity__Entra__Fake__Tenants__0__Users__1__Amr__1: 'mfa',
+      },
     },
     {
       command: `npx vite --port ${webPort} --strictPort`,
