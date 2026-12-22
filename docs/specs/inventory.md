@@ -287,12 +287,12 @@ active member is `count.person-not-member`.
 **Erratum #945: only the host fills this slot.** Who is a member is what the host knows, not a rule another module may
 answer differently. A slot like that is on the closed list `HostSlots`; `company.member` is the only one today.
 - **HS1. At start-up.** Given a module that is not the host's (`IHostModule`), when it registers a provider, a refinement or
-  a rule provider for such a slot, by type or by name, then the catalog is not built, and the problem names the module and
-  the slot. This holds in every server, also in one without the identity module.
+  a rule provider for such a slot, by type or by name, or declares the slot a decision rule, then the catalog is not built,
+  and the problem names the module and the slot. This holds in every server, also in one without the identity module.
 - **HS2. At install.** Given an extension whose manifest has a `Provider` or `RuleProvider` hook on such a slot, when it is
   verified or installed (`extensions.install`, simulated and executed), then it is refused with
   `extensions.invalid-manifest`, field `hooks`, rule `slot-host-only`, argument `slot`, and nothing is saved.
-- **HS3. The lists are decisions.** An architecture test pins the slots on the list and the modules of the product that are
+- **HS3. The lists are decisions.** An architecture test pins the slots on the list and the modules of the server that are
   the host's (the identity module only), and checks that every slot the identity module fills is on the list.
 
 **Value of a line** (provisional, fixed at posting). All rounding is `MidpointRounding.AwayFromZero` at the

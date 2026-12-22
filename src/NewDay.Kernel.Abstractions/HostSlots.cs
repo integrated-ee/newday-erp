@@ -10,8 +10,8 @@ public interface IHostModule : IModule;
 
 /// <summary>
 /// The provider slots that belong to the host (docs/specs/inventory.md, "Membership, a kernel seam", erratum #945): who a person is and
-/// what they may do is what the host knows, not a rule that another module may answer differently. The catalog refuses a provider from
-/// any module that is not an <see cref="IHostModule"/>, and an extension that names such a slot is not installed.
+/// what they may do is what the host knows, not a rule that another module may answer differently. The catalog refuses a provider, a
+/// refinement, a rule provider and a rule declaration from any module that is not an <see cref="IHostModule"/>, and an extension that names such a slot is not installed.
 /// </summary>
 public static class HostSlots
 {

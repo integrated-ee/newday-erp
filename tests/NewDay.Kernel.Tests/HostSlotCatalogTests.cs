@@ -1,3 +1,5 @@
+using NewDay.Kernel.Tests.Toy;
+
 namespace NewDay.Kernel.Tests;
 
 /// <summary>
@@ -44,6 +46,17 @@ public sealed class HostSlotCatalogTests
         var problem = Assert.Single(failure.Problems);
         Assert.Contains("Module 'other'", problem, StringComparison.Ordinal);
         Assert.Contains($"slot '{Slot}'", problem, StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public void A_module_that_is_not_the_hosts_does_not_make_it_a_decision_rule()
+    {
+        // The kernel's own request is no rule request, so such a module brings a slot of the same name.
+        var slot = ProviderSlot.Chained<DiscountRequest, DiscountResult>(Slot, _ => new(0m));
+        var other = new Other("other", b => b.DecisionRule(slot, Definition.Title, Definition.Description));
+
+        Assert.Equal(Problem("other"), Assert.Single(Assert.Throws<ModuleCatalogException>(() => ModuleCatalog.Build([other])).Problems));
+        Assert.Contains(Problem("other"), Assert.Throws<ModuleCatalogException>(() => ModuleCatalog.Build([other, new Host()])).Problems);
     }
 
     [Fact]
