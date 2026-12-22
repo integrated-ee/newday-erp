@@ -99,6 +99,13 @@ public sealed class YearEndBooks
 
     public static readonly DateTimeOffset SetupAt = new(2026, 4, 30, 8, 0, 0, TimeSpan.Zero);
 
+    /// <summary>
+    /// The context <see cref="Given"/> and <see cref="When"/> run in unless a test says otherwise: the person of
+    /// <see cref="TestContexts.Default"/> signed in a day before <see cref="SetupAt"/>. A known sign-in, as reopening and
+    /// hard-closing run only for a person signed in now (#813); never a recent one, so a hard close still needs its own.
+    /// </summary>
+    public static CommandContext DefaultContext { get; } = TestContexts.SignedIn(SetupAt.AddDays(-1));
+
     public const string Ye2026Description = "Year-end close 2026-01-01–2026-12-31";
 
     public YearEndBooks(IModule[]? extra = null)
@@ -214,7 +221,7 @@ public sealed class YearEndBooks
 
     // ---- running commands ---------------------------------------------------------------------------------------
 
-    /// <summary>Executes each command as its own plan in <paramref name="context"/> (the default person); each must commit.</summary>
+    /// <summary>Executes each command as its own plan in <paramref name="context"/>; each must commit.</summary>
     public YearEndBooks GivenAs(CommandContext context, params Command[] commands)
     {
         foreach (var command in commands)
@@ -226,14 +233,14 @@ public sealed class YearEndBooks
         return this;
     }
 
-    public YearEndBooks Given(params Command[] commands) => GivenAs(TestContexts.Default, commands);
+    public YearEndBooks Given(params Command[] commands) => GivenAs(DefaultContext, commands);
 
     /// <summary>Simulates, checks nothing was written, executes, and checks both agree (YE105).</summary>
     public YeOutcome When(Command command, CommandContext? context = null) => WhenPlan(CommandPlan.Of(command), context);
 
     public YeOutcome WhenPlan(CommandPlan plan, CommandContext? context = null)
     {
-        var ctx = context ?? TestContexts.Default;
+        var ctx = context ?? DefaultContext;
         var before = Fingerprint();
         var simulated = Kernel.Simulate(ctx, plan);
         Assert.True(before == Fingerprint(), "The simulation wrote something (K3).");

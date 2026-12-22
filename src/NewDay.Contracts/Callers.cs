@@ -214,7 +214,10 @@ public interface ITenantContractOverlay
 /// The caller of local development and tests, until identity (#46, #47) replaces it: a fixed tenant and
 /// company; a person on REST and an agent acting for that person on MCP. It answers only in the
 /// Development and Testing environments; anywhere else every request is unauthenticated, so a server
-/// that forgot to install identity refuses every call instead of letting everyone in.
+/// that forgot to install identity refuses every call instead of letting everyone in. The person on REST counts as
+/// signed in at the time of the request (<see cref="CommandContext.SignedInAt"/>, #813), as a person with a fresh token
+/// would, so a local run without identity can still run the commands only a person signed in may run (a VAT filing);
+/// the agent on MCP has no sign-in time.
 /// </summary>
 public sealed class DevelopmentCallerContext : ICallerContext
 {
@@ -227,13 +230,16 @@ public sealed class DevelopmentCallerContext : ICallerContext
     private static readonly IReadOnlySet<string> NoScopes = new HashSet<string>(StringComparer.Ordinal);
 
     private readonly bool _enabled;
+    private readonly TimeProvider _time;
 
     /// <summary>Creates the caller context.</summary>
     /// <param name="environment">The host environment.</param>
-    public DevelopmentCallerContext(IHostEnvironment environment)
+    /// <param name="time">The clock the person's sign-in time is read from (the request's time); the system clock when null.</param>
+    public DevelopmentCallerContext(IHostEnvironment environment, TimeProvider? time = null)
     {
         ArgumentNullException.ThrowIfNull(environment);
         _enabled = IsDevelopment(environment);
+        _time = time ?? TimeProvider.System;
     }
 
     /// <summary>True in the environments the development stand-ins answer in: Development and Testing.</summary>
@@ -260,7 +266,7 @@ public sealed class DevelopmentCallerContext : ICallerContext
 
         var caller = surface == ApiSurface.Mcp
             ? new Caller(new CommandContext(Tenant, Company, new Actor(AgentId, ActorKind.Agent)), NoScopes, PersonId)
-            : new Caller(new CommandContext(Tenant, Company, new Actor(PersonId, ActorKind.Person)), NoScopes);
+            : new Caller(new CommandContext(Tenant, Company, new Actor(PersonId, ActorKind.Person), SignedInAt: _time.GetUtcNow()), NoScopes);
         return ValueTask.FromResult<Caller?>(caller);
     }
 }

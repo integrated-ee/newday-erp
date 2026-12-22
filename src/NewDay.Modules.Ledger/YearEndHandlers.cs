@@ -292,11 +292,7 @@ internal static class YearEndHandlers
             return Decision.Refuse(LaterYearClosed(year, next));
         }
 
-        if (PersonOnly(reads, year) is { } personOnly)
-        {
-            return Decision.Refuse(personOnly);
-        }
-
+        // Only a person signed in now reopens (decision 15): the kernel refuses anyone else before this runs (#813).
         return Decision.Emit(stream, new YearReopened(year.Start, year.End, state!.DocumentNo, c.Reason?.Trim() ?? ""));
     }
 
@@ -356,11 +352,7 @@ internal static class YearEndHandlers
                 ("previous", Day(previous.Start))));
         }
 
-        if (PersonOnly(reads, year) is { } personOnly)
-        {
-            return Decision.Refuse(personOnly);
-        }
-
+        // Only a person signed in now hard-closes (decision 15): the kernel refuses anyone else before this runs (#813).
         return Decision.Emit(stream, new YearHardClosed(year.Start, year.End, c.Reason?.Trim() ?? ""));
     }
 
@@ -512,12 +504,6 @@ internal static class YearEndHandlers
         year,
         Suggest<ReopenFiscalYear>($"Reopen the fiscal year {Range(next)} first."),
         ("next", Day(next.Start)));
-
-    /// <summary>Reopen and hard close are a person's decision (decision 15): an agent, a service or the system is refused.</summary>
-    private static TypedError? PersonOnly(IReadContext reads, FiscalYearState year) =>
-        reads.Context.Actor.Kind == ActorKind.Person
-            ? null
-            : Error(YearEndErrors.PersonOnly, $"Only a person can reopen or hard-close the fiscal year {Range(year)}.", "person-only", year, null);
 
     /// <summary>An error with field <c>start</c> and the year's <c>from</c> and <c>to</c> plus <paramref name="more"/>.</summary>
     private static TypedError Error(string code, string message, string rule, FiscalYearState year, SuggestedCommand? suggestion, params (string Name, string? Value)[] more) =>

@@ -67,7 +67,7 @@ internal sealed class KernelModule(ModuleCatalog catalog) : IModule
         .Default<CreateSchedule>(ScheduleZones)
         .Default<UpdateSchedule>(ScheduleZones)
         .Handle<PauseSchedule>(ScheduleHandlers.Pause)
-        .Handle<ResumeSchedule>(ScheduleHandlers.Resume)
+        .Handle<ResumeSchedule>(_schedules.Resume)
         .Handle<RecordScheduleRun>(ScheduleHandlers.RecordRun)
         // Personal data (#51): erasure, export and the kernel's own follow-ups of an erasure.
         .Event<PersonalDataErased>()

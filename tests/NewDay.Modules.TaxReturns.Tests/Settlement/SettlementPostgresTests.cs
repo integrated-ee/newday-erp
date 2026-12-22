@@ -19,7 +19,7 @@ public sealed class SettlementPostgresTests(TaxReturnsPostgres postgres) : IClas
 
     private static async Task<ExecutionResult> ExecAsync(PostgresKernel kernel, Command command)
     {
-        var result = await kernel.ExecuteAsync(TestContexts.Default, CommandPlan.Of(command), Ct);
+        var result = await kernel.ExecuteAsync(DefaultContext, CommandPlan.Of(command), Ct);
         Assert.True(result.Committed && result.Succeeded, $"{ContractNameAttribute.Of(command.GetType())} must commit, but got {Json(result.Errors)}");
         return result;
     }
@@ -50,7 +50,7 @@ public sealed class SettlementPostgresTests(TaxReturnsPostgres postgres) : IClas
             }
         }, Ct)).ToArray();
         await started.Task.WaitAsync(TimeSpan.FromMinutes(2), Ct);
-        var filings = await Task.WhenAll(Enumerable.Range(0, 2).Select(_ => Task.Run(() => pg.ExecuteAsync(TestContexts.Default, CommandPlan.Of(File(Kmd, November)), Ct), Ct)));
+        var filings = await Task.WhenAll(Enumerable.Range(0, 2).Select(_ => Task.Run(() => pg.ExecuteAsync(DefaultContext, CommandPlan.Of(File(Kmd, November)), Ct), Ct)));
         await Task.WhenAll(writers);
 
         var won = Assert.Single(filings, f => f.Committed && f.Succeeded);

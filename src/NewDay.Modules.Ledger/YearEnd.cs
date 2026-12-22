@@ -24,13 +24,14 @@ public sealed record CloseFiscalYear(
 /// <summary>
 /// Reopens a closed fiscal year (its compensating command, decision 13): emits <see cref="YearReopened"/>; a ledger sync
 /// reactor then reopens the year's last period and, when a closing entry holds, adds <see cref="ReverseYearEndClosing"/>.
-/// Person only, with a reason.
+/// Only a person signed in now (decision 15; the kernel refuses anyone else, #813), with a reason.
 /// </summary>
 /// <param name="CommandId">The idempotency key.</param>
 /// <param name="Start">The first day of the fiscal year.</param>
 /// <param name="Reason">Why the year is reopened.</param>
 [ContractName("year-end.reopen")]
 [RequiresReason(Member = nameof(Reason))]
+[RequiresSignedInPerson(YearEndErrors.PersonOnly, "person-only", Field = "start")]
 [Hint("en", "Person only. Reopens a closed fiscal year: its last period opens again and its closing entry is reversed on the same date.")]
 [Hint("et", "Ainult inimene. Avab suletud majandusaasta uuesti: selle viimane periood avatakse ja sulgemiskanne tühistatakse sama kuupäevaga.")]
 [Label("en", "Reopen fiscal year")]
@@ -57,8 +58,8 @@ public sealed record ReverseYearEndClosing(
     [Label("en", "Fiscal year start"), Label("et", "Majandusaasta algus")] DateOnly Start) : Command(CommandId);
 
 /// <summary>
-/// Makes a closed fiscal year final (decision 14): it and its periods can never be reopened. Person only, with a reason and
-/// a recent sign-in. No undo.
+/// Makes a closed fiscal year final (decision 14): it and its periods can never be reopened. Only a person signed in now
+/// (decision 15; the kernel refuses anyone else, #813), with a reason and a recent sign-in. No undo.
 /// </summary>
 /// <param name="CommandId">The idempotency key.</param>
 /// <param name="Start">The first day of the fiscal year.</param>
@@ -66,6 +67,7 @@ public sealed record ReverseYearEndClosing(
 [ContractName("year-end.hard-close")]
 [RequiresReason(Member = nameof(Reason))]
 [RequiresRecentSignIn]
+[RequiresSignedInPerson(YearEndErrors.PersonOnly, "person-only", Field = "start")]
 [Hint("en", "Person only. Makes a closed fiscal year final: the year and its periods can never be reopened.")]
 [Hint("et", "Ainult inimene. Muudab suletud majandusaasta lõplikuks: aastat ega selle perioode ei saa enam kunagi uuesti avada.")]
 [Label("en", "Hard-close fiscal year")]
@@ -245,9 +247,13 @@ public static class YearEndErrors
     [NextStep("et", "Ava selle asemel uuesti majandusaasta, mis algab {year:date}.")]
     public const string YearClosed = "year-end.year-closed";
 
-    /// <summary>Only a person may run the command. Rule <c>person-only</c>.</summary>
-    [Text("en", "Only a person can do this with the fiscal year {from:date}–{to:date}.")]
-    [Text("et", "Seda saab majandusaastaga {from:date}–{to:date} teha ainult inimene.")]
+    /// <summary>
+    /// Someone other than a person signed in now reopens or hard-closes a fiscal year: the kernel's refusal of
+    /// <c>year-end.reopen</c> and <c>year-end.hard-close</c> (<see cref="RequiresSignedInPersonAttribute"/>, #813). Field
+    /// <c>start</c>, rule <c>person-only</c>, no args.
+    /// </summary>
+    [Text("en", "Only a person who is signed in can reopen or hard-close a fiscal year.")]
+    [Text("et", "Majandusaastat saab uuesti avada või lukustada ainult sisse loginud inimene.")]
     [NextStep("en", "Ask a person with setup rights to do it.")]
     [NextStep("et", "Palu seda teha seadistusõigustega inimesel.")]
     public const string PersonOnly = "year-end.person-only";

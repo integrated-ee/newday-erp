@@ -22,7 +22,8 @@
 [0017](../../adr/0017-multi-event-projections-and-follow-up-retries.md), [0018](../../adr/0018-multi-key-sync-projections.md),
 [0022 record directories](../../adr/0022-record-directories.md), [0023 warnings](../../adr/0023-kernel-warnings.md),
 [0024 personal data](../../adr/0024-personal-data-crypto-shredding.md), [0028 provenance](../../adr/0028-provenance-envelope-and-activity-log.md),
-[0029 balance projection](../../adr/0029-balance-projection.md), [0043 company archive](../../adr/0043-company-archive-gate.md).
+[0029 balance projection](../../adr/0029-balance-projection.md), [0043 company archive](../../adr/0043-company-archive-gate.md),
+[0063 person-only commands](../../adr/0063-person-only-commands.md).
 **Reference:** [period](../reference/period.md), [schedule](../reference/schedule.md), [feature](../reference/feature.md),
 [release-ring](../reference/release-ring.md), [policy](../reference/policy.md), [approval](../reference/approval.md),
 [notice](../reference/notice.md), [schema](../reference/schema.md), [queries](../reference/queries.md), [policy facts](../reference/policy-facts.md) (generated).
@@ -165,7 +166,11 @@ schedule stores a 5-field cron expression in an IANA zone (`Recurrences`, Cronos
 principal and the saver's token scopes. An `IScheduledInput` that answers `ScheduledInputResult.Nothing(reason)` (no
 command, no errors, a reason; planning P3, MRP79b) runs no step: the runner records the occurrence **`Skipped`** with
 that reason, alone as for `Missed`, and the schedule's `lastOutcome` is `skipped` (*Skipped* / *Vahele jäetud*). An
-input that returns no command, no errors and no reason is still refused `schedule.invalid-arguments`.
+input that returns no command, no errors and no reason is still refused `schedule.invalid-arguments`. Nobody is signed
+in when a schedule runs (#813, below): `create`, `update` and `resume` refuse a step whose command is declared
+`[RequiresSignedInPerson]` (`schedule.command-not-schedulable`, field `steps[i].command`, rule `signed-in-person`;
+`resume` became an instance handler to read the catalog), the runner refuses such a step of a schedule saved earlier
+before it authorises the principal (recorded Refused, no approval asked), and its run context has no `SignedInAt`.
 
 **Feature flags:** `feature.enable`, `feature.disable`, `release-ring.set` (person only, reason required). A command
 whose module or type carries `[Feature]` is refused `feature.not-enabled` before any hook while its feature is off.
@@ -199,7 +204,9 @@ company's rules (CEL conditions, `PolicyConditions`) and the consequence classes
 plan into: run silently, run with `notice.raised`, store as `approval.requested` (nothing else commits), or refuse as
 a suggestion (`AutonomyLevel` `SuggestOnly`). An approval runs exactly the stored commands, with their ids, as the
 stored actor on behalf of the approver, within the intersection of both tokens' scopes. Rules and consequence classes
-judge every command the plan runs, sync-reactor follow-ups at any depth included (#562, below).
+judge every command the plan runs, sync-reactor follow-ups at any depth included (#562, below). `approval.requested`
+records `requestedBySignedInPerson` (#813): whether the asker was a person signed in now; only then, and only with an
+approver signed in now, does approving run a command declared `[RequiresSignedInPerson]`.
 
 ### Policy on sync-reactor follow-ups (#562)
 
@@ -261,6 +268,7 @@ hash-chained erasure log; a restart re-applies pending erasures before any publi
 `CommandPlan.DefaultMaxSteps` = 250 steps since ADR 0032, before 100; duplicate ids), `kernel.no-provider`, `kernel.reserved-stream`, `kernel.wrong-stream-kind`,
 `kernel.invalid-projection-key`, `kernel.invalid-index-key`, `kernel.reserved-id`,
 `kernel.recent-sign-in-required`, `kernel.step-up-in-follow-up`, `kernel.governance-not-follow-up`, `kernel.reason-required`,
+`kernel.signed-in-person-required` and `kernel.person-only-in-follow-up` (#813, below),
 `kernel.policy-facts-failed` (#566), `kernel.plan-too-large` and `kernel.locks-exhausted` (#318, below), and `provenance.invalid-reason` (`KernelErrorCodes.ReasonInvalid`, #201, below).
 
 ## Events
@@ -726,6 +734,27 @@ section 9 (RDN96–RDN105), invariant RDN215.
   refuses it `policy.suggest-only`; approval-required stores an approval only for a plan that succeeded, so a refused
   define never waits. A refused outcome keeps only its steps' own reads (`PlanPolicy.WithReads` adds the policy's
   reads only to a plan that succeeded; a refused plan commits nothing).
+
+## Commands only a person signed in now may run (#813, ADR 0063)
+
+Decisions: the orchestrator's on #813 (logged on #194); [ADR 0063](../../adr/0063-person-only-commands.md).
+
+- **Declared by the command.** `[RequiresSignedInPerson(Code, Rule)]` ([Kernel.Abstractions](Kernel.Abstractions.md));
+  `ModuleCatalog.Build` reads the declarations once (`ModuleCatalog.PersonOnly.cs`: by command type for the plan
+  runner, by contract name for the scheduler). A declared `[InternalCommand]` and a code that is not an error code are
+  catalog problems. Declared today: `vat.file-return`, `vat.amend-return`, `vat.set-first-period`
+  (`vat.person-required`, rule `file-by-person`), `annual-report.record-filing` (`annual-report.person-required`, rule
+  `file-by-person`), `year-end.reopen`, `year-end.hard-close` (`year-end.person-only`, field `start`, rule
+  `person-only`); the modules' own checks are gone.
+- **Checked per step by `PlanRunner.Decide`** (`PersonOnly`), in simulate and execute alike, after the step-up rule and
+  before the reason checks and the step's hooks: a follow-up at any depth is refused `kernel.person-only-in-follow-up`
+  (rule `person-only-not-follow-up`, no args) and nothing of the plan commits; any other step passes only for a
+  `Person` whose `SignedInAt` is known (no window), else it gets the command's own code, field and rule, without args
+  or suggestion. A step an approval runs passes only when the approval's `RequestedBySignedInPerson` is `true` and the
+  approver is a person signed in now; an approval stored before the flag (null) is refused with the command's code and
+  stays pending. Asking for approval decides the plan first, so an agent's or an unsigned person's proposal is refused
+  and stores nothing. The idempotency check comes first: a retry of a committed id returns its stored result.
+- **Schedules** never run such a command (above); `ScheduleRunner` clears `SignedInAt` from the principal's context.
 
 ## Derived policy facts (#566)
 
