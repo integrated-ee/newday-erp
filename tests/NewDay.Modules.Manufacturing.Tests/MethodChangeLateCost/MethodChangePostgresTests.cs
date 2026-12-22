@@ -26,6 +26,9 @@ public sealed class MethodChangePostgresTests(ManufacturingPostgres postgres) : 
     [InlineData("8 freight, then issue reversed")]
     [InlineData("9 fifo")]
     [InlineData("10 fifo")]
+    [InlineData("11 fifo, some came back before the change")]
+    [InlineData("12 fifo, two transfers")]
+    [InlineData("13 freight, then sent back after some were issued")]
     public async Task On_PostgreSQL_the_worked_cases_have_their_amounts_whether_costing_kept_up_or_not(string name)
     {
         // [SCENARIO] COST124 and COST125 on PostgreSQL: costed after each booking, and all after the change at the end by a new server.

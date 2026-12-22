@@ -28,6 +28,7 @@ internal static class MethodChangeKit
         "4 sent back, then freight", "4 freight, then sent back", "5 freight credited", "6 rule 1, two issued, then freight", "6 rule 1, freight, then two issued", "6 rule 1, price difference",
         "7 other stock, issued before and after", "8 issue reversed, then freight", "8 freight, then issue reversed",
         "9 carrying", "9 fifo", "10 carrying", "10 fifo",
+        "11 fifo, some came back before the change", "12 fifo, two transfers", "13 sent back after some were issued, then freight", "13 freight, then sent back after some were issued",
     ];
 
     public static ChangeCostingMethod ToFifo(DateOnly date, OpeningValueBasis basis = OpeningValueBasis.Carrying, string item = W) =>
@@ -41,7 +42,8 @@ internal static class MethodChangeKit
     /// <summary>
     /// Cases 1 to 8: 10 WIDGET received at PLANT at 8.00 (GR-5), 2 moved to SHOP on 28 Nov (ST-3) unless the case has no move, FIFO from
     /// 29 Nov (the change takes the next ST number), then freight of 10.00. Cases 9 and 10 are MF68's GLUE, bought instead of
-    /// received, so that freight can name a receipt.
+    /// received, so that freight can name a receipt. Cases 11 to 13 are the orchestrator's rulings on returned goods, two transfers and a
+    /// transfer sent back.
     /// </summary>
     public static Case Of(string name)
     {
@@ -70,8 +72,29 @@ internal static class MethodChangeKit
             "9 fifo" => OfGlue("GR-6", OpeningValueBasis.Fifo, 210.00m, 150.00m, -50.00m),
             "10 carrying" => OfGlue("GR-5", OpeningValueBasis.Carrying, 150.00m, 160.00m, 0m),
             "10 fifo" => OfGlue("GR-5", OpeningValueBasis.Fifo, 200.00m, 160.00m, -50.00m),
+            "11 fifo, some came back before the change" => new(
+                [], [Issue(Dec(10), 4m, Plant), Issue(Dec(11), 3m, Plant), Undo("ST-3", Dec(12)), ToFifo(Jan1, OpeningValueBasis.Fifo), Freight(Jan(5))],
+                [(W, Plant, 7m, 63.00m)], [(Adjustment, 27.00m), (Equity, 0m), (PriceDifference, 0m)]),
+
+            // The freight is 1.00 a piece for the 8 moved first and 2.00 for the 4 moved then, of which 2 are the receipt's. All 8 have left,
+            // with the consumption; of the 4, 2 are still there and 2 were issued.
+            "12 fifo, two transfers" => new(
+                [],
+                [
+                    Move(Plant, Shop, Dec(1), 8m), Move(Plant, Shop, Dec(2), 4m), Consume(Mo1, Dec(10), Unplanned(W, 8m)), Issue(Dec(11), 2m),
+                    ToFifo(Jan1, OpeningValueBasis.Fifo), Freight(Jan(5)),
+                ],
+                [(W, Plant, 8m, 64.00m), (W, Shop, 2m, 17.00m)], [(Wip, 72.00m), (Adjustment, 17.00m), (Equity, 0m), (PriceDifference, 0m)]),
+
+            // Of the 4 moved 3 are issued, at 9.00. The 4 that go back are the last of them and 3 others at 8.00, whose receipt is -24.00 on 4000.
+            "13 sent back after some were issued, then freight" => SentBack(Undo("ST-3", Dec(4)), freight),
+            "13 freight, then sent back after some were issued" => SentBack(freight, Undo("ST-3", Dec(8))),
             _ => throw new ArgumentOutOfRangeException(nameof(name), name, null),
         };
+
+        Case SentBack(params Command[] last) => new(
+            [], [Move(Plant, Shop, Nov(28), 4m), change, Issue(Nov(30), 3m), StockIn(Dec(1), Shop, RLine(W, 3m, 8.00m)), .. last],
+            Stock(10m, 87.00m, 0m, 0m), [(Adjustment, 3.00m), (PriceDifference, 0m)]);
     }
 
     private static Case OfGlue(string receipt, OpeningValueBasis basis, decimal stock, decimal issued, decimal equity) => new(
@@ -90,6 +113,8 @@ internal static class MethodChangeKit
         ],
         // PLANT has 10 more at 8.00 before the receipt; as a purchase receipt of its own it would take GR-5.
         _ when name.StartsWith("7 ", StringComparison.Ordinal) => [new PostStockReceipt(Id(), Nov(1), Shop, [RLine(W, 10m, 8.00m)]), Move(Shop, Plant, Nov(1), 10m), .. Widgets()],
+        // PLANT gets 10 more at 8.00 after the receipt.
+        _ when name.StartsWith("12 ", StringComparison.Ordinal) => [.. Widgets(), StockIn(Nov(3), Plant, RLine(W, 10m, 8.00m))],
         _ => Widgets(name.StartsWith("6 ", StringComparison.Ordinal) ? 1 : 2),
     };
 

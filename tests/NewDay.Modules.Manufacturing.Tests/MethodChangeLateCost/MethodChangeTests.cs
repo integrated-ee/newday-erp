@@ -214,9 +214,11 @@ public sealed class MethodChangeTests
         // [SCENARIO] COST129. The reversal is refused and writes nothing; the item stays FIFO and its amounts stay.
         var h = MethodChangeKit.Books([.. Widgets(), Move(Plant, Shop, Dec(1), 2m), ToFifo(Jan1, basis), Freight(Jan(5)), .. credited ? [FreightCredit(Jan(6))] : (Command[])[]]);
 
-        var error = Error(h.Refuse(ChangeBack(Jan(8))), "item.moved-since-method-change");
+        // One error for each location that says no; how many is not the rule.
+        var errors = h.Refuse(ChangeBack(Jan(8))).Errors;
 
-        Assert.Equal("itemNo", error.Field);
+        Assert.NotEmpty(errors);
+        Assert.All(errors, e => Assert.Equal(("item.moved-since-method-change", "itemNo"), (e.Code, e.Field)));
         Assert.Equal(CostingMethod.Fifo, h.Kernel.State<ItemState>(InventoryStreams.Item(Company, W))!.CostingMethod);
         Assert.Equal(credited ? (64.00m, 16.00m) : (72.00m, 18.00m), (StockBalance(h.Kernel, InventoryAccount, W, Plant), StockBalance(h.Kernel, InventoryAccount, W, Shop)));
         await AssertSettledAsync(h, (W, Plant), (W, Shop));
@@ -345,7 +347,7 @@ public sealed class MethodChangeTests
     [Fact]
     public void COST133_the_oracle_of_the_property_gives_the_worked_cases()
     {
-        // The late cost's own money, 10.00, in the ruling's cases 1 to 5 and 7 to 10.
+        // The late cost's own money, 10.00, in the ruling's cases 1 to 5 and 7 to 13.
         Booking receipt = new(What.Receipt, Plant, 10m), move = new(What.Move, Plant, 2m, Shop), change = new(What.Change);
         Booking Out(string location, decimal quantity, string account = Adjustment) => new(What.Take, location, quantity, account);
         void Check(bool fifo, (string Key, decimal Money)[] expected, params Booking[] bookings) =>
@@ -364,5 +366,19 @@ public sealed class MethodChangeTests
         Check(true, [(Plant, 10.00m), (Adjustment, 0m)], other, glue, Out(Plant, 100m), change);
         Check(false, [(Plant, 0m), (Adjustment, 10.00m)], glue, other, Out(Plant, 100m), change);
         Check(true, [(Plant, 0m), (Adjustment, 10.00m)], glue, other, Out(Plant, 100m), change);
+
+        // Cases 11 to 13.
+        Check(true, [(Plant, 7.00m), ("lost", 3.00m), ("back", 0m)], receipt, Out(Plant, 4m, "back"), Out(Plant, 3m, "lost"), new(What.Undo, Of: 1), change);
+        Check(
+            true, [(Plant, 0m), (Shop, 1.00m), (Wip, 8.00m), (Adjustment, 1.00m)],
+            receipt, new(What.Other, Plant, 10m), new(What.Move, Plant, 8m, Shop), new(What.Move, Plant, 4m, Shop), Out(Shop, 8m, Wip), Out(Shop, 2m), change);
+        Check(
+            false, [(Plant, 7.00m), (Shop, 0m), (Adjustment, 3.00m)],
+            receipt, new(What.Move, Plant, 4m, Shop), change, Out(Shop, 3m), new(What.Other, Shop, 3m), new(What.Undo, Of: 1));
+
+        // #923, point 7: sent back before the change, with the late cost after that, a transfer has no share.
+        Check(
+            false, [(Plant, 10.00m), (Shop, 0m), (Adjustment, 0m)],
+            receipt, new(What.Other, Shop, 10m), new(What.Move, Plant, 2m, Shop), Out(Shop, 6m), new(What.Undo, Of: 2), change);
     }
 }

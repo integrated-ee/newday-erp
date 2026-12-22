@@ -54,12 +54,21 @@ public sealed class MethodChangePropertyTests(ITestOutputHelper output)
 
     private static readonly (int, Op)[] Any =
     [
-        (4, Op.ToShop), (2, Op.ToStore), (3, Op.Issue), (3, Op.PlantIssue), (2, Op.Ship), (2, Op.Consume), (1, Op.Receive), (1, Op.PlantReceive), (2, Op.Back), (1, Op.MoveBack),
+        (4, Op.ToShop), (2, Op.ToStore), (3, Op.Issue), (3, Op.PlantIssue), (2, Op.Ship), (2, Op.Consume), (1, Op.Receive), (1, Op.PlantReceive), (3, Op.Back), (3, Op.MoveBack),
         (2, Op.Freight), (1, Op.Credit), (2, Op.Stop), (2, Op.Start),
     ];
 
+    /// <summary>Cases 11 and 12 in every form: other goods at PLANT, two transfers to SHOP, several takings of both, some of them brought back.</summary>
+    private static readonly Gen<Step[]> TwoTransfers = Gen.Select(
+        Some(0, 1, (1, Op.PlantReceive)),
+        Some(1, 3, (2, Op.PlantIssue), (3, Op.ToShop)),
+        Some(2, 2, (1, Op.ToShop)),
+        Some(2, 4, (3, Op.Issue), (2, Op.Consume), (2, Op.Ship), (1, Op.ToShop), (1, Op.ToStore)),
+        Some(1, 3, (5, Op.Back), (1, Op.MoveBack), (2, Op.Issue)),
+        (other, first, two, leave, back) => (Step[])[.. other, .. first, .. two, .. leave, .. back]);
+
     internal static readonly Gen<History> AnyHistory = Gen.Select(
-        Gen.Bool, Some(2, 8, Any), Some(0, 5, Any), Gen.Int[0, 999], Some(0, 4, Any),
+        Gen.Bool, Gen.Frequency((3, Some(2, 8, Any)), (2, TwoTransfers)), Some(0, 5, Any), Gen.Int[0, 999], Some(0, 4, Any),
         (fifo, before, after, freight, last) => new History(fifo, before, [.. after, new Step(Op.Freight, freight), .. last]));
 
     internal static string Text(History x) =>
@@ -247,7 +256,7 @@ public sealed class MethodChangePropertyTests(ITestOutputHelper output)
     /// <summary>What the freight at <paramref name="place"/> added to each balance is what the rule says. Returns what went to accounts.</summary>
     private static decimal AssertTheRule(ManufacturingHarness with, List<Line> lines, int place, bool fifoOpening)
     {
-        Booking[] all = [new(What.Receipt, Plant, 10m), .. lines.Select(l => l.Meaning).OfType<Booking>()];
+        var all = Meanings(lines);
         var amount = ((NewDay.Modules.Purchasing.PostPurchaseInvoice)lines[place].Command!).Lines.Single().UnitPrice;
         var expected = Spread(all, amount, 1 + lines.Take(place).Count(l => l.Meaning is not null), fifoOpening);
         Assert.InRange(expected.Values.Sum(), amount - 0.0001m, amount + 0.0001m);
@@ -257,38 +266,40 @@ public sealed class MethodChangePropertyTests(ITestOutputHelper output)
         return expected.GetValueOrDefault(Adjustment) + expected.GetValueOrDefault(Cogs) + expected.GetValueOrDefault(Wip);
     }
 
-    /// <summary>
-    /// The ruling does not say how these mix, so only the other checks hold for them: a transfer sent back takes the late part of its
-    /// own line; and with the opening value <c>fifo</c>, goods that came back before the change count as new arrivals, and two
-    /// arrivals at one location could name the same taking.
-    /// </summary>
-    private static bool OracleKnows(List<Line> lines, bool fifo)
+    private static Booking[] Meanings(List<Line> lines) => [new(What.Receipt, Plant, 10m), .. lines.Select(l => l.Meaning).OfType<Booking>()];
+
+    /// <summary>The mixes with a ruling of their own (cases 11 to 13): goods back before a change at the FIFO value, two transfers to one location before it, a transfer sent back.</summary>
+    private static (bool Back, bool Two, bool Sent) Mixes(Booking[] all, bool fifo)
     {
-        Booking[] all = [new(What.Receipt, Plant, 10m), .. lines.Select(l => l.Meaning).OfType<Booking>()];
-        var change = Array.FindIndex(all, b => b.What == What.Change);
-        return !all.Any(b => b.What == What.Undo && all[b.Of].What == What.Move)
-            && (!fifo || (!all[..change].Any(b => b.What == What.Undo) && all[..change].Where(b => b.What == What.Move).GroupBy(b => b.To).All(g => g.Count() == 1)));
+        var before = all[..Array.FindIndex(all, b => b.What == What.Change)];
+        return (
+            fifo && before.Any(b => b.What == What.Undo && all[b.Of].What == What.Take),
+            fifo && before.Where(b => b.What == What.Move).GroupBy(b => b.To).Any(g => g.Count() > 1),
+            all.Any(b => b.What == What.Undo && all[b.Of].What == What.Move));
     }
 
     [Fact]
     public void Property_a_late_cost_before_a_carrying_change_goes_where_the_same_oracle_says()
     {
         // [PROPERTY] COST133: #923's rule and the change's layer, by the same oracle. It held before #932, so it also checks the oracle.
-        var (known, left) = (0, 0);
+        var (known, left, sent) = (0, 0, 0);
         AnyHistory.Sample(
             history =>
             {
                 var (h, lines) = Book(history with { FifoOpening = false, Before = [.. history.Before, .. history.After.Where(s => s.Op == Op.Freight).Take(1)] });
-                if (LastFreight(lines, afterChange: false) is >= 0 and var place && OracleKnows(lines, fifo: false))
+                if (LastFreight(lines, afterChange: false) is >= 0 and var place)
                 {
                     known++;
                     left += AssertTheRule(h, lines, place, fifoOpening: false) > 0m ? 1 : 0;
+                    sent += Mixes(Meanings(lines), fifo: false).Sent ? 1 : 0;
                 }
             },
             iter: Histories,
             threads: 1,
             print: Text);
-        Assert.True(known >= Histories / 3 && left >= Histories / 6, $"The rule was calculated in {known} of {Histories} histories, in {left} of them goods had left.");
+        var text = $"The rule was calculated in {known} of {Histories} histories; in {left} of them goods had left, in {sent} a transfer was sent back.";
+        output.WriteLine(text);
+        Assert.True(known >= Histories / 3 && left >= Histories / 6 && sent >= Histories / 20, text);
     }
 
     [Fact]
@@ -300,7 +311,7 @@ public sealed class MethodChangePropertyTests(ITestOutputHelper output)
         // (2) the last freight after the change adds to each location and account what the oracle, written from the rule, says;
         // (3) a carrying change: booked just before the change or just after it, the same freight gives the same balances apart from
         //     some cents.
-        var (known, swapped, left) = (0, 0, 0);
+        var (known, swapped, left, back, two, sent) = (0, 0, 0, 0, 0, 0);
         await AnyHistory.SampleAsync(
             async history =>
             {
@@ -316,11 +327,10 @@ public sealed class MethodChangePropertyTests(ITestOutputHelper output)
                     return;
                 }
 
-                if (OracleKnows(lines, history.FifoOpening))
-                {
-                    known++;
-                    left += AssertTheRule(never, lines, last, history.FifoOpening) > 0m ? 1 : 0;
-                }
+                known++;
+                left += AssertTheRule(never, lines, last, history.FifoOpening) > 0m ? 1 : 0;
+                var mixes = Mixes(Meanings(lines), history.FifoOpening);
+                (back, two, sent) = (back + (mixes.Back ? 1 : 0), two + (mixes.Two ? 1 : 0), sent + (mixes.Sent ? 1 : 0));
 
                 if (!history.FifoOpening)
                 {
@@ -343,8 +353,11 @@ public sealed class MethodChangePropertyTests(ITestOutputHelper output)
             threads: 1,
             print: Text);
 
-        output.WriteLine($"Of {Histories} histories the rule was calculated in {known}, in {left} of them goods had left; the freight was moved before the change in {swapped}.");
-        Assert.True(known >= Histories / 3, $"The rule was calculated in only {known} of {Histories} histories.");
+        var text = $"Of {Histories} histories the rule was calculated in {known}, in {left} of them goods had left; the freight was moved before the change in {swapped}. "
+            + $"With a FIFO opening goods had come back before it in {back} and two transfers went to one location in {two}; in {sent} a transfer was sent back.";
+        output.WriteLine(text);
+        Assert.True(back > 0 && two >= Histories / 20 && sent >= Histories / 20, text);
+        Assert.True(known >= Histories / 2, $"The rule was calculated in only {known} of {Histories} histories.");
         Assert.True(left >= Histories / 6, $"Goods had left in only {left} of {Histories} histories.");
         Assert.True(swapped >= Histories / 6, $"Only {swapped} of {Histories} histories had a carrying change and a freight after it.");
     }
