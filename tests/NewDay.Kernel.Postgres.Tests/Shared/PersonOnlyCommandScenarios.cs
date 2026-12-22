@@ -370,6 +370,36 @@ public abstract class PersonOnlyCommandScenarios(IKernelFactory factory, PolicyC
     }
 
     [Fact]
+    public async Task An_approver_without_a_sign_in_time_is_refused_with_the_commands_code_and_the_approval_stays_pending()
+    {
+        // [SCENARIO] The orchestrator's answer 3 on #813: a signed-in person asks; a person whose sign-in time is not known
+        // approves. The declared command the approval runs is refused with its own code, in simulate and execute alike; the
+        // approval stays pending and nothing is written. A person signed in can still approve it afterwards.
+        await using var kernel = await StartAsync();
+        await kernel.SetPolicyAsync(Rule("approve", ActorKind.Person, "person-only-test.file", AutonomyLevel.ApprovalRequired));
+        var asked = await kernel.Kernel.ExecuteAsync(Ann, CommandPlan.Of(new FileThing(Id(), "a")), Ct);
+        var approvalId = asked.Policy?.ApprovalId ?? throw new Xunit.Sdk.XunitException("The request must wait for approval: " + Canon.Json(asked.Errors));
+        var unsigned = Ben with { SignedInAt = null };
+        var approve = CommandPlan.Of(new ApproveApproval(Id(), approvalId));
+
+        var simulated = await kernel.Kernel.SimulateAsync(unsigned, approve, Ct);
+        var executed = await kernel.Kernel.ExecuteAsync(unsigned, approve, Ct);
+
+        Assert.False(executed.Committed);
+        var error = Assert.Single(executed.Errors);
+        Assert.Equal((PersonRequired, PersonRule), (error.Code, error.Rule));
+        Assert.Equal(Canon.Json(executed.Errors), Canon.Json(simulated.Errors));
+        Assert.Equal(ApprovalStatus.Pending, (await kernel.StateAsync<ApprovalState>(Approvals.Stream(Ctx.Company, approvalId)))?.Status);
+        Assert.Empty(await kernel.EventsOfAsync<ApprovalApproved>());
+        Assert.Null(await kernel.StateAsync<PersonOnlyThingDone>(Thing("a")));
+
+        var approved = await ApproveAsync(kernel, Ben, approvalId);
+
+        Assert.True(approved.Committed && approved.Succeeded, Canon.Json(approved.Errors));
+        Assert.Equal(new PersonOnlyThingDone("a", Follow.File, 0, ""), await kernel.StateAsync<PersonOnlyThingDone>(Thing("a")));
+    }
+
+    [Fact]
     public async Task An_agents_request_for_an_ordinary_command_does_not_carry_the_flag()
     {
         // The flag says who asked; an agent never asks as a signed-in person.
