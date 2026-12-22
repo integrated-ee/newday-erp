@@ -9,8 +9,9 @@ namespace NewDay.Contracts.Tests;
 /// docs/specs/standard-reports.md section 3 ("Reads", "Errors") and "API and MCP parity" for the VAT reconciliation (#95,
 /// increment F): the shipped distribution generates one contract from the C# records — the route
 /// <c>GET /vat/reconciliation/{returnCode}?from&amp;to</c> with its typed refusals, the read tool
-/// <c>get_vat_reconciliation</c>, an answer with exactly the spec's members, and both new refusals' texts. That the
-/// checked-in files equal the generated ones is <see cref="ContractDriftTests"/>. No Docker.
+/// <c>get_vat_reconciliation</c>, an answer with exactly the spec's members, both new refusals' texts, and the texts of the
+/// warnings that say why a report does not reconcile (SRE9). That the checked-in files equal the generated ones is
+/// <see cref="ContractDriftTests"/>. No Docker.
 /// </summary>
 public sealed class VatReconciliationContractTests
 {
@@ -153,5 +154,32 @@ public sealed class VatReconciliationContractTests
         Assert.False(string.IsNullOrWhiteSpace(Str(message["en"])), $"{code} has no English text.");
         Assert.False(string.IsNullOrWhiteSpace(Str(message["et"])), $"{code} has no Estonian text.");
         Assert.NotEqual(Str(message["en"]), Str(message["et"]));
+    }
+
+    [Theory]
+    [InlineData(
+        "vat.reconciliation-no-period",
+        "No period of this return starts in the range, so nothing was compared.",
+        "Ükski selle deklaratsiooni periood ei alga selles vahemikus, seega ei võrreldud midagi.",
+        "Choose a range that holds the first day of a period.",
+        "Vali vahemik, millesse jääb mõne perioodi esimene päev.")]
+    [InlineData(
+        "vat.reconciliation-no-checks",
+        "This return has no checks against the tax accounts, so nothing was compared.",
+        "Sellel deklaratsioonil pole kontrolle, mis võrdleksid seda maksukontodega, seega ei võrreldud midagi.",
+        null,
+        null)]
+    [InlineData(
+        "vat.reconciliation-filed-differs",
+        "The {returnCode} return filed for the period from {periodStart:date} differs from what the books declare now.",
+        "Perioodi kohta alates {periodStart:date} esitatud deklaratsioon {returnCode} erineb sellest, mis raamatupidamise järgi praegu deklareeritaks.",
+        "Amend the return for this period.",
+        "Esita selle perioodi kohta parandusdeklaratsioon.")]
+    public void SRE9_each_new_warning_has_the_texts_of_the_spec(string code, string en, string et, string? nextEn, string? nextEt)
+    {
+        var texts = Obj(Shipped.Value.ToUiMetadata()["messages"]?["errors"]?[code], $"messages.errors.{code}");
+
+        Assert.Equal((en, et), (Str(texts["message"]?["en"]), Str(texts["message"]?["et"])));
+        Assert.Equal((nextEn, nextEt), (texts["nextStep"]?["en"]?.GetValue<string>(), texts["nextStep"]?["et"]?.GetValue<string>()));
     }
 }

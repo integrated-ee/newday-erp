@@ -112,7 +112,8 @@ public sealed class VatReconciliationReadTests
     [Fact]
     public async Task SR64_over_the_cap_the_ledger_figures_are_unknown_and_the_rest_stays()
     {
-        // [SCENARIO] SR64: the cap set to 1 line. Unknown is null, never 0; November now reconciles.
+        // [SCENARIO] SR64: the cap set to 1 line. Unknown is null, never 0; November's checks now reconcile, the report does
+        // not (SRE9).
         var kernel = await BooksAsync();
 
         Assert.Equal(WithoutLedger(), Rendered.Of(await Sr60Async(Capped(kernel, 1))));
@@ -140,7 +141,7 @@ public sealed class VatReconciliationReadTests
         Rendered.Total(Input, 120.00m, 120.00m, 120.00m, null),
         Rendered.Accounts(Output, OutputAccounts, -1m, 0.00m, null, null, 490.00m, null, null),
         Rendered.Accounts(Input, InputAccounts, 1m, 0.00m, null, null, 0.00m, null, null),
-        Rendered.Reconciles(true),
+        Rendered.Reconciles(false),
         Rendered.Unavailable,
     ];
 

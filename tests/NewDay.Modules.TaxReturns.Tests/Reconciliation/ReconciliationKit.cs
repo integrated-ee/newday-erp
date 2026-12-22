@@ -69,10 +69,38 @@ public static class Rendered
 
     public static string Reconciles(bool reconciles) => $"reconciles {B(reconciles)}";
 
-    /// <summary>The one warning the read has: <c>vat.reconciliation-unavailable</c>.</summary>
+    // The reasons a report does not reconcile that no check's row shows (spec SRE9), in the order they are named.
+
+    /// <summary>No period of the return starts in the range.</summary>
+    public static string NoPeriod => Warning("vat.reconciliation-no-period", "periods", "range-has-period");
+
+    /// <summary>The return has no checks.</summary>
+    public static string NoChecks => Warning("vat.reconciliation-no-checks", "reconciliation", "return-has-checks");
+
+    /// <summary>The ledger scan is over the cap.</summary>
     public static string Unavailable => Warning("vat.reconciliation-unavailable", "reconciliation", "ledger-readable");
 
+    /// <summary>The filed period at <paramref name="index"/> in the answer has late documents.</summary>
+    public static string AmendmentPending(int index) => Warning("vat.amendment-pending", $"periods[{index}]", "tax-return-amended");
+
+    /// <summary>The filed period at <paramref name="index"/> in the answer has no late document, and would be filed otherwise now.</summary>
+    public static string FiledDiffers(int index) => Warning("vat.reconciliation-filed-differs", $"periods[{index}]", "filed-equals-declared");
+
     public static string Warning(string code, string? field, string? rule) => $"warning {code} ({field}, {rule})";
+
+    public static string Of(TypedError warning) => Warning(warning.Code, warning.Field, warning.Rule);
+
+    /// <summary>A warning's values and the command it suggests, e.g. <c>count=1 returnCode=TMON, suggests vat.amend-return</c>.</summary>
+    public static string Details(TypedError warning) =>
+        string.Join(" ", (warning.Args ?? new Dictionary<string, string>()).OrderBy(a => a.Key, StringComparer.Ordinal).Select(a => $"{a.Key}={a.Value}"))
+        + $", suggests {warning.Suggestion?.Command ?? "nothing"}";
+
+    /// <summary>The <see cref="Details"/> of <c>vat.amendment-pending</c>: how many documents came late into which period.</summary>
+    public static string LateDocuments(string returnCode, DateOnly periodStart, int count) =>
+        FormattableString.Invariant($"count={count} periodStart={D(periodStart)} returnCode={returnCode}, suggests vat.amend-return");
+
+    /// <summary>The <see cref="Details"/> of <c>vat.reconciliation-filed-differs</c>.</summary>
+    public static string OtherwiseNow(string returnCode, DateOnly periodStart) => $"periodStart={D(periodStart)} returnCode={returnCode}, suggests vat.amend-return";
 
     public static string Of(VatReconciliationCheckRow c) =>
         Check(c.Code, c.Declared, c.Filed, c.Booked, c.Ledger, c.BoxDifference, c.LedgerDifference, c.Allowance, c.Reconciles);
@@ -92,7 +120,7 @@ public static class Rendered
         .. r.Totals.Select(Of),
         .. r.Accounts.Select(Of),
         Reconciles(r.Reconciles),
-        .. r.Warnings.Select(w => Warning(w.Code, w.Field, w.Rule)),
+        .. r.Warnings.Select(Of),
     ];
 
     /// <summary>
@@ -118,6 +146,40 @@ public static class Rendered
                 c.Reconciles)),
         ];
     }
+}
+
+/// <summary>
+/// What the report's own <c>reconciles</c> and its warnings must be (spec section 5 and SRE9), from what
+/// <c>get_tax_period</c> answers for each period of the range.
+/// </summary>
+public static class ReportOracle
+{
+    /// <summary>
+    /// A filed period needs an amendment when it has late documents or its return would be filed otherwise now. Its next
+    /// step does not say so while a filing waits for the channel's answer, and a period without a counting filing is open.
+    /// </summary>
+    public static bool NeedsAmendment(TaxPeriodDetail page) =>
+        page.Status != TaxPeriodStatus.Open && (page.LateDocuments.Count > 0 || page.Preview.Difference is { } d && d.Boxes.Count + d.Annexes.Count > 0);
+
+    /// <summary>The report's last lines as <see cref="Rendered"/> writes them: whether it reconciles, and its warnings in order.</summary>
+    /// <param name="pages">The period pages of the range, oldest first.</param>
+    /// <param name="ledgerRead">Whether the range's own scan is within the cap.</param>
+    public static string[] Verdict(IReadOnlyList<TaxPeriodDetail> pages, bool ledgerRead = true)
+    {
+        var checks = pages.SelectMany(p => p.Preview.Reconciliation).ToArray();
+        string[] warnings =
+        [
+            .. pages.Count == 0 ? [Rendered.NoPeriod] : checks.Length == 0 ? [Rendered.NoChecks] : ledgerRead ? Array.Empty<string>() : [Rendered.Unavailable],
+            .. pages.Select((page, i) => (page, i)).Where(p => NeedsAmendment(p.page)).Select(p => p.page.LateDocuments.Count > 0 ? Rendered.AmendmentPending(p.i) : Rendered.FiledDiffers(p.i)),
+        ];
+        return [Rendered.Reconciles(warnings.Length == 0 && checks.All(c => c.Reconciles)), .. warnings];
+    }
+
+    /// <summary>The <see cref="Rendered.Details"/> of the warnings about filed periods, in order.</summary>
+    /// <param name="returnCode">The return.</param>
+    /// <param name="pages">The period pages of the range, oldest first.</param>
+    public static string[] AmendmentDetails(string returnCode, IEnumerable<TaxPeriodDetail> pages) =>
+        [.. pages.Where(NeedsAmendment).Select(p => p.LateDocuments.Count > 0 ? Rendered.LateDocuments(returnCode, p.Start, p.LateDocuments.Count) : Rendered.OtherwiseNow(returnCode, p.Start))];
 }
 
 /// <summary>Runs commands and reads on either kernel, in the default tenant.</summary>

@@ -63,7 +63,7 @@ public sealed class RangeReconciliationErratumTests
         var report = await new TaxReturnReader(kernel.Catalog, Scope(kernel, Today, explain: journal), new TaxReturnReadOptions { MaxLedgerLines = 0 })
             .ReconciliationAsync(Monthly, Day(3, 2), Day(3, 31), Ct);
 
-        Assert.Equal([Rendered.Reconciles(true)], Rendered.Of(report));
+        Assert.Equal([Rendered.Reconciles(false), Rendered.NoPeriod], Rendered.Of(report)); // SRE9
         Assert.Equal((Monthly, Day(3, 2), Day(3, 31)), (report.ReturnCode, report.From, report.To));
         Assert.Equal("Test return TMON", report.ReturnLabels["en"]);
         Assert.Empty(journal.Batches);

@@ -23,7 +23,8 @@ namespace NewDay.Modules.TaxReturns.Tests.Reconciliation;
 /// </summary>
 /// <remarks>
 /// Every run also holds <see cref="Anchors"/>, so the cases the invariants are about (decision 9's lines outside a period's
-/// own year, a settlement outside its period, a reversed settlement) are in every run, not only when the mix reaches them.
+/// own year, a settlement outside its period, a reversed settlement, a filed month with a late sale) are in every run, not
+/// only when the mix reaches them.
 /// </remarks>
 public sealed class RangeReconciliationPropertyTests
 {
@@ -57,7 +58,7 @@ public sealed class RangeReconciliationPropertyTests
 
     /// <summary>
     /// The first steps of a period's life: its filing, sometimes the closing of the month it settles in, the channel's answer
-    /// (refused by hand-filed ones), a late sale, the amendment and the answer to that.
+    /// (refused by hand-filed ones), a late sale (sometimes before that answer), the amendment and the answer to that.
     /// </summary>
     private static readonly Gen<Command[]> FilingGen =
         Gen.Select(Gen.Guid.Array[6], Gen.OneOf(Monthly, Monthly, Versioned, Quarterly), Gen.Int[0, 9], Gen.Int[0, 3], Gen.OneOf(Outcomes).Array[2], Gen.Int[1, 6], (ids, code, period, how, outcomes, steps) =>
@@ -67,12 +68,12 @@ public sealed class RangeReconciliationPropertyTests
             var channel = how == 0 ? null : Wire;
             Command Answer(int filing) => new RecordTaxFilingResult(
                 ids[filing], code, start, filing, outcomes[filing - 1], outcomes[filing - 1] == TaxFilingOutcome.Accepted ? "R-1" : null, outcomes[filing - 1] == TaxFilingOutcome.Accepted ? null : ["x"]);
+            Command late = Sold(end.AddDays(9), 77.70m, end.AddDays(-9), id: ids[4]);
             Command[] life =
             [
                 new FileTaxReturn(ids[0], code, start, channel),
                 .. how == 1 ? new Command[] { new ClosePeriod(ids[3], new DateOnly(end.Year, end.Month, 1)) } : [],
-                Answer(1),
-                Sold(end.AddDays(9), 77.70m, end.AddDays(-9), id: ids[4]),
+                .. how == 2 ? new[] { late, Answer(1) } : [Answer(1), late],
                 new AmendTaxReturn(ids[5], code, start, channel),
                 Answer(2),
             ];
@@ -128,6 +129,9 @@ public sealed class RangeReconciliationPropertyTests
         Sold(Day(3, 10), 200m),
         File(Monthly, Day(3, 1), Wire),
         new RecordTaxFilingResult(Id(), Monthly, Day(3, 1), 1, TaxFilingOutcome.Rejected, null, ["x"]), // settled and reversed on 31 March
+        Sold(Day(6, 10), 300m),
+        File(Monthly, Day(6, 1)),
+        Sold(Day(7, 9), 77.70m, Day(6, 21)), // late for June, which therefore needs an amendment
     ];
 
     [Fact]
@@ -163,12 +167,12 @@ public sealed class RangeReconciliationPropertyTests
         var reader = Reader(kernel);
         var report = Wait(reader.ReconciliationAsync(read.ReturnCode, read.From, read.To, Ct));
 
-        // [INVARIANT] The range holds exactly its periods; nothing is left out, so there is no warning.
+        // [INVARIANT] The range holds exactly its periods.
         Assert.Equal(read.Starts, Starts(report));
-        Assert.Empty(report.Warnings);
 
         // [INVARIANT] Each period's figures equal get_tax_period's.
-        Assert.Equal(Wait(PagesAsync(reader, report)), report.Periods.SelectMany(Rendered.Of));
+        TaxPeriodDetail[] pages = [.. read.Starts.Select(start => Wait(reader.PeriodAsync(read.ReturnCode, start, Ct)))];
+        Assert.Equal(pages.SelectMany(Rendered.Of), report.Periods.SelectMany(Rendered.Of));
 
         // Only the tax returns module numbers an entry {return}-{month}-{filing}: the documents and entries here do not.
         Line[] lines =
@@ -218,8 +222,11 @@ public sealed class RangeReconciliationPropertyTests
         // [INVARIANT] A period without a counting filing, and only such a period, is open and has nothing filed.
         Assert.All(report.Periods, p => Assert.All(p.Checks, c => Assert.Equal(p.Status == TaxPeriodStatus.Open, c.Filed is null)));
 
-        // [INVARIANT] The report reconciles when every check of every period does.
-        Assert.Equal(report.Periods.All(p => p.Checks.All(c => c.Reconciles)), report.Reconciles);
+        // [INVARIANT] SRE9: the report reconciles when every check of every period does and no filed period needs an amendment.
+        // Each period that needs one has its warning, and there is no other: the ledger was read, and there are checks.
+        string[] verdict = [Rendered.Reconciles(report.Reconciles), .. report.Warnings.Select(Rendered.Of)];
+        Assert.Equal(ReportOracle.Verdict(pages), verdict);
+        Assert.Equal(ReportOracle.AmendmentDetails(read.ReturnCode, pages), report.Warnings.Select(Rendered.Details));
 
         // [INVARIANT] SR126: the same result twice, and over the books a replay of the log rebuilds. Reads write nothing.
         Assert.Equal(Json(report), Json(Wait(reader.ReconciliationAsync(read.ReturnCode, read.From, read.To, Ct))));

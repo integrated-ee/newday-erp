@@ -127,22 +127,21 @@ public sealed class RangeReconciliationTests
     [InlineData("2025-01-01", "2026-02-28")] // before the definition's first period
     public async Task A_range_in_which_no_period_starts_has_no_periods_and_is_not_refused(string from, string to)
     {
+        // SRE3 as SRE9 changed it: nothing was compared, so the report does not say that it reconciles.
         var report = await ReadAsync(await KernelAsync(Sold(Day(3, 10), 1000m)), Monthly, Date(from), Date(to));
 
-        Assert.Empty(report.Periods);
-        Assert.Empty(report.Warnings);
-        Assert.True(report.Reconciles, "No check fails when there is none.");
+        Assert.Equal([Rendered.Reconciles(false), Rendered.NoPeriod], Rendered.Of(report));
     }
 
     [Fact]
     public async Task A_return_without_a_settlement_setup_has_its_periods_and_nothing_to_check()
     {
-        // vat-returns-web §4: such a return "has no checks and no warnings".
+        // vat-returns-web §4: its period page has no checks. SRE9: so nothing was compared here either.
         var kernel = await KernelAsync(Sold(Day(3, 10), 1000m), OutputEntry(Day(3, 20), 5m));
 
         var report = await ReadAsync(kernel, Unchecked, March, April);
 
-        Assert.Equal([Open(March), Open(April), Rendered.Reconciles(true)], Rendered.Of(report));
+        Assert.Equal([Open(March), Open(April), Rendered.Reconciles(false), Rendered.NoChecks], Rendered.Of(report));
     }
 
     [Fact]
@@ -238,7 +237,8 @@ public sealed class RangeReconciliationTests
                 Rendered.Total(In, 0m, 0m, 0m, 0m),
                 OutRow(0m, 480m, -240m, 240m, 480m, 0m),
                 InRow(0m, 0m, 0m, 0m, 0m, 0m),
-                Rendered.Reconciles(true),
+                Rendered.Reconciles(false), // SRE9: every check does, but what was filed is no longer what the books declare
+                Rendered.AmendmentPending(0),
             ],
             Rendered.Of(late));
         Assert.Equal(OutRow(0m, 240m, -240m, 0m, 480m, -240m), Rendered.Of(AccountsOf(marchOnly, Out)));
@@ -247,6 +247,8 @@ public sealed class RangeReconciliationTests
             Rendered.Of(amended.Periods[0]));
         Assert.Equal(OutRow(0m, 480m, -480m, 0m, 480m, 0m), Rendered.Of(AccountsOf(amended, Out)));
         Assert.Equal(480m, TotalOf(amended, Out).Filed);
+        Assert.True(amended.Reconciles, "The amendment covers the late sale.");
+        Assert.Empty(amended.Warnings);
     }
 
     [Fact]
@@ -303,6 +305,11 @@ public sealed class RangeReconciliationTests
             [Rendered.Period(March, Day(3, 31), TaxPeriodStatus.Filed, TaxReturnNextStep.Amend), Rendered.Check(Out, 360m, 240m, 360m, 360m, 0m, 0m, 0.02m, true), Nothing(In, filed: 0m)],
             Rendered.Of(Assert.Single(rejected.Periods)));
         Assert.Equal(OutRow(0m, 360m, -240m, 120m, 360m, 0m), Rendered.Of(AccountsOf(rejected, Out)));
+
+        // SRE9: the waiting amendment covers the late sale; once it is refused, the period needs one again.
+        Assert.Equal((true, 0), (pending.Reconciles, pending.Warnings.Count));
+        Assert.Equal((false, Rendered.AmendmentPending(0)), (rejected.Reconciles, Rendered.Of(Assert.Single(rejected.Warnings))));
+        Assert.Equal(Rendered.LateDocuments(Monthly, March, 1), Rendered.Details(rejected.Warnings[0]));
     }
 
     [Fact]
@@ -439,7 +446,8 @@ public sealed class RangeReconciliationTests
         Assert.Equal((4m, false), (Row(atTheCap, March, Out).Ledger, atTheCap.Reconciles));
         Assert.Equal(OutRow(3m, 4m, 0m, 7m, 4m, 0m), Rendered.Of(AccountsOf(atTheCap, Out)));
 
-        // Over it, only what comes from the balances and the documents is left, and the checks compare that.
+        // Over it, only what comes from the balances and the documents is left, and the checks compare that. The report
+        // does not reconcile: nobody looked at the ledger (SRE9).
         Assert.Equal(
             [
                 Open(March), Rendered.Check(Out, 0m, null, 0m, null, 0m, null, 0m, true), Rendered.Check(In, 0m, null, 0m, null, 0m, null, 0m, true),
@@ -449,7 +457,7 @@ public sealed class RangeReconciliationTests
                 Rendered.Total(In, 0m, 0m, 0m, null),
                 OutRow(3m, null, null, 7m, null, null),
                 InRow(0m, null, null, 0m, null, null),
-                Rendered.Reconciles(true),
+                Rendered.Reconciles(false),
                 Rendered.Unavailable,
             ],
             Rendered.Of(overTheCap));
@@ -463,8 +471,9 @@ public sealed class RangeReconciliationTests
     }
 
     [Fact]
-    public async Task Over_the_cap_a_box_difference_beyond_the_allowance_still_does_not_reconcile()
+    public async Task Over_the_cap_a_check_still_compares_declared_and_booked()
     {
+        // The report does not reconcile over the cap whatever its checks say (SRE9), so the rows show what they compared.
         var kernel = await KernelAsync(Sold(Day(6, 10), 100m, category: High), Sold(Day(7, 10), 200m, category: High));
 
         var report = await Reader(kernel, new TaxReturnReadOptions { MaxLedgerLines = 1 }).ReconciliationAsync(Versioned, Day(6, 1), Day(7, 31), Ct);
@@ -472,6 +481,6 @@ public sealed class RangeReconciliationTests
         Assert.Equal(Rendered.Check(Out, 0m, null, 25m, null, -25m, null, 0.01m, false), Rendered.Of(Row(report, Day(6, 1), Out)));
         Assert.Equal(Rendered.Check(Out, 50m, null, 50m, null, 0m, null, 0.01m, true), Rendered.Of(Row(report, Day(7, 1), Out)));
         Assert.False(report.Reconciles);
-        Assert.Equal(Rendered.Unavailable, Rendered.Warning(Assert.Single(report.Warnings).Code, report.Warnings[0].Field, report.Warnings[0].Rule));
+        Assert.Equal(Rendered.Unavailable, Rendered.Of(Assert.Single(report.Warnings)));
     }
 }

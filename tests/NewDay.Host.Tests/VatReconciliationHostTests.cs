@@ -123,7 +123,7 @@ public sealed class VatReconciliationHost : IAsyncLifetime
     }
 
     /// <summary>Runs a command that only a person signed in now may run (setting the first period, filing).</summary>
-    private static async Task ByPersonAsync(PostgresKernel kernel, Command command)
+    internal static async Task ByPersonAsync(PostgresKernel kernel, Command command)
     {
         var context = TestContexts.SignedInNow with { Tenant = new TenantId(DevTenant.TenantId), Company = new CompanyId(Demo) };
         var result = await kernel.ExecuteAsync(context, CommandPlan.Of(command), Ct);
@@ -315,8 +315,9 @@ public sealed class VatReconciliationHostTests(VatReconciliationHost books) : IC
 
         var warning = Obj(Assert.Single(Arr(answer["warnings"])));
         Assert.Equal(("vat.reconciliation-unavailable", "reconciliation", "ledger-readable"), (Str(warning["code"]), Str(warning["field"]), Str(warning["rule"])));
+
+        // Every check reconciles without the ledger. The report's own flag stays false: nobody looked at the ledger (SRE9).
         var expected = Obj(JsonNode.Parse(Sr60));
-        expected["reconciles"] = true;
         foreach (var check in Arr(expected["periods"]).SelectMany(p => Arr(Obj(p)["checks"])).Select(Obj))
         {
             (check["ledger"], check["ledgerDifference"], check["reconciles"]) = (null, null, true);
