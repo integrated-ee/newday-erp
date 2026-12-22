@@ -222,22 +222,21 @@ public abstract class NestedApprovalScenarios(IKernelFactory factory, PolicyCloc
     }
 
     [Fact]
-    public async Task PE87_the_inner_commands_run_within_the_scopes_of_who_asked_for_them_and_who_approves_now()
+    public async Task PE87_the_inner_commands_run_within_the_scopes_of_everyone_who_agreed()
     {
-        // [SCENARIO] PE87 (PE62 through a wrapper): a schedule never keeps a scope that the asker's token or the token of
-        // the person approving now lacks. Whether the wrapper's token narrows it too is an open question, so "c" is not asserted.
+        // [SCENARIO] PE87 (PE62 through wrappers): a schedule keeps only what the tokens of the asker, of both wrappers and of the
+        // person approving now all allow.
         await using var kernel = await StartAsync();
         var arguments = System.Text.Json.JsonElement.Parse("""{"account":"A","amount":10}""");
         var create = new CreateSchedule(Id(), "nightly-pay", "Nightly pay", [new ScheduledStep("pay-test.pay", arguments)], new Recurrence("0 17 * * 1-5", "Europe/Berlin"));
-        var inner = await AskAsync(kernel, Bot with { Scopes = ["schedule.write", "a", "b", "c"] }, create);
-        var outer = await WrapAsync(kernel, Ben with { Scopes = ["schedule.write", "a", "b", "d"] }, inner, "m");
+        var inner = await AskAsync(kernel, Bot with { Scopes = ["schedule.write", "a", "b", "c", "e"] }, create);
+        var outer = await WrapAsync(kernel, Ben with { Scopes = ["schedule.write", "a", "b", "d", "e"] }, inner, "m");
+        outer = await WrapAsync(kernel, Dora with { Scopes = ["schedule.write", "a", "b", "c", "d"] }, outer, "n");
 
-        var approved = await ApproveAsync(kernel, Cy with { Scopes = ["schedule.write", "a", "c", "d"] }, outer);
+        var approved = await ApproveAsync(kernel, Cy with { Scopes = ["schedule.write", "a", "c", "d", "e"] }, outer);
 
         Assert.True(approved.Committed, Canon.Json(approved.Errors));
-        var kept = (await kernel.StateAsync<ScheduleState>(Schedules.Record(Ctx.Company, "nightly-pay")))!.Scopes;
-        Assert.NotNull(kept);
-        Assert.Equal(["a", "schedule.write"], kept.Where(s => s != "c").Order(StringComparer.Ordinal));
+        Assert.Equal(["a", "schedule.write"], (await kernel.StateAsync<ScheduleState>(Schedules.Record(Ctx.Company, "nightly-pay")))!.Scopes!);
     }
 
     // --- Commands only a person signed in now may run (#813, #859), through a nested approval ------------------------------------------

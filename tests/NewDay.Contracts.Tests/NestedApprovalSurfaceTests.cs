@@ -16,8 +16,8 @@ namespace NewDay.Contracts.Tests;
 
 /// <summary>
 /// Spec docs/specs/slice-4/policy-engine.md decision 16, PE74–PE79 and PE-P5 (#921) on the real host: when an approval's plan
-/// approves another approval, the person who approves must be allowed every command that will run, at any depth, with the
-/// rights they have at that moment. The kernel's part is in <c>NestedApprovalScenarios</c>.
+/// approves another approval, the person who approves must be allowed every command that will run, at any depth, and so must
+/// everyone whose plan approves it on the way there, with the rights they have at that moment. The kernel's part is in <c>NestedApprovalScenarios</c>.
 /// </summary>
 public sealed class NestedApprovalSurfaceTests
 {
@@ -29,15 +29,26 @@ public sealed class NestedApprovalSurfaceTests
 
     private const string Issue = "toy.issue-invoice";
 
-    /// <summary>What each person may run now; a test changes it to take a right away. Whoever is not listed may run nothing.</summary>
-    private sealed class Rights : ICommandAccessPolicy
+    /// <summary>
+    /// What each person may run now; a test changes it to take a right away, and whoever is not listed may run everything. It
+    /// answers for the caller and, as the identity store does for a schedule's principal, for a person who is not calling.
+    /// </summary>
+    private sealed class Rights : ICommandAccessPolicy, ISchedulePrincipals
     {
         private readonly Dictionary<string, string[]> _of = new(StringComparer.Ordinal);
 
         public void Give(string person, params string[] commands) => _of[person] = commands;
 
         public TypedError? Check(Caller caller, CommandContract command) =>
-            _of.TryGetValue(caller.Context.Actor.Id, out var allowed) && allowed.Contains(command.Name, StringComparer.Ordinal) ? null : AllowOnlyPolicy.Refusal(command.Name);
+            May(caller.Context.Actor.Id, command.Name) ? null : AllowOnlyPolicy.Refusal(command.Name);
+
+        public Task<AccessDecision> AuthorizeAsync(
+            TenantId tenant, CompanyId company, Actor runAs, Actor? onBehalfOf, string contractName, CancellationToken cancellationToken = default) =>
+            Task.FromResult(May(runAs.Id, contractName)
+                ? AccessDecision.Allow(new CommandContext(tenant, company, runAs, OnBehalfOf: onBehalfOf))
+                : AccessDecision.Deny(AccessDenial.Forbidden, AllowOnlyPolicy.Refusal(contractName)));
+
+        private bool May(string person, string command) => !_of.TryGetValue(person, out var allowed) || allowed.Contains(command, StringComparer.Ordinal);
     }
 
     private sealed record Started(WebApplication App, HttpClient Client, InMemoryKernel Kernel, Rights Rights, Action<string> SignIn) : IAsyncDisposable
@@ -74,6 +85,7 @@ public sealed class NestedApprovalSurfaceTests
         builder.WebHost.UseTestServer();
         builder.Services.AddSingleton<IKernel>(kernel);
         builder.Services.AddSingleton<ICommandAccessPolicy>(rights);
+        builder.Services.AddSingleton<ISchedulePrincipals>(rights);
         builder.Services.AddSingleton<ICallerContext>(new FakeCallerContext(_ => new Caller(Person(signedIn), FakeCallerContext.Scopes("toy.accounting", "approval.decide"))));
         var app = builder.Build();
         app.MapNewDay();
@@ -147,7 +159,7 @@ public sealed class NestedApprovalSurfaceTests
     private static int Count(Started s, string contract) => s.Kernel.Log.Count(e => e.ContractName == contract);
 
     [Fact]
-    public async Task PE74_a_right_the_approver_lacks_is_not_lent_by_whoever_wrapped_the_approval()
+    public async Task PE74_the_approver_and_whoever_wrapped_the_approval_both_need_the_right_when_it_is_approved()
     {
         // [SCENARIO] PE74, the issue's X and Y. A deposit waits. X, who may deposit, sends one plan over REST: approve it, and open
         // an account; the plan waits as a whole. X loses the right. Y, who never had it, approves X's plan.
@@ -174,8 +186,12 @@ public sealed class NestedApprovalSurfaceTests
         Assert.Equal(ApprovalStatus.Pending, Status(s, waiting));
         Assert.Equal(0, Count(s, "toy.deposited"));
 
-        // Decided when approving, with the rights of that moment: given the right, Y approves the same plan.
+        // Y's right alone is not enough: the plan approves the deposit in X's name, and X may not deposit any more.
         s.Rights.Give("y", Approve, Open, DepositMoney);
+        Lacks((await RefusedAsync(s, "y", wrapped, HttpStatusCode.Forbidden)).Errors, DepositMoney);
+
+        // Decided when approving, with the rights of that moment: once both have it, Y approves the same plan.
+        s.Rights.Give("x", Approve, Open, DepositMoney);
         await ApprovedAsync(s, "y", wrapped);
         Assert.Equal(ApprovalStatus.Approved, Status(s, waiting));
         Assert.Equal(1, Count(s, "toy.deposited"));
@@ -221,6 +237,38 @@ public sealed class NestedApprovalSurfaceTests
         s.Rights.Give("y", Approve, Open, DepositMoney);
         await ApprovedAsync(s, "y", approval);
         Assert.Equal((1, wrappers + 1), (Count(s, "toy.deposited"), Count(s, "toy.account-opened")));
+    }
+
+    [Theory]
+    [InlineData(1)]
+    [InlineData(2)]
+    [InlineData(3)]
+    public async Task PE75a_a_wrapper_at_any_level_who_lost_the_right_refuses_it_for_an_approver_who_has_it(int lost)
+    {
+        // [SCENARIO] PE75a: three wrappers; one of them may not deposit now.
+        await using var s = await StartAsync();
+        var approval = Ask(s, Person("asker"), NewDeposit());
+        for (var i = 1; i <= 3; i++)
+        {
+            approval = Ask(s, Person("wrapper-" + i), new ApproveApproval(Guid.NewGuid(), approval), NewAccount());
+        }
+
+        s.Rights.Give("y", Approve, Open, DepositMoney);
+        s.Rights.Give("wrapper-" + lost, Approve, Open);
+
+        Lacks((await RefusedAsync(s, "y", approval, HttpStatusCode.Forbidden)).Errors, DepositMoney);
+
+        s.Rights.Give("wrapper-" + lost, Approve, DepositMoney);
+        if (lost > 1)
+        {
+            // The accounts of the levels inside theirs are theirs to answer for too.
+            Lacks((await RefusedAsync(s, "y", approval, HttpStatusCode.Forbidden)).Errors, Open);
+            s.Rights.Give("wrapper-" + lost, Approve, DepositMoney, Open);
+        }
+
+        // Wrapper 1 approves the deposit only; their own account is what they asked for, which Y answers for, as for any request.
+        await ApprovedAsync(s, "y", approval);
+        Assert.Equal(1, Count(s, "toy.deposited"));
     }
 
     [Theory]
@@ -351,56 +399,75 @@ public sealed class NestedApprovalSurfaceTests
 
     // --- PE-P5 ---------------------------------------------------------------------------------------------------------------------------
 
-    /// <summary>One approval of a random tree: its own commands, and before which of them it approves how many of the approvals still loose.</summary>
-    private sealed record Level(string[] Own, int Takes, int At);
+    /// <summary>
+    /// One approval of a random tree: its own commands, before which of them it approves how many of the approvals still loose, and
+    /// what the person who asked for it may run now.
+    /// </summary>
+    private sealed record Level(string[] Own, int Takes, int At, bool[] May);
+
+    private static readonly string[] Everything = [Open, DepositMoney, Issue];
+
+    /// <summary>True four times out of five, so that both answers are reached.</summary>
+    private static readonly Gen<bool[]> MayGen = Gen.Int[0, 4].Select(i => i > 0).Array[3];
 
     private static readonly Gen<(Level[] Levels, bool[] May)> TreeGen = Gen.Select(
-        Gen.Select(Gen.Int[0, 2].Select(i => new[] { Open, DepositMoney, Issue }[i]).Array[1, 3], Gen.Int[0, 2], Gen.Int[0, 3], (own, takes, at) => new Level(own, takes, at)).Array[1, 6],
-        Gen.Bool.Array[3]);
+        Gen.Select(Gen.Int[0, 2].Select(i => Everything[i]).Array[1, 3], Gen.Int[0, 2], Gen.Int[0, 3], MayGen, (own, takes, at, may) => new Level(own, takes, at, may)).Array[1, 6],
+        MayGen);
+
+    /// <summary>A command of the tree and the people whose approval it needs: everyone who asked for a plan around its own.</summary>
+    private sealed record Run(string Command, string[] Through);
 
     [Fact]
-    public async Task PE_P5_an_approval_runs_only_when_the_approver_may_run_everything_in_it()
+    public async Task PE_P5_an_approval_runs_only_when_everyone_who_approves_it_may_run_everything_in_it()
     {
         // [INVARIANT] PE-P5: random trees of approvals and random rights. Approving, simulated and executed, is refused naming the
-        // commands that would run and the approver may not run; without any, exactly the tree's commands run, each once.
+        // commands that would run and that the approver or a wrapper around them may not run; without any, exactly the tree's
+        // commands run, each once.
         await using var s = await StartAsync();
-        var (refused, ran, nested) = (0, 0, 0);
+        var (refused, byWrapper, ran, nested) = (0, 0, 0, 0);
         await TreeGen.SampleAsync(async sample =>
         {
-            var loose = new List<(Guid Id, string[] Runs)>();
+            var loose = new List<(Guid Id, Run[] Runs)>();
+            var may = new Dictionary<string, string[]>(StringComparer.Ordinal);
             foreach (var (level, i) in sample.Levels.Select((l, i) => (l, i)))
             {
+                var asker = "asker-" + i;
+                may[asker] = [.. Everything.Where((_, c) => level.May[c])];
+                s.Rights.Give(asker, [Approve, .. may[asker]]);
                 var takes = Math.Min(level.Takes, loose.Count);
                 var taken = loose[^takes..];
                 loose.RemoveRange(loose.Count - takes, takes);
                 var at = Math.Min(level.At, level.Own.Length);
                 Command[] own = [.. level.Own.Select(c => (Command)(c switch { Open => NewAccount(), Issue => NewInvoice(), _ => NewDeposit() }))];
-                var id = Ask(s, Person("asker-" + i), [.. own[..at], .. taken.Select(t => new ApproveApproval(Guid.NewGuid(), t.Id)), .. own[at..]]);
-                loose.Add((id, [.. level.Own[..at], .. taken.SelectMany(t => t.Runs), .. level.Own[at..]]));
+                var id = Ask(s, Person(asker), [.. own[..at], .. taken.Select(t => new ApproveApproval(Guid.NewGuid(), t.Id)), .. own[at..]]);
+                Run[] ownRuns = [.. level.Own.Select(c => new Run(c, []))];
+                loose.Add((id, [.. ownRuns[..at], .. taken.SelectMany(t => t.Runs).Select(run => run with { Through = [.. run.Through, asker] }), .. ownRuns[at..]]));
                 nested += takes;
             }
 
             var (approval, runs) = loose[^1];
-            string[] all = [Open, DepositMoney, Issue];
-            string[] may = [.. all.Where((_, i) => sample.May[i])];
-            s.Rights.Give("y", [Approve, .. may]);
-            string[] missing = [.. runs.Where(c => !may.Contains(c, StringComparer.Ordinal)).Distinct()];
+            may["y"] = [.. Everything.Where((_, c) => sample.May[c])];
+            s.Rights.Give("y", [Approve, .. may["y"]]);
+            string[] missing = [.. runs.Where(run => run.Through.Append("y").Any(p => !may[p].Contains(run.Command, StringComparer.Ordinal))).Select(run => run.Command).Distinct()];
             if (missing.Length > 0)
             {
                 Lacks((await RefusedAsync(s, "y", approval, HttpStatusCode.Forbidden)).Errors, missing);
                 refused++;
+                byWrapper += missing.All(c => may["y"].Contains(c, StringComparer.Ordinal)) ? 1 : 0;
                 return;
             }
 
             var before = s.Kernel.Log.Count;
             await ApprovedAsync(s, "y", approval);
             Assert.Equal(
-                runs.Select(c => c switch { Open => "toy.account-opened", Issue => "toy.invoice-issued", _ => "toy.deposited" }),
+                runs.Select(run => run.Command switch { Open => "toy.account-opened", Issue => "toy.invoice-issued", _ => "toy.deposited" }),
                 s.Kernel.Log.Skip(before).Select(e => e.ContractName).Where(n => n.StartsWith("toy.", StringComparison.Ordinal)));
             ran++;
         }, iter: 150, threads: 1);
 
-        Assert.True(refused > 10 && ran > 10 && nested > 10, $"The samples must reach both answers and nested approvals: {refused} refused, {ran} ran, {nested} nested.");
+        Assert.True(
+            refused > 10 && byWrapper > 3 && ran > 10 && nested > 10,
+            $"The samples must reach every answer and nested approvals: {refused} refused, {byWrapper} of them for a wrapper only, {ran} ran, {nested} nested.");
     }
 }
 
