@@ -1,3 +1,4 @@
+using System.Net;
 using System.Text.Json.Nodes;
 using NewDay.Host.Identity;
 using NewDay.Host.Tests.Identity;
@@ -11,8 +12,9 @@ namespace NewDay.Host.Tests;
 /// <summary>
 /// The VAT reconciliation on the shipped modules, for what changes the books: each test has its own database (needs Docker).
 /// A company that is archived is read as before (docs/specs/company-archive.md CA27, decision 12), and a filed month that no
-/// longer matches the books says so on the wire (docs/specs/standard-reports.md SRE9a). In both: KMD from November 2026, a
-/// sale of 1000.00 in November, November filed by hand, and a sale of 2000.00 in December.
+/// longer matches the books says so on the wire (docs/specs/standard-reports.md SRE9a). The other reads of the same returns
+/// have no limit (SRE11i). In each: KMD from November 2026, a sale of 1000.00 in November, November filed by hand, and a sale
+/// of 2000.00 in December.
 /// </summary>
 public sealed class VatReconciliationOwnBooksTests(Postgres postgres) : IClassFixture<Postgres>
 {
@@ -24,12 +26,17 @@ public sealed class VatReconciliationOwnBooksTests(Postgres postgres) : IClassFi
 
     private static readonly Guid Acme = new("00000000-0000-4000-8000-00000000c0c1");
 
-    private async Task<IdentityTestHost> BooksAsync()
+    /// <summary>
+    /// The books on the shipped modules. <paramref name="reads"/> sets the tax returns module's read options, and leaves the
+    /// background services out, so that the test's own reads are the only ones.
+    /// </summary>
+    private async Task<IdentityTestHost> BooksAsync(string? database = null, TaxReturnReadOptions? reads = null)
     {
         var host = await IdentityTestHost.StartOnDatabaseAsync(
-            await postgres.CreateDatabaseAsync(),
-            modules: [.. global::NewDay.Server.Distribution.Modules()],
-            settings: [FinanceServer.CheckIntervalKey + "=00:00:00", "Storage:BlobRoot=" + System.IO.Path.Combine(System.IO.Path.GetTempPath(), "newday-vat-reconciliation-" + Guid.NewGuid().ToString("N"))]);
+            database ?? await postgres.CreateDatabaseAsync(),
+            modules: [.. global::NewDay.Server.Distribution.Modules().Select(m => reads is not null && m is TaxReturnsModule ? new TaxReturnsModule(reads) : m)],
+            settings: [FinanceServer.CheckIntervalKey + "=00:00:00", "Storage:BlobRoot=" + System.IO.Path.Combine(System.IO.Path.GetTempPath(), "newday-vat-reconciliation-" + Guid.NewGuid().ToString("N"))],
+            services: reads is null ? null : LockedTables.WithoutBackgroundServices);
         try
         {
             var kernel = KernelOf(host);
@@ -100,5 +107,33 @@ public sealed class VatReconciliationOwnBooksTests(Postgres postgres) : IClassFi
         Assert.Equal(("vat.amendment-pending", "periods[0]", "tax-return-amended"), (Str(warning["code"]), Str(warning["field"]), Str(warning["rule"])));
         Assert.Equal(["count=1", "periodStart=2026-11-01", "returnCode=KMD"], Obj(warning["args"]).Select(a => $"{a.Key}={Str(a.Value)}").Order(StringComparer.Ordinal));
         Assert.Equal("vat.amend-return", Str(Obj(warning["suggestion"])["command"]));
+    }
+
+    [Theory]
+    [InlineData("/vat/periods/KMD/2026-11-01")]
+    [InlineData("/vat/periods")]
+    [InlineData("/home/key-figures?asOf=2026-12-31")]
+    public async Task SRE11i_the_period_page_the_period_list_and_the_home_page_do_not_wait_for_a_reconciliation(string path)
+    {
+        // [SCENARIO] SRE11i: the only place is taken and nobody waits for it, so a read that needed one would be refused. The
+        // reads that go to the journal themselves are answered once it is unlocked.
+        const string name = "busy-other-reads";
+        var database = await postgres.CreateDatabaseAsync();
+        await using var host = await BooksAsync(LockedTables.NamedAs(database, name), new TaxReturnReadOptions { MaxConcurrentReconciliations = 1, ReconciliationWait = TimeSpan.Zero });
+        var reader = await ReaderAsync(host);
+        var usual = await OkAsync(host, path, reader, DemoId);
+        var returns = usual is JsonArray list ? list.FirstOrDefault() : usual["preview"] ?? usual["vat"];
+        Assert.True(returns is not null, $"The answer must say something of the returns for this test to say anything; got {usual.ToJsonString()}");
+        await using var journal = await LockedTables.LockAsync(database, name, LockedTables.Journal);
+        var reading = OkAsync(host, Path, reader, DemoId);
+        await journal.ReachedByAsync(1, [reading]);
+        await RefusedAsync(host, Path, reader, DemoId, HttpStatusCode.ServiceUnavailable);
+
+        var other = OkAsync(host, path, reader, DemoId);
+        await journal.AnsweredOrReachedByAsync(other, before: 1);
+        await journal.ReleaseAsync();
+
+        Assert.True(JsonNode.DeepEquals(usual, await other), $"usual {usual.ToJsonString()}\nnow   {(await other).ToJsonString()}");
+        await reading;
     }
 }

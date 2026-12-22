@@ -10,8 +10,8 @@ namespace NewDay.Contracts.Tests;
 /// increment F): the shipped distribution generates one contract from the C# records — the route
 /// <c>GET /vat/reconciliation/{returnCode}?from&amp;to</c> with its typed refusals, the read tool
 /// <c>get_vat_reconciliation</c>, an answer with exactly the spec's members, both new refusals' texts, and the texts of the
-/// warnings that say why a report does not reconcile (SRE9). That the checked-in files equal the generated ones is
-/// <see cref="ContractDriftTests"/>. No Docker.
+/// warnings that say why a report does not reconcile (SRE9) and of the refusal of one too many at once (SRE11). That the
+/// checked-in files equal the generated ones is <see cref="ContractDriftTests"/>. No Docker.
 /// </summary>
 public sealed class VatReconciliationContractTests
 {
@@ -63,7 +63,7 @@ public sealed class VatReconciliationContractTests
     [InlineData("403", "auth.missing-scope")]
     [InlineData("404", "vat.return-unknown", "company.not-found")]
     [InlineData("500", "read.too-many-rows")]
-    [InlineData("503", "read.not-available")]
+    [InlineData("503", "read.not-available", "vat.reconciliation-busy")]
     public void The_route_declares_every_refusal_of_the_spec_as_typed_errors_and_names_its_codes(string status, params string[] codes)
     {
         var response = Obj(Operation()["responses"]?[status], "responses." + status);
@@ -175,7 +175,13 @@ public sealed class VatReconciliationContractTests
         "Perioodi kohta alates {periodStart:date} esitatud deklaratsioon {returnCode} erineb sellest, mis raamatupidamise järgi praegu deklareeritaks.",
         "Amend the return for this period.",
         "Esita selle perioodi kohta parandusdeklaratsioon.")]
-    public void SRE9_each_new_warning_has_the_texts_of_the_spec(string code, string en, string et, string? nextEn, string? nextEt)
+    [InlineData(
+        "vat.reconciliation-busy",
+        "The server is already reading as many VAT reconciliations as it can at once.",
+        "Server loeb juba nii palju käibemaksu võrdlusi, kui korraga saab.",
+        "Try again in a moment.",
+        "Proovi hetke pärast uuesti.")]
+    public void SRE9_and_SRE11_each_new_code_has_the_texts_of_the_spec(string code, string en, string et, string? nextEn, string? nextEt)
     {
         var texts = Obj(Shipped.Value.ToUiMetadata()["messages"]?["errors"]?[code], $"messages.errors.{code}");
 
