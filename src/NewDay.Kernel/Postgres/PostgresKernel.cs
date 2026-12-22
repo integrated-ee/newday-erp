@@ -1928,7 +1928,11 @@ public sealed partial class PostgresKernel : IKernel, IPlanLimits, IKernelHistor
         return results.Take(results.Count - 1).All(r => r.Single()[0] is true);
     }
 
-    /// <summary>The streams and series a decision depends on (its reads, plus the period calendar when it posts).</summary>
+    /// <summary>
+    /// The streams and series phase 2 reads for a decision, in one round trip: its reads, the period calendar when it posts,
+    /// and the synchronous projection and directory rows it folds, which <see cref="Project"/> folds from their committed
+    /// state (#786; each was a round trip of its own while the locks were held).
+    /// </summary>
     private static (IReadOnlyCollection<StreamId> Streams, IReadOnlyCollection<string> Series) Dependencies(PlanOutcome? decided, CommandContext context)
     {
         if (decided is null)
@@ -1938,6 +1942,7 @@ public sealed partial class PostgresKernel : IKernel, IPlanLimits, IKernelHistor
 
         var reads = decided.Steps.SelectMany(s => s.Reads).ToArray();
         var streams = reads.Where(r => r is not NumberRead).Select(r => r.Stream).ToHashSet();
+        streams.UnionWith(decided.Projections.Select(p => p.Row));
         if (decided.Steps.Any(s => s.JournalEntries.Count > 0))
         {
             streams.Add(Periods.Calendar(context.Company));

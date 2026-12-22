@@ -126,6 +126,8 @@ with `--no-status`. If something in local CI turns out to be Windows-only, fix i
 Local CI logs every stage with its duration and ends with a timing line (`local-ci: timing ...`). It runs one run at
 a time unless the machine has at least 32 GB of memory and Docker at least 12 GB; a MacBook Pro with 24 GB (Docker
 7.7 GB) runs one. To try two anyway: `NEWDAY_CI_SLOTS=2 tools/local-ci.sh <sha>` (watch for the flaky tests of #394).
+Within a run it tests one project per 8 GB of memory at a time, so 3 on that MacBook; `NEWDAY_CI_TEST_PROJECTS`
+overrides it.
 
 PRs merge on fast CI: `tools/local-ci.sh --fast <sha>` (status `local-ci-fast`, about 5 minutes); the full run goes on
 main once per batch with `tools/main-ci.sh` (`docs/process.md`, "Fast CI on PRs, full CI on main").
