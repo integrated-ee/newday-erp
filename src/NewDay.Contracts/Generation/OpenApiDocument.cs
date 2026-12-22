@@ -29,6 +29,7 @@ internal static class OpenApiDocument
         (nameof(SearchHit), typeof(SearchHit)),
         (nameof(QueueItemResponse), typeof(QueueItemResponse)),
         (nameof(PrincipalResponse), typeof(PrincipalResponse)),
+        (nameof(ApprovalResponse), typeof(ApprovalResponse)),
         (nameof(MyCommandsResponse), typeof(MyCommandsResponse)),
     ];
 

@@ -435,7 +435,117 @@ public sealed record QueueActor(string Kind, string Name);
 /// <param name="Actor">Who raised it.</param>
 /// <param name="CreatedAt">When (UTC).</param>
 /// <param name="Status"><c>waiting</c> (an approval), <c>notice</c> (a notice) or <c>snoozed</c>.</param>
-public sealed record QueueItemResponse(string Id, string Title, string? Command, QueueActor Actor, DateTimeOffset CreatedAt, string Status);
+/// <param name="Kind">What it is (spec approval-review-card, A1): only an <see cref="QueueItemKind.Approval"/> has a card.</param>
+/// <param name="Labels">The title in every language; null for a problem, whose title is English only.</param>
+public sealed record QueueItemResponse(
+    string Id,
+    string Title,
+    string? Command,
+    QueueActor Actor,
+    DateTimeOffset CreatedAt,
+    string Status,
+    QueueItemKind Kind = QueueItemKind.Problem,
+    IReadOnlyDictionary<string, string>? Labels = null);
+
+/// <summary>What a queue item is (spec docs/specs/approval-review-card.md, increment A1).</summary>
+public enum QueueItemKind
+{
+    /// <summary>A request that waits for a person: <c>GET /approvals/{approvalId}</c> reads it.</summary>
+    Approval,
+
+    /// <summary>A notice of work that ran by itself.</summary>
+    Notice,
+
+    /// <summary>Something that did not run: a schedule, an e-mail, a contract's invoice.</summary>
+    Problem,
+}
+
+/// <summary>
+/// One request that a policy held for a person, waiting or answered (<c>GET /approvals/{approvalId}</c>, spec
+/// docs/specs/approval-review-card.md, increment A1). It never holds the asker's token scopes or the stored policy facts.
+/// </summary>
+/// <param name="Id">The approval id.</param>
+/// <param name="Status">Where it stands.</param>
+/// <param name="Labels">The title in each language: the first command's label, then "+ n more".</param>
+/// <param name="OpenedAt">When it was asked for (UTC); null when the store does not know.</param>
+/// <param name="RequestedBy">The actor that sent the plan.</param>
+/// <param name="OnBehalfOf">The person it acted for, or null.</param>
+/// <param name="Own">True when the caller is the asker or the person it acted for.</param>
+/// <param name="Steps">The stored commands, in order.</param>
+/// <param name="FollowUps">What the asker was shown to run along; null when it was not recorded.</param>
+/// <param name="Policy">The policy decision that held it.</param>
+/// <param name="Reason">The asker's reason, or null.</param>
+/// <param name="Sources">The inputs the asker named.</param>
+/// <param name="Vouched">True when the system itself vouches for the sources.</param>
+/// <param name="DecidedBy">Who approved or rejected it; null while pending.</param>
+/// <param name="RejectionReason">Why it was rejected, or null.</param>
+/// <param name="Note">The rejection's note, or null.</param>
+public sealed record ApprovalResponse(
+    string Id,
+    ApprovalStatus Status,
+    IReadOnlyDictionary<string, string> Labels,
+    DateTimeOffset? OpenedAt,
+    ApprovalActor RequestedBy,
+    ApprovalActor? OnBehalfOf,
+    bool Own,
+    IReadOnlyList<ApprovalStepResponse> Steps,
+    IReadOnlyList<ApprovalFollowUpResponse>? FollowUps,
+    ApprovalPolicyResponse Policy,
+    [UntrustedText("a principal's or outside channel's free text (provenance, persons only)")] string? Reason,
+    IReadOnlyList<ApprovalSourceResponse> Sources,
+    bool Vouched,
+    ApprovalActor? DecidedBy,
+    RejectionReason? RejectionReason,
+    [AgentVisible(TrustReasons.CompanyText)] string? Note);
+
+/// <summary>An actor of a request.</summary>
+/// <param name="Kind">Person, agent, plugin or system.</param>
+/// <param name="Id">The principal's id: <c>GET /principals/{id}</c> names it.</param>
+public sealed record ApprovalActor(ActorKind Kind, string Id);
+
+/// <summary>A command a request holds.</summary>
+/// <param name="Command">The contract name.</param>
+/// <param name="CommandId">The command's id.</param>
+/// <param name="Labels">Its label in each language.</param>
+/// <param name="Input">The input as stored; null when <paramref name="Withheld"/>.</param>
+/// <param name="Withheld">True when the caller may not see the input (<c>identity.*</c> and <c>person-data.*</c> without <c>identity.admin</c>).</param>
+/// <param name="Redacted">The paths within <paramref name="Input"/> hidden from this reader, e.g. <c>lines[].description</c>; null when none.</param>
+public sealed record ApprovalStepResponse(
+    string Command,
+    Guid CommandId,
+    IReadOnlyDictionary<string, string> Labels,
+    [AgentVisible("a stored command, redacted by its own command type for a redacted reader (agent-redaction decision 6)")] JsonElement? Input,
+    bool Withheld,
+    IReadOnlyList<string>? Redacted);
+
+/// <summary>A command that runs along with a request, as the asker was shown it.</summary>
+/// <param name="Command">The contract name.</param>
+/// <param name="Labels">Its label in each language.</param>
+/// <param name="Input">As <see cref="ApprovalStepResponse.Input"/>.</param>
+/// <param name="Withheld">As <see cref="ApprovalStepResponse.Withheld"/>.</param>
+/// <param name="Redacted">As <see cref="ApprovalStepResponse.Redacted"/>.</param>
+public sealed record ApprovalFollowUpResponse(
+    string Command,
+    IReadOnlyDictionary<string, string> Labels,
+    [AgentVisible("a stored command, redacted by its own command type for a redacted reader (agent-redaction decision 6)")] JsonElement? Input,
+    bool Withheld,
+    IReadOnlyList<string>? Redacted);
+
+/// <summary>Why the policy held a request; the members are <see cref="PolicyResult"/>'s.</summary>
+/// <param name="Rule">The rule's code; <c>consequence-class</c> when only a consequence class held it.</param>
+/// <param name="PolicyVersion">The policy's version, or null.</param>
+/// <param name="ConsequenceClass">True when a consequence class held it.</param>
+/// <param name="FollowUp">The command running along that set the level, or null.</param>
+public sealed record ApprovalPolicyResponse(string? Rule, long? PolicyVersion, bool ConsequenceClass, PolicyFollowUp? FollowUp);
+
+/// <summary>An input the asker named.</summary>
+/// <param name="Kind">Its kind, e.g. <c>email</c> or <c>file</c>.</param>
+/// <param name="Id">Its id within its kind.</param>
+/// <param name="Label">Its display text, or null.</param>
+public sealed record ApprovalSourceResponse(
+    string Kind,
+    string Id,
+    [UntrustedText("a principal's or outside channel's free text (provenance, persons only)")] string? Label);
 
 /// <summary>
 /// The input of the MCP <c>explain</c> tool: a flat form of the kernel's explain target, so every LLM

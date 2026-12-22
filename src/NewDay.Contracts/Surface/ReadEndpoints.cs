@@ -19,6 +19,9 @@ public static class ReadPaths
     /// <summary>The home queue of the caller's company (<see cref="QueueItemResponse"/>[]): pending approvals and open notices, newest first.</summary>
     public const string Queue = "/queue";
 
+    /// <summary>One request that waits, or waited, for a person: <see cref="ApprovalResponse"/> (spec approval-review-card, A1).</summary>
+    public const string Approval = "/approvals/{approvalId}";
+
     /// <summary>The installed modules' views: designed layouts and lists as JSON objects.</summary>
     public const string Views = "/views";
 
@@ -91,8 +94,12 @@ internal static partial class ReadEndpoints
         "get_principal" => (Delegate)PrincipalAsync,
         "get_history" => (Delegate)ExplainEndpoints.HistoryAsync,
         "search" => (Delegate)SearchAsync,
+        "get_approval" => (Delegate)ApprovalAsync,
         _ => throw new InvalidOperationException($"The read route {toolName} has no handler."),
     };
+
+    private static Task<IResult> ApprovalAsync(HttpContext http, string approvalId) =>
+        throw new NotImplementedException("Stub (#116, A1).");
 
     /// <summary>
     /// The commands the caller may run in the company it names (spec docs/specs/ui-permissions.md U60-U65): those of
