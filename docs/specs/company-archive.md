@@ -117,6 +117,30 @@ request, so the company stayed archived for good. The approval rule stays; the g
 | CA70 | as CA65 | Ben approves, and then writes a memo, in one plan; the memo first | Both run; `company.archived` for the memo |
 | CA71 | as CA65 | A person who may approve but not unarchive approves, over REST, simulated and executed; then one who may do both | 403, the access policy's error naming `company.unarchive`, and A stays archived; then A is unarchived |
 
+### Erratum #994 (23 Dec 2026): no archiving without a way back
+
+While a company is archived its policy cannot be changed, so a policy by which nobody may unarchive it would keep it
+archived for good. Decided by the orchestrator, 23 Dec 2026:
+
+- `company.archive` is refused `company.nobody-can-unarchive` (no field, rule `somebody-can-unarchive`, arg `policyRule`
+  with the rule's code, suggesting `policy.update`) while the company's policy lets no person run `company.unarchive`: the
+  rule that applies to everybody is suggest-only, for the command, for `company.*` or for `*`, and no rule for a person it
+  names says otherwise. Simulated and executed alike, whoever archives, the system included.
+- Who has the right to a command is the identity module's to know, not the kernel's. So where the policy leaves a way that
+  not everybody can take alone, the company is archived with the warning `company.unarchive-depends-on-policy` (the same
+  rule and arg): the policy asks for a second person, lets only persons it names, or a condition decides.
+- A condition is not worked out: a rule that has one may hold or not.
+- `policy.update` is not refused for this, and warns of nothing: only the archiving is checked, against the policy as it is
+  then, also when the same plan changed it. Archiving an archived company again saves nothing and is not checked (CA3).
+
+| # | Given | When | Then |
+| --- | --- | --- | --- |
+| CA72 | For persons, `company.unarchive`, `company.*` or `*` is suggest-only | `company.archive`; the rule is removed; `company.archive` again | `company.nobody-can-unarchive`, nothing saved; then archived without a warning |
+| CA73 | For persons, `company.unarchive` needs approval / is suggest-only for all but Ben / is suggest-only under a condition | `company.archive` | Archived, with `company.unarchive-depends-on-policy` naming that rule |
+| CA74 | For persons, `*` is suggest-only and `company.unarchive` runs with a notice / `company.unarchive` is suggest-only for Cy only / `*` is suggest-only for agents | `company.archive` | Archived without a warning |
+| CA75 | A not archived | `policy.update` that makes `company.unarchive` suggest-only for persons, then `company.archive` in the same plan / the update alone, then an archiving by the system | The plan is refused as CA72 / the update is saved without a warning, and the archiving refused as CA72 |
+| CA76 | The archiving has been decided but not committed (PostgreSQL) | The rule of CA72 commits first | The archiving is decided again and refused as CA72 |
+
 ## 3. Reading and the company list
 
 | # | Given | When | Then |
@@ -230,6 +254,7 @@ replay equals state, duplicates commit once). *[erratum #859]* That check runs a
 - Archiving and then unarchiving a company changes nothing but the archive record: every stream and every other
   record of the company is the same as before.
 - Archiving company A never changes what a command in company B decides.
+- A company is archived only when, by its policy, some person can unarchive it (#994).
 - The scheduler never runs, on its own, an occurrence that was due at or before the company's latest unarchive (a
   person approving a waiting occurrence is outside this, CA38).
 
