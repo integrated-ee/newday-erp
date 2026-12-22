@@ -47,10 +47,10 @@ public sealed class ScheduledApprovalTests
         var stored = Assert.IsType<ApprovalState>(kit.Kernel.State<ApprovalState>(Approvals.Stream(Company, ApprovalOf(Monday))));
         var changed = stored.Steps[^1] with { Input = JsonSerializer.SerializeToElement(new { occurrence = "yesterday" }) };
 
-        Assert.True(await SentAsync(stored));
-        Assert.False(await SentAsync(stored with { Steps = [.. stored.Steps.SkipLast(1), changed] }));
+        Assert.True(await LastIsFreeAsync(stored));
+        Assert.False(await LastIsFreeAsync(stored with { Steps = [.. stored.Steps.SkipLast(1), changed] }));
 
-        Task<bool> SentAsync(ApprovalState approval) => ScheduleRunner.SentAsync(kit.Kernel, Tenant, Company, approval, TestContext.Current.CancellationToken);
+        Task<bool> LastIsFreeAsync(ApprovalState approval) => ScheduleRunner.LastStepNeedsNoRightAsync(kit.Kernel, Tenant, Company, approval, TestContext.Current.CancellationToken);
     }
 
     public static TheoryData<string, ActorKind> OthersThanTheScheduler => new()

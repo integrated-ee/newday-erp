@@ -17,14 +17,17 @@ using static NewDay.Host.Tests.Identity.ReadSurface;
 namespace NewDay.Host.Tests.Identity;
 
 /// <summary>
-/// Spec docs/specs/slice-4/policy-engine.md decision 19, PE114 (#940), with real tokens, scopes and roles on PostgreSQL (needs Docker):
-/// a run that the server's own scheduler started waits for a person, and somebody else who may run its step approves it over REST.
+/// Spec docs/specs/slice-4/policy-engine.md decision 19, PE114 and PE117 (#940), with real tokens, scopes and roles on PostgreSQL (needs
+/// Docker): a run that the server's own scheduler started waits for a person, and somebody else who may run its step approves it over
+/// REST. A run with a step about access never gets that far.
 /// </summary>
 public sealed class ScheduledApprovalHostTests(Postgres postgres) : IClassFixture<Postgres>
 {
     private const string Code = "usd-rate";
 
     private const string SetRate = "currency.set-exchange-rate";
+
+    private const string Invite = "identity.invite-person";
 
     private static readonly TenantId Tenant = new(DevTenant.TenantId);
 
@@ -37,17 +40,8 @@ public sealed class ScheduledApprovalHostTests(Postgres postgres) : IClassFixtur
     {
         // [SCENARIO] PE114: the administrator's schedule sets the USD rate, and the policy sends a person's rates to approval.
         var clock = new JumpClock();
-        await using var host = await IdentityTestHost.StartOnDatabaseAsync(
-            await postgres.CreateDatabaseAsync(),
-            modules: [new PolicyModule(), new SchedulerModule(), .. SalesModules()],
-            settings: [$"{ScheduleWorker.TickSecondsKey}=1"],
-            services: services => services.AddSingleton<TimeProvider>(clock));
+        await using var host = await StartAsync(clock, SetRate);
         var kernel = KernelOf(host);
-        await GivenAsync(kernel, Demo, EstonianDemoCompany.Plan(Demo, 2026));
-        await GivenAsync(kernel, Demo, EstonianDemoCompany.DemoDataPlan(Demo));
-        var owner = Seed(Demo) with { Actor = new Actor("owner", ActorKind.Person), SignedInAt = clock.GetUtcNow(), Provenance = new Provenance(Reason) };
-        var policy = await kernel.ExecuteAsync(owner, CommandPlan.Of(new UpdatePolicy(Guid.NewGuid(), [new PolicyRule("rates", ActorKind.Person, SetRate, AutonomyLevel.ApprovalRequired)])), Ct);
-        Assert.True(policy.Committed, KernelJson.Canonical(policy.Errors));
 
         // Everyone signs in before the clock is moved. The accountant is an administrator too; one of the tokens does not say so.
         await GivenAsync(kernel, Guid.Empty, new AssignRole(Guid.NewGuid(), DevTenant.AccountantPersonId, "Admin"));
@@ -57,22 +51,9 @@ public sealed class ScheduledApprovalHostTests(Postgres postgres) : IClassFixtur
         var full = (await host.SignInWebAsync(DevTenant.Accountant, "openid approval.decide setup.admin")).RequireAccessToken();
         var agent = (await host.SignInMcpAsync(DevTenant.Accountant, "openid approval.decide setup.admin")).RequireAccessToken();
 
-        var due = clock.GetUtcNow().AddMinutes(2);
-        _ = await PostCommandAsync(host, administrator, "schedule.create", new JsonObject
-        {
-            ["commandId"] = Guid.NewGuid(),
-            ["code"] = Code,
-            ["name"] = "USD rate",
-            ["steps"] = new JsonArray(new JsonObject
-            {
-                ["command"] = SetRate,
-                ["arguments"] = new JsonObject { ["currency"] = "USD", ["validFrom"] = "2026-11-01", ["rate"] = 0.95m },
-            }),
-            ["recurrence"] = new JsonObject { ["cron"] = string.Create(CultureInfo.InvariantCulture, $"{due.Minute} {due.Hour} * * *"), ["timeZone"] = "UTC" },
-        }, DemoId);
-        clock.Jump(TimeSpan.FromMinutes(3));
+        await ScheduleAsync(host, clock, administrator, Code, SetRate, new JsonObject { ["currency"] = "USD", ["validFrom"] = "2026-11-01", ["rate"] = 0.95m });
 
-        var waiting = Assert.Single(await RunsAsync(kernel, atLeast: 1));
+        var waiting = Assert.Single(await RunsAsync(kernel, Code, atLeast: 1));
         Assert.Equal(ScheduleRunOutcome.AwaitingApproval, waiting.Outcome);
         var approval = Approvals.Id(Tenant, Company, waiting.PlanId!.Value);
 
@@ -107,7 +88,64 @@ public sealed class ScheduledApprovalHostTests(Postgres postgres) : IClassFixtur
         Assert.True(await RateIsSetAsync(kernel));
         Assert.Equal(
             [(waiting.Occurrence, ScheduleRunOutcome.AwaitingApproval), (waiting.Occurrence, ScheduleRunOutcome.Succeeded)],
-            (await RunsAsync(kernel, atLeast: 2)).Select(r => (r.Occurrence, r.Outcome)));
+            (await RunsAsync(kernel, Code, atLeast: 2)).Select(r => (r.Occurrence, r.Outcome)));
+    }
+
+    [Fact]
+    public async Task PE117_a_run_that_invites_a_person_is_refused_so_nobody_is_asked_to_approve_it()
+    {
+        // [SCENARIO] PE117: the administrator may invite people, and the policy sends a person's invitation to approval. A schedule
+        // runs in one company, though, and who has access is the tenant's.
+        const string Invitation = "invite-later";
+        var clock = new JumpClock();
+        await using var host = await StartAsync(clock, Invite);
+        var kernel = KernelOf(host);
+        var administrator = (await host.SignInWebAsync(DevTenant.Admin, "openid setup.admin identity.admin")).RequireAccessToken();
+
+        await ScheduleAsync(host, clock, administrator, Invitation, Invite, new JsonObject
+        {
+            ["invitationId"] = Guid.NewGuid(),
+            ["email"] = "invited.later@example.com",
+            ["expiresOn"] = "2099-01-01",
+            ["roles"] = new JsonArray(new JsonObject { ["role"] = "Accountant" }),
+        });
+
+        var run = Assert.Single(await RunsAsync(kernel, Invitation, atLeast: 1));
+        Assert.Equal((ScheduleRunOutcome.Refused, AccessErrorCodes.NotPermitted), (run.Outcome, Assert.Single(run.Errors).Code));
+        var approval = Approvals.Id(Tenant, Company, Schedules.PlanId(Tenant, Company, Invitation, run.Occurrence));
+        Assert.Null(await kernel.GetStateAsync(Tenant, Approvals.Stream(Company, approval), Ct));
+    }
+
+    /// <summary>The demo company on the real server, whose scheduler looks every second. The policy sends this command of a person to approval.</summary>
+    private async Task<IdentityTestHost> StartAsync(JumpClock clock, string needsApproval)
+    {
+        var host = await IdentityTestHost.StartOnDatabaseAsync(
+            await postgres.CreateDatabaseAsync(),
+            modules: [new PolicyModule(), new SchedulerModule(), .. SalesModules()],
+            settings: [$"{ScheduleWorker.TickSecondsKey}=1"],
+            services: services => services.AddSingleton<TimeProvider>(clock));
+        var kernel = KernelOf(host);
+        await GivenAsync(kernel, Demo, EstonianDemoCompany.Plan(Demo, 2026));
+        await GivenAsync(kernel, Demo, EstonianDemoCompany.DemoDataPlan(Demo));
+        var owner = Seed(Demo) with { Actor = new Actor("owner", ActorKind.Person), SignedInAt = clock.GetUtcNow(), Provenance = new Provenance(Reason) };
+        var policy = await kernel.ExecuteAsync(owner, CommandPlan.Of(new UpdatePolicy(Guid.NewGuid(), [new PolicyRule("asks", ActorKind.Person, needsApproval, AutonomyLevel.ApprovalRequired)])), Ct);
+        Assert.True(policy.Committed, KernelJson.Canonical(policy.Errors));
+        return host;
+    }
+
+    /// <summary>Saves a schedule with one step over REST, due in two minutes, and moves the clock past that.</summary>
+    private static async Task ScheduleAsync(IdentityTestHost host, JumpClock clock, string token, string code, string command, JsonObject arguments)
+    {
+        var due = clock.GetUtcNow().AddMinutes(2);
+        _ = await PostCommandAsync(host, token, "schedule.create", new JsonObject
+        {
+            ["commandId"] = Guid.NewGuid(),
+            ["code"] = code,
+            ["name"] = code,
+            ["steps"] = new JsonArray(new JsonObject { ["command"] = command, ["arguments"] = arguments }),
+            ["recurrence"] = new JsonObject { ["cron"] = string.Create(CultureInfo.InvariantCulture, $"{due.Minute} {due.Hour} * * *"), ["timeZone"] = "UTC" },
+        }, DemoId);
+        clock.Jump(TimeSpan.FromMinutes(3));
     }
 
     private static async Task<HttpResponseMessage> ApproveAsync(IdentityTestHost host, string token, Guid approval, Guid commandId, bool simulate = false)
@@ -130,12 +168,12 @@ public sealed class ScheduledApprovalHostTests(Postgres postgres) : IClassFixtur
         Assert.IsType<CurrencyState>((await kernel.GetStateAsync(Tenant, FinanceStreams.Currency(Company, "USD"), Ct))?.State).Rates.Any(r => r.ValidFrom == RateDate && r.Rate == 0.95m);
 
     /// <summary>The records of the schedule's runs, once there are so many. The server's scheduler looks every second.</summary>
-    private static async Task<ScheduleRunRecorded[]> RunsAsync(PostgresKernel kernel, int atLeast)
+    private static async Task<ScheduleRunRecorded[]> RunsAsync(PostgresKernel kernel, string code, int atLeast)
     {
         var until = DateTimeOffset.UtcNow.AddSeconds(60);
         while (true)
         {
-            ScheduleRunRecorded[] runs = [.. (await kernel.ReadStreamAsync(Tenant, Schedules.Runs(Company, Code), Ct)).Select(e => e.Event).OfType<ScheduleRunRecorded>()];
+            ScheduleRunRecorded[] runs = [.. (await kernel.ReadStreamAsync(Tenant, Schedules.Runs(Company, code), Ct)).Select(e => e.Event).OfType<ScheduleRunRecorded>()];
             if (runs.Length >= atLeast || DateTimeOffset.UtcNow > until)
             {
                 return runs;

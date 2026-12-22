@@ -286,13 +286,14 @@ internal sealed class ScheduleHandlers(ModuleCatalog catalog)
             return Decision.Refuse(textual);
         }
 
-        // That a run waits for an approval says that the scheduler sent its plan (ScheduleRunner.SentAsync), so the scheduler
-        // alone writes it (spec policy-engine decision 19).
+        // Once a run waits for an approval, nobody needs a right to the last step of that approval's plan
+        // (ScheduleRunner.LastStepNeedsNoRightAsync), so only a plan with the scheduler's actor writes that it waits (spec
+        // policy-engine decision 19).
         if (c.Outcome == ScheduleRunOutcome.AwaitingApproval && reads.Context.Actor != ScheduleRunner.SystemActor)
         {
             return Decision.Refuse(new TypedError(
                 KernelErrorCodes.InvalidPlan,
-                "Only the scheduler records that an occurrence waits for approval.",
+                "Only a plan with the scheduler's actor records that an occurrence waits for approval.",
                 "outcome",
                 "kernel-internal-command"));
         }

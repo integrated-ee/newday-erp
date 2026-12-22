@@ -454,9 +454,9 @@ internal static partial class CommandGateway
                 errors.Add(hidden);
             }
 
-            // The last step of a plan the scheduler sent is its own record of the run: nobody needs a right to it (decision 19).
-            var sent = await ScheduleRunner.SentAsync(state, caller.Context.Tenant, caller.Context.Company, approval, cancellationToken).ConfigureAwait(false);
-            foreach (var step in approval.Steps.SkipLast(sent ? 1 : 0).Reverse())
+            // The plan of a scheduled run that waits ends with the scheduler's own record of it: nobody needs a right to that (decision 19).
+            var free = await ScheduleRunner.LastStepNeedsNoRightAsync(state, caller.Context.Tenant, caller.Context.Company, approval, cancellationToken).ConfigureAwait(false);
+            foreach (var step in approval.Steps.SkipLast(free ? 1 : 0).Reverse())
             {
                 steps.Push(new StoredStep(approval, step, through));
             }

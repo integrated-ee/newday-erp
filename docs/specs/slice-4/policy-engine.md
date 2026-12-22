@@ -239,11 +239,15 @@ acting for Ann), **Bot2** (`agent-2`), **Plug** (a plugin). The kernel's clock i
     asked the approver for the right to that too, so a run that waited could only be rejected, over REST and MCP alike.
     - **Its steps decide.** The approver, and everyone whose waiting plan approves the run (decision 16), needs the right to
       every command of its plan but that last record.
-    - **Only what the scheduler sent.** The record is left out only as the last step, and only when the schedule says that the
-      occurrence it records waits for this plan. Nobody but the scheduler writes that, once the plan is stored: the kernel
-      refuses an `awaiting-approval` record of anyone else (`kernel.invalid-plan`, rule `kernel-internal-command`). A plan id is
-      stored once, so no other plan can take the place of the one that waits. In every other plan, also one under a guessed
-      id, the record is refused as before (`contract.unknown-command`).
+    - **Only for a run that waits.** The record is left out only as the last step, and only when the schedule says that the
+      occurrence it records waits for this plan. Only a plan with the scheduler's actor writes that, once the plan is stored: in
+      any other the kernel refuses an `awaiting-approval` record (`kernel.invalid-plan`, rule `kernel-internal-command`). A plan
+      id is stored once, so no other plan can take the place of the one that waits. In every other plan, also one under a
+      guessed id, the record is refused as before (`contract.unknown-command`).
+    - **A stop in between.** When the server stops after the plan is stored and before the schedule says that the run waits, the
+      next poll mends that only if it builds the same plan for the same occurrence. If another occurrence came due, the schedule
+      was paused or changed, or the plan comes out different, the run is recorded as missed, refused or skipped, or not at all,
+      and its approval can be rejected, not approved.
     - **Once.** However late or often it is answered, a run is recorded once more: `succeeded` or `refused`.
     - **A paused schedule.** Approving is refused `schedule.paused` (currencies X25) and the run goes on waiting. A rejection
       is recorded at the next poll all the same; it used to wait until the schedule was resumed. In an archived company nothing
@@ -422,10 +426,13 @@ is REST and MCP, as a command and in a plan.
 | PE108 | X's plan approves the run and opens an account, so it waits too | X asks without the right to a step; Y approves when X has lost it, when Y lacks it, when both have it | 403 as in PE105; `approval.asker-not-permitted` (`command`); 403 as in PE105; everything ran, the run is recorded `succeeded` |
 | PE109 | in process, plans by hand that hold `schedule.record-run`: at the end, with an id of their own, the id of another company's run, or the guessed id of tomorrow's; elsewhere, twice or for another day, with the guessed id and the scheduler's own waiting record; and a stored record that no longer reads | Y, with every right, approves them; the guessed one also once that run was due | 403 `contract.unknown-command` for the record, nothing written; the run finds its id taken and is recorded `refused`. A second plan under the id of a run that waits is not stored (`kernel.command-id-reused`) |
 | PE110 | PE104 | Y, with every right, sends `schedule.record-run` every way, simulated and executed | `contract.unknown-command`, nothing written |
-| PE111 | — | in process, anyone but the scheduler records `awaiting-approval` | `kernel.invalid-plan` (rule `kernel-internal-command`), nothing written |
+| PE111 | — | in process, a plan with any actor but the scheduler's records `awaiting-approval` | `kernel.invalid-plan` (rule `kernel-internal-command`), nothing written |
 | PE112 | a run waits; its schedule is paused; the run is rejected | two polls, the next occurrence due | the run is recorded `refused` once, nothing else; in an archived company only once it is unarchived |
 | PE113 | a run waits; its schedule is paused | Y approves; the schedule is resumed; Y approves | `schedule.paused`, the run waits; it ran, recorded once |
 | PE114 | the real server with tokens: its own scheduler ran the administrator's schedule, which sets a rate; persons' rates need approval | the accountant approves without the scope of the step; as an agent over MCP with every right; with both scopes, simulated, executed and sent again | 403 `auth.missing-scope` (`setup.admin`) and nothing else; `approval.person-required`; the rate is set and the run recorded, once |
+| PE115 | the server stopped after the plan of a run was stored and before the schedule said that it waits | Y approves; the next poll comes on the same day, or after the next run was due; Y approves, or rejects | 403 as in PE109; the run waits and is approved as in PE104, or it is recorded `missed` and its approval can only be rejected |
+| PE116 | the owner saved the schedule; an agent of Ann's saved another; a run of each waits | the owner approves the first, Ann the second, every way | `approval.self-approval` (rule `four-eyes`); the runs wait, and each of the two approves the other's |
+| PE117 | the policy guards a step of the run (a command about access or a person's data, identity I61); on the real server, the administrator's schedule invites a person | Y approves without the right to that step, then with it; the invitation is due | 403 as in PE105, then as in PE104; the run is recorded `refused` (`auth.not-permitted`) and no approval is asked for: a schedule runs no command that acts on the whole tenant |
 
 ## Invariants (property tests)
 

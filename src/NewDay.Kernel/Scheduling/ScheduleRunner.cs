@@ -95,19 +95,19 @@ public sealed class ScheduleRunner
     }
 
     /// <summary>
-    /// Whether the scheduler sent the plan that waits in this approval. The last step of such a plan is the scheduler's own
-    /// record of the run (<see cref="RecordScheduleRun"/>), a command that no caller sends, so nobody can have the right to it
-    /// (spec policy-engine decision 19). It did when the schedule says that the occurrence of that step waits for this plan:
-    /// only <see cref="SystemActor"/> writes that, once the kernel has stored the plan, and a plan id is stored once, so a plan
-    /// made by hand under a guessed id is never the one. An approval that is answered and ends so counts as well: nothing of it
-    /// runs again, and the kernel says so.
+    /// Whether nobody needs a right to the last step of this approval (spec policy-engine decision 19). So it is when that step
+    /// is the scheduler's own record of a run (<see cref="RecordScheduleRun"/>), which no caller sends, and the schedule says that
+    /// the occurrence it records waits for this plan. Only a plan with the scheduler's actor (<see cref="SystemActor"/>) writes
+    /// that, once the kernel has stored the plan, and a plan id is stored once, so a plan made by hand under a guessed id is
+    /// never the one. So it is too for an answered approval that ends in such a record: nothing of it runs again, and the kernel
+    /// says so.
     /// </summary>
     /// <param name="states">Current state: approvals and the schedules' runs.</param>
     /// <param name="tenant">The approval's tenant.</param>
     /// <param name="company">The approval's company.</param>
     /// <param name="approval">The approval, as it was read.</param>
     /// <param name="cancellationToken">Cancels the reads.</param>
-    public static async Task<bool> SentAsync(IStateStore states, TenantId tenant, CompanyId company, ApprovalState approval, CancellationToken cancellationToken = default)
+    public static async Task<bool> LastStepNeedsNoRightAsync(IStateStore states, TenantId tenant, CompanyId company, ApprovalState approval, CancellationToken cancellationToken = default)
     {
         ArgumentNullException.ThrowIfNull(states);
         ArgumentNullException.ThrowIfNull(approval);

@@ -16,7 +16,7 @@ using static NewDay.Contracts.Tests.ToyHost;
 namespace NewDay.Contracts.Tests;
 
 /// <summary>
-/// Spec docs/specs/slice-4/policy-engine.md decision 19, PE104–PE110, PE113 and PE-P6 (#940), on the real host over REST and MCP:
+/// Spec docs/specs/slice-4/policy-engine.md decision 19, PE104–PE110, PE113, PE115–PE117 and PE-P6 (#940), on the real host over REST and MCP:
 /// whoever may run the steps of a schedule approves a run of it that waits for a person. The scheduler ends the plan of a run with its
 /// own record of that run, which no surface offers. The plans come from a real <see cref="ScheduleRunner"/>, except those a test
 /// makes by hand.
@@ -70,7 +70,12 @@ public sealed class ScheduledApprovalSurfaceTests
     {
         private readonly Dictionary<string, string[]> _of = new(StringComparer.Ordinal);
 
+        /// <summary>The command the policy calls guarded, about access or a person's data (spec identity I61).</summary>
+        public string? Guarded { get; set; }
+
         public void Give(string person, params string[] commands) => _of[person] = commands;
+
+        public bool IsGuarded(string command) => command == Guarded;
 
         public TypedError? Check(Caller caller, CommandContract command) =>
             May(caller.Context.Actor.Id, command.Name) ? null : AllowOnlyPolicy.Refusal(command.Name);
@@ -100,6 +105,20 @@ public sealed class ScheduledApprovalSurfaceTests
             kernel.ListStatesAsync(tenant, category, keyPrefix, after, limit, cancellationToken);
     }
 
+    /// <summary>The kernel as the scheduler has it; with <see cref="Stops"/> the server stops before a run that waits is recorded.</summary>
+    private sealed class SchedulersKernel(IKernel kernel) : IKernel
+    {
+        public bool Stops { get; set; }
+
+        public Task<ExecutionResult> SimulateAsync(CommandContext context, CommandPlan plan, CancellationToken cancellationToken = default) =>
+            kernel.SimulateAsync(context, plan, cancellationToken);
+
+        public Task<ExecutionResult> ExecuteAsync(CommandContext context, CommandPlan plan, CancellationToken cancellationToken = default) =>
+            Stops && plan.Commands is [RecordScheduleRun { Outcome: Waits }]
+                ? throw new InvalidOperationException("The server stops.")
+                : kernel.ExecuteAsync(context, plan, cancellationToken);
+    }
+
     private sealed record Answer(string Way, bool Simulated, HttpStatusCode? Status, bool Accepted, JsonObject Body)
     {
         public TypedError[] Errors => Body["errors"] is JsonArray errors ? JsonSerializer.Deserialize<TypedError[]>(errors.ToJsonString(), ContractJson.Options)! : [];
@@ -112,14 +131,15 @@ public sealed class ScheduledApprovalSurfaceTests
     }
 
     /// <summary>
-    /// The toy company on a clock moved by hand, 10 Nov 2026 at first: every toy command of a person waits for approval, account A-1
-    /// is open, and "owner" saved a schedule that deposits 10 and issues an invoice every day.
+    /// The toy company on a clock moved by hand, 10 Nov 2026 at first: every toy command of a person or an agent waits for approval,
+    /// account A-1 is open, and "owner" saved a schedule that deposits 10 and issues an invoice every day.
     /// </summary>
-    private sealed class World(WebApplication app, InMemoryKernel kernel, Reads reads, Rights rights, ScheduleQueueWorld.ManualTime clock, Action<string> signIn) : IAsyncDisposable
+    private sealed class World(
+        WebApplication app, InMemoryKernel kernel, SchedulersKernel schedulers, Reads reads, Rights rights, ScheduleQueueWorld.ManualTime clock, Action<string> signIn) : IAsyncDisposable
     {
         private readonly HttpClient _client = app.GetTestClient();
 
-        private readonly ScheduleRunner _scheduler = new(kernel, kernel.Catalog, kernel, kernel, rights, clock);
+        private readonly ScheduleRunner _scheduler = new(schedulers, kernel.Catalog, kernel, kernel, rights, clock);
 
         private McpTestClient? _mcp;
 
@@ -151,8 +171,10 @@ public sealed class ScheduledApprovalSurfaceTests
             var app = builder.Build();
             app.MapNewDay();
             await app.StartAsync(Ct);
-            var world = new World(app, kernel, reads, rights, clock, person => signedIn = person);
-            world.Given(new UpdatePolicy(Guid.NewGuid(), [new PolicyRule("people", ActorKind.Person, "toy.*", AutonomyLevel.ApprovalRequired)]));
+            var world = new World(app, kernel, new SchedulersKernel(kernel), reads, rights, clock, person => signedIn = person);
+            world.Given(new UpdatePolicy(
+                Guid.NewGuid(),
+                [new PolicyRule("people", ActorKind.Person, "toy.*", AutonomyLevel.ApprovalRequired), new PolicyRule("agents", ActorKind.Agent, "toy.*", AutonomyLevel.ApprovalRequired)]));
             world.Given(NewSchedule(Code, DepositStep, InvoiceStep));
             return world;
         }
@@ -162,10 +184,10 @@ public sealed class ScheduledApprovalSurfaceTests
 
         public CommandContext As(string person) => Person(person, clock.Now);
 
-        /// <summary>The owner runs a command that needs nobody's approval.</summary>
-        public void Given(Command command)
+        /// <summary>The owner, or whoever is given, runs a command that needs nobody's approval.</summary>
+        public void Given(Command command, CommandContext? context = null)
         {
-            var result = kernel.Execute(As("owner"), CommandPlan.Of(command));
+            var result = kernel.Execute(context ?? As("owner"), CommandPlan.Of(command));
             Assert.True(result.Succeeded && result.Policy?.ApprovalId is null, $"Given {command.GetType().Name}: {KernelJson.Canonical(result.Errors)}");
         }
 
@@ -187,6 +209,16 @@ public sealed class ScheduledApprovalSurfaceTests
         {
             _ = await PollAsync(day);
             Assert.Equal((day, Waits), Runs()[^1]);
+            Assert.Equal(ApprovalStatus.Pending, Status(ApprovalId(PlanId(day))));
+            return ApprovalId(PlanId(day));
+        }
+
+        /// <summary>The run of that day is stored for approval, and the server stops before the schedule says that it waits.</summary>
+        public async Task<Guid> StoppedAsync(int day)
+        {
+            schedulers.Stops = true;
+            await Assert.ThrowsAsync<ScheduleRunException>(() => PollAsync(day));
+            schedulers.Stops = false;
             Assert.Equal(ApprovalStatus.Pending, Status(ApprovalId(PlanId(day))));
             return ApprovalId(PlanId(day));
         }
@@ -553,6 +585,79 @@ public sealed class ScheduledApprovalSurfaceTests
         w.Given(new ResumeSchedule(Guid.NewGuid(), Code));
         await w.ApprovedAsync("MCP", "y", approval);
         Assert.Equal([(11, Waits), (11, Succeeded)], w.Runs());
+    }
+
+    [Fact]
+    public async Task PE115_after_a_stop_the_next_poll_says_that_the_run_waits()
+    {
+        // [SCENARIO] PE115: the plan is stored, and the schedule does not say so yet. The next poll of that day builds the same plan.
+        await using var w = await World.StartAsync();
+        var approval = await w.StoppedAsync(11);
+        RefusedForTheRecord(await w.RefusedAsync("y", approval, HttpStatusCode.Forbidden));
+        Assert.Empty(w.Runs());
+
+        _ = await w.PollAsync(11, minutes: 1);
+
+        Assert.Equal([(11, Waits)], w.Runs());
+        await w.ApprovedAsync("REST", "y", approval);
+        Assert.Equal([(11, Waits), (11, Succeeded)], w.Runs());
+    }
+
+    [Fact]
+    public async Task PE115_after_a_stop_a_run_that_was_missed_since_can_only_be_rejected()
+    {
+        // [SCENARIO] PE115: by the next poll the run of the 12th is due, so that of the 11th is recorded missed. Its approval stays.
+        await using var w = await World.StartAsync();
+        var approval = await w.StoppedAsync(11);
+
+        _ = await w.PollAsync(12);
+
+        (int, ScheduleRunOutcome)[] runs = [(11, ScheduleRunOutcome.Missed), (12, Waits)];
+        Assert.Equal(runs, w.Runs());
+        RefusedForTheRecord(await w.RefusedAsync("y", approval, HttpStatusCode.Forbidden));
+        await w.RejectedAsync("y", approval);
+        Assert.Empty(await w.PollAsync(12, minutes: 1));
+        Assert.Equal(runs, w.Runs());
+        await w.ApprovedAsync("REST", "y", ApprovalId(PlanId(12)));
+    }
+
+    [Fact]
+    public async Task PE116_whoever_saved_the_schedule_or_whose_agent_did_does_not_approve_its_run()
+    {
+        // [SCENARIO] PE116: four eyes (decision 8). Each of the two is somebody else for the other's run.
+        await using var w = await World.StartAsync();
+        const string Agents = "agents-fee";
+        w.Given(World.NewSchedule(Agents, DepositStep), w.As("bot") with { Actor = new Actor("bot", ActorKind.Agent), OnBehalfOf = new Actor("ann", ActorKind.Person) });
+        _ = await w.PollAsync(11);
+        var (owners, agents) = (ApprovalId(PlanId(11)), ApprovalId(PlanId(11, Agents)));
+
+        foreach (var (person, run) in new[] { ("owner", owners), ("ann", agents) })
+        {
+            var error = Assert.Single(await w.RefusedAsync(person, run, HttpStatusCode.UnprocessableEntity));
+            Assert.Equal((ApprovalErrorCodes.SelfApproval, "four-eyes"), (error.Code, error.Rule));
+        }
+
+        Assert.Equal([(11, Waits)], w.Runs());
+        Assert.Equal([(11, Waits)], w.Runs(Agents));
+        await w.ApprovedAsync("REST", "ann", owners);
+        await w.ApprovedAsync("MCP", "owner", agents);
+        Assert.Equal([(11, Waits), (11, Succeeded)], w.Runs(Agents));
+    }
+
+    [Fact]
+    public async Task PE117_a_guarded_step_asks_for_its_own_right()
+    {
+        // [SCENARIO] PE117, identity I61: the policy guards the second step. The right to the other one is not enough, and nothing
+        // of the scheduler's record is asked for beside it.
+        await using var w = await World.StartAsync();
+        w.Rights.Guarded = Issue;
+        var approval = await w.WaitingAsync(11);
+
+        w.Rights.Give("y", Approve, DepositMoney);
+        Lacks(await w.RefusedAsync("y", approval, HttpStatusCode.Forbidden), Issue);
+
+        w.Rights.Give("y", Approve, DepositMoney, Issue);
+        await w.ApprovedAsync("REST", "y", approval);
     }
 
     // --- PE-P6 ---------------------------------------------------------------------------------------------------------------------------
