@@ -68,6 +68,12 @@ public sealed record InboundStockLine(
 /// <param name="Party">The original line's party, or null.</param>
 /// <param name="AdjustmentAccount">The original line's cost-adjustment offset.</param>
 /// <param name="CostObject">The original line's production reference, or null.</param>
+/// <param name="MovedValue">
+/// What an inbound line of a standard item moved into stock (<see cref="PostedStockLine.Value"/> of its posting), or null when its
+/// document does not say it: then its movement row is read, one more name of the plan for each such line. A module that posts
+/// standard items inbound keeps the value, so that whatever it could post it can reverse (docs/specs/inventory.md, "Reversal",
+/// erratum #922). Unused for any other line.
+/// </param>
 public sealed record ReversedStockLine(
     string ItemNo,
     string LocationCode,
@@ -82,7 +88,8 @@ public sealed record ReversedStockLine(
     Dimensions OffsetDimensions,
     PartyRef? Party,
     string AdjustmentAccount,
-    CostObjectRef? CostObject = null);
+    CostObjectRef? CostObject = null,
+    decimal? MovedValue = null);
 
 /// <summary>
 /// A line another module takes out of stock through <see cref="StockPostings.Outbound"/> (docs/specs/orders.md I2, a
@@ -625,7 +632,7 @@ internal static partial class StockPosting
                 var lineNo = stream.Add(new StockMovementLine(
                     line.Bin, line.Lot, null, line.Serials, -line.Quantity, -value, StockValuation.Fixed, line.OffsetAccount, line.OffsetDimensions,
                     original, line.Party, line.AdjustmentAccount, CostObject: line.CostObject));
-                var difference = stream.Standard is not null ? MovedValue(company, original, reads) - line.Value : 0m;
+                var difference = stream.Standard is null ? 0m : (line.MovedValue ?? MovedValue(company, original, reads)) - line.Value;
                 posted.Add(new PostedStockLine(
                     item.No, line.LocationCode, item.Description, setup.InventoryAccount, setup.AdjustmentAccount, -line.Quantity, -value, stream.Version, lineNo, date, onHand,
                     difference, stream.Standard, Ppv(stream, setup)));

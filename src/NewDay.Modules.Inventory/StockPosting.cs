@@ -162,7 +162,9 @@ internal static partial class StockPosting
             {
                 var stream = streams[l.Item.No];
                 var lineNo = stream.Add(new StockMovementLine(l.Bin, l.Lot, l.LotExpiry, l.Serials, l.Quantity, moved, StockValuation.Stated, l.Offset, l.Dimensions.Dimensions, null) { LotAttributes = l.Attributes });
-                posted.Add(new StockReceiptPostedLine(l.Item.No, l.Quantity, l.UnitCost, l.Value, l.Bin, l.Lot, l.LotExpiry, l.Serials, l.Offset, l.DimensionValues, l.Dimensions.Dimensions ?? Dimensions.None, stream.Version, lineNo));
+                posted.Add(new StockReceiptPostedLine(
+                    l.Item.No, l.Quantity, l.UnitCost, l.Value, l.Bin, l.Lot, l.LotExpiry, l.Serials, l.Offset, l.DimensionValues, l.Dimensions.Dimensions ?? Dimensions.None, stream.Version, lineNo,
+                    MovedValue: stream.Standard is null ? null : moved));
                 journal.Inventory(l.Setup.InventoryAccount, moved, new StockRef(l.Item.No, c.LocationCode), l.Item.Description);
                 journal.Offset(l.Offset, -l.Value, l.Dimensions.Dimensions ?? Dimensions.None, InventoryRules.AccountName(company, l.Offset, reads));
                 if (l.Value != moved)
@@ -449,7 +451,7 @@ internal static partial class StockPosting
             if (inbound)
             {
                 // A standard receipt's PPV (stated − moved) is reversed exactly; the rule difference goes to adjustment.
-                var moved = stream.Standard is not null ? MovedValue(company, paired, reads) : line.Value;
+                var moved = stream.Standard is null ? line.Value : line.MovedValue ?? MovedValue(company, paired, reads);
                 stream.Add(new StockMovementLine(line.Bin, line.Lot, null, line.Serials, -line.Quantity, -value, StockValuation.Fixed, line.OffsetAccount, line.OffsetDimensions, paired));
                 journal.Inventory(setup.InventoryAccount, -value, stock, item.Description);
                 journal.Offset(line.OffsetAccount, line.Value, line.OffsetDimensions, offsetName);
@@ -906,7 +908,10 @@ internal static partial class StockPosting
         return streams;
     }
 
-    /// <summary>The value a movement line moved (its stock movement row's line), for a reversal of a standard line.</summary>
+    /// <summary>
+    /// The value a movement line moved (its stock movement row's line), for the reversal of a standard line whose document does
+    /// not say it. Each row is a name of the plan, so a reversal that reads them needs more names than its posting (#922).
+    /// </summary>
     internal static decimal MovedValue(CompanyId company, StockLineRef line, IReadContext reads) =>
         reads.Use<StockMovementRow, decimal?>(
             InventoryStreams.Movement(company, line.ItemNo, line.LocationCode, line.Version),

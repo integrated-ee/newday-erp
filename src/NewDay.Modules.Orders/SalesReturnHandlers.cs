@@ -191,7 +191,8 @@ internal static class SalesReturnHandlers
                 l.Line.Line.CogsAccount,
                 l.Line.Line.SniDimensions,
                 posted.Lines[i].Version,
-                posted.Lines[i].Line)).ToArray();
+                posted.Lines[i].Line,
+                MovedValue: posted.Lines[i].Standard is null ? null : posted.Lines[i].Value)).ToArray();
 
             var journal = new List<JournalLine>();
             journal.AddRange(Inventory(posted.Lines, no.Value, accounting));
@@ -269,7 +270,8 @@ internal static class SalesReturnHandlers
             l.SniAccount,
             l.Dimensions,
             party,
-            l.CogsAccount)).ToArray();
+            l.CogsAccount,
+            MovedValue: l.MovedValue)).ToArray();
         var plan = StockPostings.ReverseInbound(c.PostingDate, reversed, OrderRules.Name<ReverseSalesReturnReceipt>(), "returnReceiptNo", reads, errors);
         if (plan is null || errors.Count > 0)
         {

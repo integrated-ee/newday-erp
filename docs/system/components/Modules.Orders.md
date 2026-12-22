@@ -323,7 +323,7 @@ line. Three contributors add, in the same commit:
 - `sales.reverse-return-receipt` (reason) — refused when not found, already reversed, dated before, or while a credit
   memo names it (`sales.return-credited`, suggesting `sales.reverse-credit-memo`). Stock leaves through
   `StockPostings.ReverseInbound` (`fixed`), SNI and COGS are given back, and what the stock no longer holds (the cap
-  difference) goes to the shipment line's COGS account, the movement's adjustment account. A shipment with standing
+  difference) goes to the item's inventory adjustment account. A shipment with standing
   returns cannot be reversed (`sales.shipment-returned`). The refusal `sales.return-credited` names the credit memos
   (arg `creditMemos`); each return line keeps its credits per memo.
 - Credit memos of shipment-matched invoices (Sales S4, as amended by review M1/M2): `ShipmentMatching.CreditMemoContributor`
@@ -357,11 +357,13 @@ A standard item's stock takes the value rule of Inventory (round(Q × s)); what 
 purchase price variance (PPV):
 - A purchase receipt line carries `StandardCost`, `PurchasePriceVarianceAccount` and `PurchasePriceVariance` (value −
   the standard value added); the PPV is posted on that account with the vendor. Its reversal gives it back exactly
-  (MF43). A return shipment posts the rule's value minus the receipt's value as PPV with the vendor (MF48).
+  (MF43), and takes what the line moved into stock from these members (value − variance), so it reads no movement row (#922). A
+  return shipment posts the rule's value minus the receipt's value as PPV with the vendor (MF48).
 - A matched purchase invoice or credit memo sends a standard item's price difference to the PPV account
   (`ReceiptMatching.DifferenceAccount`), never to stock, and never through the on-hand share (MF42).
 - Shipments, sales return receipts and their reversals book a standard line's `Difference` on the inventory adjustment
-  account without a party (`OrderRules.StandardDifferences`).
+  account without a party (`OrderRules.StandardDifferences`). A sales return receipt's standard line keeps what it moved into
+  stock (`MovedValue`, #922) for its reversal; for a line posted before it did, the return's movement row is read.
 - The explain of a PPV line adds the fact `order.standard` (the standard and its stream).
 
 ## Manufacturing M2 (#151)
