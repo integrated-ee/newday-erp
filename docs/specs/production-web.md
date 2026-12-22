@@ -787,7 +787,7 @@ consumption and output (G-MO1, G-K); close MO-5 with reason "stop"; cancel MO-6 
 | PW57 | 10,000 orders, 9,990 closed | `production.wip` page of 100; `?closed=true` first and last page; `production.wip-reconciliation` page of 100 | WIP and the closed pages read O(page). The reconciliation's cost streams are O(page), plus its one ledger read (decision 6) |
 
 **Reversal difference** *(#910, decided by the decision lead, 22 Dec 2026; the costing scenarios are `manufacturing.md`
-MF351–MF370)*
+MF351–MF372)*
 
 | # | Given | When | Then |
 | --- | --- | --- | --- |
