@@ -390,6 +390,17 @@ public static class KernelErrorCodes
     [NextStep("et", "Uuenda moodulit {provider} või eemalda see.")]
     public const string ProviderDroppedAnswer = "kernel.provider-dropped-answer";
 
+    /// <summary>
+    /// A provider of such a slot gave an answer from which what later providers must keep cannot be told, e.g. a list with nothing
+    /// in one place (spec docs/specs/slice-4/period-close.md erratum #909, PC106). No field; rule <c>provider-answer-valid</c>;
+    /// args <c>slot</c>, <c>provider</c> (the module).
+    /// </summary>
+    [Text("en", "The module {provider} gave an answer that cannot be used ({slot}).")]
+    [Text("et", "Mooduli {provider} vastust ei saa kasutada ({slot}).")]
+    [NextStep("en", "Update or remove the module {provider}.")]
+    [NextStep("et", "Uuenda moodulit {provider} või eemalda see.")]
+    public const string ProviderAnswerInvalid = "kernel.provider-answer-invalid";
+
     /// <summary>A read-side computation's providers read more streams than the cap. Rule <c>provider-reads-bounded</c>; args <c>slot</c>, <c>provider</c>, <c>max</c>.</summary>
     [Text("en", "Answering the rule {slot} would read more than {max:number} records ({provider} reads too much).")]
     [Text("et", "Reeglile {slot} vastamine loeks rohkem kui {max:number} kirjet ({provider} loeb liiga palju).")]

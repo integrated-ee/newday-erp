@@ -144,6 +144,10 @@ public sealed partial class WasmPluginModule : IModule, IDisposable
         }
     }
 
+    /// <summary>
+    /// Runs a defaulter: the command it was given, changed only where <see cref="PluginCommandReader.ReadDefaulted"/> allows
+    /// it (spec WPH40, WPH41).
+    /// </summary>
     private Command RunDefaulter(ExtensionHookDeclaration hook, Command command, IReadContext reads)
     {
         var inputElement = command is PartnerCommand partnerIn
@@ -186,33 +190,16 @@ public sealed partial class WasmPluginModule : IModule, IDisposable
                 merged = outputObj;
             }
 
-            if (command is PartnerCommand partnerCmd)
-            {
-                if (merged["commandId"] is JsonValue idVal
-                    && idVal.TryGetValue<string>(out var idText)
-                    && Guid.TryParse(idText, out var parsedId)
-                    && parsedId != partnerCmd.CommandId)
-                {
-                    throw new HookRefusedException(InvalidOutput(hook.Function, "Defaulter attempted to change CommandId."));
-                }
-
-                merged["commandId"] = partnerCmd.CommandId.ToString("D");
-                using var doc = JsonDocument.Parse(merged.ToJsonString());
-                return new PartnerCommand(partnerCmd.CommandId, partnerCmd.ContractName, doc.RootElement.Clone());
-            }
-
-            var updated = merged.Deserialize(command.GetType(), PluginJson.Options) as Command;
-            if (updated is null || updated.GetType() != command.GetType())
-            {
-                throw new HookRefusedException(InvalidOutput(hook.Function, "Defaulter did not return a valid command of the target type."));
-            }
-
-            if (updated.CommandId != command.CommandId)
+            // The id is the command's own; one left out is put back.
+            if (merged["commandId"] is { } id && !(Guid.TryParse(id.ToString(), out var given) && given == command.CommandId))
             {
                 throw new HookRefusedException(InvalidOutput(hook.Function, "Defaulter attempted to change CommandId."));
             }
 
-            return updated;
+            merged["commandId"] = command.CommandId.ToString("D");
+            var (updated, problem) = PluginCommandReader.ReadDefaulted(_catalog, command, JsonSerializer.SerializeToElement(merged), hook.Fields);
+            return updated ?? throw new HookRefusedException(
+                InvalidOutput(hook.Function, $"Defaulter output for '{hook.Target}' {problem!.Detail}", problem.Rule, hook.Target, problem.Member));
         }
         catch (Exception ex) when (ex is JsonException or InvalidOperationException or ArgumentException or FormatException or NotSupportedException)
         {
@@ -329,8 +316,15 @@ public sealed partial class WasmPluginModule : IModule, IDisposable
                 throw new HookRefusedException(InvalidOutput(hook.Function, "Provider returned null result."));
             }
 
-            var parsed = resultNode.Deserialize(slotInfo.ResultType, PluginJson.Options);
-            return parsed ?? throw new HookRefusedException(InvalidOutput(hook.Function, $"Provider result could not deserialize as {slotInfo.ResultType.Name}."));
+            // An answer that lacks what it must have is refused here, naming the plugin, before a module trips over it (period-close PC106).
+            var result = JsonSerializer.SerializeToElement(resultNode);
+            if (TypedJson.Walk(slotInfo.ResultType, result).Any(v => v.InList && v.Value.ValueKind == JsonValueKind.Null && !v.Type.IsValueType))
+            {
+                throw new HookRefusedException(InvalidOutput(hook.Function, "Provider result has a null item in a list."));
+            }
+
+            return result.Deserialize(slotInfo.ResultType, PluginJson.AnswerOptions)
+                ?? throw new HookRefusedException(InvalidOutput(hook.Function, $"Provider result could not deserialize as {slotInfo.ResultType.Name}."));
         }
         catch (Exception ex) when (ex is JsonException or InvalidOperationException or ArgumentException or FormatException or NotSupportedException)
         {

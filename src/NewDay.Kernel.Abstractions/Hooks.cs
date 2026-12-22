@@ -193,16 +193,13 @@ public sealed class ProviderSlot<TRequest, TResult>
     /// </summary>
     /// <param name="previous">The answer the provider was given.</param>
     /// <param name="result">The provider's result.</param>
-    public string? CheckKept(TResult previous, TResult result) => Dropped(KeptOf(previous), result);
+    public string? CheckKept(TResult previous, TResult result) => KeptAnswer.Problem(KeptOf(previous), KeptOf(result));
 
     /// <summary>
     /// What the later providers must keep of <paramref name="answer"/>, copied out of it: the kernel takes it before a
     /// provider's step, so it is still there when the provider changes the answer in place. None for null.
     /// </summary>
     internal IReadOnlyList<KeptAnswer> KeptOf(TResult answer) => _keeps is null || answer is null ? [] : [.. _keeps(answer)];
-
-    /// <summary><see cref="CheckKept"/> with what was to be kept taken before the step.</summary>
-    internal string? Dropped(IReadOnlyList<KeptAnswer> kept, TResult result) => kept.Count == 0 ? null : KeptAnswer.Problem(kept, KeptOf(result));
 
     /// <summary>The starting value of a chained slot.</summary>
     /// <param name="request">The request.</param>
@@ -232,6 +229,11 @@ public sealed record KeptAnswer(string Name, int Weight = 0)
     /// <summary>What of <paramref name="kept"/> is missing or weaker in <paramref name="now"/>, in English; null when nothing is.</summary>
     internal static string? Problem(IReadOnlyList<KeptAnswer> kept, IReadOnlyList<KeptAnswer> now)
     {
+        if (kept.Count == 0)
+        {
+            return null;
+        }
+
         // Of one name there must be as many as before, each at least as strong: the strongest is compared with the strongest.
         var left = now
             .GroupBy(a => a.Name, StringComparer.Ordinal)

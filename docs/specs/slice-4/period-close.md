@@ -586,6 +586,10 @@ so none may take back another's.
   `period.close-blocked` is given. Simulate and execute answer the same and nothing is written. It is checked step by step,
   so a later provider that puts the blocker back does not help, and against the list as it was before the step, so changing
   that list in place is found too. A missing list (null) counts as an empty one. It holds wherever the slot is asked.
+- **An answer that cannot be used** (a list with nothing in one place, a blocker without its error) is refused as clearly:
+  `kernel.provider-answer-invalid`, rule `provider-answer-valid`, no field, args `slot` and `provider`. A plugin's answer is
+  checked as it is read, in every slot and also when it is the only provider: `plugin.invalid-output`, args `plugin` and
+  `function`.
 - **Other chained slots.** The same guard (`ProviderSlot.Chained(..., keeps)`) is on a slot only where dropping an answer
   would hide a protection:
 
@@ -612,6 +616,7 @@ so none may take back another's.
 | PC103 | C drops A's blocker; D puts it back | as PC100 | as PC100, naming C |
 | PC104 | C reorders, adds a warning, makes a warning hard, changes a text | as PC100 | decided by the list C returned |
 | PC105 | C registers by the slot's name, as a plugin's adapter does, and drops A's blocker | as PC100 | as PC100 |
+| PC106 | C answers what the slot cannot use, after A or as the only provider | as PC100 | refused naming C: `kernel.provider-answer-invalid`, or `plugin.invalid-output` when C is a plugin; November open, nothing written |
 
 ## Known limits (follow-up issue)
 

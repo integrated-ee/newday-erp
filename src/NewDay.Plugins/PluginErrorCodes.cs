@@ -42,6 +42,8 @@ public static class PluginErrorCodes
     /// <summary>A plugin returned output that did not match the expected JSON contract.</summary>
     [Text("en", "Plugin {plugin} returned invalid output from {function}.")]
     [Text("et", "Plugin {plugin} tagastas funktsioonist {function} vigase väljundi.")]
+    [NextStep("en", "Ask the publisher for a corrected version of the extension.")]
+    [NextStep("et", "Küsi laienduse väljaandjalt parandatud versiooni.")]
     public const string InvalidOutput = "plugin.invalid-output";
 
     /// <summary>A host function invoked by the plugin failed.</summary>
@@ -134,9 +136,14 @@ public static class PluginErrorCodes
     [Text("et", "Vaikeväärtuse väli {field} käsul {command} on juba teise laienduse poolt hõivatud.")]
     public const string DefaulterFieldConflict = "extensions.defaulter-field-conflict";
 
-    /// <summary>A defaulter is declared on a command that runs exactly as it was sent (<see cref="Policies.ExemptCommands"/>).</summary>
-    [Text("en", "An extension may not fill in values on {command}: it runs exactly as it was sent.")]
-    [Text("et", "Laiendus ei tohi käsu {command} väärtusi täita: käsk käivitub täpselt nii, nagu see saadeti.")]
+    /// <summary>
+    /// A defaulter is declared on a command no extension may change: one about approvals, the policy, who may do what, schedules,
+    /// extensions or which rule decides (<see cref="ReservedCommands"/>, spec WPH39).
+    /// </summary>
+    [Text("en", "An extension may not fill in values on {command}.")]
+    [Text("et", "Laiendus ei tohi käsu {command} väärtusi täita.")]
+    [NextStep("en", "Ask the publisher for a corrected version of the extension.")]
+    [NextStep("et", "Küsi laienduse väljaandjalt parandatud versiooni.")]
     public const string DefaulterNotAllowed = "extensions.defaulter-not-allowed";
 
     /// <summary>A decision rule provider name is invalid, reserved, or already taken on that slot.</summary>

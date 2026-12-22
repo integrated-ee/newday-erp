@@ -11,6 +11,8 @@ internal sealed class VendorPersonalData : IChainedProvider<PersonalDataSubject,
 {
     public PersonalDataSubjectFacts? Provide(PersonalDataSubject request, PersonalDataSubjectFacts? previous, IReadContext reads) =>
         request.Kind == PurchaseStreams.VendorPartyKind && reads.Get<VendorState>(PurchaseStreams.Vendor(reads.Context.Company, request.Id)) is { } vendor
-            ? new PersonalDataSubjectFacts(vendor.NaturalPerson ?? (vendor.RegistrationNumber is null && vendor.VatNumber is null), [])
+            ? new PersonalDataSubjectFacts(
+                previous?.NaturalPerson == true || (vendor.NaturalPerson ?? (vendor.RegistrationNumber is null && vendor.VatNumber is null)),
+                previous?.Linked ?? [])
             : previous;
 }

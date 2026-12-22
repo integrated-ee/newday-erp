@@ -113,7 +113,8 @@ contracts stops the server at startup.
   Wasm partner module manifest (`PartnerCommandDefinition`, `PartnerEventDefinition`, `PartnerRecordDefinition`) flow
   through `ContractSet.Generate` into the same OpenAPI, MCP tools and UI metadata surfaces as compiled C# modules, and
   `CommandReader.Read` validates incoming JSON for `PartnerCommand` against the generated `FieldContract`s (required,
-  nullable, types, enums, dates, UUIDs, decimal scale, no extra properties).
+  nullable, types, enums, dates, UUIDs, decimal scale, no extra properties). The checks of a value and the count of a number's
+  decimals are the kernel's `CommandInputChecks`, which the plugin host asks too (#854).
 - **UI extensions (`ReadMetadata.cs`, `ContractSet.WithUiExtensions`, #553):** `ReadMetadata.Record` emits `sections`,
   `fieldOrder` and `hiddenFields` when present (omitted when empty) and validates field references; `ContractSet.WithUiExtensions`
   overlays company-level `RecordExtension`s deterministically onto `ToUiMetadata()` with a `~ui:<hash>` version suffix.

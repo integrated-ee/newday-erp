@@ -49,6 +49,19 @@ public sealed class DefaulterInstallTests
     }
 
     [Fact]
+    public void WPH39_an_extensions_own_name_is_not_one_of_these_families()
+    {
+        // [SCENARIO] WPH39
+        var (key, trust) = PluginTestFixtures.CreateTrust();
+        IReadOnlyList<TypedError> Errors(string id) =>
+            ExtensionPackageVerifier.Verify(PluginTestFixtures.CreateSignedBundle(id, PluginTestFixtures.TestHooksWasm, key, []), trust).Errors;
+
+        var error = Assert.Single(Errors("schedule.helper"));
+        Assert.Equal((PluginErrorCodes.InvalidManifest, "Extension id 'schedule.helper' uses a reserved platform namespace."), (error.Code, error.Message));
+        Assert.Empty(Errors("acme.schedule"));
+    }
+
+    [Fact]
     public void WPH40_an_extension_says_which_members_its_defaulter_fills_and_claims_none_the_server_fills()
     {
         // [SCENARIO] WPH40

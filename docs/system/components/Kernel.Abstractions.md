@@ -119,7 +119,7 @@ The project declares, but does not handle, the kernel's built-in commands and ev
 | Periods (`Periods.cs`) | `period.open`, `period.soft-close`, `period.close`, `period.reopen` (`[RequiresReason]`) | `period.opened`, `period.soft-closed`, `period.closed`, `period.reopened` |
 | Number series (`NumberSeries.cs`, `Numbering.cs`) | `number-series.define` (implements `IPersonCommitRule`; `lastSequence` hint), `number-series.index-prefixes` (`[InternalCommand]`, #549) | `number-series.defined` |
 | Records (`Records.cs`) | `record.restore-version` | — |
-| Schedules (`Schedules.cs`) | `schedule.create`, `schedule.update`, `schedule.pause`, `schedule.resume`, `schedule.record-run` | `schedule.run-recorded` |
+| Schedules (`Schedules.cs`) | `schedule.create`, `schedule.update`, `schedule.pause`, `schedule.resume`, `schedule.record-run` (`[InternalCommand]`) | `schedule.run-recorded` |
 | Features (`Features.cs`) | `feature.enable`, `feature.disable`, `release-ring.set` (all `[RequiresReason]`) | — (records) |
 | Policies (`Policies.cs`) | `policy.update` (`[RequiresRecentSignIn]`), `approval.request`, `approval.approve`, `approval.reject`, `notice.dismiss` | `approval.requested` (with `followUps` since #562, `facts`, `PolicyFactsEntry`, since #566, and `requestedBySignedInPerson` since #813), `approval.approved`, `approval.rejected`, `notice.raised`, `notice.dismissed` |
 | Custom fields (`CustomFields.cs`) | `schema.add-field`, `schema.update-field`, `schema.remove-field` | — (records) |
@@ -278,7 +278,7 @@ versions of the contributing module's own records that the kernel saves and chec
 `ProviderSlot.Chained(name, initial)`; slot names follow the contract name format. A chained slot whose answers protect
 something also gives `keeps` (#909): the `KeptAnswer(name, weight)`s an answer reports, which no later provider may take
 back or weaken (`KeepsEarlierAnswers`, `CheckKept`; `KeptAnswer.OfErrors` for errors by code and field). The kernel checks
-it after each step (`kernel.provider-dropped-answer`, see [Kernel](Kernel.md#extension-points)). Here `period.close-blockers`
+it after each step (`kernel.provider-dropped-answer`, `kernel.provider-answer-invalid`, see [Kernel](Kernel.md#extension-points)). Here `period.close-blockers`
 keeps every blocker, a hard one hard; `person-data.subjects` that the subject is a natural person, and every linked
 subject; `company.member` that a membership is revoked. Slots declared here:
 `PeriodSlots.CloseBlockers` (`period.close-blockers`), `PersonalDataSlots` (`person-data.subjects`,

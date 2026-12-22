@@ -41,18 +41,32 @@
   section 7 (exports) before compilation, refusing WASI imports (`extensions.wasi-not-allowed`), unknown host imports
   (`extensions.unknown-import`) and missing hook exports (`extensions.missing-export`).
 - **Hook bridge (`WasmPluginModule`):** mounts a verified package into `ModuleCatalog` as an `IModule`, supporting
-  enforcing and advisory validators, defaulters (with field ownership conflict checks and `CommandId` immutability),
-  contributors, exclusive/chained providers, named decision-rule providers (ADR 0041) and sync reactors.
-- **A sync reactor's follow-ups (`PluginCommandReader`, #854):** each is read as a command from outside, before any of
+  enforcing and advisory validators, defaulters, contributors, exclusive/chained providers, named decision-rule providers
+  (ADR 0041) and sync reactors.
+- **A sync reactor's follow-ups (`PluginCommandReader.Read`, #854):** each is read as a command from outside, before any of
   them runs. Refused with `plugin.invalid-output` (args `plugin`, `function`, `command`, `member`; no field, which would
-  point into the command the person sent): an internal command (rule `internal-command`), a member only the server fills
-  (`server-filled`), and what is not in the command's schema (`schema`): an unknown, repeated or differently cased member,
-  a missing or null one, an enum's number. The command needs an id of its own (`command-id-required`,
+  point into the command the person sent), by the first of these rules it breaks: `reserved-command` (below);
+  `internal-command`; `command-offered`, a command the server offers to nobody outside (`ICatalogTypeLookup.IsOffered`);
+  `server-filled`, a member only the server fills; `schema`, what is not in the command's schema: an unknown, repeated or
+  differently cased member, a missing or null one, an enum's number; `scale`, more decimals than the member takes, wherever it
+  is in the command (`TypedJson` walks the JSON along the type). The command needs an id of its own (`command-id-required`,
   `client-ids-not-version-8`). `PluginJson.CommandOptions` are the options; a decimal may still be a string. A partner
-  command may name only the fields its manifest declares; their kinds are its own handler's check. An in-process
-  module's reactor is trusted code and is not read so.
-- **A chained provider keeps what others reported** where the slot asks it (#909): the kernel refuses the command
-  otherwise and names the plugin ([Kernel](Kernel.md#extension-points)).
+  command names only the fields its manifest declares, each once, and its values are checked by what the API's reader checks
+  them with (`CommandInputChecks`: `required`, `schema`, `scale`); a number sent as text is stored as the number. An
+  in-process module's reactor is trusted code and is not read so.
+- **A defaulter's changes (`PluginCommandReader.ReadDefaulted`, #854):** whatever form it answers in (`patch`, `command`, the
+  command itself), the command before and after it is compared member by member, by value. It may change only the members its
+  `Fields` claim (rule `defaulter-field-claimed`), none the server fills (`server-filled`) and never the id; what it writes is
+  read as strictly as a follow-up. An `Optional` member left out reaches the plugin left out and stays so (`PluginJson` writes
+  such members as the kernel does).
+- **Reserved commands (`ReservedCommands`, #854):** no extension sends, or has a defaulter on, a command of the families
+  `approval.`, `notice.`, `policy.`, `identity.`, `schedule.`, `extensions.` and `rule-binding.`, and none has an id of theirs.
+  `ExtensionPackageVerifier` checks the manifest (`extensions.defaulter-not-allowed`), so it holds offline, at install and when
+  the server mounts a package. `PluginCommandsTests` lists every command of these families; a new one fails until someone
+  decides about it.
+- **A provider's answer** is read with `PluginJson.AnswerOptions`: a member the answer needs that is left out or null, and a null
+  item in a list, is `plugin.invalid-output` in every slot. A chained provider keeps what others reported where the slot asks it
+  (#909): the kernel refuses the command otherwise and names the plugin ([Kernel](Kernel.md#extension-points)).
 - **Partner modules (`PartnerManifest.cs`, `WasmPluginModule.Partner.cs`, #552):** a signed Wasm package can also declare
   its own versioned records (with sequential schema migrations upcast automatically on read in `WasmPluginHost`),
   commands, events and OAuth scopes under the `{manifest.Id}.` namespace. `WasmPluginModule` registers each record's
@@ -65,8 +79,9 @@
   (`ExtensionRegistryState`). `record.restore-version` on either category is refused (`extensions.restore-not-supported`).
 - **Commands (tenant-level, person-only, `setup.admin`):**
   - `extensions.install` (`InstallExtension`) — verifies Ed25519 signature, digest, WASI-off, exports, permissions,
-    compile probe and hook conflicts; simulatable with zero side effects. A defaulter on a governance command
-    (`Policies.ExemptCommands`), which runs exactly as it was sent, is `extensions.defaulter-not-allowed` (WPH37).
+    compile probe and hook conflicts; simulatable with zero side effects. A defaulter names the members it fills in, none
+    of them one the server fills (`extensions.invalid-manifest`, rules `defaulter-fields-required` and `server-filled`), and is
+    not on a reserved command (WPH37).
   - `extensions.uninstall` (`UninstallExtension`) — marks package uninstalled and removes its active slot/field claims.
   - `extensions.set-ui-extension` (`SetUiExtension`) & `extensions.remove-ui-extension` (`RemoveUiExtension`, #553) —
     person-only audited commands storing per-company UI layout overrides in `extensions.ui/{company}:{targetKind}:{targetId}`

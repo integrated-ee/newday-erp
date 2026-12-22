@@ -436,25 +436,37 @@ public sealed class ExtensionsModule(
                     break;
 
                 case ExtensionHookKind.Defaulter:
-                    if (Policies.ExemptCommands.Contains(hook.Target, StringComparer.Ordinal))
-                    {
-                        // The catalog refuses it too, but only when the server starts with the extension (#921).
-                        errors.Add(new TypedError(
-                            PluginErrorCodes.DefaulterNotAllowed,
-                            $"Extension '{manifest.Id}' registers a defaulter on '{hook.Target}', which runs exactly as it was sent.",
-                            "hooks",
-                            "command-runs-as-sent",
-                            args: ErrorArgs.Of(("command", hook.Target))));
-                    }
-                    else if (_catalog is not null && _catalog.CommandType(hook.Target) is null && !_catalog.IsPartnerCommand(hook.Target))
+                    if (_catalog is not null && _catalog.CommandType(hook.Target) is null && !_catalog.IsPartnerCommand(hook.Target))
                     {
                         errors.Add(UnknownTarget(hook.Target));
                     }
+                    else if (hook.Fields is not { Count: > 0 })
+                    {
+                        // It may change nothing it does not claim (spec WPH40), so without fields it could only refuse.
+                        errors.Add(new TypedError(
+                            PluginErrorCodes.InvalidManifest,
+                            $"The defaulter on '{hook.Target}' does not say which fields it fills in.",
+                            "hooks",
+                            "defaulter-fields-required",
+                            args: ErrorArgs.Of(("command", hook.Target))));
+                    }
                     else
                     {
-                        foreach (var field in hook.Fields ?? [])
+                        var serverFilled = _catalog?.CommandType(hook.Target) is { } type ? ServerFilledMembers.Of(type) : [];
+                        foreach (var field in hook.Fields)
                         {
                             var trimmed = field.Trim();
+                            if (serverFilled.FirstOrDefault(m => string.Equals(m.JsonName, trimmed, StringComparison.OrdinalIgnoreCase)) is { } member)
+                            {
+                                errors.Add(new TypedError(
+                                    PluginErrorCodes.InvalidManifest,
+                                    $"The defaulter on '{hook.Target}' claims '{member.JsonName}', which the server fills.",
+                                    "hooks",
+                                    ServerFilledAttribute.Rule,
+                                    args: ErrorArgs.Of(("command", hook.Target), ("field", member.JsonName))));
+                                continue;
+                            }
+
                             var key = $"{hook.Target}:{trimmed.ToLowerInvariant()}";
                             if ((_catalog is not null && _catalog.HasDefaulterFieldClaim(hook.Target, trimmed)) || !claimedFields.Add(key))
                             {

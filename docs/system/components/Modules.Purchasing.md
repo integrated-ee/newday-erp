@@ -197,7 +197,7 @@ of the GUID, from one state row, never running the full read.
 
 ## Extension points
 
-- Fills `PersonalDataSlots.Subjects` (`VendorPersonalData`), same rule as customers.
+- Fills `PersonalDataSlots.Subjects` (`VendorPersonalData`), same rule as customers, added to what a module before it said.
 - Line explainers `PurchaseTaxLineExplainer`, `PurchasePartyLineExplainer`, `PurchasePostingLineExplainer` (the
   payables line shows `document.due-date-rule` with the provider's title when a bound rule gave the due date, #549).
 - Asks Finance's decision rule `finance.due-date` (`DueDates.Decide`) for an invoice posted without a due date

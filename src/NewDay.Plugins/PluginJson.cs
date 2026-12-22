@@ -1,6 +1,7 @@
 using System.Globalization;
 using System.Text.Json;
 using System.Text.Json.Serialization;
+using System.Text.Json.Serialization.Metadata;
 using NewDay.Kernel;
 
 namespace NewDay.Plugins;
@@ -16,12 +17,18 @@ public static class PluginJson
     public static JsonSerializerOptions Options { get; } = CreateOptions();
 
     /// <summary>
-    /// Read-only options for a command a plugin sends (spec erratum #854): <see cref="Options"/> made as strict as those the
-    /// API reads a command with. A member the command does not have, one written twice or in another case, a missing
+    /// Read-only options for a command a plugin sends or fills in (spec erratum #854): <see cref="Options"/> made as strict as those
+    /// the API reads a command with. A member the command does not have, one written twice or in another case, a missing
     /// required one, null where the command takes none and an enum's number are refused. A number may still be a string:
     /// plugins get decimals so and send them so.
     /// </summary>
     public static JsonSerializerOptions CommandOptions { get; } = CreateCommandOptions();
+
+    /// <summary>
+    /// Read-only options for a provider's answer (docs/specs/slice-4/period-close.md erratum #909, PC106): <see cref="Options"/>, but
+    /// a member the answer needs is neither left out nor null. A member the answer does not have is still ignored.
+    /// </summary>
+    public static JsonSerializerOptions AnswerOptions { get; } = CreateAnswerOptions();
 
     /// <summary>Serializes <paramref name="value"/> using <see cref="Options"/>.</summary>
     /// <param name="value">The value to serialize.</param>
@@ -43,10 +50,20 @@ public static class PluginJson
             AllowOutOfOrderMetadataProperties = true,
             RespectNullableAnnotations = false,
             RespectRequiredConstructorParameters = false,
+
+            // A plugin tells a member left out from one given as null, and gives back a command that says the same.
+            TypeInfoResolver = new DefaultJsonTypeInfoResolver { Modifiers = { KernelJson.SkipLeftOutOptionals } },
         };
         options.Converters.Add(new DecimalAsStringConverter());
         options.Converters.Add(new JsonStringEnumConverter(JsonNamingPolicy.KebabCaseLower));
         options.Converters.Add(new PluginStreamIdConverter());
+        options.MakeReadOnly(populateMissingResolver: true);
+        return options;
+    }
+
+    private static JsonSerializerOptions CreateAnswerOptions()
+    {
+        var options = new JsonSerializerOptions(Options) { RespectNullableAnnotations = true, RespectRequiredConstructorParameters = true };
         options.MakeReadOnly(populateMissingResolver: true);
         return options;
     }

@@ -197,7 +197,8 @@ Spec [invoice-logo-and-address](../../specs/invoice-logo-and-address.md), increm
 ## Extension points
 
 - Fills `PersonalDataSlots.Subjects` (`CustomerPersonalData`): a customer is a natural person when marked so, or,
-  unmarked, when it has neither a registration nor a VAT number.
+  unmarked, when it has neither a registration nor a VAT number, or when a module before it said so, whose linked subjects
+  stay (#909).
 - Three line explainers: `TaxLineExplainer` (category, treatment, rate, rate valid from, tax date, base, default
   source), `PartyLineExplainer` (the party snapshot on the receivables line), `PostingLineExplainer` (posting group,
   due date, payment terms and, when a bound rule gave the due date, `document.due-date-rule` with the provider's title on the receivables line; source lines and setups on revenue lines; currency facts).

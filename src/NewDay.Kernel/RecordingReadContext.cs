@@ -1,3 +1,5 @@
+using System.Diagnostics;
+
 namespace NewDay.Kernel;
 
 /// <summary>
@@ -191,22 +193,43 @@ public sealed class RecordingReadContext : IReadContext
         }
 
         var result = slot.Initial(request);
+
+        // What the next provider must keep, taken before its step: it may change the answer it is given in place (period-close
+        // erratum #909).
+        var kept = slot.KeptOf(result);
         for (var i = 0; i < providers.Count; i++)
         {
-            // Taken before the step: a provider may change the answer it is given in place (period-close erratum #909).
-            var kept = slot.KeptOf(result);
             var answer = ((IChainedProvider<TRequest, TResult>)providers[i]).Provide(request, result, this);
-            if (slot.Dropped(kept, answer) is { } problem)
+            IReadOnlyList<KeptAnswer> now;
+            try
+            {
+                now = slot.KeptOf(answer);
+            }
+            catch (Exception e) when (!RuleEngine.PassesThrough(e))
+            {
+                // Its text stays out of the refusal, as a decision rule's does (RBE8): it may hold a provider's internals.
+                Activity.Current?.AddException(e);
+                throw new HookRefusedException(InvalidAnswer(slot.Name, _catalog.SlotProviderModule(slot.Name, i)));
+            }
+
+            if (KeptAnswer.Problem(kept, now) is { } problem)
             {
                 throw new HookRefusedException(DroppedAnswer(slot.Name, _catalog.SlotProviderModule(slot.Name, i), problem));
             }
 
             // In such a slot no answer is the empty one, for the next provider and for whoever asked.
             result = answer is null && slot.KeepsEarlierAnswers ? slot.Initial(request) : answer;
+            kept = now;
         }
 
         return result;
     }
+
+    private static TypedError InvalidAnswer(string slot, string module) => new(
+        KernelErrorCodes.ProviderAnswerInvalid,
+        $"The module {module} gave an answer that cannot be used ({slot}).",
+        rule: "provider-answer-valid",
+        args: ErrorArgs.Of(("slot", slot), ("provider", module)));
 
     private static TypedError DroppedAnswer(string slot, string module, string problem) => new(
         KernelErrorCodes.ProviderDroppedAnswer,

@@ -44,7 +44,10 @@ public sealed record ExtensionHookDeclaration(ExtensionHookKind Kind, string Tar
     /// <summary>For <see cref="ExtensionHookKind.Provider"/>: <see cref="SlotMode.Exclusive"/> or <see cref="SlotMode.Chained"/>.</summary>
     public SlotMode SlotMode { get; init; } = SlotMode.Exclusive;
 
-    /// <summary>For <see cref="ExtensionHookKind.Defaulter"/>: command fields claimed by this defaulter for install-time conflict checks.</summary>
+    /// <summary>
+    /// For <see cref="ExtensionHookKind.Defaulter"/>: the command's own members it fills in, by JSON name, without regard to case. It
+    /// changes no other, no two extensions claim the same, and none may be one the server fills (spec WPH40). Required at install.
+    /// </summary>
     public IReadOnlyList<string> Fields { get; init; } = [];
 
     /// <summary>For <see cref="ExtensionHookKind.RuleProvider"/>: the unique provider name (contract-name format, never <c>built-in</c>).</summary>
