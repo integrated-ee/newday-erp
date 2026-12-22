@@ -100,7 +100,7 @@ public sealed partial class PersonalDataKeySentinelTests
             }
         }
 
-        foreach (var index in new[] { "sales.customer-list", "sales.invoice-list", "sales.credit-memo-list", "purchasing.vendor-list", "purchasing.invoice-list", "crm.contact-list" })
+        foreach (var index in new[] { "sales.customer-list", "sales.invoice-list", "sales.invoice-draft-list", "sales.credit-memo-list", "purchasing.vendor-list", "purchasing.invoice-list", "crm.contact-list" })
         {
             Assert.Contains(index, indexes);
         }
@@ -319,6 +319,7 @@ public sealed partial class PersonalDataKeySentinelTests
         yield return new RecordReceivedPayment(Id(), Customer, Nov(12), EstonianAccounts.Bank, 50m);
         yield return new PostPurchaseInvoice(Id(), Vendor, "A-100", Nov(4), Nov(4), [new PurchaseLine("Paper", 1m, 62m, EstonianAccounts.Purchases, EstonianTaxCategories.Exempt)]);
         yield return new PostPurchaseCreditMemo(Id(), "PI-1", Nov(5));
+        yield return new SaveSalesInvoiceDraft(Id(), Customer, [new SalesInvoiceDraftLine("Consulting", 2m, 100m)]); // sales-invoice-drafts.md DR60 (#350)
         var quote = Id();
         yield return new CreateSalesQuote(Id(), quote, Customer, Nov(5), Nov(30), [Sale(1m, 100m)]);
         yield return new IssueSalesQuote(Id(), quote);

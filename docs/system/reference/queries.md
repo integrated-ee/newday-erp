@@ -83,6 +83,7 @@
 | `routing.list` | Manufacturing version list row | routing | `id`, `itemNo`, `description`, `currentVersion`, `currentValidFrom`, `versions`, `hasDraft` |
 | `sales-account.list` | Sales account row | customer | `id`, `customerId`, `ownerId`, `ownerName`, `key` |
 | `sales.credit-memo-list` | Credit memos / Kreeditarved | sales-credit-memo | `id`, `number`, `invoiceNo`, `customerId`, `customerName`, `postingDate`, `currency`, `total`, `issuedNo` |
+| `sales.invoice-draft-list` | Invoice drafts / Arvete mustandid | sales-invoice-draft | `id`, `customerId`, `customerName`, `savedOn`, `postingDate`, `reference`, `currency`, `net` |
 | `sales.invoice-list` | Sales invoices / Müügiarved | sales-invoice | `id`, `number`, `customerId`, `customerName`, `postingDate`, `dueDate`, `currency`, `total`, `status`, `issuedNo` |
 | `sales.open-order-lines` | Open sales order line row | sales-order | `id`, `orderNo`, `lineNo`, `customerId`, `itemNo`, `description`, `locationCode`, `requestedDate`, `quantity`, `shipped`, `outstanding` |
 | `sales.order-list` | Sales order list row | sales-order | `id`, `no`, `orderDate`, `customerName`, `currency`, `netTotal`, `status`, `shipmentStatus`, `invoiceStatus`, `changedSinceRelease`, `customerId`, `itemNo` |

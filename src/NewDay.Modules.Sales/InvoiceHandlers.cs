@@ -39,12 +39,20 @@ internal static partial class InvoiceHandlers
             return Decision.Refuse(SalesRules.CompanyNotFound());
         }
 
+        var company = reads.Context.Company;
+
+        // A posting from a draft (docs/specs/sales-invoice-drafts.md decision 4): the draft check comes alone, before
+        // anything else the handler checks; the invoice is then this command's content, not the draft's.
+        if (c.DraftId is { } draftId && OpenDraft(company, draftId, c.DraftVersion, reads).Refusal is { } draftRefusal)
+        {
+            return Decision.Refuse(draftRefusal);
+        }
+
         if (c.Lines is null || c.Lines.Count == 0)
         {
             return Decision.Refuse(new TypedError(SalesErrors.InvoiceNoLines, "The invoice has no lines.", "lines", "lines-required"));
         }
 
-        var company = reads.Context.Company;
         var errors = new List<TypedError>();
         for (var i = 0; i < c.Lines.Count; i++)
         {
@@ -235,6 +243,12 @@ internal static partial class InvoiceHandlers
                 foreach (var registration in registrations)
                 {
                     decision = decision.AndEmit(registration.Stream, registration.Event);
+                }
+
+                // The draft closes in the same step as its invoice, after it (sales-invoice-drafts decision 4, DR30).
+                if (c.DraftId is { } closed)
+                {
+                    decision = decision.AndEmit(SalesStreams.InvoiceDraft(company, closed), new SalesInvoiceDraftPosted(closed, no.Value));
                 }
 
                 return decision.AndPost(posting.Entry);
@@ -828,20 +842,31 @@ internal static partial class InvoiceHandlers
             errors.Add(new TypedError(codes.DescriptionRequired, "Every line needs a description.", at + ".description", "description-required"));
         }
 
-        if (line.Quantity <= 0m || line.Quantity >= MaxMagnitude || decimal.Round(line.Quantity, UnitDecimals) != line.Quantity)
+        CheckQuantity(line.Quantity, at, codes, errors);
+        CheckUnitPrice(line.UnitPrice, at, codes, errors);
+    }
+
+    /// <summary>A line's quantity: greater than 0, below <see cref="MaxMagnitude"/>, at most <see cref="UnitDecimals"/> decimals.</summary>
+    private static void CheckQuantity(decimal quantity, string at, LineCodes codes, List<TypedError> errors)
+    {
+        if (quantity <= 0m || quantity >= MaxMagnitude || decimal.Round(quantity, UnitDecimals) != quantity)
         {
             errors.Add(new TypedError(
                 codes.QuantityInvalid,
-                FormattableString.Invariant($"The quantity must be greater than 0 and below {MaxMagnitude} with at most {UnitDecimals} decimals; got {line.Quantity}."),
+                FormattableString.Invariant($"The quantity must be greater than 0 and below {MaxMagnitude} with at most {UnitDecimals} decimals; got {quantity}."),
                 at + ".quantity",
                 "quantity-positive"));
         }
+    }
 
-        if (line.UnitPrice < 0m || line.UnitPrice >= MaxMagnitude || decimal.Round(line.UnitPrice, UnitDecimals) != line.UnitPrice)
+    /// <summary>A line's unit price: 0 or more, below <see cref="MaxMagnitude"/>, at most <see cref="UnitDecimals"/> decimals.</summary>
+    private static void CheckUnitPrice(decimal unitPrice, string at, LineCodes codes, List<TypedError> errors)
+    {
+        if (unitPrice < 0m || unitPrice >= MaxMagnitude || decimal.Round(unitPrice, UnitDecimals) != unitPrice)
         {
             errors.Add(new TypedError(
                 codes.UnitPriceInvalid,
-                FormattableString.Invariant($"The unit price must be 0 or more and below {MaxMagnitude} with at most {UnitDecimals} decimals; got {line.UnitPrice}."),
+                FormattableString.Invariant($"The unit price must be 0 or more and below {MaxMagnitude} with at most {UnitDecimals} decimals; got {unitPrice}."),
                 at + ".unitPrice",
                 "unit-price-not-negative"));
         }

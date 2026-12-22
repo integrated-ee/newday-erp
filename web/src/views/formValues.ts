@@ -58,7 +58,16 @@ export function initialValues(command: CommandMeta, given: FormValues = {}): For
     // A prefilled object fills its `{object}.{member}` fields by member name (production-web.md mechanism 2).
     if (!field && value && typeof value === 'object' && !Array.isArray(value) && command.fields.some((f) => f.name.startsWith(`${name}.`))) {
       for (const [member, memberValue] of Object.entries(value as Record<string, unknown>)) {
-        if (command.fields.some((f) => f.name === `${name}.${member}`)) values[`${name}.${member}`] = memberValue === null || memberValue === undefined ? '' : memberValue;
+        const target = command.fields.find((f) => f.name === `${name}.${member}`);
+        if (!target) continue;
+        // A link custom field's value is the linked record's id: it shows as a reference labelled with the id (spec
+        // sales-invoice-drafts, Contracts), as a record action's plain value of a reference field does.
+        values[`${name}.${member}`] =
+          memberValue === null || memberValue === undefined
+            ? ''
+            : target.type === 'reference' && typeof memberValue !== 'object'
+              ? { id: String(memberValue), label: String(memberValue) }
+              : memberValue;
       }
       continue;
     }

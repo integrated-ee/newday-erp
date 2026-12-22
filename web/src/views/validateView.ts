@@ -1,7 +1,7 @@
 import type { ContractCatalog, FieldMeta } from '../contracts/types';
 import { WIDGET_CATALOG, isWidgetCompatible, isWidgetType } from './catalog';
 import { applyFieldHints } from './fieldHints';
-import { appPagePath, type ViewDefinition, type ViewIssue, type ViewIssueCode } from './viewDefinition';
+import { appPagePath, DRAFT_MEMBERS, type ViewDefinition, type ViewIssue, type ViewIssueCode } from './viewDefinition';
 
 type Json = Record<string, unknown>;
 
@@ -302,6 +302,23 @@ export function validateView(view: unknown, catalog: ContractCatalog, views: rea
             }
           }
         }
+      }
+    }
+  }
+
+  // A form's draft command (docs/specs/sales-invoice-drafts.md, Web, DR80): the name of a command which, like the form's
+  // own command, has the members draftId and draftVersion. The rule is the members, not the name.
+  if (view.draft !== undefined) {
+    if (kind !== 'form' || !isNonEmptyString(view.draft)) {
+      add('view.invalid-shape', 'draft', 'Only a form view names a draft command, by its name.');
+    } else {
+      const draft = catalog.commands.find((c) => c.name === view.draft);
+      const base = isNonEmptyString(view.command) ? catalog.commands.find((c) => c.name === view.command) : undefined;
+      if (!draft) {
+        add('view.unknown-command', 'draft', `There is no command "${view.draft}".`);
+      } else {
+        const lacking = [draft, ...(base ? [base] : [])].flatMap((c) => DRAFT_MEMBERS.filter((m) => !c.fields.some((f) => f.name === m)).map((m) => `${c.name}.${m}`));
+        if (lacking.length > 0) add('view.unknown-field', 'draft', `A form and its draft command both need ${DRAFT_MEMBERS.join(' and ')}; missing: ${lacking.join(', ')}.`);
       }
     }
   }

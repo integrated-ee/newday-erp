@@ -450,4 +450,29 @@ public static class SalesErrors
     [Text("en", "The person's line text needs a known subject and a text.")]
     [Text("et", "Isikuga reatekstil peavad olema teadaolev andmesubjekt ja tekst.")]
     public const string PersonTextInvalid = "sales.person-text-invalid";
+
+    /// <summary>The company has no such invoice draft. Field <c>draftId</c>, rule <c>draft-exists</c>.</summary>
+    [Text("en", "The invoice draft does not exist.")]
+    [Text("et", "Arve mustandit ei ole olemas.")]
+    public const string InvoiceDraftNotFound = "sales.invoice-draft-not-found";
+
+    /// <summary>
+    /// The invoice draft was posted or discarded. Field <c>draftId</c>, rule <c>draft-open</c>, args <c>status</c> and, when
+    /// posted, <c>invoiceNo</c>.
+    /// </summary>
+    [Text("en", "The draft is closed[: it was posted as {invoiceNo}].")]
+    [Text("et", "Mustand on suletud[: see on kinnitatud arvena {invoiceNo}].")]
+    [NextStep("en", "Save a new draft if you need one.")]
+    [NextStep("et", "Vajadusel salvesta uus mustand.")]
+    public const string InvoiceDraftClosed = "sales.invoice-draft-closed";
+
+    /// <summary>A command names a draft without its version. Field <c>draftVersion</c>, rule <c>draft-version-given</c>.</summary>
+    [Text("en", "Name the version of the draft you worked on.")]
+    [Text("et", "Nimeta mustandi versioon, millega töötasid.")]
+    public const string InvoiceDraftVersionRequired = "sales.invoice-draft-version-required";
+
+    /// <summary>The draft changed since the caller read it. Field <c>draftVersion</c>, rule <c>draft-version-current</c>, arg <c>version</c>.</summary>
+    [Text("en", "The draft is at version {version}; reload it and try again.")]
+    [Text("et", "Mustand on versioonis {version}; laadi see uuesti ja proovi uuesti.")]
+    public const string InvoiceDraftVersionConflict = "sales.invoice-draft-version-conflict";
 }

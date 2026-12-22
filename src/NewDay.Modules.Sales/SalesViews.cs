@@ -11,7 +11,8 @@ internal static class SalesViews
 {
     /// <summary>
     /// The designed sales invoice (U4): header, lines, live simulate preview with totals from the posted event.
-    /// Opens with today's posting date and shows the supply date, which decides the VAT date (#238).
+    /// Opens with today's posting date and shows the supply date, which decides the VAT date (#238). Its second button
+    /// saves what is typed as a draft (docs/specs/sales-invoice-drafts.md, "Web").
     /// </summary>
     internal const string Invoice = """
         {
@@ -20,6 +21,7 @@ internal static class SalesViews
           "kind": "form",
           "title": { "et": "Uus müügiarve", "en": "New sales invoice" },
           "command": "sales.post-invoice",
+          "draft": "sales.save-invoice-draft",
           "preview": "journal-lines",
           "defaults": { "postingDate": "$today" },
           "fieldHints": {
@@ -146,6 +148,30 @@ internal static class SalesViews
         """;
 
     /// <summary>
+    /// The open invoice drafts (docs/specs/sales-invoice-drafts.md, "Web"): after shipments, before invoices. The query's
+    /// customer filter is no picker (it is not in the table of spec filter-pickers), so the bar does not offer it.
+    /// </summary>
+    internal const string InvoiceDraftList = """
+        {
+          "id": "sales.invoice-draft-list",
+          "version": 1,
+          "kind": "grid",
+          "title": { "et": "Arvete mustandid", "en": "Invoice drafts" },
+          "query": "sales.invoice-draft-list",
+          "section": { "id": "sales", "title": { "en": "Sales", "et": "Müük" }, "order": 10 },
+          "navOrder": 28,
+          "create": { "view": "sales.invoice" },
+          "columns": [
+            { "field": "customerName" },
+            { "field": "savedOn" },
+            { "field": "postingDate" },
+            { "field": "reference" },
+            { "field": "net" }
+          ]
+        }
+        """;
+
+    /// <summary>
     /// The credit memo with its own lines, for an invoice of the company's old system (docs/specs/standalone-credit-memos.md
     /// SCM71): the twin of the invoice form.
     /// </summary>
@@ -212,5 +238,5 @@ internal static class SalesViews
         """;
 
     /// <summary>Every view, in navigation order.</summary>
-    internal static IReadOnlyList<string> All { get; } = [CreateCustomer, UpdateCustomer, Invoice, CreditMemo, StandaloneCreditMemo, CustomerList, InvoiceList, CreditMemoList];
+    internal static IReadOnlyList<string> All { get; } = [CreateCustomer, UpdateCustomer, Invoice, CreditMemo, StandaloneCreditMemo, CustomerList, InvoiceDraftList, InvoiceList, CreditMemoList];
 }
