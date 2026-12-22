@@ -560,7 +560,12 @@ e-mail has the same Message-ID, and the tax authority is asked for the submissio
 
 A new worker with a lease gets a row here and takes the lease with `SubscriberLease.RunWhileHeldAsync`.
 
-All on PostgreSQL. "Each worker" is the first eight rows above.
+**One start-up step takes no lease and needs none:** the upgrade of seller details (`slice-4/seller-master-data.md`), which every
+server runs when it starts. Its command id comes from the tenant and the company (SM56), and the command is refused once the
+company has details. Two servers that start together save one version for each company (SM73).
+
+WL1 to WL9 are on PostgreSQL. "Each worker" is the first eight rows above. WL10 to WL14 were written with the code: WL10 and WL11
+are about the steps inside one piece of work, on the in-memory kernel; the others are on PostgreSQL.
 
 | # | Given | When | Then |
 | --- | --- | --- | --- |
@@ -573,6 +578,11 @@ All on PostgreSQL. "Each worker" is the first eight rows above.
 | WL7 | A cost cycle that can always be settled; the lease is cut and another holds it | Time passes; then the lease is free | At most the settlement under way ends; then the pass goes on |
 | WL8 | A server with every module | It has started | The session locks it holds are those of the nine workers above and no others |
 | WL9 | The product's code | It is scanned | Nobody calls `AcquireAsync`; only the register sync calls `TryAcquireAsync`; whoever calls `RunWhileHeldAsync` also calls `EnsureHeldAsync`; no other code takes a session lock, except the two start-up locks |
+| WL10 | Item costing and production costing: one event that makes three batches or more; a cycle pass and a period-end pass with two settlements each | The worker does it; or the lease is lost at the first, second or third question, and the work comes again, to the same worker or to another | It asks before each batch and each settlement, after what it needs was read. A lost lease leaves the batches made before it and ends the work at once, also in a pass that goes on after an order that fails. Then the rest is done once, with the batches of a worker that never lost its lease |
+| WL11 | Rendering, e-mail, the two inbox workers and tax filing: one unit; also one that ends in a recorded failure or refusal | The worker does it; or the lease is lost at the question, and the unit comes again | It asks once, after everything was read; tax filing asks again between the question to the authority and the submission. It never asks between a call, or a refused command, and the record of it. Without the lease nothing is called, sent or recorded, and no attempt is counted; then the unit is done once |
+| WL12 | Production costing as the server runs it; an order with a variance in November; another holds the lease | November ends in the company's time zone; time passes; then the lease is free | No `production.settle-variances` while another holds the lease; then one |
+| WL13 | Servers a and b; another holds the lease of `number-series.index`; a new company | Server b starts; time passes; then the lease is free | Neither server goes over the companies while another holds the lease; then the company's index is made once |
+| WL14 | A worker that follows the log under its lease; three events, of which the second fails twice and the last once; or no event at all, and the lock is lost | It runs | It is told of each failure with its number in a row, the event comes again, and none is left out. Without events it still ends when the lock is lost, and that is no failure |
 
 ### 4. Receiving
 
