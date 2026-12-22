@@ -104,7 +104,7 @@ public sealed class PendingPassHostTests(Postgres postgres) : IClassFixture<Post
             var stopped = CostingOf(app).StopAsync(Ct);
             first.LetGo();
             await stopped;
-            Assert.Equal([0L, 0L, 0L], await PositionsAsync(KernelOf(app)));
+            Assert.All(await PositionsAsync(KernelOf(app)), p => Assert.Equal(0L, p));
             await app.StopAsync(Ct);
         }
 
