@@ -13,7 +13,7 @@ import { useI18n } from '../i18n';
 import { ATTACHMENT_ADD, ATTACHMENT_UPLOAD } from '../records/AttachmentUpload';
 import { REQUEST_RENDER } from '../records/DocumentSections';
 import { LazyRecordView } from '../records/lazy';
-import { actionSearch, lockedFieldsFor, prefillFor, prefillsContent, recordHref, recordTitle, rowRecord } from '../records/recordModel';
+import { actionSearch, lockedFieldsFor, prefillFor, prefillsContent, recordHref, recordTitle, rowRecord, versionFieldsOf } from '../records/recordModel';
 import { applyFieldHints } from '../views/fieldHints';
 import { GridViewRenderer } from '../views/GridViewRenderer';
 import { listParamsFromSearch, listParamsToSearch } from '../views/listParams';
@@ -33,7 +33,14 @@ export function HomePage() {
   const { client, company } = useSession();
   const [items, setItems] = useState<QueueItem[] | null>(null);
   const [failed, setFailed] = useState(false);
+  const { hash } = useLocation();
   useDocumentTitle(t('home.title'));
+
+  // Opened as `/#queue` (an approval's "Open the queue", #812): the queue comes into view once it has loaded.
+  const queueShown = items !== null || failed;
+  useEffect(() => {
+    if (hash === '#queue' && queueShown) document.getElementById('queue')?.scrollIntoView?.({ block: 'start' });
+  }, [hash, queueShown]);
 
   useEffect(() => {
     let live = true;
@@ -496,6 +503,7 @@ export function RecordActionPage() {
         initialValues={initial}
         lockedFields={lockedFieldsFor(action, initial)}
         landingOrigin={{ entity: meta.entity, id: record.id }}
+        versionFields={action === documentAction ? [] : versionFieldsOf(action)}
         simulateOnOpen
         prefilledFromRecord
         commandLabel={commandLabel}

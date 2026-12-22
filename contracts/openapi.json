@@ -2,7 +2,7 @@
   "openapi": "3.1.0",
   "info": {
     "title": "New Day ERP",
-    "version": "sha256:16f0af854e11b052",
+    "version": "sha256:b3d599536e881778",
     "description": "Every state change is a typed command. Each command can be simulated before it is executed; both return the same result shape."
   },
   "paths": {
@@ -78820,7 +78820,15 @@
                   "x-hints": {
                     "en": "Left empty on a line matched to a receipt.",
                     "et": "Vastuvõtuga seotud real jääb tühjaks."
-                  }
+                  },
+                  "x-required-unless": [
+                    "receiptNo",
+                    "receiptLineNo",
+                    "returnShipmentNo",
+                    "returnLineNo",
+                    "chargeReceiptNo",
+                    "chargeReceiptLineNo"
+                  ]
                 },
                 "taxCategory": {
                   "title": "Tax category",
@@ -79587,7 +79595,15 @@
                   "x-hints": {
                     "en": "Left empty on a line matched to a receipt.",
                     "et": "Vastuvõtuga seotud real jääb tühjaks."
-                  }
+                  },
+                  "x-required-unless": [
+                    "receiptNo",
+                    "receiptLineNo",
+                    "returnShipmentNo",
+                    "returnLineNo",
+                    "chargeReceiptNo",
+                    "chargeReceiptLineNo"
+                  ]
                 },
                 "taxCategory": {
                   "title": "Tax category",
@@ -79669,6 +79685,9 @@
                   "x-labels": {
                     "en": "Receipt no.",
                     "et": "Vastuvõtu nr"
+                  },
+                  "x-ui": {
+                    "hidden": true
                   }
                 },
                 "receiptLineNo": {
@@ -79682,6 +79701,9 @@
                   "x-labels": {
                     "en": "Receipt line no.",
                     "et": "Vastuvõtu rea nr"
+                  },
+                  "x-ui": {
+                    "hidden": true
                   }
                 },
                 "returnShipmentNo": {

@@ -1436,6 +1436,14 @@ public sealed class WarningsAttribute : Attribute;
 [AttributeUsage(AttributeTargets.Property | AttributeTargets.Parameter, AllowMultiple = false, Inherited = false)]
 public sealed class CommandOptionsAttribute : Attribute;
 
+/// <summary>
+/// A list of stored errors (code, field, rule, args and suggested command, the members of <see cref="StoredError"/>):
+/// a record shows each as its catalogue text and next step, filled from its args in the reader's language (#748), not as
+/// a table of codes. Generated as the field's <c>hints.storedErrors</c>; its fields stay described.
+/// </summary>
+[AttributeUsage(AttributeTargets.Property | AttributeTargets.Parameter, AllowMultiple = false, Inherited = false)]
+public sealed class StoredErrorsAttribute : Attribute;
+
 /// <summary>The field is never shown in generated records and grids (e.g. an id).</summary>
 [AttributeUsage(AttributeTargets.Property | AttributeTargets.Parameter, AllowMultiple = false, Inherited = false)]
 public sealed class HiddenAttribute : Attribute;

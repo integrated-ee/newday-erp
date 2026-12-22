@@ -223,11 +223,18 @@ Definitions the read surface and the web app are generated from (`ReadSurface.cs
 - `[KeepWhenEmpty]` (`ReadSurface.cs`, #517) marks an optional lines member of a command whose empty list means "keep
   the stored lines": the web leaves an empty grid out instead of sending `[]` (`production.change-order`'s components
   and operations).
+- `[StoredErrors]` (`ReadSurface.cs`, #748) marks a read member that lists stored errors (the members of `StoredError`:
+  code, field, rule, args, suggested command; e.g. a contract's billing errors): a record shows each by its catalogue
+  text and next step in the reader's language, filled from its args, never as a table of codes.
 
 Contract metadata attributes used by the generator (`ContractMetadata.cs`, `UiHints.cs`, `ServerTexts.cs`):
 `[Label]`, `[Hint]`, `[MaxTextLength]`, `[Scale]`, `[RequiredInContract]`, `[OptionalInContract]`, `[FieldGroup]`,
-`[GroupLabel]`, `[Widget]`, `[NewId]`, and on error code constants `[Text]`, `[NextStep]`, `[ArgText]`, `[FactKind]`,
-`[FactValue]`, `[Keywords]`. `Optional<T>` distinguishes "not given" from "null" in update commands.
+`[GroupLabel]`, `[Widget]`, `[NewId]`, `[RequiredUnless]`, `[HiddenItemMembers]`, and on error code constants `[Text]`,
+`[NextStep]`, `[ArgText]`, `[FactKind]`, `[FactValue]`, `[Keywords]`. `Optional<T>` distinguishes "not given" from "null"
+in update commands. `[RequiredUnless(members)]` (#468) says an optional member must be filled in a form while none of the
+named members of its record has a value (a purchase line's account unless it names a receipt, return or charge);
+`[HiddenItemMembers(members)]` (#468) on a list of records hides those members of its items in that command only (the
+standalone purchase credit memo's receipt cells). Both take `nameof` names and refuse an empty list.
 
 ## Extension points
 
