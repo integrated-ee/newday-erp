@@ -268,7 +268,8 @@ public sealed class SearchHostTests(Postgres postgres) : IClassFixture<Postgres>
     public async Task GS46_the_trace_s_url_query_holds_no_search_text_whatever_the_instrumentation_s_own_default(bool instrumentationRedactionOff)
     {
         // [SCENARIO] GS46, the trace. The second case switches the instrumentation's own redaction of query values off, so
-        // only the redaction of NewDay.ServiceDefaults is left.
+        // only the redaction of NewDay.ServiceDefaults is left. q comes first in the URL: the tag may hold the query without
+        // its question mark, and then nothing stands before q.
         await using var host = await StartAsync(
             settings: instrumentationRedactionOff ? ["OTEL_DOTNET_EXPERIMENTAL_ASPNETCORE_DISABLE_URL_QUERY_REDACTION=true"] : null);
         var accountant = await WebAsync(host, DevTenant.Accountant, AccountantScopes);
@@ -282,7 +283,7 @@ public sealed class SearchHostTests(Postgres postgres) : IClassFixture<Postgres>
         };
         ActivitySource.AddActivityListener(listener);
 
-        var found = await OkAsync(host, "/search?limit=7&q=" + PersonalNumber, accountant, DemoId);
+        var found = await OkAsync(host, "/search?q=" + PersonalNumber + "&limit=7", accountant, DemoId);
 
         Assert.Equal([C3.ToString("D")], HitIds(found));
 
@@ -299,8 +300,15 @@ public sealed class SearchHostTests(Postgres postgres) : IClassFixture<Postgres>
             .Concat(search.Events.SelectMany(e => e.Tags.Select(t => $"{e.Name} {t.Key}={t.Value}")))
             .Append(search.DisplayName);
 
-        // url.query is one of the tags; the instrumentation may write it with the value masked or leave it out.
         Assert.DoesNotContain(texts, t => t.Contains(PersonalNumber, StringComparison.Ordinal));
+
+        // With the instrumentation's redaction off the tag must be there and hold our mask, or the line above proves nothing.
+        if (instrumentationRedactionOff)
+        {
+            var query = Assert.IsType<string>(search.GetTagItem("url.query"));
+            Assert.Contains("q=***", query, StringComparison.Ordinal);
+            Assert.Contains("limit=7", query, StringComparison.Ordinal);
+        }
     }
 
     [Fact]

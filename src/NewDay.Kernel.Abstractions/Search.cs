@@ -64,6 +64,12 @@ public sealed record SearchDefinition
     /// <summary>True when the title is a document number: hits of one tier are in number order.</summary>
     public bool NumberTitle { get; init; }
 
+    /// <summary>
+    /// Whether the card may return personal terms (<see cref="SearchTerm.Personal"/>). Only a declared type gets the
+    /// three-character read; a card that returns a personal term without the declaration is a fault of the source.
+    /// </summary>
+    public bool PersonalTerms { get; init; }
+
     /// <summary>The module's own exact match for codes the index may not hold whole, or null.</summary>
     public Func<ReadScope, string, CancellationToken, Task<IReadOnlyList<StreamId>>>? Exact { get; init; }
 

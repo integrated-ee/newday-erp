@@ -141,6 +141,33 @@ public sealed class SearchEndpointTests
         Assert.Empty(Arr((await OkAsync(client, "/search?q=zzz"))["groups"]));
     }
 
+    [Fact]
+    public async Task Model_a_type_whose_read_stopped_without_a_match_is_an_empty_group_with_more_over_REST_and_MCP()
+    {
+        // 1 200 owners share MAR and none is called Mart: the read stops at its budget, and both surfaces say so.
+        await using var app = await StartAsync();
+        using var client = app.GetTestClient();
+        await using var mcp = await McpAsync(app, "G");
+        var kernel = (InMemoryKernel)app.Services.GetRequiredService<IKernel>();
+        foreach (var batch in Enumerable.Range(1, 1200).Chunk(600))
+        {
+            var seeded = kernel.Execute(ReaderCallerContext.CallerOf("P").Context, CommandPlan.Of(new SaveSearchParts(
+                Guid.NewGuid(), [.. batch.Select(n => new SearchPartInput(Guid.NewGuid(), FormattableString.Invariant($"M-{n}"), "Tamme uks", FormattableString.Invariant($"Mari {n}")))])));
+            Assert.True(seeded.Committed && seeded.Succeeded, KernelJson.Canonical(seeded.Errors));
+        }
+
+        var expected = JsonNode.Parse("""{"groups":[{"entity":"toy-part","hits":[],"more":true}]}""");
+        foreach (var reader in new[] { "P", "G" })
+        {
+            var rest = await OkAsync(client, "/search?q=mart", reader);
+            Assert.True(JsonNode.DeepEquals(expected, rest), $"GET /search answered {reader} {rest.ToJsonString()}");
+        }
+
+        var tool = await CallAsync(mcp, "search", """{"q":"mart"}""");
+        Assert.False(tool.IsError == true, McpTestClient.Text(tool));
+        Assert.True(JsonNode.DeepEquals(expected, McpTestClient.Structured(tool)), "The tool answered " + McpTestClient.Text(tool));
+    }
+
     // ---- GS22 -----------------------------------------------------------------------------------------------------------
 
     [Theory]

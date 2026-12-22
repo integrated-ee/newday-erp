@@ -4,6 +4,7 @@ using NewDay.Kernel.Testing;
 using NewDay.Kernel.Tests.Toy;
 using NewDay.Localization.EE;
 using NewDay.Modules.Finance;
+using NewDay.Modules.Purchasing;
 using static NewDay.Modules.Sales.Tests.SalesTestData;
 
 namespace NewDay.Modules.Sales.Tests;
@@ -21,7 +22,7 @@ public sealed class SearchReadBoundTests
     private static readonly string[] Searches =
     [
         "pohja", "hja", "puit", "10000001", "EE100000001", "ee 100 000 001", "1000000", "48001010007", "480", "mari@example.com", "example", "mari",
-        "tarnija", "v-0001", "acme", "door", "zulu", "c-0", "p-1", "plank", "puit pl",
+        "tarnija", "v-0001", "acme", "door", "zulu", "c-0", "p-1", "plank", "puit pl", "acme oü",
     ];
 
     private static string N(int n) => n.ToString(CultureInfo.InvariantCulture);
@@ -56,7 +57,7 @@ public sealed class SearchReadBoundTests
     public async Task GS80_a_search_reads_a_bounded_number_of_rows_however_many_records_there_are(int customers, int parts)
     {
         // [SCENARIO] GS80: per type at most 3 x 4 x (limit + 1) + PersonalBudget index rows (each row brings its state) and
-        // limit + 1 streams found by Exact. The party number index's own two rows (registration and VAT number) are read by
+        // limit + 1 streams found by Exact; PersonalBudget only for a type that declares personal terms. The party number index's own two rows (registration and VAT number) are read by
         // key besides those streams, so they are allowed on top. No read lists a whole category.
         var books = BooksOf(customers, parts);
         var counting = new CountingStateStore(books.States);
@@ -66,13 +67,15 @@ public sealed class SearchReadBoundTests
         {
             foreach (var q in Searches)
             {
-                foreach (var type in books.Catalog.Searches.Select(s => s.Entity))
+                foreach (var source in books.Catalog.Searches)
                 {
+                    var type = source.Entity;
+                    var bound = (3 * 4 * (limit + 1)) + (source.PersonalTerms ? GlobalSearch.PersonalBudget : 0);
                     counting.Reset();
                     await search.SearchAsync(q, type, limit);
 
                     var what = $"q='{q}' type={type} limit={limit}";
-                    Assert.True(counting.IndexRows <= (3 * 4 * (limit + 1)) + GlobalSearch.PersonalBudget, $"{what} read {counting.IndexRows} index rows.");
+                    Assert.True(counting.IndexRows <= bound, $"{what} read {counting.IndexRows} index rows.");
                     Assert.True(counting.GetCalls <= limit + 1 + 2, $"{what} opened {counting.GetCalls} states by key.");
                     Assert.True(counting.CategoryRows == 0, $"{what} listed {counting.CategoryRows} states of the category.");
                     most = Math.Max(most, counting.IndexRows);
@@ -95,5 +98,69 @@ public sealed class SearchReadBoundTests
 
         // And the bound costs no exact hit of an open code, though thousands of numbers share its first three runes.
         Assert.StartsWith("customer: Põhja 11 OÜ (exact)", await books.FindAsync("c-0011", "customer"), StringComparison.Ordinal);
+    }
+
+    private static Guid PartyId(int n) => new(n, 0, 0x4000, 0x80, 0, 0, 0, 0, 1, 0x22, 0);
+
+    private static CustomerState CustomerNamed(int n, string name, bool natural) => new(
+        PartyId(n), name, EstonianPostingGroups.Domestic, 14, null, null, null, 1, PartyVatTreatment.Domestic,
+        Number: "C-" + n.ToString("D4", CultureInfo.InvariantCulture), NaturalPerson: natural);
+
+    private static VendorState VendorNamed(int n, string name, bool natural) => new(
+        PartyId(n), name, EstonianPostingGroups.Domestic, 14, null, null, null, [], null, 1, PartyVatTreatment.Domestic,
+        Number: "V-" + n.ToString("D4", CultureInfo.InvariantCulture), NaturalPerson: natural);
+
+    private static InMemoryKernel CompanyWithPack()
+    {
+        var kernel = new InMemoryKernel(ModuleCatalog.Build(PartySearchBooks.Modules()));
+        Given(kernel, TestContexts.Default, NewCompany(), ApplyPack());
+        return kernel;
+    }
+
+    [Fact]
+    public async Task Model_a_customer_is_found_by_two_words_though_the_second_is_in_a_thousand_names()
+    {
+        // 1 200 customers named "... OÜ" and Acme OÜ. "acme oü" reads the group ACM only: Acme OÜ, no more, a few rows.
+        var kernel = CompanyWithPack();
+        for (var n = 1; n <= 1200; n++)
+        {
+            kernel.SeedRecord(SalesStreams.Customer(Company, PartyId(n)), CustomerNamed(n, $"Kala {N(n)} OÜ", natural: false));
+        }
+
+        kernel.SeedRecord(SalesStreams.Customer(Company, PartyId(1201)), CustomerNamed(1201, "Acme OÜ", natural: false));
+        var books = SearchBooks.Of(kernel);
+        var counting = new CountingStateStore(books.States);
+
+        Assert.Equal("customer: Acme OÜ (prefix)", await books.Through(counting).FindAsync("acme oü", "customer"));
+
+        Assert.InRange(counting.IndexRows, 1, 10);
+        Assert.Equal("customer: Acme OÜ (prefix)", await books.FindAsync("acme oü"));
+    }
+
+    [Fact]
+    public async Task Model_types_whose_reads_stopped_without_a_match_come_last_in_the_order_of_their_names()
+    {
+        // 1 200 customers, vendors and part owners share MAR and none is called Mart; one toy-secret is. The three empty
+        // groups say more and follow the hit, by entity name (toy-part between the parties, not in registration order).
+        var kernel = CompanyWithPack();
+        for (var n = 1; n <= 1200; n++)
+        {
+            kernel.SeedRecord(SalesStreams.Customer(Company, PartyId(n)), CustomerNamed(n, $"Mari {N(n)}", natural: true));
+            kernel.SeedRecord(PurchaseStreams.Vendor(Company, PartyId(n)), VendorNamed(n, $"Mari {N(n)}", natural: true));
+        }
+
+        foreach (var batch in Enumerable.Range(1, 1200).Chunk(600))
+        {
+            Given(kernel, TestContexts.Default, new SaveSearchParts(Id(), [.. batch.Select(n => new SearchPartInput(Guid.NewGuid(), "P-" + N(n), "Tamme uks", "Mari " + N(n)))]));
+        }
+
+        Given(kernel, TestContexts.Default, new SaveSearchSecrets(Id(), [new("S-1", "Suur mart")]));
+        var books = SearchBooks.Of(kernel);
+
+        Assert.Equal("toy-secret: S-1 (word)\ncustomer:  +more\ntoy-part:  +more\nvendor:  +more", await books.FindAsync("mart"));
+        Assert.Equal("customer:  +more", await books.FindAsync("mart", "customer"));
+
+        // zzz is read completely in every type, so there is no group at all.
+        Assert.Equal("", await books.FindAsync("zzz"));
     }
 }

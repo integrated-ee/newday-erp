@@ -1,3 +1,5 @@
+using System.Collections.Concurrent;
+using Microsoft.Extensions.Logging;
 using NewDay.Kernel.Testing;
 using NewDay.Kernel.Tests.Toy;
 using Npgsql;
@@ -121,6 +123,49 @@ public sealed class SearchPostgresTests(PostgresServer server)
 
         Assert.Equal(await InMemoryAnswersAsync(new SearchToyModule(), Givens), await AnswersAsync(SearchBooks.Of(after)));
         Assert.Equal("toy-part: P-1 (prefix)", await SearchBooks.Of(after).FindAsync("mari"));
+    }
+
+    /// <summary>Every line the kernel logs: level, message, structured values and exception.</summary>
+    private sealed class CapturedLog : ILogger
+    {
+        public ConcurrentQueue<(LogLevel Level, string Text)> Lines { get; } = new();
+
+        public IDisposable? BeginScope<TState>(TState state)
+            where TState : notnull => null;
+
+        public bool IsEnabled(LogLevel logLevel) => true;
+
+        public void Log<TState>(LogLevel logLevel, EventId eventId, TState state, Exception? exception, Func<TState, Exception?, string> formatter)
+        {
+            var values = state is IEnumerable<KeyValuePair<string, object?>> pairs ? string.Join(' ', pairs.Select(p => $"{p.Key}={p.Value}")) : "";
+            Lines.Enqueue((logLevel, $"{formatter(state, exception)} {values} {exception}"));
+        }
+    }
+
+    [Fact]
+    public async Task GS57_a_state_with_a_faulty_card_is_left_out_at_the_start_logged_without_its_text_and_the_start_goes_on()
+    {
+        // [SCENARIO] GS57, second half. The parts are saved while there is no search; the new version's source returns the
+        // owner's name as a personal term and does not declare it. P-1 has an owner, P-10 and P-100 have none.
+        var database = await server.CreateDatabaseAsync();
+        await using (var before = await OpenAsync(database, new SearchToyModule(withSearch: false)))
+        {
+            await CommitAsync(before, Givens);
+        }
+
+        var log = new CapturedLog();
+        await using var after = await PostgresKernel.CreateAsync(
+            database, [new SearchToyModule(personalTerms: false)], new PostgresKernelOptions { Logger = log }, Ct);
+        var books = SearchBooks.Of(after);
+
+        Assert.Equal("toy-part: P-10 (prefix), P-100 (prefix)", await books.FindAsync("p-1"));
+        Assert.Empty(await books.EntriesOfAsync(SearchToyModule.PartEntity, SearchToyModule.Part(Ctx.Company, "P-1")));
+        Assert.NotNull(await after.StateAsync<SearchPart>(SearchToyModule.Part(Ctx.Company, "P-1"), Ct));
+
+        var (_, error) = Assert.Single(log.Lines, l => l.Level >= LogLevel.Error);
+        Assert.Contains(PartIndex, error, StringComparison.Ordinal);
+        Assert.Contains(SearchToyModule.Part(Ctx.Company, "P-1").ToString(), error, StringComparison.Ordinal);
+        Assert.DoesNotContain(log.Lines, l => l.Text.Contains("maasikas", StringComparison.OrdinalIgnoreCase) || l.Text.Contains("mari", StringComparison.OrdinalIgnoreCase));
     }
 
     [Fact]

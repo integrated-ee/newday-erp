@@ -18,7 +18,7 @@ public sealed class SearchDefinitionTests
     }
 
     private static SearchDefinition PartSource(string entity = Entity, string category = Category, int version = 1) =>
-        SearchDefinition.For<SearchPart>(entity, category, version, SearchToyModule.PartCard);
+        SearchDefinition.For<SearchPart>(entity, category, version, SearchToyModule.PartCard) with { PersonalTerms = true };
 
     private static string ProblemOf(params IModule[] modules) =>
         Assert.Throws<ModuleCatalogException>(() => ModuleCatalog.Build(modules)).Message;
@@ -108,8 +108,30 @@ public sealed class SearchDefinitionTests
     [InlineData(Entity, " ", 1)]
     [InlineData(Entity, Category, 0)]
     [InlineData(Entity, Category, -1)]
-    public void GS1_a_definition_refuses_a_malformed_entity_a_blank_category_and_a_version_below_1(string entity, string category, int version) =>
+    [InlineData(Entity, Category, 1000)]
+    [InlineData(Entity, Category, 1001)]
+    [InlineData(Entity, Category, int.MaxValue)]
+    public void GS1_a_definition_refuses_a_malformed_entity_a_blank_category_and_a_version_outside_1_to_999(string entity, string category, int version) =>
         Assert.ThrowsAny<ArgumentException>(() => PartSource(entity, category, version));
+
+    [Fact]
+    public void GS1_the_highest_version_is_999()
+    {
+        // The index's version is LayoutVersion x 1000 + version: version 1000 of layout 1 would be version 0 of layout 2,
+        // so 999 is the last one a source may have (the refusals above).
+        Assert.Equal(999, PartSource(version: 999).Version);
+        Assert.Equal(999, ModuleCatalog.Build([new SearchToyModule(version: 999)]).Searches[0].Version);
+    }
+
+    [Fact]
+    public void Model_a_source_declares_its_personal_terms_and_does_not_unless_it_says_so()
+    {
+        // PersonalTerms is the source's own statement: false by default, also for a state type with sealed members.
+        Assert.False(SearchDefinition.For<SearchPart>(Entity, Category, 1, SearchToyModule.PartCard).PersonalTerms);
+        Assert.Equal(
+            [(Entity, true), (SearchToyModule.SecretEntity, false)],
+            ModuleCatalog.Build([new SearchToyModule()]).Searches.Select(s => (s.Entity, s.PersonalTerms)));
+    }
 
     [Fact]
     public void GS1_a_definition_gives_the_card_of_a_state_and_null_for_a_state_that_is_not_searchable()

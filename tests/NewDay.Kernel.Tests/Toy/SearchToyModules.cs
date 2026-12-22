@@ -53,12 +53,14 @@ public sealed record RefuseSearchToy(Guid CommandId) : Command(CommandId);
 /// <param name="exact">Its own exact read; null for none.</param>
 /// <param name="numberTitle">Whether its title is a document number.</param>
 /// <param name="withSearch">False registers the record types without search sources (a version before the feature).</param>
+/// <param name="personalTerms">Whether the toy-part source declares that its card returns personal terms.</param>
 public sealed class SearchToyModule(
     int version = 1,
     Func<StreamId, SearchPart, SearchCard?>? card = null,
     Func<ReadScope, string, CancellationToken, Task<IReadOnlyList<StreamId>>>? exact = null,
     bool numberTitle = false,
-    bool withSearch = true) : IModule
+    bool withSearch = true,
+    bool personalTerms = true) : IModule
 {
     public const string PartEntity = "toy-part";
 
@@ -91,6 +93,13 @@ public sealed class SearchToyModule(
         }
 
         return new SearchCard(part.Code, part.Name, terms);
+    }
+
+    /// <summary>A card without a personal term, though the state has sealed members.</summary>
+    public static SearchCard? OpenPartCard(StreamId stream, SearchPart part)
+    {
+        ArgumentNullException.ThrowIfNull(part);
+        return new SearchCard(part.Code, part.Name, [new(part.Code, SearchTermKind.Code), new(part.Name, SearchTermKind.Name)]);
     }
 
     /// <summary>GS8's wrong card: the sealed owner's name is declared not personal.</summary>
@@ -127,7 +136,7 @@ public sealed class SearchToyModule(
         if (withSearch)
         {
             builder
-                .Search(SearchDefinition.For(PartEntity, PartCategory, version, card ?? PartCard) with { Exact = exact, NumberTitle = numberTitle })
+                .Search(SearchDefinition.For(PartEntity, PartCategory, version, card ?? PartCard) with { Exact = exact, NumberTitle = numberTitle, PersonalTerms = personalTerms })
                 .Search(SearchDefinition.For<SearchSecret>(SecretEntity, SecretCategory, 1, SecretCard));
         }
     }

@@ -17,11 +17,15 @@ public sealed class SearchTextRedactionTests
     [InlineData("GET http://localhost/search?q=p%C3%B5hja - 200", "GET http://localhost/search?q=*** - 200")]
     [InlineData("?returnUrl=%2Fcustomers%3Fq%3Dmari", "?returnUrl=%2Fcustomers%3Fq%3D***")]
     [InlineData("?q=a&q=b", "?q=***&q=***")]
+    [InlineData("q=48001010007&limit=7", "q=***&limit=7")] // a trace's url.query may stand without the question mark
+    [InlineData("q=mari", "q=***")]
+    [InlineData("Q=mari&x=1", "Q=***&x=1")]
     public void The_search_text_is_masked(string text, string expected) => Assert.Equal(expected, SearchTextRedaction.Redact(text));
 
     [Theory]
     [InlineData("?faq=1&limit=5")]
     [InlineData("seq=12")]
+    [InlineData("faq=1&limit=5")]
     [InlineData("?q=")]
     [InlineData("nothing here")]
     public void Any_other_text_is_the_same_instance(string text) => Assert.Same(text, SearchTextRedaction.Redact(text));

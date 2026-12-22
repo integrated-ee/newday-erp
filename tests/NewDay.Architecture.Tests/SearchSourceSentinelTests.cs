@@ -79,6 +79,29 @@ public sealed partial class SearchSourceSentinelTests
         Assert.All(shipped, n => Assert.Contains(n, seeded));
     }
 
+    [Fact]
+    public void GS3_a_shipped_source_declares_personal_terms_exactly_when_its_cards_return_them()
+    {
+        // The declaration drives the three-character read: without it a sealed name is not found, with it in vain every
+        // search of the type reads up to the budget. customer and vendor have personal terms and must say so.
+        var (kernel, _, _) = Swept.Value;
+        var streams = kernel.Streams();
+        var wrong = new List<string>();
+        foreach (var source in kernel.Catalog.Searches)
+        {
+            var returned = streams
+                .Where(s => s.Key.Category == source.Category)
+                .Any(s => source.CardOf(s.Key, s.Value.State!)?.Terms.Any(t => t.Personal) == true);
+            if (returned != source.PersonalTerms)
+            {
+                wrong.Add($"{source.Entity} declares {source.PersonalTerms}, its cards say {returned}");
+            }
+        }
+
+        Assert.True(wrong.Count == 0, string.Join("\n", wrong));
+        Assert.All(new[] { "customer", "vendor" }, e => Assert.True(kernel.Catalog.Searches.Single(s => s.Entity == e).PersonalTerms, e));
+    }
+
     // ==== GS8 =================================================================================================================
 
     [Fact]

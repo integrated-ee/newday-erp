@@ -30,6 +30,8 @@ public abstract class SearchScenarios(IKernelFactory factory)
 
     private static readonly SearchPartInput[] Planks = [Part("P-1", "Puit plank"), Part("P-10", "Puit plank"), Part("P-100", "Puit plank")];
 
+    private static readonly Guid CrowdOwner = new("00000000-0000-4000-8000-000000122c01");
+
     private static bool NotSecrets(string entity) => entity != SecretEntity;
 
     internal static SearchBooks Books(IKernelUnderTest kernel) => kernel switch
@@ -297,6 +299,132 @@ public abstract class SearchScenarios(IKernelFactory factory)
         Assert.All(group.Hits, h => Assert.Equal(SearchMatch.Prefix, h.Match));
         Assert.InRange(counting.IndexRows, 6, 3 * 4 * 6);
         Assert.Equal(0, counting.CategoryRows);
+    }
+
+    /// <summary>
+    /// Many parts, each with the owner a test gives it, in commands of 600. They share one subject: the reason of a command
+    /// is sealed once for each person it touches, one seal inside the other, which 600 persons in one command do not survive.
+    /// </summary>
+    private static Command[] Crowd(int count, Func<int, SearchPartInput> part) =>
+        [.. Enumerable.Range(1, count).Chunk(600).Select(batch => (Command)Parts([.. batch.Select(n => part(n) with { PartId = CrowdOwner })]))];
+
+    [Fact]
+    public async Task Model_the_three_character_read_uses_the_whole_search_text_not_each_later_word()
+    {
+        // More than PersonalBudget owners named "... OÜ". A match of "acme oü" starts with ACM, at the start of the name or
+        // at a word start, so the group OU is not read: both parts are found, nothing was left unread, few rows were read.
+        var (kernel, books) = await StartAsync(Crowd(1200, n => Part(Code("P-", n), "Tamme uks", Code("Kala ", n) + " OÜ")));
+        await using var _ = kernel;
+        await kernel.GivenAsync(Parts(Part("X-1", "Tamme uks", "Acme OÜ"), Part("X-2", "Tamme uks", "Suur Acme OÜ"), Part("X-3", "Tamme uks", "Acme AS")));
+        var counting = new CountingStateStore(books.States);
+
+        var answer = await books.Through(counting).FindAsync("acme oü", PartEntity);
+
+        Assert.Equal("toy-part: X-1 (prefix), X-2 (word)", answer);
+        Assert.InRange(counting.IndexRows, 2, 10);
+    }
+
+    [Fact]
+    public async Task Model_a_type_whose_read_stopped_at_the_budget_without_a_match_says_more()
+    {
+        // 1 200 owners share MAR and none is called Mart. The read stops at PersonalBudget rows, so "nothing found" would
+        // be a claim the search cannot make: the group is there, empty, with more.
+        var (kernel, books) = await StartAsync(Crowd(1200, n => Part(Code("P-", n), "Tamme uks", Code("Mari ", n))));
+        await using var _ = kernel;
+
+        var group = Assert.Single((await books.SearchAsync("mart")).Groups);
+
+        Assert.Equal((PartEntity, 0, true), (group.Entity, group.Hits.Count, group.More));
+
+        // The same answer once more, named by type, at the highest limit and after a replay.
+        Assert.Equal("toy-part:  +more", await books.FindAsync("mart", PartEntity, GlobalSearch.MaxLimit));
+        Assert.Equal("toy-part:  +more", await (await RebuiltAsync(kernel)).FindAsync("mart"));
+    }
+
+    [Fact]
+    public async Task Model_a_type_read_completely_without_a_match_is_left_out()
+    {
+        // The control: 900 owners share MAR, fewer than the budget, so every row was read and there is no group.
+        var (kernel, books) = await StartAsync(Crowd(900, n => Part(Code("P-", n), "Tamme uks", Code("Mari ", n))));
+        await using var _ = kernel;
+
+        Assert.Equal("", await books.FindAsync("mart"));
+        Assert.Equal("", await books.FindAsync("mart", PartEntity));
+    }
+
+    [Fact]
+    public async Task Model_an_empty_group_comes_after_the_groups_with_hits()
+    {
+        // toy-part sorts before toy-secret by name; its group is empty, so it comes last.
+        var (kernel, books) = await StartAsync(Crowd(1200, n => Part(Code("P-", n), "Tamme uks", Code("Mari ", n))));
+        await using var _ = kernel;
+        await kernel.GivenAsync(Secrets(new SearchSecretInput("S-1", "Suur mart")));
+
+        Assert.Equal("toy-secret: S-1 (word)\ntoy-part:  +more", await books.FindAsync("mart"));
+    }
+
+    [Fact]
+    public async Task GS34_a_type_the_reader_may_not_read_has_no_empty_group_either()
+    {
+        // [SCENARIO] GS34 for the empty group: the 1 200 owners are of a type the predicate refuses, so nothing hints at them.
+        var (kernel, books) = await StartAsync(Crowd(1200, n => Part(Code("P-", n), "Tamme uks", Code("Mari ", n))));
+        await using var _ = kernel;
+
+        Assert.Equal("", await books.FindAsync("mart", readable: e => e != PartEntity));
+    }
+
+    [Fact]
+    public async Task Model_a_type_that_declares_no_personal_terms_is_not_read_by_three_characters()
+    {
+        // The state has sealed members, but the source declares no personal terms. 1 200 codes share P-0:
+        // the exact code is found with a few rows, and as all of its keys were read there is no more.
+        await using var kernel = await factory.StartAsync(new SearchToyModule(card: SearchToyModule.OpenPartCard, personalTerms: false));
+        await kernel.GivenAsync(Crowd(1200, n => Part("P-" + n.ToString("D5", CultureInfo.InvariantCulture), "Tamme uks", "Mari Maasikas")));
+        var books = Books(kernel);
+        var counting = new CountingStateStore(books.States);
+
+        Assert.Equal("toy-part: P-00007 (exact)", await books.Through(counting).FindAsync("p-00007"));
+
+        Assert.InRange(counting.IndexRows, 1, 6);
+        Assert.Equal("", await books.FindAsync("p-09999"));
+        Assert.Equal("", await books.FindAsync("mari"));
+    }
+
+    [Fact]
+    public async Task GS57_a_personal_term_of_a_source_that_does_not_declare_them_is_refused_at_the_commit()
+    {
+        // [SCENARIO] GS57 with the fault a module can make: PersonalTerms false, and the card returns a personal term. The
+        // search would never read that term's group, so the commit is refused as for any faulty card, simulated or not,
+        // and the message does not hold the text. A part without an owner has no such term and is accepted.
+        await using var kernel = await factory.StartAsync(new SearchToyModule(personalTerms: false));
+        var wrong = Parts(Part("P-1", "Tamme uks", "Mari Maasikas"));
+
+        var simulated = await kernel.SimulateAsync(wrong);
+        var refused = await kernel.ExecuteAsync(wrong);
+
+        Assert.False(refused.Committed);
+        var error = Assert.Single(refused.Errors);
+        Assert.Equal(PersonalDataErrorCodes.InListIndex, error.Code);
+        Assert.Contains("search.toy-part", error.Message, StringComparison.Ordinal);
+        Assert.DoesNotContain("maasikas", Canon.Json(refused.Errors), StringComparison.OrdinalIgnoreCase);
+        Assert.Equal(Canon.Json(refused.Errors), Canon.Json(simulated.Errors));
+        Assert.Null(await kernel.StateAsync<SearchPart>(SearchToyModule.Part(Company, "P-1")));
+
+        await kernel.GivenAsync(Parts(Part("P-2", "Tamme uks")));
+        Assert.Equal("toy-part: P-2 (exact)", await Books(kernel).FindAsync("p-2"));
+    }
+
+    [Fact]
+    public async Task Model_a_source_that_declares_personal_terms_may_return_none()
+    {
+        // The declaration says what the card may return, not what each state has.
+        await using var kernel = await factory.StartAsync(new SearchToyModule(card: SearchToyModule.OpenPartCard, personalTerms: true));
+
+        var result = await kernel.ExecuteAsync(Parts(Part("P-1", "Puit plank", "Mari Maasikas")));
+
+        Assert.True(result.Committed && result.Succeeded, Canon.Json(result.Errors));
+        Assert.Equal("toy-part: P-1 (prefix)", await Books(kernel).FindAsync("puit"));
+        Assert.Equal("", await Books(kernel).FindAsync("mari"));
     }
 
     [Fact]
