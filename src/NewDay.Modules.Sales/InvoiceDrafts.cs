@@ -66,7 +66,7 @@ public sealed record SaveSalesInvoiceDraft(
     [Label("en", "Issued no."), Label("et", "Väljastatud nr")] string? IssuedNo = null,
     [Hidden, Label("en", "Draft"), Label("et", "Mustand"), Reference(SalesReadNames.InvoiceDraft), Hint("en", "The draft to change. Left empty, a new draft is saved."), Hint("et", "Muudetav mustand. Tühjaks jättes salvestatakse uus mustand.")] Guid? DraftId = null,
     [Hidden, Label("en", "Draft version"), Label("et", "Mustandi versioon"), Hint("en", "The version the draft's record read returned; required with the draft."), Hint("et", "Versioon, mille mustandi kirje lugemine andis; mustandi korral kohustuslik.")] long? DraftVersion = null,
-    [ServerFilled, ClockDate] DateOnly? On = null) : Command(CommandId);
+    [ServerFilled, ClockDate, Label("en", "Saved on"), Label("et", "Salvestatud")] DateOnly? On = null) : Command(CommandId);
 
 /// <summary>Discards an open sales invoice draft for good (docs/specs/sales-invoice-drafts.md decision 10).</summary>
 /// <param name="CommandId">The idempotency key.</param>
