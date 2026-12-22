@@ -1,5 +1,5 @@
 {
-  "version": "sha256:c003bfee62972576",
+  "version": "sha256:1981108ac2e46031",
   "languages": [
     "en",
     "et"
@@ -95081,17 +95081,6 @@
                   "type": "integer",
                   "x-labels": {
                     "en": "Stock line"
-                  }
-                },
-                "movedValue": {
-                  "title": "Moved value",
-                  "type": [
-                    "number",
-                    "null"
-                  ],
-                  "default": null,
-                  "x-labels": {
-                    "en": "Moved value"
                   }
                 }
               },

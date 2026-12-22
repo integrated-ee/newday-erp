@@ -844,7 +844,7 @@ internal static partial class StockPosting
                         stream.Add(new StockMovementLine(line.Bin, line.Lot, null, line.Serials, -quantity, -value, StockValuation.Fixed, line.OffsetAccount, line.OffsetDimensions, original));
                         journal.Inventory(setup.InventoryAccount, -value, stock, item.Description);
                         journal.Offset(line.OffsetAccount, line.Value, line.OffsetDimensions, offsetName);
-                        journal.Offset(setup.AdjustmentAccount, value - line.Value, Dimensions.None, InventoryRules.AccountName(company, setup.AdjustmentAccount, reads));
+                        journal.Offset(setup.AdjustmentAccount, value - line.Value, Dimensions.None, () => InventoryRules.AccountName(company, setup.AdjustmentAccount, reads));
                     }
                     else
                     {
@@ -853,7 +853,7 @@ internal static partial class StockPosting
                         stream.Add(new StockMovementLine(line.Bin, line.Lot, expiry, line.Serials, quantity, value, StockValuation.Follows, line.OffsetAccount, line.OffsetDimensions, original));
                         journal.Inventory(setup.InventoryAccount, value, stock, item.Description);
                         journal.Offset(line.OffsetAccount, line.Value, line.OffsetDimensions, offsetName);
-                        journal.Offset(setup.AdjustmentAccount, -line.Value - value, Dimensions.None, InventoryRules.AccountName(company, setup.AdjustmentAccount, reads));
+                        journal.Offset(setup.AdjustmentAccount, -line.Value - value, Dimensions.None, () => InventoryRules.AccountName(company, setup.AdjustmentAccount, reads));
                     }
 
                     break;

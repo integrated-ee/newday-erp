@@ -1,4 +1,3 @@
-using System.Text.Json.Serialization;
 using NewDay.Kernel;
 
 namespace NewDay.Modules.Orders;
@@ -150,11 +149,6 @@ public sealed record PurchaseReceiptReturnReversed(string ReceiptNo, string Retu
 /// <param name="Dimensions">The shipment line's dimensions (the SNI and COGS lines').</param>
 /// <param name="StockVersion">The stock stream version of the line's movement.</param>
 /// <param name="StockLine">The line within that movement.</param>
-/// <param name="MovedValue">
-/// A standard item's line: the value that went into stock, the standard's where <paramref name="Value"/> is what the shipment took
-/// out. Null, and left out, for every other item (there it is <paramref name="Value"/>) and on lines posted before this member
-/// came (#922).
-/// </param>
 public sealed record SalesReturnReceiptPostedLine(
     int LineNo,
     string ShipmentNo,
@@ -176,8 +170,7 @@ public sealed record SalesReturnReceiptPostedLine(
     string CogsAccount,
     Dimensions Dimensions,
     long StockVersion,
-    int StockLine,
-    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] decimal? MovedValue = null);
+    int StockLine);
 
 /// <summary>A return receipt from a customer was posted (in <c>sales-return/{company}:{no}</c>).</summary>
 /// <param name="No">The return receipt number.</param>

@@ -338,7 +338,8 @@ What is built of increment M2 (spec [manufacturing](../../specs/manufacturing.md
   corrections whose returns are all 0 needs no settlement. `FixedOverheadSettled` records `AbsorptionAccount` so undos
   and returns always post against the originally credited account (#651), and `production.reverse-posting` refuses
   dating a reversal before a closed month that already settled returns for the same order and original month
-  (`production.reversal-before-closed-return-month`, #650). A re-settlement of the original month
+  (`production.reversal-before-closed-return-month`, #650). It looks only at months after the reversal's with hours of the
+  posting's own rules, and reads two rows of each (#922). A re-settlement of the original month
   that changes a reduction makes the correction month stale, and its next settlement posts the difference in its own
   month. The pass and the worker's `production.fixed-overhead-settled` handler run the batches of the orders with
   corrections too. Legacy rows: `FixedOverhead.Hours` counts an order below 0 hours as 0 hours and 0 amount. F_actual

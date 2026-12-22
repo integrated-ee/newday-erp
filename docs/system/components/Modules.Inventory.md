@@ -615,8 +615,9 @@ the kernel's key-form probe (their ids are codes or numbers in the key form).
 
 **Posting API for other modules (#139, spec orders I1–I5).** `StockPostings` lets a module that owns its own document
 post stock in its own command, with the same checks and folds as a stock document: `Inbound` (receipt lines with
-party and adjustment account; movement kind `purchase-receipt`), `ReverseInbound` (fixed to the original lines; the caller
-gives what a standard item's line moved as `ReversedStockLine.MovedValue`, otherwise its movement row is read, #922) and
+party and adjustment account; movement kind `purchase-receipt`), `ReverseInbound` (fixed to the original lines; for the
+difference of a standard item's line the caller gives what the line moved as `ReversedStockLine.MovedValue`, otherwise its
+movement row is read; a caller that needs no difference says so and nothing is read, #922) and
 `Revalue` (value-only lines of quantity 0, kind `price-difference` / line kind `revalue`, naming the inbound line they
 revalue; each share is round(D × min(Q, q) / q, 2), where Q is what the call's earlier requests left of the stream's
 units on hand, never below −value; an optional `Limit` caps it at the magnitude and sign of the share it undoes; dated
@@ -699,7 +700,11 @@ locations with cost pending) committed reads, once.
 - Everything that can be posted can be reversed: the reversal of a document that moves goods or production touches at most as
   many names as its posting, so it fits under the same plan limit ([inventory](../../specs/inventory.md), *Reversal*, #922).
   `ReversalFitsTests` and `ReversalFitsPostgresTests` hold it for every kind of document, tracking and costing method, and fail
-  for a new `StockMovementKind` that has no row there. A plugin or decision rule that reads more at a reversal is outside it.
+  for a new `StockMovementKind` that has no row there. Two reversals need more (`ReversalReadsTests`). One that posts a
+  difference its posting did not have (a changed standard, or stock that no longer holds the value) reads the name of each
+  adjustment account it goes to; without a difference the name is not read (`JournalLines.Offset`). One of time with fixed
+  overhead hours reads two rows of each later month with hours of the same rule. A plugin or decision rule that reads more at a
+  reversal is outside it.
 - An inventory account allows no direct posting and cannot be turned back (INV32, `account.in-use`).
 - Costing (part B): once the worker has caught up, inventory balance per stock reference = provisional value +
   adjustment total = the cost stream's pool or layers; running it twice changes nothing; replaying the cost events
@@ -743,7 +748,8 @@ for `cost.settle-cycle`, so the pass runs again on its next tick.
 - Costs pending after a period do not block its close, but the close reads the date of one movement of each such item and
   location. With more than some 4,700 of them it is refused `kernel.plan-too-large` until the worker has costed some.
 - A document posted before #922 (22 Dec 2026) can still be too large to reverse: a receipt of standard items close to the
-  limit, or any document from before the limit came (16 Dec 2026). `stock.reverse` is then refused `kernel.plan-too-large` and
+  limit, or any document from before the limit came (16 Dec 2026). So can a document close to the limit in the two cases named
+  under *Invariants*. `stock.reverse` is then refused `kernel.plan-too-large` and
   writes nothing. The operator raises `Kernel:MaxPlanFootprint` for that one reversal, to 7,800 at most, and sets it back. The
   goods of a transfer can also go back with two ordinary transfers.
 - The bin pickers of a transfer line filter by the form's `locationCode`, which a transfer does not have; they are not
