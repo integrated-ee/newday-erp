@@ -35,6 +35,15 @@ public sealed class CycleMemberLateCostTests(ManufacturingPostgres postgres) : I
         /// <summary>As <see cref="SentBack"/>, and L1 has 10 of its own at 3.00.</summary>
         SentBackFromStock,
 
+        /// <summary>As <see cref="SentBackFromStock"/>, and 5 were issued at L1 in between.</summary>
+        IssuedAndSentBack,
+
+        /// <summary>Moved and 5 issued in December; the other 15 moved back, so that L1 is empty.</summary>
+        IssuedAndMovedBack,
+
+        /// <summary>Moved in December in two transfers of 10, one of them reversed.</summary>
+        OneOfTwoSentBack,
+
         /// <summary>Moved in November, and the transfer reversed in December when SOLVENT was a member.</summary>
         SentBackNextMonth,
 
@@ -58,7 +67,7 @@ public sealed class CycleMemberLateCostTests(ManufacturingPostgres postgres) : I
             return h.Run(c);
         }
 
-        var december = way is Way.InThePeriod or Way.SentBack or Way.SentBackFromStock;
+        var december = way is Way.InThePeriod or Way.SentBack or Way.SentBackFromStock or Way.IssuedAndSentBack or Way.IssuedAndMovedBack or Way.OneOfTwoSentBack;
         DateOnly Day(int day) => december ? Dec(1) : Nov(day);
         PostStockTransfer Moved(string from, string to, DateOnly date, decimal quantity) => new(Id(), date, from, to, [new StockTransferLine(Solvent, quantity, Lot: "S-1")]);
         PostStockIssue Out(DateOnly date, decimal quantity) => StockOut(date, L1, new StockIssueLine(Solvent, quantity, Lot: "S-1"));
@@ -66,7 +75,7 @@ public sealed class CycleMemberLateCostTests(ManufacturingPostgres postgres) : I
         var po = No(Go(Po(V1, Day(2), Plant, PoLine(Solvent, 100m, 2.00m))), "PO");
         Go(IssuePo(po));
         var receipt = No(Go(Receive(po, Day(2), RcLine(1, 100m, "S-1"))), "GR");
-        if (way == Way.SentBackFromStock)
+        if (way is Way.SentBackFromStock or Way.IssuedAndSentBack)
         {
             var own = No(Go(Po(V1, Nov(2), L1, PoLine(Solvent, 10m, 3.00m))), "PO");
             Go(IssuePo(own));
@@ -79,8 +88,13 @@ public sealed class CycleMemberLateCostTests(ManufacturingPostgres postgres) : I
             log.Add((null, false));
         }
 
-        var transfer = No(Go(Moved(Plant, L1, Day(5), 20m)), "ST");
-        if (way is Way.Issued or Way.InThePeriod)
+        if (way == Way.OneOfTwoSentBack)
+        {
+            Go(Moved(Plant, L1, Dec(1), 10m));
+        }
+
+        var transfer = No(Go(Moved(Plant, L1, Day(5), way == Way.OneOfTwoSentBack ? 10m : 20m)), "ST");
+        if (way is Way.Issued or Way.InThePeriod or Way.IssuedAndSentBack or Way.IssuedAndMovedBack)
         {
             Go(Out(Day(6), way == Way.Issued ? 10m : 5m));
         }
@@ -111,7 +125,10 @@ public sealed class CycleMemberLateCostTests(ManufacturingPostgres postgres) : I
             case Way.InThePeriod:
                 Go(Moved(L1, Plant, Dec(6), 5m));
                 break;
-            case Way.SentBack or Way.SentBackFromStock or Way.SentBackNextMonth:
+            case Way.IssuedAndMovedBack:
+                Go(Moved(L1, Plant, Dec(6), 15m));
+                break;
+            case Way.SentBack or Way.SentBackFromStock or Way.IssuedAndSentBack or Way.OneOfTwoSentBack or Way.SentBackNextMonth:
                 Go(Undo(transfer, Dec(6)));
                 break;
             case Way.IssuedAfter:
@@ -145,13 +162,20 @@ public sealed class CycleMemberLateCostTests(ManufacturingPostgres postgres) : I
                 Assert.Equal((item, location, quantity, value), (item, location, row.ClosingQuantity, row.ClosingValue));
             }
 
-            Assert.Equal(0m, CycleStreamOf(h.Kernel, item, location, Dec26)?.Rest ?? 0m);
+            // Rounding only: nothing of the goods' value is written off.
+            Assert.InRange(CycleStreamOf(h.Kernel, item, location, Dec26)?.Rest ?? 0m, -0.02m, 0.02m);
         }
 
         if (way == Way.Issued)
         {
             // 20 moved at 2.00 and 2.00 of freight, half of it gone; PLANT has 80 of the 100 and 8.00 of the freight.
             Assert.Equal((21.00m, 21.00m, 168.00m), (CycleStreamOf(h.Kernel, Solvent, L1, Dec26)!.StartValue, CycleStreamOf(h.Kernel, Solvent, L1, Dec26)!.ClosingValue, CycleStreamOf(h.Kernel, Solvent, Plant, Dec26)!.StartValue));
+        }
+
+        if (way == Way.IssuedAndSentBack)
+        {
+            // 5 of L1's own 10 at 3.00 were issued; the 20 that came and went gave them nothing of their cost.
+            Assert.Equal(15.00m, CycleStreamOf(h.Kernel, Solvent, L1, Dec26)!.ClosingValue);
         }
 
         if (way == Way.SentBackFromStock)
@@ -170,6 +194,9 @@ public sealed class CycleMemberLateCostTests(ManufacturingPostgres postgres) : I
     [InlineData(Way.InThePeriod)]
     [InlineData(Way.SentBack)]
     [InlineData(Way.SentBackFromStock)]
+    [InlineData(Way.IssuedAndSentBack)]
+    [InlineData(Way.IssuedAndMovedBack)]
+    [InlineData(Way.OneOfTwoSentBack)]
     [InlineData(Way.SentBackNextMonth)]
     [InlineData(Way.IssuedAfter)]
     [InlineData(Way.SentBackAfter)]
@@ -193,6 +220,7 @@ public sealed class CycleMemberLateCostTests(ManufacturingPostgres postgres) : I
     [InlineData(Way.InThePeriod, false)]
     [InlineData(Way.SentBack, false)]
     [InlineData(Way.SentBackNextMonth, true)]
+    [InlineData(Way.OneOfTwoSentBack, true)]
     public async Task On_PostgreSQL_COST135_has_the_balances_of_the_company_in_memory(Way way, bool behind)
     {
         // [SCENARIO] COST135 on PostgreSQL
@@ -302,18 +330,9 @@ public sealed class CycleMemberLateCostTests(ManufacturingPostgres postgres) : I
 
         await using var server = await Server.StartAsync(database);
         var worker = new CostingWorker(server.Kernel, server.Kernel, TestContexts.Default.Tenant);
-        async Task<IReadOnlyList<CycleSettlementAttempt>> PassAsync(DateOnly today)
-        {
-            foreach (var e in await server.Kernel.ReadLogAsync(Ct))
-            {
-                await worker.HandleAsync(e, Ct);
-            }
-
-            return await worker.SettleCyclesAsync(today, Ct);
-        }
-
+        Task<IReadOnlyList<CycleSettlementAttempt>> PassAsync(DateOnly today) => PeriodEndAsync(server, worker, today);
         Task<T?> ReadAsync<T>(StreamId name) where T : class => server.Kernel.ReadCommittedAsync(TestContexts.Default, r => r.Get<T>(name), Ct);
-        StreamId Row(string location, string period) => InventoryM3bStreams.CostCycleStream(Company, Solvent, location, period);
+        static StreamId Row(string location, string period) => InventoryM3bStreams.CostCycleStream(Company, Solvent, location, period);
 
         var before = (Plant: await ReadAsync<CostCycleStreamState>(Row(Plant, Dec26)), L1: await ReadAsync<CostCycleStreamState>(Row(L1, Dec26)));
         Assert.Empty(await PassAsync(Jan(5)));
@@ -330,5 +349,52 @@ public sealed class CycleMemberLateCostTests(ManufacturingPostgres postgres) : I
         Assert.All((await server.JournalAsync()).Skip(entries), e => Assert.True(e.PostingDate >= Jan(1), $"An entry of {e.PostingDate}."));
         Assert.Equal((before.Plant!.ClosingValue, before.L1!.ClosingValue), ((await ReadAsync<CostCycleStreamState>(Row(Plant, Jan27)))!.StartValue, (await ReadAsync<CostCycleStreamState>(Row(L1, Jan27)))!.StartValue));
         await server.PostAsync(new ClosePeriod(Id(), Jan(1)));
+    }
+
+    /// <summary>The worker sees every event again, then runs its period-end pass.</summary>
+    private static async Task<IReadOnlyList<CycleSettlementAttempt>> PeriodEndAsync(Server server, CostingWorker worker, DateOnly today)
+    {
+        foreach (var e in await server.Kernel.ReadLogAsync(Ct))
+        {
+            await worker.HandleAsync(e, Ct);
+        }
+
+        return await worker.SettleCyclesAsync(today, Ct);
+    }
+
+    [Theory]
+    [InlineData("open")]
+    [InlineData("closed")]
+    public async Task On_PostgreSQL_COST138_what_the_code_of_before_wrote_off_comes_back_in_an_open_month_only(string month)
+    {
+        // [SCENARIO] COST138: the code of before settled December of COST135's "sent back" without the freight, and wrote the 40.00 of the 20
+        // that came back from L1 off to the adjustment account.
+        await using var server = await Server.StartAsync(await LoadAsync(postgres, Path.Combine("AverageLateCost", "Fixtures", $"before-911-sent-back-{month}.json.gz")));
+        var row = InventoryM3bStreams.CostCycleStream(Company, Solvent, Plant, Dec26);
+        Task<CostCycleStreamState?> RowAsync() => server.Kernel.ReadCommittedAsync(TestContexts.Default, r => r.Get<CostCycleStreamState>(row), Ct);
+        var (was, before) = (await RowAsync(), await server.JournalAsync());
+        Assert.Equal(40.00m, was!.Rest);
+
+        var worker = new CostingWorker(server.Kernel, server.Kernel, TestContexts.Default.Tenant);
+        var attempts = await PeriodEndAsync(server, worker, Jan(5));
+        await server.CostAsync();
+        Assert.Empty(await PeriodEndAsync(server, worker, Jan(5)));
+        var (now, after) = (await RowAsync(), await server.JournalAsync());
+        if (month == "closed")
+        {
+            Assert.Empty(attempts);
+            Assert.Equal(Json(was), Json(now));
+            Assert.Equal(before.Length, after.Length);
+            return;
+        }
+
+        Assert.Equal((Dec26, CostBatchOutcome.Committed), (Assert.Single(attempts).Period, attempts[0].Outcome));
+        var stock = new StockRef(Solvent, Plant);
+        Assert.Equal((0m, was.ClosingQuantity), (now!.Rest, now.ClosingQuantity));
+        Assert.Equal(now.ClosingValue, Sum(after, InventoryAccount, stock));
+        Assert.Equal(-40.00m, Sum(after, Adjustment) - Sum(before, Adjustment));
+        Assert.Equal(0m, Sum(after, InventoryAccount, new StockRef(Solvent, L1)));
+        var pool = await server.Kernel.ReadCommittedAsync(TestContexts.Default, r => r.Get<CostState>(InventoryStreams.Cost(Company, Solvent, Plant)), Ct);
+        Assert.Equal(now.ClosingValue, pool!.PoolValue);
     }
 }
