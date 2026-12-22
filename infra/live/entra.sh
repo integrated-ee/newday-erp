@@ -6,7 +6,8 @@
 # Entra directory and has Key Vault Certificates Officer on the live vault (deploy.sh gives that to
 # whoever deploys).
 #
-#   infra/live/entra.sh            make whatever is missing: the registration, the certificate, their link
+#   infra/live/entra.sh            make whatever is missing: the registration, its ID token claims, the
+#                                  certificate, their link
 #   infra/live/entra.sh --rotate   make a new certificate and add it to the registration
 #
 # Prints the two lines for infra/.env. After --rotate the registration accepts both certificates: wait
@@ -67,13 +68,20 @@ else
   fi
 fi
 
+# The ID token's optional claims. The email and whether the directory owns its domain (xms_edov): an
+# invitation is matched to a verified email only. When the person signed in at Microsoft (auth_time): the
+# server's sign-in time, which step-up and the commands only a person signed in may run (filing a VAT
+# return or an annual report, reopening or hard-closing a fiscal year; #813) need. Without auth_time those
+# are refused to everyone who signs in with Microsoft.
+wanted="email xms_edov auth_time"
+# A JSON list of ID token claims, one per name given.
+id_claims() { local out="" c; for c in "$@"; do out="$out${out:+, }{ \"name\": \"$c\" }"; done; printf '[ %s ]' "$out"; }
+# shellcheck disable=SC2086  # the names are single words
+printf '{ "idToken": %s }\n' "$(id_claims $wanted)" > "$work/claims.json"
+
 if [ -z "$app_id" ]; then
   # Multi-tenant on purpose: the server accepts only the multi-tenant authority and checks the directory
-  # itself (Identity:Entra:AllowedTenants). The ID token carries the email and whether the directory owns
-  # its domain (xms_edov): an invitation is matched to a verified email only.
-  cat > "$work/claims.json" <<'EOF'
-{ "idToken": [ { "name": "email" }, { "name": "xms_edov" } ] }
-EOF
+  # itself (Identity:Entra:AllowedTenants).
   app_id="$(az ad app create --display-name "$name" --sign-in-audience AzureADMultipleOrgs \
     --web-redirect-uris "$redirect" --enable-id-token-issuance false \
     --optional-claims @"$work/claims.json" --query appId -o tsv)"
@@ -82,6 +90,25 @@ EOF
   owned="$(az ad app owner list --id "$app_id" --query "[?id=='$me'].id | [0]" -o tsv)"
   [ -n "$owned" ] || az ad app owner add --id "$app_id" --owner-object-id "$me"
   echo "created the app registration '$name'" >&2
+fi
+
+# A registration made before a claim was wanted (auth_time, #813) gets the wanted ID token claims it lacks.
+# Its other ID token claims stay, and so do its access and SAML token claims; nothing is written when no
+# claim is missing, so a second run changes nothing.
+have="$(az ad app show --id "$app_id" --query "optionalClaims.idToken[].name" -o tsv | tr -d '\r')"
+missing=""
+for c in $wanted; do grep -qxF "$c" <<< "$have" || missing="$missing $c"; done
+if [ -n "$missing" ]; then
+  access="$(az ad app show --id "$app_id" --query 'optionalClaims.accessToken || `[]`' -o json)"
+  saml="$(az ad app show --id "$app_id" --query 'optionalClaims.saml2Token || `[]`' -o json)"
+  # shellcheck disable=SC2086  # the names are single words
+  printf '{ "idToken": %s, "accessToken": %s, "saml2Token": %s }\n' "$(id_claims $have $missing)" "$access" "$saml" > "$work/claims-update.json"
+  az ad app update --id "$app_id" --optional-claims @"$work/claims-update.json" -o none
+  have="$(az ad app show --id "$app_id" --query "optionalClaims.idToken[].name" -o tsv | tr -d '\r')"
+  for c in $wanted; do
+    grep -qxF "$c" <<< "$have" || { echo "The registration still has no ID token claim $c after it was added." >&2; exit 1; }
+  done
+  echo "gave the registration the ID token claims:$missing" >&2
 fi
 
 # The directory's own copy of the app (its enterprise application), which a sign-in needs.
