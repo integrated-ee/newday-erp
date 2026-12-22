@@ -51,7 +51,7 @@ stopped.
 - **Per item and location** (Villem's decision 3). Each stock stream `stock/{company}:{item}:{location}` has one
   **cost stream**, `cost/{company}:{item}:{location}`. Only `cost.adjust` writes it. Its state holds:
   - the **position**: the last stock version costed, and that movement's posting date;
-  - for an average item, the **pool** (quantity, value);
+  - for an average item, the **pool** (quantity, value; its value is a base and a late part, erratum #923);
   - for a FIFO item, the **open layers**, oldest first, each with its movement (version, line), date, quantity and
     value in, and quantity and value left;
   - the **adjustment total**: the sum of every adjustment to this item and location's value.
@@ -117,7 +117,7 @@ same amount. A late cost after the reversal was right (MF83), so the balances de
    - *FIFO and specific:* the new layer's base is the base cost taken, without any share; the share is the layer's revaluation R,
      also a share that was there when the taking was costed. So the layer is the same whenever the late cost came, and
      so are the cents of later takes. When the layer is taken again, its R goes along.
-   - *Average:* into the pool.
+   - *Average:* into the pool (since #923: base to base and late part to late part, see the next erratum).
    - *Consumption:* the order hears of the share once, in the reversal's cost or in a notice, never in both.
 5. **Average items, two more cases.** They follow from the rule and were wrong too:
    - *A transfer that was reversed* takes no share of a late cost that comes afterwards, as a reversed shipment already does not.
@@ -130,6 +130,9 @@ same amount. A late cost after the reversal was right (MF83), so the balances de
    gets its share at once; the months can then differ from the other order of the bookings (#894), the balances cannot.
 7. **Cents.** FIFO and specific items without transfers: the same to the cent. With an average item's one pool, or a transfer
    that was reversed (it comes back at one amount, base and share together), a balance can differ by some cents.
+   Amended by #923: an average transfer that is reversed after **other** goods left the location it went to is not covered by
+   point 1. A moving average mixes them, so there it counts which was booked first, the late cost or the reversal (next erratum,
+   point 7).
 8. **Books that already hold such a rest.** There is no migration, and nothing is corrected by itself: `cost.up-to-date` still
    holds for reversals that are costed. A later late cost brings back **its own share only**. It never picks up the old rest,
    because a person may have corrected it. A reversal posted before the fix but not costed yet is costed by the new rule.
@@ -162,6 +165,103 @@ CONTROLLER (specific) S-1 and S-2, all received at 2.00 on 2 Nov; freight is 5.0
 COST83, COST84 and COST87 also hold on PostgreSQL, COST84 with two workers at once. After each, delivering every event again to new workers
 changes nothing. **Property:** random histories of taking and bringing back, once with the late costs anywhere and once
 with all of them last, have the same balances (point 7), and an order with nothing on it has no work in progress.
+
+**Erratum, 22 Dec 2026 (#923, decided by the decision lead, 22 Dec 2026): a late cost of an average item counts from the
+movement it names.** Late-cost rule 2 sends a late cost after the goods that were moved to another location, in a notice
+(`manufacturing.md`, E30). E30 put the notice into the average pool wherever costing happened to stand. A worker that kept up had
+already costed the goods that left, so they got none of it; a worker that was behind gave them their share. In the example of
+#889 (point 6, *Average items*) that is 10.00 or 9.00 left in stock. **9.00 is right.** Now:
+
+> A late cost that reaches an average item by a notice counts from the movement it names, as if the goods had arrived with it. It
+> does not count from the moment costing reads it.
+
+1. **Two pools.** An average item at a location has a **base**, from its movements only, which no notice changes, and a **late
+   part**, from notices. The value on hand is their sum. Everything that shows or uses the pool's value uses the sum:
+   `cost.layers`, the stock position, a method change, a cycle's start value.
+2. **The late part follows the movements in the order they were booked.**
+
+   | Movement | Late part |
+   | --- | --- |
+   | Goods in | Adds all notices that name the line |
+   | Goods out | Takes round(late part × quantity / quantity on hand). The last unit takes all of it |
+   | Goods brought back: an issue, count, shipment or consumption reversed, or a customer's return | Bring back what they took; a part of them by quantity, cumulative (#911, point 3) |
+   | An arrival reversed, such as a transfer sent back | Takes the late part of that line, at most what is left. The last unit takes all of it |
+
+   So the late part is 0 when the quantity is 0: a location that is sold out keeps no value.
+3. **Movements that are costed already.** When a notice changes their late part, the change is posted as part C posts a share: to the
+   account of the taking with its party and dimensions, to the order, or as a notice to the next location. A movement costed later
+   takes its late part at once. A transfer, also one sent back, always passes its late part on in a notice, never inside its base cost.
+   *A customer's return that is reversed* gives its share to the shipment's account, also when its goods are the last in stock
+   and the reversal takes the whole value (#929). Only what goes beyond that share is the item's adjustment account's. This holds at
+   the receipt's own location too.
+4. **Date.** The later of the notice's date and the movement's date, then the first day the period accepts `cost.adjust`.
+5. **Unchanged,** except for #929 in point 3: late-cost rule 1 (no notice is sent), the receipt's own location under rule 2
+   (decision 26), standard items, and the cycle settlement of cycle members.
+6. **Reads.** Costing a movement reads nothing more. A notice needs one pass over the location's movements, from the earliest one it
+   names, for all notices of the run together. The pass stops where the late part is what it was before, or where stock was 0. A batch
+   changes at most 500 lines and leaves a cursor; until the pass is done the item has cost pending there.
+7. **What "replaying costs gives the same result to the cent" means.** The same bookings in the same order give the same balance per
+   account, party, item, location and order, however fast costing ran, in whatever batches and after any restart. Months can differ
+   (#894), balances cannot. It does **not** promise the same result for another order of the bookings, because a moving average
+   depends on that:
+   - *The receipt's own location:* PLANT has 10 at 8.00, receives 10 more at 8.00 and issues 5. Freight of 10.00 on the receipt leaves
+     125.00 when it is booked after the issue and 127.50 before it.
+   - *A transfer sent back:* SHOP has 10 at 8.00, gets 2 from PLANT and issues 6; then the 2 go back. With the freight booked before
+     that, 4000 has 49.00 and PLANT 89.00; with the freight after it, 48.00 and 90.00.
+8. **Books that already hold such a difference.** Nothing is corrected by itself, because a person may have done it and months may be
+   closed. The late part starts at 0, and a later late cost brings only its own share. A notice that was not applied yet follows the
+   new rule.
+   - *Who can have one:* companies on late-cost rule 2 with average items that were moved between locations before a late cost came.
+   - *What happens to it:* it leaves with the units still in stock. In a location without stock it stays until goods arrive.
+   - *What a person can do:* `stock.post-issue` of the units and `stock.post-receipt` of the same units at what they should cost, both
+     with the account that should have the difference as offset account. In COST100's case 1: out at 10.00, in at 9.00. Without stock:
+     receive one unit and issue it again, both against that account; the issue takes the rest along.
+   - *How it is seen:* there is no list. A location with quantity 0 and a value in `cost.layers` shows one kind. A method change
+     restates such a value (`manufacturing.md`, E19, which now concerns old books only).
+   - *What the user is told:* two sentences in the release note, for example: "Freight and price differences on average items that were
+     moved between warehouses are now shared with the units already sold or used. Earlier differences are not corrected by
+     themselves."
+9. **A method change** (`item.change-costing-method`, average to FIFO) closes both pools into the layer it opens, and its reversal gives
+   both back. Goods that left before the change and come back after it bring back what they took. A late cost that is booked after
+   the change, for a receipt before it, is not decided here: today all of it stays on the price-difference account.
+10. **Explain.** The `CA` line of a share names the late cost and the transfer it came through, as it does for FIFO items.
+
+Given **G-A**: `manufacturing.md`'s G-STOCK, late-cost rule 2; WIDGET (average) 10 at 8.00 received at PLANT on 2 Nov, 2 of them moved to
+SHOP on 28 Nov; freight is 10.00 on the receipt, dated 30 Nov, so 2.00 is for the two and PLANT keeps 8 pieces, 72.00.
+
+COST100's cases:
+
+| Case | Then | Result |
+| --- | --- | --- |
+| 1 | 1 issued at SHOP on 5 Dec | 4000 9.00, SHOP 9.00 |
+| 2 | SHOP already had 10 at 8.00; 6 issued | 4000 49.00, SHOP 49.00 |
+| 3 | Both issued | 4000 18.00, SHOP 0.00 |
+| 4 | 1 moved on to STORE | SHOP 9.00, STORE 9.00 |
+| 5 | 1 consumed by an order | WIP 9.00, SHOP 9.00 |
+| 6 | 1 issued and the issue reversed, freight before or after the reversal | 4000 0.00, SHOP 2 pieces, 18.00 |
+| 7 | The transfer reversed with nothing issued, freight before or after the reversal | PLANT 10 pieces, 90.00; SHOP 0.00 |
+| 8 | Case 1, then the freight credited | 4000 8.00, SHOP 8.00, PLANT 64.00 |
+| 9 | Case 1 under late-cost rule 1 | 4000 8.00, SHOP 8.00, PLANT 72.00; 2.00 stays on 4020 |
+| 10 | SPENT (average): 4 moved to SHOP at 4.00 in all, an order gives back 4 more at 4.00, 4 issued, the order's posting reversed; the freight for the 4 moved is 2.00 | 4000 5.00, SHOP 0.00. The reversal takes the last 4 at 5.00; they were posted at 4.00, and the order keeps the 1.00 (its reversal difference, #910: in WIP while it is open, on 4059 at its close) |
+
+| # | Part | Given | When | Then |
+| --- | --- | --- | --- | --- |
+| COST100 | C | G-A | Each case, costing keeping up | The amounts of the table. `cost.layers` shows the same quantity and value |
+| COST101 | C | G-A | Each case, item costing stopped before any of its bookings and started after any later one | The same amounts every time |
+| COST102 | C | G-A, SHOP has 10 more at 8.00 | SHOP issues 2 on 27 Nov, before the move; 5 on 5 Dec; receives 5 at 8.00; issues 5 on 7 Dec; then the freight | Of the 2.00 the first issue gets nothing, the second 1.00, the third 0.50. 5 pieces and 40.50 stay |
+| COST103 | C | G-A; both pieces at SHOP shipped to C1; 3 more received there at 8.00 | The freight; then the customer returns 1; then all 4 issued | COGS +2.00 and the three stay at 24.00; COGS 1.00 and SHOP 33.00; SHOP 0.00 |
+| COST104 | C | G-A; 1 of the two issued | (a) Issued 5 Dec, freight 30 Nov. (b) Issued 29 Nov, freight 10 Dec. (c) Issued 29 Nov, freight 30 Nov with costing behind, November soft-closed without `cost.adjust` | The 1.00 on 4000 is dated (a) 5 Dec, (b) 10 Dec, (c) 1 Dec |
+| COST105 | C | 1,200 WIDGET moved to SHOP, 1,100 issued on lines of 1; freight 12.00; the worker stopped | `cost.adjust` SHOP until nothing is pending, simulated and executed | At least 3 batches with at most 500 shares each, 1,100 in all; `cost.pending` lists SHOP between them. 4000 +11.00; 100 pieces and 801.00 stay |
+| COST106 | C | Case 1 | The `CA` line on 4000 explained | It names the freight invoice, the transfer and the issue |
+| COST107 | C | Point 7, both examples | Costing keeping up, and behind | 125.00 and 127.50; 49.00 and 89.00, 48.00 and 90.00. The same both times |
+| COST108 | C | PostgreSQL, books written before the fix: 1 piece at SHOP at 10.00 (1.00 too much), STORE 0 pieces and 2.00, and a second freight of 10.00 that nothing has costed | Every event again to new workers; then a person's receipts and issues; or a method change and its reversal | The second freight brings SHOP 1.00 and 4000 3.00; SHOP is 11.00 and STORE still 2.00. The person moves the rests to 4000: SHOP 10.00, STORE 0.00. The method change restates STORE's 2.00 and its reversal gives it back |
+| COST109 | C | G-A without the move: PLANT ships 4, issues 6, C1 returns 1. Or 3 moved to SHOP, which ships 2 and issues 1, C1 returns 1 | The return reversed; the freight before the return, before the reversal, after it; costing keeping up, and behind | COGS has the share of all the shipped pieces, PLANT 4.00 and SHOP 2.00; 4000 has the issue only, 54.00 and 9.00; the location has 0.00 |
+| COST110 | C | Case 1 | The freight, then WIDGET changed to FIFO on 10 Dec; or changed and changed back, the freight before or after that; then nothing, or the issue reversed | The amounts of case 1, or of case 6 when the issue is reversed |
+
+COST100 (all cases but 9) and COST101 also hold on PostgreSQL, case 4 with two workers at once. **Property, both kernels:** random histories of an
+average item moved there and back, issued, shipped, consumed, returned in part and reversed, with late costs, credits and method changes, item
+costing stopping at random. Every balance equals that of a worker that kept up, to the cent, quantity 0 has value 0, a replay
+rebuilds the state, and every event again changes nothing.
 
 ### Movements from orders (added 4 Dec 2026, `orders.md` C1, C2)
 
@@ -392,10 +492,9 @@ the close. Now:
      reversal brings back its base value only and the share stays in the expense, work in progress or COGS. A late cost that
      comes after the reversal comes back whole (MF83). This also happens when costing is never behind, and it makes balances
      depend on what came first. It is a fault of its own, not decided here (#911).
-   - *Average items* (#923). A notice goes into the average pool and is never shared with units already issued. So the balance
-     depends on whether costing was behind: 2 units at 8.00 come to SHOP on 28 Nov, 1 is issued on 5 Dec, and freight dated 30 Nov
-     adds 2.00 to the two. Never behind, the issue is costed first and 10.00 is left in stock; behind, the notice goes
-     first and 9.00 is left. The other 1.00 is in the expense.
+   - *Average items.* Decided since by #923 (erratum above): 9.00 is left in stock, whether costing was behind or not. Before, a notice
+     went into the average pool and was not shared with units already issued: 2 units at 8.00 come to SHOP on 28 Nov, 1 is
+     issued on 5 Dec, and freight dated 30 Nov adds 2.00 to the two; 10.00 was left when costing kept up.
 7. **Items stuck before this release** do not continue by themselves, since the worker acts on new events only (#924). One
    `cost.adjust` with the item and location starts such an item, and so does any period event, or a new movement or notice of
    the item there.
