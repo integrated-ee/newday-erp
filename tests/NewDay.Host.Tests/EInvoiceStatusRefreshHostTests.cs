@@ -12,6 +12,7 @@ using NewDay.Kernel.Postgres;
 using NewDay.Kernel.Testing;
 using NewDay.Localization.EE;
 using NewDay.Localization.EU;
+using NewDay.Modules.Banking;
 using NewDay.Modules.Documents;
 using NewDay.Modules.EInvoicing;
 using NewDay.Modules.Finance;
@@ -34,7 +35,7 @@ public sealed class EInvoiceStatusRefreshHostTests(Postgres postgres) : IClassFi
 
     private static IModule[] HostModules() =>
     [
-        new FinanceModule(), new SalesModule(), new PaymentsModule(), new PurchasingModule(), new DocumentsModule(),
+        new FinanceModule(), new SalesModule(), new PaymentsModule(), new PurchasingModule(), new BankModule(), new DocumentsModule(),
         new EInvoicingModule(), new EuLocalizationModule(), new EstonianLocalizationModule(),
     ];
 
@@ -182,6 +183,8 @@ public sealed class EInvoiceStatusRefreshHostTests(Postgres postgres) : IClassFi
     /// <summary>Sets the company up and sends SI-1 (msg-{index}); with <paramref name="invoices"/> 2 also SI-2 (msg-{index}-2).</summary>
     private static async Task SendSi1Async(PostgresKernel kernel, TenantId tenant, CompanyId company, int index, int invoices = 1)
     {
+        // The account e-arve pays to: without one e-invoice.send is refused (e-invoice-channel-seams decision 30, E-ARVE-02).
+        const string iban = "EE382200221020145685";
         var person = new CommandContext(tenant, company, new Actor("test-user", ActorKind.Person), Provenance: new Provenance(TestContexts.Reason));
         var system = new CommandContext(tenant, company, EInvoiceOutboundWorker.Actor);
         var customer = Guid.NewGuid();
@@ -191,8 +194,9 @@ public sealed class EInvoiceStatusRefreshHostTests(Postgres postgres) : IClassFi
             (person, new CreateCompany(Guid.NewGuid(), company.Value, "Company " + index.ToString(CultureInfo.InvariantCulture), regNo, "EUR", "EE", new DateOnly(2026, 1, 1))),
             (person, new ApplyCountryPack(Guid.NewGuid(), EstonianLocalizationModule.PackCode)),
             (person, new SetCompanyDocumentProfile(Guid.NewGuid(), DocumentLanguages.Et)),
-            // The seller is set in the company details since #282; company.set-details is a step-up command: the person signed in just now.
-            (person with { SignedInAt = DateTimeOffset.UtcNow }, new SetCompanyDetails(Guid.NewGuid(), "Company " + index.ToString(CultureInfo.InvariantCulture), regNo, "EE123456780", new PostalAddress("Narva mnt 5", PostalCode: "10117", City: "Tallinn"), "arved@demo.ee", "+372 600 0000", "demo.ee")),
+            // The seller is set in the company details since #282; company.set-details and bank-account.create are step-up commands: the person signed in just now.
+            (person with { SignedInAt = DateTimeOffset.UtcNow }, new CreateBankAccount(Guid.NewGuid(), "LHV", "LHV Pank", iban, EstonianAccounts.Bank, null, "LHVBEE22")),
+            (person with { SignedInAt = DateTimeOffset.UtcNow }, new SetCompanyDetails(Guid.NewGuid(), "Company " + index.ToString(CultureInfo.InvariantCulture), regNo, "EE123456780", new PostalAddress("Narva mnt 5", PostalCode: "10117", City: "Tallinn"), "arved@demo.ee", "+372 600 0000", "demo.ee", [iban])),
             (person, new CreateCustomer(Guid.NewGuid(), customer, "Acme OÜ", EstonianPostingGroups.Domestic, 14, "10000001", "EE100000001", "Tartu mnt 1, Tallinn", VatTreatment: PartyVatTreatment.Domestic)),
             (person, new SetUpEInvoicing(Guid.NewGuid(), EstonianOperator.ChannelCode, EArveFormat.FormatCode, AutoSend: false, Receive: true)),
             (person, new PostSalesInvoice(Guid.NewGuid(), customer, new DateOnly(2026, 11, 5), [new SalesLine("Consulting", 3m, 100.00m, EstonianPostingGroups.Services, EstonianTaxCategories.Standard)])),
