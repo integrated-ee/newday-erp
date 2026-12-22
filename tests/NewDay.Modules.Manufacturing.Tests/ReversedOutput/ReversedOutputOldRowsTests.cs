@@ -90,7 +90,8 @@ public sealed class ReversedOutputOldRowsTests
     public async Task MF372_the_cycle_settlement_keeps_the_difference_out_of_the_pool_of_an_order_costed_before()
     {
         // [SCENARIO] MF372: MF361, with the order's cost lines as the code before #910 wrote them when December is settled. SOLVENT and
-        // THINNER cost the same, and 4059 keeps its 105.00.
+        // THINNER cost the same, and 4059 keeps its 105.00. One settlement is enough: it reads the old lines as the worker does, so the
+        // order's next batch, which writes them anew, gives it nothing to correct.
         var (h, order) = RecoveryWithThinnerReversed();
         h.Run(OutputLines(order, Dec(9), OutLine(1, 40m, "S-2"), OutLine(2, 40m)));
         h.Run(CloseOrder(order, Dec(10)));
@@ -102,7 +103,8 @@ public sealed class ReversedOutputOldRowsTests
         h.Today = Jan(1);
         h.Quiesce();
 
-        Assert.Null(CycleOf(k, Solvent, Dec26)!.Cursor);
+        Assert.Equal(CostBatchOutcome.Committed, Assert.Single(h.CycleAttempts).Outcome);
+        Assert.Contains(CostOf(k, order)!.Lines, l => l.Reverses is not null);
         Assert.Equal((0.00m, 105.00m), (WipOf(k, order), ByOrder(k, CostDifference, order)));
         var (solvent, thinner) = (OutputValue(k, order, Solvent), Inv(k, Thinner));
         Assert.True(Math.Abs(solvent - thinner) <= 0.01m && solvent > 0m, $"SOLVENT {solvent}, THINNER {thinner}.");
