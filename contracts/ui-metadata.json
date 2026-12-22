@@ -1,5 +1,5 @@
 {
-  "version": "sha256:b7275f803ea6c7fd",
+  "version": "sha256:d8becdec5987af49",
   "languages": [
     "en",
     "et"
@@ -148957,7 +148957,7 @@
         },
         "nextStep": {
           "en": "Compare the tax accounts with the return in the G/L detail report.",
-          "et": "Võrdle maksukontosid deklaratsiooniga pearaamatu detailaruandes."
+          "et": "Võrdle maksukontosid deklaratsiooniga aruandes „Pearaamatu kanded“."
         }
       },
       "vat.return-already-filed": {
