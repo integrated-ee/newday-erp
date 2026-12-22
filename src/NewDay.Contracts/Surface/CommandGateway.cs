@@ -399,7 +399,10 @@ internal static partial class CommandGateway
                 if (!refused.Contains(name) && await RefusalAsync(name, next.Through).ConfigureAwait(false) is { } refusal)
                 {
                     refused.Add(name);
-                    errors.Add(refusal);
+                    if (refusal.Code != AccessErrorCodes.AskersNotCheckable || errors.TrueForAll(e => e.Code != refusal.Code))
+                    {
+                        errors.Add(refusal);
+                    }
                 }
 
                 if (name == approveName && ApprovalOf(next.Step) is { } inner)
@@ -465,32 +468,29 @@ internal static partial class CommandGateway
         // the role they have now. The refusal says what is missing, not who lacks it.
         async Task<TypedError?> AskerRefusalAsync(string right, ApprovalState outer)
         {
+            if (services.GetService<ISchedulePrincipals>() is not { } principals)
+            {
+                // Nobody here knows the asker's role now, so the plan is not approved in their name.
+                return new TypedError(
+                    AccessErrorCodes.AskersNotCheckable,
+                    "The plan approves an approval that approves another one, and this installation cannot check what the people who asked for those plans may do now. Approve the inner approval on its own.",
+                    rule: "askers-checked");
+            }
+
             if (outer.Scopes is { } granted
                 && services.GetService<ICommandAccess>()?.RequiredScope(right) is { } scope
                 && !granted.Contains(scope, StringComparer.Ordinal))
             {
-                return new TypedError(
-                    AccessErrorCodes.MissingScope,
-                    $"The plan approves an approval that needs the scope '{scope}' ('{right}'), which someone who asked for such a plan was not granted.",
-                    rule: scope,
-                    args: new Dictionary<string, string>(StringComparer.Ordinal) { ["command"] = right, ["scope"] = scope });
-            }
-
-            if (services.GetService<ISchedulePrincipals>() is not { } principals)
-            {
-                // No identity store, so there are no roles to have lost (the caller is checked by the same host's policy).
-                return null;
+                return AskerMayNot(AccessErrorCodes.NotPermitted, right, scope);
             }
 
             var key = (right, outer.RequestedBy, outer.OnBehalfOf);
             if (!askers.TryGetValue(key, out var refusal))
             {
+                // An asker who left the tenant is told to the approver as a missing role: the approver's own membership is fine.
                 refusal = await principals.RefusalOfAsync(
                     caller.Context.Tenant, caller.Context.Company, outer.RequestedBy, outer.OnBehalfOf, right, cancellationToken).ConfigureAwait(false) is { } denied
-                        ? new TypedError(
-                            denied.Code,
-                            $"The plan approves an approval that needs '{right}', which someone who asked for such a plan may not run now.",
-                            rule: denied.Rule)
+                        ? AskerMayNot(denied.Code == AccessErrorCodes.NoMembership ? AccessErrorCodes.NotPermitted : denied.Code, right, denied.Rule ?? "role")
                         : null;
                 askers[key] = refusal;
             }
@@ -498,6 +498,12 @@ internal static partial class CommandGateway
             return refusal;
         }
     }
+
+    private static TypedError AskerMayNot(string code, string right, string? rule) => new(
+        code,
+        $"The plan approves an approval that needs '{right}', which someone who asked for such a plan may not run now.",
+        rule: rule,
+        args: ErrorArgs.Of(("askerCommand", right)));
 
     /// <summary>A step a pending approval stores, and the approvals around that approval whose plans approve it, outermost first.</summary>
     private sealed record StoredStep(ApprovalState Approval, ProposedStep Step, ImmutableList<ApprovalState> Through);

@@ -1,5 +1,5 @@
 {
-  "version": "sha256:9a1dae5ffc2e2ccb",
+  "version": "sha256:7f6bf4e7f282cca8",
   "languages": [
     "en",
     "de",
@@ -1150,6 +1150,12 @@
           "et": "Palu kinnitust teiselt inimeselt."
         }
       },
+      "auth.askers-not-checkable": {
+        "message": {
+          "en": "This installation cannot check what the people who asked for the plans in this approval may do, so it cannot be approved. Approve the inner approval on its own.",
+          "et": "See paigaldus ei saa kontrollida, mida selles kinnituses olevaid plaane palunud inimesed teha tohivad, seega ei saa seda kinnitada. Kinnita sisemine kinnitus eraldi."
+        }
+      },
       "auth.company-required": {
         "message": {
           "en": "Choose a company first.",
@@ -1182,8 +1188,8 @@
       },
       "auth.not-permitted": {
         "message": {
-          "en": "Your role in this company does not allow this action. Ask an administrator of this company.",
-          "et": "Sinu roll selles ettevõttes ei luba seda toimingut. Pöördu selle ettevõtte administraatori poole."
+          "en": "[Someone who asked for a plan in this approval may not run {askerCommand:command} now. ]This action needs a role in this company that allows it. Ask an administrator of this company.",
+          "et": "[Keegi, kes palus selles kinnituses olevat plaani, ei tohi praegu käivitada käsku {askerCommand:command}. ]Selleks toiminguks on vaja selles ettevõttes rolli, mis seda lubab. Pöördu selle ettevõtte administraatori poole."
         }
       },
       "auth.unauthenticated": {

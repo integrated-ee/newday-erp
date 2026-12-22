@@ -183,7 +183,8 @@ enum names; server-filled members refused) → 400 `contract.invalid-payload` na
 approves must be allowed, scope and role, every stored command of the approval; a stored `approval.approve` is followed into
 the pending approval it names, to any depth and each approval once, and everyone whose plan approves that one must be
 allowed its commands too: the scopes stored with their plan, and their role now through `ISchedulePrincipals.RefusalOfAsync`;
-one refusal per command in run order, 403, naming the command and the right but not who lacks it or which approval; #921);
+one refusal per command in run order, 403, naming the command and the right but not who lacks it or which approval, with the argument `askerCommand` when it
+is someone who asked for a plan; without an `ISchedulePrincipals` a nested approval is refused `auth.askers-not-checkable`; #921);
 copy the token's scopes into the context and refuse plan steps outside them;
 call `IKernel`. A plan of one `ICreatesCompany` command runs in the new company's context. Results: 200 with
 `CommandResult` (plan id, mode, committed, duplicate, steps with events, journal entries with account names, numbers,
