@@ -271,6 +271,9 @@ public sealed class McpTestClient : IAsyncDisposable
         _clientLogs = clientLogs;
     }
 
+    /// <summary>The most entries of the host's and the client's log a failed connection shows: the latest ones.</summary>
+    public const int FailureLogEntries = 200;
+
     public McpClient Client { get; }
 
     /// <summary>
@@ -287,7 +290,10 @@ public sealed class McpTestClient : IAsyncDisposable
     /// </summary>
     public static McpClientOptions Options() => new() { DiscoverProbeTimeout = Timeout.InfiniteTimeSpan };
 
-    public static async Task<McpTestClient> ConnectAsync(WebApplication app)
+    /// <summary>Connects a client to the host's MCP endpoint.</summary>
+    /// <param name="app">The host, started under TestServer.</param>
+    /// <param name="options">The client's options; <see cref="Options"/> when null.</param>
+    public static async Task<McpTestClient> ConnectAsync(WebApplication app, McpClientOptions? options = null)
     {
         var log = s_logs.GetValue(app, static host =>
         {
@@ -295,6 +301,7 @@ public sealed class McpTestClient : IAsyncDisposable
             host.Services.GetRequiredService<ILoggerFactory>().AddProvider(hostLog);
             return hostLog;
         });
+        var since = log.Mark;
         var clientLogs = new LoggerFactory([log]);
         var http = app.GetTestClient();
         var transport = new HttpClientTransport(
@@ -308,7 +315,7 @@ public sealed class McpTestClient : IAsyncDisposable
             ownsHttpClient: true);
         try
         {
-            var client = await McpClient.CreateAsync(transport, Options(), clientLogs, ToyHost.Ct);
+            var client = await McpClient.CreateAsync(transport, options ?? Options(), clientLogs, ToyHost.Ct);
             return new McpTestClient(transport, client, clientLogs);
         }
         catch (Exception e)
@@ -321,7 +328,8 @@ public sealed class McpTestClient : IAsyncDisposable
             }
 
             throw new InvalidOperationException(
-                $"The MCP test client could not connect: {e.Message}{Environment.NewLine}The host's and the client's log:{Environment.NewLine}{log}",
+                $"The MCP test client could not connect: {e.Message}{Environment.NewLine}"
+                + $"The host's and the client's log since the connection began (at most the last {FailureLogEntries} entries):{Environment.NewLine}{log.Since(since)}",
                 e);
         }
     }
@@ -363,18 +371,33 @@ public sealed class McpTestClient : IAsyncDisposable
 
     /// <summary>
     /// Warnings and errors, with their exceptions, and the MCP SDK's information: the client's (the SDK logs a failed
-    /// connection) and the host's (what the server made of the request).
+    /// connection) and the host's (what the server made of the request). One per host, so a failed connection shows only
+    /// what was logged since it began (<see cref="Mark"/>, <see cref="Since"/>), and only the latest entries are kept.
     /// </summary>
     private sealed class ConnectionLog : ILoggerProvider
     {
-        private readonly ConcurrentQueue<string> _entries = new();
+        private readonly ConcurrentQueue<(long Number, string Text)> _entries = new();
+        private long _logged;
+
+        /// <summary>The number the next entry gets.</summary>
+        public long Mark => Interlocked.Read(ref _logged);
 
         public ILogger CreateLogger(string categoryName) => new Logger(this, categoryName);
 
-        public override string ToString() => string.Join(Environment.NewLine, _entries);
+        /// <summary>The kept entries numbered from <paramref name="mark"/> on, oldest first.</summary>
+        public string Since(long mark) =>
+            string.Join(Environment.NewLine, _entries.Where(e => e.Number >= mark).OrderBy(e => e.Number).Select(e => e.Text));
 
         public void Dispose()
         {
+        }
+
+        private void Add(string text)
+        {
+            _entries.Enqueue((Interlocked.Increment(ref _logged) - 1, text));
+            while (_entries.Count > FailureLogEntries && _entries.TryDequeue(out _))
+            {
+            }
         }
 
         private sealed class Logger(ConnectionLog log, string category) : ILogger
@@ -397,7 +420,7 @@ public sealed class McpTestClient : IAsyncDisposable
                 var message = formatter(state, exception);
                 if (!message.Contains("IHttpMaxRequestBodySizeFeature", StringComparison.Ordinal))
                 {
-                    log._entries.Enqueue(string.Create(
+                    log.Add(string.Create(
                         CultureInfo.InvariantCulture,
                         $"{DateTimeOffset.UtcNow:HH:mm:ss.fff} {logLevel} {category}: {message}{(exception is null ? string.Empty : Environment.NewLine + exception)}"));
                 }
