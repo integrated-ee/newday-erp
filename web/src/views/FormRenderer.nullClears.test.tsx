@@ -27,11 +27,12 @@ function wire(client: ReturnType<typeof fakeClient>): Record<string, unknown> {
 describe('customer.update optional members (review B1)', () => {
   it('the generated metadata marks the clearable members, and only them', () => {
     const clearable = customerUpdate.fields.filter((f) => f.nullClears).map((f) => f.name).sort();
-    // The contact details and structured address of spec slice-4/parties (#248) clear on null too; so does naturalPerson
+    // The contact details and structured address of spec slice-4/parties (#248) clear on null too, with the second address
+    // line and the region of spec invoice-logo-and-address (#503); so does naturalPerson
     // (spec slice-4/personal-data decision 1 and PD71: left out keeps it, null clears it so it is derived again). Name,
     // posting group, VAT treatment, blocked and expectedVersion keep their value on null, so they are not clearable.
     expect(clearable).toEqual(
-      ['address', 'city', 'contactName', 'countryCode', 'email', 'languageCode', 'naturalPerson', 'paymentTermsDays', 'phone', 'postalCode', 'registrationNumber', 'vatNumber'],
+      ['address', 'city', 'contactName', 'countryCode', 'email', 'languageCode', 'naturalPerson', 'paymentTermsDays', 'phone', 'postalCode', 'region', 'registrationNumber', 'street2', 'vatNumber'],
     );
   });
 

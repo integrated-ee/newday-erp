@@ -81,7 +81,7 @@ test('Slice 1 walk-through: customer, simulated and posted invoice, explain, cre
   await page.getByRole('option', { name: /DOMESTIC/ }).click();
   await page.getByLabel('Registration number').fill('16123456');
   await page.getByLabel('VAT number').fill('EE101234567');
-  await page.getByLabel('Address').fill('Puiestee 1, Tartu');
+  await page.getByLabel('Address', { exact: true }).fill('Puiestee 1, Tartu');
   await page.getByRole('button', { name: 'Create customer' }).click();
   const nameField = page.getByLabel('Name', { exact: true });
   await expect(nameField).toHaveAttribute('aria-invalid', 'true');
