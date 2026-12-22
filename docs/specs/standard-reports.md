@@ -50,22 +50,24 @@ scenarios is test data only.
 | Aged receivables and payables | settlements projection, as-of date, configurable buckets; ties to the control accounts |
 | KMD with INF and VAT reconciliation | VAT fields on the journal; ties to the VAT accounts. "The KMD logic stays in the localization module" |
 | Project profitability | built from "Journal with the project dimension, time ledger, WIP"; ties to the project WIP accounts |
-| Customer and vendor balance confirmation | "Settlements, rendered through document output"; ties to the aged report |
+| Customer and vendor balance confirmation | "Settlements; a read and a printable page. The document comes later" (corrected with Q1); ties to the aged report |
 
 Also from the same section:
 - *Two time axes*: the posting date and the time an entry was recorded.
 - *Fast execution*: a trial balance over 12 months and 1M lines in under 1 s.
 - Agents: "They never total raw lines themselves."
 
-Three points need Villem, because each reads the design doc or one of his decisions in a way he has not confirmed:
-- **Q1.** The design doc contradicts itself on balance confirmations. The report table puts the confirmation in the
-  release-1 set, but the documents table lists the *balance confirmation* document under "Later" (releases 2–3). This
-  spec builds the read and a printable page, and asks about the document.
-- **Q2.** Villem's decision of 14 Dec 2026 moved the cash flow statement to release 2, and it can be read two ways.
-  Increments C–E wait for his answer.
+Three points read the design doc or one of Villem's decisions in a way he has not confirmed. The decision lead decided
+them on Villem's delegation, 22 Dec 2026, open to his review (*Questions for Villem*):
+- **Q1.** The design doc contradicted itself on balance confirmations. The report table had the confirmation in the
+  release-1 set, rendered through document output, but the documents table lists the *balance confirmation* document
+  under "Later" (releases 2–3). Release 1 has the read and a printable page; the document comes later, and the report
+  table now says so.
+- **Q2.** Villem's decision of 14 Dec 2026 moved the cash flow statement to release 2, and it can be read two ways. It
+  is read as the statement in the annual report file only, so increments C–E are built in release 1. Villem is asked
+  to check this reading.
 - **Q3.** The design doc builds project profitability from "Journal with the project dimension, time ledger, WIP".
-  This spec shows the G/L cost under the project's dimension value in every case, and asks whether it counts in the
-  margin.
+  This spec shows the G/L cost under the project's dimension value in its own column and counts it in the margin.
 
 Notation as in `docs/specs/slice-1.md`: **Given** state or events · **When** command or read · **Then** events, rows,
 output or a typed error (`code`, field). Amounts are in EUR, and journal amounts are debit positive. Every command
@@ -98,8 +100,8 @@ documentation:
 Order:
 - A2 after A1, B after A2, D after C, E after D, G after F, H2 after H1, I after H2, and J2 after J1.
 - The streams A–B, C–E, F–G, H–I and J are independent of each other.
-- **C–E wait for Villem's answer to Q2.** A, B and F–J go ahead.
-- H goes ahead before Q3 is answered: it builds the G/L cost and its flag either way (decision 10).
+- C–E are built in release 1 (Q2, decision 8).
+- H counts the G/L cost in cost and margin, with its own column and flag (Q3, decision 10).
 - A catalogue entry lands with its page (decision 16), so the catalogue never offers a report the web cannot open.
 - SR115 and SR116 (catalogue order, parity) are checked by every increment that adds an entry or a route. SR117
   (Print and Download CSV) is checked by every page increment for its page.
@@ -234,15 +236,15 @@ this spec's PR.
 7. **`CF` is reserved** like `TB`, `BS` and `IS`. A company definition saved as `CF` before this change keeps its
    record and history, but `run_report CF` runs the standard one and the catalogue lists only the standard one
    (standard codes resolve first, `ReportService`). The demo data and seeds have none.
-8. **The cash flow statement waits for Villem (Q2).** On 14 Dec 2026 Villem decided annual-report Q3 as recommended:
-   "release 1: primary statements; numeric notes and cash flow in release 2". The design doc now says, under *XBRL
-   annual report*: "Numeric notes and the cash flow statement come in release 2". This spec builds a management cash
-   flow (`CF`) and nothing of the annual report. Its author read the decision as deferring only the statutory XBRL
-   statement, because the design doc's report table and #95 list the indirect cash flow in the release-1 report set.
-   But annual-report.md ties its deferred cash flow to "a cash-flow class per account", which is increment C here, so
-   Villem may have meant all cash flow work. Reading his decision more narrowly than he wrote it is his to confirm, so
-   C–E wait for Q2. If he means all cash flow work, C–E move to release 2, and nothing else in this spec depends on
-   them.
+8. **The management cash flow is built in release 1, the statutory one in release 2 (Q2).** On 14 Dec 2026
+   Villem decided annual-report Q3 as recommended: "release 1: primary statements; numeric notes and cash flow in
+   release 2". The design doc now says, under *XBRL annual report*: "Numeric notes and the cash flow statement come in
+   release 2". This spec builds a management cash flow (`CF`) and nothing of the annual report. The decision lead read
+   Villem's decision as being about the annual report file only, because the design doc's report table and #95 list the
+   indirect cash flow in the release-1 report set. So C–E are built in release 1, and the XBRL cash flow stays in
+   release 2. Villem is asked to check this reading: annual-report.md ties its deferred cash flow to "a cash-flow
+   class per account", which is increment C here, so he may have meant all cash flow work. If he did, C–E move to
+   release 2, and nothing else in this spec depends on them.
 9. **The VAT reconciliation reuses the period checks.** For a range of periods of one return, it shows each period's
    checks, so each equals the period page (`get_tax_period`, vat-returns-web §4):
    - declared, booked and ledger;
@@ -283,11 +285,10 @@ this spec's PR.
       - the G/L cost is the net change over the range of the `Expense` accounts' lines that carry the identifying
         value, closing entries excluded: the `IS` row `EXPENSES` (`PERIOD`) with `dimension` set to that value;
       - a project without an identifying value has no G/L cost (null).
-    - **Cost**, as Q3 recommends: time-ledger cost plus the G/L cost when the project has an identifying value. A
+    - **Cost** (Q3): time-ledger cost plus the G/L cost when the project has an identifying value. A
       project without one shows time-ledger cost only, and its flag `glCostIncluded` is false. The `glCost` column is
       shown in every case, beside `expenseCost`, so a cost that is both a purchase line and an expense entry is
-      visible. H builds this now. If Villem answers Q3 with no, `cost` leaves the G/L cost out, `glCostIncluded` is
-      always false, and only SR97's cost and margin change.
+      visible.
     - Months are whole calendar months, read from the projection rows
       `projects.profit-month/{company}:{yyyy-MM}:{bucket}` (ADR 0045). Like the period close's project rows
       (`ProjectCloseRows`), each month has 16 rows. A project's bucket is the unsigned 64-bit FNV-1a hash of its
@@ -307,7 +308,7 @@ this spec's PR.
     it lists the items open at that date, with totals per currency and in the base currency. Its total is the aged
     report's party total by construction (SR124). It reads only the party's partitions of the open-item list
     (`{company}|status:{s}|party:{id}`), so its cost follows the party's items, not the company's (SR135). Release 1
-    has the read and a printable page; the document type is Q1.
+    has the read and a printable page; the document type comes later (Q1).
 12. **Time axes.**
     - The journal listing and the `CF` take `knownAt`, with the framework's rules (R40–R48): the commit instant, at
       least 5 s old, and the first page fixes the instant.
@@ -817,8 +818,7 @@ project.
   - `glValue`: the project's identifying value (decision 10), as `CODE:VALUE`, or null;
   - `glCost`: the net change over the range of the `Expense` accounts' lines that carry `glValue`, closing entries
     excluded; null when `glValue` is null;
-  - `glCostIncluded`: whether `glCost` is part of `cost`. Following Q3's recommendation, it is true whenever
-    `glValue` is not null;
+  - `glCostIncluded`: whether `glCost` is part of `cost` (Q3). It is true whenever `glValue` is not null;
   - `cost` = time cost + expense cost, plus `glCost` when `glCostIncluded`;
   - `invoiced` = invoiced − credited;
   - `wipChange`;
@@ -962,8 +962,8 @@ No other new decision:
 - **Which items a confirmation lists** is the aged report's existing open-item computation.
 - **Project figures** are what the projects module posted and approved; WIP valuation stays as `project.post-wip`
   computes it.
-- **Which dimension value identifies a project** (decision 10) is a fixed rule here while Q3 is open. If Villem takes
-  Q3's recommendation, a follow-up can make it a slot, for a company that marks its project dimension otherwise.
+- **Which dimension value identifies a project** (decision 10) is a fixed rule here. The G/L cost counts in
+  the margin (Q3), so a follow-up can make it a slot, for a company that marks its project dimension otherwise.
 - **The VAT checks** are the localization's statutory data. They are not bindable (ADR 0041: statutory rules are
   not).
 - **Aged buckets** are a parameter.
@@ -986,8 +986,8 @@ exists (SR99).
 
 - **Export beyond the pages' CSV** (Excel, PDF) **and scheduled delivery** of any of these reads: #96.
 - **The balance confirmation as a document** (rendered through document output, numbered, emailed, snapshot stored)
-  is Q1. **The customer statement document**, a release-1 type in the design doc's documents table, is #851; its
-  data is the balance confirmation read.
+  comes later (Q1). **The customer statement document**, a release-1 type in the design doc's documents table, is
+  #851; its data is the balance confirmation read.
 - **A column per dimension value** (a trial balance or P&L per business line): #404 (`columnsBy`, I15).
 - **Known at for the VAT reconciliation, project profitability and balance confirmation**, as for the aged report:
   they read module state as it is now.
@@ -1049,7 +1049,7 @@ These land with the increment named:
 ## Questions for Villem
 
 1. **The balance confirmation as a document: in release 1, or later as the documents table says?** The design doc
-   contradicts itself. The reporting table puts customer and vendor balance confirmations in the release-1 set,
+   contradicted itself. The reporting table had customer and vendor balance confirmations in the release-1 set,
    "rendered through document output". The documents table lists the *balance confirmation* document type under
    "Later" (releases 2–3). This spec builds the read, a printable page and the link from the aged report either way.
    The answer only decides whether a follow-up issue joins release 1. That issue would add a new document type in the
@@ -1057,6 +1057,10 @@ These land with the increment named:
    *Recommendation:* keep the document for later, as the documents table says. In release 1 an auditor's confirmation
    request is answered with the printed page or the read over MCP, and release 1's document work stays on the types
    its documents table lists.
+
+   **Decision** (decided by the decision lead on Villem's delegation, 22 Dec 2026, open to Villem's review; [comment on #194](https://github.com/integrated-ee/newday-erp/issues/194#issuecomment-7948927507)):
+   release 1 has the balance confirmation as a read and a printable page. The PDF document comes later, as the design
+   doc's documents table says; its reporting table is corrected to match.
 2. **The cash flow statement: the management cash flow (C–E) in release 1, and the statutory XBRL cash flow in
    release 2?** On 14 Dec 2026 Villem decided annual-report Q3 as recommended: "release 1: primary statements;
    numeric notes and cash flow in release 2". The design doc now says, under *XBRL annual report*: "Numeric notes and
@@ -1066,8 +1070,13 @@ These land with the increment named:
    work does (decision 8).
    *Recommendation:* yes. Build the management `CF` (C–E) in release 1, and the statutory XBRL cash flow in release 2
    on top of C's classes. The management report answers a release-1 question (where did the cash go) from data
-   release 1 already has, and the XBRL statement later reuses its classes. **C–E wait for this answer; A, B and
-   F–J go ahead.** If the answer is no, C–E move to release 2, and nothing else in this spec depends on them.
+   release 1 already has, and the XBRL statement later reuses its classes. If the answer is no, C–E
+   move to release 2, and nothing else in this spec depends on them.
+
+   **Decision** (decided by the decision lead on Villem's delegation, 22 Dec 2026, open to Villem's review; [comment on #194](https://github.com/integrated-ee/newday-erp/issues/194#issuecomment-7948927507)):
+   the management cash flow (C–E) is built in release 1, and the XBRL cash flow stays in release 2. Villem's decision
+   of 14 Dec is about the annual report file, and the design doc's report table lists the management report. **Villem
+   is asked to check this reading.** C–E do not wait for it.
 3. **Project costs posted in the G/L: do they count in project profitability's margin?** The design doc builds
    project profitability from "Journal with the project dimension, time ledger, WIP". Purchase lines carry dimension
    values, as do general journal and bank lines. A subcontractor's invoice posted to an expense account under the
@@ -1081,3 +1090,7 @@ These land with the increment named:
    `expenseCost`, so a double count is visible. H builds this now: the column and the flag are needed whatever the
    answer. If the answer is no, `cost` leaves the G/L cost out, `glCostIncluded` is always false, and only SR97's
    cost and margin change. A company setting that names the project dimension would be a later refinement.
+
+   **Decision** (decided by the decision lead on Villem's delegation, 22 Dec 2026, open to Villem's review; [comment on #194](https://github.com/integrated-ee/newday-erp/issues/194#issuecomment-7948927507)):
+   the G/L cost counts in project margin, as recommended, with its own column and flag. A subcontractor's invoice is a
+   real project cost, and a double count stays visible.

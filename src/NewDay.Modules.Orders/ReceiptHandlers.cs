@@ -51,6 +51,11 @@ internal static class ReceiptHandlers
             return Decision.Refuse(new TypedError(InventoryErrors.TooManyLines, "A receipt has at most 500 lines.", "lines", "receipt-at-most-500-lines"));
         }
 
+        StockPostings.Prefetch(
+            c.Lines.Select(l => l is null ? null : order.Line(l.OrderLineNo)).OfType<PurchaseOrderLineState>()
+                .Where(l => l.Line.Kind != PurchaseOrderLineKind.Subcontract)
+                .Select(l => new StockRef(l.Line.ItemNo, l.Line.LocationCode)),
+            reads);
         var errors = new List<TypedError>();
         var requested = new Dictionary<int, decimal>();
         var lines = new List<(PurchaseReceiptLineInput Input, PurchaseOrderLineState Line, OrderPostingSetupState Setup, string ItemNo, string ProductGroup, int Index)>();

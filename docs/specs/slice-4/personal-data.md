@@ -624,7 +624,8 @@ yet (earlier commits of this branch); each changes only the call, its assertions
   Increment 2's deletion of renders at erasure (*Not in this increment*, *Stored files*) does not reach these files:
   erasing a party a file names neither changes nor deletes it, also when it is the only party named. Each file records
   the parties it names (`PreparedReportFile.Parties`), and it is deleted with its delivery when the delivery's
-  retention ends (`Reporting:DeliveryRetentionDays`, 400 days). This follows the recommendation of question 3 and
+  retention ends (`Reporting:DeliveryRetentionDays`, 400 days). Until question 3 is answered nothing deletes these
+  files (that spec's increment S9 waits for it). This follows the recommendation of question 3 and
   departs from the design doc, which encrypts evidence that holds personal data with the person's key. If Villem
   chooses the alternative (files that name one person encrypted with that person's key), this erratum is narrowed to
   files that name several persons.
