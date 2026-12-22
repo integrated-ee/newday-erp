@@ -258,8 +258,8 @@ Spec [sales-invoice-drafts](../../specs/sales-invoice-drafts.md). Code: `Invoice
   another customer are accepted.
 - **Reads** (`InvoiceDraftReads`). Record `sales-invoice-draft` (`SalesInvoiceDraftView`, `GuidIds`, title the
   customer, status `draft` / `posted` / `discarded`, history): the content as stored, `netCurrency` hidden, each line's
-  `amount` when it has a quantity and a price (rounded as the net), `invoiceNo` once posted (a reference to the
-  `sales-invoice`), and `custom` (`[Hidden]`,
+  `amount` when it has a quantity and a price (rounded as the net), `quoteId` as a reference to the `sales-quote`
+  record (as on `sales.post-invoice`), `invoiceNo` once posted (a reference to the `sales-invoice`), and `custom` (`[Hidden]`,
   contract type `custom`) without the values of fields the company has removed since, so the content can be sent back.
   Actions while `draft`: `sales.post-invoice` (*Open in the invoice form*, prefilled `draftId` from `$self`,
   `draftVersion` from `$version` and every content member) and `sales.discard-invoice-draft`. Query

@@ -1,5 +1,5 @@
 {
-  "version": "sha256:963a08c389e23956",
+  "version": "sha256:3d35976786639514",
   "languages": [
     "en",
     "et"
@@ -121343,11 +121343,14 @@
         },
         {
           "name": "quoteId",
-          "type": "text",
+          "type": "reference",
           "required": false,
           "label": {
             "en": "Quote",
             "et": "Pakkumine"
+          },
+          "reference": {
+            "entity": "sales-quote"
           }
         },
         {

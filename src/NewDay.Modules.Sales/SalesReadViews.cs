@@ -372,7 +372,7 @@ public sealed record SalesInvoiceDraftView(
     [Label("en", "Currency"), Label("et", "Valuuta")] string? Currency,
     [Label("en", "Net currency"), Label("et", "Neto valuuta"), Hidden] string NetCurrency,
     [Label("en", "Reference"), Label("et", "Viide")] string? Reference,
-    [Label("en", "Quote"), Label("et", "Pakkumine")] string? QuoteId,
+    [Label("en", "Quote"), Label("et", "Pakkumine"), Reference("sales-quote")] string? QuoteId,
     [Label("en", "Issued no."), Label("et", "Väljastatud nr")] string? IssuedNo,
     [AgentVisible("custom field values a principal of the company entered")] [Label("en", "Custom fields"), Label("et", "Lisaväljad"), Hidden] CustomValues? Custom,
     [Label("en", "Lines"), Label("et", "Read")] IReadOnlyList<SalesInvoiceDraftLineView> Lines,
