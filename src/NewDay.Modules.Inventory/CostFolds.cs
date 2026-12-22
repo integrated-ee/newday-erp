@@ -111,6 +111,7 @@ internal static class CostFolds
         return new CostState(applied.ItemNo, applied.LocationCode, applied.ToVersion, positionDate, poolQuantity, poolValue, layers, total, followed.Count == 0 ? null : followed)
         {
             Forwarding = applied.Forwarding,
+            BackListedFrom = applied.BackListedFrom ?? state?.BackListedFrom,
         };
     }
 

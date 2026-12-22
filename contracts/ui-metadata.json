@@ -1,5 +1,5 @@
 {
-  "version": "sha256:351ae1c2cd949c66",
+  "version": "sha256:6ff0e84a1777d296",
   "languages": [
     "en",
     "et"
@@ -64892,6 +64892,16 @@
             },
             "x-labels": {
               "en": "Forwarding"
+            }
+          },
+          "backListedFrom": {
+            "title": "Back listed from",
+            "type": [
+              "integer",
+              "null"
+            ],
+            "x-labels": {
+              "en": "Back listed from"
             }
           },
           "shares": {

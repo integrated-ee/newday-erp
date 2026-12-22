@@ -509,6 +509,8 @@ internal static class CostAdjustment
         private readonly Dictionary<(long Version, int Line), string> _notes = [];
         private readonly List<CostForwardedShare> _shares = [];
         private InventoryPostingSetupState? _setup;
+        private readonly long? _backListedBefore;
+        private long? _backListedFrom;
         private decimal _poolQuantity;
         private decimal _poolValue;
         private decimal _share;
@@ -528,6 +530,7 @@ internal static class CostAdjustment
             _layers = [.. (state?.Layers ?? []).Select(l => new Layer(l))];
             _poolQuantity = state?.PoolQuantity ?? 0m;
             _poolValue = state?.PoolValue ?? 0m;
+            _backListedFrom = _backListedBefore = state?.BackListedFrom;
             foreach (var followed in state?.Followed ?? [])
             {
                 _followed[(followed.Version, followed.Line)] = (followed.Quantity, followed.Actual, followed.Share);
@@ -550,6 +553,12 @@ internal static class CostAdjustment
         {
             _rows[row.Version] = row;
             _date = row.PostingDate;
+            if (_average)
+            {
+                // From here on every line that undoes another is listed with it (CostState.BackListedFrom).
+                _backListedFrom ??= row.Version;
+            }
+
             for (var i = 0; i < row.Lines.Count; i++)
             {
                 var lineNo = i + 1;
@@ -989,7 +998,8 @@ internal static class CostAdjustment
         /// <para>
         /// Books of before #911 do not list a reversed transfer or a reversed return with the line it undoes; those lines are found
         /// among the later movements. So when the received quantity is reached and one of the takes may have been undone that way
-        /// (<see cref="MayBeUndone"/>), the rest of the movements up to the charge is read too.
+        /// (<see cref="MayBeUndone"/>), the movements up to <see cref="CostState.BackListedFrom"/> are read too. What they undo is then
+        /// listed and that version moves down to the receipt, so no movement is read for this twice, and none costed since #911.
         /// </para>
         /// </summary>
         private List<(StockLineRef Take, StockMovementRow Row, decimal Net, List<StockLineRef> Undone)> PoolTakes(StockMovementRow row, StockLineRef receipt, decimal received)
@@ -997,7 +1007,10 @@ internal static class CostAdjustment
             var takes = new List<(StockLineRef Take, StockMovementRow Row, decimal Out, List<StockLineRef> Undone)>();
             var total = 0m;
             var unsure = false;
-            for (var version = receipt.Version + 1; version < row.Version && (total < received || unsure); version++)
+            var listedFrom = _backListedFrom ?? row.Version;
+            var unlisted = new List<(StockLineRef Source, StockLineRef Back)>();
+            var version = receipt.Version + 1;
+            for (; version < row.Version && (total < received || (unsure && version < listedFrom)); version++)
             {
                 if (Row(new StockLineRef(_item.No, _location, version, 1)) is not { } movement)
                 {
@@ -1013,17 +1026,35 @@ internal static class CostAdjustment
                     {
                         List<StockLineRef> undone = [.. CostLine(version, i + 1)?.Followers ?? []];
                         takes.Add((self, movement, Math.Abs(line.Quantity), undone));
-                        unsure |= total < received && MayBeUndone(self, movement, undone);
+                        unsure |= total < received && version < listedFrom && MayBeUndone(movement, undone);
                         total += Math.Max(Net(takes[^1].Out, undone), 0m);
                     }
-                    else if (movement.Kind == StockMovementKind.Reversal && BringsBack(line) is { } source
-                        && takes.FindIndex(t => t.Take == source) is var at and >= 0 && !takes[at].Undone.Contains(self))
+                    else if (version < listedFrom && movement.Kind == StockMovementKind.Reversal && BringsBack(line) is { } source
+                        && !(CostLine(source.Version, source.Line)?.Followers ?? []).Contains(self))
                     {
+                        unlisted.Add((source, self));
+                        if (takes.FindIndex(t => t.Take == source) is not (var at and >= 0))
+                        {
+                            // It undoes a line of before this receipt: only listed, for a late cost on an older one.
+                            continue;
+                        }
+
                         var before = Math.Max(Net(takes[at].Out, takes[at].Undone), 0m);
                         takes[at].Undone.Add(self);
                         total += Math.Max(Net(takes[at].Out, takes[at].Undone), 0m) - before;
                     }
                 }
+            }
+
+            if (version >= listedFrom && receipt.Version + 1 < listedFrom)
+            {
+                // All of them since the receipt are read.
+                foreach (var (source, back) in unlisted)
+                {
+                    AddFollower(source, back);
+                }
+
+                _backListedFrom = receipt.Version + 1;
             }
 
             return [.. takes.Select(t => (t.Take, t.Row, Net(t.Out, t.Undone), t.Undone))];
@@ -1032,15 +1063,13 @@ internal static class CostAdjustment
         private decimal Net(decimal taken, List<StockLineRef> undone) => taken - undone.Sum(f => Line(f)?.Quantity ?? 0m);
 
         /// <summary>
-        /// Whether a line not listed with the take can have undone it: a transfer-out with nothing listed, or a shipment with a
-        /// customer's return that is listed as still back and was costed before #911 (<see cref="CostAppliedLine.Share"/>). Not when
-        /// the transfer-out or the return already has a share of a late cost (<see cref="CostLineState.Later"/>): the movements were
-        /// read to the end for that one, and whatever undid it since is listed. So a take asks for the longer read until its first share.
+        /// Whether a line that is not listed with the take can have undone it: a transfer-out with nothing listed, or a shipment with
+        /// a customer's return that is listed as still back and was costed before #911 (<see cref="CostAppliedLine.Share"/>).
         /// </summary>
-        private bool MayBeUndone(StockLineRef take, StockMovementRow taken, List<StockLineRef> undone) =>
+        private bool MayBeUndone(StockMovementRow taken, List<StockLineRef> undone) =>
             taken.Kind == StockMovementKind.TransferOut
-                ? undone.Count == 0 && CostLine(take.Version, take.Line)?.Later is null
-                : StillBack(undone).Any(f => Row(f)?.Kind == StockMovementKind.SalesReturn && CostLine(f.Version, f.Line)?.Later is null && CostOf(f).Share is null);
+                ? undone.Count == 0
+                : StillBack(undone).Any(f => Row(f)?.Kind == StockMovementKind.SalesReturn && CostOf(f).Share is null);
 
         /// <summary>
         /// The outbound line of this stream whose goods the line brings back (a <c>follows</c> line; for a reversed transfer
@@ -1715,7 +1744,7 @@ internal static class CostAdjustment
         private void AddFollower(StockLineRef source, StockLineRef follower)
         {
             var row = CurrentLine(source);
-            _costLines[(source.Version, source.Line)] = row with { Followers = [.. row.Followers, follower] };
+            _costLines[(source.Version, source.Line)] = row with { Followers = [.. row.Followers.Append(follower).OrderBy(f => SameStream(f, source.ItemNo, source.LocationCode) ? f.Version : long.MaxValue)] };
             _costLinesChanged.Add((source.Version, source.Line));
         }
 
@@ -1802,6 +1831,7 @@ internal static class CostAdjustment
                 Revaluation = _revaluation,
                 PoolRevaluation = _poolRevaluation,
                 Forwarding = [.. _pending],
+                BackListedFrom = _backListedFrom == _backListedBefore ? null : _backListedFrom,
             };
 
         /// <summary>Adds the rows the batch changed and its notices (per target, one per date) to a decision.</summary>

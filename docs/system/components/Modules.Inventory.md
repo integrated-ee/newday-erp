@@ -266,7 +266,7 @@ postings of the same item and location serialise.
     most 1,000 takes per layer per batch: the rest waits in `CostState.Forwarding` and the next `cost.adjust` with no
     versions continues it first. `cost.applied` carries `fromNotice`/`toNotice`, `revaluation` (added to the
     adjustment total), `poolRevaluation` and `forwarding`.
-  - **Goods that come back** (costing.md, erratum of 22 Dec 2026, #911; COST83–COST94). A same-stream `follows` line (the
+  - **Goods that come back** (costing.md, erratum of 22 Dec 2026, #911; COST83–COST95). A same-stream `follows` line (the
     reversal of an issue, count shortage, shipment, consumption or purchase return, or a customer's return) costs base +
     share: its part of the base cost taken, and what was forwarded to those goods while they were out, credits included.
     The share is the same split as in *Forwarding*, taken per take of the source and rounded per take, so it does not
@@ -293,8 +293,15 @@ postings of the same item and location serialise.
       an average outbound line's row without `Later` holds only what came later.
       A reversed transfer and a reversed return are not listed with the average line they undo, so a late cost
       looks for them among the movements between the receipt and the charge (`CostWork.PoolTakes`, COST93). It normally
-      stops where the received goods are used up; it reads on to the charge only for a transfer-out with nothing listed or a
-      return of before #911, and only until that line has had its first share.
+      stops where the received goods are used up. For a transfer-out with nothing listed, or a return of before #911, it reads
+      on, but only to `CostState.BackListedFrom`: the first version costed since #911, so books begun after #911 never read
+      on. What it finds is listed with the lines it undoes, and `BackListedFrom` moves down to the receipt, so each old
+      movement is read on for once per item and location (COST95). *Limit:* that one read can pass the plan footprint limit
+      when thousands of old movements lie between the receipt and the first movement costed since #911.
+      `cost.adjust` is then refused `kernel.plan-too-large` and the item stays pending. An administrator raises
+      `Kernel:MaxPlanFootprint` for one `cost.adjust` of that item and location, and sets it back.
+      Not changed by #911: while the received goods are not used up, the walk reads every movement up to the charge, so the
+      same limit applies to a late cost on goods still in stock.
       Average items have two limits, because the old rows do not say more: when a part of a shipment was returned
       before #911 without its share, the return of the rest brings that share too; and a customer return that got a late
       cost in the pool before #911 is reversed without it.
