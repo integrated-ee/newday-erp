@@ -213,6 +213,13 @@ public sealed partial class SubscriberLease : IAsyncDisposable
     /// Returns when the lock is still held, and throws <see cref="OperationCanceledException"/> when it is gone; <see cref="Lost"/>
     /// is cancelled then as well. The question goes over the lock's own connection: its session is what holds the lock, so an
     /// answer means that nobody else does. No answer counts as gone; that can take about half a minute, and whoever asks waits.
+    /// <para>
+    /// The answer is true for the moment it is given, and no lock can promise more. In two rare cases another instance can take
+    /// the same step all the same: this machine stands still between the answer and the step for longer than the minute after
+    /// which PostgreSQL ends its session, or, after a failover, the former primary still answers here while the new one has given
+    /// the lock away. A command is committed once even then, because its id says which one it is. A call to somebody outside needs
+    /// such a key as well, or it is made twice; an e-mail has none that a mail server heeds.
+    /// </para>
     /// </summary>
     /// <param name="cancellationToken">Cancels the question; that says nothing about the lock.</param>
     public async Task EnsureHeldAsync(CancellationToken cancellationToken = default)

@@ -407,14 +407,16 @@ holds it; the e-invoicing module's register sync uses it.
 A lease ends with its connection, and nothing tells its holder. `EnsureHeldAsync` (#84) asks over that connection: an answer
 means that the lease is still held; no answer counts as lost, throws `OperationCanceledException` and cancels `Lost`. The
 database has 5 seconds, but then the driver tries to cancel the question and waits for that too: with a frozen database it
-took 35 seconds until the lease counted as lost. Nothing is called meanwhile, for the work waits for the answer.
+took 35 seconds until the lease counted as lost. Nothing is called meanwhile, for the work waits for the answer. A database
+that is only slow, and answers later than that, counts as gone too: the worker stops and starts again under its next lease.
+That costs time and does nothing twice.
 `RunWhileHeldAsync` runs work that way: it takes the lease, gives the work a token that is cancelled when the
 lease is lost or the server stops, and starts the work again under a new lease. While the database cannot be asked it tries
 again, at least once a minute. A failure of the work itself is thrown on. A lease whose lock cannot be given back is not left
 in the connection pool: the pool is cleared.
 
 Every worker with a lease works this way (#906, spec [e-invoice-channel-seams](../../specs/e-invoice-channel-seams.md), *every
-worker's lease*, WL1 to WL14):
+worker's lease*, WL1 to WL16):
 - It runs in `RunWhileHeldAsync`. When its lease is gone it stops, takes the lease again by itself, also when there is no
   work, and goes on from its stored position. `LogInterrupted` logs that as warning 4640 with the worker's name
   (`e-invoicing.send` has its own, 4918).
@@ -422,7 +424,7 @@ worker's lease*, WL1 to WL14):
   and after a failure tells the worker, waits and delivers the event again. The email and e-invoice sending workers also have
   work that waits for its time, so they have a loop of their own with the same question.
 - It asks again before every step, a call to somebody outside or a command, once what the step needs was read. The worker
-  classes know no lease: they have a `BeforeStep`, which the hosted service sets.
+  classes know no lease: they have a `BeforeStep`, which the hosted service sets. An architecture test finds one that does not.
 - It never asks between a call and the record of its answer. If the lease is lost during a call, the answer is recorded all
   the same, and nothing more is done.
 - What the question throws is no failure of the event. No attempt is counted and nothing is recorded; the event comes again,
@@ -433,6 +435,13 @@ session, and the lease with it, after about a minute without an answer (`tcp_kee
 `tcp_user_timeout`, set for that session only). A lease of `TryAcquireAsync` or `AcquireAsync` keeps the operating system's
 times, on Linux more than two hours, because a holder that never asks would go on beside the next one. No worker uses
 `AcquireAsync`; an architecture test checks that.
+
+The answer about the lease is true for the moment it is given. In two rare cases two servers can still take the same step:
+- a machine stands still between the answer and the step for longer than that minute, for example because it is suspended;
+- after a failover the former primary still answers its servers, while the new one has given the lease to another.
+
+A command is committed once even then. Rendering sends nothing, and an e-invoice and a tax return carry a key that the other
+side recognises. E-mail is the exposed one: the message can go out twice, with the same Message-ID.
 
 **Tax filing hosting** (`TaxFilingHosting`): only settings for the tax returns module's filing worker
 (`TaxFilingServer`): `TaxFiling:PollInterval` (default 2 s) and `Backoff` = interval × consecutive failures, at most
