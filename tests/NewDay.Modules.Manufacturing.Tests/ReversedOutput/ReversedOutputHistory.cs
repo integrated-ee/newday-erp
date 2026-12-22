@@ -33,6 +33,16 @@ public enum KitOp
     Buy,
     LateCost,
     Consume,
+
+    /// <summary>The third order takes kits.</summary>
+    ConsumeKits,
+    OutputGadget,
+
+    /// <summary>An order gives back what it took: screws, or kits.</summary>
+    ReverseConsumption,
+
+    /// <summary>Kits are shipped or taken by the third order, cost more while they are out, and come back: the way into #911.</summary>
+    LaterCostWhileOut,
     Close,
     Reopen,
     ToggleProduction,
@@ -154,9 +164,10 @@ internal abstract class CostWorld
 }
 
 /// <summary>
-/// Random histories of two orders of one kit: outputs, issues, reversals from the kits of the same or the other order, transfers
-/// there and back, shipments and their reversals, bought kits, late costs, more screws, closes and reopens, and the production
-/// worker stopping and starting. Left out: consumptions reversed (#911) and the item worker stopped (#889).
+/// Random histories of two orders of one kit and a third that makes gadgets of these kits: outputs, issues, reversals from the
+/// kits of the same or the other order, transfers there and back, shipments and their reversals, bought kits, late costs,
+/// consumptions and their reversals, closes and reopens, and the production worker stopping and starting. The item worker is never
+/// behind (ItemNotice.ItemNoticePropertyTests has that).
 /// </summary>
 internal sealed class ReversedOutputHistory(CostWorld world)
 {
@@ -184,6 +195,10 @@ internal sealed class ReversedOutputHistory(CostWorld world)
         (1, Gen.Const(KitOp.Buy)),
         (4, Gen.Const(KitOp.LateCost)),
         (2, Gen.Const(KitOp.Consume)),
+        (3, Gen.Const(KitOp.ConsumeKits)),
+        (2, Gen.Const(KitOp.OutputGadget)),
+        (3, Gen.Const(KitOp.ReverseConsumption)),
+        (4, Gen.Const(KitOp.LaterCostWhileOut)),
         (3, Gen.Const(KitOp.Close)),
         (3, Gen.Const(KitOp.Reopen)),
         (2, Gen.Const(KitOp.ToggleProduction)));
@@ -204,8 +219,12 @@ internal sealed class ReversedOutputHistory(CostWorld world)
         public bool Reversed { get; set; }
     }
 
-    private readonly string[] _orders = new string[2];
+    private const string Gadget = "GADGET";
+
+    /// <summary>Two of kits, and one that makes gadgets of them.</summary>
+    private readonly string[] _orders = new string[3];
     private readonly List<Put> _outputs = [];
+    private readonly List<string> _consumptions = [];
     private readonly List<string> _shipments = [];
     private DateOnly _today = Nov(3);
     private int _hops;
@@ -215,15 +234,21 @@ internal sealed class ReversedOutputHistory(CostWorld world)
 
     public CostWorld World => world;
 
-    /// <summary>Runs the steps, each followed by the workers, and closes both orders at the end.</summary>
+    /// <summary>Runs the steps, each followed by the workers, and closes every order at the end.</summary>
     public ReversedOutputHistory Run(KitStep[] steps)
     {
         for (var i = 0; i < 2; i++)
         {
             _orders[i] = OrderNo(Ok(CreateOrder(K, 10m, Nov(2))));
             Ok(Release(_orders[i], Nov(2)));
-            Ok(Consume(_orders[i], Nov(2), Comp(1, i == 0 ? 100m : 165m)));
+            _consumptions.Add(PostingNo(Ok(Consume(_orders[i], Nov(2), Comp(1, i == 0 ? 100m : 165m)))));
         }
+
+        Ok(Item(Gadget, "Gadget", "PCS", Products, CostingMethod.Fifo));
+        Ok(Bom(Gadget, "V1", Nov(1), Line(K, 1m).WithAbnormalTolerance(10000m)));
+        Ok(Certify(Gadget, "V1"));
+        _orders[2] = OrderNo(Ok(CreateOrder(Gadget, 10m, Nov(2))));
+        Ok(Release(_orders[2], Nov(2)));
 
         foreach (var step in steps)
         {
@@ -296,29 +321,62 @@ internal sealed class ReversedOutputHistory(CostWorld world)
                 Transfer(Shop, Plant, s.B);
                 break;
             case KitOp.Ship when OnHand(Plant) >= 1m:
-                var so = No(Ok(new CreateSalesOrder(Id(), C1, _today, Plant, [new SalesOrderLineInput(K, 1m, 100.00m)])), "SO");
-                Ok(new ReleaseSalesOrder(Id(), so));
-                _shipments.Add(No(Ok(new PostSalesShipment(Id(), so, _today, [new SalesShipmentLineInput(1, 1m)])), "SH"));
+                Ship();
                 break;
             case KitOp.ReverseShipment when _shipments.Count > 0:
-                Ok(new ReverseSalesShipment(Id(), _shipments[^1], _today));
-                _shipments.RemoveAt(_shipments.Count - 1);
-                _hops++;
+                ReverseShipment();
                 break;
             case KitOp.Buy:
                 Ok(StockIn(_today, Plant, RLine(K, kits, 2.05m)));
                 break;
             case KitOp.LateCost:
-                Ok(LateCost(_today, 0.50m + (0.37m * (s.B % 9)), $"V4-{++_documents}"));
+                AddLateCost(s.B);
+                break;
+            case KitOp.LaterCostWhileOut:
+                PutOut(order, kits);
+                if (OnHand(Plant, reserved: true) is >= 1m and var hand)
+                {
+                    var (taken, shipped) = (_consumptions.Count, _shipments.Count);
+                    if (s.B % 3 == 0 && OnHand(Plant) >= 1m)
+                    {
+                        Ship();
+                    }
+                    else
+                    {
+                        Take(Consume(_orders[2], _today, Comp(1, hand)));
+                    }
+
+                    Rest();
+                    AddLateCost(s.B);
+                    Rest();
+                    if (_shipments.Count > shipped)
+                    {
+                        ReverseShipment();
+                    }
+                    else if (_consumptions.Count > taken)
+                    {
+                        GiveBack(_consumptions.Count - 1);
+                    }
+                }
+
                 break;
             case KitOp.Consume:
-                world.Execute(Consume(order, _today, Comp(1, 7m)));
+                Take(Consume(order, _today, Comp(1, 7m)));
+                break;
+            case KitOp.ConsumeKits:
+                Take(Consume(_orders[2], _today, Comp(1, kits)));
+                break;
+            case KitOp.OutputGadget:
+                PutOut(_orders[2], 1m + (s.B % 2));
+                break;
+            case KitOp.ReverseConsumption when _consumptions.Count > 0:
+                GiveBack(s.B % _consumptions.Count);
                 break;
             case KitOp.Close:
-                world.Execute(CloseOrder(order, _today));
+                world.Execute(CloseOrder(_orders[s.A % 3], _today));
                 break;
             case KitOp.Reopen:
-                world.Execute(ReopenOrder(order, _today));
+                world.Execute(ReopenOrder(_orders[s.A % 3], _today));
                 break;
             case KitOp.ToggleProduction:
                 world.ProductionStopped = !world.ProductionStopped;
@@ -326,8 +384,9 @@ internal sealed class ReversedOutputHistory(CostWorld world)
         }
     }
 
-    private decimal OnHand(string location) =>
-        world.Streams().TryGetValue(InventoryStreams.Stock(Company, K, location), out var s) && s.State is StockState stock ? stock.Quantity : 0m;
+    /// <summary>The kits on hand that are free; with <paramref name="reserved"/> also those the third order reserved for itself when it was reopened.</summary>
+    private decimal OnHand(string location, bool reserved = false) =>
+        world.Streams().TryGetValue(InventoryStreams.Stock(Company, K, location), out var s) && s.State is StockState stock ? stock.Quantity - (reserved ? 0m : stock.Reserved) : 0m;
 
     /// <summary>Null when the order is closed.</summary>
     private Put? PutOut(string order, decimal kits)
@@ -341,6 +400,42 @@ internal sealed class ReversedOutputHistory(CostWorld world)
         var put = new Put(order, PostingNo(result), kits, -NetOf(result, Wip).Sum(l => l.Amount));
         _outputs.Add(put);
         return put;
+    }
+
+    private void Ship()
+    {
+        var so = No(Ok(new CreateSalesOrder(Id(), C1, _today, Plant, [new SalesOrderLineInput(K, 1m, 100.00m)])), "SO");
+        Ok(new ReleaseSalesOrder(Id(), so));
+        _shipments.Add(No(Ok(new PostSalesShipment(Id(), so, _today, [new SalesShipmentLineInput(1, 1m)])), "SH"));
+    }
+
+    private void ReverseShipment()
+    {
+        Ok(new ReverseSalesShipment(Id(), _shipments[^1], _today));
+        _shipments.RemoveAt(_shipments.Count - 1);
+        _hops++;
+    }
+
+    private void AddLateCost(int b) => Ok(LateCost(_today, 0.50m + (0.37m * (b % 9)), $"V4-{++_documents}"));
+
+    /// <summary>Refused when the order is closed or the plant holds too few.</summary>
+    private void Take(Command consumption)
+    {
+        var result = world.Execute(consumption);
+        if (result.Committed)
+        {
+            _consumptions.Add(PostingNo(result));
+        }
+    }
+
+    /// <summary>Refused when the order is closed.</summary>
+    private void GiveBack(int at)
+    {
+        if (world.Execute(ReversePosting(_consumptions[at], _today)).Committed)
+        {
+            _consumptions.RemoveAt(at);
+            _hops++;
+        }
     }
 
     private void IssueAll(decimal? kits = null)
@@ -377,7 +472,8 @@ internal sealed class ReversedOutputHistory(CostWorld world)
     /// <summary>What a history contained, so that the property can show it is not vacuous.</summary>
     /// <param name="FromGoodKits">A reversal took kits of an output that is still good.</param>
     /// <param name="Difference">A closed order has a cost difference other than 0.</param>
-    public sealed record Seen(bool FromGoodKits, bool Difference);
+    /// <param name="LaterCostBack">Kits came back with what later costs gave them while they were out (#911).</param>
+    public sealed record Seen(bool FromGoodKits, bool Difference, bool LaterCostBack);
 
     /// <summary>
     /// Every entry sums to zero; every inbox is empty and every posting costed; stock accounts equal the layers; a closed order's
@@ -394,7 +490,7 @@ internal sealed class ReversedOutputHistory(CostWorld world)
 
         foreach (var stock in streams.Values.Select(s => s.State).OfType<CostLayerState>().GroupBy(l => (l.ItemNo, l.LocationCode)))
         {
-            var account = stock.Key.ItemNo == K ? FinishedGoods : InventoryAccount;
+            var account = stock.Key.ItemNo is K or Gadget ? FinishedGoods : InventoryAccount;
             Assert.Equal(stock.Sum(l => l.BaseLeft + l.RevaluationLeft), Sum(account, l => l.Stock == new StockRef(stock.Key.ItemNo, stock.Key.LocationCode)));
         }
 
@@ -409,7 +505,7 @@ internal sealed class ReversedOutputHistory(CostWorld world)
             Assert.True(Of(Wip) == 0m, $"{no} is closed with {Of(Wip)} in WIP.");
 
             var expected = 0m;
-            foreach (var reversal in rows[no].Where(r => r.Kind == ProductionMovementKind.Reversal))
+            foreach (var reversal in rows[no].Where(r => r is { Kind: ProductionMovementKind.Reversal, ReversedKind: ProductionPostingKind.Output }))
             {
                 var x = _outputs.Single(o => o.No == rows[no].Single(r => r.Version == reversal.Reverses).DocumentNo);
                 var taken = Assert.Single(reversal.StockLines.OfType<StockLineRef>());
@@ -426,7 +522,8 @@ internal sealed class ReversedOutputHistory(CostWorld world)
             difference |= expected != 0m;
         }
 
-        return new Seen(TookGoodKits(), difference);
+        var back = world.Log().Select(e => e.Event).OfType<CostApplied>().Where(c => c.ItemNo == K).SelectMany(c => c.Lines).Any(l => l.Share is { } share && share != 0m);
+        return new Seen(TookGoodKits(), difference, back);
     }
 
     /// <summary>A reversal took kits from the layer of an output that is still good, of either order.</summary>
@@ -435,7 +532,7 @@ internal sealed class ReversedOutputHistory(CostWorld world)
         var streams = world.Streams();
         var rows = streams.Values.Select(s => s.State).OfType<ProductionMovementRow>().ToArray();
         var good = rows.Where(r => r.Kind == ProductionMovementKind.Output && _outputs.Exists(o => o.No == r.DocumentNo && !o.Reversed))
-            .SelectMany(r => r.StockLines.OfType<StockLineRef>()).Select(l => (l.LocationCode, l.Version)).ToHashSet();
+            .SelectMany(r => r.StockLines.OfType<StockLineRef>()).Where(l => l.ItemNo == K).Select(l => (l.LocationCode, l.Version)).ToHashSet();
         var reversals = rows.Where(r => r.Kind == ProductionMovementKind.Reversal).SelectMany(r => r.StockLines.OfType<StockLineRef>()).ToHashSet();
         return streams.Values.Select(s => s.State).OfType<CostTakeState>()
             .Any(t => t.ItemNo == K && reversals.Contains(t.Take) && good.Contains((t.LocationCode, t.LayerVersion)));

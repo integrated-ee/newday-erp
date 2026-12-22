@@ -85,7 +85,7 @@ public sealed class ReversalDifferenceWebTests
     [Fact]
     public void Property_the_identities_hold_after_every_history_with_the_orders_closed_and_open_again()
     {
-        // [PROPERTY] PW137 on MF364's histories, which end with both orders closed; then both are reopened. A reopened order has the
+        // [PROPERTY] PW137 on MF364's histories, which end with every order closed; then all are reopened. A reopened order has the
         // difference in WIP again.
         const int histories = 40;
         var differs = 0;
