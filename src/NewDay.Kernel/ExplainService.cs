@@ -327,7 +327,7 @@ public sealed class ExplainService : IExplainService, IRecordHistory
             }
 
             var audit = commandId == Guid.Empty ? null : audits.GetValueOrDefault(commandId);
-            changes.Add(new RecordChange(
+            changes.Add(Shown(request.IncludeFreeText, new RecordChange(
                 from,
                 version,
                 commandId,
@@ -342,7 +342,7 @@ public sealed class ExplainService : IExplainService, IRecordHistory
                 Diff(before, state))
             {
                 Warnings = audit?.Warnings ?? [],
-            });
+            }));
         }
 
         return new RecordHistory(record, version, changes);
@@ -379,7 +379,7 @@ public sealed class ExplainService : IExplainService, IRecordHistory
             }
 
             var audit = commandId == Guid.Empty ? null : audits.GetValueOrDefault(commandId);
-            changes.Add(new RecordChange(
+            changes.Add(Shown(request.IncludeFreeText, new RecordChange(
                 from,
                 version,
                 commandId,
@@ -394,7 +394,7 @@ public sealed class ExplainService : IExplainService, IRecordHistory
                 Diff(before, state))
             {
                 Warnings = audit?.Warnings ?? [],
-            });
+            }));
         }
 
         return new RecordHistory(request.Record, version, changes);
@@ -496,7 +496,7 @@ public sealed class ExplainService : IExplainService, IRecordHistory
         audit.OnBehalfOf,
         audit.CommittedAt,
         includeFreeText ? audit.Provenance.Reason : null,
-        includeFreeText ? audit.Provenance.Sources : audit.Provenance.Sources.Select(s => s.Label is null ? s : s with { Label = null }).ToArray(),
+        includeFreeText ? audit.Provenance.Sources : WithoutLabels(audit.Provenance.Sources),
         audit.PolicyDecisions,
         audit.Reads,
         events.Select(e => new EventRef(e.Stream, e.Version, e.ContractName)).ToArray())
@@ -528,6 +528,37 @@ public sealed class ExplainService : IExplainService, IRecordHistory
 
         return [.. facts];
     }
+
+    private static SourceReference[] WithoutLabels(IReadOnlyList<SourceReference> sources) =>
+        [.. sources.Select(s => s.Label is null ? s : s with { Label = null })];
+
+    /// <summary>
+    /// A change as its reader asked for it. An approval keeps the provenance of the plan it holds, and that reason and those
+    /// source labels are free text like an audit record's: they too are given only when free text is asked for (ADR 0005
+    /// decision 2). A field left out keeps its name, without its text (spec agent-redaction decision 6).
+    /// </summary>
+    private static RecordChange Shown(bool includeFreeText, RecordChange change)
+    {
+        var (before, after) = (WithoutFreeText(change.Before), WithoutFreeText(change.After));
+        if (includeFreeText || (ReferenceEquals(before, change.Before) && ReferenceEquals(after, change.After)))
+        {
+            return change;
+        }
+
+        var old = Flatten(before).ToDictionary(f => f.Field, f => f.Value, StringComparer.Ordinal);
+        var now = Flatten(after).ToDictionary(f => f.Field, f => f.Value, StringComparer.Ordinal);
+        return change with
+        {
+            Before = before,
+            After = after,
+            Fields = [.. change.Fields.Select(f => f with { Before = old.GetValueOrDefault(f.Field), After = now.GetValueOrDefault(f.Field) })],
+        };
+    }
+
+    private static object? WithoutFreeText(object? state) =>
+        state is ApprovalState { Provenance: { } given } approval
+            ? approval with { Provenance = new Provenance(null, WithoutLabels(given.Sources)) { Vouched = given.Vouched } }
+            : state;
 
     private static FieldChange[] Diff(object? before, object? after)
     {
