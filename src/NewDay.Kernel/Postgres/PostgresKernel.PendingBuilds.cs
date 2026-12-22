@@ -51,4 +51,23 @@ public sealed partial class PostgresKernel
         var pending = await PendingBuildAsync(connection, snapshot, cancellationToken).ConfigureAwait(false);
         return [.. pending.SyncProjections.Concat(pending.ListIndexes).Distinct(StringComparer.Ordinal).Order(StringComparer.Ordinal)];
     }
+
+    /// <summary>
+    /// Refuses what <see cref="PostgresKernelOptions.ForgettableProjections"/> does not let this kernel forget. Called in the
+    /// transaction that would delete it, once that transaction holds the locks that keep another kernel's build out.
+    /// </summary>
+    /// <exception cref="UnknownProjectionsException">The database records a category or index that is neither in the catalog nor named by the option.</exception>
+    private void EnsureMayForget(PendingBuild pending)
+    {
+        if (_options.ForgettableProjections is not { } forgettable)
+        {
+            return;
+        }
+
+        string[] unknown = [.. pending.RemovedSyncProjections.Concat(pending.RemovedListIndexes).Except(forgettable, StringComparer.Ordinal).Order(StringComparer.Ordinal)];
+        if (unknown.Length > 0)
+        {
+            throw new UnknownProjectionsException(unknown);
+        }
+    }
 }

@@ -518,6 +518,10 @@ public sealed partial class PostgresKernel : IKernel, IPlanLimits, IKernelHistor
     /// </summary>
     /// <param name="cancellationToken">Cancels the call.</param>
     /// <returns>The number of rows written.</returns>
+    /// <exception cref="UnknownProjectionsException">
+    /// The database records a projection category or list index that the catalog does not have and
+    /// <see cref="PostgresKernelOptions.ForgettableProjections"/> does not let the kernel forget; nothing is changed.
+    /// </exception>
     public async Task<int> RebuildProjectionsAsync(CancellationToken cancellationToken = default)
     {
         await EnsureMigratedAsync(cancellationToken).ConfigureAwait(false);
@@ -529,6 +533,12 @@ public sealed partial class PostgresKernel : IKernel, IPlanLimits, IKernelHistor
         var started = _options.Time.GetTimestamp();
         await ExecuteUntimedAsync(connection, transaction, "LOCK TABLE stream IN ACCESS EXCLUSIVE MODE", cancellationToken).ConfigureAwait(false);
         await ExecuteUntimedAsync(connection, transaction, "LOCK TABLE event, record_version IN EXCLUSIVE MODE", cancellationToken).ConfigureAwait(false);
+        if (_options.ForgettableProjections is not null)
+        {
+            // Asked again under the locks: a kernel with more modules may have built since this one's first use.
+            EnsureMayForget(await PendingBuildAsync(connection, transaction, cancellationToken).ConfigureAwait(false));
+        }
+
         // No command timeout on the log reads and the writes: they grow with the database (#627).
         var log = await _events.ReadAllAsync(connection, cancellationToken, timeout: 0).ConfigureAwait(false);
         var versions = await ReadVersionsAsync(connection, null, cancellationToken, timeout: 0).ConfigureAwait(false);
@@ -1301,6 +1311,7 @@ public sealed partial class PostgresKernel : IKernel, IPlanLimits, IKernelHistor
             return;
         }
 
+        EnsureMayForget(pending);
         var started = _options.Time.GetTimestamp();
         var folded = new List<(StreamId Stream, long Version, object? State)>();
         // No command timeout on the log reads and the writes: a refold of every category (schema 16, #627) grows with the database.

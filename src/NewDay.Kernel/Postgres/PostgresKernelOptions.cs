@@ -53,6 +53,16 @@ public sealed class PostgresKernelOptions
     /// </summary>
     public ILogger Logger { get; init; } = NullLogger.Instance;
 
+    /// <summary>
+    /// The synchronous projection categories and list indexes the kernel may forget, rows and all, when its database records
+    /// them and its catalog does not have them. Null, the default: any of them, because that is how a version retires one
+    /// (ADR 0015 item 4). With a collection, also an empty one, the first use and
+    /// <see cref="PostgresKernel.RebuildProjectionsAsync"/> refuse any other with <see cref="UnknownProjectionsException"/>
+    /// before they build, record or delete anything. For a run by hand (#826): an earlier version started by mistake would
+    /// otherwise delete what the version that runs keeps.
+    /// </summary>
+    public IReadOnlyCollection<string>? ForgettableProjections { get; init; }
+
     /// <summary>Hooks for tests (failure injection, changes between the phases); null in production.</summary>
     public KernelTestHooks? Hooks { get; init; }
 
