@@ -75,9 +75,17 @@ call, so a committed identity command takes effect on the next request.
 
 Other host-owned tables (never kernel migrations):
 
-- `e_invoicing.poll_lease` (`EInvoicePollLeaseSchema`): key `(tenant, company, kind)`, kinds `inbound` and
-  `delivery-status`; columns `holder`, `token`, `started`, `expires`. Read and written by the e-invoicing module's lease
-  store. Migration adds the `kind` column to a pre-#307 table.
+- Schema `e_invoicing` (`EInvoicePollLeaseSchema`), read and written by the [e-invoicing module's](Modules.EInvoicing.md)
+  stores:
+  - `poll_lease`: key `(tenant, company, kind)`, kinds `inbound` and `delivery-status`; columns `holder`, `token`, `started`,
+    `expires`. Migration adds the `kind` column to a pre-#307 table.
+  - `receiver` (#84): key `(channel, environment, registration_number)`, the copies of the channels' receiver registers.
+  - `receiver_sync` (#84): key `(channel, environment)`, where each copy stands. Neither has a tenant: the list is the
+    operator's and holds nothing of a tenant's.
+  - `send_wait` (#84): key `(tenant, stream, version)`, the sends that wait for their next try, each with the environment of
+    its channel and whether the channel has answered already.
+
+  One migration creates all four; the three of #84 are added to a database that has only the leases, and what is there stays.
 - Subject keys for personal data live outside the tenant database (`PersonalData:KeysConnectionString`, by default the
   database `{tenant}_keys`), via `PostgresPersonalDataKeyStore`. The host opens it with `createOnFirstUse` =
   `Database:MigrateOnStartup`: with migration off the server only checks that the key database and `personal_data_key`
@@ -393,7 +401,25 @@ its owner can hold.
 
 **Subscriber leases** (`SubscriberLease.AcquireAsync`): `pg_try_advisory_lock` keyed by the first 8 bytes of
 SHA-256(`newday.subscriber:{name}`) on a dedicated connection, polled until free; disposing (or losing the connection)
-releases it. Used by modules' workers: documents rendering, email, inbox hand-on, e-invoicing, tax filing.
+releases it. Used by modules' workers: inventory and production costing, the number-series index, documents rendering, email,
+inbox hand-on, e-invoicing, tax filing.
+`SubscriberLease.TryAcquireAsync` (#84) takes the same kind of lock without waiting, or answers null while another instance
+holds it; the e-invoicing module's register sync uses it.
+
+A lease ends with its connection, and nothing tells its holder. `EnsureHeldAsync` (#84) asks over that connection: an answer
+means that the lease is still held; no answer counts as lost, throws `OperationCanceledException` and cancels `Lost`. The
+database has 5 seconds, but then the driver tries to cancel the question and waits for that too: with a frozen database it
+took 35 seconds until the lease counted as lost. Nothing is called meanwhile, for the work waits for the answer.
+`RunWhileHeldAsync` runs work that way: it takes the lease, gives the work a token that is cancelled when the
+lease is lost or the server stops, and starts the work again under a new lease. While the database cannot be asked it tries
+again, at least once a minute. A failure of the work itself is thrown on. The e-invoicing send worker uses both; the other
+workers take the lease once and do not notice its loss (#906). A lease whose lock cannot be given back is not left in the
+connection pool: the pool is cleared.
+
+A machine or a network that fails closes no connection. For a lease of `RunWhileHeldAsync` PostgreSQL therefore ends the
+session, and the lease with it, after about a minute without an answer (`tcp_keepalives_idle`, `_interval` and `_count`,
+`tcp_user_timeout`, set for that session only). The other leases keep the operating system's times, on Linux more than two
+hours, because a holder that never asks would go on beside the next one.
 
 **Tax filing hosting** (`TaxFilingHosting`): only settings for the tax returns module's filing worker
 (`TaxFilingServer`): `TaxFiling:PollInterval` (default 2 s) and `Backoff` = interval × consecutive failures, at most
@@ -404,7 +430,7 @@ one minute. The channels themselves are registered by [Server](Server.md).
 per folder). Without a log the kernel refuses erasure.
 
 **Database setup for deployments** (`NewDayDatabase.MigrateAsync`, run as the owner role by `NewDay.Server migrate`):
-migrates the kernel schema, the `identity` schema and `e_invoicing.poll_lease`; with a `DatabaseAppRole` it creates or
+migrates the kernel schema, the `identity` schema and the `e_invoicing` tables; with a `DatabaseAppRole` it creates or
 updates that login role (password sent only as a SCRAM-SHA-256 verifier, ASCII only), grants it CONNECT, USAGE and
 SELECT/INSERT/UPDATE/DELETE on `public`, `identity` and `e_invoicing` (also as default privileges), revokes CREATE and
 TEMPORARY. The app role owns no table, so it cannot disable the append-only triggers. The server then runs with
@@ -462,7 +488,8 @@ SQLSTATE only, because PostgreSQL's message names the role.
 
 **Start check with migration off** (`DatabaseStartCheck`, `NewDayDatabase.EnsureMigratedAsync`, #666). Before any
 hosted service starts (also with `servicesStartConcurrently`), the host checks the kernel schema version
-(`KernelSchema.InstalledVersionAsync`), `identity.tenants`, `e_invoicing.poll_lease`, the key database and
+(`KernelSchema.InstalledVersionAsync`), `identity.tenants`, the `e_invoicing` tables (without `poll_lease` one item for all
+of them, else one per missing table, #84), the key database and
 `personal_data_key`, that the server's role does not own the key table and may `SELECT, INSERT, UPDATE` it. The
 environment is decided by `IHostEnvironment.EnvironmentName` alone (`OneTenantPerDatabase.IsDevelopmentLike`): outside
 exactly Development and Testing (Staging, Production, unset and unknown names) a missing piece throws
@@ -509,7 +536,8 @@ from ServiceDefaults.
 - Dev sign-in, dev users and the fake Entra never run outside their environments: `HostGuardTests`, `StagingGuardTests`.
 - The app role owns nothing and can only read and write rows: `DatabaseRolesTests`.
 - Scheduled inputs are wired: `ScheduleWorkerInputTests`; poll leases: `EInvoicePollLeaseTests`,
-  `EInvoicePollLeaseUpgradeTests`; erasure log chain: `FilePersonalDataErasureLogTests`.
+  `EInvoicePollLeaseUpgradeTests`; the other e-invoicing tables, new, on a database in use and in the start check:
+  `EInvoiceTablesMigrationTests`; subscriber leases: `SubscriberLeaseTests`; erasure log chain: `FilePersonalDataErasureLogTests`.
 
 ## Decision rules (#549, ADR 0041)
 
