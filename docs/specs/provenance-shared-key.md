@@ -6,7 +6,8 @@
 encrypted, and it becomes unreadable when any of the people it concerns is erased. Today it is encrypted for one person,
 the result again for the next person, and so on. Each round makes the text a third longer. Ten people are fine (4 kB),
 forty take 22 MB, fifty 400 MB, and the command fails. "People" here means every customer and vendor, companies included.
-A currency revaluation or a large payment file can reach that.
+A currency revaluation or a large payment file can reach that. (The reason of a command that concerns nobody, such as a
+settings change, is stored as written. That does not change.)
 
 **What changes (your decision of 22 Dec 2026, "shared key").** The text is encrypted once, with a new random key made for
 that text alone. That key is split into one share per person, and each share is encrypted with that person's own key.
@@ -22,8 +23,11 @@ Reading the text needs every share.
 
 **What is stronger than now**
 
-- The same reason written twice for the same people no longer looks the same in the database.
+- The same reason written twice for the same two or more people no longer looks the same in the database. For one person
+  it still does.
 - The text is tied to the exact list of people it was encrypted for, not only to one person at a time.
+- A small hole is closed: somebody with an old copy of the database could paste a piece of encrypted text as a reason or a
+  file name, and the server would decrypt it for them. Such a text is now refused or stored as `[erased]`.
 
 **What is weaker than now**
 
@@ -38,7 +42,7 @@ Reading the text needs every share.
 
 | Question | Recommended |
 | --- | --- |
-| After the first deploy the server cannot be put back to an older version, because the older one cannot read the new form. Is that acceptable? | Yes. An older server then refuses to start, instead of showing encrypted text as a reason. A problem is then fixed with a newer version; restoring a backup from before the deploy would lose what was entered since |
+| Once this release has changed the database, the server cannot be put back to an older version. That is so with every release that changes the database version; here the reason is that an older server cannot read the new form. Is that acceptable? | Yes. An older server refuses to start, instead of showing encrypted text as a reason. A problem is then fixed with a newer version; restoring a backup from before the deploy would lose what was entered since |
 | A person asks for a copy of their data. A pending or decided approval names them and others in one reason. Does the copy include that reason? | Yes, the whole text, as it does today when it names one person. You read the copy before handing it over, because the text may name others |
 
 ---
@@ -47,6 +51,8 @@ Reading the text needs every share.
 [provenance-and-activity-log](provenance-and-activity-log.md), decision 3 of
 [personal-data](slice-4/personal-data.md), [ADR 0024](../adr/0024-personal-data-crypto-shredding.md) item 4 and
 [ADR 0028](../adr/0028-provenance-envelope-and-activity-log.md) items 6 and 10 (*Errata*).
+
+**Decision rules:** none. How a text is sealed is a security rule, not a company's choice.
 
 Notation as in [slice-1](slice-1.md). **Person** means a personal-data subject (`{kind}:{id}`), companies included.
 **Text** means a provenance reason or one source label. **Old form** is `pd1:`, nested when there are several people;
@@ -73,18 +79,26 @@ one person is erased or restricted), every other personal member (one person eac
    - Length for `n` people and `b` UTF-8 bytes of text: `6 + 65n + ceil(4/3 · (16 · (floor(b/16) + 1) + 16))`
      characters. That is **177 + 65n for 100 ASCII characters**, and 4,038 + 65n for 3,000 bytes, the longest reason a
      caller can send.
+   - Only the canonical base64url is the form (unused bits zero), so no two stored texts mean the same.
 
 3. **Old, new and plain text are told apart by the prefix, never by guessing.** `pd1:` and `pd2:` are separate parsers,
    and each refuses the other's form. Sealing and opening are separate operations: today `ProvenanceSealing.Chain` picks
    the direction from what the text looks like.
-   - Old: layers are opened while the text has the `pd1:` form, at most one per person, as today.
+   - Old: layers are opened from the last person backwards while the text has the `pd1:` form. **Each person opens at
+     most one layer, and each next layer belongs to a person before the last one** in sealing order. Today the loop allows
+     one layer more than there are people, and any person any layer.
    - New: opened once. What comes out is plain text and is never opened again.
    - A result that still has either sealed form reads as `[erased]`; ciphertext is never shown (PV104).
-   - **A typed reason that has a sealed form is refused** by the shared rule `ReasonRules.TextProblem`
-     (`provenance.invalid-reason`, rule `plain-text`), so on REST, MCP, uploads, reason members and schedules. Today such
-     a reason is stored, and the layer loop then opens it: whoever holds an old database dump and may run a command
-     naming the same person could have the server decrypt a copied reason. A file label with that form is not refused; it
-     reads as `[erased]`.
+   - **The kernel never seals or stores a reason or label that already has a sealed form; it stores `[erased]` instead**,
+     also when the step seals nothing of anyone. The rule is one function, `ProvenanceSealing.WithoutSealedForms`, called
+     where a provenance becomes a stored one: `AuditTrail.Build` and the approval request (`PlanPolicy`). Both kernels run
+     that code. An already `[erased]` text is stored unchanged, never sealed.
+   - **A typed reason that has a sealed form is refused** before that, by the shared rule `ReasonRules.TextProblem`
+     (`provenance.invalid-reason`, rule `plain-text`): on REST, MCP, uploads, reason members and schedules. A label is a
+     file name, which may come from outside in an e-mail, so it is not refused: the command runs and the label is
+     `[erased]`.
+   - **Why.** Whoever holds an old database dump and can run a command that names the same person can today have the
+     server decrypt a copied reason or label, by giving it as their own.
 
 4. **The key and its shares: XOR, all of n.** For each text the kernel draws `n` independent random 32-byte shares; the
    text's key is their XOR. This is the same as drawing a random key and splitting it: the key is uniformly random, and
@@ -93,7 +107,8 @@ one person is erased or restricted), every other personal member (one person eac
      every person's key. If it fails it throws, and nothing commits. It is not an option anybody can configure.
    - **No new dependency and no cipher of our own.** The cipher is the `GcmSivBlockCipher` of BouncyCastle that ADR 0024
      approved. XOR splitting is not a cipher; it is the only new cryptographic code and is pinned by vectors.
-   - The key and shares live in memory only while the text is sealed or opened, and their buffers are cleared after.
+   - The key and shares live in memory only while the text is sealed or opened, and the kernel clears the buffers it
+     allocates itself. BouncyCastle may keep copies of its own until they are collected.
 
 5. **What each part is bound to (associated data, UTF-8).** `{path}` is the member path as today (`provenance.reason`,
    `provenance.sources[i].label`), `{person}` is `{kind}:{id}`.
@@ -109,19 +124,23 @@ one person is erased or restricted), every other personal member (one person eac
    candidates have the same order, so each share is tried from the candidate after the last match: at most about two
    attempts per candidate, never `n × m`. The first share nobody opens gives `[erased]`. The people found then form the
    list the body is checked with.
-   - **A key that is lost, not erased:** in an approval it is a fault (`PersonalDataKeyMissingException`), in an audit
-     record it reads `[erased]`. Both as today (ADR 0028 item 6).
+   - **Order of the answers.** First, anybody erased or restricted: `[erased]`. This wins over everything below, so a lost
+     key never turns an erasure into a fault. Then, a key that is lost (neither present nor erased), a body that does not
+     open, or letters that do not match the approval's list in number or kind: in an approval a fault
+     (`PersonalDataKeyMissingException`), in an audit record `[erased]`. The difference is as today (ADR 0028 item 6): an
+     approval knows its people, an audit record only candidates.
 
 7. **Randomness is taken in the kernel's commit, never in a decision.** Handlers, validators, reactors, policy and
    simulation get no random value, as design rule 2 asks. Shares are drawn while the commit serialises its rows, where
    the clock is read and new people's keys are drawn today. It follows:
    - **Retries of a command** compare fingerprints, and a caller's provenance is in none of them (PV25). The exception is
-     the kernel's own `approval.request`, whose command carries the provenance. Its fingerprint is computed with the
-     texts masked (`*`), so it holds no randomness and no hash of a person's text. Nothing compares stored ones: a
-     retry of a waiting plan is found through the approval (PD79).
+     the kernel's own `approval.request`, whose command carries the provenance: its fingerprints in **both `plan_log` and
+     `command_log`** are computed with the provenance texts masked (`*`), so they hold no randomness and no hash of a
+     person's text. Only those texts are masked; the proposed commands' personal members are sealed for the fingerprint
+     as now. Nothing compares stored ones: a retry of a waiting plan is found through the approval (PD79).
    - **A conflicting attempt** is decided again and draws new shares; only the committed ones are stored.
-   - **Copies differ.** The five copies of a waiting approval's reason (`command_log`, the audit record's command and
-     provenance, the event, the state) are sealed one by one and have different bytes and the same text.
+   - **Copies differ.** On PostgreSQL the five copies of a waiting approval's reason (`command_log`, the audit record's
+     command and provenance, the event, the state) are sealed one by one and have different bytes and the same text.
    - **Replay and rebuild** give the same *values*, not the same *bytes*. Events and audit records are never rewritten. A
      rebuilt approval state is opened from its event and sealed again. ADR 0024's "replays and rebuilds write identical
      bytes" stays true for `pd1:` only. "Rebuild = state" is compared on opened values, as the tests do today.
@@ -134,10 +153,12 @@ one person is erased or restricted), every other personal member (one person eac
      read is `[erased]`, as today (PV82).
    - A commit that finds a person's key erased, or erases it itself, stores `[erased]` instead of the text, as today.
 
-9. **Approvals.** `IProvenanceCarrier` stays as it is. The inventory walk hands a text of several people to sealing and
-   opening **once, with the whole list**, instead of once per person. For looking up subjects and keys it still lists one
-   `PersonalText` per person, for the stored forms too. When the approval runs, each command's audit record is sealed for
-   that command's own people.
+9. **Approvals.** `IProvenanceCarrier` stays as it is. The inventory walk hands a provenance text to sealing and opening
+   **once, with the whole list** (*Public surface*), instead of once per person. For looking up subjects and keys it still
+   lists one `PersonalText` per person, for the stored forms too. When the approval runs, each command's audit record is
+   sealed for that command's own people.
+   - **Approvals waiting at the deploy** hold the old nested form in their event and state. They are read, approved and
+     rejected as before. The decision writes the state again, in the new form; the event keeps the old one.
 
 10. **Export (fixes a fault found while writing this).** On PostgreSQL the export of a person whose approval names two or
     more people is wrong today: it gives the inner layer's ciphertext for the outermost person and throws
@@ -146,9 +167,10 @@ one person is erased or restricted), every other personal member (one person eac
     restricted person's share opens only with `includeRestricted` **and** when that person is exported too. The item is
     marked `restricted` when any of its people is.
 
-11. **In-memory kernel.** It keeps texts plain and hides them, and `ProvenanceSealing.Hide` already hides a text when any
-    of its people is hidden: unchanged. The same goes for `PersonalDataViews.Mask`. It draws no shares, so nothing about
-    size can be proven on it.
+11. **In-memory kernel.** It keeps texts plain and hides them; `ProvenanceSealing.Hide` already hides a text when any of
+    its people is hidden, so reads do not change, nor does `PersonalDataViews.Mask`. **Its export changes** to decision
+    10's rule: today it looks at one person at a time and would list a text for P after Q's erasure. It draws no shares,
+    so nothing about size or key fetches can be proven on it.
 
 12. **The upper bound is the plan footprint; no new limit.** Every person a text is sealed for is a stream the plan
     reads (`person-data.subject/{kind}:{id}`), and the kernel refuses a plan that touches more than 5,000 distinct names
@@ -157,15 +179,29 @@ one person is erased or restricted), every other personal member (one person eac
     revaluation also counts each open item. At 5,000 people a 100-character reason takes 325 kB. A second limit would
     refuse commands that work.
 
-13. **Keys are fetched together.** Two places ask the key store person by person today, against ADR 0024 ("one
-    key-store round trip") and PD63: a commit that seals a reason for people it names only as a journal party, and
-    `FindAuditAsync` (so the activity log and explain). At 1,000 people that is 1,000 to 2,000 round trips.
-    - The commit adds `SealsOf` of each step **that has a text** to the keys it creates in one call. A step without a
-      reason or label still creates no key for it.
-    - `FindAuditAsync` reads its rows, then fetches the keys of their commands and sealed texts in one call.
+13. **The keys of a text are fetched together.** ADR 0024 asks for "one key-store round trip" per plan or page (PD63). Many
+    places ask person by person today, and one text of 1,000 people makes that 1,000 to 2,000 round trips.
 
-14. **Deployment: one release, with a mark in the schema.** Kernel schema 21 changes no table. It exists so that an older
-    server refuses to start on a database that may hold `pd2:` (`KernelSchema.EnsureKnown`).
+    | Place | Today | Here |
+    | --- | --- | --- |
+    | Deciding a plan (`PersonalDataKeyring.Deferring`) | A read stops at the first person whose key is not fetched, and the plan is decided again for each. Approving a plan of 300 people decides it about 300 times | **Fixed.** A read whose keys are not fetched yet notes **every** person of the list before it gives up: one fetch, then one more decision |
+    | Any read that opens a provenance text with nothing fetched ahead | One call per person | **Fixed in the keyring:** the missing keys of the whole list in one call (`IPersonalDataKeyStoreSync` gains a lookup of many) |
+    | `FetchForAsync` (the prefetch of locked rows, of one state and of list pages) | Skips JSON without `pd1:` | **Fixed:** recognises both forms |
+    | The commit, for people it names only as a journal party | One or two calls per person | **Fixed:** `SealsOf` of each step **that has a text** joins the keys created in one call. A step without a reason or label still creates no key for it |
+    | `FindAuditAsync` (activity log, explain) | One call per key | **Fixed:** reads its rows, then fetches the keys of their commands and texts in one call |
+    | `EventStore.ReadAsync` and `ReadCommittedAsync`, `LoadStepsAsync`, `StreamsAsync`, `ReadStatesAsync`, `FindSubjectsAsync` (it reads approval states too), the export | One call per key | **Not changed themselves.** The second row gives them one call per provenance text, and none for a person already met in the same read |
+    | `ReadVersionsAsync`, read models, the reindex at an erasure | One call per key | **Not changed:** they meet no provenance text |
+
+    The last two rows still fetch ordinary personal texts one person at a time, whatever this spec does. It is a gap
+    against PD63 on event batches, rebuilds and history, not a part of #811, and gets an issue of its own.
+
+14. **Deployment: one release, with a mark in the schema.** Kernel schema 21 changes no table and no row. It exists so that
+    an older server refuses to start on a database that may hold `pd2:` (`KernelSchema.EnsureKnown`). A migration must run
+    a statement, so it is `COMMENT ON COLUMN audit_record.provenance IS '…'`, naming the two forms and this spec.
+    - **There is no way back from the moment `migrate` has run**, before the new server starts. An old server that is
+      already running goes on. It checks the version only when it starts, and `live` sleeps when unused
+      (`minReplicas` 0): if the new one never becomes ready, the old one works until it next sleeps and then does not
+      start. That is so with every release that raises the schema.
     - **During the deploy** the old server answers until the new one is ready (`infra/live/release.sh`; one replica).
       What it does with a `pd2:` text: it shows the ciphertext, never the text. If it *decides an approval* whose reason
       is in the new form, it seals that ciphertext again, and the reason of that state and of the commands it ran reads
@@ -200,6 +236,31 @@ one person is erased or restricted), every other personal member (one person eac
   - `bool TryOpen(string memberPath, string sealedText, IReadOnlyList<SharedKeyHolder> people, out string? plaintext)`:
     never throws on a damaged text
 - `sealed record SharedKeyHolder(PersonalDataSubject Subject, PersonalDataKeyKind Kind, ReadOnlyMemory<byte> Key)`
+- One provenance text with everybody it concerns, in sealing order:
+  - `readonly record struct PersonalTextHolder(PersonalDataSubject Subject, PersonalDataKeyKind? Key)`; `Key` is null for
+    a mere candidate (an audit record's read), so a list with keys is exact
+  - `sealed record SharedPersonalText(string Path, string Value, IReadOnlyList<PersonalTextHolder> People)`
+- `ProvenanceSealing` (`Subjects`, `SealsOf` and the paths do not change):
+  - `Provenance Seal(Provenance provenance, IReadOnlyList<ProvenanceSeal> seals, Func<SharedPersonalText, string> seal)`:
+    calls `seal` once per text, not for an `[erased]` one, and not at all without seals
+  - `Provenance Open(Provenance provenance, IReadOnlyList<PersonalDataSubject> candidates, Func<SharedPersonalText, string> open)`:
+    calls `open` once per text that has a sealed form, at most; a text that has one after it, or has no candidates, is
+    `[erased]`
+  - `Provenance Hide(Provenance provenance, IReadOnlyList<ProvenanceSeal> seals, Func<PersonalText, string?> hide)`:
+    unchanged
+  - `Provenance WithoutSealedForms(Provenance provenance)` (new, decision 3)
+  - **The old `Seal` and `Open` with `Func<PersonalText, string?>` go.** A second way to open would skip the rules above.
+    `ProvenanceSealingNulTests` uses the old `Open` and changes (*Tests*).
+- `PersonalDataInventory`:
+  - `bool Walk(JsonNode? node, Type type, Func<PersonalText, string?> replace, Func<SharedPersonalText, string?> shared)`
+    and `T Transform<T>(T value, Func<PersonalText, string?> replace, Func<SharedPersonalText, string?> shared)`: a
+    provenance text goes to `shared` once, every other text to `replace`. Sealing, opening and the fingerprints use these.
+    `PersonalDataViews.Deserialize` gains the same last parameter.
+  - The forms with `replace` alone stay, for hiding, masking and listing. They ask it for each person of a provenance text,
+    each time with the text as stored; `[erased]` from anyone wins, else the first answer. An answer that has a sealed form
+    is an `InvalidOperationException`: these forms cannot seal.
+- Internal, visible to the kernel's test projects: `PersonalDataKeyring.SealShared(SharedPersonalText)` and
+  `OpenShared(SharedPersonalText)`, which hold decisions 1, 3, 6 and 8 and work on any `IPersonalDataKeyStore`.
 - No command, event, query, wire contract or web change.
 
 ## Scenarios
@@ -210,7 +271,12 @@ S2 = 32 × `a5`, S3 = `c0..df`. The expected values come from OpenSSL's AES-GCM-
 that also gives the pinned `pd1:` values of PD6.
 
 Toy command `pd-test.post-group(billed[], noted[])` (new): posts one entry with two opposite lines per *billed* person as
-their party (so nobody is left with a balance) and saves a personal note (master data) for each *noted* person.
+their party (so nobody is left with a balance) and saves a personal note (master data) for each *noted* person. "The
+reason R100" is one of exactly 100 ASCII characters.
+
+Rows that only an older server could have written are put there by the test, as the superuser with
+`SET session_replication_role = replica` (append-only triggers off, as `BalanceProjectionPostgresTests` does): it commits
+normally, then replaces the stored texts with ones made by `PersonalDataCipher.Seal`, one person after another.
 
 ### The form (unit tests)
 
@@ -219,7 +285,7 @@ their party (so nobody is left with a balance) and saves a personal note (master
 | PSK1 | Seal with fixed shares: (a) `provenance.reason`, "Mari Maasikas asked for a refund", C `d` K00 and V `m` K20, S1 S2; (b) the empty text, the same; (c) `provenance.sources[0].label`, "Õie Õunapuu.pdf", C `d` K00, R `d` K60, V `m` K20, S1 S2 S3 | Exactly the values under *Vectors*; each opens to its text |
 | PSK2 | (a) of PSK1, opened with: another member path; another person in either place; the people swapped; another key kind; a wrong key for either person; only one person; a third person added | Not opened, no exception |
 | PSK3 | (a) with one character of the body or of either share changed; the shares swapped; one share removed or doubled; the shares of another text of the same people | Not opened, no exception |
-| PSK4 | `pd2:`; `pd2:d:…` (one person); `pd2:dx:…`; a missing part; a body that is not whole blocks; shares not `64n` characters; `pd1:dm:…`; every `pd1:` value of PD6; plain text | None has the new form, and `PersonalDataCipher.SealedWith` is null for every `pd2:` value |
+| PSK4 | `pd2:`; `pd2:d:…` (one person); `pd2:dx:…`; a missing part; a body that is not whole blocks; shares not `64n` characters; a body whose unused last bits are not zero; `pd1:dm:…`; every `pd1:` value of PD6; plain text | None has the new form, and `PersonalDataCipher.SealedWith` is null for every `pd2:` value |
 | PSK5 | The same text sealed twice for the same people through the public method | Body and every share differ; both open |
 | PSK6 | A list with one person, no people, or the same person twice | `ArgumentException` |
 
@@ -232,15 +298,15 @@ their party (so nobody is left with a balance) and saves a personal note (master
 | PSK9 | PSK7; P erased during retention | Read; then maintenance shreds P's document key; read | `[erased]` both times (PV82 with two people) |
 | PSK10 | A toy command that seals for P and N and also reads Q's subject stream | Read; erase Q | As written both times: Q's candidate is passed over |
 | PSK11 | Audit rows holding old nested texts for two and three people (written as today's code writes them), beside a `pd2:` and a one-person row | Read the page; erase one of the three; read | All as written; then `[erased]` exactly where that person is one of the text's people |
-| PSK12 | An audit row holding a `pd2:` text sealed again in `pd1:` (an old server's approval, decision 14) | Read | `[erased]`; never a text starting `pd1:` or `pd2:` |
-| PSK13 | PSK7's reason; the key row of P deleted, not erased (PostgreSQL) | Read the audit record; read a waiting approval naming P and Q | `[erased]`; `PersonalDataKeyMissingException` |
+| PSK12 | What an old server leaves when it decides a new-form approval of P and Q (decision 14): the approval's state and the audit row of the command it ran, each holding the `pd2:` text sealed again in `pd1:` for P, then Q; the event as it was | Read the state, the audit record and the event | `[erased]`, `[erased]`, as written; never a text starting `pd1:` or `pd2:` |
+| PSK13 | PSK7's first command and a waiting approval naming P and Q; **both** key rows of P (master and document) deleted from the key database, not erased | Read the audit record; the approval. Then erase Q; read both | `[erased]`; `PersonalDataKeyMissingException`. Then `[erased]` for both: erased wins over lost |
 
 ### Approvals, retries, rebuild
 
 | Id | Given | When | Then |
 | --- | --- | --- | --- |
-| PSK14 | A rule: agents' `pd-test.post-group` needs approval | Bot proposes billed [P], noted [Q] with a reason and a label; read state, event and audit; Cy approves; read the command's audit; erase Q | While waiting: the five stored copies are `pd2:`, all different, no plain text; every read as written. The command commits with the stored reason. After the erasure the state, event and both audit records read `[erased]` |
-| PSK15 | PSK14 waiting | Bot sends the same plan again | The same approval, as PD79. On two fresh databases sharing one key store, `command_log.fingerprint` of `approval.request` is equal |
+| PSK14 | A rule: agents' `pd-test.post-group` needs approval | Bot proposes billed [P], noted [Q] with a reason and a label; read state, event and audit; Cy approves; read the command's audit; erase Q | While waiting every read is as written; on PostgreSQL the five stored copies are `pd2:`, all different, and no table holds the text. The command commits with the stored reason. After the erasure the state, event and both audit records read `[erased]` |
+| PSK15 | PSK14 waiting | Bot sends the same plan again | The same approval, as PD79. On two fresh PostgreSQL databases sharing one key store, with the same ids, the `fingerprint` of `approval.request` in `command_log` and of its plan in `plan_log` are equal, though the stored texts differ |
 | PSK16 | PSK7 committed | Retry the first command with the same id and another reason | `Duplicate`; the stored reason's bytes are unchanged |
 | PSK17 | A conflict between the phases of PSK7's first command (test hook) | Execute | One audit record; its reason opens |
 | PSK18 | PSK14 waiting | `RebuildProjectionsAsync`; then the same after Q's erasure | `event`, `audit_record` and `command_log` bytes unchanged; the state equals the one before on opened values, then reads `[erased]` |
@@ -250,8 +316,8 @@ their party (so nobody is left with a balance) and saves a personal note (master
 
 | Id | Given | When | Then |
 | --- | --- | --- | --- |
-| PSK20 | 1,000 registered people | Simulate, then execute `post-group` billing all with a 100-character reason; a fresh kernel reads its audit record; one person is erased; read | Both succeed alike. The stored reason has exactly 65,177 characters. Execute sends at most 2 commands to the key database, the read at most 2. Execute and read each take under 20 seconds. The reason reads as written, then `[erased]` |
-| PSK21 | 300 people, `post-group` held for approval | Propose; approve | Each of the five copies has 19,677 characters; the command commits |
+| PSK20 | 1,000 registered people | Simulate, then execute `post-group` billing all with the reason R100; a fresh kernel reads its audit record; one person is erased; read | Both succeed alike. The stored reason has exactly 65,177 characters. Execute sends at most 2 commands to the key database, the read at most 2. Execute and read each take under 20 seconds. The reason reads as written, then `[erased]` |
+| PSK21 | 300 people; `post-group` billing all, with the reason R100, held for approval | Propose. Then, each on a freshly started kernel: read the approval's state; read its event; approve | Each of the five copies has 19,677 characters. Commands to the key database: at most 2 for proposing, 2 for each read, 2 for approving (about 300 today). The command commits |
 | PSK22 | Both kernels, footprint limit 60; reason given | Simulate and execute `post-group` with as many people as fit; with one more | The first commits. The second is refused `kernel.plan-too-large`, the same in both modes and both kernels; no key created, nothing written |
 | PSK23 | 50 commands, each naming 10 people | A fresh kernel reads the activity log, limit 50 | All reasons as written; at most 2 commands to the key database |
 | PSK24 | A person without a document key | `post-group` billing them without a reason; then with one | No document key; then one, created in the commit's single call |
@@ -263,7 +329,16 @@ their party (so nobody is left with a balance) and saves a personal note (master
 | PSK25 | PSK14 waiting; also an approval stored in the old nested form (both kernels; the old form on PostgreSQL) | Export [P]; [Q]; [P, Q] | The reason and label in full from the event and the command, once per exported person; no ciphertext, no exception |
 | PSK26 | PSK25; P billed and Q billed; P erased during retention | Export [Q]; [Q] with restricted data; [P, Q] with restricted data | Not listed; not listed; listed for both, marked `restricted` |
 | PSK27 | A valid `pd1:` and a valid `pd2:` value | As a reason on REST, MCP, an upload, a reason member and `schedule.create` | `provenance.invalid-reason`, rule `plain-text`, at each one's field; nothing written. "pd2: see the note" is accepted |
-| PSK28 | A database at schema 20 with data | Start the new kernel; then, as an older kernel would see it, start on a database one version ahead of the kernel | Schema 21, no table or business row changed; refused ("newer than this kernel"), nothing read or written |
+| PSK28 | A database at schema 20 with data | Start the new kernel; then, as an older kernel would see it, start on a database one version ahead of the kernel | Schema 21; no table's columns and no row changed; refused ("newer than this kernel"), nothing read or written |
+
+### Old approvals, copied ciphertext, damage
+
+| Id | Given | When | Then |
+| --- | --- | --- | --- |
+| PSK29 | A database as before the release: two approvals waiting, each naming P (billed) and Q (noted) with a reason and a label, all copies in the old nested form (PostgreSQL) | Start the new kernel; read both states, events and audit records; Cy approves one and rejects the other; read; erase Q; read | As written before and after the decisions. The approved command commits, with the stored reason in its audit record, in the new form; both states are now in the new form, both events still in the old. After the erasure every one of them reads `[erased]` |
+| PSK30 | X, a copied ciphertext: the stored label (`provenance.sources[0].label`) of an earlier command naming only P. As `sources[0].label` of (a) a command naming only P, (b) a toy command that reads P's subject stream but seals nothing, (c) a proposal naming P that waits for approval and is approved; the same with a `pd2:` value for P and Q, and with a copied sealed reason as the reason of an in-process caller (REST and MCP refuse it, PSK27) (both kernels) | Execute; read as a person | Each commits. The label (or reason) reads `[erased]` everywhere: audit record, approval state, event, the approved command. PostgreSQL: `[erased]` is what is stored, unsealed; the other texts of the same provenance are sealed and read as written |
+| PSK31 | A row an old server stored for (a) of PSK30: X sealed once more for P (PostgreSQL) | Read | `[erased]`; today it reads as the text behind X |
+| PSK32 | A `pd2:` text of P and Q with one changed character in the body; one whose letters are `dd` where the list says `d`, `m`; one with three letters for two people (PostgreSQL) | Read it in an audit record; in a waiting approval | `[erased]`; `PersonalDataKeyMissingException` |
 
 ### Vectors (PSK1)
 
@@ -278,7 +353,8 @@ their party (so nobody is left with a balance) and saves a personal note (master
 - **PSK-P1** Any text, any 2 to 40 people with random keys and kinds: opening gives the text; with any one key missing or
   replaced it does not open. The length follows decision 2.
 - **PSK-P2** Any single changed character of a stored text: not opened, no exception.
-- **PSK-P3** Old nested texts of 1 to 6 people open as today, with any people named besides them.
+- **PSK-P3** Old nested texts of 1 to 6 people open as today, with any people named besides them. A text sealed nested over
+  any ciphertext never opens to what that ciphertext holds, when the list is exact.
 - **PSK-P4** Random people, commands, erasures and restrictions on both kernels: a reason reads `[erased]` exactly when
   one of its people is erased or restricted; both kernels read and export the same; no read returns `pd1:` or `pd2:`.
 - **PSK-P5** Simulate = execute, with nothing written and no key created by the simulation (design rule 3).
@@ -290,8 +366,14 @@ An architecture test (a lint) finds the internal overload with given shares call
 
 - A text is not bound to its command (decision 5). Binding it would need the command's id at every read of an approval's
   copies, for a threat (writing to the database) that has easier targets.
+- **Copied ciphertext in audit rows stored before this release.** An audit record knows only candidates. If an old row's
+  command read P but sealed nothing for P, and somebody had planted P's ciphertext in it, it still opens. New rows cannot
+  hold one (decision 3).
 - The time bound of PSK20 catches growth that is not linear. It is not a measurement of speed; nothing was measured for
   this spec.
+- **The time to commit near the limit of 5,000 names is unproven.** The size there is known (65 characters per person and
+  text), and sealing grows linearly, but locks, journal lines and the kernel's other work on such a plan were never timed.
+  No bound is given because none can be justified.
 
 ## Not in this spec
 
@@ -301,12 +383,13 @@ An architecture test (a lint) finds the internal overload with given shares call
   appears only where an approval carries it. The audit records' own reasons are sealed for the person, but the export
   does not list them (open question 3).
 - **A temporary limit** until this ships.
+- **Fetching ordinary personal texts together** on event batches, rebuilds and history (decision 13): its own issue.
 
 ## Open questions (with the author's recommendation)
 
 | # | Question | Recommendation |
 | --- | --- | --- |
-| 1 | No way back to an older version after the deploy (decision 14)? | Yes, with the schema mark. *Villem* |
+| 1 | No way back to an older version once `migrate` has run (decision 14)? | Yes, with the schema mark. *Villem* |
 | 2 | Does a person's export include an approval's reason that names others too (decision 10)? | Yes, in full; a person checks the copy before it is handed over. Leaving it out would hide data we hold about them. *Villem* |
 | 3 | Should the export also list the reasons in the audit records? | Yes, as an issue of its own: it is a gap in the right of access that #51 left, not part of #811 |
 | 4 | One release or two (decision 14)? | One, while the server runs as a single replica |
@@ -318,18 +401,23 @@ An architecture test (a lint) finds the internal overload with given shares call
   "identical bytes" hold for `pd1:` only. ADR 0028 item 6: "nested in subject order" becomes the shared key, old nested
   texts stay readable; item 10: an approval's fingerprint masks the texts.
 - `provenance-and-activity-log.md` section 6: "With several subjects it seals under each in turn" becomes a reference to
-  this spec; section 7 *Reason text*: a reason in a sealed form is refused. `personal-data.md` decision 3: the format list
-  gains `pd2:`.
+  this spec; section 7 *Reason text*: a reason in a sealed form is refused, a label in one is
+  stored `[erased]`. `personal-data.md` decision 3: the format list gains `pd2:`.
+- `demo-data.md`, 2.6 *Fingerprints*, row *State*: "sealed values (`pd1:…`)" becomes "(`pd1:…`, `pd2:…`)".
 - `docs/system/components/Kernel.md` (personal data, provenance, schema 21) and `docs/system/architecture.md`.
 
 ## Tests
 
 - `tests/NewDay.Kernel.Tests/PersonalDataSharedCipherTests.cs`: PSK1-PSK6, PSK-P1, PSK-P2; beside it PSK-P3 on
-  `ProvenanceSealing.Open`.
+  `PersonalDataKeyring.OpenShared` with the in-memory key store.
 - `tests/NewDay.Kernel.Postgres.Tests/Shared/SharedKeyProvenanceScenarios.cs` (both kernels): PSK7-PSK10, PSK14-PSK17,
-  PSK19, PSK22, PSK25, PSK26, PSK-P4, PSK-P5. PostgreSQL only: PSK11-PSK13, PSK18, PSK20, PSK21, PSK23, PSK24, PSK28.
+  PSK19, PSK22, PSK25, PSK26, PSK30, PSK-P4, PSK-P5. PostgreSQL only: PSK11-PSK13, PSK18, PSK20, PSK21, PSK23, PSK24,
+  PSK28, PSK29, PSK31, PSK32.
 - PSK27 in `tests/NewDay.Contracts.Tests/ProvenanceWireTests.cs`, the host's upload tests and `ScheduleReasonTests.cs`.
 
-**Approved tests that change:** the "no ciphertext" check of PV104 (`ProvenanceReviewScenarios.cs`) looks for `pd1:` only
-and gains `pd2:`. No assertion is weakened. Tests that pin the nested form of two or more people, if any, are listed in
-the PR.
+**Approved tests that change** (no assertion is weakened):
+
+- The "no ciphertext" check of PV104 (`ProvenanceReviewScenarios.cs`) looks for `pd1:` only and gains `pd2:`.
+- `tests/NewDay.Kernel.Tests/Audit/ProvenanceSealingNulTests.cs` (#201, both tests): the helper it passes to
+  `ProvenanceSealing.Open` takes a `SharedPersonalText` instead of a `PersonalText`. Its assertions stay.
+- Tests that pin the nested form of two or more people, if any, are listed in the PR.
