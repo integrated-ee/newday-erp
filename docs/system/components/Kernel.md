@@ -451,7 +451,8 @@ number series), `PostgresPersonalDataKeyStore` (keys in a separate database, def
 categories registered after history exists or marked for a refold (`sync_projection.built_at = '-infinity'`) and rebuilds
 list indexes whose definition version changed (`BuildOnFirstUseAsync`). The first-use build and `RebuildProjectionsAsync`
 read the event log and the change log and write their batch without a command timeout, and log what they did and how
-long it took (Information, event ids 1 `ProjectionsBuiltOnFirstUse` and 2 `ProjectionsRebuilt`).
+long it took (Information, event ids 1 `ProjectionsBuiltOnFirstUse` and 2 `ProjectionsRebuilt`). A state left out of a
+search index is an Error, event id 4 `LeftOutOfSearchIndex` ([below](#search-indexes-122)).
 
 **What a start would build, asked before it** (#826). A build happens once, at the first start of a kernel that
 registers the category or list index. What a kernel without it commits afterwards is missing from the rows until
@@ -562,7 +563,9 @@ the database's default collation (a language order, e.g. `en_US.utf8`), while `L
 (category, key) for neither, so a page of a category sorted the whole table (a sequential scan and a top-N sort) and a
 list index page hashed every `stream` row. Now a page is an index range scan of `stream_pkey` that reads about one page
 of entries (a key prefix bounds the range too, which `starts_with` can do only in "C"), and a list index page is a
-nested loop of primary-key probes.
+nested loop of primary-key probes. Since #122 `ListIndexStatement` cuts the page before it joins `stream` and bounds a key
+prefix by a range only: PostgreSQL underestimated how many entries share a prefix and then read and sorted all of them for
+every page (`ListIndexPagePlanTests`).
 
 - **Order.** Nothing a reader sees changes order: the paged scan was already "C", keyset cursors stay valid, and
   equality is byte equality in both collations (a stream's point read and `PgStateView`'s batch read are as before). The
@@ -1040,3 +1043,46 @@ use like any other (`PendingBuild`), with no schema migration. The users are the
 ([Modules.Projects](Modules.Projects.md)) and Manufacturing's `manufacturing.production-open`
 ([Modules.Manufacturing](Modules.Manufacturing.md), [ADR 0046](../../adr/0046-production-close-rows.md)), whose events come
 from two streams, the order's and its cost row's.
+
+## Search indexes (#122)
+
+Spec [global-search](../../specs/global-search.md), [ADR 0015](../../adr/0015-list-indexes.md) item 13. What a search is and
+how it reads: [Kernel.Abstractions](Kernel.Abstractions.md#global-search-122).
+
+- **Catalog.** `IModuleBuilder.Search` adds the source to `ModuleCatalog.Searches` and registers the list index
+  `search.{entity}`, whose entries the kernel builds from the card. The build fails (`ModuleCatalogException`) for a second
+  source of an entity, an entity without a record read, a record read over another category, a state type that is not the
+  category's, and any module's list index named `search.…` (the prefix is the kernel's). A module behind a feature flag may
+  register a source over its own categories only.
+- **Written like every list index**: in the commit of the change, never by a simulation or a refused plan, moved by an
+  erasing commit, rebuilt by `RebuildProjectionsAsync` and by replay.
+- **Existing databases.** There is no schema migration. At the first start with a new or changed source
+  `BuildOnFirstUseAsync` finds `search.{entity}` missing from `list_index` (or at another version) and builds it from the
+  stored states before the first command or read is served. It runs in one transaction that locks `stream` in SHARE mode
+  **for the whole build**: reads by another kernel go on, every commit waits until the build ends (one that waits over its
+  30 s command timeout fails and must be sent again). It took 17 s for 90,000 parties ([SearchBench](SearchBench.md)), and
+  the time grows with their number. The states are read and their entries written 1,000 at a time, and the personal-data
+  keys of a page are fetched in one round trip, so the build's memory does not grow with the category. Only the indexes
+  that are missing or changed are computed and checked.
+  A **lost key** (a subject's key missing from the key store although it was never erased) stops the first start with
+  `PersonalDataKeyMissingException`, as it does for every other list index over states with personal data: restore the key
+  store. The build is rolled back, so the next start does it again. Old and new servers must not run side by side (ADR 0015 item 4).
+- **Personal data.** `CheckListIndexEntries` skips the entries that a term declared not personal gives; those texts are
+  plaintext in the stored state anyway. The others go through `PersonalDataRules.CheckSearchIndex`: no four runes of a
+  sealed text, folded, may appear in a key or a partition (a window needs a letter; a text without letters counts only as a
+  whole, from four runes); GUIDs and the labels
+  `|codes`, `|starts` and `|words` are masked. The refusal is `personal-data.in-list-index`. The kernel's own entries hold
+  three runes, so only a broken layout is refused. A card that returns a personal term although its source does not declare
+  `PersonalTerms` is refused with the same code: a search would never read that term's group.
+- **Rebuilds** have no command to refuse: a state that fails either check is left out of that search index and logged by
+  index and stream, without text, and start goes on.
+- **Not checked at run time:** a card that declares a sealed member as not personal. `SearchSourceSentinelTests`
+  (Architecture.Tests) proves it for every shipped source, and that each declares `PersonalTerms` exactly when its cards
+  return them.
+
+| Invariant | Proved by |
+|---|---|
+| A search finds what the spec's oracle finds, in the same order, on both kernels, after replay and rebuild | `SearchPropertyTests`, `SearchPostgresTests` (Kernel.Postgres.Tests), `PartySearchPropertyTests` (Modules.Sales.Tests) |
+| A type with `more` false, or without a group, has exactly the matches, however large its three-character groups | `SearchCompletePropertyTests` (Kernel.Postgres.Tests), `SearchGroupTests` (Modules.Sales.Tests) |
+| A search reads a bounded number of rows whatever the number of records | `SearchReadBoundTests` (Modules.Sales.Tests) |
+| No more than three runes of a personal text in a search index | `SearchIndexCheckTests`, `SearchSourceSentinelTests`, `PartySearchTests` |

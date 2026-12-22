@@ -31,6 +31,9 @@ public static class ReadPaths
     /// <summary>A lookup: <c>GET /lookup/{entity}?q=&amp;limit=</c> answers <see cref="LookupOptionResponse"/>[].</summary>
     public const string Lookup = "/lookup/{entity}";
 
+    /// <summary>The global search: <c>GET /search?q=&amp;types=&amp;limit=</c> answers <see cref="SearchResponse"/>.</summary>
+    public const string Search = "/search";
+
     /// <summary>A principal for display: <c>GET /principals/{id}</c> answers <see cref="PrincipalResponse"/>.</summary>
     public const string Principal = "/principals/{id}";
 
@@ -87,6 +90,7 @@ internal static partial class ReadEndpoints
         "lookup" => (Delegate)LookupAsync,
         "get_principal" => (Delegate)PrincipalAsync,
         "get_history" => (Delegate)ExplainEndpoints.HistoryAsync,
+        "search" => (Delegate)SearchAsync,
         _ => throw new InvalidOperationException($"The read route {toolName} has no handler."),
     };
 
@@ -654,6 +658,78 @@ internal static partial class ReadEndpoints
         }
 
         return Results.Json(options.Take(count).Select(o => new LookupOptionResponse(o.Id, o.Label, o.Detail)).ToArray(), ContractJson.Options);
+    }
+
+    /// <summary>
+    /// The global search (docs/specs/global-search.md): <see cref="GlobalSearch"/> over the catalog's search sources the
+    /// caller may read (<see cref="ISearchTypeAccess"/>). Titles and details come from visible members only (GS3), so the
+    /// redactor every read answer passes hides nothing here (decision 9).
+    /// </summary>
+    private static async Task<IResult> SearchAsync(HttpContext http, string? q, string? types, string? limit)
+    {
+        if (await ContractEndpoints.CallerAsync(http).ConfigureAwait(false) is not { } caller)
+        {
+            return ContractEndpoints.Unauthenticated();
+        }
+
+        if (ExplainEndpoints.ReadRefusal(http, caller) is { } refusal)
+        {
+            return refusal;
+        }
+
+        // Every parameter is known and given once: a misspelt types would otherwise search everything.
+        foreach (var (key, values) in http.Request.Query)
+        {
+            if (key is not ("q" or "types" or "limit"))
+            {
+                return ExplainEndpoints.Refused(StatusCodes.Status400BadRequest, new TypedError(
+                    ContractErrorCodes.QueryUnknownFilter, $"'{key}' is not a parameter of the search. Its parameters: q, types, limit.", key, "query-filter"));
+            }
+
+            if (values.Count > 1)
+            {
+                return ExplainEndpoints.Refused(StatusCodes.Status400BadRequest, new TypedError(
+                    ContractErrorCodes.QueryRepeatedFilter,
+                    $"'{key}' is given {values.Count} times; give it once{(key == "types" ? ", the types separated by commas" : "")}.",
+                    key,
+                    "query-filter-once"));
+            }
+        }
+
+        var count = GlobalSearch.DefaultLimit;
+        if (limit is not null
+            && (!int.TryParse(limit, NumberStyles.None, CultureInfo.InvariantCulture, out count) || count < 1 || count > GlobalSearch.MaxLimit))
+        {
+            return InvalidPaging("limit", $"limit must be a whole number from 1 to {GlobalSearch.MaxLimit}.");
+        }
+
+        var services = http.RequestServices;
+        if (await ScopeOfAsync(services, caller, caller.Context.Company, http.RequestAborted).ConfigureAwait(false) is not { } scope)
+        {
+            return Unavailable();
+        }
+
+        var catalog = services.GetRequiredService<ModuleCatalog>();
+        var access = services.GetRequiredService<ISearchTypeAccess>();
+        var named = types?.Split(',', StringSplitOptions.TrimEntries | StringSplitOptions.RemoveEmptyEntries);
+        SearchResult result;
+        try
+        {
+            result = await GlobalSearch.SearchAsync(
+                scope,
+                catalog.Searches,
+                catalog.RecordReads,
+                new SearchRequest(q ?? "", named is { Length: > 0 } ? named : null, count),
+                entity => access.MaySearch(caller, entity),
+                http.RequestAborted).ConfigureAwait(false);
+        }
+        catch (QueryRefusedException e)
+        {
+            return ExplainEndpoints.Refused(StatusCodes.Status400BadRequest, e.Error);
+        }
+
+        return ContractEndpoints.ReadJson(http, caller, new SearchResponse(
+            [.. result.Groups.Select(g => new SearchGroup(g.Entity, [.. g.Hits.Select(h => new SearchHit(h.Id, h.Title, h.Detail, h.Match))], g.More))]));
     }
 
     /// <summary>

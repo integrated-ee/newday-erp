@@ -43,6 +43,7 @@ what was built. Where the two differ, the component page says so.
 | [Localization.EE](components/Localization.EE.md) | Estonian pack: chart, VAT, KMD/INF/VD with EMTA fake, annual report `EE-ANNUAL`, e-arve, templates, demo company |
 | [Localization.EU](components/Localization.EU.md) | EU rules: ECB rates and TARGET calendar, VAT prefixes, ISO 20022 files, Peppol |
 | [DemoData](components/DemoData.md) | Tool (`tools/`): generates a demo company by sending ordinary commands day by day; verifies the result |
+| [SearchBench](components/SearchBench.md) | Tool (`tools/`): the global search benchmark, run by hand |
 
 AppHost (Aspire) and ServiceDefaults have no pages of their own; [Server](components/Server.md) describes them.
 

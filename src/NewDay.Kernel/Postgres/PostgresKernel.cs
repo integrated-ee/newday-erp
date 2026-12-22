@@ -352,6 +352,10 @@ public sealed partial class PostgresKernel : IKernel, IPlanLimits, IKernelHistor
     /// The statement of a list index page and its parameters: one range of the primary key (index_name, partition,
     /// sort_key, key), bounded by the cursor and the prefix, so a page reads its own rows whatever the size of the
     /// partition (L4, L10); each entry probes stream's primary key (category, key), both keys "C" since schema 19 (#426).
+    /// The page is cut before the join: with the limit outside, PostgreSQL underestimated how many entries share a prefix and
+    /// read, joined and sorted all of them for every page (docs/specs/global-search.md GS81: 38,000 entries for 250 rows).
+    /// The LATERAL subquery with its limit makes the join one probe per entry whatever the statistics say, never a hash of
+    /// <c>stream</c>; (category, key) is unique, so the limit drops nothing.
     /// </summary>
     /// <param name="read">The page to read.</param>
     internal static (string Sql, object?[] Arguments) ListIndexStatement(ListIndexRead read)
@@ -369,21 +373,26 @@ public sealed partial class PostgresKernel : IKernel, IPlanLimits, IKernelHistor
 
         if (!string.IsNullOrEmpty(read.Prefix))
         {
-            // Every key starting with the prefix lies in [prefix, prefix + U+10FFFF) in code point order.
+            // In code point order [prefix, prefix + U+10FFFF) holds exactly the keys that start with the prefix, so there is no
+            // starts_with beside it: it would only spoil the estimate the page's plan depends on.
             arguments.Add(read.Prefix);
             arguments.Add(read.Prefix + char.ConvertFromUtf32(0x10FFFF));
-            where.Add(string.Create(CultureInfo.InvariantCulture, $"e.sort_key >= ${arguments.Count - 1}::text COLLATE \"C\" AND e.sort_key < ${arguments.Count}::text COLLATE \"C\" AND starts_with(e.sort_key, ${arguments.Count - 1})"));
+            where.Add(string.Create(CultureInfo.InvariantCulture, $"e.sort_key >= ${arguments.Count - 1}::text COLLATE \"C\" AND e.sort_key < ${arguments.Count}::text COLLATE \"C\""));
         }
 
         arguments.Add(read.Limit);
         var sql = string.Create(
             CultureInfo.InvariantCulture,
             $"""
-            SELECT e.sort_key, e.key, s.version, s.state::text
-            FROM list_index_entry e JOIN stream s ON s.category = e.category AND s.key = e.key
-            WHERE {string.Join(" AND ", where)}
-            ORDER BY e.sort_key {direction}, e.key {direction}
-            LIMIT ${arguments.Count}
+            SELECT p.sort_key, p.key, s.version, s.state::text
+            FROM (
+                SELECT e.sort_key, e.key, e.category
+                FROM list_index_entry e
+                WHERE {string.Join(" AND ", where)}
+                ORDER BY e.sort_key {direction}, e.key {direction}
+                LIMIT ${arguments.Count}) p
+            CROSS JOIN LATERAL (SELECT version, state FROM stream WHERE category = p.category AND key = p.key LIMIT 1) s
+            ORDER BY p.sort_key {direction}, p.key {direction}
             """);
         return (sql, [.. arguments]);
     }
@@ -1354,17 +1363,47 @@ public sealed partial class PostgresKernel : IKernel, IPlanLimits, IKernelHistor
             .ToArray();
         if (build.Length > 0)
         {
-            var states = folded.Where(f => Catalog.HasListIndexes(f.Stream.Category)).ToList();
             var stored = build.Select(name => Catalog.ListIndexes[name]).Where(c => !pending.SyncProjections.Contains(c)).Distinct(StringComparer.Ordinal).ToArray();
-            if (stored.Length > 0)
+            batch.BatchCommands.Add(Sql.Command("DELETE FROM list_index_entry WHERE index_name = ANY($1)", (object)build));
+            await batch.ExecuteNonQueryAsync(cancellationToken).ConfigureAwait(false);
+            batch.BatchCommands.Clear();
+
+            // The entries go in a page of states at a time, in this one transaction: a category's states and their entries
+            // grow with the database, and a small server must not hold them all in memory (docs/specs/global-search.md GS81).
+            var only = build.ToHashSet(StringComparer.Ordinal);
+            var collationView = new RowsStateView(folded, new PgStateView(connection, transaction, Catalog, default, _personal.Keyring()));
+            foreach (var page in folded.Where(f => Catalog.HasListIndexes(f.Stream.Category)).Chunk(BuildPage))
             {
-                states.AddRange(await ReadStatesAsync(connection, transaction, stored, cancellationToken).ConfigureAwait(false));
+                await InsertPageAsync(page).ConfigureAwait(false);
             }
 
-            batch.BatchCommands.Add(Sql.Command("DELETE FROM list_index_entry WHERE index_name = ANY($1)", (object)build));
-            var collationView = new RowsStateView(states, new PgStateView(connection, transaction, Catalog, default, _personal.Keyring()));
-            batch.BatchCommands.Add(InsertListIndexEntries(states, collationView, build.ToHashSet(StringComparer.Ordinal)));
+            foreach (var category in stored)
+            {
+                string? after = null;
+                while (true)
+                {
+                    var page = await ReadStatePageAsync(connection, transaction, category, after, cancellationToken).ConfigureAwait(false);
+                    if (page.Count > 0)
+                    {
+                        await InsertPageAsync(page).ConfigureAwait(false);
+                        after = page[^1].Stream.Key;
+                    }
+
+                    if (page.Count < BuildPage)
+                    {
+                        break;
+                    }
+                }
+            }
+
             batch.BatchCommands.Add(RecordListIndexes(build));
+
+            async Task InsertPageAsync(IReadOnlyList<(StreamId Stream, long Version, object? State)> page)
+            {
+                await using var insert = new NpgsqlBatch(connection, transaction) { Timeout = 0 };
+                insert.BatchCommands.Add(InsertListIndexEntries(page, collationView, only));
+                await insert.ExecuteNonQueryAsync(cancellationToken).ConfigureAwait(false);
+            }
         }
 
         if (pending.RemovedListIndexes.Count > 0)
@@ -1387,7 +1426,11 @@ public sealed partial class PostgresKernel : IKernel, IPlanLimits, IKernelHistor
             }
         }
 
-        await batch.ExecuteNonQueryAsync(cancellationToken).ConfigureAwait(false);
+        if (batch.BatchCommands.Count > 0)
+        {
+            await batch.ExecuteNonQueryAsync(cancellationToken).ConfigureAwait(false);
+        }
+
         await transaction.CommitAsync(cancellationToken).ConfigureAwait(false);
         LogFirstUseBuild(
             _options.Logger,
@@ -1403,6 +1446,11 @@ public sealed partial class PostgresKernel : IKernel, IPlanLimits, IKernelHistor
         LogLevel.Information,
         new EventId(1, "ProjectionsBuiltOnFirstUse"),
         "Built on first use: {Categories} synchronous projection categories folded from the event log into {Rows} rows, {Indexes} list indexes built, {Removed} retired categories and indexes removed, in {ElapsedMs:F0} ms");
+
+    private static readonly Action<ILogger, string, StreamId, Exception?> LogLeftOutOfSearch = LoggerMessage.Define<string, StreamId>(
+        LogLevel.Error,
+        new EventId(4, "LeftOutOfSearchIndex"),
+        "Rebuilding {Index}: {Stream} is left out, because its search card breaks the personal-data rule of search indexes (a personal term the source does not declare, or a key that holds more than three characters of one). Search does not find the record until its search source is fixed");
 
     private static readonly Action<ILogger, int, int, double, Exception?> LogProjectionsRebuilt = LoggerMessage.Define<int, int, double>(
         LogLevel.Information,
@@ -1477,7 +1525,34 @@ public sealed partial class PostgresKernel : IKernel, IPlanLimits, IKernelHistor
         return command;
     }
 
-    /// <summary>The stored states of the categories, as a list index build reads them.</summary>
+    /// <summary>The states a list index build holds in memory at a time.</summary>
+    private const int BuildPage = 1000;
+
+    /// <summary>
+    /// The next <see cref="BuildPage"/> stored states of a category after a key, in key order, as a list index build reads
+    /// them. The keys their personal data is sealed with are fetched together, one round trip a page.
+    /// </summary>
+    private async Task<List<(StreamId Stream, long Version, object? State)>> ReadStatePageAsync(
+        NpgsqlConnection connection, NpgsqlTransaction transaction, string category, string? after, CancellationToken cancellationToken)
+    {
+        var rows = new List<(StreamId Stream, long Version, string? Json)>(BuildPage);
+        await using (var command = Untimed(after is null
+            ? Sql.Statement(connection, transaction, "SELECT key, version, state::text FROM stream WHERE category = $1 ORDER BY key LIMIT $2", category, BuildPage)
+            : Sql.Statement(connection, transaction, "SELECT key, version, state::text FROM stream WHERE category = $1 AND key > $3 ORDER BY key LIMIT $2", category, BuildPage, after)))
+        await using (var reader = await command.ExecuteReaderAsync(cancellationToken).ConfigureAwait(false))
+        {
+            while (await reader.ReadAsync(cancellationToken).ConfigureAwait(false))
+            {
+                rows.Add((new StreamId(category, reader.GetString(0)), reader.GetInt64(1), reader.IsDBNull(2) ? null : reader.GetString(2)));
+            }
+        }
+
+        var keyring = _personal.Keyring();
+        await keyring.FetchForAsync(rows.Select(r => (r.Json, Catalog.StateType(category))), cancellationToken).ConfigureAwait(false);
+        return [.. rows.Select(r => (r.Stream, r.Version, PgStateView.State(keyring, Catalog, r.Stream, r.Json)))];
+    }
+
+    /// <summary>The stored states of the categories, as a record directory's fold reads them.</summary>
     private async Task<List<(StreamId Stream, long Version, object? State)>> ReadStatesAsync(
         NpgsqlConnection connection, NpgsqlTransaction transaction, string[] categories, CancellationToken cancellationToken)
     {
@@ -1616,9 +1691,15 @@ public sealed partial class PostgresKernel : IKernel, IPlanLimits, IKernelHistor
         IEnumerable<(StreamId Stream, long Version, object? State)> states, IStateView collationView, HashSet<string>? only = null, IStateView? committedView = null)
     {
         var collations = CollationCache.For(collationView, committedView);
+
+        // A commit's entries were checked in the plan (CheckListIndexEntries); a rebuild has no plan, so a state that breaks a
+        // search index is left out of it and logged, and start goes on (docs/specs/global-search.md decision 3).
+        IReadOnlyList<ListIndexPlacement> EntriesOf(StreamId stream, object? state) => committedView is not null
+            ? Catalog.ListIndexEntries(stream, state, collations)
+            : Catalog.ListIndexEntriesForRebuild(stream, state, collations, only, (index, refused) => LogLeftOutOfSearch(_options.Logger, index, refused, null));
         var entries = states
             .Where(s => Catalog.HasListIndexes(s.Stream.Category))
-            .SelectMany(s => Catalog.ListIndexEntries(s.Stream, s.State, collations).Where(p => only is null || only.Contains(p.Index)).Select(p => (s.Stream, Placement: p)))
+            .SelectMany(s => EntriesOf(s.Stream, s.State).Select(p => (s.Stream, Placement: p)))
             .ToArray();
         return Sql.Command(
             """
