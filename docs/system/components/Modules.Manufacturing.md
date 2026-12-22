@@ -242,7 +242,16 @@ What is built of increment M2 (spec [manufacturing](../../specs/manufacturing.md
   posted there (`BalanceTarget.CommandId`, through the journal's command index; ADR 0039), and takes their months. It
   keeps no "newest line seen" mark, because entry ids are taken at insert while postings commit concurrently, so a line
   can commit behind one already seen (E93). `period.opened` / `period.soft-closed` / `period.reopened` check every
-  settled month, as before. On `production.order-closed` it runs the order's
+  settled month, as before. The fixed rules' expense accounts are read for every command handled, unless the host marks its
+  passes with `BeginPass()` (#786, the demo tool): then once per company until the scope it returns is disposed, for events that
+  are all committed before the pass, and always for the three period events. Only the list of accounts to look for (over
+  every rule version) is remembered; which months a line touches is decided with the rules as they are then. So an account a
+  new version drops makes no difference, with or without a pass. An account it adds is looked for from the next read of the
+  rules, as by a worker without passes that handled the pass's commands just before the rule was set. A rule change alone
+  never settles a month again, and neither does the next pass alone: that takes a command that posts in the month to an
+  account the rules then name, a period event while the month is open, or a change of its hours, and it then reads the
+  whole actual overhead. A command committed during a pass is outside this contract: its line on an account added in the
+  same pass waits for one of those three. On `production.order-closed` it runs the order's
   cost batches and then settles its variances oldest month first up to the close month (ids derived from order, month
   and fingerprint).
 - **The period-end variance pass** (#597, decision 91; spec *Amendment: month-end settlement and the WIP row*, A1).

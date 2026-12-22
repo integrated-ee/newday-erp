@@ -50,6 +50,9 @@ internal static class ShipmentHandlers
             return Decision.Refuse(new TypedError(InventoryErrors.TooManyLines, "A shipment has at most 500 lines.", "lines", "shipment-at-most-500-lines"));
         }
 
+        StockPostings.Prefetch(
+            c.Lines.Select(l => l is null ? null : order.Line(l.OrderLineNo)).OfType<SalesOrderLineState>().Select(l => new StockRef(l.Line.ItemNo, l.Line.LocationCode)),
+            reads);
         var errors = new List<TypedError>();
         var requested = new Dictionary<int, decimal>();
         var lines = new List<(SalesShipmentLineInput Input, SalesOrderLineState Line, OrderPostingSetupState Setup, ItemState Item)>();
