@@ -54,7 +54,14 @@ public interface IEInvoiceFormat
 /// <param name="Formats">The format codes it carries.</param>
 /// <param name="Sends">Whether it sends.</param>
 /// <param name="Receives">Whether it receives.</param>
-public sealed record EInvoiceChannelInfo(string Code, IReadOnlyList<string> Formats, bool Sends, bool Receives);
+public sealed record EInvoiceChannelInfo(string Code, IReadOnlyList<string> Formats, bool Sends, bool Receives)
+{
+    /// <summary>
+    /// The environment of the service behind the channel (<see cref="EInvoiceEnvironments"/>); a send request records it. A server
+    /// whose connection names another one does not start (spec e-invoice-channel-seams, decision 11).
+    /// </summary>
+    public string Environment { get; init; } = EInvoiceEnvironments.Local;
+}
 
 /// <summary>The formats and channels installed modules offer.</summary>
 /// <param name="Formats">The formats, in module order.</param>

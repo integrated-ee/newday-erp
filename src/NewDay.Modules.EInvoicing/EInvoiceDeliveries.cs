@@ -197,6 +197,14 @@ public sealed class EInvoiceDeliveries(EInvoiceOutboundWorker worker, IStreamLog
     }
 
     /// <summary>
+    /// Run when the send loop starts: a pending send request without a waiting row gets one again, due at once, with the
+    /// environment it was asked in. A request from before that was recorded is not sent; it is recorded as failed, so a person can
+    /// send it again (spec e-invoice-channel-seams, decision 11a). One outcome per request that got a row or failed.
+    /// </summary>
+    /// <param name="cancellationToken">Cancels the work.</param>
+    public Task<IReadOnlyList<EInvoiceOutcome>> RecoverAsync(CancellationToken cancellationToken = default) => throw new NotImplementedException();
+
+    /// <summary>
     /// One round through the rows that are due, the longest due first. An unreachable answer, or a channel that is paused, ends
     /// the round for the rows of that channel, except those that have waited <see cref="GiveUpAfter"/>: they are given up
     /// without a call. One outcome per row that was tried; a row the round did not get to has none.

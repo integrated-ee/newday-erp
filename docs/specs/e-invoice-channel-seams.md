@@ -129,9 +129,9 @@ slot. The existing slots (VAT code, electronic address) stay as they are.
    refused, set aside, connected) is an event written by a command. An event per register row was rejected: it would put
    a public list into the log every night. **What is lost if the tables are:** the register is fetched again. The mailbox
    is listed again for 30 days only, so an older message that was still pending would be missed. A waiting send would not
-   be tried again; a request shows as pending and an automatic send is missing. So a backup covers these tables too.
-   Such a request cannot be sent again either: `e-invoice.send-pending` refuses that to everybody. The same holds while a
-   version from before this change runs; its waiting sends are tried again when the newer version is back *(review)*.
+   be tried again until the send loop starts: then a request gets its row back (decision 11a). An automatic send that was not
+   requested yet is missing. So a backup covers these tables too. While a version from before this change runs, waiting
+   sends stand still; they are tried again when the newer version is back *(review)*.
 
 ### Receiver register
 
@@ -222,10 +222,12 @@ slot. The existing slots (VAT code, electronic address) stay as they are.
       ends without any call, whether a round or the log comes to it: a request as `e-invoice.send-failed`, a posting as
       `e-invoice.auto-send-refused`, both with `e-invoice.channel-unavailable` and a text that names both environments. The
       checks before the call still come first (a finished attempt is `AlreadyRecorded`).
-    - **A request that was never tried has no row,** so nothing says which environment it was meant for *(open points)*. The
-      command that makes the request knows only what a channel says about itself, not which service this server is connected
-      to. So nothing may be pending when a database moves to another server or a channel's environment changes.
-      `infra/README.md` says so, and how to see it.
+    - **A request says which environment it was asked in** *(22 Dec, #925)*: `e-invoice.send-requested` records the one the
+      channel's module names (`EInvoiceChannelInfo.Environment`). The request goes by it from its first try on, so one of
+      another environment ends as above, also when it was never tried. **A server does not start** when that environment and
+      its connection's are not the same; the message names the channel and both.
+      `infra/README.md` still asks that nothing is pending when a database moves: an automatic send that was not requested yet
+      says no environment.
     - **Only the holder of the lease calls** *(review)*. When the connection that holds the subscriber's lease is cut, the
       worker makes no further call until it holds the lease again. It asks over that connection before every call and every
       round. A database that cannot be asked for the lease is asked again, at least once a minute *(open points)*. A machine
@@ -240,6 +242,18 @@ slot. The existing slots (VAT code, electronic address) stay as they are.
     - **A clock that was set back** *(review)*: a row whose next try lies more than 15 minutes beyond the longest normal wait
       (15 minutes), so more than 30 minutes ahead, is due now. A channel's pause that began in the future, and a first failure
       that lies in the future, count from now *(open points)*.
+11a. **A pending request without a row gets one again** *(22 Dec, #925)*, each time the send loop starts, that is when a server
+    gets the lease. A row can be lost with its table, or was never written because an older version ran for a while.
+    - **The row is as after a first failure now:** due at once, 24 hours from now, under the key of the request, so the operator
+      can tell a repeat from a second invoice. Its environment is the one the request was asked in, never the one the channel
+      has at that moment. A row that is there stays as it is, so starting again does not start the 24 hours again.
+    - **An older request, which does not say its environment, is not sent by itself.** When it has no row either, it becomes
+      `e-invoice.send-failed` with `e-invoice.channel-unavailable`. The text says that the environment was not recorded and that
+      it is not known whether the e-invoice arrived. A person then sends it again with a reason (N29), after asking the operator
+      or the buyer. The same holds when the log delivers such a request for the first time. One that has a row goes by the row.
+    - **A request that cannot be read now** is logged and left for the next start; the others get their rows.
+    - An automatic send that was not requested yet and lost its row is not found: nothing tells it from a buyer who is not a
+      receiver.
 12. **After 24 hours, counted from the first failure, it is given up visibly.** This happens at a try that fails again,
     whatever the failure. **A round that ends because the channel is unreachable, or because of the pause,** also gives
     up every row of that channel that is due and has waited 24 hours, without a call. The checks before the call still come
@@ -544,6 +558,16 @@ command scenario is also simulated: same events and errors, nothing written, the
 | ES29v6 | SI-1 has a PDF; making version 2 failed | The subscriber gets the request | Sent at once, with version 1 |
 | ES29v7 | ES29v; the PDF is made at T + 2 h, but the channel cannot be reached from then on | Rounds up to T + 24 h and one pause | `e-invoice.send-failed` with `e-invoice.channel-unavailable`; it is not known whether it arrived |
 | ES29v8 | Auto-send; the PDF of SI-1 could not be made | The subscriber gets the posting and the request | `Requested`, then as ES29v |
+| ES29w | Channel `local`, `test`, `live` | `e-invoice.send`, also simulated; an automatic send | `e-invoice.send-requested` has that environment |
+| ES29w1 | SI-1 waits after a lost answer; its row is lost; 30 hours pass | The server starts; a round | A row with now as its first failure, due at once, the environment of the request; then the same file under the same key; the buyer gets one document |
+| ES29w2 | After a rollback: SI-1 pending without a row, SI-2 pending with one, SI-3 sent, SI-4 failed, SI-5 never requested, SI-6 pending in attempt 2 without a row | The send loop starts; a round | Rows for SI-1 and SI-6 (attempt 2) only; SI-2's row is unchanged; the two are sent |
+| ES29w3 | ES29w1, the channel unreachable; the server is started again every 6 hours | Rounds up to T + 24 h and one pause | Given up once, 24 hours after the first start |
+| ES29w4 | SI-1 requested in `test`, never tried; the channel is `live` now; and the other way round | The send loop starts, or the log delivers it; rounds | No call; `e-invoice.send-failed` with `e-invoice.channel-unavailable` and both environments in the text |
+| ES29w5 | A pending request that does not say its environment, without a row; with a row | The send loop starts, or the log delivers it | `e-invoice.send-failed` with `e-invoice.channel-unavailable`, no call; with a reason a person sends it as attempt 2. With a row it is sent |
+| ES29w6 | Requests without rows; two servers start at once; PostgreSQL too | Both go on | One row and one call for each |
+| ES29w7 | 1,200 requests without rows | The send loop starts | 1,200 rows |
+| ES29w8 | Three requests without rows; the events of one cannot be read | The send loop starts; again when they can | Two rows; then the third |
+| ES29w9 | The channel's module says `test`, its connection `live` | The server starts | It does not, and names the channel and both environments; no call |
 
 ### 4. Receiving
 
@@ -646,6 +670,8 @@ Now is 5 Nov 2026 12:00 UTC unless stated.
   recorded *(open points)*.
 - **No stranger:** on a channel with a register no automatic send goes to a buyer whose country is unknown. On any channel
   no agent's send does, and the country in an e-invoice is never the company's own when the snapshot has another.
+- **No request is left behind** (#925): once the send loop has started, every pending request has a row or has failed on the
+  document, and no request is offered to a channel of another environment than the one it was asked in.
 - **No blocking:** the subscriber delivers an event whose channel is unreachable once.
 - **No e-invoice without its PDF** (#907): for any sequence of failed and successful renderings, outages and restarts, every
   file a channel gets comes with the PDF, and every request ends as sent or as failed within the longest wait.
@@ -712,6 +738,8 @@ public static class EInvoiceLiveGuard
 }
 
 // EInvoiceChannelInfo gains:       public bool Onboards { get; init; }
+// EInvoiceChannelInfo gains (#925): public string Environment { get; init; } = EInvoiceEnvironments.Local;
+// EInvoiceSendRequested gains (#925): string? Environment = null                     (trailing; null on older requests)
 // EInvoiceSendResult gains:        public string? Detail { get; init; }              Ok(...) gains a trailing string? detail = null
 // EInvoiceSerializeContext gains:  string? DocumentId = null, bool? Test = null      (trailing)
 // EInvoiceParseResult gains:       public ReadOnlyMemory<byte>? Pdf { get; init; }
@@ -765,6 +793,7 @@ public sealed class EInvoiceDeliveries(EInvoiceOutboundWorker worker, IStreamLog
     public static TimeSpan Pause(int failures);                                                                                       // 1, 2, 4, 8, 15, 15, … minutes
     public Task<EInvoiceOutcome> HandleAsync(RecordedEvent recorded, CancellationToken cancellationToken = default);                  // an event from the log; a failure that is not "unreachable" is thrown on as EInvoiceRetries does
     public Task<IReadOnlyList<EInvoiceOutcome>> RetryDueAsync(CancellationToken cancellationToken = default);                         // one round
+    public Task<IReadOnlyList<EInvoiceOutcome>> RecoverAsync(CancellationToken cancellationToken = default);                          // decision 11a (#925), at the start of the send loop: Waiting for a request that got a row, Failed for an older one
 }
 // EInvoiceRetries no longer counts EInvoiceChannelUnavailableException, EInvoiceCallPausedException and EInvoiceReceiversUnknownException: it lets them through.
 /// The pause after an unreachable answer, per channel code, in memory, shared by the workers of one server process.
