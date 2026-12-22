@@ -7,7 +7,7 @@ import { formatDateTime } from '../format/date';
 import { useI18n } from '../i18n';
 import type { MessageKey } from '../i18n/messages';
 import { localizeError, ServerTextContext } from '../i18n/serverText';
-import { newId } from '../views/formValues';
+import { oneId, outcomeOf, useBoundIds } from '../views/commandIds';
 import { Grid } from '../widgets';
 import { useReturnFocus } from '../widgets/useReturnFocus';
 import { ATTACHMENT_ADD, ATTACHMENT_REMOVE, canUpload, FileDropZone, UploadList, useFileUploads, type LinkOutcome, type StoredUpload } from './AttachmentUpload';
@@ -63,6 +63,10 @@ export function DocumentPdfSection({
   const [viewerUrl, setViewerUrl] = useState<string | null>(null);
   const [blob, setBlob] = useState<Blob | null>(null);
   const [busy, setBusy] = useState(false);
+  /** "Render again" held for a person's approval (#812): its approval id; no new version is made yet. */
+  const [waiting, setWaiting] = useState<string | null>(null);
+  // Render again sent again while it waits for approval (or after no answer) is the same command (commandIds.ts).
+  const renderIds = useBoundIds(oneId);
 
   const load = useCallback(() => {
     let live = true;
@@ -106,8 +110,11 @@ export function DocumentPdfSection({
 
   const renderAgain = async () => {
     setBusy(true);
+    const key = JSON.stringify([documentType, documentNo]);
     try {
-      await client.execute(REQUEST_RENDER, { commandId: newId(), documentType, documentNo }, companyId);
+      const result = await client.execute(REQUEST_RENDER, { commandId: renderIds.send(key), documentType, documentNo }, companyId);
+      renderIds.settle(key, outcomeOf(result), result.approvalId);
+      setWaiting(result.status === 'pending-approval' ? (result.approvalId ?? '') : null);
     } finally {
       setBusy(false);
       load();
@@ -201,6 +208,7 @@ export function DocumentPdfSection({
       <h2 id={titleId} className="section-title">
         {t('pdf.title')}
       </h2>
+      {waiting !== null && <ApprovalNotice approvalId={waiting || undefined} />}
       {body}
     </section>
   );
@@ -382,8 +390,8 @@ export function AttachmentsPanel({
         companyId,
       );
       if (result.status === 'committed') return { ok: true };
-      // Held for approval (#812): the file is not linked until a person approves it.
-      if (result.status === 'pending-approval') return { ok: false, error: { code: 'client.pending-approval', message: t('approval.waiting') } };
+      // Held for approval (#812): the file is not linked until a person approves it; the list says where it waits.
+      if (result.status === 'pending-approval') return { ok: false, held: true, approvalId: result.approvalId };
       return { ok: false, error: result.errors[0] ?? { code: 'client.request-failed', message: t('form.requestFailed') } };
     },
     [client, stream, companyId, t],
@@ -395,6 +403,8 @@ export function AttachmentsPanel({
   const [removeError, setRemoveError] = useState<string | null>(null);
   /** A removal a policy rule held for a person's approval (#812): its approval id; the file is still attached. */
   const [removeWaiting, setRemoveWaiting] = useState<string | null>(null);
+  // The same removal sent again while it waits for approval (or after no answer) is the same command (commandIds.ts).
+  const removeIds = useBoundIds(oneId);
 
   if (failed) {
     return (
@@ -410,12 +420,14 @@ export function AttachmentsPanel({
   const remove = async (row: AttachmentRow, reason: string) => {
     setRemoveError(null);
     setRemoveWaiting(null);
+    const key = JSON.stringify([stream, row.id, reason.trim()]);
     try {
       const result = await client.execute(
         ATTACHMENT_REMOVE,
-        { commandId: newId(), record: stream, attachmentId: row.id, ...(reason.trim() !== '' ? { reason: reason.trim() } : {}) },
+        { commandId: removeIds.send(key), record: stream, attachmentId: row.id, ...(reason.trim() !== '' ? { reason: reason.trim() } : {}) },
         companyId,
       );
+      removeIds.settle(key, outcomeOf(result), result.approvalId);
       if (result.status === 'pending-approval') setRemoveWaiting(result.approvalId ?? '');
       else if (result.status !== 'committed' && result.errors[0]) {
         setRemoveError(t('upload.refused', { name: row.fileName, message: localizeError(result.errors[0], catalog, locale).message }));

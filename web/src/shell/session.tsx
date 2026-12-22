@@ -266,7 +266,8 @@ export function SessionProvider({ apiBaseUrl, children }: { apiBaseUrl: string; 
     [client, activeCompany],
   );
 
-  // A tenant without a company (#698) is not a failure: the first one is created here, or the person is told who can.
+  // No company the person can work in (#698) is not a failure: the list is the person's own, so there may be companies they
+  // have no access to. One is created here, or the person is told who can help (and may try again or sign out).
   if (!failed && loaded && loaded.companies.length === 0) {
     return (
       <FirstCompany

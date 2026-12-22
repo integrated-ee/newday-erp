@@ -530,21 +530,70 @@ on REST, so it gets no `redacted` member and every value as before.
 execute answer with `committed: false` and a `policy.approvalId` is adapted as `CommandResult.status:
 'pending-approval'` with `approvalId` (a refusal stays a refusal; a simulation stays a simulation); its steps are the
 proposal, so its numbers stay previews, `landingAfterCommit` gives no landing (the record does not exist yet) and
-`HttpApiClient` does not reload the contracts. Every screen that executes a command says so with the shared
-`ApprovalNotice` (`widgets/ApprovalNotice.tsx`, `role="status"`, `data-approval-id`): *Waiting for approval: nothing
-changes until a person approves it.* / *Ootab kinnitamist: midagi ei muutu enne, kui inimene selle kinnitab.* and the
-link *Open the queue* / *Ava töölaud* to `/#queue` (the home page brings its queue into view once it has loaded; the
-queue item's id is the approval id, PE58). Never *Saved*, *Done* or a result page. The form (`FormRenderer`) keeps its
-values and is not dirty while they are what was sent (the approval holds them), calls no `onDone`, and sends the same
-command ids again for the same payload, so a second click answers with the same approval (PE30); a changed payload gets
-new ids. The same holds on the annual report (confirm filing, comparatives, mapping), the VAT period's confirm, the shop
-floor and planning board, System > Modules (apply), the decision rules, a document's attachments and Each (its own
-wording, with the queue link). The mock server (`mock/handlers.ts`) imitates the policy engine for persons:
-`policy.update` stores the company's rules, and an `approval-required` rule holds a matching command (exact name over
-`prefix.*` over `*`, the most restrictive level wins): the answer in the server's form, a waiting queue item titled with
-the command's English label, the same answer for a retry of the same command id. Proven by `adapt.approval.test.ts`,
-`landing.approval.test.ts`, `FormRenderer.approval.test.tsx`, `AnnualReport.approval.test.tsx` and
-`e2e/approval-pending.spec.ts`.
+`HttpApiClient` does not reload the contracts. An execute answered `committed: false` without an approval id (and
+without errors) is never reported as committed: it is a refusal with the web's own code `client.not-committed` (*Not
+done: the server answered that nothing was committed.* / *Ei tehtud: serveri vastuse järgi ei salvestatud midagi.*,
+`error.notCommitted`, which `localizeError` uses for a code the catalogue does not have). A plan's outcome
+(`PlanOutcome`) carries the `approvalId` too; a plan accepted but not committed waits (operations-web m3).
+
+Every screen that executes a command says so with the shared `ApprovalNotice` (`widgets/ApprovalNotice.tsx`,
+`role="status"`, `data-approval-id`): *Waiting for approval: nothing changes until a person approves it.* / *Ootab
+kinnitamist: midagi ei muutu enne, kui inimene selle kinnitab.* and the link *Open the queue* / *Ava töölaud* to
+`/#queue` (the home page brings its queue into view once it has loaded; the queue item's id is the approval id, PE58).
+Never *Saved*, *Done* or a result page. A screen may give its own wording (Each, an attachment) and further lines; with
+`focusKey` the notice is scrolled to and focused each time a hold is answered (the form, Follow-ups).
+
+**The command ids of a held command (review of #871).** The server keeps a command id with the payload it was executed
+with: a retry of the same payload under the same id is answered as the first (a commit, or the same approval, PE30); the
+same id with another payload is refused (`kernel.command-id-reused`) by simulate and execute; the same payload under a
+new id is a second request (a second approval and, once both are approved, a second posting). So every screen that
+executes binds its ids to the payload with `views/commandIds.ts`: `BoundIds` keeps the working ids and, per payload key
+(the payload without its ids, with the reason when the screen asks for one: a corrected reason alone is a new payload,
+so it reaches the approver), the ids an execute of it went out with. Preview and execute use the bound ids for exactly
+that payload and the working ids for any other; an execute binds them and draws new working ids. A hold, or no answer at
+all, keeps the binding; a commit unbinds it (the next identical entry is a new one, with new ids); an ordinary refusal
+unbinds it and a corrected retry keeps the ids, as before; `approval.rejected`, `kernel.command-id-reused` and a plan
+step's `approval.command-already-pending` spend them, and the next send draws new ones. `useBoundIds` keeps them while
+the screen is open, `sessionBoundIds` while the session's client lives (by company and command), so leaving a page and
+coming back still sends a held filing's id; `namedIds` and `inOrder` give a plan's ids by name, so the same input makes
+the same plan. Used by the form (its id fields), the annual report (the filing, kept for the session; the mapping; the
+comparatives), the VAT period's filing (kept for the session), the shop floor's bookings, the planning board's
+reschedule, System > Modules (apply, Mark as read, a decision rule's Apply while its dialog is open), a document's
+*Render again* and attachment removal, Follow-ups (one plan per action: plan id, step ids and the interaction id) and
+Each (the plan's id and step ids).
+
+After a hold the form (`FormRenderer`) keeps its values, calls no `onDone`, and counts as unsaved once its values or its
+reason differ from what was sent, or while source documents are not attached yet. The notice then says, as it applies:
+*What you sent earlier still waits for approval; the changes since are not part of it.* (the values changed since), *What
+you sent before the last change still waits for approval too.* (a changed payload was held while an earlier approval
+waits) and *Not attached yet: {names}. They are attached when you send this form again after the approval.* (files on a
+held posting: they are linked only to a committed posting, FU37; sending the same form again after the approval sends
+the same id, is answered as committed and links them). A committed posting whose `attachment.add` is held says *{number}
+was posted; attaching {name} waits for approval.* with the queue link, not a failure. Follow-ups keeps its dialog with the
+input and the notice; the planning board's notice belongs to the order it was sent for (another order selected does not
+show it); the Attachments tab says *{name} is not attached yet: attaching it waits for approval.*; *Render again* and
+*Mark as read* held show the notice; a changed prior year start clears the comparatives' notice.
+
+The mock server (`mock/handlers.ts`) imitates the policy engine for persons: `policy.update` stores the company's rules,
+and an `approval-required` rule holds a matching command (exact name over `prefix.*` over `*`, the most restrictive level
+wins): the answer in the server's form and a waiting queue item titled with the command's English label. It keeps each
+executed or held command id with its company, command and payload (without provenance, keys in order), as the kernel's
+fingerprint does: another payload under it is refused `kernel.command-id-reused` by simulate and execute, a retry of a
+held one answers the same approval, a retry of a committed one (a simulation too) the commit. `approval.approve` (never by the requester: `approval.self-approval`) runs what was held as its
+requester and commits it, so a retry is answered committed; `approval.reject` (`approval.note-required` for `other`)
+refuses every retry with `approval.rejected`; both take the item off the queue, answer `approval.not-found` and
+`approval.not-pending`, and are taken from any person (decision 13). `POST /simulate` and `POST /plans` run plans: a plan
+with a held step waits as a whole, a retry by its plan id answers the same approval, the plan id with other steps is a
+reused id, a step id that waits in another approval is `approval.command-already-pending` (sent on its own too), and a
+plan of committed steps answers with their commit (one committed step among new ones is a reused id). Proven by
+`adapt.approval.test.ts`, `adapt.notCommitted.test.ts`, `landing.approval.test.ts`, `FormRenderer.approval.test.tsx`,
+`FormRenderer.heldIds.test.tsx`, `FormRenderer.heldFiles.test.tsx`, `AnnualReport.approval.test.tsx`,
+`AnnualReport.heldIds.test.tsx`, `VatPeriodView.heldIds.test.tsx`, `ShopFloorPage.held.test.tsx`,
+`PlanningBoardPage.held.test.tsx`, `SystemModulesPage.held.test.tsx`, `DecisionRules.held.test.tsx`,
+`DocumentSections.held.test.tsx`,
+`EachAction.held.test.tsx`, `FollowUpsPage.held.test.tsx`, `mock/approvals.test.ts`, `e2e/approval-pending.spec.ts` and
+`e2e/approval-retry.spec.ts` (the screens' tests answer through `test/approvalServer.ts`, a stand-in with the kernel's
+answers).
 
 **A refusal kept on a record (#748, contracts C54, C68).** A record member of type `object` (a record inside the view,
 with its `fields`) is shown as text in the details, as before, unless one of its fields is a list with hint
@@ -560,16 +609,20 @@ billing date). Nothing when the member is null. Proven by `RecordView.billingPro
 shows `FirstCompany` (`shell/FirstCompany.tsx`) outside the app frame. A person whose scopes cover `company.create`
 (there is no company to ask `GET /me/commands` about; the server still decides) gets its generated form, run without a
 company (the command is tenant-level, so no `X-Company-Id`); after the commit the companies are read again and the app
-opens with the new company, remembered (a failed read is the load failure with *Try again*). Anyone else reads *There is
-no company yet. An administrator creates the first one; ask yours to do it.* A failed `GET /companies` is still *Could
-not load the application data.* with *Try again*. Proven by `session.firstCompany.test.tsx`.
+opens with the new company, remembered (a failed read is the load failure with *Try again*). The list of companies is
+the person's own, so an empty one says nothing about the tenant: the screen says *There is no company you can work in.*
+(*Pole ühtegi ettevõtet, milles saaksid töötada.*), to the creator followed by *Create one to start working; you can add
+more later.*, to anyone else by *An administrator can create one or give you access to one.* with *Try again* (a link
+that loads the same address again, so a company given since opens) and *Sign out*. A failed `GET /companies` is still
+*Could not load the application data.* with the *Try again* button. Proven by `session.firstCompany.test.tsx` and
+`FirstCompany.noCompany.test.tsx`.
 
 **The palette offers only what can be filled in (#799).** `paletteEntries` takes the catalogue's `lookups` (AppFrame
 passes them): a command without a form view whose required, visible, top-level reference names an entity without a
 lookup is not offered, since nobody could pick its id there (`bank-import.confirm`, `bank-import.reject`, the inbound
 e-invoice commands, `project-entry.reject`, `project-entry.reverse`, ...); each keeps its action on its record. An older
 server that sends no `lookups` gets every command as before; `lookups: []` means none can be picked. Proven by
-`paletteItems.lookups.test.ts` and `AppFrame.paletteLookups.test.tsx`.
+`paletteItems.lookups.test.ts`, `paletteItems.emptyLookups.test.ts` and `AppFrame.paletteLookups.test.tsx`.
 
 **Removing a pick keeps the keyboard in place (#474).** `MultiLookupWidget` moves the focus, after a tag is removed, to
 the next tag's remove button, else to the lookup's input, so a keyboard user is never dropped to the page
@@ -591,4 +644,5 @@ names a receipt, a return or a charge; the standalone credit memo has no receipt
 - A list action's form shows the prefilled lines it can edit; nested lists (a proposal's cuts) are sent as prefilled
   and not shown.
 - The mock server imitates the policy engine for persons and `approval-required` only (#812); conditions, agents and
-  the auto-run levels are the real server's.
+  the auto-run levels are the real server's. The mock's dev users' tokens carry no `approval.decide`, so `GET
+  /me/commands` does not list `approval.approve` or `approval.reject` for them; the mock API takes both from any person.

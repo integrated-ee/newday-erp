@@ -9,7 +9,6 @@ import { useDocumentTitle } from '../shell/useDocumentTitle';
 import { DateWidget, ErrorDisplay, Tag, WarningList } from '../widgets';
 import {
   formatQty,
-  newCommandId,
   operationRemainingHours,
   parseOrderDetail,
   parseOrderSummary,
@@ -21,6 +20,7 @@ import {
 } from './model';
 import { NO_AUTOFILL } from '../widgets/noAutofill';
 import { ApprovalNotice } from '../widgets/ApprovalNotice';
+import { oneId, outcomeOf, useBoundIds } from '../views/commandIds';
 
 type CaptureTab = 'time' | 'consumption' | 'output';
 
@@ -61,6 +61,7 @@ export function ShopFloorPage(): React.JSX.Element {
   const [submitting, setSubmitting] = useState(false);
   const [errors, setErrors] = useState<readonly TypedError[]>([]);
   const [notice, setNotice] = useState<{ documentNo: string; warnings: readonly TypedError[] } | { approvalId: string } | null>(null);
+  const bookingIds = useBoundIds(oneId);
 
   // Time tab state
   const [operationNo, setOperationNo] = useState<string>('');
@@ -202,13 +203,21 @@ export function ShopFloorPage(): React.JSX.Element {
     }
   };
 
-  const submitCommand = async (command: string, orderNo: string, payload: Record<string, unknown>) => {
+  /**
+   * Posts a booking (`body`: the payload without its id). The same booking sent again while it waits for approval, or
+   * after no answer, is the same command, so it gets the same id (#812, commandIds.ts); after a commit the next
+   * identical booking is a new one, with a new id.
+   */
+  const submitCommand = async (command: string, orderNo: string, body: Record<string, unknown>) => {
     const submittedCompanyId = company.id;
+    const key = JSON.stringify([submittedCompanyId, command, body]);
+    const payload = { commandId: bookingIds.send(key), ...body };
     setSubmitting(true);
     setErrors([]);
     setNotice(null);
     try {
       const result = await client.execute(command, payload, submittedCompanyId);
+      bookingIds.settle(key, outcomeOf(result), result.approvalId);
       if (activeContextRef.current.companyId !== submittedCompanyId || activeContextRef.current.selectedNo !== orderNo) return;
       if (result.status === 'refused') {
         setErrors(result.errors);
@@ -245,7 +254,6 @@ export function ShopFloorPage(): React.JSX.Element {
     const parsedHours = parsePositiveDecimal(hours, 'hours');
     if (parsedHours === null) return;
     await submitCommand('production.post-time', detail.no, {
-      commandId: newCommandId(),
       orderNo: detail.no,
       postingDate,
       lines: [{ operationNo: Number(operationNo), hours: parsedHours }],
@@ -266,7 +274,6 @@ export function ShopFloorPage(): React.JSX.Element {
     const serials = parseSerials(consumptionSerials);
     if (serials.length > 0) line.serials = serials;
     await submitCommand('production.post-consumption', detail.no, {
-      commandId: newCommandId(),
       orderNo: detail.no,
       postingDate,
       lines: [line],
@@ -287,7 +294,6 @@ export function ShopFloorPage(): React.JSX.Element {
     const serials = parseSerials(outputSerials);
     if (serials.length > 0) line.serials = serials;
     await submitCommand('production.post-output', detail.no, {
-      commandId: newCommandId(),
       orderNo: detail.no,
       postingDate,
       lines: [line],

@@ -10,7 +10,6 @@ import {
   BOARD_DAYS,
   buildTimelineDays,
   formatQty,
-  newCommandId,
   operationRemainingHours,
   parseOrderDetail,
   parseOrderSummary,
@@ -24,6 +23,7 @@ import {
 } from './model';
 import { NO_AUTOFILL } from '../widgets/noAutofill';
 import { ApprovalNotice } from '../widgets/ApprovalNotice';
+import { oneId, outcomeOf, useBoundIds } from '../views/commandIds';
 
 type StatusFilter = 'all' | 'released' | 'draft';
 type GroupMode = 'work-center' | 'order';
@@ -66,8 +66,13 @@ export function PlanningBoardPage(): React.JSX.Element {
   const [saving, setSaving] = useState(false);
   const [errors, setErrors] = useState<readonly TypedError[]>([]);
   const [notice, setNotice] = useState<string | null>(null);
-  /** The change a policy rule held for a person's approval (#812): its approval id; nothing changed yet. */
-  const [waiting, setWaiting] = useState<string | null>(null);
+  /**
+   * The change a policy rule held for a person's approval (#812): the order and its approval id; nothing changed yet.
+   * Told only while that order is selected.
+   */
+  const [waiting, setWaiting] = useState<{ orderNo: string; approvalId: string } | null>(null);
+  // The same change sent again (held, or not answered) is the same command, with the same id (commandIds.ts).
+  const changeIds = useBoundIds(oneId);
 
   const loadBoard = useCallback(
     async (signal?: AbortSignal) => {
@@ -119,6 +124,7 @@ export function PlanningBoardPage(): React.JSX.Element {
     setSelectedNo(null);
     setErrors([]);
     setNotice(null);
+    setWaiting(null);
   }, [company.id]);
 
   useEffect(() => {
@@ -233,22 +239,24 @@ export function PlanningBoardPage(): React.JSX.Element {
     setErrors([]);
     setNotice(null);
     setWaiting(null);
-    const payload: Record<string, unknown> = {
-      commandId: newCommandId(),
+    const body: Record<string, unknown> = {
       orderNo: selectedOrder.no,
       postingDate: editPostingDate || today,
       startDate: editStartDate,
     };
-    if (editDueDate) payload.dueDate = editDueDate;
+    if (editDueDate) body.dueDate = editDueDate;
+    const key = JSON.stringify([company.id, body]);
+    const payload = { commandId: changeIds.send(key), ...body };
     try {
       const result = await client.execute('production.change-order', payload, company.id);
+      changeIds.settle(key, outcomeOf(result), result.approvalId);
       if (result.status === 'refused') {
         setErrors(result.errors);
         return;
       }
       if (result.status === 'pending-approval') {
         // Held for approval (#812): the order is not rescheduled yet.
-        setWaiting(result.approvalId ?? '');
+        setWaiting({ orderNo: selectedOrder.no, approvalId: result.approvalId ?? '' });
         return;
       }
       setNotice(t('planningBoard.rescheduled', { orderNo: selectedOrder.no }));
@@ -462,7 +470,7 @@ export function PlanningBoardPage(): React.JSX.Element {
                   </div>
                 )}
 
-                {waiting !== null && <ApprovalNotice approvalId={waiting || undefined} />}
+                {waiting !== null && waiting.orderNo === selectedOrder.no && <ApprovalNotice approvalId={waiting.approvalId || undefined} />}
                 {notice && (
                   <p className="notice notice-success" role="status">
                     {notice}

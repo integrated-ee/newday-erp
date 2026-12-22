@@ -5,7 +5,7 @@ import type { CommandResult, Locale, TypedError } from '../contracts/types';
 import { useI18n } from '../i18n';
 import { localizeError } from '../i18n/serverText';
 import { useSession } from '../shell/session';
-import { newId } from '../views/formValues';
+import { oneId, outcomeOf, spendsIds, useBoundIds } from '../views/commandIds';
 import { NO_AUTOFILL } from '../widgets/noAutofill';
 import { ApprovalNotice } from '../widgets/ApprovalNotice';
 
@@ -107,7 +107,9 @@ function RuleBindingDialog({ rule, onClose, onApplied }: { rule: SystemCompanyRu
   const { client, company, catalog, commandLabel } = useSession();
   const [provider, setProvider] = useState(rule.provider);
   const [reason, setReason] = useState('');
-  const [commandId, setCommandId] = useState(newId);
+  // The command id is bound to the payload an Apply went out with (#812, commandIds.ts): applying the same rule again
+  // while it waits for approval asks about the same approval; any other payload has its own id.
+  const bindingIds = useBoundIds(oneId);
   const [step, setStep] = useState<Step>({ result: null, errors: [], busy: false, noAnswer: false });
   const fields = catalog.commands.find((c) => c.name === SET_BINDING)?.fields ?? [];
   const label = (name: string, fallback: string) => {
@@ -116,12 +118,13 @@ function RuleBindingDialog({ rule, onClose, onApplied }: { rule: SystemCompanyRu
   };
   // The reason's limit comes from the contract (maxLength); without one the server's reason-too-long refusal says it.
   const maxReason = fields.find((f) => f.name === 'reason')?.maxLength;
-  const payload = { commandId, slot: rule.slot, provider, reason: reason.trim() === '' ? null : reason.trim() };
+  const body = { slot: rule.slot, provider, reason: reason.trim() === '' ? null : reason.trim() };
+  const key = JSON.stringify(body);
+  const payload = { commandId: bindingIds.for(key), ...body };
 
   function edited(update: () => void) {
-    // A changed form is a new intent: a new command id, and the preview no longer holds.
+    // A changed form is another payload, with its own command id, and the preview no longer holds.
     update();
-    setCommandId(newId());
     setStep({ result: null, errors: [], busy: false, noAnswer: false });
   }
 
@@ -130,6 +133,8 @@ function RuleBindingDialog({ rule, onClose, onApplied }: { rule: SystemCompanyRu
     try {
       const result = await client.simulate(SET_BINDING, payload, company.id);
       const refused = result.status === 'refused';
+      // A rejected approval, or an id the server keeps for another payload: the next preview takes a new id.
+      if (refused && spendsIds(result.errors)) bindingIds.spend(key);
       setStep({ result: refused ? null : result, errors: refused ? result.errors : [], busy: false, noAnswer: false });
     } catch {
       setStep({ result: null, errors: [], busy: false, noAnswer: true });
@@ -143,11 +148,13 @@ function RuleBindingDialog({ rule, onClose, onApplied }: { rule: SystemCompanyRu
     let result: CommandResult;
     try {
       // The same payload as the simulation (the same commandId): a retried Apply is the same command.
+      bindingIds.send(key);
       result = await client.execute(SET_BINDING, payload, company.id);
     } catch {
       setStep({ ...current, busy: false, noAnswer: true });
       return;
     }
+    bindingIds.settle(key, outcomeOf(result), result.approvalId);
     if (result.status === 'refused') {
       setStep({ result: null, errors: result.errors, busy: false, noAnswer: false });
       return;

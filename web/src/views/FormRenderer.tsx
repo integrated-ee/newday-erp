@@ -1,6 +1,6 @@
 import { IconChevronDown, IconChevronUp, IconPlus, IconTrash } from '@tabler/icons-react';
 import { flushSync } from 'react-dom';
-import { useCallback, useContext, useEffect, useId, useLayoutEffect, useMemo, useRef, useState, type FormEvent, type KeyboardEvent, type RefObject } from 'react';
+import { useContext, useEffect, useId, useLayoutEffect, useMemo, useRef, useState, type FormEvent, type KeyboardEvent, type RefObject } from 'react';
 import type { CommandMeta, CommandResult, FieldMeta, LocalizedText, RecordMeta, SuggestedCommand, TypedError } from '../contracts/types';
 import { browserTimeZone, companyToday } from '../format/date';
 import { formatDecimal, isCanonicalDecimal } from '../format/decimal';
@@ -35,6 +35,7 @@ import { widgetFor } from './catalog';
 import { mapErrorsToFields, normalizeFieldPath } from './errors';
 import { debitCreditBlock, debitCreditChild, debitCreditOf, debitCreditTotals, hasBoth, withDebitCredit } from './debitCredit';
 import { buildPayload, CREDIT_KEY, DEBIT_KEY, emptyLine, givenRows, initialValues, newId, openingValues, ROW_KEY, type FormValues } from './formValues';
+import { outcomeOf, spendsIds, useBoundIds } from './commandIds';
 import { layoutForm, type LayoutItem } from './layout';
 import { isVisibleField } from './layoutAlgorithm';
 import type { FormRendererProps } from './rendererTypes';
@@ -106,7 +107,23 @@ interface Unlinked {
   result: CommandResult;
   /** The posted number, for the alert. */
   number: string;
-  failures: { item: StoredUpload; reason: string }[];
+  /** The files not linked: refused or failed (`reason`), or held for a person's approval (`waiting`, its approval id). */
+  failures: { item: StoredUpload; reason: string; waiting?: string | undefined }[];
+}
+
+/**
+ * The last post a policy rule held for a person's approval (#812, policy-engine decision 5): nothing was committed, so
+ * the form stays with what was sent. `key` is the payload's (its ids bound to it, commandIds.ts); `values` and
+ * `reason` as sent (no longer unsaved, the approval holds them); `earlier`: other approvals sent from this form that
+ * still wait; `shown` counts the hold answers, so each one brings the notice into view.
+ */
+interface Held {
+  result: CommandResult;
+  key: string;
+  values: string;
+  reason: string;
+  earlier: number;
+  shown: number;
 }
 
 /** Renders a command as a form from metadata or a designed view, with live simulate and typed errors. */
@@ -212,21 +229,16 @@ export function FormRenderer({
   const opening = useLazyRef(() => openingValues(command, values, given));
   const prefilledRows = useLazyRef(() => (prefilledFromRecord ? givenRows(command, opening.current) : undefined));
   const valuesRef = useRef(values);
-  const ids = useRef<Record<string, string>>({});
-  const freshIds = useCallback(() => {
-    ids.current = Object.fromEntries(command.fields.filter((f) => f.type === 'id').map((f) => [f.name, newId()]));
-  }, [command]);
-  if (Object.keys(ids.current).length === 0) freshIds();
+  // The posting's ids (#812, review of #871 A; commandIds.ts): bound to the payload an execute went out with, so Preview
+  // and Post use them for exactly that payload and new ones for any other; kept after a refusal for its correction.
+  const postIds = useBoundIds(() => Object.fromEntries(command.fields.filter((f) => f.type === 'id').map((f) => [f.name, newId()])));
+  const blankIds = useMemo(() => Object.fromEntries(command.fields.filter((f) => f.type === 'id').map((f) => [f.name, ''])), [command]);
 
   const [errors, setErrors] = useState<readonly TypedError[]>([]);
   const [reason, setReason] = useState('');
   const [submitting, setSubmitting] = useState(false);
   const [committed, setCommitted] = useState<CommandResult | null>(null);
-  /**
-   * The last post a policy rule held for a person's approval (#812, policy-engine decision 5): nothing was committed, so
-   * the form stays with what was sent (`values`, `reason`: no longer unsaved, the approval holds them) and `payload`.
-   */
-  const [held, setHeld] = useState<{ result: CommandResult; payload: string; values: string; reason: string } | null>(null);
+  const [held, setHeld] = useState<Held | null>(null);
   // Where a commit goes instead of its result page (U50): the record it made or changed.
   const [landing, setLanding] = useState<CommitLanding | null>(null);
   const [preview, setPreview] = useState<PreviewState>({ running: false, result: null });
@@ -328,7 +340,9 @@ export function FormRenderer({
    * `nullClears` fields only when changed (#255), optional lists the form opened without only once they have a line
    * (#360, #391), and no blank lines: a line with nothing typed in it is ignored, as in Business Central (#239).
    */
-  const payloadOf = (values: FormValues) => buildPayload(command, withoutBlankLines(command, values), ids.current, opening.current);
+  const payloadOf = (values: FormValues, why = reason.trim()) => buildPayload(command, withoutBlankLines(command, values), postIds.for(postKey(values, why)), opening.current);
+  /** What tells payloads apart for their ids: the payload without its ids, and the reason (a new reason is a new payload). */
+  const postKey = (values: FormValues, why: string) => JSON.stringify([buildPayload(command, withoutBlankLines(command, values), blankIds, opening.current), why]);
 
   const runSimulate = () => {
     // A half-filled form would only be refused (ADR 0009 item 8): wait until every required field has a value.
@@ -342,6 +356,7 @@ export function FormRenderer({
     const controller = typeof AbortController !== 'undefined' ? new AbortController() : null;
     simulateAbort.current = controller;
     setPreview((p) => ({ ...p, running: true }));
+    const key = postKey(valuesRef.current, reason.trim());
     const payload = payloadOf(valuesRef.current);
     // Sent, this payload has a simulation (RJ54: Post does not simulate it again, nor wait for one still running); a
     // simulation that fails does not count.
@@ -350,6 +365,12 @@ export function FormRenderer({
     client.simulate(command.name, payload, companyId, controller?.signal).then(
       (result) => {
         clearExactOptions();
+        // A rejected approval, or ids the server holds for another payload: the next send takes new ids, and a rejected
+        // approval no longer waits.
+        if (result.status === 'refused' && spendsIds(result.errors)) {
+          postIds.spend(key);
+          setHeld((before) => (before && !postIds.isHeld(before.key) ? null : before));
+        }
         if (seq === simulateSeq.current) setPreview({ running: false, result });
       },
       () => {
@@ -417,11 +438,10 @@ export function FormRenderer({
       // A command that needs a reason is not sent without one (PV51, PV52): the reason is the person's to give.
       if (command.requiresReason && (asksReason ? given === '' : reasonMember !== undefined && !filled(sent[reasonMember]))) return;
       try {
-        // Posting again exactly what waits for approval reuses its command id, so the server answers the same approval
-        // (PE30); anything changed since is a new intent, with new ids.
-        if (held !== null && JSON.stringify(payloadOf(sent)) !== held.payload) freshIds();
-        setHeld(null);
-        const payload = payloadOf(sent);
+        // Posting again exactly what was sent (held for approval, or not answered) sends its ids again, so the server
+        // answers as it did (the same approval, PE30); anything else is a new intent, with new ids (commandIds.ts).
+        const key = postKey(sent, given);
+        const payload = payloadOf(sent, given);
         // Post runs on a fresh simulation of exactly what it sends (design rule 3; spec recurring-journal-ui RJ54): when
         // the last simulation is not of this payload (a field changed since, the delay has not fired, or none ran), it is
         // simulated now and awaited. A refusal shows on its fields and nothing is executed; else this payload is.
@@ -438,11 +458,17 @@ export function FormRenderer({
           clearExactOptions();
           if (seq === simulateSeq.current) setPreview({ running: false, result: fresh });
           if (fresh.status === 'refused') {
+            if (spendsIds(fresh.errors)) {
+              postIds.spend(key);
+              setHeld((before) => (before && !postIds.isHeld(before.key) ? null : before));
+            }
             setErrors(withMissing(toFormLines(command, sent, fresh.errors), missing));
             return;
           }
         }
+        postIds.send(key);
         const result = await client.execute(command.name, asksReason ? { ...payload, provenance: { reason: given } } : payload, companyId);
+        postIds.settle(key, outcomeOf(result), result.approvalId);
         if (result.status === 'committed') {
           clearExactOptions();
           // The files are linked only to a committed posting (FU37, FU38), each with its own command id.
@@ -456,11 +482,13 @@ export function FormRenderer({
           }
         } else if (result.status === 'pending-approval') {
           // Held for approval (#812): not done. No result page, no landing on a record that does not exist, no onDone;
-          // the form keeps its values and says where the approval waits.
+          // the form keeps its values and says where the approval waits, and whether an earlier one still waits too.
           clearExactOptions();
           setErrors([]);
-          setHeld({ result, payload: json, values: snapshot(sent), reason: given });
+          setHeld((before) => ({ result, key, values: snapshot(sent), reason: given, earlier: postIds.waitingBesides(key).length, shown: (before?.shown ?? 0) + 1 }));
         } else {
+          // A rejected approval no longer waits; any other earlier one still does, and its notice stays.
+          setHeld((before) => (before && !postIds.isHeld(before.key) ? null : before));
           // The server numbers the lines it got (blank ones left out); the form shows every line.
           setErrors(withMissing(toFormLines(command, sent, result.errors), missing));
         }
@@ -504,8 +532,10 @@ export function FormRenderer({
           },
           companyId,
         );
+        // Held for a person's approval (#812): not linked yet; the alert says where it waits.
+        if (linked.status === 'pending-approval') failures.push({ item, reason: '', waiting: linked.approvalId ?? '' });
         // The record has this file already (a retry after a lost answer, FU42): it is linked, as wanted.
-        if (linked.status !== 'committed' && !linked.errors.some((e) => e.code === 'attachment.duplicate')) {
+        else if (linked.status !== 'committed' && !linked.errors.some((e) => e.code === 'attachment.duplicate')) {
           const refusal = linked.errors[0];
           failures.push({ item, reason: refusal ? localizeError(refusal, serverText, locale, commandLabel ? { commandLabel } : undefined).message : t('form.requestFailed') });
         }
@@ -523,7 +553,7 @@ export function FormRenderer({
     // The landing carries the warnings and the labels of the fields they name (spec command-warnings decision 14).
     setLanding(landed && result.warnings.length > 0 ? { ...landed, warnings: result.warnings, fieldLabels: warningFieldLabels(formCommand.fields, result.warnings) } : landed);
     setCommitted(result);
-    freshIds(); // the next entry is a new intent; retries of a refused one reuse its id
+    // The next entry is a new intent: the committed payload's ids were unbound (commandIds.ts), any other gets new ones.
     uploads.clear();
     onDone?.(result);
   };
@@ -643,10 +673,13 @@ export function FormRenderer({
   }, [committed, landing, onLanding]);
 
   // Clean when committed or unchanged; the page asks before leaving a dirty form (F12–F16). What waits for approval is
-  // not lost (#812): only a change since it was sent makes the form dirty again.
+  // not lost (#812): only a change since it was sent makes the form dirty again, or files that are not attached yet
+  // (they are linked only to a committed posting, so they are attached only by posting again after the approval).
+  const changedSinceHold = held !== null && (snapshot(values) !== held.values || reason.trim() !== held.reason);
+  const filesNotAttached = held !== null && takesFiles ? uploads.stored.map((item) => item.content.fileName) : [];
   const dirty =
     committed === null &&
-    (held !== null ? snapshot(values) !== held.values || reason.trim() !== held.reason : snapshot(values) !== snapshot(opened.current) || reason !== '');
+    (held !== null ? changedSinceHold || filesNotAttached.length > 0 : snapshot(values) !== snapshot(opened.current) || reason !== '');
   useEffect(() => {
     onDirtyChange?.(dirty);
   }, [dirty, onDirtyChange]);
@@ -1235,7 +1268,17 @@ export function FormRenderer({
           <CommittedResult result={committed} onNew={startNew} records={records ?? []} onOpenRecord={onOpenRecord} warningLabel={warningLabel} commandLabel={commandLabel} />
         ) : (
           <form ref={formRef} className="form" noValidate onSubmit={submit} onKeyDown={onKeyDown} onBlur={onFieldLeft} aria-label={title}>
-            {held && <ApprovalNotice approvalId={held.result.approvalId} />}
+            {held && (
+              <ApprovalNotice
+                approvalId={held.result.approvalId}
+                message={changedSinceHold ? t('approval.earlierWaiting') : undefined}
+                details={[
+                  ...(held.earlier > 0 && !changedSinceHold ? [t('approval.earlierToo')] : []),
+                  ...(filesNotAttached.length > 0 ? [t('approval.filesNotAttached', { names: filesNotAttached.join(', ') })] : []),
+                ]}
+                focusKey={held.shown}
+              />
+            )}
             {errorMap.unplaced.length > 0 && <ErrorDisplay errors={errorMap.unplaced} onSuggestion={suggestion} commandLabel={commandLabel} />}
             {errors.length > 0 && errorMap.unplaced.length === 0 && (
               <p className="visually-hidden" role="alert">
@@ -1808,11 +1851,16 @@ function SourceDocuments({
       <h2 id={titleId} className="section-title">
         {t('upload.formSection')}
       </h2>
+      {unlinked?.failures.map(({ item, waiting }) =>
+        waiting === undefined ? null : (
+          <ApprovalNotice key={item.key} approvalId={waiting || undefined} message={t('upload.formAttachWaiting', { number: unlinked.number, name: item.content.fileName })} />
+        ),
+      )}
       {unlinked && (
-        <div className="notice notice-danger" role="alert">
-          {unlinked.failures.map(({ item, reason }) => (
-            <p key={item.key}>{t('upload.formAttachFailed', { number: unlinked.number, name: item.content.fileName, reason })}</p>
-          ))}
+        <div {...(unlinked.failures.some((f) => f.waiting === undefined) ? { className: 'notice notice-danger', role: 'alert' } : {})}>
+          {unlinked.failures.map(({ item, reason, waiting }) =>
+            waiting === undefined ? <p key={item.key}>{t('upload.formAttachFailed', { number: unlinked.number, name: item.content.fileName, reason })}</p> : null,
+          )}
           <div className="button-row">
             <button type="button" className="button" disabled={busy} onClick={onTryAgain}>
               {t('upload.tryAgain')}

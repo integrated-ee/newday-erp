@@ -6,7 +6,7 @@ import type { CommandMeta, JournalLine, RecordAction, RecordActionEach, RecordDa
 import { compareDecimals, formatDecimal } from '../format/decimal';
 import { useI18n } from '../i18n';
 import { localizeError, ServerTextContext } from '../i18n/serverText';
-import { newId } from '../views/formValues';
+import { inOrder, namedIds, placeholderIds, planOutcomeOf, useBoundIds } from '../views/commandIds';
 import { useReturnFocus } from '../widgets/useReturnFocus';
 import { WarningList } from '../widgets/WarningList';
 import { buildEachPlan, eachMessage, eachRowKey } from './eachPlan';
@@ -20,10 +20,10 @@ type Step =
   | { kind: 'ask' }
   | { kind: 'busy'; text: 'each.reading' | 'each.simulating' | 'each.executing' }
   | { kind: 'message'; text: string }
-  | { kind: 'simulated'; plan: PlanBody; keys: string[]; outcome: PlanOutcome }
+  | { kind: 'simulated'; plan: PlanBody; planKey: string; keys: string[]; outcome: PlanOutcome }
   | { kind: 'done'; count: number; warnings: Labelled[] }
-  | { kind: 'waiting'; count: number; warnings: Labelled[] }
-  | { kind: 'refused'; plan: PlanBody; keys: string[]; outcome: PlanOutcome };
+  | { kind: 'waiting'; count: number; warnings: Labelled[]; approvalId: string | undefined }
+  | { kind: 'refused'; plan: PlanBody; planKey: string; keys: string[]; outcome: PlanOutcome };
 
 export interface EachActionProps {
   action: RecordAction & { each: RecordActionEach };
@@ -108,6 +108,9 @@ export function EachAction({ action, command, label, record, client, plans, comp
   const [asked, setAsked] = useState<Record<string, string>>(initialAsked);
   const baseId = useId();
   const returnFocus = useReturnFocus(open);
+  // The plan's ids (its own and its steps'), bound to the plan they went out with (#812, commandIds.ts): the same rows
+  // and answers make the same plan again while it waits for approval, so the server answers the same approval.
+  const planIds = useBoundIds(namedIds);
   const available = plans !== undefined && planMaxSteps !== undefined;
 
   const start = () => {
@@ -125,33 +128,40 @@ export function EachAction({ action, command, label, record, client, plans, comp
       const { rows, truncated } = await allRows(client, action.each, record.id, companyId, planMaxSteps);
       // More rows than one plan may hold, and more pages unread: the count is only "more than" (OW58).
       if (truncated) return setStep({ kind: 'message', text: t('each.tooManyMore', { max: planMaxSteps }) });
-      const built = buildEachPlan({ command: action.command, each: action.each, record, rows, asked, maxSteps: planMaxSteps, newId, today });
+      const args = { command: action.command, each: action.each, record, rows, asked, maxSteps: planMaxSteps, today };
+      // The plan with placeholder ids tells plans apart; built again with the ids bound to it (or new ones).
+      const sketch = buildEachPlan({ ...args, newId: inOrder(placeholderIds) });
+      const planKey = JSON.stringify(sketch.kind === 'plan' ? sketch.plan : null);
+      const built = buildEachPlan({ ...args, newId: inOrder(planIds.for(planKey)) });
       // Nothing to do, or more than one plan may hold: nothing is sent (OW57, OW58).
       if (built.kind !== 'plan') return setStep({ kind: 'message', text: eachMessage(built, locale) });
       const keys = rows.map((row) => eachRowKey(action.each, row));
       setStep({ kind: 'busy', text: 'each.simulating' });
       const outcome = await plans.simulatePlan(built.plan, companyId);
-      setStep({ kind: outcome.succeeded ? 'simulated' : 'refused', plan: built.plan, keys, outcome });
+      if (!outcome.succeeded && planOutcomeOf(outcome) === 'spent') planIds.spend(planKey);
+      setStep({ kind: outcome.succeeded ? 'simulated' : 'refused', plan: built.plan, planKey, keys, outcome });
     } catch {
       setStep({ kind: 'message', text: t('each.failed') });
     }
   };
 
-  const execute = async (plan: PlanBody, keys: string[]) => {
+  const execute = async (plan: PlanBody, planKey: string, keys: string[]) => {
     if (!plans) return;
     try {
       setStep({ kind: 'busy', text: 'each.executing' });
       // The very body that was simulated: same planId, same command ids (OW55).
+      planIds.send(planKey);
       const outcome = await plans.executePlan(plan, companyId);
+      planIds.settle(planKey, planOutcomeOf(outcome), outcome.approvalId);
       if (outcome.succeeded && outcome.committed) {
         setStep({ kind: 'done', count: plan.steps.length, warnings: labelledWarnings(plan, keys, outcome, commandLabel) });
         onCommitted();
       } else if (outcome.succeeded) {
         // Accepted but not committed: the plan waits for a person's approval (policy), nothing has changed yet; the
         // proposal's warnings show as after a commit (decision 11).
-        setStep({ kind: 'waiting', count: plan.steps.length, warnings: labelledWarnings(plan, keys, outcome, commandLabel) });
+        setStep({ kind: 'waiting', count: plan.steps.length, warnings: labelledWarnings(plan, keys, outcome, commandLabel), approvalId: outcome.approvalId });
       } else {
-        setStep({ kind: 'refused', plan, keys, outcome });
+        setStep({ kind: 'refused', plan, planKey, keys, outcome });
       }
     } catch {
       setStep({ kind: 'message', text: t('each.failed') });
@@ -226,7 +236,7 @@ export function EachAction({ action, command, label, record, client, plans, comp
               </>
             ) : step.kind === 'waiting' ? (
               <>
-                <ApprovalNotice message={t('each.waiting', { count: step.count })} />
+                <ApprovalNotice approvalId={step.approvalId} message={t('each.waiting', { count: step.count })} />
                 <ExecutedWarnings warnings={step.warnings} commandLabel={commandLabel} />
               </>
             ) : step.kind === 'refused' ? (
@@ -285,7 +295,7 @@ export function EachAction({ action, command, label, record, client, plans, comp
                   );
                 })()}
                 <div className="dialog-actions">
-                  <button type="button" className="button button-primary" onClick={() => void execute(step.plan, step.keys)}>
+                  <button type="button" className="button button-primary" onClick={() => void execute(step.plan, step.planKey, step.keys)}>
                     {t('each.execute')}
                   </button>
                   <button type="button" className="button" onClick={() => setOpen(false)}>

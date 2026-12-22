@@ -2,7 +2,7 @@ import { createContext } from 'react';
 import type { ErrorTexts, EventMeta, ExplainFact, Locale, LocalizedText, MessageCatalog, RuleProviderMeta, StoredError, TypedError } from '../contracts/types';
 import { formatDate } from '../format/date';
 import { formatDecimal } from '../format/decimal';
-import { MESSAGES } from './messages';
+import { MESSAGES, type MessageKey } from './messages';
 
 /**
  * Server texts in the UI language (docs/specs/explain-palette-et.md decisions 6 and 7). The catalogue comes with
@@ -106,10 +106,14 @@ function fill(
  * suggestion's reason; any other language never shows English: it names the suggested command in a neutral sentence
  * of the UI language. Never returns a raw placeholder.
  */
+/** Errors the web app itself stands in for a server answer (no catalogue entry), by code: their text in the UI language. */
+const WEB_ERRORS: Readonly<Record<string, MessageKey>> = { 'client.not-committed': 'error.notCommitted' };
+
 export function localizeError(error: TypedError, catalog: MessageCatalog | null | undefined, locale: Locale, names?: ServerTextNames): LocalizedError {
   const entry = catalog?.errors?.[error.code];
   const template = pick(entry?.message, locale);
-  const message = (catalog && template !== undefined ? fill(template, error.args, locale, catalog, names, entry?.args) : null) ?? error.message;
+  const own = WEB_ERRORS[error.code];
+  const message = (catalog && template !== undefined ? fill(template, error.args, locale, catalog, names, entry?.args) : null) ?? (own ? MESSAGES[locale][own] : error.message);
   if (!error.suggestion) return { message, nextStep: null };
 
   if (locale === 'en') {

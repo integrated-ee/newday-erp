@@ -695,6 +695,12 @@ function adaptNumbers(raw: unknown, simulated: boolean): NumberDrawn[] {
 }
 
 /**
+ * The refusal an execute answer stands for when it says `committed: false` and names no approval (review of #871): the
+ * screens show it as any refusal; `localizeError` gives its text in the person's language (`error.notCommitted`).
+ */
+export const NOT_COMMITTED = { code: 'client.not-committed', message: 'Not done: the server answered that nothing was committed.' } as const;
+
+/**
  * The server's plan-shaped result { committed, succeeded, steps: [{ events, journalEntries, numbers,
  * errors }], errors } flattened to the single-command shape: events, journal lines and numbers of
  * every step in order. Signed line amounts (debit positive) become debit and credit.
@@ -707,13 +713,24 @@ function flattenSteps(body: Json, fallback: CommandResult['status']): Json {
   // approval it waits for. A simulate's previewed approval is only a preview: the result stays simulated.
   const approvalId = isObject(body.policy) ? str(body.policy.approvalId) : undefined;
   const held = !simulated && body.committed !== true && approvalId !== undefined;
+  // An execute answered `committed: false` without an approval to wait for is not done either (review of #871): never
+  // reported as committed, it is told as a refusal that says so.
+  const notCommitted = !simulated && body.committed === false && approvalId === undefined && errors.length === 0 && body.succeeded !== false;
   const status =
-    errors.length > 0 || body.succeeded === false ? 'refused' : body.committed === true ? 'committed' : held ? 'pending-approval' : simulated ? 'simulated' : fallback;
+    errors.length > 0 || body.succeeded === false || notCommitted
+      ? 'refused'
+      : body.committed === true
+        ? 'committed'
+        : held
+          ? 'pending-approval'
+          : simulated
+            ? 'simulated'
+            : fallback;
   return {
     status,
     ...(status === 'pending-approval' ? { approvalId } : {}),
     commandId: str(steps[0]?.commandId) ?? str(body.planId),
-    errors,
+    errors: notCommitted ? [NOT_COMMITTED] : errors,
     // A saved master-data version (a customer) publishes no event; list it after the events, as a
     // `record.saved` on the record's stream, so the result can open the record it created or changed.
     events: steps.flatMap((s) => [
@@ -756,9 +773,12 @@ export function adaptPlanResult(raw: unknown): PlanOutcome {
   });
   const errors = [...typed(body.errors), ...(isObject(body.error) ? typed([body.error]) : []), ...(str(body.code) ? typed([body]) : [])];
   const all = errors.length > 0 ? errors : steps.flatMap((s) => s.errors);
+  // A plan held for approval names the approval it waits for (#812, policy-engine PE57).
+  const approvalId = body.committed !== true && isObject(body.policy) ? str(body.policy.approvalId) : undefined;
   return {
     succeeded: body.succeeded !== false && all.length === 0 && steps.every((s) => s.succeeded),
     committed: body.committed === true,
+    ...(approvalId !== undefined ? { approvalId } : {}),
     steps,
     errors: all,
     warnings: Array.isArray(body.warnings) ? typedErrors(body.warnings) : steps.flatMap((s) => s.warnings),

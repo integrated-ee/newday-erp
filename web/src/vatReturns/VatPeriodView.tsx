@@ -20,7 +20,7 @@ import { useI18n } from '../i18n';
 import { localizeError } from '../i18n/serverText';
 import { ExplainableAmount } from '../records/ExplainableAmount';
 import { useSession } from '../shell/session';
-import { newId } from '../views/formValues';
+import { oneId, outcomeOf, sessionBoundIds, spendsIds } from '../views/commandIds';
 import { useReturnFocus } from '../widgets/useReturnFocus';
 import { ApprovalNotice } from '../widgets/ApprovalNotice';
 import { boxCode, labelIn, money, periodText, signedMoney } from './format';
@@ -42,6 +42,8 @@ type Explained =
 /** A filing simulated and waiting for the person's confirmation. */
 interface Pending {
   command: 'vat.file-return' | 'vat.amend-return';
+  /** The payload without its id: what its command id is bound to (commandIds.ts). */
+  key: string;
   /** Sent again as it is when the person retries, so a lost answer cannot file twice (same command id). */
   payload: Record<string, unknown>;
   /** The file the command files; null when it files nothing (an amendment whose late documents change nothing). */
@@ -93,6 +95,7 @@ export function VatPeriodView({ detail, onReread }: { detail: TaxPeriodDetail; o
   /** The filing or marking a policy rule held for a person's approval (#812): its approval id; nothing changed yet. */
   const [waiting, setWaiting] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
+  const filingIds = sessionBoundIds(client, `${company.id}:vat-filing`, oneId);
   // What the person confirmed: the preview's file hash and keys at the time, so a reread that changes either asks again
   // (review of #409, m1).
   const [confirmedFor, setConfirmedFor] = useState<string | null>(null);
@@ -115,26 +118,30 @@ export function VatPeriodView({ detail, onReread }: { detail: TaxPeriodDetail; o
 
   async function start(name: typeof FILE | typeof AMEND) {
     if (busy || preview.file === null) return;
-    const payload = {
-      commandId: newId(),
+    const body = {
       returnCode: detail.returnCode,
       periodStart: detail.start,
       channel,
       expectedHash: preview.file.hash,
       ...(needsConfirmation ? { confirmedWarnings: confirmKeys } : {}),
     };
+    // Filing the same return again while it waits for approval (or after no answer) is the same command: the same id,
+    // so the server answers the same approval instead of a second filing (#812, commandIds.ts).
+    const key = JSON.stringify([name, body]);
+    const payload = { commandId: filingIds.for(key), ...body };
     setRefusal(null);
     setWaiting(null);
     setBusy(true);
     try {
       const result = await client.simulate(name, payload, company.id);
       if (result.status === 'refused') {
+        if (spendsIds(result.errors)) filingIds.spend(key);
         setRefusal(result.errors.map(errorText));
         return;
       }
 
       const fileName = fileNameOf(result) ?? (name === FILE ? preview.file.fileName : null);
-      setPending({ command: name, payload, fileName, payable: fileName === null ? null : payableOf(result), failed: null });
+      setPending({ command: name, key, payload, fileName, payable: fileName === null ? null : payableOf(result), failed: null });
     } catch {
       setRefusal([t('vat.failed')]);
     } finally {
@@ -144,11 +151,13 @@ export function VatPeriodView({ detail, onReread }: { detail: TaxPeriodDetail; o
 
   async function confirm() {
     if (!pending || busy) return;
-    const { command: name, payload } = pending;
+    const { command: name, key, payload } = pending;
     setBusy(true);
     let answered = false;
     try {
+      filingIds.send(key);
       const result = await client.execute(name, payload, company.id);
+      filingIds.settle(key, outcomeOf(result), result.approvalId);
       answered = true;
       setPending(null);
       if (result.status === 'refused') setRefusal(result.errors.map(errorText));

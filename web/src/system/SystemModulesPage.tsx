@@ -14,7 +14,7 @@ import { useI18n, type MessageKey } from '../i18n';
 import { localizeError } from '../i18n/serverText';
 import { useSession } from '../shell/session';
 import { useDocumentTitle } from '../shell/useDocumentTitle';
-import { newId } from '../views/formValues';
+import { oneId, outcomeOf, spendsIds, useBoundIds } from '../views/commandIds';
 import { ApprovalNotice } from '../widgets/ApprovalNotice';
 import { DecisionRules } from './DecisionRules';
 
@@ -95,6 +95,10 @@ function SystemModulesView({ client }: { client: SystemClient }) {
   const [waiting, setWaiting] = useState<string | null>(null);
   const [acknowledging, setAcknowledging] = useState<string | null>(null);
   const [acknowledgeErrors, setAcknowledgeErrors] = useState<TypedError[]>([]);
+  // The same update (or acknowledgement) sent again while it waits for approval, or after no answer, is the same
+  // command, with the same id (#812, commandIds.ts).
+  const applyIds = useBoundIds(oneId);
+  const acknowledgeIds = useBoundIds(oneId);
 
   const load = useCallback(
     (signal?: AbortSignal) =>
@@ -123,7 +127,7 @@ function SystemModulesView({ client }: { client: SystemClient }) {
   }, [load]);
 
   async function startUpdate(pack: SystemCompanyPack) {
-    const payload = { commandId: newId(), packCode: pack.code };
+    const payload = { commandId: applyIds.for(pack.code), packCode: pack.code };
     const base = { pack: pack.code, before: pack.appliedVersion, payload, noAnswer: false };
     setDone(null);
     setWaiting(null);
@@ -131,6 +135,7 @@ function SystemModulesView({ client }: { client: SystemClient }) {
     try {
       const result = await api.simulate(APPLY_PACK, payload, company.id);
       const refused = result.status === 'refused';
+      if (refused && spendsIds(result.errors)) applyIds.spend(pack.code);
       setPreview({ ...base, result: refused ? null : result, errors: refused ? result.errors : [], busy: false });
     } catch {
       setPreview(null);
@@ -145,7 +150,9 @@ function SystemModulesView({ client }: { client: SystemClient }) {
     let result: CommandResult;
     try {
       // The same payload as the simulation (the same commandId): a retried Apply is the same command.
+      applyIds.send(current.pack);
       result = await api.execute(APPLY_PACK, current.payload, company.id);
+      applyIds.settle(current.pack, outcomeOf(result), result.approvalId);
     } catch {
       // No answer: the command may or may not have run. The preview stays with the same payload, so Apply sends the
       // same command id again and the server answers the first run instead of applying twice.
@@ -180,8 +187,12 @@ function SystemModulesView({ client }: { client: SystemClient }) {
     setAcknowledging(pack.code);
     setAcknowledgeErrors([]);
     try {
-      const result = await api.execute(ACKNOWLEDGE_UPDATE, { commandId: newId(), packCode: pack.code, version: auto.version }, company.id);
+      const key = JSON.stringify([pack.code, auto.version]);
+      const result = await api.execute(ACKNOWLEDGE_UPDATE, { commandId: acknowledgeIds.send(key), packCode: pack.code, version: auto.version }, company.id);
+      acknowledgeIds.settle(key, outcomeOf(result), result.approvalId);
       if (result.status === 'refused') setAcknowledgeErrors(result.errors);
+      // Held for approval (#812): not acknowledged yet; the notice says where it waits.
+      if (result.status === 'pending-approval') setWaiting(result.approvalId ?? '');
       await load();
     } catch {
       setRead({ status: 'failed' });

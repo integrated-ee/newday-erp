@@ -6,7 +6,7 @@ import { useI18n } from '../i18n';
 import { DateField } from '../reports/common';
 import { useSession } from '../shell/session';
 import { labelIn, money } from '../vatReturns/format';
-import { newId } from '../views/formValues';
+import { oneId, outcomeOf, spendsIds, useBoundIds } from '../views/commandIds';
 import { ApprovalNotice } from '../widgets/ApprovalNotice';
 import { NO_AUTOFILL } from '../widgets/noAutofill';
 import { lineLabels, MessageList, SET_COMPARATIVES, takesAmounts } from './common';
@@ -60,8 +60,11 @@ export function ComparativesTab({ preview, onSaved }: { preview: AnnualReportPre
   const [waiting, setWaiting] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
   const inputs = useRef(new Map<string, HTMLInputElement>());
-  /** The last command whose answer never came: saving the same figures again sends the same command id. */
-  const last = useRef<{ body: string; commandId: string } | null>(null);
+  /**
+   * The command ids bound to the figures sent (#812, commandIds.ts): saving the same figures again while they wait for
+   * approval, or after no answer, sends the same command id; other figures a new one.
+   */
+  const saveIds = useBoundIds(oneId);
 
   const names = useMemo(() => lineLabels(statements, locale), [statements, locale]);
   const typed = Object.fromEntries(Object.entries(entries).flatMap(([code, e]) => (e.value === '' ? [] : [[code, e.value]])));
@@ -117,29 +120,30 @@ export function ComparativesTab({ preview, onSaved }: { preview: AnnualReportPre
       }),
     };
     const key = JSON.stringify(body);
-    const again = last.current?.body === key;
-    const commandId = again ? last.current!.commandId : newId();
-    const payload = { commandId, ...body };
+    // Sent before and held, or never answered: a retry of that command, not simulated again.
+    const again = saveIds.isBound(key);
+    const payload = { commandId: saveIds.for(key), ...body };
     let sent = again;
     setBusy(true);
     try {
       if (!again) {
         const simulated = await client.simulate(SET_COMPARATIVES, payload, company.id);
         if (simulated.status === 'refused') {
+          if (spendsIds(simulated.errors)) saveIds.spend(key);
           setRefused(simulated.errors);
           return;
         }
       }
-      last.current = { body: key, commandId };
+      saveIds.send(key);
       sent = true;
       const result = await client.execute(SET_COMPARATIVES, payload, company.id);
+      saveIds.settle(key, outcomeOf(result), result.approvalId);
       if (result.status === 'pending-approval') {
         // Held for approval (#812): nothing is saved, the figures stay entered. Saving the same figures again sends the
         // same command id, so it asks about the same approval (policy-engine PE30).
         setWaiting(result.approvalId ?? '');
         return;
       }
-      last.current = null;
       if (result.status === 'refused') {
         setRefused(result.errors);
         return;
@@ -180,6 +184,7 @@ export function ComparativesTab({ preview, onSaved }: { preview: AnnualReportPre
               missing={priorStart === ''}
               onChange={(value) => {
                 setSaved(false);
+                setWaiting(null);
                 setPriorStart(value);
               }}
             />

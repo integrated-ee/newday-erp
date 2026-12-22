@@ -4,7 +4,7 @@ import type { CommandResult, TypedError } from '../contracts/types';
 import { useI18n } from '../i18n';
 import { useSession } from '../shell/session';
 import { labelIn, money, periodText } from '../vatReturns/format';
-import { newId } from '../views/formValues';
+import { oneId, outcomeOf, spendsIds, useBoundIds } from '../views/commandIds';
 import { ApprovalNotice } from '../widgets/ApprovalNotice';
 import { NO_AUTOFILL } from '../widgets/noAutofill';
 import { ConfirmDialog, lineLabels, MessageList, SET_MAPPING, takesAmounts } from './common';
@@ -28,6 +28,8 @@ interface Row {
 
 /** A mapping simulated and waiting for the person's confirmation. */
 interface Pending {
+  /** The payload without its id: what its command id is bound to (commandIds.ts). */
+  key: string;
   payload: { commandId: string; definition: string; rows: { account: string; line: string | null }[] };
   /** The company's rows as the command would save them; null when it saves nothing. */
   saves: Row[] | null;
@@ -75,6 +77,8 @@ export function MappingTab({
   /** The mapping change a policy rule held for a person's approval (#812): its approval id; nothing is saved yet. */
   const [waiting, setWaiting] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
+  // The same changes saved again while they wait for approval (or after no answer) are the same command (#812).
+  const mappingIds = useBoundIds(oneId);
   const pickers = useRef(new Map<string, HTMLSelectElement>());
   const mayChange = permitted?.(SET_MAPPING) ?? true;
   const { definition } = preview;
@@ -153,14 +157,18 @@ export function MappingTab({
 
   async function simulate() {
     if (busy || changed.length === 0) return;
-    const payload = { commandId: newId(), definition, rows: changed.map((a) => ({ account: a.account, line: changes[a.account] ?? null })) };
+    const body = { definition, rows: changed.map((a) => ({ account: a.account, line: changes[a.account] ?? null })) };
+    const key = JSON.stringify(body);
+    const payload = { commandId: mappingIds.for(key), ...body };
     setRefused([]);
     setRequestFailed(false);
     setBusy(true);
     try {
       const result = await commands.simulate(SET_MAPPING, payload, company.id);
-      if (result.status === 'refused') setRefused(result.errors);
-      else setPending({ payload, saves: savedRows(result), failed: false });
+      if (result.status === 'refused') {
+        if (spendsIds(result.errors)) mappingIds.spend(key);
+        setRefused(result.errors);
+      } else setPending({ key, payload, saves: savedRows(result), failed: false });
     } catch {
       setRequestFailed(true);
     } finally {
@@ -172,7 +180,9 @@ export function MappingTab({
     if (pending === null || busy) return;
     setBusy(true);
     try {
+      mappingIds.send(pending.key);
       const result = await commands.execute(SET_MAPPING, pending.payload, company.id);
+      mappingIds.settle(pending.key, outcomeOf(result), result.approvalId);
       setPending(null);
       if (result.status === 'refused') {
         setRefused(result.errors);

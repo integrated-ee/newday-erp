@@ -1,3 +1,4 @@
+import { Link, useInRouterContext, useLocation } from 'react-router';
 import type { ApiClient } from '../api/client';
 import type { CommandResult, ContractCatalog } from '../contracts/types';
 import { useI18n } from '../i18n';
@@ -26,20 +27,16 @@ export interface FirstCompanyProps {
 }
 
 /**
- * A tenant without a company (#698): a normal state, not a load failure. A person who may create a company gets the
- * `company.create` form, generated from its contract and run without a company; anyone else is told there is no
- * company yet and that an administrator creates the first one.
+ * No company the person can work in (#698): a normal state, not a load failure. The list of companies is the person's
+ * own, so it says nothing about the tenant: there may be companies they have no access to (review of #871). A person who
+ * may create a company gets the `company.create` form, generated from its contract and run without a company; anyone
+ * else is told that an administrator can create one or give them access, with Try again (the app loads again, as after
+ * a failure of a page, so a company they were given since opens) and Sign out (another account).
  */
 export function FirstCompany({ catalog, client, canCreate, onCreated }: FirstCompanyProps) {
   const { t, text } = useI18n();
   const command = canCreate ? catalog.commands.find((c) => c.name === CREATE_COMPANY) : undefined;
-  if (!command) {
-    return (
-      <div className="app-status" role="status">
-        <p>{t('firstCompany.ask')}</p>
-      </div>
-    );
-  }
+  if (!command) return <NoCompany />;
   const commandLabel = (name: string) => {
     const found = catalog.commands.find((c) => c.name === name);
     return found ? text(found.label) : name;
@@ -54,5 +51,39 @@ export function FirstCompany({ catalog, client, canCreate, onCreated }: FirstCom
         </div>
       </main>
     </ServerTextContext.Provider>
+  );
+}
+
+/** No company to work in and no right to create one: who can help, Try again and Sign out. */
+function NoCompany() {
+  const { t } = useI18n();
+  const routed = useInRouterContext();
+  return (
+    <div className="app-status" role="status">
+      <p>{t('firstCompany.ask')}</p>
+      <p className="button-row">
+        {routed ? <ReloadLink /> : <a className="button" href="/">{t('app.retry')}</a>}
+        {routed ? (
+          <Link className="button" to="/signout">
+            {t('auth.signOut')}
+          </Link>
+        ) : (
+          <a className="button" href="/signout">
+            {t('auth.signOut')}
+          </a>
+        )}
+      </p>
+    </div>
+  );
+}
+
+/** Try again: the same address loaded again, so the session reads the person's companies anew. */
+function ReloadLink() {
+  const { t } = useI18n();
+  const { pathname, search, hash } = useLocation();
+  return (
+    <a className="button button-primary" href={`${pathname}${search}${hash}`}>
+      {t('app.retry')}
+    </a>
   );
 }
