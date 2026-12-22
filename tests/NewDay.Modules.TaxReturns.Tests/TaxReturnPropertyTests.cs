@@ -62,9 +62,12 @@ public sealed class TaxReturnPropertyTests
 
     private static readonly Gen<Command> Commands = Gen.Frequency((4, SaleGen), (3, PurchaseGen), (1, CreditGen), (2, FilingGen));
 
+    private static readonly Gen<Command[]> Amendment = Gen.OneOf(Periods).Select(period =>
+        (Command[])[File(Test, period), Sale(CustomerC, period.AddDays(24), Services(1m, 100.00m)), Amend(Test, period)]);
+
     [Fact]
     public void The_return_equals_the_sum_of_the_tax_lines_per_box_replays_identically_and_amending_twice_changes_nothing() =>
-        KernelProperties.Check(() => CoreKernel(), Commands, Invariants, iterations: 40, maxLength: 12);
+        CheckWithFilings(() => CoreKernel(), Commands, Amendment, Invariants, iterations: 40, maxLength: 12);
 
     private static void Invariants(InMemoryKernel kernel)
     {

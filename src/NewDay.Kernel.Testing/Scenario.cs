@@ -334,6 +334,7 @@ internal static class ResultText
         events = s.Events,
         journal = s.JournalEntries,
         numbers = s.Numbers,
+        records = s.Records,
         errors = s.Errors,
         warnings = s.Warnings,
         reads = s.Reads.Select(r => r.ToString()).ToArray(),
@@ -358,6 +359,7 @@ internal static class ResultText
             log = kernel.Log.Count,
             journal = kernel.Journal.Count,
             audit = kernel.Audit.Count,
+            records = kernel.RecordVersions.Count,
             numbers = kernel.NumberSeries().OrderBy(n => n.Key, StringComparer.Ordinal).Select(n => $"{n.Key}#{n.Value}").ToArray(),
             streams = kernel.Streams().OrderBy(s => s.Key.ToString(), StringComparer.Ordinal).Select(s => $"{s.Key}@{s.Value.Version}={Json(s.Value.State)}").ToArray(),
         });

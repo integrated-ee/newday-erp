@@ -1,5 +1,5 @@
 {
-  "version": "sha256:4066ba87171db551",
+  "version": "sha256:b3d599536e881778",
   "languages": [
     "en",
     "et"
@@ -2864,7 +2864,8 @@
       ],
       "scopes": [
         "payment.post"
-      ]
+      ],
+      "personOnly": true
     },
     {
       "name": "bank-import.reject",
@@ -6061,12 +6062,12 @@
         "et": "Taasta ettevõte arhiivist"
       },
       "hints": {
-        "en": "Brings the company you are in, whose name is in the top bar, back from the archive: it is listed again and can be changed again. Only a person can do this.",
-        "et": "Taastab ettevõtte, milles oled (selle nimi on ülaribal), arhiivist: see on jälle loendis ja selles saab jälle muudatusi teha. Seda saab teha ainult inimene."
+        "en": "Brings the company you are in, whose name is in the top bar, back from the archive: it is listed again and can be changed again.",
+        "et": "Taastab ettevõtte, milles oled (selle nimi on ülaribal), arhiivist: see on jälle loendis ja selles saab jälle muudatusi teha."
       },
       "schema": {
         "title": "Unarchive company",
-        "description": "Brings the company you are in, whose name is in the top bar, back from the archive: it is listed again and can be changed again. Only a person can do this.",
+        "description": "Brings the company you are in, whose name is in the top bar, back from the archive: it is listed again and can be changed again.",
         "x-contract": "company.unarchive",
         "x-module": "company",
         "type": "object",
@@ -6093,8 +6094,8 @@
           "et": "Taasta ettevõte arhiivist"
         },
         "x-hints": {
-          "en": "Brings the company you are in, whose name is in the top bar, back from the archive: it is listed again and can be changed again. Only a person can do this.",
-          "et": "Taastab ettevõtte, milles oled (selle nimi on ülaribal), arhiivist: see on jälle loendis ja selles saab jälle muudatusi teha. Seda saab teha ainult inimene."
+          "en": "Brings the company you are in, whose name is in the top bar, back from the archive: it is listed again and can be changed again.",
+          "et": "Taastab ettevõtte, milles oled (selle nimi on ülaribal), arhiivist: see on jälle loendis ja selles saab jälle muudatusi teha."
         }
       },
       "fields": [],
@@ -6113,7 +6114,8 @@
           "näita ettevõtet"
         ]
       },
-      "requiresReason": true
+      "requiresReason": true,
+      "personOnly": true
     },
     {
       "name": "contact.create",
@@ -23788,7 +23790,8 @@
         "et": [
           "uus maksefail"
         ]
-      }
+      },
+      "personOnly": true
     },
     {
       "name": "payment-file.mark-sent",
@@ -23942,7 +23945,8 @@
       ],
       "scopes": [
         "payment.post"
-      ]
+      ],
+      "personOnly": true
     },
     {
       "name": "payment-setup.set",
@@ -56844,7 +56848,8 @@
       "scopes": [
         "vendor.write"
       ],
-      "requiresReason": true
+      "requiresReason": true,
+      "personOnly": true
     },
     {
       "name": "vendor.create",
@@ -57783,7 +57788,8 @@
       ],
       "scopes": [
         "vendor.write"
-      ]
+      ],
+      "personOnly": true
     },
     {
       "name": "vendor.reject-bank-account-change",
@@ -58373,7 +58379,8 @@
       ],
       "scopes": [
         "vendor.write"
-      ]
+      ],
+      "personOnly": true
     },
     {
       "name": "vendor.update",
@@ -139931,8 +139938,8 @@
       },
       "bank-import.needs-person": {
         "message": {
-          "en": "Only a person can confirm a bank statement import.",
-          "et": "Pangaväljavõtte importi saab kinnitada ainult inimene."
+          "en": "Only a person who is signed in can confirm a bank statement import.",
+          "et": "Pangaväljavõtte importi saab kinnitada ainult sisse loginud inimene."
         }
       },
       "bank-import.not-found": {
@@ -140383,8 +140390,8 @@
       },
       "company.unarchive-needs-person": {
         "message": {
-          "en": "Only a person can unarchive a company.",
-          "et": "Ettevõtet saab arhiivist taastada ainult inimene."
+          "en": "Only a person who is signed in can unarchive a company.",
+          "et": "Ettevõtet saab arhiivist taastada ainult sisse loginud inimene."
         },
         "nextStep": {
           "en": "Ask a person with the company setup role to do it.",
@@ -144083,8 +144090,8 @@
       },
       "payment-file.needs-person": {
         "message": {
-          "en": "Only a person can create or regenerate a payment file.",
-          "et": "Maksefaili saab luua või uuesti koostada ainult inimene."
+          "en": "Only a person who is signed in can create or regenerate a payment file.",
+          "et": "Maksefaili saab luua või uuesti koostada ainult sisse loginud inimene."
         }
       },
       "payment-file.no-lines": {
@@ -148955,8 +148962,8 @@
       },
       "vendor.bank-account-change-needs-person": {
         "message": {
-          "en": "A person must confirm a bank account change.",
-          "et": "Pangakonto muudatuse peab kinnitama inimene."
+          "en": "Only a person who is signed in can confirm a bank account change.",
+          "et": "Pangakonto muudatust saab kinnitada ainult sisse loginud inimene."
         }
       },
       "vendor.bank-account-change-pending": {
@@ -148999,8 +149006,8 @@
       },
       "vendor.callback-needs-person": {
         "message": {
-          "en": "Only a person can record a callback.",
-          "et": "Tagasihelistamist saab registreerida ainult inimene."
+          "en": "Only a person who is signed in can record a callback.",
+          "et": "Tagasihelistamist saab registreerida ainult sisse loginud inimene."
         }
       },
       "vendor.callback-not-confirmed": {
@@ -149035,8 +149042,8 @@
       },
       "vendor.callback-phone-needs-person": {
         "message": {
-          "en": "Only a person can set the callback phone.",
-          "et": "Tagasihelistamise telefoni saab määrata ainult inimene."
+          "en": "Only a person who is signed in can set the callback phone.",
+          "et": "Tagasihelistamise telefoni saab määrata ainult sisse loginud inimene."
         }
       },
       "vendor.callback-required": {

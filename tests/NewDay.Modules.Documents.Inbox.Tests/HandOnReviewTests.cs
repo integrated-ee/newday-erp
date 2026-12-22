@@ -521,7 +521,7 @@ public sealed class HandOnReviewTests
         var (rig, item) = await ProposedAsync();
         Given(rig.Kernel, Person, ImportS1() with { StatementId = "LHV-IN-1-COPY" });
 
-        Refused(rig.Kernel, Person, new ConfirmBankImport(Id(), item), BankErrors.StatementDuplicateFile, "statements[0].statementId");
+        Refused(rig.Kernel, SignedInPerson, new ConfirmBankImport(Id(), item), BankErrors.StatementDuplicateFile, "statements[0].statementId");
 
         Assert.Equal(BankImportStatus.Pending, Proposal(rig.Kernel, item)!.Status);
         Assert.Equal("LHV-IN-1-COPY", Assert.Single(All<BankStatementImported>(rig.Kernel)).StatementId);
@@ -538,8 +538,8 @@ public sealed class HandOnReviewTests
         Assert.Equal(InboxHandOnOutcomeKind.Proposed, (await rig.BankAsync(await rig.MailAsync(s1Again, "s1-again.xml"))).Kind);
         var (first, second) = (ItemOf(S1), ItemOf(s1Again));
 
-        Ok(rig.Kernel, Person, new ConfirmBankImport(Id(), first));
-        Refused(rig.Kernel, Person, new ConfirmBankImport(Id(), second), BankErrors.StatementDuplicate, "statements[0].statementId");
+        Ok(rig.Kernel, SignedInPerson, new ConfirmBankImport(Id(), first));
+        Refused(rig.Kernel, SignedInPerson, new ConfirmBankImport(Id(), second), BankErrors.StatementDuplicate, "statements[0].statementId");
 
         Assert.Equal((BankImportStatus.Confirmed, BankImportStatus.Pending), (Proposal(rig.Kernel, first)!.Status, Proposal(rig.Kernel, second)!.Status));
         Assert.Single(All<BankStatementImported>(rig.Kernel));

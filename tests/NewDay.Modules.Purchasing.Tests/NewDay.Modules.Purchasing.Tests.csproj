@@ -9,4 +9,8 @@
     <ProjectReference Include="..\..\src\NewDay.Localization.EE\NewDay.Localization.EE.csproj" />
   </ItemGroup>
 
+  <ItemGroup>
+    <!-- What holds for every command only a person signed in now may run (#859), shared as source with NewDay.Kernel.Tests. -->
+    <Compile Include="..\NewDay.Kernel.Tests\PersonOnly\*.cs" LinkBase="PersonOnly" />
+  </ItemGroup>
 </Project>
