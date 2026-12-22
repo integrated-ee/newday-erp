@@ -1,5 +1,5 @@
 {
-  "version": "sha256:b1dc0ad7e6842f69",
+  "version": "sha256:0b017c8ed563e110",
   "languages": [
     "en",
     "et"
@@ -561,7 +561,8 @@
       ],
       "scopes": [
         "annual-report.file"
-      ]
+      ],
+      "personOnly": true
     },
     {
       "name": "annual-report.set-comparatives",
@@ -55299,7 +55300,8 @@
       ],
       "scopes": [
         "vat.file"
-      ]
+      ],
+      "personOnly": true
     },
     {
       "name": "vat.file-return",
@@ -55469,7 +55471,8 @@
       ],
       "scopes": [
         "vat.file"
-      ]
+      ],
+      "personOnly": true
     },
     {
       "name": "vat.set-first-period",
@@ -55557,7 +55560,8 @@
       ],
       "scopes": [
         "vat.file"
-      ]
+      ],
+      "personOnly": true
     },
     {
       "name": "vendor.accept-vat-treatment",
@@ -58691,7 +58695,8 @@
         "setup.admin"
       ],
       "requiresReason": true,
-      "reasonField": "reason"
+      "reasonField": "reason",
+      "personOnly": true
     },
     {
       "name": "year-end.reopen",
@@ -58792,7 +58797,8 @@
         "setup.admin"
       ],
       "requiresReason": true,
-      "reasonField": "reason"
+      "reasonField": "reason",
+      "personOnly": true
     }
   ],
   "events": [
@@ -140369,6 +140375,12 @@
           "et": "Ükski paigaldatud moodul ei paku seda, mida see käsk vajab."
         }
       },
+      "kernel.person-only-in-follow-up": {
+        "message": {
+          "en": "Only a signed-in person can do this, so it cannot run as a follow-up of another command.",
+          "et": "Seda saab teha ainult sisse loginud inimene, seega ei saa see käivituda teise käsu järeltoiminguna."
+        }
+      },
       "kernel.plan-too-large": {
         "message": {
           "en": "{command} needs more than {limit} records at once, the most one plan may touch. Nothing was saved.",
@@ -140457,6 +140469,12 @@
         "nextStep": {
           "en": "Choose another provider or the built-in rule.",
           "et": "Vali teine pakkuja või sisseehitatud reegel."
+        }
+      },
+      "kernel.signed-in-person-required": {
+        "message": {
+          "en": "Only a person who is signed in can do this.",
+          "et": "Seda saab teha ainult sisse loginud inimene."
         }
       },
       "kernel.step-up-in-follow-up": {
@@ -146303,8 +146321,8 @@
       },
       "year-end.person-only": {
         "message": {
-          "en": "Only a person can do this with the fiscal year {from:date}–{to:date}.",
-          "et": "Seda saab majandusaastaga {from:date}–{to:date} teha ainult inimene."
+          "en": "Only a person who is signed in can reopen or hard-close a fiscal year.",
+          "et": "Majandusaastat saab uuesti avada või lukustada ainult sisse loginud inimene."
         },
         "nextStep": {
           "en": "Ask a person with setup rights to do it.",

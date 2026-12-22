@@ -633,7 +633,7 @@ public sealed partial class ContractSet
                 ["hints"] = SchemaGenerator.ToJson(c.Hints),
                 ["schema"] = c.Schema(),
                 ["fields"] = new JsonArray(c.Fields.Select(f => (JsonNode)f.ToJson()).ToArray()),
-            }).Select(WithFeature).Select(WithGroups).Select(WithScopes).Select(WithKeywords).Select(WithReason).ToArray()),
+            }).Select(WithFeature).Select(WithGroups).Select(WithScopes).Select(WithKeywords).Select(WithReason).Select(WithPersonOnly).ToArray()),
             ["events"] = new JsonArray(Events.Select(e => (JsonNode)new JsonObject
             {
                 ["name"] = e.Name,
@@ -705,6 +705,20 @@ public sealed partial class ContractSet
             {
                 command["reasonField"] = field;
             }
+        }
+
+        return command;
+    }
+
+    /// <summary>
+    /// Adds <c>"personOnly": true</c> to a command only a person signed in now may run (<see cref="RequiresSignedInPersonAttribute"/>,
+    /// #813), so a client knows before it calls that an agent, a plugin or a schedule cannot run it.
+    /// </summary>
+    private JsonNode WithPersonOnly(JsonNode command)
+    {
+        if (FindCommand((string)command["name"]!) is { PersonOnly: true })
+        {
+            command["personOnly"] = true;
         }
 
         return command;
