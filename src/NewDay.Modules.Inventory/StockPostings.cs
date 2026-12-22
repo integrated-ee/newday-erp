@@ -288,7 +288,10 @@ public static class StockPostings
     /// Names, ahead of reading them (docs/adr/0047-prefetch-hint.md), what a posting of these lines reads whatever it
     /// decides: each item, location and stock stream, and the period calendar. For a module that reads some of them itself
     /// before it calls the posting API; the API's own plans call it too, and what is read already costs nothing. A line that
-    /// is no valid item and location code is left out: the posting refuses it.
+    /// is no valid item and location code is left out: the posting refuses it. Bounded, though every page is named before
+    /// any is read: at most the first 500 items and locations (three streams each), the most lines an order or a stock
+    /// document has. A longer production posting, which has no line cap, has the rest read one by one, under the plan's
+    /// footprint limit as before.
     /// </summary>
     /// <param name="lines">The items and locations, repeats allowed.</param>
     /// <param name="reads">The read context.</param>
@@ -298,7 +301,7 @@ public static class StockPostings
         ArgumentNullException.ThrowIfNull(reads);
         var company = reads.Context.Company;
         var soon = new List<StreamId> { Periods.Calendar(company) };
-        foreach (var line in lines.Distinct().Where(l => InventoryRules.IsCode(l.Item) && InventoryRules.IsCode(l.Location)))
+        foreach (var line in lines.Distinct().Where(l => InventoryRules.IsCode(l.Item) && InventoryRules.IsCode(l.Location)).Take(InventoryRules.MaxLines))
         {
             soon.Add(InventoryStreams.Item(company, line.Item));
             soon.Add(InventoryStreams.Location(company, line.Location));
@@ -850,7 +853,9 @@ internal static partial class StockPosting
         var shares = new List<(RevalueRequest Request, PostedStockLine? Line, int? Rule)>();
         var items = new Dictionary<string, (ItemState Item, InventoryPostingSetupState Setup)>(StringComparer.Ordinal);
         var available = new Dictionary<(string Item, string Location, bool Landed), decimal>();
-        var coded = requests.Where(r => InventoryRules.IsCode(r.ItemNo) && InventoryRules.IsCode(r.LocationCode)).ToArray();
+        // At most 500 items and locations are named ahead, as in StockPostings.Prefetch; the rest are read one by one.
+        var coded = requests.Where(r => InventoryRules.IsCode(r.ItemNo) && InventoryRules.IsCode(r.LocationCode))
+            .DistinctBy(r => (r.ItemNo, r.LocationCode)).Take(InventoryRules.MaxLines).ToArray();
         foreach (var page in coded.Select(r => InventoryStreams.Stock(company, r.ItemNo, r.LocationCode))
             .Concat(coded.Select(r => InventoryStreams.Item(company, r.ItemNo)))
             .Append(InventoryM3Streams.LateCostRule(company)).Distinct().Chunk(IReadContext.MaxPrefetch))

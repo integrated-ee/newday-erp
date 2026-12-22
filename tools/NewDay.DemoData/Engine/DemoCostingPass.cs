@@ -56,7 +56,6 @@ internal sealed class DemoCostingPass
         var commands = results.SelectMany(r => r.Steps.Select(s => s.Command.CommandId)).ToArray();
         var resumed = results.Where(r => r.Duplicate).SelectMany(r => r.Steps.Select(s => s.Command.CommandId)).ToHashSet();
         _kernel.Drain();
-        _costing.ForgetCaughtUp(); // Other commands have committed since the last pass.
         var stale = await StaleProductionEventsAsync(commands, resumed, cancellationToken).ConfigureAwait(false);
         while (true)
         {
@@ -86,7 +85,7 @@ internal sealed class DemoCostingPass
         while (commands.Length > 0)
         {
             var events = await ReadBackAsync(commands, cancellationToken).ConfigureAwait(false);
-            _production.BeginPass(); // Everything the round hands on is committed.
+            using var pass = _production.BeginPass(); // Everything the round hands on is committed.
             foreach (var recorded in events)
             {
                 if (resumed.Contains(recorded.CommandId) && recorded.Event is PeriodOpened or PeriodSoftClosed or PeriodReopened)
@@ -116,12 +115,13 @@ internal sealed class DemoCostingPass
                     continue;
                 }
 
+                var before = _kernel.Count;
                 var production = await _production.HandleAsync(recorded, cancellationToken).ConfigureAwait(false);
-                if (production.Count > 0)
+                foreach (var committed in _kernel.After(before))
                 {
-                    // It may have sent notices to stock streams: the next event of each finds them, whichever event it is,
-                    // so the commands and their order do not depend on what the costing worker remembers.
-                    _costing.ForgetCaughtUp();
+                    // The stock streams it sent notices to: the next event of each finds them, whichever event it is, so the
+                    // commands and their order do not depend on what the costing worker remembers.
+                    _costing.ForgetCaughtUp(committed);
                 }
 
                 if (production.FirstOrDefault(a => a.Outcome is CostBatchOutcome.Refused or CostBatchOutcome.PeriodNotOpen) is { } order)
@@ -225,6 +225,27 @@ internal sealed class DemoCostingPass
 
         public Task<ExecutionResult> SimulateAsync(CommandContext context, CommandPlan plan, CancellationToken cancellationToken = default) =>
             inner.SimulateAsync(context, plan, cancellationToken);
+
+        /// <summary>How many results are kept now.</summary>
+        public int Count
+        {
+            get
+            {
+                lock (_gate)
+                {
+                    return _committed.Count;
+                }
+            }
+        }
+
+        /// <summary>The kept results after the first <paramref name="count"/>, in commit order; they stay kept.</summary>
+        public ExecutionResult[] After(int count)
+        {
+            lock (_gate)
+            {
+                return [.. _committed.Skip(count)];
+            }
+        }
 
         /// <summary>What committed since the last call, in commit order.</summary>
         public ExecutionResult[] Drain()

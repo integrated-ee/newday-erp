@@ -192,15 +192,27 @@ public sealed class CostingWorker
     }
 
     /// <summary>
-    /// Forgets which items and locations the worker left caught up, so the next event of each is read for. For a host that
-    /// hands on events in a fixed order and wants a notice another worker just sent found by the very next event, as without
-    /// the memory; skipping the read is otherwise safe, because the event that carries the notice wakes the stream itself.
+    /// Forgets that the items and locations <paramref name="committed"/> sent notices to were left caught up, and no
+    /// others, so the next event of each is read for. The worker does it for its own batches. A host that hands on events
+    /// in a fixed order calls it with what another worker just committed, when the very next event is to find the notice as
+    /// it would without the memory; a host that does not call it finds the notice when the event that carries it arrives.
     /// </summary>
-    public void ForgetCaughtUp()
+    /// <param name="committed">A committed result; events that send no notice are ignored.</param>
+    public void ForgetCaughtUp(ExecutionResult committed)
     {
+        ArgumentNullException.ThrowIfNull(committed);
         lock (_companies)
         {
-            _caughtUp.Clear();
+            foreach (var recorded in committed.Events)
+            {
+                if (recorded.Event is ICostDependants sender && CompanyOf(recorded.Stream) is { } company)
+                {
+                    foreach (var woken in sender.Dependants)
+                    {
+                        _caughtUp.Remove((company, woken.ItemNo, woken.LocationCode));
+                    }
+                }
+            }
         }
     }
 
@@ -354,7 +366,10 @@ public sealed class CostingWorker
             if (attempt.Outcome == CostBatchOutcome.Committed && rows is not null && work.Notices is null && LeftNothing(rows, item, location, position, newest))
             {
                 // The read before the batch and the batch itself say there is nothing left; reading again would only see
-                // what committed in between, and each of those has its own event still to come.
+                // what committed in between, and each of those has its own event still to come. The exception: when that
+                // event is a sender's and is skipped because another of its dependants fails (CostingService), a notice this
+                // read would have found waits for the item's next movement or a period event; cost.pending shows it, so the
+                // period does not close over it.
                 lock (_companies)
                 {
                     _caughtUp[(company, item, location)] = attempt.CommandId;
@@ -392,14 +407,7 @@ public sealed class CostingWorker
         TransientResultException.ThrowIfTransient(result);
         if (result.Committed)
         {
-            // Whoever the batch sent a notice to is not caught up any more.
-            lock (_companies)
-            {
-                foreach (var woken in result.Events.Select(e => e.Event).OfType<ICostDependants>().SelectMany(e => e.Dependants))
-                {
-                    _caughtUp.Remove((context.Company, woken.ItemNo, woken.LocationCode));
-                }
-            }
+            ForgetCaughtUp(result); // Whoever the batch sent a notice to is not caught up any more.
         }
 
         var error = result.Errors.Count > 0 ? result.Errors[0] : null;

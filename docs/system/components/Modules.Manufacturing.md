@@ -241,8 +241,8 @@ What is built of increment M2 (spec [manufacturing](../../specs/manufacturing.md
   keeps no "newest line seen" mark, because entry ids are taken at insert while postings commit concurrently, so a line
   can commit behind one already seen (E93). `period.opened` / `period.soft-closed` / `period.reopened` check every
   settled month, as before. The fixed rules' expense accounts are read for every command handled, unless the host marks its
-  passes with `BeginPass()` (#786, the demo tool): then once per company and pass, whose events are all committed before the
-  mark, and always for the three period events. On `production.order-closed` it runs the order's
+  passes with `BeginPass()` (#786, the demo tool): then once per company until the scope it returns is disposed, for events that
+  are all committed before the pass, and always for the three period events. On `production.order-closed` it runs the order's
   cost batches and then settles its variances oldest month first up to the close month (ids derived from order, month
   and fingerprint).
 - **The period-end variance pass** (#597, decision 91; spec *Amendment: month-end settlement and the WIP row*, A1).

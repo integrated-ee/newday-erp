@@ -1,3 +1,4 @@
+using System.Data.Common;
 using System.Globalization;
 using System.Net;
 using System.Net.Sockets;
@@ -97,20 +98,27 @@ public sealed class LocalTarget : DemoTarget, IAsyncDisposable
     /// each once per connection. Only here, not in the host: Npgsql has it off by default, and production is to run behind
     /// PgBouncer in transaction mode (docs/design/platform.md), where a prepared statement belongs to a server connection the
     /// client does not keep, so turning it on there is a decision of its own. This target talks to a local PostgreSQL
-    /// directly. It changes how a statement is sent, never what it answers. A connection string that turns it on itself
-    /// keeps its own numbers.
+    /// directly. It changes how a statement is sent, never what it answers. A connection string that names
+    /// <c>Max Auto Prepare</c> itself is returned as it is, so <c>Max Auto Prepare=0</c> keeps it off; one that names only
+    /// <c>Auto Prepare Min Usages</c> keeps that number.
     /// </summary>
     /// <param name="connectionString">The connection string given.</param>
     internal static string WithAutomaticPreparation(string connectionString)
     {
-        var builder = new NpgsqlConnectionStringBuilder(connectionString);
-        if (builder.MaxAutoPrepare != 0)
+        // The plain builder holds only the keywords the string has; Npgsql's answers for every keyword it knows.
+        var given = new DbConnectionStringBuilder { ConnectionString = connectionString };
+        bool Names(string keyword) => given.Keys.Cast<string>().Any(k => string.Equals(k.Replace(" ", "", StringComparison.Ordinal), keyword, StringComparison.OrdinalIgnoreCase));
+        if (Names(nameof(NpgsqlConnectionStringBuilder.MaxAutoPrepare)))
         {
             return connectionString;
         }
 
-        builder.MaxAutoPrepare = MaxAutoPrepare;
-        builder.AutoPrepareMinUsages = AutoPrepareMinUsages;
+        var builder = new NpgsqlConnectionStringBuilder(connectionString) { MaxAutoPrepare = MaxAutoPrepare };
+        if (!Names(nameof(NpgsqlConnectionStringBuilder.AutoPrepareMinUsages)))
+        {
+            builder.AutoPrepareMinUsages = AutoPrepareMinUsages;
+        }
+
         return builder.ConnectionString;
     }
 

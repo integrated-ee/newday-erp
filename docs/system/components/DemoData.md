@@ -179,7 +179,8 @@ substituted tokens (spec 1.4).
 "--ConnectionStrings:newday=…", ...], new KernelClock(clock))`, and never starts it: plans go to the host's
 `PostgresKernel` with its record sinks (the identity tables), from `--connection-string` or `NEWDAY_CONNECTION_STRING`.
 The embedded host's connections prepare statements automatically (Npgsql `Max Auto Prepare` 200 after 2 uses, #786); this
-is the demo tool's own setting, since production is to run behind PgBouncer.
+is the demo tool's own setting, since production is to run behind PgBouncer. A connection string that names
+`Max Auto Prepare` itself keeps its value, 0 (off) included.
 Before the first plan it refuses, in this order: a host that is not `localhost`, `127.0.0.1`, `::1` or a Unix socket
 (`demo.target-not-local`); `DOTNET_ENVIRONMENT` or `ASPNETCORE_ENVIRONMENT` equal to `Production`
 (`demo.production-refused`); a running server, detected by the server's subscriber leases (advisory locks of another
@@ -288,9 +289,9 @@ the extraction (`ProjectsCompanyBaselineTests`).
 - **Costing pass** (`DemoCostingPass`, 2c, decision 24): on `memory` and `local` the product's own `CostingWorker` and
   `ProductionCostingWorker` are handed the committed events of the stage's commands (read back from the log), then
   whatever their own commands commit, until a round commits nothing; the pass runs at 14:00 of the day (after setup,
-  one minute after its last plan). Each round is one `ProductionCostingWorker.BeginPass()`, and whenever the production
-  worker sent something the costing worker forgets what it left caught up (`ForgetCaughtUp()`), so the commands and their
-  order are those of workers that read each time (#786). A refused worker command stops the run with
+  one minute after its last plan). Each round is one `ProductionCostingWorker.BeginPass()` scope, and whatever the
+  production worker commits is given to the costing worker's `ForgetCaughtUp(result)`, which forgets the stock streams it
+  sent notices to, so the commands and their order are those of workers that read each time (#786). A refused worker command stops the run with
   `demo.costing-refused`. On a resumed run
   the stage's results are duplicates: their movements are handed on again (already costed, so nothing commits), their
   period events are not, so a later day's movements are not costed early. Over `api` the generator runs no worker: it

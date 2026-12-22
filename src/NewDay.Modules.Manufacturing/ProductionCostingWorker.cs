@@ -77,13 +77,31 @@ public sealed partial class ProductionCostingWorker
     private readonly SortedSet<Guid> _companies = [];
 
     /// <summary>
-    /// Starts a pass over events that are all committed already: until the next call the worker reads the fixed overhead
-    /// rules' expense accounts once per company instead of once per command handled. A host that hands on a batch calls it
-    /// before each batch; one that never calls it has them read for every command. A rule set after the read is first seen
-    /// in the next pass, as if this pass's commands, which had all committed before it, had been handled just before it was
-    /// set; settling a month later reads the whole actual overhead, their postings included (decision 83).
+    /// Starts a pass over events that are all committed already: until the returned scope is disposed the worker reads the
+    /// fixed overhead rules' expense accounts once per company instead of once per command handled. A host that hands on a
+    /// batch opens one around each batch; outside a pass they are read for every command and nothing is remembered. A rule
+    /// set after the read is first seen after the pass, as if this pass's commands, which had all committed before it, had
+    /// been handled just before it was set; settling a month later reads the whole actual overhead, their postings included
+    /// (decision 83). A second pass started before the first is disposed takes its place.
     /// </summary>
-    public void BeginPass() => _passAccounts = [];
+    /// <returns>The pass; disposing it ends it, and disposing it again, or after a later pass started, does nothing.</returns>
+    public IDisposable BeginPass()
+    {
+        var accounts = new Dictionary<Guid, string[]>();
+        _passAccounts = accounts;
+        return new Pass(this, accounts);
+    }
+
+    private sealed class Pass(ProductionCostingWorker worker, Dictionary<Guid, string[]> accounts) : IDisposable
+    {
+        public void Dispose()
+        {
+            if (ReferenceEquals(worker._passAccounts, accounts))
+            {
+                worker._passAccounts = null;
+            }
+        }
+    }
 
     /// <summary>Handles one committed event: sends production.adjust-cost for what it leaves unprocessed.</summary>
     /// <param name="recorded">The event.</param>
