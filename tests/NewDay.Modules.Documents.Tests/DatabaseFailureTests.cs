@@ -120,6 +120,26 @@ public sealed class DatabaseFailureTests
     }
 
     [Fact]
+    public async Task WL22_a_message_whose_failure_the_database_refuses_too_fails_as_soon_as_that_is_taken()
+    {
+        // [SCENARIO] WL22: a message that cannot be sent at all. The attempts it had still count.
+        var rig = await RigAsync();
+        rig.Transport.Throw = new InvalidOperationException("a bug");
+        var refuses = true;
+        var worker = new DocumentEmailWorker(new Failing(rig.Kernel, c => refuses && c is RecordEmailFailure ? EachTime() : null), rig.Kernel, rig.Transport, rig.Render.Content, Sender, Tenant);
+        var retries = new EmailRetries(Attempts);
+        var requested = rig.Request(Send());
+
+        for (var attempt = 1; attempt <= Attempts; attempt++)
+        {
+            Assert.False(retries.IsTransient(await Assert.ThrowsAnyAsync<Exception>(() => retries.HandleAsync(worker, requested, Ct))));
+        }
+
+        refuses = false;
+        Assert.Equal(EmailOutcomeKind.Failed, (await retries.HandleAsync(worker, requested, Ct)).Kind);
+    }
+
+    [Fact]
     public async Task WL23_a_nul_in_what_the_renderer_answered_stays_out_of_the_record()
     {
         // [SCENARIO] WL23: PostgreSQL cannot store one, so the failure could never be recorded.
@@ -128,7 +148,7 @@ public sealed class DatabaseFailureTests
 
         await WorkerOf(kernel, _ => null).GiveUpAsync(LoggedEvent<SalesInvoicePosted>(kernel), answer, Ct);
 
-        Assert.EndsWith("Gotenberg answered 500: �broken", StateOf(kernel, "SI-1").LastFailure!.Message, StringComparison.Ordinal);
+        Assert.EndsWith("Gotenberg answered 500: \uFFFDbroken", StateOf(kernel, "SI-1").LastFailure!.Message, StringComparison.Ordinal);
     }
 
     [Theory]
@@ -147,7 +167,19 @@ public sealed class DatabaseFailureTests
 
         var recorded = rig.MessageEvents(send.CommandId)[^1].ToString();
         Assert.DoesNotContain("\0", recorded, StringComparison.Ordinal);
-        Assert.Contains("550 � as the server says", recorded, StringComparison.Ordinal);
+        Assert.Contains("550 \uFFFD as the server says", recorded, StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public async Task WL23_a_nul_in_why_a_message_was_given_up_stays_out_of_the_record()
+    {
+        // [SCENARIO] WL23: the last failure can hold what the mail server said before the connection broke.
+        var rig = await RigAsync();
+        var send = Send();
+
+        await rig.Worker.GiveUpAsync(rig.Request(send), new EmailTransportException("421 \0 closing") { IsConnectionFailure = false }, Ct);
+
+        Assert.EndsWith("421 \uFFFD closing", Assert.IsType<EmailFailed>(rig.MessageEvents(send.CommandId)[^1]).Message, StringComparison.Ordinal);
     }
 
     private static NpgsqlException Passing(string trouble) => trouble switch

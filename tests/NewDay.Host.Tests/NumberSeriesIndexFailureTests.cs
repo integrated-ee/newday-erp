@@ -67,6 +67,37 @@ public sealed class NumberSeriesIndexFailureTests(Postgres postgres) : IClassFix
         await UntilIndexedAsync(KernelOf(next), alfa);
     }
 
+    [Fact]
+    public async Task WL19_an_event_whose_command_cannot_be_read_holds_up_no_other_company()
+    {
+        // [SCENARIO] WL19: the worker learns the tenant from the stored command, before it looks at the company.
+        var (alfa, beeta) = (Guid.NewGuid(), Guid.NewGuid());
+        var connection = await postgres.CreateDatabaseAsync();
+        await using (var bare = await PostgresKernel.CreateAsync(connection, [new FinanceModule()], new PostgresKernelOptions(), Ct))
+        {
+            await CreateAsync(bare, alfa);
+        }
+
+        await using (var source = NpgsqlDataSource.Create(connection))
+        await using (var damage = source.CreateCommand(
+            """
+            ALTER TABLE audit_record DISABLE TRIGGER USER;
+            UPDATE audit_record SET actor = '[]';
+            ALTER TABLE audit_record ENABLE TRIGGER USER;
+            """))
+        {
+            await damage.ExecuteNonQueryAsync(Ct);
+        }
+
+        var logs = new CapturedLogs();
+        await using var host = await StartAsync(connection, new Fails((_, _) => null), logs);
+        await CreateAsync(KernelOf(host), beeta);
+
+        await UntilIndexedAsync(KernelOf(host), beeta);
+        await UntilAsync(() => IsAtTheEndOfTheLogAsync(connection), "the subscriber past the last event");
+        Assert.Contains(logs.Messages, m => IsErrorAbout(m, alfa) && m.Contains("is skipped", StringComparison.Ordinal));
+    }
+
     [Theory]
     [InlineData(false, new[] { 0, 1, 2, 0, 0 })]
     [InlineData(true, new[] { 0, 0, 0, 1, 2 })]

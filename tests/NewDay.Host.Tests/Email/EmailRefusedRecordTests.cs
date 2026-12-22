@@ -59,8 +59,10 @@ public sealed class EmailRefusedRecordTests(Postgres postgres) : IClassFixture<P
         await SendAsync(kernel, first, "first@acme.ee");
         await SendAsync(kernel, second, "second@acme.ee");
 
-        // The log goes on: the clock stands still, so the first message is not tried again before the second one has its turn.
+        // The log goes on. The first message waits for its time, and the clock stands still.
         await UntilAsync(async () => await StatusAsync(kernel, second) == EmailStatus.Sent, "the second message sent");
+        await Task.Delay(TimeSpan.FromSeconds(1), Ct); // time for a worker that tries again at once to show it
+        Assert.Equal(1, database.Refused);
         Assert.Equal(EmailStatus.Requested, await StatusAsync(kernel, first));
         Assert.Contains(logs.Messages, m => m.StartsWith("[Error ", StringComparison.Ordinal) && m.Contains($"Email: {first:D} failed", StringComparison.Ordinal));
 
