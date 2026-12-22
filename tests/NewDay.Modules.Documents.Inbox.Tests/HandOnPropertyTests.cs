@@ -1,6 +1,7 @@
 using CsCheck;
 using NewDay.Kernel;
 using NewDay.Kernel.Testing;
+using NewDay.Kernel.Tests.PersonOnly;
 using NewDay.Localization.EU;
 using NewDay.Modules.Banking;
 using NewDay.Modules.EInvoicing;
@@ -75,8 +76,9 @@ public sealed class HandOnPropertyTests
             _ => file % 2 == 0 ? new ConfirmBankImport(Id(), ItemAt(3)) : new RejectBankImport(Id(), ItemAt(file < 3 ? 3 : 4), "not ours"),
         };
 
-        // A person's command may be refused (an item already new, no proposal yet): that is part of the sequence.
-        Exec(rig.Kernel, Person, command);
+        // A person's command may be refused (an item already new, no proposal yet): that is part of the sequence. The
+        // person is signed in, or no import could ever be confirmed (#859).
+        Exec(rig.Kernel, SignedInPerson, command);
     }
 
     private static void AssertHandedOnAtMostOnce(HandOnRig rig)
@@ -241,8 +243,10 @@ public sealed class HandOnPropertyTests
     public void The_hand_on_commands_simulate_as_they_commit_refuse_without_writing_and_replay()
     {
         // [INVARIANT] Simulate equals commit; a refusal changes nothing; replay; one audit record per committed step;
-        // and at the command level, too, an item gets at most one e-invoice and one proposal, each completing it.
-        KernelProperties.Check(
+        // and at the command level, too, an item gets at most one e-invoice and one proposal, each completing it. As a
+        // person signed in, or no import could ever be confirmed (#859).
+        SignedInProperties.AssertCanCommit(KernelWithItems, ProposeCommand(3, Guid.NewGuid()), new ConfirmBankImport(Guid.NewGuid(), ItemAt(3)));
+        SignedInProperties.Check(
             KernelWithItems,
             Commands(),
             kernel =>

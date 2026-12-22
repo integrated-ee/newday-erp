@@ -45,7 +45,7 @@ public sealed class BankRuleHandOnTests
         var outcome = await rig.BankAsync(await rig.MailAsync(S1, "statement.xml"));
         Assert.Equal(InboxHandOnOutcomeKind.Proposed, outcome.Kind);
 
-        var confirmed = Ok(rig.Kernel, Person, new ConfirmBankImport(Id(), ItemOf(S1)));
+        var confirmed = Ok(rig.Kernel, SignedInPerson, new ConfirmBankImport(Id(), ItemOf(S1)));
 
         var entry = Assert.Single(confirmed.Events.Select(e => e.Event).OfType<BankEntryImported>());
         Assert.Equal(
@@ -98,7 +98,7 @@ public sealed class BankRuleHandOnTests
         Assert.Equal(InboxHandOnOutcomeKind.Proposed, (await rig.BankAsync(await rig.MailAsync(S1, "statement.xml"))).Kind);
         Given(rig.Kernel, Person, new SetRuleBinding(Id(), Slot, BankRuleToys.Throws));
 
-        var result = rig.Kernel.Execute(Person, CommandPlan.Of(new ConfirmBankImport(Id(), ItemOf(S1))));
+        var result = rig.Kernel.Execute(SignedInPerson, CommandPlan.Of(new ConfirmBankImport(Id(), ItemOf(S1))));
 
         Assert.False(result.Committed);
         Assert.Contains(result.Errors, e => e.Code == KernelErrorCodes.RuleProviderFailed && e.Field is null);
