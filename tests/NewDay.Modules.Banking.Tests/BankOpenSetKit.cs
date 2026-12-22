@@ -135,7 +135,11 @@ public static class BankOpenSetKit
         .Select(s => new { Key = s.Key.ToString(), s.Value.Version, s.Value.State })
         .ToArray());
 
-    /// <summary>(key, version) of every open-set row: what must not move when no entry enters or leaves the set (ADR 0045, no key without a change).</summary>
+    /// <summary>
+    /// (key, version) of every open-set row: what must not move when no entry enters or leaves the set. The key comes from
+    /// the entry's stream and the event (ADR 0017), and an event that cannot move an entry gives none. The one exception is
+    /// the void of a duplicate entry: the event does not say the entry was never open, so it keys the row without changing it.
+    /// </summary>
     public static string RowVersions(IReadOnlyDictionary<StreamId, StreamSnapshot> streams) => Json(streams
         .Where(s => s.Key.Category == BankOpenEntries.Category)
         .OrderBy(s => s.Key.ToString(), StringComparer.Ordinal)

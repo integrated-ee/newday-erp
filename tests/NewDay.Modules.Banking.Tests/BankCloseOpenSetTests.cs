@@ -10,8 +10,8 @@ namespace NewDay.Modules.Banking.Tests;
 
 /// <summary>
 /// #773, the bank half: the period-close warning <c>bank-entry.not-cleared</c> (spec bank-web BW70-BW73) reads an open set
-/// of the entries that are neither matched nor posted (<see cref="BankOpenEntries"/>, a state-aware synchronous
-/// projection, ADR 0045) instead of every entry booked in the period. The warning itself does not change: the same
+/// of the entries that are neither matched nor posted (<see cref="BankOpenEntries"/>, a synchronous projection keyed by
+/// the entry's stream and the event, ADR 0017) instead of every entry booked in the period. The warning itself does not change: the same
 /// text, args and suggestion, also while entries leave the open set and come back (matched then unmatched, posted then
 /// reversed, voided then imported again). What changes is what the close reads: no entry that is not open, and a
 /// footprint that does not grow with the cleared entries of the period. In memory; PostgreSQL in
@@ -279,9 +279,9 @@ public sealed class BankCloseOpenSetTests
     [Fact]
     public void An_event_that_keeps_every_entry_where_it_was_writes_no_open_set_row()
     {
-        // [INVARIANT] ADR 0045, no key without a change: a rejected proposal and a payment recorded without an entry move
-        // no entry in or out of the open set, so they leave every open-set row at its version. A posting takes an entry
-        // out, so it rewrites a row.
+        // [INVARIANT] No key without a change (the key is ADR 0017's, from the entry's stream and the event): a rejected
+        // proposal and a payment recorded without an entry move no entry in or out of the open set, so they leave every
+        // open-set row at its version. A posting takes an entry out, so it rewrites a row.
         var kernel = WithS1();
         var before = RowVersions(kernel.Streams());
         Assert.NotEqual("[]", before);
