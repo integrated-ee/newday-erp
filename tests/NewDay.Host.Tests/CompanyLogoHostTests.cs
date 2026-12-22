@@ -794,7 +794,7 @@ public sealed class CompanyLogoHostTests(Postgres postgres) : IClassFixture<Post
         await GivenAsync(s.Kernel, CompanyB, CompanyPlan(CompanyB, "Beta OÜ", "87654321"));
         var logo = await WaitingUploadAsync(s, P1);
         var approver = await AdminApproverAsync(s);
-        var other = await ProposedAsync(s, "customer.create", Customer(Guid.NewGuid(), "Waiting OÜ", "10000002"));
+        var other = await ProposedAsync(s, "customer.update", new NewDay.Modules.Sales.UpdateCustomer(Guid.NewGuid(), Acme, Name: "Acme Grupp OÜ"));
 
         var answers = new List<string>();
         foreach (var (approval, company) in new[] { (Guid.NewGuid(), Demo), (logo, CompanyB), (other, Demo) })
