@@ -71,12 +71,14 @@ tools/remote-test.sh <branch> none --web     # only the web build, unit tests, m
 
 It starts `.github/workflows/ci.yml` by hand on the branch (`gh workflow run ci.yml --ref <branch> -f projects=...
 -f filter=... -f web=true` does the same without waiting). Each test project runs in a job of its own: built in
-Release with warnings as errors with the .NET SDK band the team builds with (10.0.1xx), tested with the trx logger,
-PostgreSQL in Docker on the runner. With no project named, every test project of every solution runs (NewDay.slnx and
-the spikes), with a job that builds every solution and runs the vulnerable-package, system reference and third-party
-notices checks. The script prints a line per job, the failed tests of a failed test job (from the `summary.txt` it
-uploads beside its `.trx`) and the end of the log of any other failed job, and exits 1 when anything failed. A job
-that ran no test fails (#455), so `--filter` needs named projects: a named project in which the filter selects no test
+Release with warnings as errors with a pinned .NET SDK (10.0.116, raised on purpose), tested with the trx logger,
+PostgreSQL in Docker on the runner. The NewDay.Localization.EE.Tests job downloads the official e-arve 1.2 XSD, checked
+by its SHA-256 and never committed, so the schema tests run (#339). With no project named, every test project of every
+solution runs (NewDay.slnx and the spikes; the run fails if a project named `*.Tests` is left out), with a job that
+builds every solution and runs the vulnerable-package, system reference and third-party notices checks. The script
+prints a line per job, the failed tests of a failed test job (from the `summary.txt` it uploads beside its `.trx`) and
+the end of the log of any other failed job, and exits 1 when anything failed. A job that ran no test (#455) or skipped
+a PostgreSQL test fails, so `--filter` needs named projects: a named project in which the filter selects no test
 fails. A run of every project takes about 16 minutes, none of it on this machine. The run tests the branch's head on
 GitHub with the branch's own `ci.yml`, and posts no commit status: the merge gate still takes local CI.
 

@@ -178,10 +178,13 @@ Once a day, as a comment on the pinned "Digest" issue:
 
 ## CI
 
-`.github/workflows/ci.yml` runs on every PR and on `main`: build and test every solution
-(Testcontainers runs on the Linux runner), and fail on high or critical vulnerable packages.
-Docs-only changes skip it. A newer push cancels the older run. Long load tests are run on demand
-or nightly, never per PR.
+`.github/workflows/ci.yml` runs only by hand (GitHub Actions stopped running on PRs and `main` on
+2 Dec 2026), on GitHub's standard runners, which are free for the public repository (Villem, 22 Dec
+2026). `tools/remote-test.sh <branch> [<test project>...] [--filter <expr>] [--web]` starts it on a
+pushed branch, waits and prints what failed ([developing.md](developing.md#tests-on-githubs-runners)).
+With no project named it builds and tests every solution, one job per test project (Testcontainers
+runs on the Linux runner), and fails on high or critical vulnerable packages; a job that ran no test
+fails (#455). It posts no commit status. Long load tests are run on demand or nightly, never per PR.
 
 GitHub's free plan has no branch protection for private repositories, so
 `tools/merge-when-green.sh` is the gate: it refuses protected paths without `villem-approved`,
