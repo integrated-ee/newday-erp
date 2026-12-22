@@ -1868,7 +1868,7 @@ export interface components {
              * Kind
              * @enum {unknown}
              */
-            kind: "statement" | "gl-detail" | "aged-receivables" | "aged-payables";
+            kind: "statement" | "gl-detail" | "aged-receivables" | "aged-payables" | "vat-reconciliation";
             /** Code */
             code: string | null;
             /** Name */

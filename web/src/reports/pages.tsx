@@ -107,3 +107,9 @@ export function AgedReportPage(): React.JSX.Element {
   if (kind !== 'receivables' && kind !== 'payables') return <ReportNotFound />;
   return <AgedReport key={kind} kind={kind} client={client} />;
 }
+
+/** `/reports/vat-reconciliation`: the VAT reconciliation across periods (spec standard-reports SR70-SR73, #95). */
+export function VatReconciliationReportPage(): React.JSX.Element {
+  // Stub: nothing is shown and nothing is asked until increment G is built.
+  return <></>;
+}

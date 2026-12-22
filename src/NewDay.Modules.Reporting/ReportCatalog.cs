@@ -14,6 +14,9 @@ public enum ReportCatalogKind
 
     /// <summary>Aged payables (<c>/reports/aged/payables</c>).</summary>
     AgedPayables,
+
+    /// <summary>The VAT reconciliation across periods (<c>/reports/vat-reconciliation</c>), with the tax returns module.</summary>
+    VatReconciliation,
 }
 
 /// <summary>Which parameters a report asks for (RN1, RN2).</summary>

@@ -1,5 +1,6 @@
 import type { Locale } from '../contracts/types';
 import type { AgedReport, GlDetailAccount, ReportResult } from '../api/reports';
+import type { VatReconciliationReport } from '../api/vatReconciliation';
 import { MESSAGES } from '../i18n/messages';
 import { agedColumnCaptions, columnCaption, rowCaption } from './captions';
 
@@ -91,6 +92,11 @@ export function agedCsv(report: AgedReport, locale: Locale): string {
   const lines = report.parties.map((p): Field[] => [p.name, ...p.amounts.map((a) => csvAmount(a, locale)), csvAmount(p.total, locale)]);
   lines.push([m['reports.total'], ...report.totals.map((a) => csvAmount(a, locale)), csvAmount(report.total, locale)]);
   return file([header, ...lines], locale);
+}
+
+/** The file of the VAT reconciliation (spec standard-reports SR117, SRG10). */
+export function vatReconciliationCsv(_report: VatReconciliationReport, _locale: Locale): string {
+  throw new Error('Not implemented (#95, increment G).');
 }
 
 /** The download's file name: `TB-2026-03-01-2026-03-31.csv`, `gl-detail-….csv`, `aged-receivables-2026-11-30.csv`. */

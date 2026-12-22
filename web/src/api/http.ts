@@ -42,6 +42,7 @@ import {
 } from './reports';
 import { adaptKeyFigures, KeyFiguresRequestError, type KeyFigures, type KeyFiguresClient } from './keyFigures';
 import { adaptTaxPeriodDetail, adaptTaxPeriodList, VatReturnsRequestError, type TaxPeriodDetail, type TaxPeriodSummary, type VatReturnsClient } from './vatReturns';
+import type { VatReconciliationClient, VatReconciliationParams, VatReconciliationReport } from './vatReconciliation';
 import { serializeCommand, serializeExplainRequest } from './serialize';
 import { adaptSystemModules, type SystemClient, type SystemModules } from './system';
 
@@ -102,7 +103,7 @@ function changesContracts(command: string): boolean {
 }
 
 /** The ApiClient over HTTP. Routes: see docs/adr/0004-web-ui-shell.md. */
-export class HttpApiClient implements ApiClient, DocumentsClient, ReportsClient, BankClient, DownloadClient, VatReturnsClient, AnnualReportsClient, KeyFiguresClient, SystemClient, PlanClient {
+export class HttpApiClient implements ApiClient, DocumentsClient, ReportsClient, BankClient, DownloadClient, VatReturnsClient, VatReconciliationClient, AnnualReportsClient, KeyFiguresClient, SystemClient, PlanClient {
   private catalog: ContractCatalog | undefined;
   private readonly fetchImpl: typeof fetch;
 
@@ -450,6 +451,11 @@ export class HttpApiClient implements ApiClient, DocumentsClient, ReportsClient,
   /** GET /vat/periods/{returnCode}/{periodStart} (spec vat-returns-web VR52). */
   getTaxPeriod(returnCode: string, periodStart: string, companyId: string, signal?: AbortSignal): Promise<TaxPeriodDetail> {
     return this.vatRead(`/vat/periods/${encodeURIComponent(returnCode)}/${encodeURIComponent(periodStart)}`, adaptTaxPeriodDetail, companyId, signal);
+  }
+
+  /** GET /vat/reconciliation/{returnCode}?from&to (spec standard-reports section 5, #95). */
+  vatReconciliation(_returnCode: string, _params: VatReconciliationParams, _companyId: string, _signal?: AbortSignal): Promise<VatReconciliationReport> {
+    return Promise.reject(new Error('Not implemented (#95, increment G).'));
   }
 
   // ---- The annual report (spec annual-report section 7, #89; the reporting routes GET /annual-reports...) ----
