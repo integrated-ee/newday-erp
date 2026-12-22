@@ -33,7 +33,9 @@ echo "fake gh: no answer for: $all" >&2
 exit 9
 EOF
 printf '#!/usr/bin/env bash\necho "$1" >> "$FAKE/sleeps"\n' > "$FAKE/bin/sleep"
-chmod +x "$FAKE/bin/gh" "$FAKE/bin/sleep"
+# grep is the real one, but cannot count while $FAKE/no-count exists (a here-string that a full disk has no room for).
+printf '#!/usr/bin/env bash\nif [ -e "$FAKE/no-count" ] && [ "$1" = -c ]; then exit 1; fi\nexec %s "$@"\n' "$(command -v grep)" > "$FAKE/bin/grep"
+chmod +x "$FAKE/bin/gh" "$FAKE/bin/sleep" "$FAKE/bin/grep"
 export PATH="$FAKE/bin:$PATH"
 # case_start <seconds until the reset, or 0 when no budget is empty>: a new case; its answers come from stdin.
 case_start() {
@@ -149,6 +151,7 @@ remote_fails "a job that failed although its tests passed" SUCCESS FAILURE passe
 remote_fails "a job that passed although its summary says failed" SUCCESS SUCCESS failed
 remote_fails "a test job without a summary" SUCCESS SUCCESS none
 remote_fails "a run with more jobs than were read" SUCCESS SUCCESS passed 101
+remote_fails "a run whose number of jobs is no number" SUCCESS SUCCESS passed none
 
 case_start 300 < <(remote_answers SUCCESS SUCCESS passed)
 run bash "$tools/remote-test.sh" odd
@@ -339,6 +342,18 @@ gate 0 passes tests/Approved.cs
 refuses "a changed approved test without the label is refused" "changes approved tests"
 gate 0 passes tests/New.cs
 merges "a new test needs no label"
+
+gate 0 passes docs/specs/new.md
+touch "$FAKE/no-count"
+refuses "a list of files that cannot be read is no list without protected paths" "could not be read"
+rm "$FAKE/no-count"
+
+# The gate itself must be main's (#459).
+gate 0 passes
+echo "# changed" >> tools/merge-when-green.sh
+refuses "a changed copy of the gate refuses to run" "is not origin/main's"
+check "gate: before it asks GitHub anything" calls 0 ""
+git checkout -q -- tools/merge-when-green.sh
 
 # Lists of more than 64 KB, what matters first (a pipe into grep -q would lose it).
 many() { local i; mkdir -p zz/a-folder-with-a-long-name; for i in $(seq 1 3000); do : > "zz/a-folder-with-a-long-name/file-number-$i.md"; done; }

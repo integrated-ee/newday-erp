@@ -198,8 +198,8 @@ own_ok "skipped tests are not tests that ran: a whole project of them fails" "$c
 own_code A.Tests.One Passed A.Tests.NotTwo Passed
 own_ok "a changed file of which no test ran fails the stage and is named" "$code $(tail -1 "$tmp/out")" "1 Changed test files of which no test ran: tests/A.Tests/Two.cs"
 own_code A.Tests.One Passed A.Tests.Two NotExecuted
-own_ok "a file whose tests are all skipped by design passes" "$code" 0
-own_ok "and the log says so" "$(grep -c '^tests/A.Tests/Two.cs: every test is skipped by design$' "$tmp/out")" 1
+own_ok "a file of which every test was skipped passes" "$code" 0
+own_ok "and the log says so" "$(grep -c '^tests/A.Tests/Two.cs: every test was skipped$' "$tmp/out")" 1
 
 # Docker is asked before the build.
 mode=" fast"

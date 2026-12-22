@@ -80,6 +80,16 @@ may_post_kept() {
     END { exit no }' <<< "$1"
 }
 
+# count_of <list> <grep argument>...: how many lines of the list match. It fails when they could not be counted, for example
+# on a full disk (bash writes a here-string to a file): that must stop the gate, never read as "none".
+count_of() {
+  local list=$1 n
+  shift
+  n=$(grep -c "$@" <<< "$list" || true)
+  [ -n "$n" ] || { echo "The changed files of #$pr could not be read; not merging." >&2; return 1; }
+  echo "$n"
+}
+
 for attempt in 1 2 3; do
   git fetch -q origin main
   main_sha=$(git rev-parse origin/main)
@@ -99,14 +109,16 @@ for attempt in 1 2 3; do
   # Paths are printed as they are (core.quotePath=false); a path git still quotes (a quote, backslash, tab or newline
   # in its name) cannot be matched reliably, so such a PR is refused.
   files=$(git -c core.quotePath=false diff --name-only --no-renames "$main_sha...$head_sha")
-  # The list goes to grep as a here-string, never through a pipe: grep -q stops at the first match, and with a list of more
+  # The list goes to grep as a here-string, never through a pipe to grep -q: that stops at the first match, and with a list of more
   # than about 64 KB the writer then fails, which pipefail would turn into "no match" (review of #970).
-  if grep -q '^"' <<< "$files"; then
+  quoted=$(count_of "$files" '^"')
+  if [ "$quoted" -gt 0 ]; then
     echo "#$pr changes a file whose name has a quote, backslash, tab or newline; the gate cannot check it. Rename it." >&2
     exit 2
   fi
   labels=$(gh_wait 30 pr view "$pr" -R "$repo" --json labels --jq '.labels[].name')
-  if grep -qE "$protected" <<< "$files" && ! grep -qx 'villem-approved' <<< "$labels"; then
+  guarded=$(count_of "$files" -E "$protected")
+  if [ "$guarded" -gt 0 ] && ! grep -qx 'villem-approved' <<< "$labels"; then
     echo "#$pr changes protected paths (specs, design doc, CLAUDE.md, agents, CI, this gate) and needs the villem-approved label." >&2
     gh pr edit "$pr" -R "$repo" --add-label needs-villem >/dev/null || echo "The label needs-villem could not be added to #$pr." >&2
     exit 2
@@ -115,9 +127,9 @@ for attempt in 1 2 3; do
   # already on main (outside spikes/) needs Villem's label, so code is never "fixed" by editing tests.
   changed_tests=""
   while IFS= read -r f; do
-    [ -n "$f" ] || continue
+    case "$f" in spikes/*) continue ;; tests/*|*/tests/*) ;; *) continue ;; esac
     if git cat-file -e "$main_sha:$f" 2>/dev/null; then changed_tests="$changed_tests $f"; fi
-  done < <(grep -E '(^|/)tests/' <<< "$files" | grep -v '^spikes/' || true)
+  done <<< "$files" || { echo "The changed files of #$pr could not be read; not merging." >&2; exit 1; }
   if [ -n "$changed_tests" ] && ! grep -qx 'villem-approved' <<< "$labels"; then
     echo "#$pr changes approved tests:$changed_tests — needs the villem-approved label." >&2
     gh pr edit "$pr" -R "$repo" --add-label needs-villem >/dev/null || echo "The label needs-villem could not be added to #$pr." >&2
@@ -136,7 +148,8 @@ for attempt in 1 2 3; do
     [ "$(sed -n 1p "$HOME/.newday-ci/unposted/$head_sha.local-ci" 2>/dev/null)" = failure ] || return 1
     echo "The full local CI failed on #$pr ($head_sha), a result not yet on GitHub; not merging. Log: ~/.newday-ci/$head_sha.log" >&2
   }
-  if grep -qvE '^docs/|\.md$' <<< "$files"; then
+  code_files=$(count_of "$files" -vE '^docs/|\.md$')
+  if [ "$code_files" -gt 0 ]; then
     if kept_failure; then exit 1; fi
     # CI runs locally (tools/local-ci.sh; Villem, 2 Dec 2026: no GitHub Actions during development).
     # The head commit needs a `local-ci-fast` or `local-ci` success status (Villem, 3 Dec 2026, #422: the PR

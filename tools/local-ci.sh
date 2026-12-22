@@ -684,7 +684,7 @@ test_demo_api() {
   [ -z "$missing" ] || { echo "Demo API classes that ran no test (renamed?):$missing"; return 1; }
 }
 # The changed tests that need PostgreSQL (#965), one project after the other. A project that runs whole must have run a
-# test (a skipped one does not count), and so must every changed test file, unless all its tests are skipped by design.
+# test (a skipped one does not count), and so must every changed test file, unless every test of it was skipped.
 test_own_postgres() {
   unset NEWDAY_SKIP_POSTGRES_TESTS
   local p classes c n=0 expr results
@@ -720,7 +720,7 @@ own_files_ran() { # <test project> <folder of its result file> <whole, or its cl
         { name = $1; sub(/^.*\./, "", name); sub(/\+.*/, "", name); for (i = 1; i <= n; i++) if (name == c[i]) { ran += $2; skipped += $3 } }
         END { print ran ? "ran" : skipped ? "skipped" : "missing" }' <<< "$ran")" in
       ran) ;;
-      skipped) echo "$f: every test is skipped by design" ;;
+      skipped) echo "$f: every test was skipped" ;;
       *) missing="$missing $f" ;;
     esac
   done < "$runs/fast-own-files"
@@ -829,13 +829,14 @@ count_tests() {
   fi
 }
 
-exec 3>&2 # the terminal, for what must be seen there and not only in the log
 if [ "$fast" -eq 1 ]; then
+  exec 3>&2 # the terminal, for what check_docker says there; closed after it, so that no build server keeps it open
   {
     run_stage "solutions" check_solutions
     run_stage "system docs" system_docs
     fast_select
     if [ "$fast_postgres" -eq 1 ] || [ "$fast_demo_api" -eq 1 ] || [ -s "$runs/fast-own-postgres" ]; then run_stage "docker" check_docker; fi
+    exec 3>&-
     [ "$fast_web" -eq 0 ] || start_stage web-deps "npm ci" web_fast_deps
     run_stage "build" build_main
     run_stage "third-party notices" third_party_notices

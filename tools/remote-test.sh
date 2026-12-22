@@ -152,8 +152,8 @@ main() {
     if read_run; then
       misses=0
       IFS=$'\t' read -r status conclusion run_sha listed < "$tmp/run"
-      if [ "$listed" -ne "$(($(wc -l < "$tmp/run") - 1))" ]; then
-        echo "remote-test: FAILED: run $run_id has $listed jobs, more than can be read at once: $url" >&2
+      if ! [[ "$listed" =~ ^[0-9]+$ ]] || [ "$listed" -ne "$(($(wc -l < "$tmp/run") - 1))" ]; then
+        echo "remote-test: FAILED: run $run_id has '$listed' jobs, not the number that was read: $url" >&2
         exit 1
       fi
       read -r total finished failing queued <<< "$(tail -n +2 "$tmp/run" | awk -F '\t' '{ n++ } $2 == "COMPLETED" { c++ }
