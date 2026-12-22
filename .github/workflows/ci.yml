@@ -240,9 +240,10 @@ jobs:
               counters = summary.find(f"{ns}Counters")
               for key in ("executed", "passed", "failed"):
                   counts[key] += int(counters.get(key, "0"))
-              for info in summary.iter(f"{ns}RunInfo"):
-                  if info.get("outcome") == "Error":
-                      run_errors.append(" ".join((info.findtext(f"{ns}Text") or "").split())[:300])
+              for info in summary.iter(f"{ns}RunInfo"):  # xUnit also writes an Error line ending [FAIL] per failed test
+                  text = " ".join((info.findtext(f"{ns}Text") or "").split())
+                  if info.get("outcome") == "Error" and not text.endswith("[FAIL]"):
+                      run_errors.append(text[:300])
               for result in root.iter(f"{ns}UnitTestResult"):
                   outcome = result.get("outcome")
                   message = result.findtext(f"{ns}Output/{ns}ErrorInfo/{ns}Message") or ""
