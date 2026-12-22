@@ -180,7 +180,11 @@ public static class EArveFixtures
         new EInvoiceTotals(350.00m, 0m, 0m, 350.00m, 84.00m, null, 434.00m, 0m, 0m, 434.00m),
         []);
 
-    /// <summary>SC-1's model (spec N8): positive amounts, SI-1 as preceding invoice.</summary>
+    /// <summary>
+    /// SC-1's model (spec N8): positive amounts, SI-1 as preceding invoice, and the seller's account like SI-1's
+    /// (e-invoice-channel-seams decision 30, #339: a credit note carries the seller's accounts, so <c>PayToAccount</c> is
+    /// always written).
+    /// </summary>
     public static EInvoice Sc1Model() => Si1Model() with
     {
         Kind = EInvoiceKind.CreditNote,
@@ -189,7 +193,6 @@ public static class EArveFixtures
         DueDate = null,
         PaymentReference = null,
         PrecedingInvoice = new EInvoicePrecedingInvoice("SI-1", new DateOnly(2026, 11, 5)),
-        PaymentAccounts = [],
     };
 
     private static readonly (string Code, decimal Rate)[] VatCategories = [("S", 24m), ("S", 13m), ("S", 9m), ("Z", 0m), ("E", 0m), ("O", 0m)];
