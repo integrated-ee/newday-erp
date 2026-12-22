@@ -160,26 +160,30 @@ public sealed class PurchasePropertyTests
 
     private static readonly VendorBankAccount[] Accounts3 = [new(IbanA), new(IbanB), new(IbanForeign)];
 
-    private static readonly CommandContext[] Actors = [TestContexts.Default, TestContexts.AgentForUser, As(ActorKind.System)];
+    /// <summary>Four people signed in a minute before the step (a change needs several), one whose sign-in time is not known, an agent and the system.</summary>
+    private static readonly Func<CommandContext>[] Actors =
+        [() => FourEyes.P, () => FourEyes.Q, () => FourEyes.R, () => FourEyes.S, () => TestContexts.Default, () => TestContexts.AgentForUser, () => As(ActorKind.System)];
 
     private static readonly Gen<IReadOnlyList<VendorBankAccount>> AccountList =
         Gen.Int[0, 7].Select(mask => (IReadOnlyList<VendorBankAccount>)[.. Accounts3.Where((_, i) => (mask & (1 << i)) != 0)]);
 
     /// <summary>A vendor command and the actor running it.</summary>
-    private sealed record VendorStep(CommandContext Context, Command Command);
+    private sealed record VendorStep(Func<CommandContext> Actor, Command Command);
 
+    /// <summary>Mostly callbacks and confirmations of the current version, so that changes take effect in many runs.</summary>
     private static readonly Gen<VendorStep> VendorSteps = Gen.Select(
         Gen.OneOf(Actors),
-        Gen.Int[0, 5],
+        Gen.Frequency((5, Gen.Int[0, 4]), (3, Gen.Const(5)), (4, Gen.Const(6))),
         AccountList,
         Gen.Int[1, 12],
-        (context, kind, accounts, version) => new VendorStep(context, kind switch
+        (actor, kind, accounts, version) => new VendorStep(actor, kind switch
         {
             0 => new RequestVendorBankAccountChange(Guid.NewGuid(), VendorV, accounts),
             1 => new ConfirmVendorBankAccountChange(Guid.NewGuid(), VendorV, version),
             2 => new RejectVendorBankAccountChange(Guid.NewGuid(), VendorV),
             3 => new UpdateVendor(Guid.NewGuid(), VendorV, Name: FormattableString.Invariant($"Vendor {version}")),
             4 => new RestoreVendorVersion(Guid.NewGuid(), VendorV, version),
+            5 => FourEyes.Callback(-1), // replaced below by a callback about the current version
             _ => new ConfirmVendorBankAccountChange(Guid.NewGuid(), VendorV, -1), // replaced below by a confirm of the current version
         }));
 
@@ -188,19 +192,27 @@ public sealed class PurchasePropertyTests
     {
         // [SCENARIO] #60 done-when, as a property: whatever people, agents and the system run in whatever order, every
         // saved version whose bank accounts in effect differ from the version before was saved by
-        // vendor.confirm-bank-account-change run by a person, and it took exactly the list that was pending.
+        // vendor.confirm-bank-account-change run by a person signed in, and it took exactly the list that was pending.
+        var confirmed = 0;
         VendorSteps.Array[1, 20].Sample(
             steps =>
             {
+                // A is requested and the callback phone is on file, so a callback and a confirmation are enough.
                 var kernel = NewKernel(null, NewVendor(bankAccounts: [new VendorBankAccount(IbanA)]));
+                Run(kernel, FourEyes.S, new SetVendorCallbackPhone(Id(), VendorV, FourEyes.PhoneAsTyped));
                 var byCommand = new Dictionary<Guid, (CommandContext Context, Command Command)>();
                 foreach (var step in steps)
                 {
-                    var command = step.Command is ConfirmVendorBankAccountChange { ExpectedVersion: -1 } confirm
-                        ? confirm with { ExpectedVersion = kernel.State<VendorState>(PurchaseStreams.Vendor(Company, VendorV))!.Version }
-                        : step.Command;
-                    byCommand[command.CommandId] = (step.Context, command);
-                    _ = kernel.Execute(step.Context, CommandPlan.Of(command));
+                    var current = kernel.State<VendorState>(PurchaseStreams.Vendor(Company, VendorV))!.Version;
+                    var command = step.Command switch
+                    {
+                        RecordVendorBankAccountCallback callback => callback with { ExpectedVersion = current },
+                        ConfirmVendorBankAccountChange { ExpectedVersion: -1 } confirm => confirm with { ExpectedVersion = current },
+                        _ => step.Command,
+                    };
+                    var context = step.Actor();
+                    byCommand[command.CommandId] = (context, command);
+                    _ = kernel.Execute(context, CommandPlan.Of(command));
                 }
 
                 var versions = kernel.RecordVersions
@@ -221,12 +233,16 @@ public sealed class PurchasePropertyTests
                     var (context, command) = byCommand[versions[i].CommandId];
                     Assert.IsType<ConfirmVendorBankAccountChange>(command);
                     Assert.Equal(ActorKind.Person, context.Actor.Kind);
+                    Assert.NotNull(context.SignedInAt);
                     Assert.Equal(Json(before.PendingBankAccounts), Json(after.BankAccounts));
                     Assert.Null(after.PendingBankAccounts);
+                    confirmed++;
                 }
             },
             iter: 100,
             threads: 1);
+
+        Assert.True(confirmed > 0, "Some change must take effect, or the property proves nothing (#886).");
     }
 
     private static void AssertGapless(InMemoryKernel kernel, string prefix, string series, int documents)
