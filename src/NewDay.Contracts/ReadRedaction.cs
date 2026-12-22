@@ -1,6 +1,7 @@
 using System.Collections;
 using System.Collections.Concurrent;
 using System.Reflection;
+using System.Text.Json;
 using System.Text.Json.Nodes;
 using System.Text.Json.Serialization.Metadata;
 using NewDay.Kernel;
@@ -15,6 +16,15 @@ namespace NewDay.Contracts;
 public static class ReadRedaction
 {
     private static readonly ConcurrentDictionary<Type, Shape> Shapes = new();
+
+    /// <summary>
+    /// How a stored command is read to see that its type describes it: as the kernel reads it when it runs, but a null is no text, so
+    /// one that the type does not allow (a redacted member, say) changes nothing.
+    /// </summary>
+    private static readonly JsonSerializerOptions StoredInput = Reading(whole: true);
+
+    /// <summary>As <see cref="StoredInput"/>, for the arguments of a schedule's step: they leave out the command id and what the schedule fills in.</summary>
+    private static readonly JsonSerializerOptions StoredArguments = Reading(whole: false);
 
     /// <summary>The JSON paths of the type's untrusted members (e.g. <c>lines[].remittanceText</c>); cached and pure.</summary>
     /// <param name="type">The answer's CLR type.</param>
@@ -45,9 +55,10 @@ public static class ReadRedaction
     public static IReadOnlyList<string> Apply(JsonNode answer, Type type) => Apply(answer, type, commandType: null);
 
     /// <summary>
-    /// As <see cref="Apply(JsonNode, Type)"/>, and also redacts every stored command of the answer (a member marked
-    /// <see cref="PersonalDataCommandAttribute"/>, e.g. <c>ProposedStep.Input</c>) by the untrusted paths of the command type
-    /// its sibling names; a stored command whose type <paramref name="commandType"/> does not know is nulled whole (decision 6).
+    /// As <see cref="Apply(JsonNode, Type)"/>, and also redacts every stored command of the answer by the command type its sibling
+    /// names, as <see cref="ApplyStored(JsonNode, string?, Func{string, Type?})"/> does: a member marked
+    /// <see cref="PersonalDataCommandAttribute"/> (<c>ProposedStep.Input</c>) or <see cref="StoredArgumentsAttribute"/>
+    /// (<c>ScheduledStep.Arguments</c>), also one inside another. Where that says null, the member is nulled whole (decision 6).
     /// </summary>
     /// <param name="answer">The serialized answer.</param>
     /// <param name="type">Its CLR type.</param>
@@ -60,7 +71,7 @@ public static class ReadRedaction
         var shape = ShapeOf(type);
         foreach (var path in shape.Segments)
         {
-            Null(answer, path, 0);
+            Null(answer, path);
         }
 
         if (commandType is null || shape.Commands.Count == 0)
@@ -73,27 +84,70 @@ public static class ReadRedaction
         {
             foreach (var holder in Holders(answer, stored.Parent, 0))
             {
-                if (!holder.TryGetPropertyValue(stored.Member, out var input) || input is null)
+                var command = TextOf(holder, stored.CommandMember);
+                foreach (var member in Named(holder, stored.Member))
                 {
-                    continue;
-                }
+                    if (holder[member] is not { } input)
+                    {
+                        continue;
+                    }
 
-                var name = holder.TryGetPropertyValue(stored.CommandMember, out var named) && named is JsonValue value && value.TryGetValue<string>(out var text) ? text : null;
-                if (name is null || commandType(name) is not { } command)
-                {
-                    holder[stored.Member] = null;
-                    Add(paths, stored.Path);
-                    continue;
-                }
+                    if (ApplyStored(input, command, commandType, stored.ReadAs) is not { } hidden)
+                    {
+                        holder[member] = null;
+                        Add(paths, stored.Path);
+                        continue;
+                    }
 
-                foreach (var inner in Apply(input, command, commandType))
-                {
-                    Add(paths, stored.Path + "." + inner);
+                    foreach (var inner in hidden)
+                    {
+                        Add(paths, stored.Path + "." + inner);
+                    }
                 }
             }
         }
 
         return paths;
+    }
+
+    /// <summary>
+    /// Redacts one stored command, as an approval stores it, by the untrusted paths of its type; returns the paths it covered, within
+    /// the command. Null when nothing says which of its texts came from outside: no installed module registers the command, or the
+    /// JSON does not read as its type (stored by another version of it, say). Nothing of it may be shown then (decision 6).
+    /// </summary>
+    /// <param name="input">The stored command's JSON.</param>
+    /// <param name="command">Its contract name, or null when it has none.</param>
+    /// <param name="commandType">The command type of a contract name, or null when none is installed.</param>
+    public static IReadOnlyList<string>? ApplyStored(JsonNode input, string? command, Func<string, Type?> commandType)
+    {
+        ArgumentNullException.ThrowIfNull(input);
+        ArgumentNullException.ThrowIfNull(commandType);
+        return ApplyStored(input, command, commandType, StoredInput);
+    }
+
+    private static IReadOnlyList<string>? ApplyStored(JsonNode input, string? command, Func<string, Type?> commandType, JsonSerializerOptions readAs)
+    {
+        if (command is null || commandType(command) is not { } type)
+        {
+            return null;
+        }
+
+        try
+        {
+            return input.Deserialize(type, readAs) is null ? null : Apply(input, type, commandType);
+        }
+        catch (Exception e) when (e is JsonException or NotSupportedException or InvalidOperationException or ArgumentException or FormatException)
+        {
+            // A member that the type does not have, or has as something else, or that is given twice.
+            return null;
+        }
+    }
+
+    private static JsonSerializerOptions Reading(bool whole)
+    {
+        var options = new JsonSerializerOptions(KernelJson.Options) { RespectNullableAnnotations = false, RespectRequiredConstructorParameters = whole };
+        options.MakeReadOnly(populateMissingResolver: true);
+        return options;
     }
 
     private static void Add(List<string> paths, string path)
@@ -142,11 +196,11 @@ public static class ReadRedaction
                 continue;
             }
 
-            if (attributes.OfType<PersonalDataCommandAttribute>().FirstOrDefault() is { } stored)
+            if (StoredAs(attributes) is { } stored)
             {
                 if (properties.FirstOrDefault(p => p.AttributeProvider is MemberInfo s && string.Equals(s.Name, stored.CommandMember, StringComparison.Ordinal)) is { } sibling)
                 {
-                    commands.Add(new StoredCommand([.. prefix], property.Name, sibling.Name, Join([.. prefix, property.Name])));
+                    commands.Add(new StoredCommand([.. prefix], property.Name, sibling.Name, Join([.. prefix, property.Name]), stored.ReadAs));
                 }
 
                 continue;
@@ -169,6 +223,12 @@ public static class ReadRedaction
 
         onPath.Remove(type);
     }
+
+    /// <summary>For a member that holds a stored command: the member that names the command, and how it is read. Null for any other member.</summary>
+    private static (string CommandMember, JsonSerializerOptions ReadAs)? StoredAs(IReadOnlyList<Attribute> attributes) =>
+        attributes.OfType<PersonalDataCommandAttribute>().FirstOrDefault() is { } input ? (input.CommandMember, StoredInput)
+        : attributes.OfType<StoredArgumentsAttribute>().FirstOrDefault() is { } arguments ? (arguments.CommandMember, StoredArguments)
+        : null;
 
     private static IList<JsonPropertyInfo> JsonProperties(Type type)
     {
@@ -225,35 +285,25 @@ public static class ReadRedaction
 
     private static string Join(IEnumerable<string> segments) => string.Join('.', segments);
 
+    /// <summary>
+    /// The object's members of that name in whatever casing, as they are written there. A stored command has the names its caller typed,
+    /// and the kernel reads them in any casing (<see cref="KernelJson.Options"/>), so an object can even hold the same member in two.
+    /// </summary>
+    private static string[] Named(JsonObject obj, string name) =>
+        [.. obj.Select(p => p.Key).Where(k => string.Equals(k, name, StringComparison.OrdinalIgnoreCase))];
+
+    /// <summary>The text of the object's one member of that name; null when it has none, more than one, or something else there.</summary>
+    private static string? TextOf(JsonObject obj, string name) =>
+        Named(obj, name) is [var member] && obj[member] is JsonValue value && value.TryGetValue<string>(out var text) ? text : null;
+
     /// <summary>Sets the member a path ends in to null wherever the path reaches; a member the JSON leaves out stays out.</summary>
-    private static void Null(JsonNode? node, string[] path, int at)
+    private static void Null(JsonNode answer, string[] path)
     {
-        if (node is not JsonObject obj)
+        foreach (var holder in Holders(answer, path[..^1], 0))
         {
-            return;
-        }
-
-        var segment = path[at];
-        var list = segment.EndsWith("[]", StringComparison.Ordinal);
-        var name = list ? segment[..^2] : segment;
-        if (!obj.TryGetPropertyValue(name, out var child))
-        {
-            return;
-        }
-
-        if (at == path.Length - 1)
-        {
-            obj[name] = null;
-        }
-        else if (!list)
-        {
-            Null(child, path, at + 1);
-        }
-        else if (child is JsonArray array)
-        {
-            foreach (var item in array)
+            foreach (var member in Named(holder, path[^1]))
             {
-                Null(item, path, at + 1);
+                holder[member] = null;
             }
         }
     }
@@ -273,18 +323,11 @@ public static class ReadRedaction
 
         var segment = parent[at];
         var list = segment.EndsWith("[]", StringComparison.Ordinal);
-        var name = list ? segment[..^2] : segment;
-        if (!obj.TryGetPropertyValue(name, out var child))
-        {
-            return [];
-        }
-
-        return !list
-            ? Holders(child, parent, at + 1)
-            : child is JsonArray array ? [.. array.SelectMany(item => Holders(item, parent, at + 1))] : [];
+        var children = Named(obj, list ? segment[..^2] : segment).Select(member => obj[member]);
+        return (list ? children.OfType<JsonArray>().SelectMany(array => array) : children).SelectMany(child => Holders(child, parent, at + 1));
     }
 
     private sealed record Shape(IReadOnlyList<string> Paths, IReadOnlyList<string[]> Segments, IReadOnlyList<StoredCommand> Commands, IReadOnlyList<string> Covered);
 
-    private sealed record StoredCommand(string[] Parent, string Member, string CommandMember, string Path);
+    private sealed record StoredCommand(string[] Parent, string Member, string CommandMember, string Path, JsonSerializerOptions ReadAs);
 }

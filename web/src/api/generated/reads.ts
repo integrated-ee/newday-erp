@@ -110,7 +110,7 @@ export interface components {
                  * Command id
                  * Format: uuid
                  */
-                commandId: string;
+                commandId: string | null;
                 /** Labels */
                 labels: {
                     [key: string]: string;

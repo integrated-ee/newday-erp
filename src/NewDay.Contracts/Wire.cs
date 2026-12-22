@@ -545,7 +545,7 @@ public sealed record ApprovalActor(ActorKind Kind, string Id);
 
 /// <summary>A command a request holds.</summary>
 /// <param name="Command">The contract name.</param>
-/// <param name="CommandId">The command's id.</param>
+/// <param name="CommandId">The command's id; null when the input is withheld as <c>not-permitted</c>.</param>
 /// <param name="Labels">Its label in each language.</param>
 /// <param name="PartnerModule">
 /// The partner module that brought the command: its label and the names of its fields are that module's own. Null for the product's own
@@ -557,7 +557,7 @@ public sealed record ApprovalActor(ActorKind Kind, string Id);
 /// <param name="Redacted">The paths within <paramref name="Input"/> hidden from this reader, e.g. <c>lines[].description</c>; null when none.</param>
 public sealed record ApprovalStepResponse(
     string Command,
-    Guid CommandId,
+    Guid? CommandId,
     IReadOnlyDictionary<string, string> Labels,
     string? PartnerModule,
     [AgentVisible("a stored command, redacted by its own command type for a redacted reader (agent-redaction decision 6)")] JsonElement? Input,

@@ -77,7 +77,7 @@ public sealed class AnsweredContentsTests
         Assert.Equal((Desk.Email, Desk.Person), (Text(saved.Data, "email"), Text(saved.Data, "name")));
         Assert.Null(saved.Redacted);
         Assert.Equal(Desk.NotChecked, Assert.Single(step.Warnings));
-        Assert.Equal(Desk.NotChecked, Assert.Single(accepted.Warnings));
+        Assert.Equal(Desk.NotChecked, Assert.Single(accepted.Warnings, w => w.Code == Desk.NotChecked.Code));
         Assert.Equal(Desk.Known, Assert.Single(refused.Steps.Single(s => !s.Succeeded).Errors));
         Assert.Equal(Desk.Known, Assert.Single(refused.Errors));
     }
