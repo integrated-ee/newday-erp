@@ -360,8 +360,11 @@ outside. Everyone else is a redacted reader:
 
 - `ReadRedaction` is the one generic redaction: `Paths(type)` walks a type's JSON properties (records, lists as `name[]`,
   not dictionaries) for `[UntrustedText]` members, cached per type; `Apply` nulls them, and redacts a stored command
-  (`[PersonalDataCommand]`) by its own command type from the catalog, or nulls it whole when the type is unknown.
-  Applying twice changes nothing more.
+  (`[PersonalDataCommand]`: an approval's `input`; `[StoredArguments]`: the `arguments` of a schedule's step, also inside
+  an approval's input) by its own command type from the catalog. A stored command has the names its caller typed, so its
+  members are found in any casing, as the kernel reads them; the paths keep the contract's names. It is nulled whole when
+  the type is unknown or it does not read as its type. `ApplyStored` is that rule for one command by itself (null: show
+  nothing of it). Applying twice changes nothing more.
 - `ContractEndpoints.ReadJson` writes a module's JSON answer (today the bank statement upload): a person gets today's
   bytes; a redacted reader gets the nulled answer and the hidden paths in a `redacted` member (object answers) or the
   `X-Redacted-Fields` header (lists). `GET /records/...` sends both. The other module routes (documents status and
@@ -370,7 +373,8 @@ outside. Everyone else is a redacted reader:
   `RecordResponse.Redacted`, `EventOutcome.Redacted`, `RecordOutcome.Redacted` and `RecordChangeOutcome.Redacted` are
   new optional members, absent when empty; `RecordResponse.Streams` lists all streams of a multi-stream record (e.g. BOM
   alternatives, #528) and is absent for single-stream records. Command results (`CommandResult.From(..., redact)`) and record history (`ExplainWire.From(...,
-  redact)`) are redacted by event and state type, stored commands (an approval's `steps[].input`) by their own command
+  redact)`) are redacted by event and state type, stored commands (an approval's `steps[].input`, a schedule's
+  `steps[].arguments`) by their own command
   type; a history field change at, under or above an untrusted path (a list such as `statements`, written whole) keeps
   its name with null values. An error marked as quoting an outside file is also hidden in command results.
 - `Caller.Surface` is `Unknown` until a surface stamps it, and only a person on `Rest` sees untrusted text (fail closed). Explain free text is only for a reader that sees untrusted text.
@@ -460,7 +464,7 @@ Spec [currencies §8](../../specs/slice-2/currencies.md) (decisions 5–9, 11; X
 
 ## One request, and what the queue says of its items (#116)
 
-Spec [approval-review-card](../../specs/approval-review-card.md), increment A1 and its errata RVA1–RVA9.
+Spec [approval-review-card](../../specs/approval-review-card.md), increment A1 and its errata RVA1–RVA10.
 `Surface/ReadEndpoints.Approvals.cs`, `Surface/RequestTitles.cs`, the records in `Wire.cs`.
 
 - **`GET /approvals/{approvalId}`** and its MCP tool `get_approval` are the ninth entry of `ReadRoutes.All`. The answer
@@ -482,11 +486,15 @@ Spec [approval-review-card](../../specs/approval-review-card.md), increment A1 a
   readable. A redacted reader gets each input redacted by its command's type (`ReadRedaction`), with the
   paths within that input in the step's own `redacted`; what is hidden outside the inputs (`reason`, `sources[].label`)
   is in the answer's `redacted`, as in every read. A command without a .NET type (a partner module's, or one whose module
-  is no longer installed) is withheld from a redacted reader whole. `withheldReason` says which it is: `not-permitted`
-  (it wins when both apply) or `outside-text-unknown`; the tool's description explains both.
+  is no longer installed), and one that does not read as its type, is withheld from a redacted reader whole.
+  `withheldReason` says which it is: `not-permitted` (it wins when both apply) or `outside-text-unknown`; the tool's
+  description explains both. A `not-permitted` command has no `commandId` either. Its request still tells every person the
+  reason, the sources and a rejection's note, as the activity log does.
 - **A partner module's command** has the module's name in `partnerModule` (null for the product's own commands and for a
   module that is no longer installed). A person sees its payload, the form its contract describes, not the envelope the
-  kernel stores it in. Its label and the names of its fields are the module's own.
+  kernel stores it in (`PartnerCommand`, told by its `contractName`, so also for a module that is gone); whatever else is
+  stored is shown as it is. Its label and the names of its fields are the module's own.
+- **Sources** have the ids of `SourceIds.Shown`, for persons too.
 - **The queue.** Every item of `GET /queue` has a `kind`: `approval`, `notice`, or `problem`, which an item of an
   `IQueueSource` is unless its source says otherwise. `status` does not tell them apart: a problem is `waiting` too. An
   approval and a notice have `labels`, their title in English and Estonian, and `title` is the English one; a problem has

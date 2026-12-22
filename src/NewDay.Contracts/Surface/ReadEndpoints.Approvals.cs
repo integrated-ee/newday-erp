@@ -61,7 +61,7 @@ internal static partial class ReadEndpoints
             approval.FollowUps is { } along ? [.. along.Select(shown.FollowUp)] : null,
             new ApprovalPolicyResponse(approval.Decision.Rule, approval.Decision.PolicyVersion, approval.Decision.ConsequenceClass, approval.Decision.FollowUp),
             approval.Provenance?.Reason,
-            [.. (approval.Provenance?.Sources ?? []).Select(s => new ApprovalSourceResponse(s.Kind, s.Id, s.Label))],
+            [.. (approval.Provenance?.Sources ?? []).Select(s => new ApprovalSourceResponse(s.Kind, SourceIds.Shown(s.Kind, s.Id), s.Label))],
             approval.Provenance?.Vouched ?? false,
             approval.DecidedBy is { } decider ? ActorOf(decider) : null,
             approval.Reason,
@@ -79,9 +79,15 @@ internal static partial class ReadEndpoints
         internal ApprovalStepResponse Step(ProposedStep step)
         {
             var (input, withheld, redacted) = Shown(step);
-            var commandId = step.Input.TryGetProperty("commandId", out var given) && given.TryGetGuid(out var id) ? id : Guid.Empty;
             return new ApprovalStepResponse(
-                step.Command, commandId, RequestTitles.Label(catalog, step.Command), PartnerModule(step), input, withheld is not null, withheld, redacted);
+                step.Command,
+                withheld == WithheldReason.NotPermitted ? null : CommandId(step),
+                RequestTitles.Label(catalog, step.Command),
+                PartnerModule(step),
+                input,
+                withheld is not null,
+                withheld,
+                redacted);
         }
 
         internal ApprovalFollowUpResponse FollowUp(ProposedStep step)
@@ -90,6 +96,9 @@ internal static partial class ReadEndpoints
             return new ApprovalFollowUpResponse(
                 step.Command, RequestTitles.Label(catalog, step.Command), PartnerModule(step), input, withheld is not null, withheld, redacted);
         }
+
+        private static Guid? CommandId(ProposedStep step) =>
+            Member(step.Input, "commandId", JsonValueKind.String) is { } id && id.TryGetGuid(out var given) ? given : null;
 
         private string? PartnerModule(ProposedStep step) =>
             catalog.PartnerCommands.FirstOrDefault(c => string.Equals(c.Name, step.Command, StringComparison.Ordinal))?.Module;
@@ -111,25 +120,27 @@ internal static partial class ReadEndpoints
                 return (ContractForm(step), null, null);
             }
 
-            // Without the command's type nobody knows which of its texts came from outside, so this reader gets none of the
-            // input (spec agent-redaction decision 6) and is told so (RVA8).
-            if (catalog.CommandType(step.Command) is not { } type || JsonSerializer.SerializeToNode(step.Input, ContractJson.Options) is not { } input)
-            {
-                return (null, WithheldReason.OutsideTextUnknown, null);
-            }
-
-            var redacted = ReadRedaction.Apply(input, type, catalog.CommandType);
-            return (JsonSerializer.SerializeToElement(input, ContractJson.Options), null, redacted.Count > 0 ? redacted : null);
+            // Where nothing says which of its texts came from outside, this reader gets none of the input (spec agent-redaction
+            // decision 6) and is told so (RVA8).
+            return JsonSerializer.SerializeToNode(step.Input, ContractJson.Options) is { } input
+                && ReadRedaction.ApplyStored(input, step.Command, catalog.CommandType) is { } redacted
+                    ? (JsonSerializer.SerializeToElement(input, ContractJson.Options), null, redacted.Count > 0 ? redacted : null)
+                    : (null, WithheldReason.OutsideTextUnknown, null);
         }
 
         /// <summary>
-        /// The input as the command's contract describes it. The kernel stores a partner module's command with its input as
-        /// the payload inside (<see cref="PartnerCommand"/>), and the contract describes the payload (RVA9).
+        /// The input as the command's contract describes it. The kernel stores a partner module's command as an envelope
+        /// (<see cref="PartnerCommand"/>) with the input as its payload, and the contract describes the payload (RVA9). The envelope
+        /// tells what it is, so that also holds for a module that is gone.
         /// </summary>
-        private JsonElement ContractForm(ProposedStep step) =>
-            catalog.IsPartnerCommand(step.Command)
-            && step.Input.Deserialize<PartnerCommand>(KernelJson.Options) is { Payload.ValueKind: JsonValueKind.Object } partner
-                ? partner.Payload
+        private static JsonElement ContractForm(ProposedStep step) =>
+            Member(step.Input, "contractName", JsonValueKind.String) is { } name && name.ValueEquals(step.Command)
+            && Member(step.Input, "payload", JsonValueKind.Object) is { } payload
+                ? payload
                 : step.Input;
+
+        /// <summary>A member of stored JSON; null when the JSON is no object, or has no such member of that kind.</summary>
+        private static JsonElement? Member(JsonElement json, string name, JsonValueKind kind) =>
+            json.ValueKind == JsonValueKind.Object && json.TryGetProperty(name, out var member) && member.ValueKind == kind ? member : null;
     }
 }

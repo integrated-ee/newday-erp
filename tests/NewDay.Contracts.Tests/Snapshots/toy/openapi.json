@@ -2,7 +2,7 @@
   "openapi": "3.1.0",
   "info": {
     "title": "New Day ERP",
-    "version": "sha256:ed2650d1f8299430",
+    "version": "sha256:d24f63868ae12e45",
     "description": "Every state change is a typed command. Each command can be simulated before it is executed; both return the same result shape."
   },
   "paths": {
@@ -5468,7 +5468,10 @@
                 },
                 "commandId": {
                   "title": "Command id",
-                  "type": "string",
+                  "type": [
+                    "string",
+                    "null"
+                  ],
                   "format": "uuid",
                   "x-labels": {
                     "en": "Command id"

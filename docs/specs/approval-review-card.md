@@ -82,7 +82,7 @@ generated from its records.
 | `openedAt` | When it was asked for (UTC); null when the store does not know |
 | `requestedBy`, `onBehalfOf` | `{ kind, id }`; the second may be null |
 | `own` | True when the caller is the asker or the person it acted for |
-| `steps[]` | `command`, `commandId`, `labels`, `partnerModule`, `input` (as stored), `withheld`, `withheldReason`, `redacted` |
+| `steps[]` | `command`, `commandId` (may be null, RVA10), `labels`, `partnerModule`, `input` (as stored), `withheld`, `withheldReason`, `redacted` |
 | `followUps[]` | As in `steps[]`, without `commandId`: what the asker was shown to run along; null when it was not recorded |
 | `policy` | `rule`, `policyVersion`, `consequenceClass`, `followUp`, as in `PolicyResult` |
 | `reason`, `sources[]`, `vouched` | The provenance: `sources` are `{ kind, id, label }` |
@@ -520,7 +520,9 @@ The Estonian texts say *kinnitama* and never *heaks kiitma* (#887).
 - **RVA4.** Whose input is withheld is decided by the one rule of identity I61, which also decides who reads the request's
   history: a command about access or personal data, or one that carries such a command (a `schedule.create` or
   `schedule.update` with such a step), needs the scope `identity.admin` in the reader's token. A command whose contents no
-  longer read is withheld too. A role taken away counts from the next token.
+  longer read is withheld too. A role taken away counts from the next token. The rest of such a request is for every person
+  who may read it: its reason, its sources and the note of a rejection, as in the activity log
+  (provenance-and-activity-log PV71). An agent gets of them what it gets of any other request.
 - **RVA5.** The labels of the reasons are labelled options of the field `reason` of `approval.reject` (`{ value, label }`), as
   other fields with labelled options have them.
 - **RVA6.** An item of the queue that names no kind is a `problem`, with `labels` null.
@@ -528,13 +530,17 @@ The Estonian texts say *kinnitama* and never *heaks kiitma* (#887).
   queue has. The labels of a partner module's command are those of its manifest, in the title too.
 - **RVA8.** A reader that gets the redacted answer (RVA3) gets no input of a stored command that no installed .NET module
   registers: nobody can say which of its texts came from outside (agent-redaction decision 6), and a partner module's
-  manifest cannot say it yet. The command then has `withheld` true. `withheldReason` says why an input is withheld, so that
-  an agent can tell its person: `outside-text-unknown` here, `not-permitted` by RVA4 (also when both apply), and null when
-  it is not withheld.
+  manifest cannot say it yet. Nor of one that does not read as its command's type, because another version of the command
+  stored it, say. The command then has `withheld` true. `withheldReason` says why an input is withheld, so that an agent can
+  tell its person: `outside-text-unknown` here, `not-permitted` by RVA4 (also when both apply), and null when it is not
+  withheld.
 - **RVA9.** The `input` of a partner module's command is its payload, the form its contract describes, not the envelope the
-  kernel stores it in. `command` stays the contract name, and `partnerModule` names the module that brought it: null for
-  the product's own commands, and for a module that is gone. The label and the names of the fields are the module's own,
-  and the card says so.
+  kernel stores it in; the envelope names its command, so that also holds for a module that is gone. Anything else is shown
+  as it was stored. `command` stays the contract name, and `partnerModule` names the module that brought it: null for the
+  product's own commands, and for a module that is gone. The label and the names of the fields are the module's own, and
+  the card says so.
+- **RVA10.** `commandId` is null when the input is withheld as `not-permitted`, and when what was stored has none. The id of
+  an `email` source recorded before such ids were hashed is shown as its hash, to a person too (agent-redaction decision 8).
 
 ## Known limits
 

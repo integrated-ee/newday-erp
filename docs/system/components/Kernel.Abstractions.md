@@ -435,7 +435,10 @@ empty value gives false). Used by the kernel's personal-data checks and by the c
 Spec [agent-redaction](../../specs/agent-redaction.md), [ADR 0042](../../adr/0042-untrusted-text-for-persons-only.md). `[UntrustedText(source)]` marks a member whose text came from outside (a file, an e-mail, a bank
 statement, an e-invoice); `[AgentVisible(reason)]` marks a member or type every reader may see
 (`TrustReasons.CompanyText` for text entered by a principal or built by the system). The architecture tests require
-every text member of a read type to carry one of them. `ReadScope.SeesUntrustedText` and
+every text member of a read type to carry one of them. `[StoredArguments(commandMember)]` marks a JSON member that holds the
+fields of the command named by that sibling (`ScheduledStep.Arguments`): a redacted reader gets them by that command's own
+markers, or not at all. It says nothing about personal data, unlike `[PersonalDataCommand]`, which does the same for a
+whole stored command (`ProposedStep.Input`) and also tells what to seal. `ReadScope.SeesUntrustedText` and
 `QueryRequest.SeesUntrustedText` default to false (fail closed); `ListPaging` searches untrusted members only when it is
 true, and `QueryRequest.Visible(v)` returns null otherwise. `RecordAction.PersonOnly` marks an action a redacted reader
 does not get. `TypedError.QuotesOutside` (set by `UntrustedErrors.QuotesOutsideText()`, not part of equality or the
