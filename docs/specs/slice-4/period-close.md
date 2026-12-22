@@ -409,7 +409,7 @@ The decisions continue the numbering of "Open questions (decided)" at the end of
     histories and random period ends (PC81, PC87), and the rows are rebuilt and compared (PC83).
 
 **Not changed by #318 (follow-up issues the orchestrator opens).** Inventory's cost blocker (`CostCloseBlockers`, about
-3 reads per item and location ever), manufacturing's pending directory, the open sets that banking and e-invoicing read
+3 reads per item and location ever; *ended by #771, ADR 0064*), manufacturing's pending directory, the open sets that banking and e-invoicing read
 (per-period volume, not history), lock escalation (fewer locks per plan: changes `docs/design/architecture.md`
 "Partner hooks and the transaction", `needs-villem`) and raising `max_locks_per_transaction` in `live` (production,
 `needs-villem`).
@@ -585,7 +585,8 @@ Clarifications from writing the tests (no change of intent):
     base currency), so they grow with all open EUR items, and every EUR invoice and every settlement that closes one
     rewrites one of their 16 rows (and the matching `fx-closed` and `fx-closed-months` rows). Revaluation never reads
     them; the cost is on the write side.
-  - Inventory's cost blocker reads about 3 streams per item and location ever; manufacturing's pending directory, and
+  - Inventory's cost blocker reads about 3 streams per item and location ever (*since #771, ADR 0064: 265 rows, and one to
+    four streams per item and location with costing work left*); manufacturing's pending directory, and
     the open sets that banking and e-invoicing read, grow with each period's volume; recurring journals read the
     template postings of two periods (follow-ups).
   - `projects.billing-plans` and `.plan-invoiced` keep every fixed-price and milestone project ever: the bytes read

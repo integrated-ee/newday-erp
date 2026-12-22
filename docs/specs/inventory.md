@@ -717,7 +717,10 @@ one hot bucket, the committed ones never take more than the bucket held. The ref
    runs the PostgreSQL CI tier.*
 2. **One `ST` series for all stock documents.** Stock numbers need not be gapless. A shared series serialises stock
    postings on its lock, at about 600 per second locally per the spike, which is ample for the pilots.
-   *Recommendation: one series now, and a series per kind or per location if a tenant needs more.*
+   *Recommendation: one series now, and a series per kind or per location if a tenant needs more.* *Since #771 (ADR 0064) a
+   series of its own still helps, but no longer ends every wait: two documents that move different items can share a row of
+   the list the period close reads, and one then waits until the other has committed. That is so for 9 % of pairs of
+   documents of 5 lines and 32 % of 10 lines.*
 3. **The offset account of a receipt reversal nets to zero, and the adjustment account takes any difference**
    (INV72). The orchestrator decided this (M8). *Recommendation: as specified, for both methods. The stock ledger and
    the adjustment line explain the difference.*
