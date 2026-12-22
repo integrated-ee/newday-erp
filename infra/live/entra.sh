@@ -72,8 +72,10 @@ fi
 # The ID token's optional claims. The email and whether the directory owns its domain (xms_edov): an
 # invitation is matched to a verified email only. When the person signed in at Microsoft (auth_time): the
 # server's sign-in time, which step-up and the commands only a person signed in may run (filing a VAT
-# return or an annual report, reopening or hard-closing a fiscal year; #813) need. Without auth_time those
-# are refused to everyone who signs in with Microsoft.
+# return or an annual report, reopening or hard-closing a fiscal year, #813; creating or regenerating a
+# payment file, confirming a bank import, setting a vendor's callback phone, recording the callback,
+# confirming the bank account change, unarchiving a company, #859) need. Without auth_time those are
+# refused to everyone who signs in with Microsoft.
 wanted="email xms_edov auth_time"
 # A JSON list of ID token claims, one per name given.
 id_claims() { local out="" c; for c in "$@"; do out="$out${out:+, }{ \"name\": \"$c\" }"; done; printf '[ %s ]' "$out"; }

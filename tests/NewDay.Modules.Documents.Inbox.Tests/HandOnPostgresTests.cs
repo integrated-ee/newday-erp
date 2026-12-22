@@ -115,7 +115,7 @@ public sealed class HandOnPostgresTests(InboxPostgres postgres) : IClassFixture<
             {
                 try
                 {
-                    return (Result: (ExecutionResult?)await pg.ExecuteAsync(Person, CommandPlan.Of(new ConfirmBankImport(Id(), item)), Ct), Conflict: false);
+                    return (Result: (ExecutionResult?)await pg.ExecuteAsync(SignedInPerson, CommandPlan.Of(new ConfirmBankImport(Id(), item)), Ct), Conflict: false);
                 }
                 catch (KernelConflictException)
                 {
@@ -145,11 +145,11 @@ public sealed class HandOnPostgresTests(InboxPostgres postgres) : IClassFixture<
         var recorded = await MailAsync(pg, content, S1);
         await new BankInboxWorker(pg, pg, content, [new Camt053Format()], Tenant).HandleAsync(recorded, Ct);
         var confirm = new ConfirmBankImport(Id(), ItemOf(S1));
-        var onPostgres = await pg.ExecuteAsync(Person, CommandPlan.Of(confirm), Ct);
+        var onPostgres = await pg.ExecuteAsync(SignedInPerson, CommandPlan.Of(confirm), Ct);
 
         var rig = new HandOnRig();
         await rig.BankAsync(await rig.MailAsync(S1, "file.xml"));
-        var inMemory = rig.Kernel.Execute(Person, CommandPlan.Of(confirm));
+        var inMemory = rig.Kernel.Execute(SignedInPerson, CommandPlan.Of(confirm));
 
         Assert.True(onPostgres.Committed, Json(onPostgres.Errors));
         Assert.Equal(
