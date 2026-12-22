@@ -11,7 +11,8 @@
 
 **Specs:** [inventory](../../specs/inventory.md) (parts A1 and A2), [costing](../../specs/costing.md) (part B),
 [manufacturing](../../specs/manufacturing.md) §4 and "Changes to other specs" (standard cost, M1). **ADRs:** [0032 inventory and costing, increment
-1](../../adr/0032-inventory-and-costing-increment-1.md), [0034 manufacturing](../../adr/0034-manufacturing.md).
+1](../../adr/0032-inventory-and-costing-increment-1.md), [0034 manufacturing](../../adr/0034-manufacturing.md), [0064 the close
+rows of cost pending](../../adr/0064-cost-pending-close-rows.md).
 **Reference:** [commands and events](../reference/inventory.md) (generated).
 
 ## Concepts
@@ -31,7 +32,8 @@
   last stock version costed), an average item's pool (quantity, value) or a FIFO item's open layers, and the adjustment
   total. Stock value on hand = provisional value + adjustment total.
 - **Cost pending** — derived, never stored: an item and location has cost pending while the movement row after its cost
-  position exists. Pending dated on or before a period's end blocks `period.close`.
+  position exists. Pending dated on or before a period's end blocks `period.close`, which finds it by comparing two lists of
+  versions, the last movement and the last one costed (the close rows, under *Close and pending*).
 - **Stock reference** — `JournalLine.Stock` (`StockRef(item, location)`) on every line of an inventory account.
 - **Inventory posting setup** — per product posting group: the inventory account (fixed once set) and the adjustment
   account (the default offset).
@@ -58,6 +60,9 @@ Synchronous rows (written in the posting's own commit):
 | `inventory.lot` | `{company}:{item}:{lot}` | the lot's expiry (from its first receipt) and quantity on hand everywhere |
 | `inventory.on-hand` | `{company}:{item}:{location}:{bin}:{lot}:{serial}` | one row per bucket, and per serial of a serial item |
 | `inventory.cost-movement` | `{cost stream key}:{version}:{line}` | `CostMovementRow`, written once by the batch that costed the line: kind, quantity, provisional and actual cost, adjustment, takes, batch range, document (feeds the stock ledger's `cost` and `costStatus`) |
+| `inventory.cost-posted` | `{company}:{bucket}`, 256 rows | `CostPostedRow`: the last movement (version, posting date) of each item and location. Written by every stock movement; `period.closed` takes out those dated before the closed period's first day |
+| `inventory.cost-reached` | `{company}:{bucket}`, 8 rows | `CostReachedRow`: the last movement costed (version, posting date) of each item and location, and those with a forwarding page left. Written by every cost batch; `period.closed` takes out the movements as above, never a page |
+| `inventory.cost-notified` | `{company}` | `CostNotifiedRow`: the items and locations with an unapplied cost notice (record projection of `inventory.cost-inbox`, written with the first notice that waits and the batch that applies the last) |
 | `inventory.account-uses` | `{company}` | every account a setup has named as inventory account, append-only (record projection of the setups) |
 
 List indexes: item and location lists and lookups, the lot lookup (lots on hand, per company and per item), the
@@ -272,7 +277,7 @@ postings of the same item and location serialise.
     most 1,000 takes per layer per batch: the rest waits in `CostState.Forwarding` and the next `cost.adjust` with no
     versions continues it first. `cost.applied` carries `fromNotice`/`toNotice`, `revaluation` (added to the
     adjustment total), `poolRevaluation` and `forwarding`.
-  - **Goods that come back** (costing.md, erratum of 22 Dec 2026, #911; COST83–COST91). A same-stream `follows` line (the
+  - **Goods that come back** (costing.md, erratum of 22 Dec 2026, #911; COST83–COST94). A same-stream `follows` line (the
     reversal of an issue, count shortage, shipment, consumption or purchase return, or a customer's return) costs base +
     share: its part of the base cost taken, and what was forwarded to those goods while they were out, credits included.
     The share is the same split as in *Forwarding*, taken per take of the source and rounded per take, so it does not
@@ -286,12 +291,21 @@ postings of the same item and location serialise.
       is their part of what the line has left (`CostLineState.Later` − `CostFollowed.Share`). A late cost notes on a
       customer return's line what its goods got in the pool, and a notice on a transfer-in's line; the `fixed` line that
       reverses either takes that out with the goods. A notice that comes after the transfer-in was reversed goes on to the
-      source location in the same batch.
+      source location in the same batch. A customer return's note stands beside its actual cost, not in it, so the
+      method-change effect read counts it once.
+      Known limit (#929): when other postings took the last goods of the pool, they took the returned goods' share too,
+      and reversing the return posts it a second time, so it is on the wrong account.
+    - *After a method change from average to FIFO* a line costed on average still has `CostLineState.Later` set, so its goods
+      come back into a layer once, at what they cost then and got later (COST92).
     - *A reversed transfer on FIFO* comes back at one amount, base and share together.
     - *Books of before #911.* Nothing is corrected: shares that stayed in an expense, cost of goods sold or work in progress
       stay until a person moves them (the spec says how), and a later late cost brings back only its own share. Old events
       and rows are read as they are: `CostFollowed.Share` null means its `Actual` includes a part of the source's early share, and
       an average outbound line's row without `Later` holds only what came later.
+      A reversed transfer and a reversed return are not listed with the average line they undo, so a late cost
+      looks for them among the movements between the receipt and the charge (`CostWork.PoolTakes`, COST93). It normally
+      stops where the received goods are used up; it reads on to the charge only for a transfer-out with nothing listed or a
+      return of before #911, and only until that line has had its first share.
       Average items have two limits, because the old rows do not say more: when a part of a shipment was returned
       before #911 without its share, the return of the rest brings that share too; and a customer return that got a late
       cost in the pool before #911 is reversed without it.
@@ -301,6 +315,17 @@ postings of the same item and location serialise.
   `location`, `date` of `pendingMinDate`, `notice`, the first unapplied notice of that date; MF109) and for a pending
   forwarding page; the `cost.pending` read shows the earliest of the next row, the inbox's `pendingMinDate` and the
   forwarding date.
+- **The close rows** (`CostCloseRows`, #771, [ADR 0064](../../adr/0064-cost-pending-close-rows.md)). The close blocker reads
+  the directory and 265 rows, `inventory.cost-posted`, `inventory.cost-reached` and `inventory.cost-notified`, and then only the
+  items and locations they list: moved past their last costed movement on any date, or with a page or a notice left. Of each it
+  reads the first movement past what the rows know to be costed, by its date, and nothing more when that is dated after the
+  period and no page or notice is left. Of the others it reads the cost stream, the next movement row and, when a notice waits,
+  the inbox. None of the rows is written by both postings and costing, so neither waits for the other. Two postings that move
+  different items do wait for each other when they share an `inventory.cost-posted` row: 9 % of pairs of documents of 5 lines,
+  32 % of 10 lines. A period close takes the movements dated before its first day out of the rows. They are costed as long as
+  `cost.pending` works; nothing enforces yet that a later provider, such as a plugin's, keeps that blocker
+  ([#909](https://github.com/integrated-ee/newday-erp/issues/909)). The next movement of an item and location brings it back. The
+  worker's retry when a period opens, reopens or is soft-closed finds its work by the same rows.
 - **Lot attributes** (spec manufacturing.md, "Lot dimensions", I-M7). `item.create` and `item.update` keep
   `lotAttributes` (width, thickness, length, weight; only for lot tracking, `item.lot-attributes-need-lots`) and
   `lengthIsQuantity`. The inbound line that creates a lot of such an item (stock receipt, purchase receipt, output, and
@@ -544,7 +569,7 @@ costing worker consumes `stock.movement-posted`, `cost.applied`, any other event
 | `standard-cost.list` | query | items with a standard (or planned) cost: active version, from and total; filters `costingMethod`, `activeVersion` (picker `cost-version`) |
 | `standard-cost.version-items` | query, `versionCode` required | the version's entries with the active standard, on-hand quantity and the revaluation activating would post; refuses a request without `versionCode` (`query.invalid-filter`); an unknown version is an empty list |
 | `standard-cost` | record, id = item no. | the item's entries per version (single-level and rolled-up elements, cost sheet); actions *Set standard cost*, *Activate* |
-| `cost.layers` | query, `itemNo` and `locationCode` | a FIFO item's open layers oldest first; an average item's pool as one row |
+| `cost.layers` | query, `itemNo` and `locationCode` | a FIFO item's open layers oldest first, each with its base value and, from the page's layer rows, the later costs left (R); an average item's pool as one row |
 | `cost.pending` | query | from the directory: each item and location with cost pending, its first pending version and date (the close workbench's list) |
 | `inventory-posting-setup` | record, id = product group | setup record, its `UnreferencedBalance` from `IExplainService.StockBalancesAsync` and the warning `inventory.unreferenced-balance` (a `[Hidden, Warnings]` member, shown as a notice since #517) |
 | `inventory.setup-warnings` | query | `inventory.setup-not-applied` for each pack setup (`InventorySlots.PackSetups`) the company lacks, read over committed state (`ReadScope.Committed`, else a state store or host service that is the kernel; the query fails rather than answers empty when the host has none). The warning names the adjustment account when it is unusable (missing, blocked or without direct posting), else the inventory account |
@@ -574,7 +599,7 @@ the kernel's key-form probe (their ids are codes or numbers in the key form).
 | `inventory.pack-setups` (`InventorySlots.PackSetups`, chained) | inventory | none | Localization.EE: GOODS → 1500 / 4000 from pack version 12 |
 | `inventory.registered` (`InventorySlots.Registered`, chained) | inventory | false | Inventory: true. A pack skips its inventory steps without the module |
 | `company.member` (`KernelSlots.CompanyMember`, chained) | kernel | null | Host identity: active or revoked membership. Read by `stock.post-count` for `countedBy` |
-| `period.close-blockers` (`PeriodSlots.CloseBlockers`, chained) | kernel | none | Inventory: a hard `cost.pending` blocker per item and location whose first pending movement is dated on or before the period's end (subject `{item}:{location}`, suggests `cost.adjust`). It reads the directory and each cost stream by version and the one row after the position by value, so a batch or a new stream reruns the close and an ordinary posting does not |
+| `period.close-blockers` (`PeriodSlots.CloseBlockers`, chained) | kernel | none | Inventory: a hard `cost.pending` blocker per item and location whose first pending movement is dated on or before the period's end (subject `{item}:{location}`, suggests `cost.adjust`). It finds them by the close rows (ADR 0064). It reads by version the directory, the costing's own rows and, unless a listed item and location moved only after the period, its cost stream and inbox; it reads by value what postings write (which items and locations are pending, and the date of the first pending movement). So a batch, a new stream or a posting that makes an item and location pending reruns the close, and a posting to one that is pending already does not |
 | `inventory.document-sources` (`InventorySlots.DocumentSources`, chained) | inventory | null | Orders: a purchase receipt number → `purchase.reverse-receipt`, a shipment number → `sales.reverse-shipment` (O2). `stock.reverse` of such a number is refused `stock.reverse-through-source` (args `no`, `command`) |
 | `inventory.document-records` (`InventorySlots.DocumentRecords`, chained, `StockDocumentRecordRequest`) | inventory | null | Inventory first: a reversal of an existing stock document → `stock-document`; then Orders (`LedgerDocumentRecords`): a reversal → `purchase-receipt`, `sales-shipment`, `purchase-return` or `sales-return`, a price difference → `purchase-invoice` or `purchase-credit-memo`, whichever stream exists. Asked by the stock ledger over committed reads (spec operations-web, erratum M1) |
 | `inventory.party-names` (`InventorySlots.PartyNames`, chained, `StockPartyNameRequest`) | inventory | null | Orders (`TracePartyNames`): a customer or vendor name for `lot.trace` rows (M5) |
@@ -622,7 +647,8 @@ crash end only in skips, duplicates and stale refusals.
 
 **Reads per batch (#786).** `cost.adjust`, the worker's own read and `CostCloseBlockers.Pending` name the streams they
 nearly always read ahead (`IReadContext.Prefetch`, [ADR 0047](../../adr/0047-prefetch-hint.md)): company, item, location,
-cost stream, cost inbox, period calendar and the batch's first movement rows; the blocker pages its directory by 200.
+cost stream, cost inbox, period calendar and the batch's first movement rows; the blocker its close rows and the directory,
+then the items and locations they list, 200 at a time.
 `StockPostings.Prefetch` does the same for the items, locations and stock streams of a posting. After a committed batch of
 movements that left nothing to cost (it reached the newest movement the worker's read found, below the 500th; that read
 found no notice and no forwarding page; the batch left no forwarding page and sent its own stream no notice), the worker
@@ -648,8 +674,8 @@ pool emptied below what a line takes, or a FIFO stream without a layer to take f
 (`InvalidOperationException`), handled as such a failure.
 
 **First catch-up.** A new subscriber starts from the beginning of the log, so it replays every historical
-`period.opened`, `period.soft-closed` and `period.reopened` and walks the directory each time: O(period events × items
-with movements) committed reads, once (accepted in review).
+`period.opened`, `period.soft-closed` and `period.reopened` and reads the close rows each time: O(period events × items and
+locations with cost pending) committed reads, once.
 
 ## Invariants
 
@@ -666,6 +692,13 @@ with movements) committed reads, once (accepted in review).
   rebuilds identical cost state; average adjustments of `revalue` lines are zero (`CostingPropertyTests`).
 - `cost.adjust` never reads or writes a stock, serial, lot or document stream (COST71), nor an order or posting
   record (MF165).
+- A batch of the costing worker takes no named lock that a posting takes, the kernel's projection rows included
+  (`CostingLocksTests`; on PostgreSQL by the locks each commit holds). The only rows both write are the ledger's account
+  balances, last in a commit and without a named lock (ADR 0029); there a batch that posts a `CA` entry and a posting can wait
+  for each other.
+- The close rows find exactly the items and locations that a scan of every one that ever moved finds pending, after postings,
+  reversals, transfers, batches, notices, pages, closes and reopens in any order, a rebuild and a first start
+  (`CostCloseRowsTests`, `CostCloseRowsPostgresTests`, `CostPendingOpenSet*`, and with production `CostCloseRowsNotice*`).
 - Costing (part C): every layer's R left = R − round(R × taken / in); inventory per stock reference = Σ (base left +
   R left); the values do not depend on when the workers run (MF84, MF76, MF114; `M2PropertyTests`).
 
@@ -690,6 +723,10 @@ for `cost.settle-cycle`, so the pass runs again on its next tick.
 
 - Costing has no month-end default list of commands allowed in a soft-closed period (costing.md open question 6); a
   `CA` entry dates into the next open period unless the soft close allows `cost.adjust`.
+- A company that never closes a period keeps every item and location it ever moved in the close rows, and its postings get
+  slower with them (ADR 0064 has the figures). The `cost.pending` list still walks the directory.
+- Costs pending after a period do not block its close, but the close reads the date of one movement of each such item and
+  location. With more than some 4,700 of them it is refused `kernel.plan-too-large` until the worker has costed some.
 - The bin pickers of a transfer line filter by the form's `locationCode`, which a transfer does not have; they are not
   yet bound to `fromLocationCode`/`toLocationCode`.
 - The list filters have no picker lookups yet (the filter-pickers contract pins which lists have them).

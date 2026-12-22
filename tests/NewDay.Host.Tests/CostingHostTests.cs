@@ -255,6 +255,45 @@ public sealed class CostingHostTests(Postgres postgres) : IClassFixture<Postgres
         }
     }
 
+    /// <summary>The costing service's subscriber (and lease) name.</summary>
+    private const string CostingSubscriber = "inventory.costing";
+
+    /// <summary>
+    /// Waits until the costing subscriber's stored position (<c>subscriber_position</c>) has passed the last event committed
+    /// so far, at most <paramref name="within"/>. The subscriber stores its position only after the costing service has
+    /// handled the events up to it, so from then on the worker is done with every one of them (the way
+    /// <c>InboxHandOnHostTests</c> waits). Events are delivered in (transaction id, position) order, as compared here.
+    /// </summary>
+    private static async Task WaitUntilCostingPassedAsync(string database, TimeSpan within)
+    {
+        await using var source = NpgsqlDataSource.Create(database);
+        long last;
+        await using (var read = source.CreateCommand("SELECT position FROM event ORDER BY tx_id DESC, position DESC LIMIT 1"))
+        {
+            last = (long)(await read.ExecuteScalarAsync(Ct))!;
+        }
+
+        var until = DateTimeOffset.UtcNow + within;
+        while (true)
+        {
+            await using var passed = source.CreateCommand(
+                """
+                SELECT count(*) FROM subscriber_position s
+                JOIN event e ON (s.tx_id, s.position) >= (e.tx_id, e.position)
+                WHERE s.name = $1 AND e.position = $2
+                """);
+            passed.Parameters.Add(new NpgsqlParameter { Value = CostingSubscriber });
+            passed.Parameters.Add(new NpgsqlParameter { Value = last });
+            if ((long)(await passed.ExecuteScalarAsync(Ct))! == 1)
+            {
+                return;
+            }
+
+            Assert.True(DateTimeOffset.UtcNow < until, $"The costing subscriber had not passed log position {last} after {within.TotalSeconds} s.");
+            await Task.Delay(50, Ct);
+        }
+    }
+
     public static TheoryData<string, int> Failures() => new()
     {
         { "non-transient", 1 }, // InvalidOperationException: skipped at once
@@ -265,28 +304,24 @@ public sealed class CostingHostTests(Postgres postgres) : IClassFixture<Postgres
     [MemberData(nameof(Failures))]
     public async Task M1_a_cost_adjust_that_throws_is_logged_and_skipped_and_the_next_item_is_still_costed(string kind, int maxAttemptsPerEvent)
     {
-        // Review of PR #480, M1. After a GADGET receipt that proves the subscriber caught up, FILTER's three movements come
-        // first in the log, GADGET's other two after them: a worker stuck on
-        // FILTER (retrying forever, or stopping its subscriber) would never reach GADGET.
+        // Review of PR #480, M1. Once the costing subscriber has passed the setup, FILTER's three movements come first in the
+        // log, GADGET's other two after them: a worker stuck on FILTER (retrying forever, or stopping its subscriber) would
+        // never reach GADGET.
         var failing = new ThrowingCostAdjust(() => kind == "transient" ? new NpgsqlException("injected transient failure") : new InvalidOperationException("injected failure"));
         var logs = new CapturingLogs();
-        await using var app = await StartAsync(await postgres.CreateDatabaseAsync(), failing, logs);
+        var database = await postgres.CreateDatabaseAsync();
+        await using var app = await StartAsync(database, failing, logs);
         var kernel = KernelOf(app);
         var context = await CompanyAsync(kernel);
         await RunAsync(kernel, context, new CreateItem(Guid.NewGuid(), G, "Gadget", "PCS", "GOODS", ItemTracking.None, CostingMethod.Fifo));
-
-        // Wait until the inventory.costing subscriber has passed the setup: the company's 12 period.opened events would each
-        // retry every pending item (as the spec says) and so add FILTER attempts the bound below does not count. The
-        // subscriber delivers in log order, so once GADGET's first receipt (the last event so far) is costed, everything
-        // before it was handled. No public read of the subscriber's position exists, so this sentinel stands in for it.
         await RunAsync(kernel, context, new PostStockReceipt(Guid.NewGuid(), Nov(2), Shop, [new StockReceiptLine(G, 10m, 2.00m)]));
-        var caughtUp = DateTimeOffset.UtcNow.AddSeconds(10);
-        while (((await kernel.GetStateAsync(context.Tenant, InventoryStreams.Cost(context.Company, G, Shop), Ct))?.State as CostState)?.Position != 1)
-        {
-            Assert.True(DateTimeOffset.UtcNow < caughtUp, "The costing subscriber did not catch up with the setup within 10 s.");
-            await Task.Delay(50, Ct);
-        }
 
+        // Wait until the costing subscriber has handled the whole setup (#568). Each of the company's 12 period.opened events
+        // retries every pending item (as the spec says), so one handled after FILTER's first movement would add FILTER
+        // attempts the bound below does not count. GADGET's receipt being costed does not show it: the first period.opened
+        // handled after the receipt committed costs it, while the later ones are still to come.
+        await WaitUntilCostingPassedAsync(database, TimeSpan.FromSeconds(30));
+        Assert.Equal(1L, ((await kernel.GetStateAsync(context.Tenant, InventoryStreams.Cost(context.Company, G, Shop), Ct))?.State as CostState)?.Position);
         Assert.Equal(0, failing.Throws);
         await RunAsync(kernel, context, Receipt(Nov(2), 10m, 2.00m), Receipt(Nov(3), 10m, 3.00m), IssueF(Nov(4), 15m));
         await RunAsync(

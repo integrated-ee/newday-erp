@@ -44,9 +44,9 @@ public sealed record CostTake(long LayerVersion, int LayerLine, decimal Quantity
 /// <param name="Date">The movement's posting date.</param>
 /// <param name="DocumentNo">The movement's document.</param>
 /// <param name="QuantityIn">The quantity in.</param>
-/// <param name="ValueIn">The value in (the line's actual cost).</param>
+/// <param name="ValueIn">The base value in: the line's actual cost without the later costs its goods brought back, which are the layer's R (<see cref="CostAppliedLine.Share"/>, #911).</param>
 /// <param name="QuantityLeft">The quantity left.</param>
-/// <param name="ValueLeft">The value left.</param>
+/// <param name="ValueLeft">The base value left.</param>
 public sealed record CostLayer(long Version, int Line, DateOnly Date, string DocumentNo, decimal QuantityIn, decimal ValueIn, decimal QuantityLeft, decimal ValueLeft)
 {
     /// <summary>Part C: the layer's revaluation R left on the open layer.</summary>
@@ -272,6 +272,7 @@ public enum CostStatus
 /// <param name="QuantityLeft">The quantity left.</param>
 /// <param name="ValueLeft">The value left.</param>
 /// <param name="UnitCost">Value left ÷ quantity left at 6 decimals; null at quantity 0.</param>
+/// <param name="LaterCostsLeft">What costs that came after the layer opened, or came back with its goods, add to the value left (its R left); null for the pool, whose value holds them.</param>
 [Label("en", "Cost layers")]
 [Label("et", "Kulukihid")]
 public sealed record CostLayerRow(
@@ -284,7 +285,8 @@ public sealed record CostLayerRow(
     [Label("en", "Value in"), Label("et", "Väärtus sisse"), Money] decimal ValueIn,
     [Label("en", "Quantity left"), Label("et", "Kogus alles"), Scale(6)] decimal QuantityLeft,
     [Label("en", "Value left"), Label("et", "Väärtus alles"), Money] decimal ValueLeft,
-    [Label("en", "Unit cost"), Label("et", "Ühiku hind"), Scale(6)] decimal? UnitCost);
+    [Label("en", "Unit cost"), Label("et", "Ühiku hind"), Scale(6)] decimal? UnitCost,
+    [Label("en", "Later costs left"), Label("et", "Hilisemaid kulusid alles"), Money] decimal? LaterCostsLeft = null);
 
 /// <summary>An item and location with cost pending: its first pending movement.</summary>
 /// <param name="Id">The row's id.</param>

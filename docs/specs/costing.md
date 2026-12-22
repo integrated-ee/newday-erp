@@ -123,16 +123,19 @@ same amount. A late cost after the reversal was right (MF83), so the balances de
    - *A transfer that was reversed* takes no share of a late cost that comes afterwards, as a reversed shipment already does not.
      Before, the share went to the other location and stayed there without stock.
    - *A customer's return that was reversed* takes the returned goods out again with their share, so COGS holds what it would
-     without the return.
+     without the return. *Known limit, ended by #923 (next erratum, point 3; #929):* this held while the pool still has goods. When other postings took the last of
+     them, those took the pool's whole value, the returned goods' share included, and the reversal posts that share a second
+     time. Example: 10 WIDGET, 4 shipped, 1 returned, freight 5.00, 6 issued, the return reversed: 4010 can have 1.50 instead of
+     2.00, with the 0.50 on 4000. The total is right, the account is not.
 6. **Date.** The entry has the date of the batch that costs the reversal: the reversal's date, or the first later day a period
    accepts `cost.adjust` (COST21). The month in which the share reached the goods does not change, so a closed month stays as it is.
    A share dated after the reversal but posted before it comes back on the reversal's date too, as a new take of a layer
    gets its share at once; the months can then differ from the other order of the bookings (#894), the balances cannot.
 7. **Cents.** FIFO and specific items without transfers: the same to the cent. With an average item's one pool, or a transfer
    that was reversed (it comes back at one amount, base and share together), a balance can differ by some cents.
-   Amended by #923: an average transfer that is reversed after **other** goods left the location it went to is not covered by
-   point 1. A moving average mixes them, so there it counts which was booked first, the late cost or the reversal (next erratum,
-   point 7).
+   An average transfer that is reversed after **other** goods left the location it went to is not covered by point 1. A moving
+   average mixes them, so there the balances depend on which was booked first, the late cost or the reversal
+   (next erratum, point 7, #923).
 8. **Books that already hold such a rest.** There is no migration, and nothing is corrected by itself: `cost.up-to-date` still
    holds for reversals that are costed. A later late cost brings back **its own share only**. It never picks up the old rest,
    because a person may have corrected it. A reversal posted before the fix but not costed yet is costed by the new rule.
@@ -157,10 +160,13 @@ CONTROLLER (specific) S-1 and S-2, all received at 2.00 on 2 Nov; freight is 5.0
 | COST85 | C | G-F; PASTE 3 shipped; freight 3.33 (their share 1.00) | 1 returned; freight 0.03 (share 1.01); 1 returned; 1 returned | The first return brings 0.33. At the end the three layers have R 0.34, 0.33, 0.34; COGS 0.00, stock 23.36. Two units of two receipts, freight 0.01 on each, one returned: 0.02 comes back (each take rounded), not 0.01 |
 | COST86 | C | G-F; PASTE 4 issued, freight, reversed; then all 10 shipped | Freight again; the shipment reversed | COGS has freight 5.00, then 10.00, then 0.00; stock 30.00 |
 | COST87 | C | G-F; WIDGET 4 to SHOP and back | Freight before the reversal; after it | PLANT 25.00, SHOP 0.00 both times |
-| COST88 | C | G-F; 4 shipped, 1 returned, the return reversed (CONTROLLER 1, 1) | Freight before the return; between; after | COGS has the share of all 4: 2.00 (CONTROLLER 2.50) |
+| COST88 | C | G-F; 4 shipped, 1 returned, the return reversed (CONTROLLER 1, 1) | Freight before the return; between; after | COGS has the share of all 4: 2.00 (CONTROLLER 2.50). While the pool still has goods (point 5, #929) |
 | COST89 | C | G-S; KIT 2 issued 28 Nov | (a) SCREW 30 Nov, November closed, reversed 5 Dec. (b) SCREW 30 Nov, reversed 30 Nov with item costing behind, November soft-closed without `cost.adjust`. (c) SCREW 5 Dec, then reversed 29 Nov | The 0.20 comes back on (a) 5 Dec, November unchanged; (b) 1 Dec; (c) 29 Nov |
 | COST90 | C | COST84, item costing behind for both the late cost and the reversal | Item costing starts | Every month has the amounts of a company whose late cost of 30 Nov was posted after the reversal |
 | COST91 | C | PostgreSQL, books written before the fix: rests of 2.00 on 4000 (PASTE), 2.00 on 4010 (WIDGET) and 1.00 in MO-1's WIP; the reversal of an issue of S-1 not costed | Every event again to new workers; freight on each item; a person's issue and receipt; MO-1 closed | S-1 comes back whole. The rests do not change until the person moves them: then 4000 and 4010 are free of them, and MO-1's 1.00 is abnormal loss |
+| COST92 | C | *Found in the review.* G-F; WIDGET taken in COST83's ways on average, then `item.change-costing-method` to FIFO, or that and its reversal (no other change is allowed) | The goods brought back; without freight, or with it before the taking, before the change, after the change or after the reversal | Every balance is as if the goods had never been taken, with the same change. Without freight: stock 20.00 (the customer's return of 1 of 4: 14.00). 4 shipped, 1 returned, freight, the change, the return and then the shipment reversed: stock 25.00, COGS 0.00 |
+| COST93 | C | *Found in the review.* PostgreSQL, books written before the fix: all 10 WIDGET to SHOP and back; of 10 WIDGET-2, 4 shipped, 1 returned and 7 issued, 10 more received, the return reversed | After the upgrade, freight 5.00 on WIDGET, then on the first WIDGET-2 | WIDGET: PLANT 25.00, SHOP 0.00. WIDGET-2: COGS 2.00 (all 4), 4000 +3.00 (6 of the 7), stock 18.00 as before |
+| COST94 | C | *Found in the review.* G-F; WIDGET 4 shipped, 1 returned, freight 5.00; with and without the return reversed. COST84's KIT that came back | The effect of a method change at past dates; `cost.layers` | The carrying value counts the returned goods' share once: 7 at 17.50, after the return's reversal 6 at 15.00. Each layer: value left 0.80, later costs left 0.20; an average pool has no such amount |
 
 COST83, COST84 and COST87 also hold on PostgreSQL, COST84 with two workers at once. After each, delivering every event again to new workers
 changes nothing. **Property:** random histories of taking and bringing back, once with the late costs anywhere and once
@@ -256,7 +262,7 @@ COST100's cases:
 | COST107 | C | Point 7, both examples | Costing keeping up, and behind | 125.00 and 127.50; 49.00 and 89.00, 48.00 and 90.00. The same both times |
 | COST108 | C | PostgreSQL, books written before the fix: 1 piece at SHOP at 10.00 (1.00 too much), STORE 0 pieces and 2.00, and a second freight of 10.00 that nothing has costed | Every event again to new workers; then a person's receipts and issues; or a method change and its reversal | The second freight brings SHOP 1.00 and 4000 3.00; SHOP is 11.00 and STORE still 2.00. The person moves the rests to 4000: SHOP 10.00, STORE 0.00. The method change restates STORE's 2.00 and its reversal gives it back |
 | COST109 | C | G-A without the move: PLANT ships 4, issues 6, C1 returns 1. Or 3 moved to SHOP, which ships 2 and issues 1, C1 returns 1 | The return reversed; the freight before the return, before the reversal, after it; costing keeping up, and behind | COGS has the share of all the shipped pieces, PLANT 4.00 and SHOP 2.00; 4000 has the issue only, 54.00 and 9.00; the location has 0.00 |
-| COST110 | C | Case 1 | The freight, then WIDGET changed to FIFO on 10 Dec; or changed and changed back, the freight before or after that; then nothing, or the issue reversed | The amounts of case 1, or of case 6 when the issue is reversed |
+| COST122 | C | Case 1 | The freight, then WIDGET changed to FIFO on 10 Dec; or changed and changed back, the freight before or after that; then nothing, or the issue reversed | The amounts of case 1, or of case 6 when the issue is reversed |
 
 COST100 (all cases but 9) and COST101 also hold on PostgreSQL, case 4 with two workers at once. **Property, both kernels:** random histories of an
 average item moved there and back, issued, shipped, consumed, returned in part and reversed, with late costs, credits and method changes, item
@@ -516,7 +522,8 @@ COST76 and COST78–COST82 hold on both kernels, and COST78 also with two worker
 again to new workers changes nothing. A property over random histories proves point 6.
 
 **It never writes what a posting locks, and never reads it.** A `cost.adjust` commit:
-- writes only its cost stream, its cost movement rows, the journal and the `CA` series;
+- writes only its cost stream, its cost movement rows, the journal, the `CA` series and, since #771 (ADR 0064), the close
+  row `inventory.cost-reached` of its item and location, which no posting writes;
 - reads only its cost stream, cost movement rows, stock movement rows, the item record, the inventory setup, the period
   calendar and the series.
 
@@ -530,19 +537,23 @@ every `cost.adjust` in the tests (COST71).
   provisional value plus the adjustment total, which is the actual value once nothing is pending.
 - **Close blocker `cost.pending`** is hard, raised through `PeriodSlots.CloseBlockers`
   (`docs/specs/slice-4/period-close.md`).
-  - **What it reads.** For the period [start, end], the provider reads the directory `stock.directory/{company}` with
-    `Get`. For each item and location, it reads the cost stream with `Get` (position p), and the movement row p + 1
-    with `Use(row, r => r is not null && r.Date <= end)`. It never reads `stock/…`.
+  - **What it reads** (*corrected with #771, ADR 0064; before it, the cost stream and the movement row p + 1 of every item
+    and location in the directory*). For the period [start, end], the provider reads the directory
+    `stock.directory/{company}` with `Get`, and the close rows of ADR 0064, which tell the items and locations with costing
+    work left. It reads nothing of the others. Of each of these it reads the first movement row past the last one the close
+    rows know to be costed, by its date. When that is dated after `end`, and no forwarding page or notice is left, nothing
+    there is pending in the period. Otherwise it reads the cost stream with `Get` (position p), the movement row p + 1 by
+    its date, and the cost inbox with `Get` when a notice waits. It never reads `stock/…`.
   - **When it blocks.** Dates within a stream never decrease (`inventory.md`, decision 1), so that one row decides. If
     the row exists and is dated on or before `end`, it blocks.
   - **The blocker:** subject `{itemNo}:{locationCode}`; args `item`, `location`, `date` (that row's date) and
     `version` (p + 1); rule `cost-adjusted`; suggestion `cost.adjust` with `itemNo` and `locationCode`.
-  - **Concurrency.** A batch that moves the position, a new item and location's first movement (which writes the
-    directory), or a movement that creates row p + 1 invalidates the close's read set, so the close reruns (PC9).
-    Ordinary postings to a stream that is already pending write none of these, so they never rerun it. A movement
-    dated after `end` sets `Use` false, so it does not block.
-- The close reads every item and location once: O(item × location) states, once per close. That is acceptable for the
-  pilots (open question 8).
+  - **Concurrency.** A batch, a notice, a new item and location's first movement (which writes the directory), or a
+    movement that makes an item and location pending invalidates the close's read set, so the close reruns (PC9).
+    Ordinary postings to one that is already pending change no answer the close has read, so they never rerun it. A
+    movement dated after `end` does not block.
+- The close reads the items and locations with costing work left, not all of them (*#771, ADR 0064; before it, O(item ×
+  location) states once per close, open question 8*).
 
 ### Read models
 
@@ -551,8 +562,8 @@ every `cost.adjust` in the tests (COST71).
 - **`stock.ledger`** rows gain `cost` (the actual cost, signed, null while pending) and `costStatus` (`pending` or
   `costed`). Both are read from the cost movement row, by key.
 - **`cost.layers`** (`?itemNo&locationCode`, both required) lists the open FIFO layers, oldest first. Each row has the
-  document, date, quantity and value in, quantity and value left, and unit cost (6 decimals). For an average item,
-  there is one row: the pool.
+  document, date, quantity and value in, quantity and value left, and unit cost (6 decimals), all of the base cost, and
+  the later costs left (R, #911). For an average item, there is one row: the pool.
 - **`cost.pending`** lists the items and locations with cost pending, each with the first pending version and its
   date. It is read from the directory, and it is the close workbench's list.
 - **`explain`** of a `CA` line shows the batch, the movements with their provisional and actual cost and their takes
@@ -651,7 +662,7 @@ Given **G10**: SHOP: ST-1 2 Nov F 10 × 2.00 (20.00); ST-2 3 Nov F 10 × 3.00 (3
 | # | Part | Given | When | Then |
 | --- | --- | --- | --- | --- |
 | COST70 | B | The shipped distribution | Generate contracts | `cost.adjust` in REST, MCP (`cost_adjust`) and UI metadata, with en and et labels. Properties `commandId, fromVersion, itemNo, locationCode, toVersion`, required `commandId, itemNo, locationCode`. Scope `cost.adjust`. Event `cost.applied`. Reads `cost.layers` and `cost.pending`. Every new error code has en and et texts and next steps. `item.create` now accepts `fifo` |
-| COST71 | B | Every `cost.adjust` commit and every `period.close` in the test suites | Inspect the read set and the write set | `cost.adjust` writes only `cost/…`, `cost-movement/…`, journal lines and the `CA` series. It reads only `cost/…`, `cost-movement/…`, `stock-movement/…`, the item record, the inventory setup, the period calendar and series. `period.close` reads the directory, `cost/…` and `stock-movement/…` for inventory. Neither reads or writes a `stock/…`, `stock-serial/…`, `stock-lot/…` or `stock-document/…` key |
+| COST71 | B | Every `cost.adjust` commit and every `period.close` in the test suites | Inspect the read set and the write set | `cost.adjust` writes only `cost/…`, `cost-movement/…`, journal lines and the `CA` series (since #771 the kernel also folds the close row `inventory.cost-reached` from it, ADR 0064). It reads only `cost/…`, `cost-movement/…`, `stock-movement/…`, the item record, the inventory setup, the period calendar and series. `period.close` reads for inventory the directory, the close rows of ADR 0064 (#771) and, of the items and locations these list, `cost/…`, `stock-movement/…` and the cost inbox. Neither reads or writes a `stock/…`, `stock-serial/…`, `stock-lot/…` or `stock-document/…` key |
 | COST72 | B | **Load scenario** (run on demand with the load tests, not in CI). PostgreSQL: F at SHOP, 100 issues/s for 60 s with receipts in between, and the worker running | Inspect every rerun | No rerun's changed read is a `cost/…`, `cost-movement/…` or `CA` key: postings rerun only because of other postings on the same stock stream. Cost pending clears within 5 s of the load stopping |
 | COST73 | B | Any committed history | Redeliver every `stock.movement-posted`, `cost.applied` and period event to the worker | Only skipped events (version at or below the position), duplicates, `cost.stale-batch` and `cost.up-to-date`; no `cost.adjust` with `fromVersion` > `toVersion` is ever sent. The business fingerprint (as COST37) does not change |
 | COST74 | B | A `cost.adjust` refused for a reason the loop does not handle (injected) | The worker | It stops for that item and location and logs the typed error. The item and location stays pending, and `cost.pending` and the close blocker list it. The next movement or period event retries it |
@@ -747,7 +758,8 @@ The spike's broken variants carry over as tests that must each fail a check:
 8. **The close reads every item and location.** That is fine for the reseller pilots, which have hundreds to a few
    thousand items. *Recommendation: add a pending index when a tenant passes about 10,000 item-locations, or when
    close takes over a second. The index would be a list of streams with a movement row past their cost position,
-   maintained without a row that both sides write.*
+   maintained without a row that both sides write.* *Done in #771 (ADR 0064): the last movement posted and the last one
+   costed are kept in rows of their own, each written by one side, and the close compares them.*
 
 ## Labels
 

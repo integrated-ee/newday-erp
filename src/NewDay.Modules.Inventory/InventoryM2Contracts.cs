@@ -177,9 +177,10 @@ public sealed record CostLineState(string Stream, long Version, int Line, CostEl
     public IReadOnlyList<StockLineRef> Followers { get; init; } = [];
 
     /// <summary>
-    /// Average only: the part of <see cref="Actual"/> that came after the line was costed, for the goods that are still where the
-    /// line brought them (#911). Null on FIFO and specific, and on a row written before #911, where an average outbound line's
-    /// <see cref="Actual"/> is this part alone.
+    /// A line costed on average: what later costs gave its goods, for those that are still where the line brought them (#911).
+    /// It is a part of <see cref="Actual"/>, but for a customer's return the share its goods have in the pool, which the return's
+    /// line, and the shipment's once the return is reversed, note beside it. Null on a line costed on FIFO or specific, and on a
+    /// row written before #911, where an average outbound line's <see cref="Actual"/> is this part alone.
     /// </summary>
     public decimal? Later { get; init; }
 }

@@ -95,14 +95,22 @@ internal sealed class TaxReturnCloseBlockers : IChainedProvider<CloseBlockersReq
         }
 
         var late = state!.LateDocuments.Count;
-        return late == 0
-            ? null
-            : new CloseBlocker(CloseBlockerSeverity.Warning, subject, new TypedError(
-                TaxReturnErrors.AmendmentPending,
-                $"{late} document(s) posted after the {returnCode} return for the period from {day} was filed are not in an amendment yet.",
-                "start",
-                "tax-return-amended",
-                new SuggestedCommand(ContractNameAttribute.Of(typeof(AmendTaxReturn))!, "Amend the return for this period."),
-                ErrorArgs.Of(("count", late.ToString(CultureInfo.InvariantCulture)), ("periodStart", day), ("returnCode", returnCode))));
+        return late == 0 ? null : new CloseBlocker(CloseBlockerSeverity.Warning, subject, AmendmentPending(returnCode, periodStart, late, "start"));
+    }
+
+    /// <summary>
+    /// The warning that a filed period lists late documents (<see cref="TaxReturnErrors.AmendmentPending"/>), on closing the
+    /// accounting period and in the VAT reconciliation over a range.
+    /// </summary>
+    internal static TypedError AmendmentPending(string returnCode, DateOnly periodStart, int late, string field)
+    {
+        var day = ErrorArgs.Date(periodStart);
+        return new TypedError(
+            TaxReturnErrors.AmendmentPending,
+            $"{late} document(s) posted after the {returnCode} return for the period from {day} was filed are not in an amendment yet.",
+            field,
+            "tax-return-amended",
+            new SuggestedCommand(ContractNameAttribute.Of(typeof(AmendTaxReturn))!, "Amend the return for this period."),
+            ErrorArgs.Of(("count", late.ToString(CultureInfo.InvariantCulture)), ("periodStart", day), ("returnCode", returnCode)));
     }
 }
