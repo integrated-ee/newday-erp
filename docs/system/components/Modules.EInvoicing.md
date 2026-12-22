@@ -13,7 +13,7 @@
 [slice-4/seller-master-data](../../specs/slice-4/seller-master-data.md), [slice-4/period-close](../../specs/slice-4/period-close.md) (PC53),
 [documents-as-posted](../../specs/documents-as-posted.md), [issued-numbers-and-annex-warnings](../../specs/issued-numbers-and-annex-warnings.md) (IN26–IN28),
 [standalone-credit-memos](../../specs/standalone-credit-memos.md) (SCM45), [annex-internal-pairs](../../specs/annex-internal-pairs.md) (decisions 3, 5),
-[list-usability-2](../../specs/list-usability-2.md) (LV41, LV42).
+[list-usability-2](../../specs/list-usability-2.md) (LV41, LV42), [e-invoice-channel-seams](../../specs/e-invoice-channel-seams.md) (decision 30, #339).
 **ADRs:** [0016](../../adr/0016-ui-texts-as-code-attributes.md) (error texts as attributes),
 [0018](../../adr/0018-multi-key-sync-projections.md), [0028](../../adr/0028-provenance-envelope-and-activity-log.md).
 **Reference:** [commands and events](../reference/e-invoicing.md) (generated; the internal commands below are not listed there).
@@ -170,6 +170,7 @@ period that is neither converted nor discarded gives a **warning** `e-invoice.no
 | Auto-send decided at posting | `AutoSendAtPostingTests` (N104–N111) |
 | Leases across instances | `PollingAcrossInstancesTests`, `PollLeaseRenewalTests`, `StatusRefreshAcrossInstancesTests`, `StatusRefreshPostgresTests` |
 | Not sent: issued elsewhere, standalone credit memo | `IssuedElsewhereTests`, `StandaloneCreditMemoNotIssuedTests` |
+| A credit note carries the invoice's accounts; without any account an e-arve send is refused (simulated alike) and an automatic one records the refusal | `EArveAccountSendTests`, `EInvoiceModelTests` (N8) |
 | Close warning | `PeriodCloseInboundTests` (PC53) |
 
 ## Person item name (#508)
@@ -201,6 +202,16 @@ The record title and the duplicate-of label are the invoice number alone. The "C
 [company-archive](../../specs/company-archive.md) CA42: `EInvoicingServer.PollAllAsync` leaves archived companies out of the poll for received e-invoices and of the
 status refresh, so the operator is not asked on their behalf. Sending, which follows a committed event, is not stopped.
 
+## Credit notes carry the seller's accounts (#339)
+
+Spec [e-invoice-channel-seams](../../specs/e-invoice-channel-seams.md) decision 30. `EInvoiceBuilder.FromCreditMemo` gives
+a credit note the seller's bank accounts printed on the posted document (BG-17), in the same order and form as
+`FromInvoice` gives an invoice; before, a credit note had none. A format that needs an account to pay to refuses a
+document whose seller has none in its `Validate` (e-arve: `E-ARVE-02` on `invoice.paymentAccounts`, see
+[Localization.EE](Localization.EE.md)), so `e-invoice.send` is refused with `e-invoice.business-rule`, and an automatic
+send records the refusal (`e-invoice.auto-send-refused`, the document is refused with no attempt). A Peppol credit note
+now has `cac:PaymentMeans` with the account. A send requested before this change keeps the model it was built with.
+
 ## Transient kernel answers (#318)
 
 A `kernel.locks-exhausted` answer ([period close](../../specs/slice-4/period-close.md) decision 18, "as with a conflict") is not a refusal of the command. The auto-send
@@ -214,7 +225,9 @@ send, receiving an inbound message, recording a duplicate) or record nothing (de
 
 - Only the local fake operator exists; the real Estonian operator connection (signing, certificates, receiver sync)
   is not built. No Peppol access point: Peppol UBL is parsed and serialized but not sent.
-- No XSD or Schematron validation against official artefacts; the rules are the module's own check.
+- No XSD or Schematron validation against official artefacts at run time; the rules are the module's own check. The
+  e-arve output is checked against the official XSD in tests only, when a local copy is given (Localization.EE, #840).
 - A received credit note cannot be converted; an e-invoice with document-level allowances cannot be linked.
 - E-mail delivery to buyers outside the receiver register (#93); the matching agent (#109).
-- Parties have a one-line address, so it goes into the first address line.
+- Parties have a one-line address, so it goes into the first address line. A format that needs the city separately
+  (e-arve) leaves such an address out of the file until #503.
