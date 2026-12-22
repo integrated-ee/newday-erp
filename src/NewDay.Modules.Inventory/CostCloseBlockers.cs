@@ -5,13 +5,14 @@ namespace NewDay.Modules.Inventory;
 /// <summary>
 /// The close blocker <c>cost.pending</c> (docs/specs/costing.md, "Cost pending and the close block"), through
 /// <see cref="PeriodSlots.CloseBlockers"/>: an item and location blocks the close while the movement row after its cost
-/// position exists and is dated on or before the period's end. It reads the directory and every cost stream with
-/// <c>Get</c>, and that one movement row by value, so a batch, a new stream or a new pending row reruns the close, and an
-/// ordinary posting to an already pending stream does not. It never reads a stock stream.
+/// position exists and is dated on or before the period's end. <see cref="CostCloseRows"/> name the items and locations with
+/// costing work left (#771); it reads nothing of the others. Of each named it reads the cost stream and the inbox with
+/// <c>Get</c>, and that one movement row by value, so a batch or a new pending row reruns the close, and an ordinary posting
+/// to an already pending stream does not. It never reads a stock stream.
 /// </summary>
 internal sealed class CostCloseBlockers : IChainedProvider<CloseBlockersRequest, IReadOnlyList<CloseBlocker>>
 {
-    /// <summary>The items and locations whose cost streams and inboxes are read ahead together.</summary>
+    /// <summary>The pending items and locations whose cost streams and inboxes are read ahead together.</summary>
     private const int PrefetchedEntries = 200;
 
     public IReadOnlyList<CloseBlocker> Provide(CloseBlockersRequest request, IReadOnlyList<CloseBlocker> previous, IReadContext reads)
@@ -52,13 +53,16 @@ internal sealed class CostCloseBlockers : IChainedProvider<CloseBlockersRequest,
     /// <summary>
     /// Every item and location of the company with costing work dated on or before <paramref name="end"/> (all when null):
     /// the movement after its cost position, an unapplied notice in its inbox (part C, MF109) or a pending forwarding
-    /// page; the earliest date wins, with the movement version or the notice number that holds it.
+    /// page; the earliest date wins, with the movement version or the notice number that holds it. In the directory's order,
+    /// the one they first moved in: the worker's retry draws its CA numbers in it.
     /// </summary>
     internal static IEnumerable<(StockDirectoryEntry Entry, long? Version, long? Notice, DateOnly Date)> Pending(CompanyId company, DateOnly? end, IReadContext reads)
     {
+        reads.Prefetch([InventoryStreams.Directory(company), .. CostCloseRows.Rows(company)]);
         var directory = reads.Get<StockDirectoryRow>(InventoryStreams.Directory(company));
-        var entries = directory?.Entries ?? [];
-        for (var i = 0; i < entries.Count; i++)
+        var listed = CostCloseRows.Listed(company, reads);
+        var entries = (directory?.Entries ?? []).Where(e => listed.Contains(CostCloseRows.Pair(e.ItemNo, e.LocationCode))).ToArray();
+        for (var i = 0; i < entries.Length; i++)
         {
             if (i % PrefetchedEntries == 0)
             {
