@@ -64,8 +64,8 @@ service principal (actor kind plugin) with `collections.send`. No policy record 
 
 **Statutory test provider.** Tests register a provider `test-statutory` on the statutory slot. For company A it
 answers 10.00 % a year for 1 Jul–31 Dec 2026 and 9.50 % for 1 Jan–30 Jun 2027 (reference rates 2.00 % and 1.50 % plus
-8 points; test values, not Eesti Pank's), and 40.00 EUR per invoice for business obligors. The real Estonian provider
-is tested separately (RM44).
+8 points; test values, not Eesti Pank's), rates known until 30 Jun 2027, and 40.00 EUR per invoice for business
+obligors. The real Estonian provider is tested separately (RM44).
 
 **Customers** (EUR, payment terms 14 days, default reminder terms; none has `NaturalPerson` set, so S is a natural
 person and the others are business obligors):
@@ -178,6 +178,11 @@ scenario says otherwise. Days are calendar days.
     `collections.late-charges` that removes any fee for a customer who is not a business obligor, so no company rule
     can add one. If the table lacks a half-year the reminder needs, that reminder gets no statutory interest at all,
     with the warning `collections.statutory-rate-missing`; the rate is never guessed.
+
+    The table is code, so it runs out: the provider says until which day it knows rates. When the company's date is
+    past that day, the settings page, the reminders page and the queue warn `collections.rate-table-stale`, and
+    reminders claim no statutory interest until a release adds the half-year (RM44a; known limits). No test depends
+    on the calendar date: the table's test checks it at a fixed date (RM44).
 12. **Holds and stops** are versioned records with a reason code and an optional end date. The free-text reason stays
     in the command's provenance and audit, never in a record a rule reads. It is not sealed and stays after the
     customer's data is erased, and the forms say so (Labels). Holding, releasing, stopping, resuming and setting a
@@ -369,9 +374,10 @@ in the app, never on a letter and never read by a rule.
 - `StatutoryLateChargesRequest(CompanyId Company, string? Country, bool BusinessObligor, DateOnly From, DateOnly To)`,
   contract `collections.statutory-request`. `Country` is the country of the company's pack; `BusinessObligor` as in
   decision 11.
-- `StatutoryLateCharges(IReadOnlyList<StatutoryRate> Rates, decimal? FeePerInvoice, string? FeeCurrency)`, with
-  `StatutoryRate(DateOnly From, DateOnly To, decimal AnnualPercent)`: the periods it knows inside the span, dates
-  inclusive.
+- `StatutoryLateCharges(IReadOnlyList<StatutoryRate> Rates, decimal? FeePerInvoice, string? FeeCurrency, DateOnly?
+  RatesKnownUntil)`, with `StatutoryRate(DateOnly From, DateOnly To, decimal AnnualPercent)`: the periods it knows
+  inside the span, dates inclusive. `RatesKnownUntil` is the last day it has a rate for, whatever the span; null when
+  it has none.
 
 **Delivery facts.** `DeliveryFactsRequest(CompanyId Company, Guid CustomerId)` → `DeliveryFacts(AddressStatus Address,
 string? CompanyPhone)`. Documents answers `invalid` when its address check refuses the customer's e-mail, `flagged`
@@ -449,6 +455,13 @@ Holds, stops, terms and settings are versioned records: their history is their v
   - With unsaved `settings`, it shows what those settings would propose (the settings form's preview).
   - Over more than 2,000 overdue invoices, it answers `collections.too-many-invoices`; with `customerId` it is always
     within reach.
+  - While the company claims statutory interest, the answer carries `collections.rate-table-stale` as a page-level
+    warning when it applies (`collections.charges-status`).
+- **`collections.charges-status`** (query, no filter): `ChargesStatus(bool StatutoryInterest, DateOnly?
+  RatesKnownUntil, IReadOnlyList<Warning> Warnings)`. `StatutoryInterest` is true while the settings claim interest
+  and some terms have no contract rate. It asks the statutory slot once, for the company's date, and reads nothing
+  else. It warns `collections.rate-table-stale` (argument: `RatesKnownUntil`) when the slot answers for the company
+  and the company's date is after `RatesKnownUntil`. The settings page shows that warning whenever it applies.
 - **`collections.reminders`** is a query over list index `collections.reminder-list`. Columns: number, date, customer,
   currency, level, final, total due, channel, status (`sent`, `cancelled`). Filters: `customerId`, `status`, `from`,
   `to`. Newest first.
@@ -467,8 +480,11 @@ Holds, stops, terms and settings are versioned records: their history is their v
   sales-invoice items on `payments.open-item-list`, then three reads per invoice (open item, hold, history) and three
   per customer (its collections record, customer history and open-credits row), so at most 6,000 reads for the
   invoices at the cap. Above 2,000 overdue invoices it reads nothing more and shows "Payment reminders: over 2,000
-  overdue invoices", linking to the page, which then asks for a customer (RM31).
-- **Access**: everything above needs `collections.send`; the record view is also readable with `documents.read`. The
+  overdue invoices", linking to the page, which then asks for a customer (RM31). While the company claims statutory
+  interest and `collections.charges-status` warns `collections.rate-table-stale`, it also shows that warning as an
+  item of its own, linking to the settings page.
+- **Access**: everything above needs `collections.send`; the record view is also readable with `documents.read`, and
+  `collections.charges-status` with `setup.admin`. The
   read models classify their text members as `docs/specs/agent-redaction.md` requires: customer names as the customer
   list does, the terms name and the note `[AgentVisible(TrustReasons.CompanyText)]`.
 
@@ -518,6 +534,8 @@ run):
 - `collections.charges-left-out` (arguments: the open credits' numbers; the text says to apply them with
   `settlement.apply-payment` first);
 - `collections.fee-currency` (argument: the fee's currency);
+- on reads only: `collections.rate-table-stale` (argument: the last day the statutory rates are known), on
+  `collections.charges-status`, the proposals and the queue (RM44a);
 - on proposals only: `collections.no-email` and `collections.address-unusable` (rule `invalid` or `flagged`) for a
   proposal with channel `manual`; `collections.unapplied-credit` (arguments: the credits' numbers);
   `collections.recipient-changed`.
@@ -627,7 +645,8 @@ In this section the settings claim interest and the compensation, and `test-stat
 | RM42 | Interest and compensation off | Proposals | No charges anywhere; the letters show none |
 | RM42a | — | The rule for a USD reminder at a level that shows charges, for a business obligor | Interest in USD at the statutory rate; no fee, with the warning `collections.fee-currency` (EUR) |
 | RM43 | A bound `acme.charges` that returns interest for SI-999 / −1.00 / 0.123 / a fee while the compensation is off / interest while the basis is `none` (RM41) / a 40.00 fee for S | K's proposals / RM41's / S's | `kernel.rule-result-invalid` in the first five cases / S's reminder has no fee: the Estonian statutory refinement, which runs after the bound provider, removes it |
-| RM44 | `Localization.EE` installed | Ask `collections.statutory-late-charges` for 1 Jul 2026–15 Jan 2027 for an Estonian-pack company: a business obligor / a consumer / a company with another pack | For each half-year of the span the table holds (1 Jan–30 Jun, 1 Jul–31 Dec): that half-year's § 94 rate plus 8.00 points, and a fee of 40.00 EUR / the same without a fee / null. Each table row cites its Eesti Pank notice in a code comment, a test pins the rows as published, and a dated test fails from the first day of a half-year the table lacks, so the next row is added within days. The pack also registers RM43's refinement |
+| RM44 | `Localization.EE` installed | Ask `collections.statutory-late-charges`, for a fixed date: the first day of the latest half-year the table covers. For an Estonian-pack company: a business obligor / a consumer. For a company with another pack | That half-year's § 94 rate plus 8.00 points, `RatesKnownUntil` its last day, and a fee of 40.00 EUR / the same without a fee / null. The test is deterministic: it never uses the calendar date, so it gives the same result on any day. Each table row cites its Eesti Pank notice in a code comment, and the test pins the rows as published. The pack also registers RM43's refinement |
+| RM44a | Interest on; `test-statutory` (rates known until 30 Jun 2027) | On 1 Jul 2027: read `collections.charges-status`, the queue and K's proposal / the same on 30 Jun 2027 / on 1 Jul 2027 with interest off | `collections.rate-table-stale` (30 Jun 2027) on the status, as a queue item and as the proposals' page-level warning; K's proposal claims no interest, with `collections.statutory-rate-missing` (from 1 Jul 2027), exactly as for missing rates / no warning / the status still warns, so the settings page shows it; the queue and the proposals do not |
 
 ## 5. Sending
 
@@ -907,6 +926,7 @@ Reminders are transactional mail, so they carry no unsubscribe link (design doc)
 | Not proposed | Reminders stopped / All overdue invoices held / Final reminder sent / Next reminder on {date} / Reminded on {date} / Credits cover the amount / Below the minimum amount | Meeldetuletused peatatud / Kõik tähtaja ületanud arved on välja jäetud / Viimane meeldetuletus on saadetud / Järgmine meeldetuletus {date} / Meeldetuletus saadetud {date} / Sidumata laekumised katavad summa / Alla miinimumsumma |
 | Statuses | Sent / Cancelled / Waiting for the PDF | Saadetud / Tühistatud / Ootab PDF-i |
 | Queue item | Payment reminders to send: {n} / Payment reminders: over 2,000 overdue invoices | Saata maksemeeldetuletusi: {n} / Maksemeeldetuletused: üle 2000 tähtaja ületanud arve |
+| Rate table warning | Statutory interest rates are known until {date}. Until New Day is updated, reminders claim no statutory interest. | Seadusjärgsed viivisemäärad on teada kuni {date}. Kuni New Day uuendamiseni ei nõuta meeldetuletustes seadusjärgset viivist. |
 
 ## 13. Increments
 
@@ -918,7 +938,7 @@ Each increment is 1 to 3 hours, has its own tests from the `test-author`, update
 | A | The module, settings and their validation, scope `collections.send`, labels; the country-neutrality test lists the module | RM1–RM5, RM7 | 2 |
 | B | Customer terms, stops and holds; their records and consequence classes; restore refused | RM8–RM17 | 2–3 |
 | C | The open-credits projection, the `collections.delivery-facts` slot (core answer), the selection slot, gathering from the books, `collections.proposals` with its MCP tool | RM18–RM33 (with RM22a, RM24a, RM26a), RM96, RM98 | 3 |
-| D | Late charges: the rule, the statutory slot, the `Localization.EE` provider, rate table and refinement; charges in proposals; the statutory check on the settings | RM6, RM34–RM44 (with RM35a, RM37a, RM40a, RM41a, RM42a), RM100 | 3 |
+| D | Late charges: the rule, the statutory slot, the `Localization.EE` provider, rate table and refinement; charges in proposals; `collections.charges-status`; the statutory check on the settings | RM6, RM34–RM44 (with RM35a, RM37a, RM40a, RM41a, RM42a, RM44a), RM100 | 3 |
 | E | Kernel: `[DefaultAutonomy]` with its ceiling (policy-engine change) and `[ClockDate(ClockZone.Company)]` | RM74, RM74a | 2 |
 | F1 | `collections.send-reminder`: its checks, the numbering site, the histories, the event; the Estonian pack adds series `RE` | RM45, RM45a, RM46–RM52, RM55, RM58, RM59, RM101, RM103 | 3 |
 | F2 | Sending: the warnings and the agents' refusals, charges at sending, concurrency, outside apps | RM53, RM54, RM60–RM64, RM62a, RM97, RM102 | 2–3 |
@@ -927,11 +947,12 @@ Each increment is 1 to 3 hours, has its own tests from the `test-author`, update
 | H2 | Documents: the charges section (with the law in the Estonian template), the draft preview; `email.send` accepts the type and refuses plugins | RM77, RM80, RM89 | 2 |
 | I | E-mail on render: validator, waiting message, completion, closing on cancel, texts; Documents answers `collections.delivery-facts` | RM83–RM88 (with RM87a, RM87b), RM51's proposal part, RM105 | 3 |
 | J1 | The web page: tabs, confirmation with recipients, row actions | RM90–RM92, RM94 | 3 |
-| J2 | The settings form, record extensions, queue item; demo data `collections@1` | RM93, RM95 | 2 |
+| J2 | The settings form, record extensions, queue items; demo data `collections@1` | RM93, RM95 | 2 |
 
 Order: A, B, C, D, E, F1, F2, G, H1, H2, I, J1, J2; E only needs to come before F1. Scenarios that span increments are
 checked where their last part lands: RM45's snapshot and e-mail parts in H1 and I, RM22a's send in F1, RM51's
-flagged address in I (its `manual` send in F1). RM103 is checked in F1 and again in I.
+flagged address in I (its `manual` send in F1), RM44a's queue item and settings page in J2. RM103 is checked in F1
+and again in I.
 
 ## 14. Later increments (outline; scenarios when their dependencies are done)
 
@@ -981,13 +1002,21 @@ that books claimed interest and fees, and § 113² collection costs for consumer
 - **Scope catalog**: a new scope `collections.send` ("Payment reminders" / "Maksemeeldetuletused") with
   `collections.send-reminder`, `collections.cancel-reminder`, `collections.hold-invoice`, `collections.release-invoice`,
   `collections.stop-reminders`, `collections.resume-reminders`, `collections.set-customer-terms`,
-  `collections.proposals`, `collections.reminders`, `collections.invoice-reminders` and Documents'
-  `documents.preview-reminder-draft`. `setup.admin` gains `collections.set-settings`. The dev permission set
+  `collections.proposals`, `collections.reminders`, `collections.invoice-reminders`, `collections.charges-status` and
+  Documents' `documents.preview-reminder-draft`. `setup.admin` gains `collections.set-settings` and
+  `collections.charges-status`. The dev permission set
   "Bookkeeping" gains `collections.send`'s patterns, so the dev MCP agent may suggest reminders; the default autonomy
   keeps them suggest-only.
 - **`docs/system/`**: a new `components/Modules.Collections.md`; the Documents, Localization.EE, Kernel and Web pages;
   the generated `reference/`.
 - **Design doc**: no decision changes (see the readings under "What exists today").
+
+## Known limits
+
+- **The rate table is code.** `Localization.EE` needs a release every 1 January and 1 July, once Eesti Pank has
+  published the half-year's rate, until rates become data (for example a versioned record a person updates). Between
+  the half-year's start and that release, reminders claim no statutory interest, and the settings page, the reminders
+  page and the queue warn `collections.rate-table-stale` (RM44a). Contract rates are not affected.
 
 ## Not in this spec
 
