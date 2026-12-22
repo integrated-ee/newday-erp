@@ -338,7 +338,9 @@ export function FormRenderer({
   const pendingFocus = useRef<{ lines: string; index: number } | 'first' | null>(autoFocus ? 'first' : null);
 
   // Keyboard first (F24, F27, F29): the cursor starts in the first editable field and follows added lines.
-  useEffect(() => {
+  // A layout effect (#901): it runs in the commit that draws the new line. A passive one left over from an earlier render ran
+  // after the key had asked for the line and before the line was there, took the request and left the cursor where it was.
+  useLayoutEffect(() => {
     const request = pendingFocus.current;
     const form = formRef.current;
     if (request === null || !form) return;

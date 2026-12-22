@@ -18,6 +18,7 @@ import { commandIdField, fakeClient, result } from '../test/fixtures';
 import { invoiceList, invoiceRow, invoiceView, PUIT, searchCustomers } from '../test/filterPickerFixtures';
 import { renderIn } from '../test/render';
 import { READER_SCOPES, renderReports, reportsClient, sessionWith as reportsSession, userWith as reportsUser } from '../test/reportPages';
+import { reconciliationClient, renderReconciliation } from '../test/vatReconciliationPage';
 import { systemAnswer } from '../test/systemFixtures';
 import { KMD_NOV_IDENTIFIER_MISSING_JSON } from '../test/vatReturnFixtures';
 import { FILER_SCOPES, renderVat, sessionWith as vatSession, userWith as vatUser, vatClient } from '../test/vatReturnPages';
@@ -180,6 +181,14 @@ describe('U94: the report pages', () => {
     const { container } = renderReports(['/reports/aged/receivables?asOf=2026-11-30']);
     await screen.findByRole('table', { name: 'Aged receivables' });
     expectIgnored(container, 'aged receivables', 2);
+  });
+
+  it('the VAT reconciliation: Return, From and To', async () => {
+    given();
+    session.value = reportsSession(reconciliationClient());
+    const { container } = renderReconciliation();
+    await screen.findByRole('table', { name: 'VAT reconciliation' });
+    expectIgnored(container, 'VAT reconciliation', 3);
   });
 });
 

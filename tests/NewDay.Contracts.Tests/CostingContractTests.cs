@@ -127,7 +127,7 @@ public sealed partial class CostingContractTests
     [Theory]
     [InlineData("cost.pending", "Cost is pending for {item} at {location} from {date}.", "Kauba {item} kulu laos {location} on alates {date} arvestamata.")]
     [InlineData("cost.stale-batch", "This cost batch does not start where costing stands (version {position}).", "See kulupakett ei alga sealt, kus kuluarvestus on (versioon {position}).")]
-    [InlineData("cost.source-pending", "The cost of {item} at {location} must be adjusted first.", "Kõigepealt tuleb korrigeerida kauba {item} kulu laos {location}.")]
+    [InlineData("cost.source-pending", "The cost of {item} at {location} must be brought up to date in order first.", "Kauba {item} kulu laos {location} tuleb enne järjekorras lõpuni arvestada.")]
     [InlineData("cost.version-invalid", "Stock movement {version} of {item} at {location} does not exist.", "Kauba {item} laoliikumist {version} laos {location} pole olemas.")]
     public void COST70_the_error_texts_are_the_specs(string code, string en, string et)
     {

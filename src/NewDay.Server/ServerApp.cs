@@ -37,8 +37,8 @@ public static class ServerApp
 
         builder.Services.AddHostedService<DemoCompanySeed>();
 
-        // The Estonian e-invoice operator's local stand-in (decision: only in Development or with
-        // EInvoicing:UseLocalOperator=true, which aspire run sets): no network, no credentials. Elsewhere no channel is
+        // The Estonian e-invoice operator's local stand-in (decision: in Development unless EInvoicing:UseLocalOperator=false,
+        // elsewhere only with EInvoicing:UseLocalOperator=true, which aspire run sets): no network, no credentials. Elsewhere no channel is
         // registered until the real operator connection exists, and the e-invoicing worker says so in the log.
         if (UsesLocalOperator(builder.Environment, builder.Configuration))
         {
@@ -107,17 +107,21 @@ public static class ServerApp
         };
     }
 
-    /// <summary>Configuration key that registers the local e-invoice operator outside Development.</summary>
+    /// <summary>Configuration key that turns the local e-invoice operator on outside Development, or off in it.</summary>
     public const string UseLocalOperatorKey = "EInvoicing:UseLocalOperator";
 
-    /// <summary>Whether the local e-invoice operator stands in for the real one: in Development, or with <see cref="UseLocalOperatorKey"/> true.</summary>
+    /// <summary>
+    /// Whether the local e-invoice operator stands in for the real one: what <see cref="UseLocalOperatorKey"/> says, and
+    /// without it only in Development. A developer turns it off to talk to an operator's test service (spec
+    /// e-invoice-channel-seams, decision 4).
+    /// </summary>
     /// <param name="environment">The host environment.</param>
     /// <param name="configuration">The configuration.</param>
     public static bool UsesLocalOperator(IHostEnvironment environment, IConfiguration configuration)
     {
         ArgumentNullException.ThrowIfNull(environment);
         ArgumentNullException.ThrowIfNull(configuration);
-        return environment.IsDevelopment() || configuration.GetValue<bool?>(UseLocalOperatorKey) == true;
+        return configuration.GetValue<bool?>(UseLocalOperatorKey) ?? environment.IsDevelopment();
     }
 
     /// <summary>The local operator with the demo company and its demo customers in the receiver register, so a posted demo invoice goes out.</summary>
