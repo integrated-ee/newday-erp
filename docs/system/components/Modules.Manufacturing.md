@@ -331,9 +331,11 @@ What is built of increment M2 (spec [manufacturing](../../specs/manufacturing.md
   | `manufacturing.production-unsettled` | `ProductionOrdersRow` | standard orders with variances pending | saves of `production-variance-pending` |
 
   A closed or cancelled order leaves when it is costed, its notices are applied and its variances are settled; a late
-  cost, a reopen or a new notice lists it again. A posting on an open order and its cost batches write none of these rows
-  (only the batch of an order without cost lines does), so postings on different orders share none. A close reads the 48
-  rows, about five names per open order (cost row, the next movement row, the inbox) and two per pending variance. The
+  cost, a reopen or a new notice lists it again. A posting on an open order writes none of these rows, so
+  postings on different orders share none. One bucket is written by an order's release, close, reopen and cancel, by the
+  cost batch of a closed order or of one without cost lines, by the first unapplied notice and the batch that applies the
+  last, and by the batch that first leaves variances pending and the settlement that clears them. A close reads the 48
+  rows, a few names per listed order (cost row, movement rows from the first not costed, inbox) and two per pending variance. The
   worker's retry on `period.opened` / `soft-closed` / `reopened` uses the same rows.
 
 - **Reservations** (I-M8, `ProductionReservations.cs`). `production.release-order` and `production.reopen-order` reserve

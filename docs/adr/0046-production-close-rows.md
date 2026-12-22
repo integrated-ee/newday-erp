@@ -27,11 +27,16 @@ ever released or costed. The close read five names for each of them, and a compa
   the movement row they wrote; the cost batch that reaches it clears it, and an order that is not open leaves the row
   then. A cancelled order leaves at once unless an earlier close and reopen are not costed. A late cost, a reopen or a new
   notice lists the order again.
-- *A posting on an open order names no row.* The order is listed from its release, and its postings and cost batches
-  change nothing the open row stores, so postings on different orders share no row here. Release, close, reopen and cancel
-  rewrite one bucket; before, each new order rewrote the company's one directory row. An exception is the batch of an order
-  without cost lines yet (its release row): the row must know whether an order that can still be cancelled is costed, so
-  that batch rewrites the bucket.
+- *A posting on an open order names no row.* The order is listed from its release and its postings change nothing the open
+  row stores, so postings on different orders share no row here. What does rewrite one bucket:
+  - open: release, close, reopen, cancel, a subcontract difference on a closed order, the cost batch of a closed order, and
+    the batch of an order without cost lines yet (the row must know whether an order that can still be cancelled is costed);
+  - notified: the save that gives an order its first unapplied notice, and the batch that applies the last one;
+  - unsettled: the cost batch that first leaves an order's variances pending, and the settlement that clears them.
+
+  Two of these on different orders of the same bucket now serialise (one pair in 16). Before, only an order's first release
+  and a standard order's first cost batch wrote a shared row, but that was one row for the whole company. All but the
+  notices are worker commands or once-per-order steps.
 - *The directories go.* Their other readers use the new rows: the worker's retry when a period opens, its period-end
   pass without a state store, and the hosted pass's list of companies. The kernel drops the retired rows on first use.
   `production-variance-pending` and its list index stay as they are. The record `manufacturing.production-pending` has no
@@ -50,7 +55,12 @@ ever released or costed. The close read five names for each of them, and a compa
   orders only in part.
 
 **Consequences.**
-- The close grows with the orders open at the time, by about five names each, plus 48. Row sizes are bounded by the same.
+- The close grows with the orders open at the time, by a few names each, plus 48. Row sizes are bounded by the same.
+  Measured on the generated 24-month manufacturing company, names per `period.close`: 675 before and 489 after for December
+  2024, 4,275 and 900 for December 2025, 5,057 (refused) and 900 for March 2026, 7,006 and 913 for October 2026. Of the last,
+  150 are these blockers' (34 orders listed); most of the rest are bank entries and the inventory blocker. A small company pays
+  the 48 rows: its first close went from 108 to 154. Postings of consumption, time and output name as many as before; a close of an
+  order and a settlement name one more.
 - *Existing databases* build the three categories from the event log and the record versions on the first start with this
   version, in the kernel's first-use build (ADR 0015 item 4), without a migration or a manual step; that start waits for
   the build. An order costed to the end before #515 (`manufacturing.production-cost`, no cost row events) stays listed
