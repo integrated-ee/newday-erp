@@ -39,9 +39,10 @@ The two parts are independent and can ship in either order.
    address needs no change in a template.
 8. **E-invoices get better addresses too:** the buyer's city and postal code go in their own fields. This solves the
    buyer's half of the first point of #339 for customers that have a city filled in.
-9. **A private person's address stays readable in one place after you erase the person.** When an e-invoice is sent, the
-   buyer's name and address are stored unencrypted with the request. That is so today and is a known gap; the new
-   fields make the address there more complete. Closing the gap is separate work.
+9. **After you erase a private person, their details stay readable where an e-invoice was sent to them.** The buyer's name,
+   numbers and address are stored unencrypted with the request, with the state of the sending and in the stored e-invoice
+   file, and the export of the person's data does not list them. That is so today and is a known gap; the new fields make
+   the address there more complete. Closing the gap is separate work (#897). A stored PDF keeps what it printed, too.
 
 **Please decide** (the spec is written with the recommended answer):
 
@@ -129,6 +130,9 @@ customer whose only address value is `address`. "The parts" are street (`address
    any address value besides the street, and a country alone is such a value (*decided by the orchestrator, 22 Dec 2026*).
 10. **E-invoices take the parts:** `Line1` = street and street 2, the non-blank ones joined by `", "`; `City`;
     `PostalCode`; country = the snapshot's country when it is two capital letters, else today's rule.
+    - The country is written as its ISO 3166 code. Greece writes `EL` in its VAT numbers, and a customer's country can be
+      entered so too, so `EL` becomes `GR` here as well, as today's rule does for the VAT number's prefix. No other code
+      is translated (*decided by the orchestrator, 22 Dec 2026*).
     - `Line1` is null, never empty text, when both street lines are blank.
     - **The buyer's address is null when street, street 2, postal code and city are all blank.** A country or region
       alone is not an address, so `EInvoiceRules` still refuses with BR-10.
@@ -147,9 +151,16 @@ customer whose only address value is `address`. "The parts" are street (`address
       `ErasedPersonalData.Placeholder`; one such text is enough (*decided by the orchestrator, 22 Dec 2026*). So an
       e-invoice built after an erasure has `Line1` "[erased]", no city or postal code, and the country by today's rule:
       the same as today, never "[erased], [erased]".
-    - **Known gap, made a little larger:** the e-invoice request event keeps the buyer unsealed
-      (`[UnattributedPersonalData]`), so for a natural person the whole address stands there in plain text and an
-      erasure does not reach it. Today that is the `address` text; with this change also the city and postal code.
+    - The country is not personal data on the customer's record, so it stays there after an erasure. In the posted
+      snapshot, which is sealed as a whole, it reads `[erased]` like every other text.
+    - **Known gap, made a little larger (#897):** a sent e-invoice keeps the buyer in plain text
+      (`[UnattributedPersonalData]`), so for a natural person an erasure does not reach it and the export of the person's
+      data does not list it. The name, the numbers with the electronic address, the street and second line, the city, the
+      postal code and the country stand in three places: the request event (`e-invoice.send-requested`), the outbound
+      state row (the model last requested) and the stored file. Before this change the address there was the `address`
+      text; now it also has the second line, the city and the postal code. A stored PDF is not reached either
+      ([personal-data](slice-4/personal-data.md), *Not in this increment*). (*Corrected after the review of #895,
+      decided by the orchestrator, 22 Dec 2026.*)
 12. **Explain** cites the address the document prints: the fact `party.address` is `PrintedAddress ?? Address`.
 13. **The web's view check passes over custom fields** (*decided by the orchestrator, 22 Dec 2026*). A view with
     sections that leaves out a required field is not valid, and the app then shows the generated form instead. The
@@ -204,11 +215,13 @@ C-full = `address` "Näite tee 1", `postalCode` "10111", `city` "Näidise küla,
 | BA26a | A customer with only a name and `countryCode` "FI" | Post, build the e-invoice | The buyer's address is null; `EInvoiceRules` gives BR-10 on `invoice.buyer.address` |
 | BA26b | The customer of BA10 | Build the e-invoice | `Line1` null, `City` "Tallinn", `PostalCode` "10111"; no BR-10; the XML has no empty address line element. The Peppol XML has the city and the postal code. The e-arve leaves this buyer's whole `LegalAddress` out, because its schema wants a street line with the city ([e-invoice-channel-seams](e-invoice-channel-seams.md) decision 25, ES71a; *decided by the orchestrator, 22 Dec 2026*) |
 | BA26c | One-text customer with `countryCode` "FI", no VAT number | Build the e-invoice | The text in `Line1`, country "FI" (before this change the seller's country) |
+| BA26d | `countryCode` "EL" with the other parts; SI-1 posted and credited; also with the VAT number "DE123456789" | Build the e-invoices | Country "GR" in each: the ISO code, and still the customer's own country before the VAT number's (*decided by the orchestrator, 22 Dec 2026*) |
 | BA27 | Private customer M with every part; SI-1 posted | Erase M; render SI-1; read the customer | The document prints "[erased]" once as the address; `street2` and `region` read "[erased]" |
 | BA27a | BA27 | Build SI-1's e-invoice model | `Line1` "[erased]"; `City` and `PostalCode` null; country by today's rule |
 | BA28 | M before the erasure | Export M's data | Contains `street2` and `region` |
 | BA29 | The web | Open *New customer* and *Change customer* | An *Address* / *Aadress* section holds Address, Address line 2, Postal code, City, Region, Country in this order; every other field shown today is still there, in its order, in the section before it (a designed view hides an optional field it does not place); custom fields still show |
 | BA29a | The company requires a custom field of the customer and one of the sales invoice | Open *New customer* and *New sales invoice* | Decision 13: each form keeps its sections, the address section included, and shows the field at once under *Other fields*. A view that leaves out a required field of the command itself is still not valid (*decided by the orchestrator, 22 Dec 2026*) |
+| BA29b | The two customer forms, in English and in Estonian | Look at *Address* / *Aadress* | Its hint says that it is the street only, and the fields the hint names stand beside it (*decided by the orchestrator, 22 Dec 2026*) |
 | BA30 | C with `region` set | *Edit* on the customer, clear Region, save | The form opens with the current values; the command carries `region: null`; the record shows none |
 | BA31 | SI-1 of BA8 | Open the invoice and credit memo records | *Customer address line 2* and *Customer region* are shown with the other address fields |
 | BA32 | SI-1 of BA8; an invoice to a one-text customer | Explain the receivables line of each | `party.address` is SI-1's `printedAddress`; the second's `address` |
@@ -260,6 +273,10 @@ DocumentAddress? AddressParts = null
 
 Labels: *Address line 2* / *Aadressi 2. rida*, *Region* / *Maakond*, *Customer address line 2* /
 *Kliendi aadressi 2. rida*, *Customer region* / *Kliendi maakond*, *Printed address* / *Trükitud aadress*. `EInvoiceAddress` does not change.
+
+Hint of `address` on `customer.create` and `customer.update`, because the other parts are now printed after it: *Only the
+street and house. Postal code, city and region have their own fields.* / *Ainult tänav ja maja. Postiindeksil, linnal ja
+maakonnal on oma väljad.* (*decided by the orchestrator, 22 Dec 2026*).
 
 ## Existing data and tests (A)
 
@@ -589,7 +606,7 @@ bool IncludeLogo = true
   [e-invoice-channel-seams](e-invoice-channel-seams.md) decision 25 (*decided by the orchestrator, 22 Dec 2026*). Until then
   the e-arve has no `LegalAddress` for the seller; the buyer's does not depend on it (BA23).
 - The region in e-invoices, and the electronic address rule of a buyer whose country differs from its VAT number's.
-- Sealing the buyer in the e-invoice request event.
+- Sealing the buyer that a sent e-invoice keeps: the request event, the outbound state row and the stored file (#897).
 - A logo per template, per language or per document type; the logo in e-mail texts, reports and the web app's header; its
   position and size as settings; cleaning hidden information out of the image.
 
