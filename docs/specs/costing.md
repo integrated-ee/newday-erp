@@ -287,6 +287,11 @@ method.** All of it stayed on the price-difference account, although the goods w
 3. **With `openingValue: fifo`** the layer holds the goods that the opening value counted, which are the last ones received. So only the
    units of the receipt that it did *not* count can have left before the change; they take their part oldest taking first, also at a
    location that got the goods by a transfer. The restatement and its equity account are not touched.
+   - *Goods that came back before the change* (case 11) count as if they had never left: the layer gets the share of the quantity that
+     came back. What was issued and did not come back keeps its share where the issue put it.
+   - *Two transfers to one location* (case 12): each names its own takings. Where the opening value cannot tell them apart, the
+     goods of the earlier transfer left first, by the order of the movements. The same holds for purchase receipts and outputs. A plain
+     stock receipt can have no late cost and names none.
 4. **Late-cost rule 1:** goods that had left before the change get nothing and their part stays on the price-difference account, as for
    an average item. The rest follows FIFO under rule 1: freight goes to the whole layer and what was taken from it, a price difference
    only to what is still on hand.
@@ -296,12 +301,17 @@ method.** All of it stayed on the price-difference account, although the goods w
    credited. No other pair of methods has earlier goods: the method then changes only while the item has never moved.
 7. **A customer's return from before the change, reversed after it** (found in the review of #923, decided by the orchestrator): the
    returned goods' share, which the average rules noted on the return, moves from the item's adjustment account to the shipment's
-   account, at most what the posting of the reversal put on the adjustment account. So #929's rule (#923, point 3) also holds across the
-   change, wherever the late cost is booked.
-8. **Reads:** one pass from the receipt or the transfer to the change, at most 500 lines a batch and then a cursor (#923, point 6).
-9. **Books that already have such a late cost.** It stays on the price-difference account and nothing is corrected by itself. A credit
-   booked after the fix is shared by the new rule, although its late cost never reached the stock: the stock is then too low by the
-   credit. A person issues the units and receives them back at what they should cost, both against that account. The release note says so.
+   account, at most what the posting of the reversal put on the adjustment account. In #923's review example (10 at 2.00, 4 shipped,
+   6 issued, 1 returned, freight 5.00) that is 2.00 for the shipment and 15.00 on 4000, at every point of the freight. So #929's
+   rule (#923, point 3) also holds across the change, wherever the late cost is booked.
+8. **A transfer from before the change, sent back after it** (case 13): the share travels back with the goods to the layer they make, by
+   quantity. What was issued at the other location in between keeps its share there. The freight can be booked before or after that.
+   Sent back *before* the change, it follows the average rules (point 1): it has no share of a late cost that comes afterwards
+   (#911, point 5; #923, point 7).
+9. **Reads:** one pass from the receipt or the transfer to the change, at most 500 lines a batch and then a cursor (#923, point 6).
+10. **Books that already have such a late cost.** It stays on the price-difference account and nothing is corrected by itself. A credit
+    booked after the fix is shared by the new rule, although its late cost never reached the stock: the stock is then too low by the
+    credit. A person issues the units and receives them back at what they should cost, both against that account. The release note says so.
 
 COST124's cases. WIDGET (average): 10 received at PLANT at 8.00, 2 of them moved to SHOP on 28 Nov, FIFO from 29 Nov, then freight of 10.00
 on the receipt, late-cost rule 2. GLUE: `manufacturing.md` MF68's, bought; FIFO from 1 Jan, freight of 10.00 in January.
@@ -318,6 +328,9 @@ on the receipt, late-cost rule 2. GLUE: `manufacturing.md` MF68's, bought; FIFO 
 | 8 | No move. PLANT issues 4 before the change, the issue is reversed after it, before or after the freight | 4000 0.00; layers of 6 pieces, 54.00, and 4 pieces, 36.00 |
 | 9 | GLUE, freight on the receipt of 1 Dec | `carrying`: 4000 +10.00, layer 150.00. `fifo`: layer 210.00, 4000 unchanged, 2900 stays at −50.00 |
 | 10 | GLUE, freight on the receipt of 1 Nov | 4000 +10.00; layer 150.00 with `carrying`, 200.00 with `fifo` |
+| 11 | No move, `fifo` from 1 Jan. PLANT issues 4 and then 3, and the 4 come back, all in December | 4000 27.00; layer of 7 pieces, 63.00 |
+| 12 | `fifo` from 1 Jan. PLANT gets 10 more at 8.00 after the receipt. It moves 8 to SHOP and then 4, of which 2 are the receipt's; SHOP consumes 8 and then issues 2, all in December | WIP 72.00 (the first transfer's 8.00); 4000 17.00 and SHOP 2 pieces, 17.00 (1.00 each, of the second's 2.00); PLANT 8 pieces, 64.00 |
+| 13 | 4 moved to SHOP instead of 2. After the change SHOP issues 3 and gets 3 others at 8.00; then the transfer is sent back, before or after the freight | The issue 27.00; PLANT 10 pieces, 87.00, of them 4 at 33.00; SHOP 0.00 |
 
 | # | Part | Given | When | Then |
 | --- | --- | --- | --- | --- |
