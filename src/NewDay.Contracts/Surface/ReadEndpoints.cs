@@ -98,9 +98,6 @@ internal static partial class ReadEndpoints
         _ => throw new InvalidOperationException($"The read route {toolName} has no handler."),
     };
 
-    private static Task<IResult> ApprovalAsync(HttpContext http, string approvalId) =>
-        throw new NotImplementedException("Stub (#116, A1).");
-
     /// <summary>
     /// The commands the caller may run in the company it names (spec docs/specs/ui-permissions.md U60-U65): those of
     /// the caller's contracts that <see cref="ICommandAccessPolicy"/> accepts, the same check simulate and execute make,
@@ -265,13 +262,7 @@ internal static partial class ReadEndpoints
         var items = page
             .Select(r => r.Row.State)
             .OfType<QueueItemState>()
-            .Select(o => new QueueItemResponse(
-                o.Id.ToString("D"),
-                Title(catalog, o.Commands),
-                o.Commands.Count > 0 ? o.Commands[0] : null,
-                new QueueActor(KernelJson.Serialize(o.Actor.Kind).Trim('"'), o.Actor.Id),
-                o.OpenedAt,
-                o.Status))
+            .Select(o => QueueItem(catalog, o))
             .ToList();
         if (after is null && sources.Length > 0)
         {
@@ -291,18 +282,27 @@ internal static partial class ReadEndpoints
             ContractJson.Options);
     }
 
-    /// <summary>A queue item's title: the first command's English label (its name when it has none), "+ n more" for the rest.</summary>
-    private static string Title(ModuleCatalog catalog, IReadOnlyList<string> commands)
+    /// <summary>
+    /// An open approval or notice as the queue lists it, with what it is and its title in each language (spec
+    /// approval-review-card, increment A1). A problem of an <see cref="IQueueSource"/> names no kind and no labels itself.
+    /// </summary>
+    private static QueueItemResponse QueueItem(ModuleCatalog catalog, QueueItemState item)
     {
-        if (commands.Count == 0)
-        {
-            return "";
-        }
-
-        var type = catalog.CommandType(commands[0]);
-        var label = type?.GetCustomAttributes(typeof(LabelAttribute), inherit: false).OfType<LabelAttribute>()
-            .FirstOrDefault(l => string.Equals(l.Language, "en", StringComparison.Ordinal))?.Text ?? commands[0];
-        return commands.Count == 1 ? label : string.Create(CultureInfo.InvariantCulture, $"{label} + {commands.Count - 1} more");
+        var labels = RequestTitles.Of(catalog, item.Commands);
+        return new QueueItemResponse(
+            item.Id.ToString("D"),
+            labels[ContractSet.DefaultLanguage],
+            item.Commands.Count > 0 ? item.Commands[0] : null,
+            new QueueActor(KernelJson.Serialize(item.Actor.Kind).Trim('"'), item.Actor.Id),
+            item.OpenedAt,
+            item.Status,
+            item.Status switch
+            {
+                QueueItemState.Waiting => QueueItemKind.Approval,
+                QueueItemState.Notice => QueueItemKind.Notice,
+                _ => QueueItemKind.Problem,
+            },
+            labels);
     }
 
     private static async Task<IResult> ViewsAsync(HttpContext http)

@@ -158,10 +158,12 @@ Routes it reads: `/contracts`, `/views`, `/companies?includeArchived=true` (comp
 `/attachments/{id}/content`, `/documents/{type}/{number}`; it posts plans to `/simulate` and `/plans`.
 
 **Generated route types.** `scripts/generate-contracts.mjs` (`npm run contracts:generate`) runs `openapi-typescript` on
-`contracts/openapi.json` and writes `src/api/generated/openapi.ts`, keeping only the paths that carry a route
+`contracts/openapi.json` and writes two files. `src/api/generated/openapi.ts` keeps only the paths that carry a route
 operation (`x-operation`) and the schemas they reach (GR28): commands and the generic surface have their own clients,
-so a command change never touches this file. It runs under TypeScript 5 through a `module.registerHooks` alias
-(`typescript-5`), since TypeScript 7 has no JS API. `--check` fails when the file is stale; `tools/merge-main.sh` and
+so a command change never touches this file. `src/api/generated/reads.ts` holds the generic reads named in the script's
+`READS`, today `GET /approvals/{approvalId}` ([approval-review-card](../../specs/approval-review-card.md), A1); a read that
+is gone from the contract stops the script. It runs under TypeScript 5 through a `module.registerHooks` alias
+(`typescript-5`), since TypeScript 7 has no JS API. `--check` fails when a file is stale; `tools/merge-main.sh` and
 the test `reports.generatedTypes.test.ts` run it. Used by `src/api/reports.ts`, `system.ts` and `keyFigures.ts`.
 
 ## How pages come from UI metadata
@@ -429,7 +431,7 @@ in the production mock) and discard; admin@dev also carries `planning.setup`, `p
 1700 unmapped; mapping, comparatives and filings change it, and `POST /__annual-report/late-posting` posts after a filing).
 `npm run screenshots` writes images to `docs/design/screenshots`. |
 | Acceptance e2e | `npm run test:e2e:real` (`e2e-real/`, `playwright.real.config.ts`) | The Slice 1 acceptance test, CRM and UI polish on the real stack: `tools/NewDay.E2EHost` (the shipped server on a throwaway PostgreSQL 17 in Docker, seeded) on port 5181 and Vite on 5174, signing in through the token service. |
-| Generated types | `npm run contracts:check` | `src/api/generated/openapi.ts` matches `contracts/openapi.json`. |
+| Generated types | `npm run contracts:check` | `src/api/generated/openapi.ts` and `reads.ts` match `contracts/openapi.json`. |
 
 Local CI (`tools/local-ci.sh`) runs the build and unit tests when `web/` or `contracts/` changed; the fast gate never
 runs the e2e suites.

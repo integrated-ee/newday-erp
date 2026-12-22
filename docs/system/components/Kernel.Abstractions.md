@@ -121,7 +121,7 @@ The project declares, but does not handle, the kernel's built-in commands and ev
 | Records (`Records.cs`) | `record.restore-version` | — |
 | Schedules (`Schedules.cs`) | `schedule.create`, `schedule.update`, `schedule.pause`, `schedule.resume`, `schedule.record-run` | `schedule.run-recorded` |
 | Features (`Features.cs`) | `feature.enable`, `feature.disable`, `release-ring.set` (all `[RequiresReason]`) | — (records) |
-| Policies (`Policies.cs`) | `policy.update` (`[RequiresRecentSignIn]`), `approval.request`, `approval.approve`, `approval.reject`, `notice.dismiss` | `approval.requested` (with `followUps` since #562, `facts`, `PolicyFactsEntry`, since #566, and `requestedBySignedInPerson` since #813), `approval.approved`, `approval.rejected`, `notice.raised`, `notice.dismissed` |
+| Policies (`Policies.cs`) | `policy.update` (`[RequiresRecentSignIn]`), `approval.request`, `approval.approve`, `approval.reject` (each `RejectionReason` has a label, `[Option]`, since #116), `notice.dismiss` | `approval.requested` (with `followUps` since #562, `facts`, `PolicyFactsEntry`, since #566, and `requestedBySignedInPerson` since #813), `approval.approved`, `approval.rejected`, `notice.raised`, `notice.dismissed` |
 | Custom fields (`CustomFields.cs`) | `schema.add-field`, `schema.update-field`, `schema.remove-field` | — (records) |
 | Personal data (`PersonalData.cs`) | `person-data.erase`, `person-data.export` (`[RequiresRecentSignIn]`), `person-data.shred-document-key`, `person-data.reapply-erasure` (`[InternalCommand]`) | `person-data.erased`, `person-data.document-key-shredded`, `person-data.exported`, `person-data.erasure-reapplied` |
 

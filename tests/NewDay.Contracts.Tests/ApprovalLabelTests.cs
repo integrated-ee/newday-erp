@@ -1,0 +1,196 @@
+using System.Text.Json;
+using System.Text.Json.Nodes;
+using Microsoft.AspNetCore.Builder;
+using Microsoft.AspNetCore.Hosting;
+using Microsoft.AspNetCore.TestHost;
+using Microsoft.Extensions.DependencyInjection;
+using NewDay.Contracts.Tests.Toy;
+using NewDay.Host;
+using NewDay.Kernel;
+using NewDay.Kernel.Testing;
+using static NewDay.Contracts.Tests.JsonRead;
+using static NewDay.Contracts.Tests.ToyHost;
+
+namespace NewDay.Contracts.Tests;
+
+/// <summary>
+/// Spec docs/specs/approval-review-card.md, increment A1, the errata RVA7 to RVA9 (#116), written with the implementation:
+/// what a request is called when its command has no label in a language, and what is shown of a command that has no .NET
+/// type (a partner module's, or one whose module is gone). A person reads over REST, their agent over MCP. No Docker.
+/// </summary>
+public sealed class ApprovalLabelTests
+{
+    private static readonly DateTimeOffset Asked = new(2026, 12, 22, 8, 12, 0, TimeSpan.Zero);
+
+    private static readonly Actor Agent = new("agent-7", ActorKind.Agent);
+
+    /// <summary>A host whose policy holds everything an agent asks for.</summary>
+    private static async Task<(WebApplication App, InMemoryKernel Kernel)> StartAsync()
+    {
+        IModule[] modules = [new ToyModule(), new PolicyModule(), new PlainModule(), new AcmeModule()];
+        var kernel = new InMemoryKernel(ModuleCatalog.Build(modules), new ScheduleQueueWorld.ManualTime(Asked));
+        var owner = new CommandContext(
+            FakeCallerContext.Tenant, FakeCallerContext.Company, new Actor("owner", ActorKind.Person), Provenance: new Provenance("test"), SignedInAt: Asked);
+        var saved = kernel.Execute(owner, CommandPlan.Of(new UpdatePolicy(Guid.NewGuid(), [new("agents-wait", ActorKind.Agent, "*", AutonomyLevel.ApprovalRequired)])));
+        Assert.True(saved.Committed, KernelJson.Canonical(saved.Errors));
+
+        var builder = NewDayHost.CreateBuilder(["--environment=Testing"], modules);
+        builder.WebHost.UseTestServer();
+        builder.Services.AddSingleton<IKernel>(kernel);
+        builder.Services.AddSingleton<ICallerContext>(FakeCallerContext.AgentForPerson());
+        var app = builder.Build();
+        app.MapNewDay();
+        await app.StartAsync(Ct);
+        return (app, kernel);
+    }
+
+    private static Guid Ask(InMemoryKernel kernel, params Command[] commands)
+    {
+        var asked = kernel.Execute(
+            new CommandContext(FakeCallerContext.Tenant, FakeCallerContext.Company, Agent, Provenance: new Provenance("test")), new CommandPlan(Guid.NewGuid(), commands));
+        return asked.Policy?.ApprovalId ?? throw new InvalidOperationException("Given: the plan must wait for approval; got " + KernelJson.Canonical(asked.Errors));
+    }
+
+    private static PartnerCommand Partner(string name, Guid? id = null)
+    {
+        var commandId = id ?? Guid.NewGuid();
+        return new PartnerCommand(commandId, name, JsonSerializer.SerializeToElement(new { commandId, itemNo = "SECRET-ITEM" }));
+    }
+
+    private static async Task<JsonNode?> GetAsync(WebApplication app, string path)
+    {
+        using var client = app.GetTestClient();
+        using var response = await client.GetAsync(new Uri(path, UriKind.Relative), Ct);
+        var text = await response.Content.ReadAsStringAsync(Ct);
+        Assert.True(response.IsSuccessStatusCode, $"{(int)response.StatusCode} {text}");
+        return JsonNode.Parse(text);
+    }
+
+    private static async Task<JsonObject> OverMcpAsync(WebApplication app, Guid approval)
+    {
+        await using var mcp = await McpTestClient.ConnectAsync(app);
+        var result = await mcp.CallAsync("get_approval", new JsonObject { ["approvalId"] = approval.ToString("D") });
+        Assert.False(result.IsError == true, McpTestClient.Text(result));
+        return McpTestClient.Structured(result);
+    }
+
+    private static (string En, string Et) Labels(JsonNode? labels) => (Str(Obj(labels)["en"]), Str(Obj(labels)["et"]));
+
+    [Fact]
+    public async Task RVA7_a_command_without_a_label_in_a_language_has_its_contract_name_there()
+    {
+        // [SCENARIO] RVA7: the request, its command and the queue's item say the same, and the queue's title is the English one.
+        var (app, kernel) = await StartAsync();
+        await using var host = app;
+        (Command[] Commands, string En, string Et)[] requests =
+        [
+            ([new OpenAccount(Guid.NewGuid(), "A-2", "Bob", AccountKind.Current)], "toy.open-account", "Ava konto"),
+            ([new EnglishOnly(Guid.NewGuid())], "English only", "plain.english-only"),
+            ([new WithoutLabels(Guid.NewGuid())], "plain.without-labels", "plain.without-labels"),
+            ([Partner("acme.inspect")], "Inspect", "Kontrolli"),
+            ([Partner("acme.count")], "Count", "acme.count"),
+            ([new WithoutLabels(Guid.NewGuid()), new EnglishOnly(Guid.NewGuid())], "plain.without-labels + 1 more", "plain.without-labels + veel 1"),
+        ];
+
+        foreach (var (commands, en, et) in requests)
+        {
+            var id = Ask(kernel, commands).ToString("D");
+
+            var request = Obj(await GetAsync(app, "/approvals/" + id));
+            var item = Obj(Assert.Single(Arr(await GetAsync(app, "/queue")), i => Str(Obj(i)["id"]) == id));
+
+            Assert.Equal((en, et), Labels(request["labels"]));
+            Assert.Equal((en, et), Labels(item["labels"]));
+            Assert.Equal(en, Str(item["title"]));
+            if (commands.Length == 1)
+            {
+                Assert.Equal((en, et), Labels(Obj(Assert.Single(Arr(request["steps"])))["labels"]));
+            }
+        }
+    }
+
+    [Fact]
+    public async Task RVA8_RVA9_a_partner_modules_command_is_shown_to_a_person_as_its_contract_has_it_and_withheld_from_an_agent()
+    {
+        // [SCENARIO] RVA9 for the person: what was sent, not the kernel's envelope. RVA8 for the agent.
+        var (app, kernel) = await StartAsync();
+        await using var host = app;
+        var command = Partner("acme.inspect");
+        var approval = Ask(kernel, command);
+
+        var shown = Obj(Assert.Single(Arr(Obj(await GetAsync(app, "/approvals/" + approval.ToString("D")))["steps"])));
+        var toAgent = await OverMcpAsync(app, approval);
+
+        Assert.True(JsonNode.DeepEquals(JsonNode.Parse(command.Payload.GetRawText()), shown["input"]), shown.ToJsonString());
+        Assert.Equal((command.CommandId.ToString("D"), false), (Str(shown["commandId"]), Bool(shown["withheld"])));
+
+        var step = Obj(Assert.Single(Arr(toAgent["steps"])));
+        Assert.Equal(("acme.inspect", command.CommandId.ToString("D"), true), (Str(step["command"]), Str(step["commandId"]), Bool(step["withheld"])));
+        Assert.True(step.ContainsKey("input") && step["input"] is null && step["redacted"] is null, step.ToJsonString());
+        Assert.DoesNotContain("SECRET", toAgent.ToJsonString(), StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public async Task RVA8_a_stored_command_of_a_module_that_is_gone_is_withheld_from_an_agent_and_shown_to_a_person()
+    {
+        // [SCENARIO] RVA8. Such a request has no row in this queue either, so nobody knows when it was asked for: openedAt null.
+        var (app, kernel) = await StartAsync();
+        await using var host = app;
+        var approval = Guid.NewGuid();
+        var step = new ProposedStep("gone.send", JsonSerializer.SerializeToElement(new { commandId = Guid.NewGuid(), text = "SECRET-TEXT" }));
+        kernel.Seed(
+            Approvals.Stream(FakeCallerContext.Company, approval),
+            new ApprovalRequested(
+                approval, Guid.NewGuid(), [step], Agent, null, null, new Provenance("test"),
+                new PolicyDecision(AutonomyLevel.ApprovalRequired, "agents-wait", 1, false, approval, null), null, null, [step], []));
+
+        var toPerson = Obj(await GetAsync(app, "/approvals/" + approval.ToString("D")));
+        var toAgent = await OverMcpAsync(app, approval);
+
+        Assert.Equal(("gone.send", "gone.send"), Labels(toPerson["labels"]));
+        Assert.True(toPerson.ContainsKey("openedAt") && toPerson["openedAt"] is null, toPerson.ToJsonString());
+        foreach (var list in new[] { "steps", "followUps" })
+        {
+            var shown = Obj(Assert.Single(Arr(toPerson[list])));
+            Assert.Equal(("SECRET-TEXT", false), (Str(Obj(shown["input"])["text"]), Bool(shown["withheld"])));
+            var hidden = Obj(Assert.Single(Arr(toAgent[list])));
+            Assert.True(hidden["input"] is null && hidden["redacted"] is null && Bool(hidden["withheld"]), hidden.ToJsonString());
+        }
+
+        Assert.DoesNotContain("SECRET", toAgent.ToJsonString(), StringComparison.Ordinal);
+    }
+}
+
+[ContractName("plain.english-only")]
+[Label("en", "English only")]
+public sealed record EnglishOnly(Guid CommandId) : Command(CommandId);
+
+[ContractName("plain.without-labels")]
+public sealed record WithoutLabels(Guid CommandId) : Command(CommandId);
+
+/// <summary>Commands without a label in one language, or in any.</summary>
+public sealed class PlainModule : IModule
+{
+    public string Name => "plain";
+
+    public void Register(IModuleBuilder builder) => builder
+        .Handle<EnglishOnly>((_, _) => Decision.None)
+        .Handle<WithoutLabels>((_, _) => Decision.None);
+}
+
+/// <summary>A partner module's commands, as its manifest declares them: one with a label in both languages, one with the English one only.</summary>
+public sealed class AcmeModule : IModule
+{
+    public string Name => "acme";
+
+    public void Register(IModuleBuilder builder) => builder
+        .PartnerCommand(Definition("acme.inspect", new(StringComparer.Ordinal) { ["en"] = "Inspect", ["et"] = "Kontrolli" }), (_, _) => Decision.None)
+        .PartnerCommand(Definition("acme.count", new(StringComparer.Ordinal) { ["en"] = "Count" }), (_, _) => Decision.None);
+
+    private static PartnerCommandDefinition Definition(string name, Dictionary<string, string> labels) => new(
+        "acme",
+        name,
+        labels,
+        new Dictionary<string, string>(StringComparer.Ordinal),
+        [new PartnerFieldDefinition("itemNo", "text") { Labels = new Dictionary<string, string>(StringComparer.Ordinal) { ["en"] = "Item no." } }]);
+}

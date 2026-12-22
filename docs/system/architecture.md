@@ -377,7 +377,7 @@ resource) or a generic read route (`ReadRoutes.All`, mapped with `MapRead`: `que
 `describe_read`), and the OpenAPI paths of those routes come from the same declarations. The three files
 are checked in under `contracts/` (`openapi.json`, `mcp-tools.json`, `ui-metadata.json`) and
 `ContractDriftTests.The_checked_in_distribution_contracts_match_the_generated_ones` fails when they differ;
-`NEWDAY_UPDATE_CONTRACTS=1` regenerates them. The web app generates `web/src/api/generated/openapi.ts` from
+`NEWDAY_UPDATE_CONTRACTS=1` regenerates them. The web app generates `web/src/api/generated/openapi.ts` and `reads.ts` from
 `contracts/openapi.json` (`npm run contracts:generate`, checked with `--check`). The [reference](reference/README.md) is
 generated from `ui-metadata.json` by `tools/system-docs.py`. Details: [Contracts](components/Contracts.md).
 
