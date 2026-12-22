@@ -6,7 +6,8 @@ namespace NewDay.Modules.Sales;
 
 /// <summary>
 /// The sales module's read surface (ADR 0008): customer, invoice and credit memo records, their lists,
-/// lookups, the customer balances read model and the designed views. Reads only.
+/// lookups, the customer balances read model and the designed views; the invoice drafts' in <see cref="InvoiceDraftReads"/>.
+/// Reads only.
 /// </summary>
 internal static class SalesReads
 {
@@ -210,6 +211,7 @@ internal static class SalesReads
             .Lookup(new LookupDefinition(SalesReadNames.Customer, CustomerLookupAsync))
             .Lookup(new LookupDefinition(SalesReadNames.Invoice, InvoiceLookupAsync))
             .Lookup(new LookupDefinition(SalesReadNames.CreditMemo, CreditMemoLookupAsync));
+        InvoiceDraftReads.Register(builder);
         foreach (var view in SalesViews.All)
         {
             builder.View(view);

@@ -14,6 +14,11 @@ export interface FormRendererProps {
   command: CommandMeta;
   /** A designed form view for this command. Invalid views are ignored (with a notice) and the generated form is shown. */
   view?: ViewDefinition;
+  /**
+   * The view's draft command (`ViewDefinition.draft`, docs/specs/sales-invoice-drafts.md, #350), given only when the session
+   * permits it. Without it the form ignores the view's `draft` and has no *Save draft* button.
+   */
+  draftCommand?: CommandMeta;
   client: ApiClient;
   companyId: string;
   /** Currency for money fields whose currency field is empty (the company's base currency). */

@@ -227,9 +227,19 @@ export function lockedFieldsFor(action: RecordAction, prefilled?: Record<string,
 }
 
 /**
+ * Whether an action prefills the record's content: a prefill source that names a record field (not `$self`, `$version`,
+ * `$historyVersion`, `$today` or a `=literal`). Its form shows the content as loaded, so the version it checks against is
+ * that content's, not the one the record page showed (review of #876; see `actionSearch`).
+ */
+export function prefillsContent(action: RecordAction): boolean {
+  return Object.values(action.prefill).some((source) => !source.startsWith('$') && !source.startsWith('='));
+}
+
+/**
  * The query string of a record action's page: `version` = the History row a restore was chosen on (H17) and
  * `expected` = the record version on screen, so the form checks against what the person saw, never a version
- * loaded later (review minor 4). Empty when the action uses neither.
+ * loaded later (review minor 4). An action that prefills the record's content shows the content loaded on its page, so
+ * that page checks against the version loaded instead (`prefillsContent`). Empty when the action uses neither.
  */
 export function actionSearch(action: RecordAction, prefill: Record<string, unknown>): string {
   const fieldOf = (source: string) => Object.entries(action.prefill).find(([, s]) => s === source)?.[0];
