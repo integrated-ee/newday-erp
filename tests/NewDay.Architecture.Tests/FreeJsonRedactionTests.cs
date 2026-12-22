@@ -17,7 +17,11 @@ public sealed class FreeJsonRedactionTests
         "PolicyFactsEntry.Values",
 
         // What a company or a module declares about a field or an action, the same for every record.
-        "CustomFieldDefinition.Default", "PartnerFieldDefinition.DefaultValue", "ViewListActionExtension.Prefill",
+        "AddCustomField.Default", "UpdateCustomField.Default", "CustomFieldDefinition.Default",
+        "PartnerRecordMigrationStep.DefaultValue", "ViewListActionExtension.Prefill",
+
+        // The values of custom fields: the member that holds them says who sees them.
+        "CustomValues.Values",
 
         // A partner module's own JSON: its manifest describes it, and no .NET type does.
         "PartnerCommand.Payload", "PartnerEvent.Payload", "PartnerRecordState.Data",
@@ -32,7 +36,7 @@ public sealed class FreeJsonRedactionTests
             .Select(t => t.Assembly).Distinct()
             .SelectMany(a => a.GetExportedTypes())
             .SelectMany(t => t.GetProperties(BindingFlags.Public | BindingFlags.Instance | BindingFlags.DeclaredOnly))
-            .Where(p => IsFreeJson(p.PropertyType))
+            .Where(p => p.GetIndexParameters().Length == 0 && IsFreeJson(p.PropertyType))
             .ToArray();
 
         var marked = members.Where(p => Markers(p).Any()).Select(Name).Order(StringComparer.Ordinal);

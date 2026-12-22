@@ -181,7 +181,7 @@ public sealed class ApprovalHistoryHost : IAsyncLifetime
     private readonly Postgres _postgres = new();
     private readonly Guid _person = Guid.NewGuid();
     private IdentityTestHost? _host;
-    private int _customers;
+    private int _names;
 
     internal IdentityTestHost Host => _host ?? throw new InvalidOperationException("The fixture has not started.");
 
@@ -228,15 +228,15 @@ public sealed class ApprovalHistoryHost : IAsyncLifetime
         await CommitAsync(kernel, new UpdateSchedule(Guid.NewGuid(), "invite-once", "Now ordinary", [RateStep()], Mornings, WhyAsked));
 
         await CommitAsync(kernel, new UpdatePolicy(Guid.NewGuid(), [new PolicyRule("all-people", ActorKind.Person, "*", AutonomyLevel.ApprovalRequired)]));
-        await HoldAsync(kernel, Pending, NewCustomer(), Invite());
-        await DecideAsync(kernel, await HoldAsync(kernel, Rejected, NewCustomer(), Invite()), approve: false);
-        await DecideAsync(kernel, await HoldAsync(kernel, Approved, NewCustomer(), Invite()), approve: true);
-        await HoldAsync(kernel, PersonData, NewCustomer(), new ExportPersonalData(Guid.NewGuid(), [new PersonalDataSubjectRef("customer", _person)]));
+        await HoldAsync(kernel, Pending, Rename(), Invite());
+        await DecideAsync(kernel, await HoldAsync(kernel, Rejected, Rename(), Invite()), approve: false);
+        await DecideAsync(kernel, await HoldAsync(kernel, Approved, Rename(), Invite()), approve: true);
+        await HoldAsync(kernel, PersonData, Rename(), new ExportPersonalData(Guid.NewGuid(), [new PersonalDataSubjectRef("customer", _person)]));
         await HoldAsync(kernel, FollowUp, new AskInvitation(Guid.NewGuid()));
         await HoldAsync(kernel, HeldSchedule, new CreateSchedule(Guid.NewGuid(), "invite-later", "Invite later", [InviteStep()], Mornings, Enabled: false, Reason: WhyAsked));
-        await HoldAsync(kernel, OrdinaryPending, NewCustomer());
-        await DecideAsync(kernel, await HoldAsync(kernel, OrdinaryRejected, NewCustomer()), approve: false);
-        await DecideAsync(kernel, await HoldAsync(kernel, OrdinaryApproved, NewCustomer()), approve: true);
+        await HoldAsync(kernel, OrdinaryPending, Rename());
+        await DecideAsync(kernel, await HoldAsync(kernel, OrdinaryRejected, Rename()), approve: false);
+        await DecideAsync(kernel, await HoldAsync(kernel, OrdinaryApproved, Rename()), approve: true);
 
         Accountant = (await _host.SignInWebAsync(DevTenant.Accountant, AccountantScopes)).RequireAccessToken();
         Admin = (await _host.SignInWebAsync(DevTenant.Admin, AdminScopes)).RequireAccessToken();
@@ -270,7 +270,8 @@ public sealed class ApprovalHistoryHost : IAsyncLifetime
 
     private static ScheduledStep RateStep() => new("currency.set-exchange-rate", JsonElement.Parse("""{"currency":"USD","validFrom":"2026-11-01","rate":0.95}"""));
 
-    private Command NewCustomer() => Customer(Guid.NewGuid(), "Klient " + ++_customers, (10000100 + _customers).ToString(System.Globalization.CultureInfo.InvariantCulture));
+    /// <summary>The ordinary request. Not <c>customer.create</c>, which this project fakes: the kernel would not store it (<see cref="FakedCommandsTests"/>).</summary>
+    private Command Rename() => new Modules.Sales.UpdateCustomer(Guid.NewGuid(), _person, Name: "Klient " + ++_names);
 
     private static async Task CommitAsync(PostgresKernel kernel, Command command)
     {

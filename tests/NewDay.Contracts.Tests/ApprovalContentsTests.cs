@@ -117,7 +117,7 @@ public sealed class ApprovalContentsTests
                   "input": { "commandId": "{{letter.CommandId}}", "letterNo": "L-1", "text": null, "lines": [{ "pages": 2, "description": null }] },
                   "withheld": false,
                   "withheldReason": null,
-                  "redacted": ["text", "lines[].description"]
+                  "redacted": ["lines[].description", "text"]
                 },
                 {
                   "command": "identity.toy-invite",
@@ -218,11 +218,11 @@ public sealed class ApprovalContentsTests
     }
 
     [Theory]
-    [InlineData("""{"commandId":"00000000-0000-4000-8000-000000000116","letterNo":"L-1","body":"SECRET","lines":[]}""", true)]
-    [InlineData("""{"commandId":"00000000-0000-4000-8000-000000000116","letterNo":"L-1","text":null,"lines":"SECRET"}""", true)]
-    [InlineData("""{"commandId":"00000000-0000-4000-8000-000000000116","letterNo":"SECRET"}""", true)]
-    [InlineData("""["SECRET"]""", false)]
-    [InlineData("\"SECRET\"", false)]
+    [InlineData("""{"commandId":"00000000-0000-4000-8000-000000000116","letterNo":"L-1","body":"FROM-OUTSIDE","lines":[]}""", true)]
+    [InlineData("""{"commandId":"00000000-0000-4000-8000-000000000116","letterNo":"L-1","text":null,"lines":"FROM-OUTSIDE"}""", true)]
+    [InlineData("""{"commandId":"00000000-0000-4000-8000-000000000116","letterNo":"FROM-OUTSIDE"}""", true)]
+    [InlineData("""{"commandId":"FROM-OUTSIDE","letterNo":"L-1","text":null,"lines":[]}""", false)]
+    [InlineData("""{"letterNo":"FROM-OUTSIDE","text":null,"lines":[]}""", false)]
     public async Task RVA8_an_input_that_its_command_does_not_describe_is_withheld_from_an_agent_and_shown_to_a_person(string input, bool hasId)
     {
         // [SCENARIO] RVA8: as for a command nobody knows, in the request and in its history (agent-redaction decision 6).
@@ -252,6 +252,6 @@ public sealed class ApprovalContentsTests
             Assert.Null(Obj(Assert.Single(Arr(Obj(change["after"])[list])))["input"]);
             Assert.Contains(list + "[].input", Strings(change["redacted"]));
         });
-        Assert.DoesNotContain("SECRET", toAgent.ToJsonString() + history.ToJsonString(), StringComparison.Ordinal);
+        Assert.DoesNotContain("FROM-OUTSIDE", toAgent.ToJsonString() + history.ToJsonString(), StringComparison.Ordinal);
     }
 }
