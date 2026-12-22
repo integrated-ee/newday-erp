@@ -1620,6 +1620,7 @@ kbd {
     display: none;
   }
   .palette-trigger {
+    flex: none;
     min-width: 0;
     padding: 0 var(--space-2);
   }
@@ -1632,6 +1633,18 @@ kbd {
   }
   .content {
     padding: var(--space-4);
+  }
+}
+
+/* The narrowest phones (#931): the Menu button shows only its icon. Its text stays its name for a screen reader. */
+@media (max-width: 359px) {
+  .menu-button span {
+    position: absolute;
+    width: 1px;
+    height: 1px;
+    overflow: hidden;
+    clip-path: inset(50%);
+    white-space: nowrap;
   }
 }
 
