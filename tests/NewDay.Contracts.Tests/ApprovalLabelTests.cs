@@ -178,29 +178,39 @@ public sealed class ApprovalLabelTests
             states.Any(s => CarriedCommands.Of(s)!.Contains(command)) ? new TypedError("test.not-readable", "Not for this reader.") : null;
     }
 
-    [Fact]
-    public async Task RVA8_a_stored_command_of_a_module_that_is_gone_is_withheld_from_an_agent_and_shown_to_a_person()
+    /// <summary>A request with these commands as they were stored, and the same running along.</summary>
+    private static Guid GivenStored(InMemoryKernel kernel, params ProposedStep[] steps)
     {
-        // [SCENARIO] RVA8. Such a request has no row in this queue either, so nobody knows when it was asked for: openedAt null.
-        var (app, kernel) = await StartAsync();
-        await using var host = app;
         var approval = Guid.NewGuid();
-        var step = new ProposedStep("gone.send", JsonSerializer.SerializeToElement(new { commandId = Guid.NewGuid(), text = "SECRET-TEXT" }));
         kernel.Seed(
             Approvals.Stream(FakeCallerContext.Company, approval),
             new ApprovalRequested(
-                approval, Guid.NewGuid(), [step], Agent, null, null, new Provenance("test"),
-                new PolicyDecision(AutonomyLevel.ApprovalRequired, "agents-wait", 1, false, approval, null), null, null, [step], []));
+                approval, Guid.NewGuid(), steps, Agent, null, null, new Provenance("test"),
+                new PolicyDecision(AutonomyLevel.ApprovalRequired, "agents-wait", 1, false, approval, null), null, null, steps, []));
+        return approval;
+    }
+
+    [Fact]
+    public async Task RVA8_RVA9_a_stored_command_of_a_module_that_is_gone_is_withheld_from_an_agent_and_shown_to_a_person_as_it_was_sent()
+    {
+        // [SCENARIO] RVA8, and RVA9 after the module: the envelope the kernel stored names the command, so it tells what was sent. Such a
+        // request has no row in this queue either, so nobody knows when it was asked for: openedAt null.
+        var (app, kernel) = await StartAsync();
+        await using var host = app;
+        var command = Partner("gone.send");
+        var approval = GivenStored(kernel, new ProposedStep("gone.send", JsonSerializer.SerializeToElement(command, KernelJson.Options)));
 
         var toPerson = Obj(await GetAsync(app, "/approvals/" + approval.ToString("D")));
         var toAgent = await OverMcpAsync(app, approval);
 
         Assert.Equal(("gone.send", "gone.send"), Labels(toPerson["labels"]));
         Assert.True(toPerson.ContainsKey("openedAt") && toPerson["openedAt"] is null, toPerson.ToJsonString());
+        Assert.All(new[] { toPerson, toAgent }, b => Assert.Equal(command.CommandId.ToString("D"), Str(Obj(Arr(b["steps"])[0])["commandId"])));
         foreach (var list in new[] { "steps", "followUps" })
         {
             var shown = Obj(Assert.Single(Arr(toPerson[list])));
-            Assert.Equal(("SECRET-TEXT", false), (Str(Obj(shown["input"])["text"]), Bool(shown["withheld"])));
+            Assert.True(JsonNode.DeepEquals(JsonNode.Parse(command.Payload.GetRawText()), shown["input"]), shown.ToJsonString());
+            Assert.False(Bool(shown["withheld"]));
             var hidden = Obj(Assert.Single(Arr(toAgent[list])));
             Assert.True(hidden["input"] is null && hidden["redacted"] is null && Bool(hidden["withheld"]), hidden.ToJsonString());
             Assert.Equal("outside-text-unknown", Str(hidden["withheldReason"]));
@@ -208,6 +218,40 @@ public sealed class ApprovalLabelTests
         }
 
         Assert.DoesNotContain("SECRET", toAgent.ToJsonString(), StringComparison.Ordinal);
+    }
+
+    [Theory]
+    [InlineData("""{"commandId":"00000000-0000-4000-8000-000000000116","contractName":"acme.other","payload":{"itemNo":"I-1"}}""", true)]
+    [InlineData("""{"commandId":"00000000-0000-4000-8000-000000000116","contractName":"NAME","payload":"I-1"}""", true)]
+    [InlineData("""{"commandId":"00000000-0000-4000-8000-000000000116","contractName":"NAME"}""", true)]
+    [InlineData("""{"commandId":"00000000-0000-4000-8000-000000000116","itemNo":"I-1"}""", true)]
+    [InlineData("""{"commandId":"not-an-id","contractName":7,"payload":{"itemNo":"I-1"}}""", false)]
+    [InlineData("""{"commandId":7,"contractName":{"a":1},"payload":[]}""", false)]
+    [InlineData("""["I-1"]""", false)]
+    [InlineData("\"I-1\"", false)]
+    [InlineData("null", false)]
+    public async Task RVA9_what_is_no_envelope_of_the_command_is_shown_to_a_person_as_it_was_stored(string input, bool hasId)
+    {
+        // [SCENARIO] RVA9: whatever is stored can be read, for a module that is installed and for one that is gone.
+        var (app, kernel) = await StartAsync();
+        await using var host = app;
+        string[] names = ["acme.inspect", "gone.send"];
+        ProposedStep[] steps = [.. names.Select(n => new ProposedStep(n, JsonElement.Parse(input.Replace("NAME", n, StringComparison.Ordinal))))];
+
+        var body = Obj(await GetAsync(app, "/approvals/" + GivenStored(kernel, steps).ToString("D")));
+
+        foreach (var list in new[] { "steps", "followUps" })
+        {
+            var shown = Arr(body[list]).Select(Obj).ToArray();
+            Assert.Equal(names, shown.Select(s => Str(s["command"])));
+            Assert.All(shown.Zip(steps), s =>
+            {
+                Assert.True(JsonNode.DeepEquals(JsonNode.Parse(s.Second.Input.GetRawText()), s.First["input"]), s.First.ToJsonString());
+                Assert.False(Bool(s.First["withheld"]));
+            });
+        }
+
+        Assert.All(Arr(body["steps"]).Select(Obj), s => Assert.Equal(hasId ? "00000000-0000-4000-8000-000000000116" : null, (string?)s["commandId"]));
     }
 }
 
