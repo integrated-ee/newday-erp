@@ -1,4 +1,5 @@
 import { screen, waitFor, within } from '@testing-library/react';
+import { AnnualReportRequestError } from '../api/annualReports';
 import type { AuthUser } from '../auth/auth';
 import type { Locale } from '../contracts/types';
 import { MESSAGES } from '../i18n/messages';
@@ -73,10 +74,15 @@ describe.each(LOCALES)('a failed read after a save without an answer (%s)', (loc
     expect(await reason(locale)).toBeInTheDocument();
     expect(await picker()).toHaveValue('RECEIVABLES');
     expect(screen.getByText(new RegExp(MESSAGES[locale]['annualReport.mapping.kept']))).toBeInTheDocument();
+    expect(await picker()).toBeDisabled();
+    expect(await picker()).toHaveAccessibleDescription(new RegExp(MESSAGES[locale]['annualReport.mapping.stale']));
+    expect(screen.getByRole('button', { name: MESSAGES[locale]['annualReport.mapping.save'] })).toBeDisabled();
+    expect(tryAgain(locale)).toHaveAccessibleDescription(UNAVAILABLE[locale]);
     await user.click(tryAgain(locale));
     await waitFor(() => expect(screen.queryByText(UNAVAILABLE[locale])).not.toBeInTheDocument());
     expect(screen.queryByRole('button', { name: MESSAGES[locale]['app.retry'] })).not.toBeInTheDocument();
     expect(await picker()).toHaveValue('RECEIVABLES');
+    expect(await picker()).toBeEnabled();
     expect(screen.getByRole('button', { name: MESSAGES[locale]['annualReport.mapping.save'] })).toBeEnabled();
     expect(screen.getByRole('tabpanel')).toHaveFocus();
   });
@@ -147,21 +153,88 @@ it('Try again says that it reads, keeps the focus, sends one read, and gives the
   expect(tryAgain('en')).toHaveFocus();
 });
 
-it('a saved mapping that cannot be read again is not offered to be saved once more', async () => {
-  const client = given(arUnmapped());
+it('after a save that cannot be read again the old line cannot be chosen; after Try again it can, and is saved', async () => {
+  const world = arUnmapped();
+  world.mapping = { '1700': 'CASH' };
+  const client = given(world);
   const { user } = renderAnnualReport();
   await user.click(await screen.findByRole('tab', { name: 'Mapping' }));
+  const save = async () => {
+    await user.click(screen.getByRole('button', { name: 'Save mapping' }));
+    const dialog = await screen.findByRole('dialog', { name: 'Save this mapping?' });
+    return () => user.click(within(dialog).getByRole('button', { name: 'Save' }));
+  };
   await user.selectOptions(await picker(), 'RECEIVABLES');
-  await user.click(screen.getByRole('button', { name: 'Save mapping' }));
-  const dialog = await screen.findByRole('dialog', { name: 'Save this mapping?' });
+  const confirm = await save();
   down.mapping(client);
-
-  await user.click(within(dialog).getByRole('button', { name: 'Save' }));
-
+  await confirm();
   await reason('en');
-  expect(screen.getByText('The mapping is saved.', { exact: false })).toBeInTheDocument();
-  expect(screen.getByRole('button', { name: 'Save mapping' })).toBeDisabled();
+  expect(world.mapping).toMatchObject({ '1700': 'RECEIVABLES' });
+  expect(screen.getByText('The mapping is saved.')).toBeInTheDocument();
   expect(screen.queryByText(/unsaved choices/)).not.toBeInTheDocument();
+
+  expect(await picker()).toBeDisabled();
+  expect(await picker()).toHaveValue('RECEIVABLES');
+  expect(screen.getByRole('button', { name: 'Save mapping' })).toBeDisabled();
+
+  await user.click(tryAgain('en'));
+  await waitFor(async () => expect(await picker()).toBeEnabled());
+  await user.selectOptions(await picker(), 'CASH');
+  await (await save())();
+  await waitFor(() => expect(world.mapping).toMatchObject({ '1700': 'CASH' }));
+  expect(client.execute).toHaveBeenCalledTimes(2);
+});
+
+const refusal = (status: number, code: string) => new AnnualReportRequestError('refused', status, [{ code, message: 'The text of the server.', args: { start: '2026-01-01' } }]);
+const FORBIDDEN = 'You do not have permission to read annual reports.';
+
+describe('a loaded page whose next read is refused', () => {
+  it('a 404 of the report gives the reason and keeps the page', async () => {
+    const client = given(arUnmapped());
+    const { user } = renderAnnualReport();
+    const leave = await leaveUnanswered(client, user, 'en');
+    client.getAnnualReport.mockRejectedValueOnce(refusal(404, 'annual-report.fiscal-year-not-found'));
+
+    await leave();
+
+    expect(await screen.findByText(/^No fiscal year starts on 2026-01-01\./)).toBeInTheDocument();
+    expect(await picker()).toHaveValue('RECEIVABLES');
+  });
+
+  it('a 403 of the report takes the page down, and the focus of Try again goes to the heading', async () => {
+    const client = given(arUnmapped());
+    const { user } = renderAnnualReport();
+    const leave = await leaveUnanswered(client, user, 'en');
+    down.report(client);
+    await leave();
+    await reason('en');
+    client.getAnnualReport.mockRejectedValueOnce(refusal(403, 'auth.missing-scope'));
+
+    await user.click(tryAgain('en'));
+
+    await waitFor(() => expect(screen.getByRole('alert')).toHaveTextContent(FORBIDDEN));
+    expect(screen.queryByRole('tab')).not.toBeInTheDocument();
+    expect(screen.getByRole('heading', { level: 1 })).toHaveFocus();
+  });
+
+  it('a 403 of the mapping takes down only its tab', async () => {
+    const client = given(arUnmapped());
+    const { user } = renderAnnualReport();
+    const leave = await leaveUnanswered(client, user, 'en');
+    down.mapping(client);
+    await leave();
+    await reason('en');
+    client.getAnnualReportMapping.mockRejectedValueOnce(refusal(403, 'auth.missing-scope'));
+
+    await user.click(tryAgain('en'));
+
+    const tab = screen.getByRole('tabpanel', { name: 'Mapping' });
+    await waitFor(() => expect(within(tab).getByRole('alert')).toHaveTextContent(FORBIDDEN));
+    expect(within(tab).queryByRole('table')).not.toBeInTheDocument();
+    expect(tab).toHaveFocus();
+    await user.click(screen.getByRole('tab', { name: 'Statements' }));
+    expect(screen.getByRole('table', { name: 'Balance sheet' })).toBeInTheDocument();
+  });
 });
 
 it('figures typed for the prior year survive a failed read of the report', async () => {

@@ -23,7 +23,7 @@ import { oneId, outcomeOf, sessionBoundIds, spendsIds } from '../views/commandId
 import { ApprovalNotice } from '../widgets/ApprovalNotice';
 import { NO_AUTOFILL } from '../widgets/noAutofill';
 import { ComparativesTab } from './ComparativesTab';
-import { ConfirmDialog, FailureNotice, failureOf, MessageList, RECORD_FILING, SelectField, SET_COMPARATIVES, SET_MAPPING, type Failure, type NextAction } from './common';
+import { ConfirmDialog, FailureNotice, failureOf, ForbiddenNotice, MessageList, RECORD_FILING, SelectField, SET_COMPARATIVES, SET_MAPPING, type Failure, type NextAction } from './common';
 import { MappingTab, type FocusedAccount } from './MappingTab';
 import { StatementsTab } from './StatementsTab';
 
@@ -46,10 +46,9 @@ export function AnnualReportPage(): React.JSX.Element {
 }
 
 function NoPermission() {
-  const { t } = useI18n();
   return (
     <div className="page">
-      <p className="notice notice-warning">{t('annualReport.noPermission')}</p>
+      <ForbiddenNotice />
     </div>
   );
 }
@@ -140,7 +139,20 @@ function Report({ client }: { client: AnnualReportsClient }) {
   const shown: Loaded<AnnualReportPreview> = preview?.key === key ? preview.state : { status: 'loading' };
   const listFailure = failureIn(list);
   const reportFailure = failureIn(shown);
-  if (listFailure?.kind === 'forbidden' || reportFailure?.kind === 'forbidden') return <NoPermission />;
+  // The heading stays whatever the page shows: the focus comes here when *Try again* has done its work.
+  const heading = (
+    <h1 className="page-title" tabIndex={-1}>
+      {t('annualReport.title')}
+    </h1>
+  );
+  if (listFailure?.kind === 'forbidden' || reportFailure?.kind === 'forbidden') {
+    return (
+      <div className="page">
+        {heading}
+        <ForbiddenNotice />
+      </div>
+    );
+  }
   // One notice for both reads: *Try again* repeats the ones that failed.
   const failure = listFailure ?? reportFailure;
   const retry = () => {
@@ -151,10 +163,7 @@ function Report({ client }: { client: AnnualReportsClient }) {
 
   return (
     <div className="page">
-      {/* The focus comes here when *Try again* has done its work. */}
-      <h1 className="page-title" tabIndex={-1}>
-        {t('annualReport.title')}
-      </h1>
+      {heading}
       {list.status === 'loading' && <p className="muted">{t('app.loading')}</p>}
       {failure !== undefined && (
         <FailureNotice

@@ -65,6 +65,7 @@ export function MappingTab({
   const { t, locale } = useI18n();
   const { client: commands, company, permitted } = useSession();
   const filterId = useId();
+  const staleId = useId();
   const [mapping, setMapping] = useState<AnnualReportMapping | null>(null);
   const [loadFailure, setLoadFailure] = useState<Failure | null>(null);
   const [reading, setReading] = useState(true);
@@ -78,6 +79,11 @@ export function MappingTab({
   /** The mapping change a policy rule held for a person's approval (#812): its approval id; nothing is saved yet. */
   const [waiting, setWaiting] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
+  // What is shown may not be the server's (a save was sent, or the mapping could not be read again): a line chosen by it
+  // could undo what was saved without saying so. The choices made before stay, but nothing is chosen or saved until the
+  // mapping has been read (#959).
+  const blocked = reading || loadFailure !== null;
+  const blockedBy = loadFailure !== null ? staleId : undefined;
   // The same changes saved again while they wait for approval (or after no answer) are the same command (#812).
   const mappingIds = useBoundIds(oneId);
   const pickers = useRef(new Map<string, HTMLSelectElement>());
@@ -118,7 +124,7 @@ export function MappingTab({
   // An error's button leads to its account (AR60): once per click, and the filter must not hide the row.
   const focused = useRef(0);
   useEffect(() => {
-    if (focus === null || mapping === null || focused.current === focus.n) return;
+    if (focus === null || mapping === null || blocked || focused.current === focus.n) return;
     const picker = pickers.current.get(focus.account);
     if (picker === undefined && unmappedOnly) {
       setUnmappedOnly(false);
@@ -126,7 +132,7 @@ export function MappingTab({
     }
     focused.current = focus.n;
     picker?.focus();
-  }, [focus, mapping, unmappedOnly]);
+  }, [focus, mapping, blocked, unmappedOnly]);
 
   const names = useMemo(() => lineLabels(preview.statements, locale), [preview.statements, locale]);
   // An account goes to a line of its category's statement, never to a total (decision 6).
@@ -159,7 +165,7 @@ export function MappingTab({
   }
 
   async function simulate() {
-    if (busy || changed.length === 0) return;
+    if (busy || blocked || changed.length === 0) return;
     const body = { definition, rows: changed.map((a) => ({ account: a.account, line: changes[a.account] ?? null })) };
     const key = JSON.stringify(body);
     const payload = { commandId: mappingIds.for(key), ...body };
@@ -214,6 +220,7 @@ export function MappingTab({
           failure={loadFailure}
           reading={reading}
           stale={[t('annualReport.mapping.stale'), !saved && changed.length > 0 ? t('annualReport.mapping.kept') : ''].filter(Boolean).join(' ')}
+          staleId={staleId}
           onRetry={retry}
         />
       )}
@@ -234,7 +241,7 @@ export function MappingTab({
           <input {...NO_AUTOFILL} id={filterId} type="checkbox" checked={unmappedOnly} onChange={(e) => setUnmappedOnly(e.target.checked)} /> {t('annualReport.mapping.unmapped')}
         </label>
         {mayChange && (
-          <button type="button" className="button button-primary" disabled={busy || changed.length === 0 || saved} onClick={() => void simulate()}>
+          <button type="button" className="button button-primary" disabled={busy || blocked || changed.length === 0} aria-describedby={blockedBy} onClick={() => void simulate()}>
             {t('annualReport.mapping.save')}
           </button>
         )}
@@ -272,6 +279,8 @@ export function MappingTab({
                           else pickers.current.delete(a.account);
                         }}
                         className="input"
+                        disabled={blocked}
+                        aria-describedby={blockedBy}
                         aria-label={t('annualReport.mapping.lineOf', { account: a.account })}
                         value={chosen ?? ''}
                         onChange={(e) => choose(a, e.target.value === '' ? null : e.target.value)}
