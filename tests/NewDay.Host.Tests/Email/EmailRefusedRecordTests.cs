@@ -26,6 +26,9 @@ public sealed class EmailRefusedRecordTests(Postgres postgres) : IClassFixture<P
 {
     private static readonly CommandContext Person = new(new TenantId(DevTenant.TenantId), new CompanyId(Demo), new Actor("person-1", ActorKind.Person));
 
+    private static readonly Predicate<string> SaysThatItStops =
+        line => line.StartsWith("[Error ", StringComparison.Ordinal) && line.Contains("nothing new is sent", StringComparison.Ordinal);
+
     [Fact]
     public async Task WL22_a_sent_message_whose_record_is_refused_each_time_holds_up_no_other_and_is_not_sent_again()
     {
@@ -237,8 +240,6 @@ public sealed class EmailRefusedRecordTests(Postgres postgres) : IClassFixture<P
         Assert.Equal(levels, string.Concat(lines.Select(l => l[1])));
         Assert.All(lines, l => Assert.Equal(l[1] == 'E', l.Contains("   at ", StringComparison.Ordinal)));
     }
-
-    private static bool SaysThatItStops(string line) => line.StartsWith("[Error ", StringComparison.Ordinal) && line.Contains("nothing new is sent", StringComparison.Ordinal);
 
     private static PostgresException EachTime() => new("injected", "ERROR", "ERROR", PostgresErrorCodes.StringDataRightTruncation);
 
