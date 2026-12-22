@@ -431,6 +431,27 @@ role's effective rights and stops on any leftover. The tenant database's role lo
 across both steps and the same lock is taken in the key database, so concurrent jobs never update the role row at
 once.
 
+**Modes about projections** (`ProjectionModes.RunAsync`, #826; run by [Server](Server.md) as `check-new-projections`
+and `rebuild-projections`). Each builds a `PostgresKernel` on `ConnectionStrings:newday` without a web host, as the
+server's kernel is built: the given modules and the identity module (`InstalledModules`), the server's key store
+(`PersonalData:KeysConnectionString`, or `{database}_keys`; never created), its erasure log when
+`PersonalData:ErasureLogDirectory` is set, and the record sink of the identity tables; it never migrates. It first waits
+up to about three minutes for the database (`NewDayDatabase.WaitUntilReachableAsync`, which `migrate` uses too).
+
+- `check-new-projections` prints what `PostgresKernel.PendingProjectionBuildsAsync` names (see [Kernel](Kernel.md)) and
+  returns 0 for nothing, 3 for something, and 1 when it cannot tell (no connection string, no sign-in, a database that
+  is not migrated). Its last line gives the same answer in one piece, for a script that reads a log and not the exit
+  code: `newday-check-new-projections run=<id> exit=<code> count=<n> names=<a,b> end`, where the id is
+  `CheckNewProjections:Run` (default `none`), so that an answer can be told from an earlier one. Then it stays up for
+  `CheckNewProjections:HoldSeconds` (default 0): Azure shows a job's log only while the job runs. It only reads and does
+  not start the kernel, so it needs no erasure log.
+- `rebuild-projections` runs `PostgresKernel.RebuildProjectionsAsync` and prints the number of rows; exit code 0, or 1
+  when it failed. It starts the kernel, so a database that has recorded an erasure log refuses it without that log, and
+  no server may run meanwhile (the log has one writer).
+
+A failure goes to the standard error output, never with a password or a connection string. A refused sign-in shows its
+SQLSTATE only, because PostgreSQL's message names the role.
+
 **Start check with migration off** (`DatabaseStartCheck`, `NewDayDatabase.EnsureMigratedAsync`, #666). Before any
 hosted service starts (also with `servicesStartConcurrently`), the host checks the kernel schema version
 (`KernelSchema.InstalledVersionAsync`), `identity.tenants`, `e_invoicing.poll_lease`, the key database and

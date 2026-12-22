@@ -102,9 +102,19 @@ and no configuration key changes the clock. The demo company seed now asks the h
   empty transactions the kernel's migration may run to move the database server's transaction counter past the
   restored transaction ids after a restore onto another server (#430, see [Kernel](Kernel.md)); further behind, the job
   fails with `TransactionCounterBehindException` and changes nothing.
+- **`check-new-projections` and `rebuild-projections` modes** (`Program.cs`, #826): like `migrate` they run instead of
+  the server, before `ServerApp.Build`, so without a web host, workers or the token service's certificates, and read only
+  environment variables and the command line. They use `Distribution.Modules()` and sign in as the app role
+  (`ConnectionStrings:newday`). The first says whether the first start of this version would build a projection or a list
+  index on the database: exit code 0 no, 3 yes (with the names), anything else it cannot tell. The second builds all of
+  them again from the books. What they print and which other settings they read is in [Host](Host.md)
+  (`ProjectionModes`). `infra/live/release.sh` asks the new image after its migration, and stops the old server before it
+  starts the new one when the answer is 3, because what an old server commits after such a build is missing from it. A
+  person runs the rebuild, with the server stopped, when that has happened all the same
+  ([infra/README.md](../../../infra/README.md), live, "New projections").
 - **Docker** (`src/NewDay.Server/Dockerfile`, build context the repository root): .NET 10 SDK publish, then the
   `aspnet:10.0` runtime image as the non-root `app` user on port 8080. `dotnet NewDay.Server.dll migrate` runs the
-  migrations from the same image. Each module's agent skill is in the output as `skills/<project name>/skill.md`
+  migrations from the same image, and the two projection modes run from it as well. Each module's agent skill is in the output as `skills/<project name>/skill.md`
   (#685): files that projects copy to the output must not share a path, or the publish fails, and an architecture
   test (`OutputFileCollisionTests`) checks the project files for it. Nothing reads the skills at run time yet.
   `/app/licenses/` holds `LICENSE`, `THIRD-PARTY-NOTICES.md`, `LICENSE-Roboto.txt` and `THIRD-PARTY-LICENSES.txt`
@@ -158,4 +168,6 @@ two archive commands.
 ## Known limits and follow-ups
 
 - No real e-invoice operator or tax authority channel is registered yet; outside development both are absent.
+- `check-new-projections` does not see a projection that a version removes, and neither going back a version nor the dev
+  release asks it (#877).
 - The demo seed is Estonian only (`EstonianDemoCompany`).

@@ -447,6 +447,19 @@ list indexes whose definition version changed (`BuildOnFirstUseAsync`). The firs
 read the event log and the change log and write their batch without a command timeout, and log what they did and how
 long it took (Information, event ids 1 `ProjectionsBuiltOnFirstUse` and 2 `ProjectionsRebuilt`).
 
+**What a start would build, asked before it** (#826). A build happens once, at the first start of a kernel that
+registers the category or list index. What a kernel without it commits afterwards is missing from the rows until
+`RebuildProjectionsAsync` runs once the last such kernel has stopped (`OldServerGapTests` shows both). So a release must
+know beforehand: `PostgresKernel.PendingProjectionBuildsAsync` names, in ordinal order, every synchronous projection
+category (record projections and directories included) and every list index that a first start with this catalog would
+build on the database, also those a migration marked for a refold; empty means a start builds nothing. It does not start
+the kernel: it checks the schema (`KernelSchema.EnsureCurrentAsync`: a missing or not current one throws
+`InvalidOperationException` and nothing is created), then reads `sync_projection` and `list_index` in one read-only
+repeatable-read snapshot and compares them as the start itself does (`PendingBuildAsync`), so the two agree. It takes no
+lock that makes a commit wait, no tenant, and returns no tenant data. [Server](Server.md)'s `check-new-projections`
+prints the answer for the release. Not in it (#877): a category or index the catalog no longer has, which a start forgets
+and whose rows it deletes, and a fold that changed without a mark for a refold, which nothing in the database shows.
+
 ## Invariants
 
 | Invariant | Proved by |
@@ -457,6 +470,7 @@ long it took (Information, event ids 1 `ProjectionsBuiltOnFirstUse` and 2 `Proje
 | A decision commits only if nothing it read changed | `TwoPhaseTests.K7_*`, `ReadSetTests`, `PhaseTwoTests`, `LockFirstTests` |
 | Invoice numbers gapless and unique per series under concurrency and retries | `ConcurrencyTests.K6_two_writers_with_injected_failures_and_retries_issue_SI_1_to_SI_200_without_gaps_or_duplicates` |
 | Replaying events rebuilds identical state | `ReplayAssert` (every property test); `ReadModelProjectorTests.RebuildProjectionsAsync_rewrites_the_stream_table_to_identical_rows` |
+| What a first start builds is what `PendingProjectionBuildsAsync` named before it, and asking writes nothing (#826) | `PendingProjectionBuildTests` |
 | Simulate equals execute and changes nothing | `Scenario.SimulateThenExecute`; `PropertyTests.Any_command_sequence_keeps_the_ledger_balanced_replayable_and_simulatable` |
 | Both kernels give the same results | `ParityPropertyTests`, `PartTwoParityTests`, `HistoryParityTests` |
 | Subscribers see every event once, streams in version order | `SubscriberTests`, `HighWaterMarkTests` |

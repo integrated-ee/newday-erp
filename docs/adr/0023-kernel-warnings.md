@@ -62,9 +62,15 @@ number) or a second read the UI asks separately (wrong: agents would not see it 
    change log), as the commits did, so a projection whose rows depend on order rebuilds identically (P57, P58).
 7. **Rolling deploys.** A record projection is folded by the kernel version that saves the record. While an old server
    (without the projection) and a new one run side by side, saves through the old one do not fold into the rows, and the
-   new one does not refold them, since the category is already recorded as built. Deploy without overlap, or run
-   `RebuildProjectionsAsync` after the last old server has stopped. The same holds for event-keyed synchronous projections
-   and list indexes (ADR 0015 item 4).
+   new one does not refold them, since the category is already recorded as built. The same holds for event-keyed
+   synchronous projections and list indexes (ADR 0015 item 4). So the two must not run side by side. Since #826 the
+   live release sees to it: after the migration `infra/live/release.sh` asks the new image with
+   `NewDay.Server check-new-projections`, which answers with what its first start would build
+   (`PostgresKernel.PendingProjectionBuildsAsync`). Nothing: the old server answers until the new one is ready.
+   Something: the old server stops before the new one starts. No clear answer: the release ends with nothing stopped or
+   rolled. Where an old server did save beside a new one, run `NewDay.Server rebuild-projections`
+   (`RebuildProjectionsAsync`) after the last old server has stopped. The question does not see a projection that a
+   version removes, going back to an older version, or the dev release (#877).
 
 **Consequences.** Any module can now return advice with an accepted command, typed and translated like its errors.
 The first users are the duplicate party numbers; others (a credit limit nearly reached, an unusual amount) can follow
