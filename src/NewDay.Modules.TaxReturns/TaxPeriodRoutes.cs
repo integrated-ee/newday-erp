@@ -1,3 +1,4 @@
+using System.Diagnostics.CodeAnalysis;
 using System.Globalization;
 using Microsoft.AspNetCore.Builder;
 using Microsoft.AspNetCore.Http;
@@ -16,8 +17,10 @@ namespace NewDay.Modules.TaxReturns;
 /// declared once and mapped from its declaration with <c>MapContract</c>, which checks <c>reporting.read</c> first (spec
 /// mcp-parity, module routes; each is an MCP read tool):
 /// <c>GET /vat/periods</c> (<see cref="TaxReturnReader.PeriodsAsync"/>) and <c>GET /vat/periods/{returnCode}/{periodStart}</c>
-/// (<see cref="TaxReturnReader.PeriodAsync"/>), and <c>GET /tax-returns/{returnCode}/first-period-change?firstPeriod=yyyy-MM-dd</c>
-/// (<see cref="TaxReturnReader.FirstPeriodChangeAsync"/>, spec vat-returns-history decision 17), in the surface's JSON. Reads only, with the same read access check as
+/// (<see cref="TaxReturnReader.PeriodAsync"/>), <c>GET /tax-returns/{returnCode}/first-period-change?firstPeriod=yyyy-MM-dd</c>
+/// (<see cref="TaxReturnReader.FirstPeriodChangeAsync"/>, spec vat-returns-history decision 17), and
+/// <c>GET /vat/reconciliation/{returnCode}?from=yyyy-MM-dd&amp;to=yyyy-MM-dd</c> (<see cref="TaxReturnReader.ReconciliationAsync"/>,
+/// spec standard-reports section 5), in the surface's JSON. Reads only, with the same read access check as
 /// <c>GET /records/...</c> and the route operation <c>reporting.read</c> (checked first, by <c>MapContract</c>); a refused read is 404 for an unknown return, else 400,
 /// with the typed error. Filing stays the commands <c>vat.file-return</c> and <c>vat.amend-return</c>.
 /// </summary>
@@ -30,10 +33,11 @@ internal static class TaxPeriodRoutes
         routes.MapContract(Periods, (Delegate)PeriodsAsync);
         routes.MapContract(Period, (Delegate)PeriodAsync);
         routes.MapContract(FirstPeriodChange, (Delegate)FirstPeriodChangeAsync);
+        routes.MapContract(Reconciliation, (Delegate)ReconciliationAsync);
     }
 
     /// <summary>The routes' declarations, in the order the module declares them.</summary>
-    public static IReadOnlyList<EndpointContract> All => [Periods, Period, FirstPeriodChange];
+    public static IReadOnlyList<EndpointContract> All => [Periods, Period, FirstPeriodChange, Reconciliation];
 
     /// <summary>
     /// <c>GET /vat/periods</c> (spec vat-returns-web VR41), declared once and mapped from its declaration (spec
@@ -121,6 +125,55 @@ internal static class TaxPeriodRoutes
         AgentReadable = true,
     };
 
+    /// <summary>
+    /// <c>GET /vat/reconciliation/{returnCode}?from=yyyy-MM-dd&amp;to=yyyy-MM-dd</c> (spec standard-reports sections 3 and 5),
+    /// declared once and mapped from its declaration: the MCP read tool <c>get_vat_reconciliation</c>.
+    /// </summary>
+    public static readonly EndpointContract Reconciliation = new(
+        "GET",
+        "/vat/reconciliation/{returnCode}",
+        "get_vat_reconciliation",
+        "VAT reconciliation",
+        "Compares a tax return with the books over a range of periods: per period and check the declared, filed, booked and ledger amounts with their differences, as get_tax_period computes them; their totals; and the opening balance, movement, settlements and closing balance of each check's accounts. reconciles is true only when the ledger was read, at least one check was compared, every check of every period reconciles and no filed period needs an amendment. When it is false, the checks with reconciles false and the warnings say why. When the accounts have too many journal lines, the figures that need them are null.",
+        null,
+        typeof(VatReconciliationReport),
+        "The reconciliation.",
+        [new EndpointParameter("returnCode", typeof(string), "The return code, e.g. as the period list names it.")],
+        [
+            new EndpointRefusal(400, $"The range ends before it starts or starts before 1900 ({TaxReturnErrors.ReconciliationRangeInvalid} on from) or has more than 24 periods ({TaxReturnErrors.ReconciliationRangeTooLong} on to), a date is missing or not a date ({ContractErrorCodes.InvalidPayload}), or no company is named ({AccessErrorCodes.CompanyRequired})."),
+            new EndpointRefusal(401, $"Not signed in ({AccessErrorCodes.Unauthenticated})."),
+            new EndpointRefusal(403, $"The caller may not read reports ({AccessErrorCodes.MissingScope}, {AccessErrorCodes.NotPermitted})."),
+            new EndpointRefusal(404, $"The return is not offered to the company, or the company does not exist ({TaxReturnErrors.ReturnUnknown}, {FinanceErrors.CompanyNotFound})."),
+            new EndpointRefusal(500, $"The read would exceed the row cap ({ContractErrorCodes.ReadTooManyRows})."),
+            new EndpointRefusal(503, $"No kernel is configured on this server ({ContractErrorCodes.ReadUnavailable}), or the server stayed busy with other reconciliations ({TaxReturnErrors.ReconciliationBusy}, with Retry-After)."),
+        ])
+    {
+        Query = typeof(VatReconciliationQuery),
+        Operation = NewDayScopes.ReportingRead,
+        AgentReadable = true,
+    };
+
+    private static Task<IResult> ReconciliationAsync(HttpContext http, string returnCode) =>
+        ReadAsync(http, async reader =>
+        {
+            if (!TryDate(http, "from", out var from, out var refusal) || !TryDate(http, "to", out var to, out refusal))
+            {
+                return refusal;
+            }
+
+            return Json(await reader.ReconciliationAsync(returnCode, from, to, http.RequestAborted).ConfigureAwait(false));
+        });
+
+    /// <summary>A required date of the query, or its refusal, as the report routes refuse one.</summary>
+    private static bool TryDate(HttpContext http, string name, out DateOnly date, [NotNullWhen(false)] out IResult? refusal)
+    {
+        var text = http.Request.Query[name].ToString();
+        var read = DateOnly.TryParseExact(text, "yyyy-MM-dd", CultureInfo.InvariantCulture, DateTimeStyles.None, out date);
+        refusal = read ? null : ContractEndpoints.Refusal(StatusCodes.Status400BadRequest, new TypedError(
+            ContractErrorCodes.InvalidPayload, text.Length == 0 ? $"{name} is required, as yyyy-MM-dd." : $"{name} is a date as yyyy-MM-dd.", name, "report-request"));
+        return read;
+    }
+
     private static Task<IResult> FirstPeriodChangeAsync(HttpContext http, string returnCode) =>
         ReadAsync(http, async reader =>
         {
@@ -150,7 +203,7 @@ internal static class TaxPeriodRoutes
 
     /// <summary>
     /// Authenticates the caller and checks its read access, then answers with <paramref name="read"/>; a refused read
-    /// becomes 404 or 400. The scope <c>reporting.read</c> is the routes' declared operation, which <c>MapContract</c>
+    /// becomes 404 or 400, or 503 when the server is busy with other reconciliations. The scope <c>reporting.read</c> is the routes' declared operation, which <c>MapContract</c>
     /// checks before this runs.
     /// </summary>
     private static async Task<IResult> ReadAsync(HttpContext http, Func<TaxReturnReader, Task<IResult>> read)
@@ -169,7 +222,17 @@ internal static class TaxPeriodRoutes
 
         try
         {
-            return await read(new TaxReturnReader(http.RequestServices.GetRequiredService<ModuleCatalog>(), scope)).ConfigureAwait(false);
+            var services = http.RequestServices;
+            var reader = new TaxReturnReader(services.GetRequiredService<ModuleCatalog>(), scope, services.GetRequiredService<TaxReturnReadOptions>())
+            {
+                Slots = services.GetRequiredService<VatReconciliationSlots>(),
+            };
+            return await read(reader).ConfigureAwait(false);
+        }
+        catch (TaxReturnReadException e) when (e.Error.Code == TaxReturnErrors.ReconciliationBusy)
+        {
+            http.Response.Headers.RetryAfter = VatReconciliationSlots.RetryAfterSeconds.ToString(CultureInfo.InvariantCulture);
+            return ContractEndpoints.Refusal(StatusCodes.Status503ServiceUnavailable, e.Error);
         }
         catch (TaxReturnReadException e)
         {
@@ -189,3 +252,10 @@ internal static class TaxPeriodRoutes
 /// <param name="FirstPeriod">The proposed first period.</param>
 public sealed record TaxFirstPeriodChangeQuery(
     [Hint("en", "The proposed first period, the first day of a period, as yyyy-MM-dd.")] DateOnly FirstPeriod);
+
+/// <summary>The query of <c>GET /vat/reconciliation/{returnCode}</c>.</summary>
+/// <param name="From">The first day a period of the range may start on.</param>
+/// <param name="To">The last day a period of the range may start on.</param>
+public sealed record VatReconciliationQuery(
+    [Hint("en", "Read the periods that start on or after this day, as yyyy-MM-dd.")] DateOnly From,
+    [Hint("en", "Read the periods that start on or before this day, as yyyy-MM-dd; at most 24 periods.")] DateOnly To);

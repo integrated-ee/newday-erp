@@ -38,6 +38,8 @@ records (inventory items for "cost pending") registers its own directory.
 
 **Rolling deploys.** A directory is a synchronous projection, so it has the same limitation as every other one: while
 app servers of the version before the directory and of the version with it run side by side, an old server creates
-records without adding them to the row, and a close decided on a new server could miss them. Deploy the version that
-registers a directory before anything relies on it, then run `RebuildProjectionsAsync`, which rebuilds the rows from
-the records (spec period-close PC38, decision 16).
+records without adding them to the row, and a close decided on a new server could miss them. So the two must not run
+side by side, and since #826 the live release sees to it (ADR 0023 item 7): it asks the new version what its first start
+would build and stops the old server first when that is anything. Where they did overlap, run
+`NewDay.Server rebuild-projections` after the last old server has stopped: `RebuildProjectionsAsync` rebuilds the rows
+from the records (spec period-close PC38, decision 16).

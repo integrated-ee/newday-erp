@@ -414,8 +414,8 @@ All are on operation `reporting.read`. Each is declared as an `EndpointContract`
 `MapContract`, and so is in the OpenAPI, is an MCP read tool and has generated web types (mcp-parity, #578;
 generated-module-routes, #376). Refusals are those of the existing report routes: 400 typed errors, 401, 403
 `auth.missing-scope`, 404 company, 500 `read.too-many-rows`, 503. The VAT reconciliation also answers 404 for an
-unknown return, as the VAT period routes do (`TaxPeriodRoutes`). Without the projects module, the project
-profitability route is not mapped (decision 1).
+unknown return, as the VAT period routes do (`TaxPeriodRoutes`), and 503 when the server already reads as many as it
+can at once (SRE11). Without the projects module, the project profitability route is not mapped (decision 1).
 
 | Route | MCP tool | Module | Answers |
 | --- | --- | --- | --- |
@@ -519,6 +519,11 @@ Each module owns its codes (decision 1). Rules of existing codes are unchanged.
 | `vat.reconciliation-range-invalid` (new) | TaxReturns | `from` / `to` | `reconciliation-range` | 400 | `from` after `to`; a date before 1900-01-01 |
 | `vat.reconciliation-range-too-long` (new) | TaxReturns | `to` | `reconciliation-at-most-24-periods` | 400 | more than 24 periods; args `max` (24) |
 | `vat.reconciliation-unavailable` (exists, a warning) | TaxReturns | `reconciliation` | `ledger-readable` | 200, in `warnings` | the ledger scan exceeds its cap; the ledger figures are null |
+| `vat.reconciliation-no-period` (new, a warning; SRE9) | TaxReturns | `periods` | `range-has-period` | 200, in `warnings` | no period of the return starts in the range |
+| `vat.reconciliation-no-checks` (new, a warning; SRE9) | TaxReturns | `reconciliation` | `return-has-checks` | 200, in `warnings` | the return has no settlement setup, or one without checks |
+| `vat.amendment-pending` (exists, a warning; SRE9) | TaxReturns | `periods[i]` | `tax-return-amended` | 200, in `warnings` | a filed period has late documents; args `returnCode`, `periodStart`, `count` (the late documents); suggests `vat.amend-return` |
+| `vat.reconciliation-filed-differs` (new, a warning; SRE9) | TaxReturns | `periods[i]` | `filed-equals-declared` | 200, in `warnings` | a filed period without a late document would be filed otherwise now; args `returnCode`, `periodStart`; suggests `vat.amend-return` |
+| `vat.reconciliation-busy` (new; SRE11) | TaxReturns | — | `reconciliation-slots` | 503, `Retry-After: 10` | no place for one more range reconciliation became free in time |
 | `project.not-found` (exists) | Projects | `project` | `project-exists` | 400 | the `project` filter names no project of the company. The answer is the company's report, so an unknown filter value is 400, not 404 |
 
 Each error has `en` and `et` texts and a suggestion where one exists (for example `account.update` with
@@ -723,7 +728,7 @@ Both columns exclude closing entries (`closingEntries: Exclude`).
 
 ## 5. VAT reconciliation across periods (increments F and G)
 
-**Read** (increment F).
+**Read** (increment F; see also *Errata to increment F*).
 - **Parameters:** `returnCode`, `from` and `to`. The range is every period of the return definition, counted by its
   frequency from its first period, whose first day is on or after `from` and on or before `to`. Periods before the
   definition's first period are not in it. A period with nothing booked shows zeros. At most 24 periods.
@@ -738,7 +743,11 @@ Both columns exclude closing entries (`closingEntries: Exclude`).
     less one year, and have a tax date (or else a posting date) in P. This is `get_tax_period`'s one-year window, kept
     per period.
 - **Totals per check:** the sums of declared, filed (periods with a counting filing), booked and ledger.
-- **The report's `reconciles`:** every check of every period reconciles.
+- **The report's `reconciles`** (SRE9) is true only when all of these hold, and false otherwise:
+  - the ledger was read: the scan is within the cap;
+  - at least one check was compared;
+  - every check of every period reconciles;
+  - no filed period needs an amendment.
 - **Accounts per check, over the range by posting date, times the check's sign:**
   - `opening`: the balance before the first period;
   - `movement`: lines that are not settlement entries;
@@ -751,10 +760,13 @@ Both columns exclude closing entries (`closingEntries: Exclude`).
 - **Cap:** the ledger, movement and settlements come from one scan of the checks' accounts, from a year before the
   first period's start on, with no upper bound. When the scan exceeds the cap (a module option, default 100,000
   lines), they are null for every check and one `vat.reconciliation-unavailable` warning (field `reconciliation`) is
-  returned. `reconciles` then compares declared and booked only, as the preview does. The range's scan starts earlier
-  than a later period's own scan, so the range can lose its ledger figures where that period's page still has them.
-- **Warnings:** only `vat.reconciliation-unavailable`. A difference shows in its row (`reconciles` false); it is not
-  repeated as a warning.
+  returned. Each check's `reconciles` then compares declared and booked only, as the preview does, and the report's is
+  false (SRE9). The range's scan starts earlier than a later period's own scan, so the range can lose its ledger figures
+  where that period's page still has them.
+- **At once:** a server process reads at most 2 range reconciliations at once. A further one waits, and is refused when
+  no place becomes free in time (SRE11).
+- **Warnings:** one for each reason the report's `reconciles` is false that no check's row shows (SRE9). A difference
+  shows in its row (`reconciles` false); it is not repeated as a warning.
 - **Not read now:** no known at and no dimension filter (decisions 12, 13).
 
 | # | Given | When | Then |
@@ -763,7 +775,7 @@ Both columns exclude closing entries (`closingEntries: Exclude`).
 | SR61 | VAT-data | `get_tax_period` `KMD` 2026-11-01 and 2026-12-01 | Each period's checks equal SR60's (declared, booked, ledger, allowance, reconciles) |
 | SR62 | VAT-data with PI-12: Tarnija AS, 100.00 + VAT 24.00, posting date 4 Jan 2027, its VAT line's tax date 28 Dec 2026 | SR60 | December `input-vat`: declared, booked and ledger 24.00; allowance 0.01; reconciles true. Totals `input-vat`: 144.00, 120.00, 144.00, 144.00. Accounts `input-vat`: movement 120.00 (PI-12 is posted after the range), ledger 144.00, tax-date difference −24.00, closing 0.00 |
 | SR63 | VAT-data | From 15 Nov to 31 Dec 2026 | December only. Accounts `output-vat` over 1–31 Dec: opening 10.00 (GJ-1 left over after the November settlement), movement 480.00, settlements 0.00, closing 490.00 |
-| SR64 | VAT-data; the cap set to 1 line on the test host | SR60 | For both checks, `ledger`, `ledgerDifference`, `movement`, `settlements`, the ledger totals and `taxDateDifference` are null. Declared, filed, booked, opening and closing are as in SR60. One `vat.reconciliation-unavailable` warning (`reconciliation`). November `output-vat` now reconciles (declared and booked only); `reconciles` is true |
+| SR64 | VAT-data; the cap set to 1 line on the test host | SR60 | For both checks, `ledger`, `ledgerDifference`, `movement`, `settlements`, the ledger totals and `taxDateDifference` are null. Declared, filed, booked, opening and closing are as in SR60. One `vat.reconciliation-unavailable` warning (`reconciliation`). November `output-vat` now reconciles (declared and booked only); the report's `reconciles` is false (SRE9) |
 | SR65 | VAT-data | `KMDX`; `from` after `to`; `from` 31 Dec 1899; a range of 25 monthly periods | `vat.return-unknown` (`returnCode`), HTTP 404; `vat.reconciliation-range-invalid` (`from`), twice; `vat.reconciliation-range-too-long` (`to`, max 24). The last three are HTTP 400 |
 | SR66 | Host | `GET /vat/reconciliation/KMD?from=2026-11-01&to=2026-12-31`, and `get_vat_reconciliation` | Deep equal (SR60). 403 without `reporting.read` |
 | SR67 | VAT-data | `get_gl_detail` 1 Nov – 31 Dec 2026 for 2410, 2411 and for 1310 | Their opening and closing balances, summed per check and times its sign, are SR60's opening and closing. The page's drill-down from a check's accounts goes there |
@@ -1012,6 +1024,113 @@ exists (SR99).
 - **Balance confirmations for other party kinds** (employees, projects).
 - **Aging at scale** (#427). The confirmation reads only the party's items; the aged report still reads every item
   within its cap.
+
+## Errata to increment F (decided by the orchestrator, 22 Dec 2026)
+
+From the test author's questions on section 5 (#95):
+
+- **SRE1 (the first period).** The range starts at the *definition's* first period, read literally. A company that files
+  from a later first period (`vat.set-first-period`) still gets the periods before it. Those it has not filed show as
+  `Open`, as `get_tax_period` shows them.
+- **SRE2 (`from` and `to`).** In the answer they echo the request; they are not the periods' bounds.
+- **SRE3 (a range without a period)** is not refused. `periods`, `totals` and `accounts` are empty, and `reconciles` is
+  false with the warning `vat.reconciliation-no-period` (changed by SRE9; it was true, without a warning).
+- **SRE4 (the cap).** The module option is also the cap of `get_tax_period`'s own scan. The default is 100,000 lines for
+  both.
+- **SRE5 (one snapshot).** The balances and the lines come from one read of the journal (`ReadJournalBatchAsync`), so from
+  one snapshot, and opening + movement + settlements = closing (SR122) also while others post.
+  - The read asks for the cap and one more line, and never for a later page: the journal API cannot bind a later page to
+    the first one's snapshot.
+  - When it gets more than the cap, it drops the lines before it adds anything up (*Cap*, section 5).
+  - The filed returns and the documents are read after that snapshot (stated after the review of #888). So one read can
+    see what its journal part does not hold yet:
+    - a filing that commits in between shows its period as filed, but its settlement is not in the accounts;
+    - a document posted in between is booked but not in the ledger. It shows as a ledger difference, or hides one of the
+      same amount.
+  - The next read has both. The other order would be worse: a settlement posted after the filed returns were read would
+    count as movement.
+  - A paged scan inside one snapshot, and one snapshot for the journal and the documents, are #884.
+- **SRE6 (a date that is missing or not a date)** is 400 `contract.invalid-payload` over REST, with `from` or `to` as its
+  field.
+- **SRE7 (`vat.reconciliation-range-invalid`)** always names `from`, where *Errors* says `from` / `to`. A range whose
+  `to` is before 1900 also starts before 1900 or ends before it starts.
+- **SRE8 (GJ-1 of VAT-data).** A general journal cannot post to a VAT account: `journal.post` refuses it
+  (`journal.control-account`). The entry stands for any posting there that no document carries, so tests post it through
+  a test module.
+
+From the review of the implementation (#888), decided by the orchestrator, 22 Dec 2026. The codes, fields, rules and
+texts of SRE9 are the test author's choice.
+
+- **SRE9 (the report's `reconciles`)** covered less than a reader or an agent would think. It was true over the cap, for a
+  return without checks, for a range without a period, and for a filed return that no longer matched the books. It is now
+  true only under the four conditions of section 5. The checks' own `reconciles` does not change: it equals the period
+  page's.
+  - **A filed period needs an amendment** when it has late documents, or when its return as it would be filed now differs
+    from the counting filing. That is when `next` is `Amend`, and also while a filing waits for the channel's answer,
+    when `next` is `None`. Comparing `filed` with `declared` is not enough: a late sale at 0 % changes neither.
+  - **Each reason that no check's row shows has a warning.** Fields, rules and args are in *Errors*. Their order is:
+    1. `vat.reconciliation-no-period`, then alone: nothing else was read;
+    2. `vat.reconciliation-no-checks`, or `vat.reconciliation-unavailable` over the cap;
+    3. for each filed period that needs an amendment, oldest first, `vat.amendment-pending` when it has late documents,
+       else `vat.reconciliation-filed-differs`. The `i` of `periods[i]` counts from 0 in the answer's `periods`.
+  - **Texts** of the new codes (`vat.amendment-pending` keeps its own):
+
+    | Code | Text | Next step |
+    | --- | --- | --- |
+    | `vat.reconciliation-no-period` | No period of this return starts in the range, so nothing was compared. / *Ükski selle deklaratsiooni periood ei alga selles vahemikus, seega ei võrreldud midagi.* | Choose a range that holds the first day of a period. / *Vali vahemik, millesse jääb mõne perioodi esimene päev.* |
+    | `vat.reconciliation-no-checks` | This return has no checks against the tax accounts, so nothing was compared. / *Sellel deklaratsioonil pole kontrolle, mis võrdleksid seda maksukontodega, seega ei võrreldud midagi.* | — |
+    | `vat.reconciliation-filed-differs` | The {returnCode} return filed for the period from {periodStart:date} differs from what the books declare now. / *Perioodi kohta alates {periodStart:date} esitatud deklaratsioon {returnCode} erineb sellest, mis raamatupidamise järgi praegu deklareeritaks.* | Amend the return for this period. / *Esita selle perioodi kohta parandusdeklaratsioon.* |
+
+- **SRE10 (a period length that changes).** The versions of a return should have one period length (vat-returns-history
+  decision 3), but a set that breaks the rule is still read, and no later period is left out.
+  - The periods are counted from the definition's first one, as section 5 says, so they do not depend on `from`, and no
+    day is in two of them. The next period starts on the day after a period ends. When the version in force on that day
+    has no period starting then, it is the next day on which the version in force has one.
+  - So a return that is monthly, and quarterly from 1 August, has its months until July and then the quarters from
+    1 October. The walk of vat-returns-history decision 1 goes on from 1 August to 1 November there, to periods that
+    `get_tax_period` refuses (`vat.period-start-invalid`); this read does not follow it. The period list still shows
+    them (#908).
+  - August and September are then in no period. Their lines are in the accounts' `movement` and in no period's `ledger`,
+    so they show as `taxDateDifference`.
+- **SRE11 (how many are read at once; decided by the orchestrator, 22 Dec 2026).** A server process reads at most 2
+  range reconciliations at once. The route, the tool, and all companies and tenants share the 2 places.
+  - **Waiting.** A further one waits up to 30 seconds for a place, and nothing is read from the journal while it waits.
+    Then it is refused with `vat.reconciliation-busy` (*Errors*): 503 with `Retry-After: 10`, without a field, args or a
+    suggested command. The tool gives the same error, without the header.
+  - **Options of the module's reads:** `MaxConcurrentReconciliations` (default 2, at least 1) and `ReconciliationWait`
+    (default 30 seconds, from 0 to 1 hour; with 0 a further one is refused at once). Any other value throws
+    `ArgumentOutOfRangeException`.
+  - **These never wait:** an unknown return (404), a range that is not valid or is too long (400), and a range without a
+    period (200). A return without checks does take a place.
+  - **The place is free again** when the read ends or fails, or when its client goes away. The read ends with its
+    documents, which come after the journal (SRE5). A client that goes away while it waits takes no place.
+  - **Not limited:** `get_tax_period`, the period list and the home page.
+  - **Texts:**
+
+    | Code | Text | Next step |
+    | --- | --- | --- |
+    | `vat.reconciliation-busy` | The server is already reading as many VAT reconciliations as it can at once. / *Server loeb juba nii palju käibemaksu võrdlusi, kui korraga saab.* | Try again in a moment. / *Proovi hetke pärast uuesti.* |
+
+| # | Given | When | Then |
+| --- | --- | --- | --- |
+| SRE9a | The November test data of slice-3 tax returns; KMD November filed (`manual`); then SI-9 to C dated 28 Nov, posted 10 Dec, 1 × 500.00 | KMD, 1–30 Nov 2026 | `Filed`, next `Amend`. `output-vat`: declared, booked and ledger 1017.00, filed 897.00, reconciles true. The report's `reconciles` is false, with one warning `vat.amendment-pending` (`periods[0]`, `count` 1). Before SI-9 it is true, without a warning |
+| SRE9b | SRE9a; then the amendment; then SI-10 to C dated 27 Nov, posted 11 Dec, 1 × 100.00 | As SRE9a, after each | After the amendment: `Amended`, next `None`, filed 1017.00, true, no warning. After SI-10: `Amended`, next `Amend`, declared 1041.00, filed 1017.00, false, `vat.amendment-pending` (`count` 1) |
+| SRE9c | KMD November filed through the electronic channel, no answer yet; then SI-9 | As SRE9a | `Filed`, next `None`, filed 897.00, declared 1017.00. False, `vat.amendment-pending` (`count` 1) |
+| SRE9d | KMD November filed; then a sale at 0 % dated in November, posted in December | As SRE9a | Every check's filed equals its declared, and next is `Amend`. False, `vat.amendment-pending` |
+| SRE9e | A filed period without a late document, whose return is computed otherwise now (the return's rules changed) | The return over that period | Next `Amend`. False, `vat.reconciliation-filed-differs` (`periods[0]`) |
+| SRE9f | A return without checks (VD) | A range with periods | The periods without checks, no totals or accounts. False, `vat.reconciliation-no-checks` |
+| SRE10a | A return that is monthly, and quarterly from 1 Aug 2026; 5.00 on the output tax account on 20 Nov that no document carries | June to December; then August to December | June, July and October–December; then October–December. The ledger difference of 5.00 shows in the October quarter; false |
+| SRE10b | The same, quarterly from 1 July 2026 | June to December | June, July–September and October–December, with the 5.00 in the last |
+| SRE10c | The same books; a return that is quarterly, and monthly from 1 Aug 2026 | June to December; then August to December | July–September, October, November and December; then October, November and December: August and September are in the July quarter, which starts before the range |
+| SRE11a | One place, no wait. One reconciliation is being read, asked for by the route or by the tool | Another, by the route and by the tool: for the same company, for another company, and in another tenant | Each is refused at once with `vat.reconciliation-busy`, and none has read the journal. When the first one has ended, each is answered |
+| SRE11b | Two places, no wait. Two reconciliations are being read | A third | Refused as in SRE11a |
+| SRE11c | The default options. Two reconciliations are being read | A third | It waits, and has read nothing from the journal. When the two have ended, it is answered as they were |
+| SRE11d | One place, a wait of 2 seconds. One reconciliation is being read, and does not end | Another | Refused as in SRE11a, after 2 seconds and not before |
+| SRE11e | One place, no wait. One reconciliation is being read | An unknown return; `from` after `to`; more than 24 periods; a range without a period; a return without checks (VD) | 404, 400, 400 and 200, each as without the limit. The last is refused as in SRE11a |
+| SRE11f | One place. One reconciliation is being read, and another waits | The first one fails, or its client goes away (the route's, the tool's) | The other is read then |
+| SRE11g | One place. One reconciliation is being read, and others wait | The clients of those that wait go away, and then the first one's client | The next one is read at once |
+| SRE11h | One place. One reconciliation has read the journal and is reading its documents, and another waits | — | The other is read only when the first has ended |
+| SRE11i | One place, no wait. One reconciliation is being read | The period page, the period list and the home page | 200, each as without the limit |
 
 ## Errata to other specs and to code
 

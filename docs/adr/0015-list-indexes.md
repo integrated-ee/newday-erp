@@ -57,7 +57,8 @@ orchestrator under the delegation of 5 Nov (logged on #194); Villem reviews them
    and every index (L7), exactly as a changed fold does. **Adding, changing or removing an index or a synchronous
    projection needs a deploy without mixed versions**: an old kernel still running beside a new one keeps writing
    entries by its own definition (or none), and a kernel that does not know an index deletes its entries when it
-   starts. **Size:** the first-use build reads the states of a category and writes their entries 1,000 states
+   starts. The live release sees to it for what a version adds or changes (#826, ADR 0023 item 7), not yet for what
+   it removes (#877). **Size:** the first-use build reads the states of a category and writes their entries 1,000 states
    at a time (since #122), inside one transaction that keeps commits waiting; the fold of a new synchronous projection
    still holds the whole event log in memory.
 5. **Order is code point order** (`ListIndexOrder`): the UTF-8 byte order of PostgreSQL's `COLLATE "C"`, so both

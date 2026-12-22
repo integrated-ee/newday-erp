@@ -447,13 +447,33 @@ ascending order, shared or exclusive), `EventStore`, `JournalStore` (posting and
 (21 migrations, the 21st a mark only: a comment on `audit_record.provenance` naming the `pd1:` and `pd2:` forms (#811, below), the 20th `journal_entry.kind` with its `CHECK` (#277, below), the 19th makes `stream.key` `COLLATE "C"` (#426, below), the 18th `account_cost_object_balance` (#538), the 17th marks `planning.acceptance-orders` for a refold after its row key moved to SHA-256 (#680), the 16th marks every folded synchronous projection category for a refold (`UPDATE sync_projection SET built_at = '-infinity'`, below), the 15th `journal_entry.closing`, the 14th the partial index `journal_line_cost_object` on `(cost_object_kind, cost_object_id)`, the 13th `audit_record.warnings`; the 10th the stock reference columns with their pair check added `NOT VALID` then validated; append-only triggers, the deferred balance constraint trigger `journal_entry_balanced`, forward-only
 number series), `PostgresPersonalDataKeyStore` (keys in a separate database, default `{tenant database}_keys`),
 `PostgresKernelOptions` (`MaxAttempts` 100, `MaxSteps` `CommandPlan.DefaultMaxSteps` (250, ADR 0032), `MaxPlanFootprint` `CommandPlan.DefaultMaxPlanFootprint` (5,000, #318, below), `HotStreams` lock-first, `HotStreamWindow` 10 s,
-`MigrateOnFirstUse`, `MaxTransactionCatchUp` (default `KernelSchema.DefaultMaxTransactionCatchUp`, #430, above), `Logger` (the host passes its `ILogger<PostgresKernel>`; default none), test hooks between the phases and before commit). `PostgresKernel` implements `IPlanLimits`
+`MigrateOnFirstUse`, `MaxTransactionCatchUp` (default `KernelSchema.DefaultMaxTransactionCatchUp`, #430, above), `ForgettableProjections` (default null: any, #826, below), `Logger` (the host passes its `ILogger<PostgresKernel>`; default none), test hooks between the phases and before commit). `PostgresKernel` implements `IPlanLimits`
 (its `MaxSteps`, which `GET /contracts` reports as `limits.planMaxSteps`, spec operations-web OW59, and its `MaxPlanFootprint`, which is not in the UI metadata). On first use the kernel folds sync projection
 categories registered after history exists or marked for a refold (`sync_projection.built_at = '-infinity'`) and rebuilds
 list indexes whose definition version changed (`BuildOnFirstUseAsync`). The first-use build and `RebuildProjectionsAsync`
 read the event log and the change log and write their batch without a command timeout, and log what they did and how
 long it took (Information, event ids 1 `ProjectionsBuiltOnFirstUse` and 2 `ProjectionsRebuilt`). A state left out of a
 search index is an Error, event id 4 `LeftOutOfSearchIndex` ([below](#search-indexes-122)).
+
+**What a start would build, asked before it** (#826). A build happens once, at the first start of a kernel that
+registers the category or list index. What a kernel without it commits afterwards is missing from the rows until
+`RebuildProjectionsAsync` runs once the last such kernel has stopped (`OldServerGapTests` shows both). So a release must
+know beforehand: `PostgresKernel.PendingProjectionBuildsAsync` names, in ordinal order, every synchronous projection
+category (record projections and directories included) and every list index that a first start with this catalog would
+build on the database, also those a migration marked for a refold; empty means a start builds nothing. It does not start
+the kernel: it checks the schema (`KernelSchema.EnsureCurrentAsync`: a missing or not current one throws
+`InvalidOperationException` and nothing is created), then reads `sync_projection` and `list_index` in one read-only
+repeatable-read snapshot and compares them as the start itself does (`PendingBuildAsync`), so the two agree. It takes no
+lock that makes a commit wait, no tenant, and returns no tenant data. [Server](Server.md)'s `check-new-projections`
+prints the answer for the release. Not in it (#877): a category or index the catalog no longer has, which a start forgets
+and whose rows it deletes, and a fold that changed without a mark for a refold, which nothing in the database shows.
+
+**What a kernel may forget** (#826). The first use forgets a category or list index that the database records and the
+catalog does not have, and deletes its rows (ADR 0015 item 4). That is how a version retires one, but an earlier version
+started by hand would delete what the version that runs keeps. With `PostgresKernelOptions.ForgettableProjections` set to
+a list of names, also an empty one, the first use and `RebuildProjectionsAsync` refuse any other with
+`UnknownProjectionsException` (`Names`), before they build, record or delete anything; the rebuild asks again under its
+own locks. Null, the default and what the server uses, refuses nothing. [Host](Host.md)'s `rebuild-projections` sets it.
 
 ## Invariants
 
@@ -465,6 +485,8 @@ search index is an Error, event id 4 `LeftOutOfSearchIndex` ([below](#search-ind
 | A decision commits only if nothing it read changed | `TwoPhaseTests.K7_*`, `ReadSetTests`, `PhaseTwoTests`, `LockFirstTests` |
 | Invoice numbers gapless and unique per series under concurrency and retries | `ConcurrencyTests.K6_two_writers_with_injected_failures_and_retries_issue_SI_1_to_SI_200_without_gaps_or_duplicates` |
 | Replaying events rebuilds identical state | `ReplayAssert` (every property test); `ReadModelProjectorTests.RebuildProjectionsAsync_rewrites_the_stream_table_to_identical_rows` |
+| What a first start builds is what `PendingProjectionBuildsAsync` named before it, and asking writes nothing (#826) | `PendingProjectionBuildTests` |
+| A kernel that may not forget a projection refuses before it changes anything (#826) | `UnknownProjectionsTests` |
 | Simulate equals execute and changes nothing | `Scenario.SimulateThenExecute`; `PropertyTests.Any_command_sequence_keeps_the_ledger_balanced_replayable_and_simulatable` |
 | Both kernels give the same results | `ParityPropertyTests`, `PartTwoParityTests`, `HistoryParityTests` |
 | Subscribers see every event once, streams in version order | `SubscriberTests`, `HighWaterMarkTests` |
@@ -1019,10 +1041,11 @@ Spec [period close §6](../../specs/slice-4/period-close.md) (decisions 17 and 1
   (#788), which land together with #318. The migration tool's plans were not replayed (not available locally).
   After #788 (measured with the in-memory kernel on MF264's history, the product's page budget): `cost.settle-cycle`
   settles the 2,500-line cycle in three pages of 2,003, 2,004 and 1,155 names (1,998, 1,999 and 1,150 of them module
-  names; the rest is the page's `CA` entry and number), `period.close` touches 86 names (was 5,098) and a `cost.adjust`
-  batch costs at most 500 lines (was 1,000; about 2,000 names by the spec's count, decision 101). MF341's 2,500
-  single-line documents (a limit scenario) give eleven pages of about 3,040 names and a close of 2,581. The plans that still grow with a cycle's size are listed
-  in Modules.Manufacturing ("Known limits").
+  names; the rest is the page's `CA` entry and number), `period.close` touches 86 names (was 5,098; since #771 it is 391,
+  256 of them the rows of the last movements of ADR 0064) and a `cost.adjust` batch costs at most 500 lines (was 1,000;
+  about 2,000 names by the spec's count, decision 101). MF341's 2,500 single-line documents (a limit scenario) give eleven
+  pages of about 3,040 names and a close of 2,581. The plans that still grow with a cycle's size are listed in
+  Modules.Manufacturing ("Known limits").
 
 ## Synchronous projections keyed on the stream's state (#318)
 
