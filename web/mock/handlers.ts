@@ -39,6 +39,7 @@ import { keyFiguresResponse } from './keyFigures.ts';
 import { reportResponse } from './reports.ts';
 import { vatReturnsResponse } from './vatReturns.ts';
 import { ProductionMock } from './production.ts';
+import { InvoiceDraftsMock } from './invoiceDrafts.ts';
 import { SalesOrdersMock } from './salesOrders.ts';
 import { PlanningMock } from './planning.ts';
 import { eePackEvents, eePackNeedsAttention, MOCK_EE_LATEST, seedEePacks, systemModulesResponse } from './systemModules.ts';
@@ -417,6 +418,7 @@ export class MockServer {
   private production = new ProductionMock();
   private planning = new PlanningMock(this.production);
   private salesOrders = new SalesOrdersMock();
+  private drafts = new InvoiceDraftsMock();
   /** The archived companies (spec company-archive): company.archive adds one, company.unarchive takes it out. */
   private archived = new Set<string>();
 
@@ -443,6 +445,7 @@ export class MockServer {
     this.production.reset();
     this.planning.reset();
     this.salesOrders.reset();
+    this.drafts.reset();
     this.archived.clear();
   }
 
@@ -503,7 +506,8 @@ export class MockServer {
         const planning = this.planning.record(entity, id, companyId);
         const production = planning === undefined ? this.production.record(entity, id, companyId) : planning;
         const sales = production === undefined ? this.salesOrders.record(entity, id, companyId) : production;
-        const found = sales === undefined ? this.record(entity, id, companyId) : sales;
+        const own = sales === undefined && entity === 'sales-invoice-draft' ? this.drafts.record(id, companyId, (s) => this.version(s)) : sales;
+        const found = own === undefined ? this.record(entity, id, companyId) : own;
         return found ? { status: 200, body: found } : notFound('record.not-found', 'There is no such record.');
       }
       const history = /^\/history\/([^/]+)\/([^/]+)$/.exec(path);
@@ -678,6 +682,8 @@ export class MockServer {
         return this.invoices
           .filter((i) => i.companyId === companyId)
           .map((i) => ({ id: i.id, number: i.no, issuedNo: null, customerName: i.customerName, customerId: i.customerId, postingDate: i.postingDate, dueDate: i.dueDate, total: i.total, status: i.status }));
+      case 'sales.invoice-draft-list':
+        return this.drafts.rows(companyId);
       case 'sales.credit-memo-list':
         return this.creditMemos
           .filter((m) => m.companyId === companyId)
@@ -1225,7 +1231,11 @@ export class MockServer {
       case 'customer.restore-version':
         return this.restoreCustomer(payload, companyId, simulate, commandId);
       case 'sales.post-invoice':
-        return this.postInvoice(payload, companyId, simulate, commandId);
+        return this.drafts.post(payload, companyId, (s) => this.version(s), () => this.postInvoice(payload, companyId, simulate, commandId));
+      case 'sales.save-invoice-draft':
+        return this.drafts.save(payload, companyId, simulate, this.now().slice(0, 10), (s) => this.version(s), (id) => this.customers.find((c) => c.id === id && c.companyId === companyId)?.name);
+      case 'sales.discard-invoice-draft':
+        return this.drafts.discard(payload, companyId, simulate, (s) => this.version(s));
       case 'sales.post-credit-memo':
         return this.postCreditMemo(payload, companyId, simulate, commandId);
       case 'journal.create-recurring':
