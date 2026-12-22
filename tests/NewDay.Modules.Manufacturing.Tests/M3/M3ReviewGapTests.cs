@@ -268,28 +268,30 @@ public sealed class M3ReviewGapTests
     // --- minors (erratum E41) -------------------------------------------------------------------------------------------------
 
     [Fact]
-    public void A_negative_residue_is_restated_and_given_back_by_the_reversal()
+    public void A_negative_share_of_a_sold_out_average_location_lowers_cost_of_goods_sold_and_leaves_no_residue()
     {
-        // MF279 with the invoice below the receipt price (0.50, D −5.00): SHOP's sold-out pool holds −3.00. The method
-        // change restates it (1500 +3.00, 4000 −3.00) and the reversal gives it back. Built from commands, not a seeded
-        // event: the event's residue is the M2 field (E19), so the reversal reads it as written.
+        // MF279 with the invoice below the receipt price (0.50, D -5.00), amended by #923: the -3.00 for the 6 pieces at SHOP belongs
+        // to their shipment, 6.00 becomes 3.00. SHOP's pool is empty, so a method change and its reversal post nothing.
         var h = NewHarness(LateCostRule(2, Nov(1)), Item(Glue, "Glue", "KG", Goods, CostingMethod.Average));
         var receipt = Receive10(h, Glue);
         h.Run(new PostStockTransfer(Id(), Dec(2), Plant, Shop, [new StockTransferLine(Glue, 6m)]));
+        var cogs = Balance(h.Kernel, Cogs);
         ShipLot(h, C1, Glue, 6m, null, Dec(3), Shop);
         h.Run(MatchInvoice(V1, "G-N", Dec(5), receipt, 1, 10m, 0.50m));
-        Assert.Equal(-3.00m, CostStateOf(h.Kernel, Glue, Shop)!.PoolValue);
+        Assert.Equal(3.00m, Balance(h.Kernel, Cogs) - cogs);
+        Assert.Equal(0m, CostStateOf(h.Kernel, Glue, Shop)!.PoolValue);
+        Assert.Equal(0m, StockBalance(h.Kernel, InventoryAccount, Glue, Shop));
+        Assert.Equal(2.00m, StockBalance(h.Kernel, InventoryAccount, Glue, Plant));
 
         var change = h.Run(new ChangeCostingMethod(Id(), Glue, Dec(10), CostingMethod.Fifo, OpeningValueBasis.Carrying, null));
-        Assert.Equal(-3.00m, Assert.Single(Emitted<CostingMethodChanged>(change)).Streams.Single(s => s.LocationCode == Shop).Residue);
-        Assert.Equal(new[] { L(InventoryAccount, 3.00m, Glue, Shop) }, NetOf(change, InventoryAccount));
+        Assert.All(Assert.Single(Emitted<CostingMethodChanged>(change)).Streams, s => Assert.Equal(0m, s.Residue));
+        Assert.Empty(NetOf(change, InventoryAccount));
 
         var reversed = h.RunSimulated(new ReverseCostingMethodChange(Id(), Glue, Dec(10)));
 
-        Assert.Equal(new[] { L(InventoryAccount, -3.00m, Glue, Shop) }, NetOf(reversed, InventoryAccount));
-        Assert.Equal(3.00m, NetOf(reversed, Adjustment).Sum(l => l.Amount));
-        Assert.Equal(-3.00m, StockBalance(h.Kernel, InventoryAccount, Glue, Shop));
-        Assert.Equal(-3.00m, CostStateOf(h.Kernel, Glue, Shop)!.PoolValue);
+        Assert.Empty(NetOf(reversed, InventoryAccount));
+        Assert.Empty(NetOf(reversed, Adjustment));
+        Assert.Equal(0m, StockBalance(h.Kernel, InventoryAccount, Glue, Shop));
     }
 
     [Theory]
