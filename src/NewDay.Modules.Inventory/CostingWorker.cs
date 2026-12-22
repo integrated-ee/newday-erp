@@ -110,6 +110,12 @@ public sealed class CostingWorker
     /// <summary>The system actor the worker sends its batches as.</summary>
     public static Actor Actor { get; } = new("inventory.costing", ActorKind.System);
 
+    /// <summary>
+    /// Asked before every command, once what the command needs was read; what it throws ends the work as it is. A host that
+    /// runs the worker under a lease asks here whether it still has the lease (#906). Null asks nothing.
+    /// </summary>
+    public Func<CancellationToken, Task>? BeforeStep { get; init; }
+
     /// <summary>The derived id of a batch: from the tenant, company, item, location and the range as sent.</summary>
     /// <param name="tenant">The tenant.</param>
     /// <param name="company">The company.</param>
@@ -284,6 +290,11 @@ public sealed class CostingWorker
             {
                 var period = plan.Period.ToString("yyyy-MM", CultureInfo.InvariantCulture);
                 var commandId = DerivedIds.For(_tenant, "inventory.cost-cycle", Text(company), plan.CycleKey, period, plan.Fingerprint, plan.Cursor is { } cursor ? Text(cursor) : "-");
+                if (BeforeStep is { } before)
+                {
+                    await before(cancellationToken).ConfigureAwait(false);
+                }
+
                 var result = await _kernel.ExecuteAsync(context, CommandPlan.Of(new SettleCostCycle(commandId, plan.CycleKey, plan.Period, plan.UseFixedValues)), cancellationToken).ConfigureAwait(false);
                 TransientResultException.ThrowIfTransient(result); // as a conflict: the pass runs again (decision 18)
                 var error = result.Errors.Count > 0 ? result.Errors[0] : null;
@@ -400,6 +411,11 @@ public sealed class CostingWorker
 
     private async Task<(CostBatchAttempt Attempt, ExecutionResult Result)> SendAsync(CommandContext context, AdjustCost command, long from, long to, CancellationToken cancellationToken)
     {
+        if (BeforeStep is { } before)
+        {
+            await before(cancellationToken).ConfigureAwait(false);
+        }
+
         var result = await _kernel.ExecuteAsync(context, CommandPlan.Of(command), cancellationToken).ConfigureAwait(false);
 
         // kernel.locks-exhausted is of the moment (period-close decision 18): not a Refused outcome, which would leave the

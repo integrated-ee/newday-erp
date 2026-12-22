@@ -17,7 +17,8 @@ namespace NewDay.Modules.Documents.Inbox;
 /// items received before it existed and still new are handed on too (open question 9). One instance per name runs at a
 /// time (a subscriber lease). A failure that is not a refusal is retried on the same event, waiting
 /// <see cref="Backoff"/> between attempts; after <see cref="MaxAttempts"/> failed attempts the subscriber records
-/// <c>inbox.hand-on-failed</c> on the item as the worker's actor and moves on (IN94, IN95).
+/// <c>inbox.hand-on-failed</c> on the item as the worker's actor and moves on (IN94, IN95). When the lease is lost, it
+/// issues no further command until it holds the lease again (#906).
 /// </summary>
 public sealed partial class InboxHandOnService : BackgroundService
 {
@@ -42,9 +43,12 @@ public sealed partial class InboxHandOnService : BackgroundService
     private readonly string _kind;
     private readonly Actor _actor;
     private readonly string _target;
-    private readonly Func<IServiceProvider, PostgresKernel, TenantId, Func<RecordedEvent, CancellationToken, Task<InboxHandOnOutcome>>> _create;
+    private readonly Func<IServiceProvider, PostgresKernel, TenantId, Func<CancellationToken, Task>, Func<RecordedEvent, CancellationToken, Task<InboxHandOnOutcome>>> _create;
     private readonly ConcurrentDictionary<TenantId, Func<RecordedEvent, CancellationToken, Task<InboxHandOnOutcome>>> _workers = new();
     private readonly ConcurrentDictionary<(StreamId Stream, long Version), int> _failures = new();
+
+    /// <summary>The lease this instance works under; the workers are made once and ask about whichever it is.</summary>
+    private volatile SubscriberLease? _lease;
 
     private InboxHandOnService(
         IServiceProvider services,
@@ -52,7 +56,7 @@ public sealed partial class InboxHandOnService : BackgroundService
         string kind,
         Actor actor,
         string target,
-        Func<IServiceProvider, PostgresKernel, TenantId, Func<RecordedEvent, CancellationToken, Task<InboxHandOnOutcome>>> create)
+        Func<IServiceProvider, PostgresKernel, TenantId, Func<CancellationToken, Task>, Func<RecordedEvent, CancellationToken, Task<InboxHandOnOutcome>>> create)
     {
         _services = services;
         _logger = services.GetRequiredService<ILoggerFactory>().CreateLogger<InboxHandOnService>();
@@ -93,14 +97,17 @@ public sealed partial class InboxHandOnService : BackgroundService
     /// <param name="kind">The kind of items the worker hands on (<see cref="InboundKinds"/>).</param>
     /// <param name="actor">The worker's system actor; a failed hand-on is recorded as it.</param>
     /// <param name="target">The contract name of the worker's hand-on command, as a failed hand-on records it.</param>
-    /// <param name="create">Creates the worker of a tenant and returns its handler.</param>
+    /// <param name="create">
+    /// Creates the worker of a tenant and returns its handler. Its last argument asks whether this server may still work: the
+    /// worker asks it before every command, once what the command needs was read, and lets what it throws through.
+    /// </param>
     public static void Add(
         IServiceCollection services,
         string name,
         string kind,
         Actor actor,
         string target,
-        Func<IServiceProvider, PostgresKernel, TenantId, Func<RecordedEvent, CancellationToken, Task<InboxHandOnOutcome>>> create)
+        Func<IServiceProvider, PostgresKernel, TenantId, Func<CancellationToken, Task>, Func<RecordedEvent, CancellationToken, Task<InboxHandOnOutcome>>> create)
     {
         ArgumentNullException.ThrowIfNull(services);
         ArgumentException.ThrowIfNullOrWhiteSpace(name);
@@ -124,39 +131,30 @@ public sealed partial class InboxHandOnService : BackgroundService
         var configuration = _services.GetService<IConfiguration>();
         var interval = configuration?.GetValue<TimeSpan?>(IntervalKey) ?? TimeSpan.FromSeconds(2);
         var retryDelay = configuration?.GetValue<TimeSpan?>(RetryDelayKey) ?? TimeSpan.FromSeconds(2);
-        try
-        {
-            await using var lease = await SubscriberLease.AcquireAsync(dataSource, _name, interval, stoppingToken).ConfigureAwait(false);
-            var failures = 0;
-            while (!stoppingToken.IsCancellationRequested)
+        await SubscriberLease.RunWhileHeldAsync(
+            dataSource,
+            _name,
+            interval,
+            (lease, held) =>
             {
-                try
-                {
-                    await subscriber.RunAsync(
-                        async (recorded, ct) =>
-                        {
-                            await HandleAsync(kernel, recorded, ct).ConfigureAwait(false);
-                            failures = 0;
-                        },
-                        interval,
-                        stoppingToken).ConfigureAwait(false);
-                }
-                catch (Exception e) when (!stoppingToken.IsCancellationRequested)
-                {
-                    // A background service that lets an exception out stops the host: log, back off, deliver the event
-                    // again. The same event comes again until it succeeds or is recorded as failed, so the failures in a
-                    // row are its failures (a poll that fails outside the worker backs off the same way).
-                    failures++;
-                    LogFailed(_logger, _name, failures, e);
-                    await Task.Delay(Backoff(failures, retryDelay), stoppingToken).ConfigureAwait(false);
-                }
-            }
-        }
-        catch (OperationCanceledException) when (stoppingToken.IsCancellationRequested)
+                _lease = lease;
+                return lease.FollowAsync(subscriber, (recorded, ct) => HandleAsync(kernel, recorded, ct), interval, Failed, held);
+            },
+            failure => SubscriberLease.LogInterrupted(_logger, _name, failure),
+            stoppingToken).ConfigureAwait(false);
+
+        // The same event comes again until it succeeds or is recorded as failed, so the failures in a row are its failures (a
+        // poll that fails outside the worker backs off the same way).
+        TimeSpan Failed(int failures, Exception e)
         {
-            // Stopping.
+            LogFailed(_logger, _name, failures, e);
+            return Backoff(failures, retryDelay);
         }
     }
+
+    /// <summary>Throws when another instance may be handing on by now.</summary>
+    private Task EnsureLeaseAsync(CancellationToken cancellationToken) =>
+        (_lease ?? throw new InvalidOperationException("The inbox hand-on works only under its lease.")).EnsureHeldAsync(cancellationToken);
 
     private async Task HandleAsync(PostgresKernel kernel, RecordedEvent recorded, CancellationToken cancellationToken)
     {
@@ -172,7 +170,7 @@ public sealed partial class InboxHandOnService : BackgroundService
         }
 
         var tenant = audit[0].Tenant;
-        var worker = _workers.GetOrAdd(tenant, t => _create(_services, kernel, t));
+        var worker = _workers.GetOrAdd(tenant, t => _create(_services, kernel, t, EnsureLeaseAsync));
         var key = (recorded.Stream, recorded.Version);
         try
         {
@@ -188,9 +186,9 @@ public sealed partial class InboxHandOnService : BackgroundService
             }
 
             // One poison event never blocks the log, and never leaves its item new without a sign (spec IN95).
-            _failures.TryRemove(key, out _);
             LogGaveUp(_logger, _name, recorded.Stream.ToString(), e);
             await RecordFailureAsync(kernel, tenant, recorded, cancellationToken).ConfigureAwait(false);
+            _failures.TryRemove(key, out _);
         }
     }
 
@@ -199,7 +197,7 @@ public sealed partial class InboxHandOnService : BackgroundService
     {
         try
         {
-            var result = await InboxHandOnRunner.RecordFailureAsync(kernel, kernel, tenant, _actor, _kind, _target, recorded, cancellationToken).ConfigureAwait(false);
+            var result = await InboxHandOnRunner.RecordFailureAsync(kernel, kernel, tenant, _actor, _kind, _target, recorded, EnsureLeaseAsync, cancellationToken).ConfigureAwait(false);
             if (result is null)
             {
                 LogFailureNotRecorded(_logger, _name, recorded.Stream.ToString(), "the item is not new, or has a refusal already", null);

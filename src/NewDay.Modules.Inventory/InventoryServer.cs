@@ -52,6 +52,7 @@ public static class InventoryServer
 /// erratum E61) at startup and every <see cref="InventoryServer.CyclePassIntervalKey"/>: for every tenant it serves and
 /// every company with cycle activity, <see cref="CostingWorker.SettleCyclesAsync(DateTimeOffset, IReadOnlyCollection{CompanyId}, CancellationToken)"/>
 /// with each company's today in its time zone. The settlements' ids are derived, so a repeated pass is a duplicate.
+/// When the lease is lost, both stop before their next command and start again once it is held again (#906).
 /// </summary>
 internal sealed partial class CostingService(IServiceProvider services, ILogger<CostingService> logger) : BackgroundService
 {
@@ -66,6 +67,9 @@ internal sealed partial class CostingService(IServiceProvider services, ILogger<
     /// <summary>Failed attempts per event (its stream and version), in memory: after a restart an event gets its attempts again.</summary>
     private readonly ConcurrentDictionary<(StreamId Stream, long Version), int> _failures = new();
 
+    /// <summary>The lease this instance works under; the workers are made once and ask about whichever it is.</summary>
+    private volatile SubscriberLease? _lease;
+
     protected override async Task ExecuteAsync(CancellationToken stoppingToken)
     {
         if (services.GetService<IKernel>() is not PostgresKernel kernel)
@@ -78,43 +82,41 @@ internal sealed partial class CostingService(IServiceProvider services, ILogger<
         var subscriber = kernel.Subscriber(SubscriberName);
         var interval = configuration?.GetValue<TimeSpan?>(InventoryServer.PollIntervalKey) ?? InventoryServer.DefaultPollInterval;
         var cyclePass = configuration?.GetValue<TimeSpan?>(InventoryServer.CyclePassIntervalKey) ?? InventoryServer.DefaultCyclePassInterval;
-        try
-        {
-            await using var lease = await SubscriberLease.AcquireAsync(dataSource, SubscriberName, interval, stoppingToken).ConfigureAwait(false);
-            var cycles = cyclePass > TimeSpan.Zero ? CyclePassLoopAsync(kernel, cyclePass, stoppingToken) : Task.CompletedTask;
-            var failures = 0;
-            while (!stoppingToken.IsCancellationRequested)
+        await SubscriberLease.RunWhileHeldAsync(
+            dataSource,
+            SubscriberName,
+            interval,
+            async (lease, held) =>
             {
-                try
-                {
-                    await subscriber.RunAsync(
-                        async (recorded, ct) =>
-                        {
-                            await HandleAsync(kernel, recorded, ct).ConfigureAwait(false);
-                            failures = 0;
-                        },
-                        interval,
-                        stoppingToken).ConfigureAwait(false);
-                }
-                catch (Exception e) when (!stoppingToken.IsCancellationRequested)
-                {
-                    // A background service that lets an exception out stops the host: log, back off, deliver the event again.
-                    failures++;
-                    LogFailed(logger, failures, e);
-                    await Task.Delay(Backoff(interval, failures), stoppingToken).ConfigureAwait(false);
-                }
-            }
+                _lease = lease;
 
-            await cycles.ConfigureAwait(false);
-        }
-        catch (OperationCanceledException) when (stoppingToken.IsCancellationRequested)
+                // Both have ended before the lease is taken again.
+                await Task.WhenAll(
+                    lease.FollowAsync(subscriber, (recorded, ct) => HandleAsync(kernel, recorded, ct), interval, Failed, held),
+                    cyclePass > TimeSpan.Zero ? CyclePassLoopAsync(kernel, cyclePass, held) : Task.CompletedTask).ConfigureAwait(false);
+            },
+            failure => SubscriberLease.LogInterrupted(logger, SubscriberName, failure),
+            stoppingToken).ConfigureAwait(false);
+
+        TimeSpan Failed(int failures, Exception e)
         {
-            // Stopping.
+            LogFailed(logger, failures, e);
+            return Backoff(interval, failures);
         }
     }
 
-    /// <summary>The cycle settlement pass at once, then every <paramref name="every"/>, until stopping; a failed pass is logged and the next tick tries again.</summary>
-    private async Task CyclePassLoopAsync(PostgresKernel kernel, TimeSpan every, CancellationToken stoppingToken)
+    /// <summary>Throws, and stops both loops, when another instance may be costing by now.</summary>
+    private Task EnsureLeaseAsync(CancellationToken cancellationToken) =>
+        (_lease ?? throw new InvalidOperationException("The costing worker works only under its lease.")).EnsureHeldAsync(cancellationToken);
+
+    private CostingWorker WorkerOf(PostgresKernel kernel, TenantId tenant) =>
+        _workers.GetOrAdd(tenant, t => new CostingWorker(kernel, kernel, t) { BeforeStep = EnsureLeaseAsync });
+
+    /// <summary>
+    /// The cycle settlement pass at once, then every <paramref name="every"/>, until the lease is lost or the server stops; a
+    /// failed pass is logged and the next tick tries again.
+    /// </summary>
+    private async Task CyclePassLoopAsync(PostgresKernel kernel, TimeSpan every, CancellationToken held)
     {
         var time = services.GetService<TimeProvider>() ?? TimeProvider.System;
         try
@@ -125,19 +127,19 @@ internal sealed partial class CostingService(IServiceProvider services, ILogger<
             {
                 try
                 {
-                    await CyclePassAsync(kernel, time.GetUtcNow(), stoppingToken).ConfigureAwait(false);
+                    await CyclePassAsync(kernel, time.GetUtcNow(), held).ConfigureAwait(false);
                 }
-                catch (Exception e) when (!stoppingToken.IsCancellationRequested)
+                catch (Exception e) when (!held.IsCancellationRequested)
                 {
                     // A background service that lets an exception out stops the host; the settlements' ids are derived.
                     LogCyclePassFailed(logger, e);
                 }
             }
-            while (await timer.WaitForNextTickAsync(stoppingToken).ConfigureAwait(false));
+            while (await timer.WaitForNextTickAsync(held).ConfigureAwait(false));
         }
-        catch (OperationCanceledException) when (stoppingToken.IsCancellationRequested)
+        catch (OperationCanceledException) when (held.IsCancellationRequested)
         {
-            // Stopping.
+            // The lease is lost, or the server stops.
         }
     }
 
@@ -153,9 +155,8 @@ internal sealed partial class CostingService(IServiceProvider services, ILogger<
 
         foreach (var tenant in tenants)
         {
-            var worker = _workers.GetOrAdd(tenant, t => new CostingWorker(kernel, kernel, t));
             var companies = await CycleCompaniesAsync(kernel, tenant, cancellationToken).ConfigureAwait(false);
-            foreach (var attempt in await worker.SettleCyclesAsync(now, companies, cancellationToken).ConfigureAwait(false))
+            foreach (var attempt in await WorkerOf(kernel, tenant).SettleCyclesAsync(now, companies, cancellationToken).ConfigureAwait(false))
             {
                 if (attempt.Outcome == CostBatchOutcome.Refused)
                 {
@@ -213,11 +214,10 @@ internal sealed partial class CostingService(IServiceProvider services, ILogger<
             return;
         }
 
-        var worker = _workers.GetOrAdd(audit[0].Tenant, t => new CostingWorker(kernel, kernel, t));
         IReadOnlyList<CostBatchAttempt> attempts;
         try
         {
-            attempts = await worker.HandleAsync(recorded, cancellationToken).ConfigureAwait(false);
+            attempts = await WorkerOf(kernel, audit[0].Tenant).HandleAsync(recorded, cancellationToken).ConfigureAwait(false);
             _failures.TryRemove((recorded.Stream, recorded.Version), out _);
         }
         catch (Exception e) when (!(e is OperationCanceledException && cancellationToken.IsCancellationRequested))
