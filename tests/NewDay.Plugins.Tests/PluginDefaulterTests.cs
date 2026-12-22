@@ -144,12 +144,18 @@ public sealed class PluginDefaulterTests
 
     [Theory]
     [InlineData("approval.approve")]
+    [InlineData("company.archive")]
+    [InlineData("company.unarchive")]
     [InlineData("extensions.uninstall")]
+    [InlineData("feature.enable")]
     [InlineData("identity.invite-person")]
     [InlineData("notice.dismiss")]
+    [InlineData("person-data.erase")]
     [InlineData("policy.update")]
+    [InlineData("release-ring.set")]
     [InlineData("rule-binding.set")]
     [InlineData("schedule.create")]
+    [InlineData("schema.add-field")]
     public void WPH39_an_extension_with_a_defaulter_on_a_command_no_extension_sends_is_not_mounted(string command)
     {
         // [SCENARIO] WPH39: whether the command is installed or not; the refusal at install is in DefaulterInstallTests.

@@ -16,8 +16,8 @@ public sealed class PluginFollowUpCommandTests
 
     private static IModule[] Modules =>
     [
-        new PluginTestDomainModule(), new PolicyModule(), new SchedulerModule(), new ExtensionsModule(), new Offers<SetRuleBinding>("rules"), new FollowUpToys(inProcess: false),
-        new QualityToys(),
+        new PluginTestDomainModule(), new PolicyModule(), new SchedulerModule(), new ExtensionsModule(), new FeatureFlagsModule(), new CustomFieldsModule(),
+        new CompanyArchiveModule(), new Offers<SetRuleBinding>("rules"), new Offers<ErasePersonalData>("people"), new FollowUpToys(inProcess: false), new QualityToys(),
     ];
 
     private static CreateSchedule Schedule => new(
@@ -84,7 +84,13 @@ public sealed class PluginFollowUpCommandTests
     [InlineData("schedule.record-run", """{"commandId":"ID","code":"s1","occurrence":"2099-01-01T00:00:00Z","outcome":"missed","planId":null,"errors":[]}""")]
     [InlineData("extensions.uninstall", """{"commandId":"ID","extensionId":"acme.other"}""")]
     [InlineData("identity.toy-grant", """{"commandId":"ID"}""")]
-    public void WPH39_a_plugin_sends_no_command_about_approvals_policies_access_schedules_extensions_or_rules(string command, string input)
+    [InlineData("person-data.erase", """{"commandId":"ID","subjects":[{"kind":"customer","id":"ID"}]}""")]
+    [InlineData("feature.enable", """{"commandId":"ID","feature":"toy-preview"}""")]
+    [InlineData("release-ring.set", """{"commandId":"ID","ring":"early"}""")]
+    [InlineData("schema.remove-field", """{"commandId":"ID","entity":"customer","name":"region"}""")]
+    [InlineData("company.archive", """{"commandId":"ID"}""")]
+    [InlineData("company.unarchive", """{"commandId":"ID"}""")]
+    public void WPH39_a_plugin_sends_no_command_that_people_decide_about(string command, string input)
     {
         // [SCENARIO] WPH39: also one the server offers to a person.
         Assert.Equal("reserved-command", Refused(command, input).Rule);

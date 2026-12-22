@@ -35,7 +35,10 @@ public sealed class DefaulterInstallTests
 
     /// <summary>The governance commands, one of each other family no extension changes, and a name nothing has.</summary>
     public static TheoryData<string> NoExtensionChanges() =>
-        [.. Policies.ExemptCommands, "extensions.uninstall", "identity.invite-person", "rule-binding.set", "schedule.create", "schedule.no-such"];
+        [
+            .. Policies.ExemptCommands, "company.archive", "extensions.uninstall", "feature.enable", "identity.invite-person", "person-data.erase", "release-ring.set",
+            "rule-binding.set", "schedule.create", "schedule.no-such", "schema.add-field",
+        ];
 
     [Theory]
     [MemberData(nameof(NoExtensionChanges))]

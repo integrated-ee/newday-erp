@@ -5,7 +5,7 @@ namespace NewDay.Plugins.Tests;
 
 /// <summary>
 /// Spec docs/specs/slice-4/period-close.md erratum #909, PC106, for a plugin: an answer the slot does not take refuses what asked for it
-/// and names the plugin, wherever in the chain it stands.
+/// and names the plugin, wherever in the chain it stands. A decision rule answers in a slot too.
 /// </summary>
 public sealed class PluginProviderAnswerTests
 {
@@ -66,6 +66,29 @@ public sealed class PluginProviderAnswerTests
             TestContexts.Default, reads => reads.Provide(NestedSlot, "asked"), TestContext.Current.CancellationToken));
 
         Assert.Equal((PluginErrorCodes.InvalidOutput, "plugin-output-valid"), (refused.Error.Code, refused.Error.Rule));
+    }
+
+    [Theory]
+    [InlineData("""{"result":{"fee":"1.00"}}""")]
+    [InlineData("""{"result":{"fee":"1.00","note":null}}""")]
+    public void A_decision_rules_answer_is_read_the_same(string answer)
+    {
+        // Spec docs/specs/wasm-plugin-host.md erratum #854: in every slot, one a company binds to a plugin's rule included.
+        var slot = PluginTestDomainModule.PricingRuleSlot.Name;
+        var hook = new ExtensionHookDeclaration(ExtensionHookKind.RuleProvider, slot, "answer")
+        {
+            ProviderName = "acme.rule",
+            Title = new Dictionary<string, string>(StringComparer.Ordinal) { ["en"] = "Acme's rule" },
+        };
+        using var plugin = AnsweringPlugin.Module((hook, answer));
+
+        var result = Scenario.For(new PluginTestDomainModule(), plugin)
+            .GivenExecuted(new SetRuleBinding(Guid.NewGuid(), slot, "acme.rule"))
+            .When(new ApplyRuleQuote(Guid.NewGuid(), 200m))
+            .ThenRefused(PluginErrorCodes.InvalidOutput);
+
+        var error = Assert.Single(result.Executed.Errors);
+        Assert.Equal(("plugin-output-valid", AnsweringPlugin.Id, "answer"), (error.Rule, error.Args?["plugin"], error.Args?["function"]));
     }
 
     /// <summary>Declares the slots, so that the plugin can be their only provider.</summary>
