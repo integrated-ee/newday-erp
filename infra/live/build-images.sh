@@ -1,13 +1,15 @@
 #!/usr/bin/env bash
 # Builds the server and web images from this checkout and pushes them to the live registry.
 # Usage: infra/live/build-images.sh <tag>      (prints the two image references, server then web)
-# Needs Docker and `az` signed in with push rights on the registry (AcrPush; Owner has them).
+# Needs Docker, bash 4.4 or newer (macOS brings 3.2) and `az` signed in with push rights on the registry
+# (AcrPush; Owner has them).
 #
 # What the books run on must be a commit that passed CI on main: a checkout with uncommitted changes or
 # files git does not know is refused (both would go into the images), and the references printed are by
 # digest, so a tag that is pushed again later changes nothing that is deployed.
 set -euo pipefail
-shopt -s inherit_errexit   # a command that fails inside $(...) stops the script too
+# inherit_errexit: a command that fails inside $(...) stops the script too. The option came with bash 4.4.
+shopt -s inherit_errexit 2>/dev/null || { echo "build-images.sh needs bash 4.4 or newer; this is $BASH_VERSION. On a Mac: brew install bash." >&2; exit 1; }
 export MSYS_NO_PATHCONV=1  # Git Bash on Windows: keep /subscriptions/... scopes as they are
 
 tag="${1:?usage: build-images.sh <tag>}"

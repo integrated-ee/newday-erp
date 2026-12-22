@@ -202,7 +202,9 @@ one person is erased or restricted), every other personal member (one person eac
       already running goes on. It checks the version only when it starts, and `live` sleeps when unused
       (`minReplicas` 0): if the new one never becomes ready, the old one works until it next sleeps and then does not
       start. That is so with every release that raises the schema.
-    - **During the deploy** the old server answers until the new one is ready (`infra/live/release.sh`; one replica).
+    - **During the deploy** the old server answers until the new one is ready (`infra/live/release.sh`; one replica),
+      unless the new version would build a projection or a list index at its first start: then the old one stops first
+      (#826).
       What it does with a `pd2:` text: it shows the ciphertext, never the text. If it *decides an approval* whose reason
       is in the new form, it seals that ciphertext again, and the reason of that state and of the commands it ran reads
       `[erased]` from then on; `approval.requested` keeps the original. This needs an approval stored by the new server
