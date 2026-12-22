@@ -247,6 +247,10 @@ internal sealed partial class ProductionCostingService(IServiceProvider services
         }
         catch (Exception e) when (!(e is OperationCanceledException && cancellationToken.IsCancellationRequested))
         {
+            // An order that failed just as the server stops or the lease is lost ended the work at once, so others had no turn.
+            // The event is not skipped then: it counts as not delivered, and whoever has the lease next gets it again.
+            cancellationToken.ThrowIfCancellationRequested();
+
             // A poison event must not hold the subscriber: a transient failure is delivered again up to TransientAttempts
             // times, any other failure is skipped at once. The order stays pending; its next event tries it again.
             var failures = _failures.AddOrUpdate((recorded.Stream, recorded.Version), 1, (_, n) => n + 1);

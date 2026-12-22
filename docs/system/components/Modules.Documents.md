@@ -251,8 +251,10 @@ returns (none while the one-tenant-per-database check fails, #449). Assigns addr
 as an `unreadable` item. The mail subject and body are never read (design rule 7).
 
 **`InboxHandOnService`**: per registered subscriber, under the lease of that name, hands new items of its kind to the reading
-module's command. At most 10 attempts, backoff doubling up to 5 minutes, at most 50 recorded errors. The sender counts as
-authenticated when DMARC passed or a person uploaded the file.
+module's command. At most 10 attempts, backoff doubling up to 5 minutes, at most 50 recorded errors. After the last attempt
+it records `inbox.hand-on-failed` on the item and goes on. If the database cannot record that at the moment, or the server
+stops or loses its lease just then, it does not go on: the event comes again (#906). The attempts are counted in memory, so
+they still count while the server runs. The sender counts as authenticated when DMARC passed or a person uploaded the file.
 
 **Inbox limits**: file 25 MiB; classification reads up to 10 MiB; statement parsing up to 5 MiB; raw mail message up
 to 30 MiB; message id up to 255 characters. `InboundMediaTypes` detects the type from the bytes; `message/rfc822` is
@@ -350,7 +352,8 @@ A `kernel.locks-exhausted` answer ([period close](../../specs/slice-4/period-clo
 record nothing for it and throw `TransientResultException` (`ThrowIfTransient`):
 - **Inbox hand-on** (`InboxHandOnRunner`, both the e-invoice and the bank worker): the hand-on command's answer and the
   `inbox.record-hand-on-refusal` that would record a refusal. No `InboxHandOnRefused`, the item stays new, and the
-  hand-on service delivers the event again (counted toward IN95's attempts, as a kernel conflict is).
+  hand-on service delivers the event again (counted toward IN95's attempts, as a kernel conflict is). The same answer to
+  the `inbox.hand-on-failed` after the last attempt brings the event once more (#906).
 - **Inbound mail** (`InboundMailWorker`): the receive of a part is a Retry, not Skipped; the message stays listed.
 - **Rendering and email** (`DocumentRenderWorker`, `DocumentEmailWorker`): recording the PDF, the render failure or the
   email outcome throws it instead of an `InvalidOperationException`; the render and email hosts count it as transient

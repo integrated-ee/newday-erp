@@ -244,9 +244,11 @@ What is built of increment M2 (spec [manufacturing](../../specs/manufacturing.md
   orders of the rule's month; on `period.opened`, `period.soft-closed` and `period.reopened` it runs every order with
   cost pending (a batch refused `period.not-open` may run now). When an event reaches several orders, one that throws does
   not leave the others uncosted: each has its turn, then the failures are thrown together, each naming its order (#879).
-  The host logs what was sent for the others either way, refusals included. Only a database that cannot be reached ends
-  the work at once. Npgsql marks a command or lock timeout transient as well, just like a lost connection, so after a
-  transient error the worker asks the database for nothing, and goes on while it answers. With its optional `Explain`
+  The host logs what was sent for the others either way, refusals included. An order that fails just as the server stops or
+  the lease is lost is no attempt: the others had no turn, so the event counts as not delivered, and whoever has the lease
+  next gets it again (#906). Only a database that cannot be reached ends the work at once. Npgsql marks a command or lock
+  timeout transient as well, just like a lost connection, so after a transient error the worker asks the database for
+  nothing, and goes on while it answers. With its optional `Explain`
   service set, after every command outside manufacturing it
   re-reads `production.fixed-overhead-actual` and settles a settled month in an open period again when F_actual
   changed (decision 83; id derived from rule, month, H and F_actual, normalised, and the number of settlements so
