@@ -157,9 +157,20 @@ internal static class AverageLateCostKit
         Assert.Equal(x.Accounts, x.Accounts.Select(a => (a.Account, Sum(after, a.Account) - Sum(before, a.Account))));
     }
 
-    /// <summary>What <c>cost.layers</c> shows of an average item: the quantity and the whole value, late costs included.</summary>
-    public static async Task<(decimal Quantity, decimal Value)> PoolAsync(InMemoryKernel kernel, string item, string location) =>
-        await All<CostLayerRow>(kernel, InventoryReadNames.CostLayers, F(("itemNo", item), ("locationCode", location))) is [var row] ? (row.QuantityLeft, row.ValueLeft) : (0m, 0m);
+    /// <summary>
+    /// What <c>cost.layers</c> shows an item has at a location: the quantity and the whole value, late costs included. An average item has
+    /// one row, the pool, whose value holds them. An item changed to FIFO has a row for each open layer (goods that come back are a layer
+    /// of their own), with the later costs beside the base value.
+    /// </summary>
+    public static async Task<(decimal Quantity, decimal Value)> PoolAsync(InMemoryKernel kernel, string item, string location)
+    {
+        var rows = await LayersAsync(kernel, item, location);
+        Assert.True(rows.Count <= 1 || rows.All(r => r.DocumentNo is not null), $"{item}/{location} has a pool and {rows.Count - 1} other rows.");
+        return (rows.Sum(r => r.QuantityLeft), rows.Sum(r => r.ValueLeft + (r.LaterCostsLeft ?? 0m)));
+    }
+
+    public static async Task<IReadOnlyList<CostLayerRow>> LayersAsync(InMemoryKernel kernel, string item, string location) =>
+        [.. await All<CostLayerRow>(kernel, InventoryReadNames.CostLayers, F(("itemNo", item), ("locationCode", location)))];
 
     /// <summary>The log, the journal, the numbers and every stream's state and version.</summary>
     public static string Everything(InMemoryKernel kernel) => Json(new

@@ -316,6 +316,28 @@ public sealed class AverageLateCostTests
         Assert.Equal(
             (issueReversed ? 0m : 9.00m, 72.00m, issueReversed ? 18.00m : 9.00m),
             (Balance(h.Kernel, Adjustment) - adjustment, StockBalance(h.Kernel, InventoryAccount, W, Plant), StockBalance(h.Kernel, InventoryAccount, W, Shop)));
-        await AssertSettledAsync(h);
+        await AssertSettledAsync(h, (W, Plant), (W, Shop));
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task COST123_goods_that_come_back_after_a_change_to_FIFO_are_a_layer_of_their_own(bool behind)
+    {
+        // [SCENARIO] COST123: 10 WIDGET at 8.00 at PLANT, changed to FIFO; 3 issued, and the issue reversed. The 3 follow the issue's
+        // actual cost as a new layer: 7 at 56.00 and 3 at 24.00, together what the stock account holds.
+        var h = NewHarness(Widgets());
+        if (behind)
+        {
+            h.StopCosting();
+        }
+
+        h.Run(new ChangeCostingMethod(Id(), W, Dec(1), CostingMethod.Fifo));
+        h.Run(Undo(No(h.Run(Issue(Dec(5), 3m, Plant)), "ST"), Dec(8)));
+        h.StartCosting();
+
+        Assert.Equal([(7m, 56.00m, 0m), (3m, 24.00m, 0m)], (await LayersAsync(h.Kernel, W, Plant)).Select(l => (l.QuantityLeft, l.ValueLeft, l.LaterCostsLeft ?? 0m)));
+        Assert.Equal((10m, 80.00m), await PoolAsync(h.Kernel, W, Plant));
+        await AssertSettledAsync(h, (W, Plant));
     }
 }
