@@ -457,13 +457,14 @@ one minute. The channels themselves are registered by [Server](Server.md).
 **How long the background services wait** (`PassInterval`; #951, MF373 of [manufacturing](../../specs/manufacturing.md)). A
 setting for the time between passes or polls is at most one day. A number alone counts days, so `60` is 60 days; no timer
 takes that long, and the work would fail or end. Each service reads its waits when the host makes it, so with a wait out of
-bounds, a negative one or no time at all the server does not start, and the failure names the setting. An architecture test
+bounds, a negative one or no time at all the server does not start, and the failure names the setting. The one exception is
+`CountryPacks:CheckInterval`: a negative value or no time at all is logged, and the default applies. An architecture test
 finds a wait that is read in another way.
 
 | Setting | Default | Shortest |
 |---|---|---|
 | `Costing:CyclePassInterval`, `Costing:PendingPassInterval`, `ProductionCosting:PeriodEndPassInterval` | 15 min | 100 ms, or zero: no pass at all |
-| `CountryPacks:CheckInterval` | 1 h | 100 ms, or zero: no check at all. A negative value and what is no time are logged, and the default applies |
+| `CountryPacks:CheckInterval` | 1 h | 100 ms, or zero: no check at all |
 | `EInvoicing:PollInterval` | 10 min | 2 min; a shorter one counts as that |
 | `Inbox:PollInterval` | 1 min | 5 s; a shorter one counts as that |
 | `Documents:PollInterval`, `Email:PollInterval`, `EInvoicing:SubscriberInterval`, `Inbox:HandOnInterval`, `Inbox:HandOnRetryDelay`, `TaxFiling:PollInterval` | 2 s | zero |
