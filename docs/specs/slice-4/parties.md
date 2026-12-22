@@ -51,7 +51,7 @@ treatment and runs as a person unless a scenario says otherwise (`vat-treatment-
      localization slot).
    - `countryCode`: a two-letter code of ISO 3166-1 (alpha-2) in any case, stored upper case (`ee` → `EE`); blank is none.
      Otherwise `*.invalid-country-code` (`countryCode`, rule `iso-3166-alpha-2`), which names the right code when one is
-     known: arg `instead` is `GB` for `UK` and `GR` for `EL` (amended by #903, section 8; first only the shape was
+     known: arg `instead` is `GB` for `UK` and `XI`, and `GR` for `EL` (amended by #903, section 8; first only the shape was
      checked). Left out, the party has no country: it is never defaulted from the company's.
    - `languageCode`: ISO 639-1, two letters a–z in any case, stored lower case; blank is none. Otherwise
      `*.invalid-language-code` (`languageCode`, rule `iso-639-1`). Documents do not use it yet (open question 6).
@@ -263,9 +263,13 @@ treatment and runs as a person unless a scenario says otherwise (`vat-treatment-
 
 The list is data in the core (`country-codes.txt`: the 249 codes of ISO 3166-1, from the public-domain time zone database,
 with the release and date in the file) and `XK`, which is not in ISO 3166-1 but in common use. A list of codes is no country
-rule (design rule 8): no code is treated differently from another. The slot `finance.country-codes` (`CountryCodes.Added`,
-chained, starting from none) lets a module add codes, never take one away. Codes that tax data uses beside ISO (`EL`, `XI`)
-belong to the VAT number and stay with the localization.
+rule (design rule 8): no code is treated differently from another. Through the slot `finance.country-codes`
+(`CountryCodes.AddCountryCodes`) a module returns codes of its own and the core unites them with the list, so a module cannot
+take one away; null counts as none ([ADR 0065](../../adr/0065-country-codes-are-data.md)). Codes that tax data uses beside ISO (`EL`, `XI`)
+belong to the VAT number and stay with the localization; `XI` is not valid as a country, and the refusal names `GB`.
+
+An import is a set of the same commands, so it is checked too. The source's own codes (`UK`, `EL` and the like) are mapped to
+the codes of the list before the import; the simulation shows each row that is refused, with the code to use when it is known.
 
 The check runs where a country is entered or changed: `customer.create`, `customer.update`, `vendor.create`,
 `vendor.update` and `company.create`. A stored country is never refused: it is read, printed and kept, and an update that
@@ -274,8 +278,8 @@ gives it again is accepted. A restore runs no check (decision 7). The rows of `c
 
 | # | Given | When | Then |
 | --- | --- | --- | --- |
-| P59 | Pack applied | `customer.create` with country `UK` / `el` / `XX`; `gb`; `XK` | `customer.invalid-country-code` (`countryCode`, rule `iso-3166-alpha-2`) with arg `instead` `GB` / `GR` / without it, nothing saved, no number used; `GB` and `XK` are saved |
-| P60 | C stored with country `UK` before the check | `customer.update` C renaming it; giving country `uk` again with a new city; giving `EL`; giving `GB`; then `UK` | The rename and the new city are saved and keep `UK`; `EL` is refused; `GB` is saved; `UK` is now refused |
+| P59 | Pack applied | `customer.create` with country `UK` / `el` / `XI` / `XX`; `gb`; `XK` | `customer.invalid-country-code` (`countryCode`, rule `iso-3166-alpha-2`) with arg `instead` `GB` / `GR` / `GB` / without it, nothing saved, no number used; `GB` and `XK` are saved |
+| P60 | C stored with country `UK` before the check | `customer.update` C renaming it; giving country `uk` again with a new city; giving `EL`; giving `GB`; then `UK` | The rename and the new city are saved and keep `UK`; `EL` is refused; `GB` is saved; `UK` is now refused. While it is stored, an invoice, its credit memo and their e-invoices post with `UK` |
 | P61 | C with `UK` (version 1) changed to `GB` | `customer.restore-version` 1 | Saved with `UK` |
 | P62 | C with `UK`, D with `GB`, E without a country | `customer.list`; filtered by `unknownCountry` `true`; `false` | C's row alone says unknown; C; D and E |
 | P63 | A module that adds `XX` | `customer.create` with country `xx`; `customer.list` | Saved with `XX`; its row is not unknown |

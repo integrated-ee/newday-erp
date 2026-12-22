@@ -381,18 +381,23 @@ internal static class PurchaseReads
         // By name either way (the index's one order, read in the sort's direction); a search checks each row (list-usability
         // open question 2).
         var unknown = request.Filters.GetValueOrDefault("unknownCountry");
-        var added = await CountryCodes.AddedAsync(scope, cancellationToken).ConfigureAwait(false);
         var sort = request.Sort ?? ByName;
-        var scan = new ListIndexScan(ListKeys.Company(scope.Company), sort.Descending)
-        {
-            Keep = string.IsNullOrWhiteSpace(request.Search) && unknown is null
-                ? null
-                : r => VendorRow((VendorState)r.State, added) is var v
-                    && (unknown is null || ListPaging.FilterEquals(v.UnknownCountry ? "true" : "false", unknown))
-                    && ListKeys.SearchMatches(request.Search, v.Name, v.RegistrationNumber, v.VatNumber),
-        };
-        var page = (await scope.PageAsync(request, VendorIndex, scan, cancellationToken).ConfigureAwait(false))
-            .ToQueryPage(r => VendorRow((VendorState)r.State, added));
+        var page = await CountryCodes.ReadAsync(
+            scope,
+            async isUnknown =>
+            {
+                VendorListRow Row(StateRow r) => VendorRow((VendorState)r.State, isUnknown);
+                var scan = new ListIndexScan(ListKeys.Company(scope.Company), sort.Descending)
+                {
+                    Keep = string.IsNullOrWhiteSpace(request.Search) && unknown is null
+                        ? null
+                        : r => Row(r) is var v
+                            && (unknown is null || ListPaging.FilterEquals(v.UnknownCountry ? "true" : "false", unknown))
+                            && ListKeys.SearchMatches(request.Search, v.Name, v.RegistrationNumber, v.VatNumber),
+                };
+                return (await scope.PageAsync(request, VendorIndex, scan, cancellationToken).ConfigureAwait(false)).ToQueryPage(Row);
+            },
+            cancellationToken).ConfigureAwait(false);
 
         // Each row on the page shows what is owed from the vendor's ledger balance, as the vendor record does: whatever
         // posts to the vendor (invoices, credit memos, payments from another module) counts, so list and record agree.
@@ -435,8 +440,8 @@ internal static class PurchaseReads
             .ToQueryPage(r => CreditMemoRow((PurchaseCreditMemoState)r.State));
     }
 
-    private static VendorListRow VendorRow(VendorState v, AddedCountryCodes added) =>
-        new(v.VendorId.ToString("D"), v.Name, v.RegistrationNumber, v.VatNumber, v.PostingGroup, v.PaymentTermsDays, 0m, v.Number, v.Blocked, v.CountryCode, v.CountryCode is { } country && !CountryCodes.Contains(country) && !added.Contains(country));
+    private static VendorListRow VendorRow(VendorState v, Func<string?, bool> isUnknownCountry) =>
+        new(v.VendorId.ToString("D"), v.Name, v.RegistrationNumber, v.VatNumber, v.PostingGroup, v.PaymentTermsDays, 0m, v.Number, v.Blocked, v.CountryCode, isUnknownCountry(v.CountryCode));
 
     private static PurchaseInvoiceListRow InvoiceRow(PurchaseInvoiceState s) => new(
         s.Invoice.No,

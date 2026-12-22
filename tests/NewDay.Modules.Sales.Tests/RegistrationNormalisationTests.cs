@@ -33,7 +33,7 @@ public sealed class ZzRegistrationFormModule : IModule
         }
     }
 
-    public void Register(IModuleBuilder builder) => builder.Provide(PartySlots.RegistrationNumberForm, new Provider(this)).Provide(CountryCodes.Added, new MadeUpCountries.Adding("ZZ"));
+    public void Register(IModuleBuilder builder) => builder.Provide(PartySlots.RegistrationNumberForm, new Provider(this)).AddCountryCodes(new MadeUpCountries.Adding("ZZ"));
 
     private sealed class Provider(ZzRegistrationFormModule owner) : IChainedProvider<PartyRegistrationNumberRequest, string>
     {

@@ -362,7 +362,7 @@ Provider slots (all chained; the core default is shown):
 | `finance.party-numbers` (`PartySlots.Numbers`) | no problems | Localization.EE |
 | `finance.party-registration-number` (`PartySlots.RegistrationNumberForm`) | the trimmed number | Localization.EE |
 | `finance.company-bank-account` (`CompanyBankAccounts.Slot`) | null | Banking |
-| `finance.country-codes` (`CountryCodes.Added`): codes added to the known countries; a provider can only add (`AddedCountryCodes.With`) | none | none today |
+| `finance.country-codes` (`CountryCodes.AddCountryCodes`): a module's own country codes; the core unites them with the list, so none is taken away | none | none today |
 | `company.default-time-zone` (`CompanyTimeZones.CountryDefault`) | null | Localization.EE |
 | `finance.due-date` (`FinanceSlots.DueDate`, a decision rule) | the document date + the party's payment terms (`DueDates.BuiltIn`) | none shipped; a company binds a provider, a localization may add a statutory refinement |
 
@@ -402,12 +402,13 @@ Pure helpers other modules call inside their handlers:
   slot, duplicate warnings), `CountryCodes` (below), `RegistrationNumbers.Compact`, `BankIdentifiers.IsIban` / `IsBic`, `WorkingCalendars`
   (working days and hours; `Holidays` and `TryHolidays`, above).
 
-**Country codes (#903).** Spec [parties](../../specs/slice-4/parties.md) section 8 (P59–P65). `CountryCodes` holds the ISO
+**Country codes (#903).** Spec [parties](../../specs/slice-4/parties.md) section 8 (P59–P65), [ADR 0065](../../adr/0065-country-codes-are-data.md). `CountryCodes` holds the ISO
 3166-1 alpha-2 codes and `XK` (in common use, not in ISO) from the embedded `country-codes.txt`, which names its source and
 release; the list is data, the same on every machine, and no code is treated specially. `IsKnown` is asked where a country
 is entered or changed: `company.create`, and customers and vendors through `PartyDetails.CheckContact`. A party's stored
 country given again is not checked, and a restore checks nothing. A refusal carries arg `instead` when another code is
-meant (`UK` → `GB`, `EL` → `GR`). `AddedAsync` gives the customer and vendor lists the codes modules add. Tests:
+meant (`UK` and `XI` → `GB`, `EL` → `GR`). The customer and vendor lists read through `ReadAsync`, which asks the modules
+only when a row's code is not on the list. Tests:
 `CountryCodesTests`, `CustomerCountryCodeTests`, `VendorCountryCodeTests`.
 
 ## Workers and integrations

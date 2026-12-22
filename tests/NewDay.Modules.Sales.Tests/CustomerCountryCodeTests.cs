@@ -38,6 +38,7 @@ public sealed class CustomerCountryCodeTests
     [Theory]
     [InlineData("UK", "GB")]
     [InlineData("el", "GR")]
+    [InlineData("XI", "GB")]
     [InlineData("XX", null)]
     public void P59_a_code_no_country_has_is_refused_with_the_right_one_when_it_is_known(string country, string? instead)
     {
@@ -104,5 +105,39 @@ public sealed class CustomerCountryCodeTests
         Ok(kernel, New(CustomerC, "Alfa", "xx"));
 
         Assert.Equal([("XX", false)], (await ListAsync(kernel)).Select(r => (r.CountryCode, r.UnknownCountry)));
+    }
+
+    [Fact]
+    public async Task The_list_asks_the_modules_only_when_a_code_is_not_on_the_list()
+    {
+        var kernel = Books(new MadeUpCountries("XX"));
+        Ok(kernel, New(CustomerC, "Alfa", "GB"));
+        Ok(kernel, New(CustomerD, "Beta"));
+        var reads = new CountingReads(kernel);
+
+        await ReadAsync(kernel, reads);
+        Assert.Equal(0, reads.Count);
+
+        Ok(kernel, New(CustomerE, "Gamma", "XX"));
+        Assert.All(await ReadAsync(kernel, reads), r => Assert.False(r.UnknownCountry));
+        Assert.Equal(1, reads.Count);
+    }
+
+    private static async Task<CustomerListRow[]> ReadAsync(InMemoryKernel kernel, ICommittedReads reads)
+    {
+        var page = await Assert.Single(kernel.Catalog.Queries, q => q.Name == SalesReadNames.CustomerList)
+            .Read(PagedReadProbe.Scope(kernel, kernel) with { Committed = reads }, new QueryRequest(new Dictionary<string, string>(), null, 10), TestContext.Current.CancellationToken);
+        return [.. page.Rows.Cast<CustomerListRow>()];
+    }
+
+    private sealed class CountingReads(ICommittedReads inner) : ICommittedReads
+    {
+        public int Count { get; private set; }
+
+        public Task<T> ReadCommittedAsync<T>(CommandContext context, Func<IReadContext, T> read, CancellationToken cancellationToken = default)
+        {
+            Count++;
+            return inner.ReadCommittedAsync(context, read, cancellationToken);
+        }
     }
 }

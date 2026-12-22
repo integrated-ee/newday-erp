@@ -21,7 +21,7 @@ public sealed class TestCountryModule : IModule
 
     public string Name => "testloc-xx";
 
-    public void Register(IModuleBuilder builder) => builder.Provide(PartySlots.Numbers, new Provider()).Provide(CountryCodes.Added, new MadeUpCountries.Adding("XX"));
+    public void Register(IModuleBuilder builder) => builder.Provide(PartySlots.Numbers, new Provider()).AddCountryCodes(new MadeUpCountries.Adding("XX"));
 
     private sealed class Provider : IChainedProvider<PartyNumbersRequest, IReadOnlyList<PartyNumberProblem>>
     {

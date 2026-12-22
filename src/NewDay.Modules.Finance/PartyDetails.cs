@@ -157,7 +157,7 @@ public static class PartyDetails
     /// <param name="phone">The given phone number.</param>
     /// <param name="countryCode">The given country.</param>
     /// <param name="languageCode">The given language.</param>
-    /// <param name="reads">The command's reads, for the codes modules add (<see cref="CountryCodes.Added"/>).</param>
+    /// <param name="reads">The command's reads, for the codes modules add (<see cref="CountryCodes.AddCountryCodes"/>).</param>
     /// <param name="errors">Where errors go.</param>
     /// <param name="phoneRule">The kind's own phone rule (the trimmed phone to its error, or null when valid), instead of the
     /// shared one; vendors keep theirs (review of #248).</param>

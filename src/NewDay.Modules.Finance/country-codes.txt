@@ -260,3 +260,4 @@ XK
 #
 EL = GR
 UK = GB
+XI = GB

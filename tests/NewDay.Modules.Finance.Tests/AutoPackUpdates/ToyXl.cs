@@ -230,7 +230,7 @@ public sealed class ToyXlModule : IModule
 
     public void Register(IModuleBuilder builder)
     {
-        builder.Provide(CountryCodes.Added, new MadeUpCountries.Adding(Xl.Code, "XQ"));
+        builder.AddCountryCodes(new MadeUpCountries.Adding(Xl.Code, "XQ"));
         builder.CountryPack(new CountryPack(Xl.Code, "Toyland", _regional.Count > 0 ? [Xl.RegionalCode] : []) { Version = Installed });
         if (_regional.Count > 0)
         {

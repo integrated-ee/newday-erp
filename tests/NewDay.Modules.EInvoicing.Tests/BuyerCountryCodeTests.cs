@@ -49,6 +49,25 @@ public sealed class BuyerCountryCodeTests
         Assert.Equal(new EInvoiceAddress("Main street 5, 10557 Athens", null, null, expected), Built(parts with { Address = "Main street 5, 10557 Athens", PostalCode = null, City = null }));
     }
 
+    [Fact]
+    public void P60_documents_of_a_customer_stored_with_a_code_that_is_no_longer_accepted_still_post()
+    {
+        // Spec slice-4/parties P60 (#903): the invoice, its credit memo and both e-invoices keep the country as it is stored.
+        var kernel = NewKernel(null, NewCustomerB() with { Address = "Main street 5", PostalCode = "10557", City = "London" });
+        var stream = SalesStreams.Customer(Company, CustomerB);
+        var stored = kernel.State<CustomerState>(stream)!;
+        kernel.SeedRecord(stream, stored with { CountryCode = "UK", Version = stored.Version + 1 });
+
+        RunOk(kernel, SetUp());
+        RunOk(kernel, new PostSalesInvoice(Id(), CustomerB, Nov5, [Line(1m, 100.00m)]));
+        RunOk(kernel, CreditSi1());
+
+        Assert.Equal("UK", kernel.State<SalesInvoiceState>(SalesStreams.Invoice(Company, "SI-1"))!.Invoice.Customer!.CountryCode);
+        var expected = new EInvoiceAddress("Main street 5", "London", "10557", "UK");
+        Assert.Equal(expected, OneEvent<EInvoiceSendRequested>(RunOk(kernel, Send())).Invoice.Buyer.Address);
+        Assert.Equal(expected, OneEvent<EInvoiceSendRequested>(RunOk(kernel, Send("SC-1", Sc))).Invoice.Buyer.Address);
+    }
+
     /// <summary>The buyer's address in the e-invoice of SI-1 with this snapshot, through the documents module's model.</summary>
     private static EInvoiceAddress? Built(PartySnapshot snapshot)
     {

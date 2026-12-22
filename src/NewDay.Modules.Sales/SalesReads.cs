@@ -389,18 +389,23 @@ internal static class SalesReads
         // By name either way (the index's one order, read in the sort's direction); a search checks each row (list-usability
         // open question 2).
         var unknown = request.Filters.GetValueOrDefault("unknownCountry");
-        var added = await CountryCodes.AddedAsync(scope, cancellationToken).ConfigureAwait(false);
         var sort = request.Sort ?? ByName;
-        var scan = new ListIndexScan(ListKeys.Company(scope.Company), sort.Descending)
-        {
-            Keep = string.IsNullOrWhiteSpace(request.Search) && unknown is null
-                ? null
-                : r => CustomerRow((CustomerState)r.State, added) is var c
-                    && (unknown is null || ListPaging.FilterEquals(c.UnknownCountry ? "true" : "false", unknown))
-                    && ListKeys.SearchMatches(request.Search, c.Name, c.RegistrationNumber, c.VatNumber),
-        };
-        var page = (await scope.PageAsync(request, CustomerIndex, scan, cancellationToken).ConfigureAwait(false))
-            .ToQueryPage(r => CustomerRow((CustomerState)r.State, added));
+        var page = await CountryCodes.ReadAsync(
+            scope,
+            async isUnknown =>
+            {
+                CustomerListRow Row(StateRow r) => CustomerRow((CustomerState)r.State, isUnknown);
+                var scan = new ListIndexScan(ListKeys.Company(scope.Company), sort.Descending)
+                {
+                    Keep = string.IsNullOrWhiteSpace(request.Search) && unknown is null
+                        ? null
+                        : r => Row(r) is var c
+                            && (unknown is null || ListPaging.FilterEquals(c.UnknownCountry ? "true" : "false", unknown))
+                            && ListKeys.SearchMatches(request.Search, c.Name, c.RegistrationNumber, c.VatNumber),
+                };
+                return (await scope.PageAsync(request, CustomerIndex, scan, cancellationToken).ConfigureAwait(false)).ToQueryPage(Row);
+            },
+            cancellationToken).ConfigureAwait(false);
 
         // Each row on the page shows its ledger balance, as the customer record does: whatever posts to the customer
         // (invoices, credit memos, payments from another module) counts, so the list and the record never disagree.
@@ -445,8 +450,8 @@ internal static class SalesReads
             .ToQueryPage(r => CreditMemoRow((SalesCreditMemoState)r.State));
     }
 
-    private static CustomerListRow CustomerRow(CustomerState c, AddedCountryCodes added) =>
-        new(c.CustomerId.ToString("D"), c.Name, c.RegistrationNumber, c.VatNumber, c.PostingGroup, c.PaymentTermsDays, 0m, c.Number, c.Blocked, c.CountryCode, c.CountryCode is { } country && !CountryCodes.Contains(country) && !added.Contains(country));
+    private static CustomerListRow CustomerRow(CustomerState c, Func<string?, bool> isUnknownCountry) =>
+        new(c.CustomerId.ToString("D"), c.Name, c.RegistrationNumber, c.VatNumber, c.PostingGroup, c.PaymentTermsDays, 0m, c.Number, c.Blocked, c.CountryCode, isUnknownCountry(c.CountryCode));
 
     private static SalesInvoiceListRow InvoiceRow(SalesInvoiceState s) => new(
         s.Invoice.No,

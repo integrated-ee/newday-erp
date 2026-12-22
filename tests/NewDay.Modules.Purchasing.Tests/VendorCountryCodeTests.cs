@@ -66,6 +66,7 @@ public sealed class VendorCountryCodeTests
     [Theory]
     [InlineData("UK", "GB")]
     [InlineData("el", "GR")]
+    [InlineData("XI", "GB")]
     [InlineData("XX", null)]
     public void P59_a_code_no_country_has_is_refused_with_the_right_one_when_it_is_known(string country, string? instead)
     {

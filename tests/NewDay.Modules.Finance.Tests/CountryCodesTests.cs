@@ -14,12 +14,13 @@ public sealed class CountryCodesTests
         Assert.Equal(CountryCodes.All.Distinct().Order(StringComparer.Ordinal), CountryCodes.All);
         Assert.All(CountryCodes.All, c => Assert.Matches("^[A-Z]{2}$", c));
         Assert.All(["GB", "GR", "US", "NZ", "XK"], c => Assert.True(CountryCodes.Contains(c), c));
-        Assert.All(["UK", "EL", "XX", "EU", "gb", "", "GBR"], c => Assert.False(CountryCodes.Contains(c), c));
+        Assert.All(["UK", "EL", "XI", "XX", "EU", "gb", "", "GBR"], c => Assert.False(CountryCodes.Contains(c), c));
     }
 
     [Theory]
     [InlineData("UK", "GB")]
     [InlineData("el", "GR")]
+    [InlineData("XI", "GB")]
     [InlineData("gb", "GB")]
     [InlineData("GB", null)]
     [InlineData("XX", null)]
@@ -42,33 +43,30 @@ public sealed class CountryCodesTests
     [Fact]
     public void P65_a_company_in_a_country_a_module_adds_is_created()
     {
-        var kernel = new InMemoryKernel(new FinanceModule(), new MadeUpCountries("XX"), new More("YY"));
+        var kernel = new InMemoryKernel(new FinanceModule(), new MadeUpCountries("XX"));
 
         Assert.True(kernel.Execute(TestContexts.Default, CommandPlan.Of(NewCompany("XX"))).Committed);
         Assert.Equal("XX", kernel.State<CompanyState>(FinanceStreams.Company(Company))!.Country);
     }
 
     [Fact]
-    public void A_module_can_only_add_to_the_codes_before_it()
+    public void The_codes_of_every_module_count_whatever_another_module_returns()
     {
-        var one = new MadeUpCountries.Adding("XX").Provide(new CountryCodesRequest(Company), Nothing(), null!);
-        var two = new MadeUpCountries.Adding("YY").Provide(new CountryCodesRequest(Company), one, null!);
+        // The core unites them: null, or a module that returns only its own, takes nothing away; what is no code is ignored.
+        var kernel = new InMemoryKernel(new FinanceModule(), new MadeUpCountries("XX"), new Other(["YY", "xq", "XYZ"]), new Other(null, "testcountries-none"));
 
-        Assert.True(two.Contains("XX") && two.Contains("YY"));
-        Assert.False(one.Contains("YY"));
-        // Nothing outside the core makes one that lacks the codes before it: no public constructor, empty value or removal.
-        Assert.Empty(typeof(AddedCountryCodes).GetConstructors());
-        Assert.Empty(typeof(AddedCountryCodes).GetProperties());
-        Assert.Throws<ArgumentException>(() => two.With("ZZ", "xy"));
-        Assert.Throws<ArgumentException>(() => two.With("XYZ"));
+        Assert.True(Refusal("XX") is null && Refusal("YY") is null && Refusal("NZ") is null);
+        Assert.All(["XQ", "xq", "XYZ", "ZZ"], c => Assert.Equal(FinanceErrors.CompanyCountryInvalid, Refusal(c)));
+
+        string? Refusal(string country) => kernel.Simulate(TestContexts.Default, CommandPlan.Of(NewCompany(country))).Errors.SingleOrDefault()?.Code;
     }
 
-    private static AddedCountryCodes Nothing() => CountryCodes.Added.Initial(new CountryCodesRequest(Company));
-
-    private sealed class More(string code) : IModule
+    private sealed class Other(IReadOnlyCollection<string>? codes, string name = "testcountries-other") : IModule, ICountryCodeProvider
     {
-        public string Name => "testcountries-more";
+        public string Name => name;
 
-        public void Register(IModuleBuilder builder) => builder.Provide(CountryCodes.Added, new MadeUpCountries.Adding(code));
+        public void Register(IModuleBuilder builder) => builder.AddCountryCodes(this);
+
+        public IReadOnlyCollection<string>? Codes(CountryCodesRequest request, IReadContext reads) => codes;
     }
 }
