@@ -28,7 +28,11 @@ public static class ProjectionModes
     /// </summary>
     public const string Check = "check-new-projections";
 
-    /// <summary><c>rebuild-projections</c>. Exit code 0 when every row is rebuilt, otherwise <see cref="Failed"/>.</summary>
+    /// <summary>
+    /// <c>rebuild-projections</c>. Exit code 0 when every row is rebuilt, otherwise <see cref="Failed"/>. It refuses to
+    /// delete what this version does not know (<see cref="ForgetKey"/>), so an image older than the version that runs does
+    /// no harm, and it warns when a server still runs.
+    /// </summary>
     public const string Rebuild = "rebuild-projections";
 
     /// <summary><see cref="Check"/>: starting this version builds nothing; the old server may keep running beside it.</summary>
@@ -51,6 +55,14 @@ public static class ProjectionModes
     /// that shows a job's log only while the job runs (infra/README.md, live, "New projections").
     /// </summary>
     public const string HoldSecondsKey = "CheckNewProjections:HoldSeconds";
+
+    /// <summary>
+    /// Configuration key of the projection categories and list indexes, separated by commas, that <see cref="Rebuild"/> may
+    /// delete although the database keeps them and this version does not know them. Default none. For the first run of a
+    /// version that no longer has them, before its server has started; named one by one, so a setting that is left behind
+    /// allows nothing else later.
+    /// </summary>
+    public const string ForgetKey = "RebuildProjections:Forget";
 
     /// <summary>Runs one mode and returns the process's exit code.</summary>
     /// <param name="mode"><see cref="Check"/> or <see cref="Rebuild"/>.</param>
@@ -88,7 +100,8 @@ public static class ProjectionModes
         try
         {
             hold = TimeSpan.FromSeconds(Math.Max(0, configuration.GetValue(HoldSecondsKey, 0)));
-            names = await WithKernelAsync(Check, configuration, modules, output, kernel => kernel.PendingProjectionBuildsAsync(cancellationToken), cancellationToken).ConfigureAwait(false);
+            names = await WithKernelAsync(
+                Check, configuration, modules, output, (_, kernel) => kernel.PendingProjectionBuildsAsync(cancellationToken), cancellationToken).ConfigureAwait(false);
             exitCode = names.Count == 0 ? NothingToBuild : SomethingToBuild;
         }
         catch (Exception e) when (e is not OperationCanceledException)
@@ -124,7 +137,17 @@ public static class ProjectionModes
     {
         try
         {
-            var rows = await WithKernelAsync(Rebuild, configuration, modules, output, kernel => kernel.RebuildProjectionsAsync(cancellationToken), cancellationToken).ConfigureAwait(false);
+            var rows = await WithKernelAsync(
+                Rebuild,
+                configuration,
+                modules,
+                output,
+                async (database, kernel) =>
+                {
+                    await WarnOfOtherSessionsAsync(database, errors, cancellationToken).ConfigureAwait(false);
+                    return await kernel.RebuildProjectionsAsync(cancellationToken).ConfigureAwait(false);
+                },
+                cancellationToken).ConfigureAwait(false);
             await output.WriteLineAsync(string.Create(CultureInfo.InvariantCulture, $"Rebuilt every projection and list index: {rows} rows.")).ConfigureAwait(false);
             return 0;
         }
@@ -136,11 +159,40 @@ public static class ProjectionModes
     }
 
     /// <summary>
-    /// Runs <paramref name="use"/> on a kernel like the server's (its modules, key store, erasure log and record sink), once
-    /// the database is reachable, and closes every connection before it returns.
+    /// Warns when somebody else is signed in as the server's role: a server still runs, and the rebuild is made for a
+    /// database without one. Not a refusal: a session that a stopped server left behind counts too until PostgreSQL ends it.
+    /// </summary>
+    private static async Task WarnOfOtherSessionsAsync(NpgsqlDataSource database, TextWriter errors, CancellationToken cancellationToken)
+    {
+        // This run's own sessions have the run's name (WithKernelAsync).
+        var command = database.CreateCommand(
+            """
+            SELECT count(*) FROM pg_stat_activity
+            WHERE datname = current_database() AND usename = current_user AND backend_type = 'client backend'
+              AND application_name IS DISTINCT FROM current_setting('application_name')
+            """);
+        await using (command.ConfigureAwait(false))
+        {
+            if (await command.ExecuteScalarAsync(cancellationToken).ConfigureAwait(false) is long others and > 0)
+            {
+                await errors.WriteLineAsync(string.Create(
+                    CultureInfo.InvariantCulture,
+                    $"""
+                    WARNING: a server seems to run: other sessions of its role are connected to this database ({others}). The rebuild goes on.
+                      - What an older version saves after it is missing from the rebuilt rows again. Then stop that server and run {Rebuild} once more.
+                      - A running server and this run may both write the erasure log, which expects one writer. A log that no longer fits its database stops every start.
+                      - Every request of the server waits until the rebuild is done.
+                    """)).ConfigureAwait(false);
+            }
+        }
+    }
+
+    /// <summary>
+    /// Runs <paramref name="use"/> on a kernel like the server's (its modules, key store, erasure log and record sink) and
+    /// its database, once that is reachable, and closes every connection before it returns.
     /// </summary>
     private static async Task<T> WithKernelAsync<T>(
-        string mode, IConfiguration configuration, IEnumerable<IModule> modules, TextWriter output, Func<PostgresKernel, Task<T>> use, CancellationToken cancellationToken)
+        string mode, IConfiguration configuration, IEnumerable<IModule> modules, TextWriter output, Func<NpgsqlDataSource, PostgresKernel, Task<T>> use, CancellationToken cancellationToken)
     {
         if (configuration.GetConnectionString(NewDayHost.DatabaseName) is not { Length: > 0 } connectionString)
         {
@@ -153,7 +205,7 @@ public static class ProjectionModes
 
         // The demo source kind is no projection, so it does not matter here whether this server would take demo data.
         var catalog = ModuleCatalog.Build(NewDayHost.InstalledModules(modules, withDatabase: true, demoData: false));
-        await using var database = NpgsqlDataSource.Create(connectionString);
+        await using var database = NpgsqlDataSource.Create(new NpgsqlConnectionStringBuilder(connectionString) { ApplicationName = $"newday-{mode}-{Guid.NewGuid():N}"[..40] });
         await NewDayDatabase.WaitUntilReachableAsync(database, output, cancellationToken).ConfigureAwait(false);
         await using var kernel = new PostgresKernel(database, catalog, new PostgresKernelOptions
         {
@@ -163,8 +215,10 @@ public static class ProjectionModes
             // A start finishes erasures: it needs the server's erasure log and the identity tables' projection.
             ErasureLog = NewDayHost.ErasureLog(configuration),
             RecordSinks = [new IdentityRecordProjection()],
+            // By hand, an image of the wrong version is easily started.
+            ForgettableProjections = (configuration[ForgetKey] ?? "").Split(',', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries),
         });
-        return await use(kernel).ConfigureAwait(false);
+        return await use(database, kernel).ConfigureAwait(false);
     }
 
     /// <summary>Refuses a malformed connection string by the setting's name: the parser's own error may quote a piece of it.</summary>
@@ -188,6 +242,10 @@ public static class ProjectionModes
     {
         PostgresException p when p.SqlState.StartsWith("28", StringComparison.Ordinal) => $"the server's role cannot sign in to the database (SQLSTATE {p.SqlState}).",
         PostgresException p => $"{p.MessageText} (SQLSTATE {p.SqlState}).",
+        UnknownProjectionsException { Names: var names } =>
+            $"the database keeps projections or list indexes that this version does not know, and the rebuild would delete them: {string.Join(", ", names)}. Nothing was changed. "
+            + "Run it with the image of the version that runs. Only if this version is the newer one and no longer has them, name them in "
+            + $"{ForgetKey.Replace(":", "__", StringComparison.Ordinal)}={string.Join(',', names)} and run it again.",
         InvalidOperationException or NpgsqlException or PersonalDataErasureLogException => e.Message,
         _ => e.ToString(),
     };

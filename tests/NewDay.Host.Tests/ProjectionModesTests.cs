@@ -12,7 +12,8 @@ namespace NewDay.Host.Tests;
 /// #826: what <c>infra/live/release.sh</c> and the two jobs in <c>infra/live/apps.bicep</c> rely on besides the exit codes
 /// that <see cref="ProjectionReleaseModesTests"/> covers: both modes work as the server's app role, which owns no table; the
 /// check's last line is the one the script reads out of the job's log; that log shows neither a role nor a password; the
-/// check needs no erasure log and the rebuild does. The modes run in process here. Needs Docker.
+/// check needs no erasure log and the rebuild does; the rebuild refuses to delete what its version does not know, and warns
+/// when a server still runs. The modes run in process here. Needs Docker.
 /// </summary>
 public sealed partial class ProjectionModesTests(Postgres postgres) : IClassFixture<Postgres>
 {
@@ -122,6 +123,68 @@ public sealed partial class ProjectionModesTests(Postgres postgres) : IClassFixt
         {
             directory.Delete(recursive: true);
         }
+    }
+
+    [Fact]
+    public async Task The_rebuild_refuses_to_delete_what_this_version_does_not_know_until_it_is_named()
+    {
+        // The database of a later version than this one, as after a rebuild started with the wrong image: it has recorded a
+        // projection and a list index that these modules do not have.
+        var (db, _, app) = await MigratedAsync();
+        await using var owner = db.OwnerSource();
+        await OwnedDatabase.ExecAsync(owner, """
+            INSERT INTO sync_projection (category, built_at) VALUES ('later-version.rows', now());
+            INSERT INTO list_index (name, category, version, built_at) VALUES ('later-version.list', 'later-version.rows', 1, now());
+            """);
+        const string recorded = "SELECT (SELECT count(*) FROM sync_projection WHERE category = 'later-version.rows') + (SELECT count(*) FROM list_index WHERE name = 'later-version.list')";
+        const string built = "SELECT count(*) FROM sync_projection";
+
+        var refused = await RunAsync(ProjectionModes.Rebuild, (DatabaseKey, app));
+
+        Assert.True(refused.ExitCode == ProjectionModes.Failed, refused.ToString());
+        Assert.Contains("RebuildProjections__Forget=later-version.list,later-version.rows", refused.Errors, StringComparison.Ordinal);
+        Assert.Contains("Nothing was changed", refused.Errors, StringComparison.Ordinal);
+        Assert.Equal((2L, 1L), (await OwnedDatabase.ScalarAsync(owner, recorded), await OwnedDatabase.ScalarAsync(owner, built)));
+
+        var oneNamed = await RunAsync(ProjectionModes.Rebuild, (DatabaseKey, app), (ProjectionModes.ForgetKey, "later-version.rows"));
+        Assert.True(oneNamed.ExitCode == ProjectionModes.Failed, oneNamed.ToString());
+        Assert.Contains("RebuildProjections__Forget=later-version.list ", oneNamed.Errors, StringComparison.Ordinal);
+        Assert.Equal((2L, 1L), (await OwnedDatabase.ScalarAsync(owner, recorded), await OwnedDatabase.ScalarAsync(owner, built)));
+
+        var named = await RunAsync(ProjectionModes.Rebuild, (DatabaseKey, app), (ProjectionModes.ForgetKey, "later-version.list, later-version.rows"));
+        Assert.True(named.ExitCode == 0, named.ToString());
+        Assert.Equal(0L, await OwnedDatabase.ScalarAsync(owner, recorded));
+        Assert.True(await OwnedDatabase.ScalarAsync(owner, built) is > 1L, "The rebuild must build what this version keeps.");
+    }
+
+    [Fact]
+    public async Task The_rebuild_warns_when_the_servers_role_is_signed_in_elsewhere_and_goes_on()
+    {
+        var (_, _, app) = await MigratedAsync();
+        await using var running = new NpgsqlConnection(app);
+        await running.OpenAsync(Ct);
+
+        var rebuild = await RunAsync(ProjectionModes.Rebuild, (DatabaseKey, app));
+
+        Assert.True(rebuild.ExitCode == 0, rebuild.ToString());
+        Assert.Contains("WARNING: a server seems to run", rebuild.Errors, StringComparison.Ordinal);
+        Assert.Contains("(1)", rebuild.Errors, StringComparison.Ordinal);
+        Assert.Contains("run rebuild-projections once more", rebuild.Errors, StringComparison.Ordinal);
+        Assert.Contains("erasure log", rebuild.Errors, StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public async Task The_rebuild_does_not_warn_when_only_another_role_is_signed_in()
+    {
+        // The migration's role, or a person who looks at the database, saves nothing as a server does.
+        var (db, _, app) = await MigratedAsync();
+        await using var owner = db.OwnerSource();
+        await using var other = await owner.OpenConnectionAsync(Ct);
+
+        var rebuild = await RunAsync(ProjectionModes.Rebuild, (DatabaseKey, app));
+
+        Assert.True(rebuild.ExitCode == 0, rebuild.ToString());
+        Assert.Equal("", rebuild.Errors);
     }
 
     [Fact]

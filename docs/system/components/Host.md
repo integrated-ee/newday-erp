@@ -447,7 +447,12 @@ up to about three minutes for the database (`NewDayDatabase.WaitUntilReachableAs
   not start the kernel, so it needs no erasure log.
 - `rebuild-projections` runs `PostgresKernel.RebuildProjectionsAsync` and prints the number of rows; exit code 0, or 1
   when it failed. It starts the kernel, so a database that has recorded an erasure log refuses it without that log, and
-  no server may run meanwhile (the log has one writer).
+  no server may run meanwhile (the log has one writer). It refuses, and names them, when the database records projections
+  or list indexes that its version does not know: an image older than the version that runs would delete them (see "What a
+  kernel may forget" in [Kernel](Kernel.md)). `RebuildProjections:Forget` (names, separated by commas) allows just those,
+  for the first run of a version that has dropped them. When others are connected to the database as the server's role
+  (`pg_stat_activity`; its own connections have an `application_name` of their own), it warns that a server seems to run
+  and what then goes wrong, and goes on: a session that a stopped server left behind looks the same.
 
 A failure goes to the standard error output, never with a password or a connection string. A refused sign-in shows its
 SQLSTATE only, because PostgreSQL's message names the role.
