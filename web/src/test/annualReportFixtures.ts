@@ -24,6 +24,8 @@ export interface ArAccount {
   category: Category;
   net: number;
   defaultLine: string | null;
+  /** The prior fiscal year's net in the books, in cents; left out when the books have none. */
+  priorNet?: number;
 }
 
 export interface ArFiling {
@@ -307,7 +309,7 @@ export function arMappingJson(world: ArWorld): string {
       source: world.mapping[a.no] !== undefined ? 'company' : a.defaultLine !== null ? 'default' : 'none',
       companyLine: world.mapping[a.no] ?? null,
       current: wireDecimal(text(a.net)),
-      prior: null,
+      prior: a.priorNet === undefined ? null : wireDecimal(text(a.priorNet)),
       unmappedWithAmount: a.net !== 0 && lineOf(world, a) === null,
     })),
   });

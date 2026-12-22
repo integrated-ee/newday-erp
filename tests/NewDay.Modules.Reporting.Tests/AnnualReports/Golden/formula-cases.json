@@ -52,5 +52,35 @@
     "lines": [{ "code": "A", "formula": null }, { "code": "B", "formula": null }, { "code": "T", "formula": "A - B" }],
     "entered": { "A": "99999999999999.99", "B": "0.01" },
     "totals": { "T": "99999999999999.98" }
+  },
+  {
+    "name": "a minus in front of a line negates it",
+    "lines": [{ "code": "A", "formula": null }, { "code": "B", "formula": null }, { "code": "T", "formula": "-A + B" }],
+    "entered": { "A": "10.00", "B": "3.00" },
+    "totals": { "T": "-7.00" }
+  },
+  {
+    "name": "a minus in front of a factor and of a parenthesis",
+    "lines": [{ "code": "A", "formula": null }, { "code": "B", "formula": null }, { "code": "T", "formula": "A - -B * 2 + -(A - B)" }],
+    "entered": { "A": "10.00", "B": "3.00" },
+    "totals": { "T": "9.00" }
+  },
+  {
+    "name": "parentheses inside parentheses",
+    "lines": [{ "code": "A", "formula": null }, { "code": "B", "formula": null }, { "code": "C", "formula": null }, { "code": "T", "formula": "((A - (B + C)) * 2) - (A - (B - (C - A)))" }],
+    "entered": { "A": "10.00", "B": "3.00", "C": "4.00" },
+    "totals": { "T": "5.00" }
+  },
+  {
+    "name": "sum over expressions",
+    "lines": [{ "code": "A", "formula": null }, { "code": "B", "formula": null }, { "code": "C", "formula": null }, { "code": "D", "formula": null }, { "code": "T", "formula": "sum(A - B, C * 2, -D)" }],
+    "entered": { "A": "10.00", "B": "3.00", "C": "4.00", "D": "1.00" },
+    "totals": { "T": "14.00" }
+  },
+  {
+    "name": "a range written from the last line to the first is the same range",
+    "lines": [{ "code": "Z", "formula": null }, { "code": "A", "formula": null }, { "code": "M", "formula": null }, { "code": "B", "formula": null }, { "code": "T", "formula": "sum(M..Z)" }],
+    "entered": { "Z": "1.00", "A": "20.00", "M": "300.00", "B": "4000.00" },
+    "totals": { "T": "321.00" }
   }
 ]

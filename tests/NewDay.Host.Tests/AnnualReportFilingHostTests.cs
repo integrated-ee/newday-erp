@@ -115,4 +115,44 @@ public sealed class AnnualReportFilingHostTests(Postgres postgres) : IClassFixtu
         Assert.Equal((AnnualReportErrors.PersonRequired, (string?)null, "file-by-person"), (error.Code, error.Field, error.Rule));
         Assert.True((await PostCommandAsync(host, person, "annual-report.record-filing", Body(hash), DemoId)).Committed);
     }
+
+    [Fact]
+    public async Task The_seeded_accountant_reads_all_the_page_shows_and_may_not_record_a_filing()
+    {
+        // The Accountant role (Bookkeeping) sees the report, its file, the mapping and the filings, but filing is not
+        // among its commands: the token never gets the scope, the page learns it from /me/commands, the command refuses.
+        await using var host = await StartAsync();
+        var admin = (await host.SignInWebAsync(DevTenant.Admin, "openid reporting.read " + FilingScope)).RequireAccessToken();
+        var hash = await HashAsync(host, admin);
+        Assert.True((await PostCommandAsync(host, admin, "annual-report.record-filing", Body(hash), DemoId)).Committed);
+
+        var grant = await host.SignInWebAsync(DevTenant.Accountant, "openid reporting.read " + FilingScope);
+        var token = grant.RequireAccessToken();
+
+        Assert.Contains("reporting.read", grant.Scopes);
+        Assert.DoesNotContain(FilingScope, grant.Scopes);
+        Assert.Equal(hash, await HashAsync(host, token));
+        var year = Obj(Assert.Single(Arr(Obj(await OkAsync(host, "/annual-reports", token, DemoId))["fiscalYears"]), y => Str(Obj(y)["start"]) == "2026-01-01"));
+        Assert.Equal(hash, Str(Obj(Assert.Single(Arr(year["filings"])))["sha256"]));
+        Assert.NotEmpty(Arr(Obj(await OkAsync(host, "/annual-reports/T-AR/mapping?fiscalYearStart=2026-01-01", token, DemoId))["accounts"]));
+        Assert.Single(Arr(Obj(Obj(await OkAsync(host, RecordPath, token, DemoId))["values"])["filings"]));
+        using (var download = await GetAsync(host, DownloadPath, token, DemoId))
+        {
+            Assert.Equal(HttpStatusCode.OK, download.StatusCode);
+        }
+
+        string?[] adminMay = [.. Arr(Obj(await OkAsync(host, ReadPaths.MyCommands, admin, DemoId))["commands"]).Select(c => (string?)c)];
+        string?[] accountantMay = [.. Arr(Obj(await OkAsync(host, ReadPaths.MyCommands, token, DemoId))["commands"]).Select(c => (string?)c)];
+        Assert.Contains("annual-report.record-filing", adminMay);
+        Assert.DoesNotContain("annual-report.record-filing", accountantMay);
+
+        foreach (var path in new[] { "/commands/annual-report.record-filing", "/commands/annual-report.record-filing/simulate" })
+        {
+            using var response = await host.PostCommandAsync(path, token, DemoId, Body(hash).ToJsonString());
+            var error = await ErrorAsync(response, HttpStatusCode.Forbidden);
+            Assert.Equal((AccessErrorCodes.MissingScope, FilingScope), (error.Code, error.Rule));
+        }
+
+        Assert.Single(await KernelOf(host).ReadStreamAsync(new TenantId(DevTenant.TenantId), AnnualReportStreams.Year(new CompanyId(Demo), "T-AR", new DateOnly(2026, 1, 1)), Ct));
+    }
 }

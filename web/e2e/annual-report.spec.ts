@@ -5,7 +5,7 @@ import { expect, test, type Page } from '@playwright/test';
 //   AR60 Finance → Annual report opens the newest ended year; account 1700 has 100.00 and feeds no line (AR30);
 //   AR62 the download is disabled with the reason; AR63 the error's button opens the mapping at 1700, the change is
 //   simulated, saved, and the statements reload; AR64 the comparatives total while typing and match the server's;
-//   AR65 download, record the filing (name and hash shown); AR72 a posting afterwards: the file differs from filing 1;
+//   AR65 download, state that it was uploaded, record the filing (name and hash shown); AR72 a posting afterwards: the file differs from filing 1;
 //   AR73 the same page in Estonian.
 // The mock answers the generic report T-AR. The browser runs in Europe/Tallinn on 15 Mar 2027.
 
@@ -88,6 +88,9 @@ test('AR60-AR73: map the unmapped account, enter comparatives, download, record 
   const filing = page.getByRole('dialog', { name: 'Record the filing?' });
   await expect(filing).toContainText('t-TEST-0001-2026.xbrl');
   await expect(filing).toContainText(/sha256:[0-9a-f]{64}/);
+  await expect(filing.getByText(/You have not downloaded this file here/)).toBeHidden();
+  await expect(filing.getByRole('button', { name: 'Record', exact: true })).toBeDisabled();
+  await filing.getByRole('checkbox', { name: "I uploaded this file to the registry's portal" }).check();
   await filing.getByRole('button', { name: 'Record', exact: true }).click();
   await expect(page.getByText('Filing 1 is recorded.')).toBeVisible();
   await expect(page.getByText(/differs from filing/)).toBeHidden();

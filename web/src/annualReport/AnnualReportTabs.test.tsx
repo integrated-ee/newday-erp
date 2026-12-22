@@ -115,6 +115,51 @@ describe('AR63 the mapping', () => {
     expect(client.simulate.mock.calls[0]![1]).toMatchObject({ rows: [{ account: '1700', line: null }] });
   });
 
+  it('a change without an answer, then cancelled: the report and the mapping are read again', async () => {
+    // The server saved it, the answer was lost: the page may not go on showing what was before.
+    const world = arUnmapped();
+    const { client, user, tab } = await openTab('Mapping', world);
+    await tab.findByRole('table');
+    client.execute.mockImplementationOnce(async () => {
+      world.mapping = { '1700': 'RECEIVABLES' };
+      throw new Error('network');
+    });
+    await user.selectOptions(picker(tab, '1700'), 'RECEIVABLES');
+    await user.click(tab.getByRole('button', { name: 'Save mapping' }));
+    const dialog = await screen.findByRole('dialog', { name: 'Save this mapping?' });
+    await user.click(within(dialog).getByRole('button', { name: 'Save' }));
+    await within(dialog).findByText(/Sending again is safe/);
+    const reports = client.getAnnualReport.mock.calls.length;
+    const mappings = client.getAnnualReportMapping.mock.calls.length;
+
+    await user.click(within(dialog).getByRole('button', { name: 'Cancel' }));
+
+    await waitFor(() => expect(client.getAnnualReport.mock.calls.length).toBeGreaterThan(reports));
+    await waitFor(() => expect(client.getAnnualReportMapping.mock.calls.length).toBeGreaterThan(mappings));
+    await waitFor(() => expect(rowOf(screen.getByRole('tabpanel', { name: 'Mapping' }).querySelector('table')!, '1700')).toHaveTextContent(/Company/));
+    await user.click(screen.getByRole('tab', { name: 'Statements' }));
+    const table = await statement();
+    await waitFor(() => expect(rowTexts(rowOf(table, 'Receivables'))[1]).toBe('720.00'));
+    expect(client.execute).toHaveBeenCalledTimes(1);
+  });
+
+  it("heads the prior amounts with the books' prior fiscal year, not with the entered comparatives' dates", async () => {
+    // The mapping's amounts are always from the books (2025-01-01 to 2025-12-31); the entered prior year has 18 months.
+    const world = arGivens();
+    world.accounts[0]!.priorNet = 12345;
+    world.comparatives = { priorStart: '2024-07-01', amounts: AR40 };
+    const { tab } = await openTab('Mapping', world);
+
+    const table = await tab.findByRole('table');
+
+    expect(rowOf(table, '1000')).toHaveTextContent('123.45');
+    const headers = within(table)
+      .getAllByRole('columnheader')
+      .map((h) => h.textContent ?? '');
+    expect(headers.filter((h) => h.includes('2025'))).toHaveLength(1);
+    expect(headers.filter((h) => h.includes('2024'))).toEqual([]);
+  });
+
   it('a person who may only read sees the mapping and no way to change or file', async () => {
     const { tab } = await openTab('Mapping', arGivens(), {
       scopes: ['reporting.read'],

@@ -1,3 +1,4 @@
+import { webcrypto } from 'node:crypto';
 import { MemoryRouter, Route, Routes } from 'react-router';
 import { AnnualReportPage } from '../annualReport/pages';
 import { parseJsonExact } from '../api/adapt';
@@ -16,6 +17,19 @@ import { DEMO, realCatalog } from './vatReturnPages';
  * Shared setup of the annual report page tests (docs/specs/annual-report.md section 7, #89). Each test file mocks
  * `../shell/session` and `../auth/AuthProvider` with the holders it keeps (vi.mock is per file).
  */
+
+// Browsers have both; jsdom may lack them. The page hashes the bytes it downloaded.
+if (!globalThis.crypto.subtle) Object.defineProperty(globalThis.crypto, 'subtle', { value: webcrypto.subtle, configurable: true });
+
+function fileBlob(content: string, type: string): Blob {
+  const blob = new Blob([content], { type });
+  if (typeof blob.arrayBuffer !== 'function') Object.defineProperty(blob, 'arrayBuffer', { value: async () => new TextEncoder().encode(content).buffer });
+  return blob;
+}
+
+/** The required statement in the *Record the filing?* dialog, and the warning when this page did not download the file. */
+export const UPLOADED = "I uploaded this file to the registry's portal";
+export const NOT_DOWNLOADED = 'You have not downloaded this file here. Check that the file you uploaded has the same hash.';
 
 /** The person who maps, enters comparatives and files. */
 export const FILER_SCOPES = ['reporting.read', 'reporting.admin', 'annual-report.file'];
@@ -55,7 +69,7 @@ export function annualReportClient(world: ArWorld = arGivens(), moreDefinitions:
     download: vi.fn<DownloadClient['download']>(async () => {
       const file = arFile(world);
       if (!file) throw new Error('400: the report has errors.');
-      return { blob: new Blob([file.content], { type: file.mediaType }), fileName: file.fileName };
+      return { blob: fileBlob(file.content, file.mediaType), fileName: file.fileName };
     }),
   };
   return Object.assign(base, reads);

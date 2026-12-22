@@ -180,6 +180,24 @@ public static class AnnualReportErrors
     [NextStep("en", "Report it to the maker of the localization that offers the format.")]
     [NextStep("et", "Teata sellest vormingut pakkuva lokaliseeringu tegijale.")]
     public const string FormatInvalid = "annual-report.format-invalid";
+
+    /// <summary>
+    /// A total of the definition has a formula the annual report does not have: division, <c>abs</c>, <c>divnz</c>, or
+    /// one that does not parse. Field <c>statements[i].lines[j].formula</c>, rule <c>formula-valid</c>, args
+    /// <c>definition</c>, <c>line</c>, <c>formula</c>.
+    /// </summary>
+    [Text("en", "Report form {definition}: line {line} has a formula the annual report cannot use: {formula}")]
+    [Text("et", "Aruande vormi {definition} real {line} on valem, mida majandusaasta aruanne ei toeta: {formula}")]
+    [NextStep("en", "Report it to the maker of the localization that offers the report form.")]
+    [NextStep("et", "Teata sellest aruande vormi pakkuva lokaliseeringu tegijale.")]
+    public const string FormulaInvalid = "annual-report.formula-invalid";
+
+    /// <summary>Totals of the definition refer to each other in a circle. Field and args as <see cref="FormulaInvalid"/>, rule <c>formula-acyclic</c>.</summary>
+    [Text("en", "Report form {definition}: the totals refer to each other in a circle through line {line}.")]
+    [Text("et", "Aruande vormi {definition} kokkuvõtteread viitavad üksteisele ringiga läbi rea {line}.")]
+    [NextStep("en", "Report it to the maker of the localization that offers the report form.")]
+    [NextStep("et", "Teata sellest aruande vormi pakkuva lokaliseeringu tegijale.")]
+    public const string FormulaCircular = "annual-report.formula-circular";
 }
 
 /// <summary>A read of the annual report was refused (definition unknown, year not found, no version, known-at too recent, a rule refused).</summary>

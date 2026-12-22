@@ -362,6 +362,26 @@ public sealed class ArFilingTests
     }
 
     [Fact]
+    public async Task AR71_the_latest_filing_is_the_one_with_the_highest_number_whatever_its_date()
+    {
+        // Filing 1 is dated 1 April, filing 2 (another file) 20 March: a corrected upload recorded with its own date.
+        var kernel = Givens();
+        var april = new DateOnly(2027, 4, 1);
+        var march = new DateOnly(2027, 3, 20);
+        var first = await CurrentFileAsync(kernel, april);
+        Filed(SimulateThenFile(kernel, FilingOf(first.Sha256, april)));
+        Run(kernel, LatePosting());
+        var second = await CurrentFileAsync(kernel, march);
+
+        Filed(SimulateThenFile(kernel, FilingOf(second.Sha256, march)));
+
+        var year = (await Reader(kernel).ListAsync(Ct)).FiscalYears.Single(y => y.Start == Y2026);
+        Assert.NotEqual(first.Sha256, second.Sha256);
+        Assert.Equal(second.Sha256, year.LatestHash);
+        Assert.Equal([new AnnualReportFilingSummary("T-AR", 1, april, first.Sha256), new AnnualReportFilingSummary("T-AR", 2, march, second.Sha256)], year.Filings);
+    }
+
+    [Fact]
     public async Task AR71_the_filings_of_two_definitions_do_not_mix()
     {
         // Decision of 22 Dec 2026 (#89): the filing summary names its definition; each definition numbers its own filings.

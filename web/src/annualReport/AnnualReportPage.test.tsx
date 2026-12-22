@@ -2,7 +2,7 @@ import { screen, waitFor, within } from '@testing-library/react';
 import type { AuthUser } from '../auth/auth';
 import type { Session } from '../shell/session';
 import { AR40, AR_FILE_NAME, AR_ON, arFile, arGivens, arLatePosting, arNextFiling, arUnmapped, type ArWorld } from '../test/annualReportFixtures';
-import { annualReportClient, FILER_SCOPES, renderAnnualReport, sessionWith } from '../test/annualReportPages';
+import { annualReportClient, FILER_SCOPES, NOT_DOWNLOADED, renderAnnualReport, sessionWith, UPLOADED } from '../test/annualReportPages';
 import { deferred, result, UUID } from '../test/fixtures';
 import { blobText, captureDownloads, rowOf, rowTexts, userWith } from '../test/vatReturnPages';
 import { APP_PAGES } from '../views/viewDefinition';
@@ -48,6 +48,10 @@ async function downloadThenRecord(user: User) {
     downloads.restore();
   }
 }
+
+const recordDialog = () => screen.findByRole('dialog', { name: 'Record the filing?' });
+
+const uploadedBox = (dialog: HTMLElement) => within(dialog).getByRole('checkbox', { name: UPLOADED });
 
 beforeEach(() => {
   vi.useFakeTimers({ toFake: ['Date'] });
@@ -271,6 +275,7 @@ describe('AR65 recording the filing', () => {
       ['annual-report.record-filing', { commandId: expect.stringMatching(UUID), definition: 'T-AR', fiscalYearStart: '2026-01-01', on: AR_ON, expectedHash: file.sha256 }, 'demo'],
     ]);
     expect(client.execute).not.toHaveBeenCalled();
+    await user.click(uploadedBox(dialog));
     await user.click(within(dialog).getByRole('button', { name: 'Record' }));
 
     expect(await screen.findByText('Filing 1 is recorded.')).toBeInTheDocument();
@@ -286,7 +291,9 @@ describe('AR65 recording the filing', () => {
     const { user } = renderAnnualReport();
     await statement();
     await downloadThenRecord(user);
-    const confirm = within(await screen.findByRole('dialog', { name: 'Record the filing?' })).getByRole('button', { name: 'Record' });
+    const dialog = await recordDialog();
+    await user.click(uploadedBox(dialog));
+    const confirm = within(dialog).getByRole('button', { name: 'Record' });
 
     await user.dblClick(confirm);
     answer.resolve(result({ status: 'committed' }));
@@ -329,6 +336,155 @@ describe('AR65 recording the filing', () => {
   });
 });
 
+describe('AR65 the person states what was uploaded', () => {
+  /** Opens *Record filing* without waiting for a download. */
+  async function openRecord(user: User) {
+    await user.click(screen.getByRole('button', { name: 'Record filing' }));
+    return recordDialog();
+  }
+
+  async function download(user: User) {
+    const downloads = captureDownloads();
+    try {
+      await user.click(screen.getByRole('button', { name: 'Download' }));
+      await waitFor(() => expect(downloads.saved).toHaveLength(1));
+    } finally {
+      downloads.restore();
+    }
+  }
+
+  const cancel = async (user: User, dialog: HTMLElement) => {
+    await user.click(within(dialog).getByRole('button', { name: 'Cancel' }));
+    await waitFor(() => expect(screen.queryByRole('dialog')).not.toBeInTheDocument());
+  };
+
+  it('names the year, the form, the file and its hash, and Record waits for the box', async () => {
+    const world = arGivens();
+    const { sha256 } = arFile(world)!;
+    const client = given(world);
+    const { user } = renderAnnualReport();
+    await statement();
+    await downloadThenRecord(user);
+
+    const dialog = await recordDialog();
+
+    expect(within(dialog).getByText(AR_FILE_NAME)).toBeInTheDocument();
+    expect(within(dialog).getByText(sha256)).toBeInTheDocument();
+    // The file's name has the year in it too, so it does not count.
+    const rest = dialog.textContent!.replace(AR_FILE_NAME, '').replace(sha256, '');
+    expect(rest).toMatch(/2026/);
+    expect(rest).toMatch(/Test annual report/);
+    const record = within(dialog).getByRole('button', { name: 'Record' });
+    expect(uploadedBox(dialog)).not.toBeChecked();
+    expect(record).toBeDisabled();
+    await user.click(record);
+    expect(client.execute).not.toHaveBeenCalled();
+    await user.click(uploadedBox(dialog));
+    expect(record).toBeEnabled();
+    await user.click(uploadedBox(dialog));
+    expect(record).toBeDisabled();
+  });
+
+  it('a file downloaded here gives no warning', async () => {
+    given();
+    const { user } = renderAnnualReport();
+    await statement();
+    await downloadThenRecord(user);
+
+    const dialog = await recordDialog();
+
+    expect(uploadedBox(dialog)).toBeInTheDocument();
+    await waitFor(() => expect(within(dialog).queryByText(NOT_DOWNLOADED)).not.toBeInTheDocument());
+  });
+
+  it('without a download the dialog warns and still records', async () => {
+    const world = arGivens();
+    const client = given(world);
+    const { user } = renderAnnualReport();
+    await statement();
+
+    const dialog = await openRecord(user);
+    expect(await within(dialog).findByText(NOT_DOWNLOADED)).toBeInTheDocument();
+    await user.click(uploadedBox(dialog));
+    await user.click(within(dialog).getByRole('button', { name: 'Record' }));
+
+    expect(await screen.findByText('Filing 1 is recorded.')).toBeInTheDocument();
+    expect(client.execute).toHaveBeenCalledTimes(1);
+  });
+
+  it('a download from before the books changed is another file: it warns until the new one is downloaded', async () => {
+    // Downloaded H1; the mapping moves the receivables to cash, so the report's file is H2.
+    const world = arGivens();
+    const before = arFile(world)!.sha256;
+    given(world);
+    const { user } = renderAnnualReport();
+    await statement();
+    await download(user);
+    const first = await openRecord(user);
+    await user.click(uploadedBox(first));
+    await cancel(user, first);
+    await user.click(screen.getByRole('tab', { name: 'Mapping' }));
+    await user.selectOptions(await screen.findByRole('combobox', { name: 'Line of account 1200' }), 'CASH');
+    await user.click(screen.getByRole('button', { name: 'Save mapping' }));
+    await user.click(within(await screen.findByRole('dialog', { name: 'Save this mapping?' })).getByRole('button', { name: 'Save' }));
+    await waitFor(() => expect(screen.queryByRole('dialog')).not.toBeInTheDocument());
+    await user.click(screen.getByRole('tab', { name: 'Statements' }));
+    const table = await statement();
+    await waitFor(() => expect(rowTexts(rowOf(table, 'Cash'))[1]).toBe('3,560.00'));
+
+    const stale = await openRecord(user);
+
+    const now = arFile(world)!.sha256;
+    expect(now).not.toBe(before);
+    expect(within(stale).getByText(now)).toBeInTheDocument();
+    expect(await within(stale).findByText(NOT_DOWNLOADED)).toBeInTheDocument();
+    // What the person stated about the first file says nothing about this one.
+    expect(uploadedBox(stale)).not.toBeChecked();
+    await cancel(user, stale);
+
+    await download(user);
+    const fresh = await openRecord(user);
+    await waitFor(() => expect(within(fresh).queryByText(NOT_DOWNLOADED)).not.toBeInTheDocument());
+  });
+
+  it('a downloaded file that is not the one shown: the page says the report has changed, reads it again and does not count it', async () => {
+    // The books changed after the page read the report, before the download.
+    const world = arGivens();
+    const client = given(world);
+    const { user } = renderAnnualReport();
+    const table = await statement();
+    expect(rowTexts(rowOf(table, 'Cash'))[1]).toBe('2,940.00');
+    arLatePosting(world);
+    const reads = client.getAnnualReport.mock.calls.length;
+    const downloads = captureDownloads();
+    try {
+      await user.click(screen.getByRole('button', { name: 'Download' }));
+
+      expect(await screen.findByText(/report has changed/i)).toBeInTheDocument();
+      await waitFor(() => expect(client.getAnnualReport.mock.calls.length).toBe(reads + 1));
+      const reread = await statement();
+      await waitFor(() => expect(rowTexts(rowOf(reread, 'Cash'))[1]).toBe('2,890.00'));
+    } finally {
+      downloads.restore();
+    }
+
+    expect(await within(await openRecord(user)).findByText(NOT_DOWNLOADED)).toBeInTheDocument();
+  });
+
+  it('asks and warns in Estonian', async () => {
+    given();
+    const { user } = renderAnnualReport('et');
+    await statement('Bilanss');
+    await user.click(screen.getByRole('button', { name: 'Märgi esitatuks' }));
+
+    const dialog = await screen.findByRole('dialog', { name: 'Kas märkida aruanne esitatuks?' });
+
+    expect(within(dialog).getByRole('checkbox', { name: 'Laadisin selle faili registri portaali üles' })).not.toBeChecked();
+    expect(await within(dialog).findByText('Seda faili pole siin alla laaditud. Kontrolli, et üles laaditud failil on sama räsi.')).toBeInTheDocument();
+    expect(within(dialog).getByRole('button', { name: 'Märgi esitatuks' })).toBeDisabled();
+  });
+});
+
 describe('AR72 the file differs from the one filed', () => {
   it('says so when the books changed after the filing, and not before', async () => {
     given(filed());
@@ -361,6 +517,28 @@ describe('AR72 the file differs from the one filed', () => {
     renderAnnualReport();
 
     expect(await screen.findByText('The current file differs from filing 2.')).toBeInTheDocument();
+  });
+});
+
+describe('AR72 the newest filing is the last one recorded', () => {
+  it('compares with filing 2 although filing 1 has the later date', async () => {
+    const world = arGivens();
+    world.filings.push(arNextFiling(world, '2027-04-01')!);
+    arLatePosting(world);
+    world.filings.push(arNextFiling(world, '2027-03-20')!);
+    given(world);
+    const { unmount } = renderAnnualReport();
+    await statement();
+    expect(await screen.findByRole('table', { name: 'Filings' })).toBeInTheDocument();
+    expect(screen.queryByText(/differs from filing/)).not.toBeInTheDocument();
+    unmount();
+
+    arLatePosting(world);
+    given(world);
+    renderAnnualReport();
+
+    expect(await screen.findByText('The current file differs from filing 2.')).toBeInTheDocument();
+    expect(screen.queryByText(/differs from filing 1/)).not.toBeInTheDocument();
   });
 });
 
@@ -412,7 +590,7 @@ describe('AR73 in Estonian', () => {
     renderAnnualReport('et');
     await statement('Bilanss');
 
-    expect(screen.getByText(/Kontol 1700 Equipment on .* 100,00, kuid see ei lähe ühelegi reale/)).toBeInTheDocument();
+    expect(screen.getByText(/Kontol 1700 Equipment on aruandeaastal 100,00, kuid see ei lähe ühelegi reale\./)).toBeInTheDocument();
     expect(screen.getByRole('button', { name: 'Laadi alla' })).toHaveAccessibleDescription('Faili saab alla laadida, kui aruandes pole vigu.');
   });
 });

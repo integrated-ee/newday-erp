@@ -22,6 +22,9 @@ public sealed class ArModuleOptions
     /// </summary>
     public bool WithOtherDefinition { get; init; }
 
+    /// <summary>Formulas that replace those of T-AR 2020-01-01's totals, by line code (increment C: unusable definitions).</summary>
+    public IReadOnlyDictionary<string, string>? Formulas { get; init; }
+
     /// <summary>The test format refuses with <c>t.format-refused</c> (AR35).</summary>
     public bool RefuseFormat { get; init; }
 
@@ -161,6 +164,12 @@ public sealed class TestAnnualReportModule(ArModuleOptions? options = null) : IM
         };
     }
 
+    /// <summary><paramref name="definition"/> with the given totals' formulas replaced.</summary>
+    public static AnnualReportDefinition WithFormulas(AnnualReportDefinition definition, IReadOnlyDictionary<string, string> formulas) => definition with
+    {
+        Statements = [.. definition.Statements.Select(s => s with { Lines = [.. s.Lines.Select(l => formulas.TryGetValue(l.Code, out var formula) ? l with { Formula = formula } : l)] })],
+    };
+
     public void Register(IModuleBuilder builder) => builder
         .Provide(AnnualReportSlots.Definitions, new Definitions(_options))
         .Provide(AnnualReportSlots.Format, new Formats(_options));
@@ -168,7 +177,8 @@ public sealed class TestAnnualReportModule(ArModuleOptions? options = null) : IM
     private sealed class Definitions(ArModuleOptions options) : IChainedProvider<AnnualReportDefinitionRequest, IReadOnlyList<AnnualReportDefinition>>
     {
         public IReadOnlyList<AnnualReportDefinition> Provide(AnnualReportDefinitionRequest request, IReadOnlyList<AnnualReportDefinition> previous, IReadContext reads) =>
-            options.OnlyVersion2027 ? [.. previous, Definition2027()]
+            options.Formulas is { } formulas ? [.. previous, WithFormulas(Definition2020(), formulas)]
+            : options.OnlyVersion2027 ? [.. previous, Definition2027()]
             : options.WithOtherDefinition ? [.. previous, Definition2020(options.ResultMember), OtherDefinition()]
             : options.WithVersion2027
                 ? [.. previous, Definition2020(options.ResultMember), Definition2027()]

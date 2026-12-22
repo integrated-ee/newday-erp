@@ -2,7 +2,7 @@ import { fireEvent, screen, waitFor, within } from '@testing-library/react';
 import type { AuthUser } from '../auth/auth';
 import type { Session } from '../shell/session';
 import { AR40, AR_FILE_NAME, AR_ON, arFile, arGivens, arLatePosting, arNextFiling, arUnmapped, type ArWorld } from '../test/annualReportFixtures';
-import { annualReportClient, FILER_SCOPES, renderAnnualReport, sessionWith } from '../test/annualReportPages';
+import { annualReportClient, FILER_SCOPES, NOT_DOWNLOADED, renderAnnualReport, sessionWith, UPLOADED } from '../test/annualReportPages';
 import { blobText, captureDownloads, rowOf, rowTexts, userWith } from '../test/vatReturnPages';
 
 // docs/specs/annual-report.md section 7 (#89): what the page does beyond the scenarios' main flow: the files as filed
@@ -70,6 +70,8 @@ describe('no answer', () => {
     await screen.findByRole('table', { name: 'Balance sheet' });
     await user.click(screen.getByRole('button', { name: 'Record filing' }));
     const dialog = await screen.findByRole('dialog', { name: 'Record the filing?' });
+    expect(await within(dialog).findByText(NOT_DOWNLOADED)).toBeInTheDocument();
+    await user.click(within(dialog).getByRole('checkbox', { name: UPLOADED }));
 
     await user.click(within(dialog).getByRole('button', { name: 'Record' }));
     expect(await within(dialog).findByText(/Sending again is safe/)).toBeInTheDocument();
@@ -91,6 +93,8 @@ describe('no answer', () => {
     await screen.findByRole('table', { name: 'Balance sheet' });
     await user.click(screen.getByRole('button', { name: 'Record filing' }));
     const dialog = await screen.findByRole('dialog', { name: 'Record the filing?' });
+    expect(await within(dialog).findByText(NOT_DOWNLOADED)).toBeInTheDocument();
+    await user.click(within(dialog).getByRole('checkbox', { name: UPLOADED }));
     await user.click(within(dialog).getByRole('button', { name: 'Record' }));
     await within(dialog).findByText(/Sending again is safe/);
 
