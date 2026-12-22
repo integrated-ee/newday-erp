@@ -584,11 +584,13 @@ average items (a standard item cuts every loop through it); its key is the lowes
   (marks null), it reads from version 1 and notice 1.
 - **Footprints** (MF331–MF341, measured with the in-memory kernel). MF264's history (2,506 valued lines) settles in
   three pages of 2,003, 2,004 and 1,155 names with the product's budget (was one run of 5,069), and the December close
-  touches 86 names (was 5,098), reading the line rows of GR-50 only; with twenty issue documents instead of five the
-  close grows by the 15 more movement rows only. MF341 (the same 2,500 issues as single-line documents, a limit
-  scenario) has a base of about 2,540 names, so its budget is the 500 floor: eleven pages of about 3,040 names and a
-  close of 2,581. A change on a sale's line (an outbound line with a party) also writes the `inventory.cogs-adjustment` record
-  that `cogs.adjustments` lists, as the costing worker's forwarded shares do (E78). The settlement emits `cost.cycle-settled` (with `Equations`, the text of each stream's and cycle output's
+  touches 391 names (5,098 before #788), reading the line rows of GR-50 only: 256 of them are Inventory's rows of the last
+  movements ([ADR 0064](../../adr/0064-cost-pending-close-rows.md)), and the other 135 have a limit of 150 (MF333). With twenty
+  issue documents instead of five the close grows by the 15 more movement rows only. MF341 (the same 2,500 issues as
+  single-line documents, a limit scenario) has a base of about 2,540 names, so its budget is the 500 floor: eleven pages of
+  about 3,040 names and a close of 2,581 (measured with #788). A change on a sale's line (an outbound line with a party)
+  also writes the `inventory.cogs-adjustment` record that `cogs.adjustments` lists, as the costing worker's forwarded shares
+  do (E78). The settlement emits `cost.cycle-settled` (with `Equations`, the text of each stream's and cycle output's
   equation, for explain) on `inventory.cost-cycle-log`, saves `cost-cycle`, `cost-cycle-stream` and
   `inventory.cost-cycle-line` (the cumulative change per stock line), emits Inventory's `cost.applied` with no lines and
   a `PoolRevaluation` on each member stream (built by Inventory's `CycleCostEvents.PoolRevaluation`), and sends the cycle orders notices with source `cycle:{key}:{period}`
