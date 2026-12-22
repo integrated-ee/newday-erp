@@ -101,8 +101,16 @@ async function edit({ user }: Opened, text: string) {
   await settle();
 }
 
+/** Presses a button of the form and waits until the form has its answer (the button is on again, or gone). */
 async function press({ user }: Opened, name: string) {
   await user.click(await screen.findByRole('button', { name }));
+  await waitFor(
+    () => {
+      const button = screen.queryByRole('button', { name });
+      if (button) expect(button).toBeEnabled();
+    },
+    { timeout: 4000 },
+  );
   await settle();
 }
 

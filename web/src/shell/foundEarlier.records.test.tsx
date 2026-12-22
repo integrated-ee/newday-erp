@@ -67,6 +67,17 @@ function open(path: string, client: Client) {
 }
 
 const settle = () => act(() => new Promise<void>((r) => setTimeout(r, 60)));
+/** Waits as long as a loaded machine may need: each step below runs a lookup, a simulation and a read. */
+const patiently = { timeout: 4000 };
+const NO_ANSWER = /No answer from the server, so the result is unknown/;
+/** Waits until the form has the answer to a press of `name` (the button is on again, or the form is gone). */
+async function answered(name: string) {
+  await waitFor(() => {
+    const button = screen.queryByRole('button', { name });
+    if (button) expect(button).toBeEnabled();
+  }, patiently);
+  await settle();
+}
 const sentField = (client: Client, field: string) => client.execute.mock.calls.map(([, p]) => (p as Record<string, unknown>)[field]);
 
 describe('#812 a corrected change after a lost answer whose send was committed (third review of #871)', () => {
@@ -108,17 +119,18 @@ describe('#812 a corrected change after a lost answer whose send was committed (
     };
     const save = async () => {
       await user.click(await screen.findByRole('button', { name: label(UPDATE_CUSTOMER) }));
-      await settle();
+      await answered(label(UPDATE_CUSTOMER));
     };
     await rename('Acme');
     server.loseNextAnswer();
     await save();
+    await screen.findByText(NO_ANSWER, {}, patiently);
     await rename('Acme Holding');
 
     await save();
 
+    const notice = await screen.findByText('What you sent before was saved. Your changes since then were not.', {}, patiently);
     expect(sentField(client, 'name'), 'the correction is not sent with the old version').toEqual(['Acme']);
-    const notice = await screen.findByText('What you sent before was saved. Your changes since then were not.');
     expect(notice).toHaveTextContent(
       'What you sent before was saved. Your changes since then were not. They are still on the form, with the record as it is now: send it again to save them.',
     );
@@ -128,9 +140,9 @@ describe('#812 a corrected change after a lost answer whose send was committed (
 
     await save();
 
+    await waitFor(() => expect(router.state.location.pathname).toBe('/records/customer/cust-1'), patiently);
     expect(sentField(client, 'name')).toEqual(['Acme', 'Acme Holding']);
     expect(sentField(client, 'expectedVersion')).toEqual([1, 2]);
-    await waitFor(() => expect(router.state.location.pathname).toBe('/records/customer/cust-1'));
     expect(name).toBe('Acme Holding');
     expect(screen.getByLabelText('Landed')).toHaveTextContent('"en":"Saved"');
   });
@@ -165,18 +177,19 @@ describe('#812 a corrected change after a lost answer whose send was committed (
     };
     const postIt = async () => {
       await user.click(await screen.findByRole('button', { name: label(POST) }));
-      await settle();
+      await answered(label(POST));
     };
     await price('100');
     server.loseNextAnswer();
     await postIt();
+    await screen.findByText(NO_ANSWER, {}, patiently);
     await price('120');
 
     await postIt();
 
+    const notice = await screen.findByText(/What you sent before was posted as SI-1\. Your changes since then were not\./, {}, patiently);
     const prices = () => client.execute.mock.calls.map(([, p]) => String(((p as Record<string, unknown>).lines as Record<string, unknown>[])[0]!.unitPrice));
     expect(prices(), 'only the first price was posted').toEqual(['100']);
-    const notice = await screen.findByText(/What you sent before was posted as SI-1\. Your changes since then were not\./);
     expect(screen.getAllByLabelText(/^Unit price/)[0]).toHaveValue('120.00');
     expect(router.state.location.pathname).toBe('/views/sales.invoice');
 
@@ -188,7 +201,7 @@ describe('#812 a corrected change after a lost answer whose send was committed (
     expect(screen.getAllByLabelText(/^Unit price/)[0]).toHaveValue('120.00');
     await user.click(within(notice).getByRole('link', { name: 'Open SI-1' }));
     await user.click(within(await screen.findByRole('alertdialog')).getByRole('button', { name: 'Leave' }));
-    await waitFor(() => expect(router.state.location.pathname).toBe('/records/sales-invoice/SI-1'));
+    await waitFor(() => expect(router.state.location.pathname).toBe('/records/sales-invoice/SI-1'), patiently);
     expect(prices()).toEqual(['100']);
   });
 });

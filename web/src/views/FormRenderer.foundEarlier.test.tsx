@@ -53,8 +53,16 @@ async function type({ user }: Pick<Opened, 'user'>, text: string) {
   await settle();
 }
 
+/** Presses Post and waits until the form has its answer (the button is on again, or the result page shows). */
 async function press({ user }: Pick<Opened, 'user'>) {
   await user.click(screen.getByRole('button', { name: 'Post it' }));
+  await waitFor(
+    () => {
+      const button = screen.queryByRole('button', { name: 'Post it' });
+      if (button) expect(button).toBeEnabled();
+    },
+    { timeout: 4000 },
+  );
   await settle();
 }
 

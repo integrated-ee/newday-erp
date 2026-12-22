@@ -83,8 +83,8 @@ type Client = ReturnType<typeof fakeClient>;
 
 async function post(user: User, client: Client, button: string, executes: number) {
   await user.click(screen.getByRole('button', { name: button }));
-  await waitFor(() => expect(client.execute).toHaveBeenCalledTimes(executes));
-  await screen.findByRole('button', { name: button });
+  await waitFor(() => expect(client.execute).toHaveBeenCalledTimes(executes), { timeout: 4000 });
+  await screen.findByRole('button', { name: button }, { timeout: 4000 });
 }
 
 async function twoHoursOnAssembly(user: User) {
