@@ -14,7 +14,7 @@ public static class McpReadTools
 {
     /// <summary>The generic read tools in decision 3's table order and the fixed tool <c>describe_read</c> after them.</summary>
     public static readonly string[] Generic =
-        ["list_companies", "get_queue", "query", "get_record", "lookup", "get_principal", "get_history", "search", "describe_read"];
+        ["list_companies", "get_queue", "query", "get_record", "lookup", "get_principal", "get_history", "search", "get_approval", "describe_read"];
 
     /// <summary>The company-scoped ones: everything but <c>list_companies</c>, listed only when the read check passes.</summary>
     public static readonly string[] CompanyScoped = [.. Generic.Skip(1)];
@@ -41,13 +41,14 @@ public sealed class McpReadRouteDeclarationTests
         { 5, "GET", "/principals/{id}", "get_principal", typeof(PrincipalReadInput) },
         { 6, "GET", "/history/{category}/{key}", "get_history", typeof(HistoryReadInput) },
         { 7, "GET", "/search", "search", typeof(SearchReadInput) }, // docs/specs/global-search.md (#122)
+        { 8, "GET", "/approvals/{approvalId}", "get_approval", typeof(ApprovalReadInput) }, // docs/specs/approval-review-card.md (#116)
     };
 
     [Fact]
-    public void Decision_3_ReadRoutes_All_is_the_eight_routes_in_the_table_order()
+    public void Decision_3_ReadRoutes_All_is_the_routes_in_the_table_order_and_the_later_specs_after_them()
     {
         Assert.Equal(
-            ["list_companies", "get_queue", "query", "get_record", "lookup", "get_principal", "get_history", "search"],
+            ["list_companies", "get_queue", "query", "get_record", "lookup", "get_principal", "get_history", "search", "get_approval"],
             ReadRoutes.All.Select(r => r.ToolName).ToArray());
     }
 
@@ -67,7 +68,7 @@ public sealed class McpReadRouteDeclarationTests
     public void Decision_3_the_paths_are_the_read_surfaces_paths_so_REST_clients_see_no_change()
     {
         Assert.Equal(
-            [ReadPaths.Companies, ReadPaths.Queue, ReadPaths.Query, ReadPaths.Record, ReadPaths.Lookup, ReadPaths.Principal, ContractEndpoints.HistoryPath, "/search"],
+            [ReadPaths.Companies, ReadPaths.Queue, ReadPaths.Query, ReadPaths.Record, ReadPaths.Lookup, ReadPaths.Principal, ContractEndpoints.HistoryPath, "/search", "/approvals/{approvalId}"],
             ReadRoutes.All.Select(r => r.Path).ToArray());
     }
 
@@ -106,6 +107,7 @@ public sealed class McpReadRouteDeclarationTests
     [InlineData(typeof(PrincipalReadInput), new[] { "id" })]
     [InlineData(typeof(HistoryReadInput), new[] { "category", "key" })]
     [InlineData(typeof(SearchReadInput), new[] { "q", "types", "limit" })]
+    [InlineData(typeof(ApprovalReadInput), new[] { "approvalId" })]
     [InlineData(typeof(DescribeReadInput), new[] { "kind", "name" })]
     public void Decision_3_each_input_record_has_exactly_the_tables_members(Type record, string[] members) =>
         Assert.Equal(members, McpReadTools.Members(record));
@@ -278,6 +280,7 @@ public sealed class McpReadToolGenerationTests
     [InlineData("get_principal")]
     [InlineData("get_history")]
     [InlineData("search")]
+    [InlineData("get_approval")]
     [InlineData("describe_read")]
     public void MP2_each_generic_read_tool_is_read_only_not_destructive_idempotent_closed_world_and_provider_safe_unchanged(string name)
     {
@@ -311,6 +314,7 @@ public sealed class McpReadToolGenerationTests
     [InlineData("get_principal", new[] { "id" }, new[] { "id" })]
     [InlineData("get_history", new[] { "category", "key" }, new[] { "category", "key" })]
     [InlineData("search", new[] { "q", "types", "limit" }, new[] { "q" })]
+    [InlineData("get_approval", new[] { "approvalId" }, new[] { "approvalId" })]
     [InlineData("describe_read", new[] { "kind", "name" }, new[] { "kind", "name" })]
     public void Decision_3_the_other_tools_take_their_records_members(string name, string[] properties, string[] required)
     {

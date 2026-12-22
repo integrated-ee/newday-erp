@@ -195,12 +195,30 @@ public sealed class ManufacturingHarness
     /// <summary>Executes one command that must be refused; checks the refusal wrote nothing and drew no number.</summary>
     public ExecutionResult Refuse(Command command, CommandContext? context = null) => ManufacturingTestData.Refuse(Kernel, command, context);
 
+    /// <summary>
+    /// The most events the workers' own commits may add in one <see cref="Quiesce"/>, <see cref="RestPerWaiting"/> more for
+    /// each event that waited when it began. Past it the workers do not come to rest (#910): the harness fails there instead
+    /// of running on.
+    /// </summary>
+    public const int RestBound = 400;
+
+    /// <summary>See <see cref="RestBound"/>.</summary>
+    public const int RestPerWaiting = 20;
+
     /// <summary>Delivers every undelivered event to each running worker, in log order, until none is left.</summary>
     public void Quiesce()
     {
+        var before = Kernel.Log.Count;
+        var bound = RestBound + (RestPerWaiting * (before - Math.Min(CostingStopped ? before : _costingDelivered, ProductionStopped ? before : _productionDelivered)));
         var progress = true;
         while (progress)
         {
+            if (Kernel.Log.Count - before > bound)
+            {
+                var last = string.Join(", ", Kernel.Log.Skip(Kernel.Log.Count - 6).Select(e => $"{e.Event.GetType().Name} {e.Stream}"));
+                throw new Xunit.Sdk.XunitException($"The costing workers do not come to rest (#910): they added more than {bound} events. The last: {last}.");
+            }
+
             progress = false;
             if (!CostingStopped && _costingDelivered < Kernel.Log.Count)
             {
