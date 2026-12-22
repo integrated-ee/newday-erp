@@ -283,7 +283,7 @@ public sealed class ReviewFindingsTests
             },
             iter: 40,
             threads: 1,
-            print: sample => Json(sample));
+            print: sample => Print(sample));
 
         Assert.True(corrections > 0, "The generator never produced a nonzero C correction; widen it.");
     }
