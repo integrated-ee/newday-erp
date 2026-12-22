@@ -399,7 +399,8 @@ its owner can hold.
 
 **Subscriber leases** (`SubscriberLease.AcquireAsync`): `pg_try_advisory_lock` keyed by the first 8 bytes of
 SHA-256(`newday.subscriber:{name}`) on a dedicated connection, polled until free; disposing (or losing the connection)
-releases it. Used by modules' workers: documents rendering, email, inbox hand-on, e-invoicing, tax filing.
+releases it. Used by modules' workers: inventory and production costing, the number-series index, documents rendering, email,
+inbox hand-on, e-invoicing, tax filing.
 `SubscriberLease.TryAcquireAsync` (#84) takes the same kind of lock without waiting, or answers null while another instance
 holds it; the e-invoicing module's register sync uses it.
 

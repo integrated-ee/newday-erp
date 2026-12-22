@@ -338,7 +338,7 @@ log cannot be read, such as "run the migration first".
 | Polling any listing in any order records each number once | `EInvoicingPropertyTests.Polling_any_listing_in_any_order_records_each_number_once`, `DuplicatePropertyTests` |
 | Retrying the whole outbound flow from the log changes nothing | `EInvoicingPropertyTests.Retrying_the_whole_outbound_flow_from_the_log_changes_nothing` |
 | Auto-send decided at posting | `AutoSendAtPostingTests` (N104–N111) |
-| No automatic send is lost and nothing blocks: for any history of postings, outages, syncs, hand sends, crashes and restarts a marked posting ends as requested, as no receiver or as a refusal, or it has a row; nothing waits longer than 24 hours, one pause and one round, unless the channel has answered; no document is sent twice; an unreachable channel is left alone for a minute | `SendWaitPropertyTests.No_automatic_send_is_lost_and_nothing_blocks` (with and without a register), `SendWaitTests` (ES20–ES29h) |
+| No automatic send is lost and nothing blocks: for any history of postings, outages, syncs, hand sends, crashes and restarts a marked posting ends as requested, as no receiver or as a refusal, or it has a row; nothing waits longer than 24 hours, one pause and one round, unless the channel has answered; no document reaches the buyer twice, for a repeated call has the same key; an unreachable channel is left alone for a minute | `SendWaitPropertyTests.No_automatic_send_is_lost_and_nothing_blocks` (with and without a register), `SendWaitTests` (ES20–ES29h) |
 | A row never goes to another environment than it was made for, and no delivery is asked about in another one | `SendReviewTests` (ES29k, ES29k1) |
 | Only the instance that has the lease calls: after its connection was cut nothing is called until it has the lease again, and two servers send every document in one call | `EInvoiceChannelSeamHostTests` (ES29l, ES29l1), `SubscriberLeaseTests` (ES29l2) |
 | A document whose answer was lost or not recorded reaches the buyer once, on a channel that recognises the key, and is never called unsent; neither a hanging call, nor a missing event, nor a clock that was set back keeps one for ever | `SendReviewTests` (ES29m, ES29p–ES29s), `SendOpenPointTests` (ES29p2, ES29q1, ES29s1, ES29s2) |
@@ -423,8 +423,9 @@ A `kernel.locks-exhausted` answer ([period close](../../specs/slice-4/period-clo
 worker (`EInvoiceOutboundWorker.AutoSendAsync`) throws `TransientResultException` when `e-invoice.send` or the
 `e-invoice.record-auto-send-refusal` that would follow it gets such an answer: no `EInvoiceAutoSendRefused`, the document
 is not Refused, and `EInvoiceRetries` delivers the posting again (counted as an attempt, as a kernel conflict is); the
-redelivery sends under the same derived id. The other workers already throw on any unexpected refusal (recording a
-send, receiving an inbound message, recording a duplicate) or record nothing (delivery status), so they need no change.
+redelivery sends under the same derived id. An operator's answer to a send that gets it is recorded at a later try ("Sends
+that wait"). The other workers already throw on any unexpected refusal (receiving an inbound message, recording a duplicate)
+or record nothing (delivery status), so they need no change.
 
 ## Known limits and follow-ups
 
@@ -433,7 +434,8 @@ send, receiving an inbound message, recording a duplicate) or record nothing (de
   e-invoice-channel-seams, amendment). No Peppol access point: Peppol UBL is parsed and serialized but not sent.
 - Where a register's copy stands and what waits is in the tables and the log; no screen or query shows it. Received messages
   do not show the channel's own message id and environment yet (next increment of #84).
-- The pause after an unreachable answer is per server process, in memory; only one instance sends at a time.
+- The pause after an unreachable answer is per server process, in memory: an instance that takes the lease over may call the
+  channel before the minute is over.
 - Receiving has no time limit yet: a fetch that hangs holds the poll cycle, which also reads the receiver lists (the mailbox
   increment of #84). Asking for deliveries costs at most 3 minutes per company and cycle when the operator hangs, and a
   receiver list that does not come 10 minutes.
