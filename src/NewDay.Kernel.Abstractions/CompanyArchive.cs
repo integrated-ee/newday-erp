@@ -180,8 +180,8 @@ public static class CompanyArchiveErrorCodes
     /// Someone other than a person signed in now unarchives a company: the kernel's refusal of <c>company.unarchive</c>
     /// (<see cref="RequiresSignedInPersonAttribute"/>, #859). No field; rule <c>person-required</c>; no args.
     /// </summary>
-    [Text("en", "Only a person can unarchive a company.")]
-    [Text("et", "Ettevõtet saab arhiivist taastada ainult inimene.")]
+    [Text("en", "Only a person who is signed in can unarchive a company.")]
+    [Text("et", "Ettevõtet saab arhiivist taastada ainult sisse loginud inimene.")]
     [NextStep("en", "Ask a person with the company setup role to do it.")]
     [NextStep("et", "Palu seda teha ettevõtte seadistamise rolliga inimesel.")]
     public const string UnarchiveNeedsPerson = "company.unarchive-needs-person";

@@ -1,5 +1,5 @@
 {
-  "version": "sha256:3ba92b5aae6b5ee8",
+  "version": "sha256:1446c39d37d96c48",
   "languages": [
     "en",
     "et"
@@ -139325,8 +139325,8 @@
       },
       "company.unarchive-needs-person": {
         "message": {
-          "en": "Only a person can unarchive a company.",
-          "et": "Ettevõtet saab arhiivist taastada ainult inimene."
+          "en": "Only a person who is signed in can unarchive a company.",
+          "et": "Ettevõtet saab arhiivist taastada ainult sisse loginud inimene."
         },
         "nextStep": {
           "en": "Ask a person with the company setup role to do it.",
