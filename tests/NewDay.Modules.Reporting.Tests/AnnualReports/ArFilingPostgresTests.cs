@@ -25,7 +25,7 @@ public sealed class ArFilingPostgresTests(ReportingPostgres postgres) : IClassFi
     }
 
     private static Task<ExecutionResult> FileAsync(PostgresKernel kernel, Command command) =>
-        kernel.ExecuteAsync(TestContexts.Default, CommandPlan.Of(command), Ct);
+        kernel.ExecuteAsync(DefaultContext, CommandPlan.Of(command), Ct);
 
     private static ReadScope ScopeOf(PostgresKernel kernel) =>
         new(Tenant, Company, kernel, kernel.ReadModels, new ExplainService(kernel.Catalog, kernel))
@@ -67,7 +67,7 @@ public sealed class ArFilingPostgresTests(ReportingPostgres postgres) : IClassFi
         await using var kernel = await SeededAsync();
         var file = await CurrentAsync(kernel);
         var command = FilingOf(file.Sha256);
-        var simulated = await kernel.SimulateAsync(TestContexts.Default, CommandPlan.Of(command), Ct);
+        var simulated = await kernel.SimulateAsync(DefaultContext, CommandPlan.Of(command), Ct);
         Assert.Empty(await FilingsAsync(kernel));
 
         var first = Filed(await FileAsync(kernel, command));

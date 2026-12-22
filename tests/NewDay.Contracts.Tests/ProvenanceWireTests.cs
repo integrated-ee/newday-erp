@@ -263,4 +263,120 @@ public sealed class ProvenanceWireTests
         Assert.False(committed.IsError ?? false, McpTestClient.Text(committed));
         Assert.Equal(log + 1, inner.Log.Count);
     }
+
+    /// <summary>A valid <c>pd1:</c> value: PD6's first pinned vector (PersonalDataCipherTests).</summary>
+    private const string SealedPd1 = "pd1:m:FEz6j3oOJgCWHB-e6MXi64q2QSjRXJiZFbSeB67N_sI";
+
+    /// <summary>A valid <c>pd2:</c> value: vector (a) of spec docs/specs/provenance-shared-key.md, PSK1.</summary>
+    private const string SealedPd2 = "pd2:dm:3fm4GjgCCqZvq2EwS6Jle4L5HT1kRTmQHc4laNKDlmSWnU26OLYcokLvJ5-u3n5KxRNCPkfM3SfyvSLSBqe_1A:6KIFg7HveK-CARQE8eDi4QwmUznMb-rPtfrLOH-299VGVv_DyhwDRP5GRrWA_AsWPRZ4mo85bcfpuYctlg_r_j2fr2Nyeaj1OmzgLswXiL4LNDI6eiinjBgBTJmhHctQ";
+
+    /// <summary>A plain reason that only starts like the new form (PSK27: accepted).</summary>
+    private const string LooksLikePd2 = "pd2: see the note";
+
+    private static void AssertSealedFormRefusal(TypedError error) =>
+        Assert.Equal(
+            (ProvenanceErrorCodes.InvalidReason, "provenance.reason", "plain-text"),
+            (error.Code, error.Field, error.Rule));
+
+    [Theory]
+    [InlineData(SealedPd1)]
+    [InlineData(SealedPd2)]
+    [InlineData("  " + SealedPd2 + "\n")]
+    public async Task PSK27_a_reason_that_has_a_sealed_form_is_refused_over_rest_in_execute_simulate_and_plans(string reason)
+    {
+        // [SCENARIO] PSK27 (spec provenance-shared-key, decision 3): a typed reason that has a sealed form is refused by the
+        // shared rule before any kernel is called, so a copied ciphertext is never opened for whoever gives it as their own.
+        // The rule judges the reason as kept (trimmed, PV4), so white space around a sealed value does not get it through.
+        var kernel = new SpyKernel(ToyKernel());
+        await using var app = await StartAsync(kernel, As(Person));
+        using var client = app.GetTestClient();
+        var plan = Payloads.Plan(Payloads.Step("toy.deposit", Payloads.Deposit(Guid.NewGuid(), "A-1", 1m)));
+        plan["provenance"] = Reason(reason);
+
+        using var executed = await PostAsync(client, "/commands/toy.deposit", WithProvenance(Payloads.Deposit(Guid.NewGuid(), "A-1", 1m), Reason(reason)));
+        using var simulated = await PostAsync(client, "/commands/toy.deposit/simulate", WithProvenance(Payloads.Deposit(Guid.NewGuid(), "A-1", 1m), Reason(reason)));
+        using var planned = await PostAsync(client, "/plans", plan);
+
+        foreach (var response in new[] { executed, simulated, planned })
+        {
+            AssertSealedFormRefusal(await RefusedAsync(response));
+        }
+
+        Assert.Empty(kernel.Calls);
+    }
+
+    [Theory]
+    [InlineData(SealedPd1)]
+    [InlineData(SealedPd2)]
+    public async Task PSK27_a_reason_that_has_a_sealed_form_is_refused_by_an_mcp_tool_and_the_simulate_tool(string reason)
+    {
+        // [SCENARIO] PSK27 on MCP: an error result with the same typed refusal; no kernel call.
+        var kernel = new SpyKernel(ToyKernel());
+        await using var app = await StartAsync(kernel, s => s.AddSingleton<ICallerContext>(FakeCallerContext.AgentForPerson()));
+        await using var mcp = await McpTestClient.ConnectAsync(app);
+        var plan = Payloads.Plan(Payloads.Step("toy_deposit", Payloads.Deposit(Guid.NewGuid(), "A-1", 5m)));
+        plan["provenance"] = Reason(reason);
+
+        var executed = await mcp.CallAsync("toy_deposit", WithProvenance(Payloads.Deposit(Guid.NewGuid(), "A-1", 40m), Reason(reason)));
+        var simulated = await mcp.CallAsync(McpToolSchema.SimulateTool, plan);
+
+        foreach (var result in new[] { executed, simulated })
+        {
+            Assert.True(result.IsError, "A reason that has a sealed form is refused: " + McpTestClient.Text(result));
+            var errors = System.Text.Json.JsonSerializer.Deserialize<TypedError[]>(McpTestClient.Structured(result)["errors"], ContractJson.Options);
+            AssertSealedFormRefusal(Assert.Single(errors ?? []));
+        }
+
+        Assert.Empty(kernel.Calls);
+    }
+
+    [Theory]
+    [InlineData(SealedPd1, ActorKind.Person)]
+    [InlineData(SealedPd2, ActorKind.Person)]
+    [InlineData(SealedPd2, ActorKind.Agent)]
+    public void PSK27_an_upload_reason_that_has_a_sealed_form_is_refused_on_the_reason_field(string reason, ActorKind kind)
+    {
+        // [SCENARIO] PSK27, the multipart reason of an upload (the host's upload tests send it over HTTP).
+        var (kept, error) = ProvenanceEnvelope.ReadUploadReason(reason, new Actor("caller-1", kind));
+
+        Assert.Null(kept);
+        Assert.NotNull(error);
+        Assert.Equal((ProvenanceErrorCodes.InvalidReason, ProvenanceEnvelope.UploadReasonField, "plain-text"), (error.Code, error.Field, error.Rule));
+    }
+
+    [Fact]
+    public async Task PSK27_a_reason_that_only_starts_like_the_new_form_reaches_the_kernel_as_written()
+    {
+        // [SCENARIO] PSK27: "pd2: see the note" is accepted, by REST, by MCP and as an upload reason; told apart by the
+        // form, never by the prefix alone (decision 3).
+        var kernel = new SpyKernel(ToyKernel());
+        await using var app = await StartAsync(kernel, As(Person));
+        using var client = app.GetTestClient();
+
+        using var executed = await PostAsync(client, "/commands/toy.deposit", WithProvenance(Payloads.Deposit(Guid.NewGuid(), "A-1", 1m), Reason(LooksLikePd2)));
+        using var simulated = await PostAsync(client, "/commands/toy.deposit/simulate", WithProvenance(Payloads.Deposit(Guid.NewGuid(), "A-1", 1m), Reason(LooksLikePd2)));
+        var (upload, uploadError) = ProvenanceEnvelope.ReadUploadReason(LooksLikePd2, new Actor("caller-1", ActorKind.Agent));
+
+        Assert.Equal(HttpStatusCode.OK, executed.StatusCode);
+        Assert.Equal(HttpStatusCode.OK, simulated.StatusCode);
+        Assert.Equal(
+            [(ExecutionMode.Execute, LooksLikePd2), (ExecutionMode.Simulate, LooksLikePd2)],
+            kernel.Calls.Select(c => (c.Mode, c.Context.Provenance?.Reason)));
+        Assert.Null(uploadError);
+        Assert.Equal(LooksLikePd2, upload);
+    }
+
+    [Fact]
+    public async Task PSK27_an_mcp_reason_that_only_starts_like_the_new_form_reaches_the_kernel_as_written()
+    {
+        // [SCENARIO] PSK27 on MCP.
+        var kernel = new SpyKernel(ToyKernel());
+        await using var app = await StartAsync(kernel, s => s.AddSingleton<ICallerContext>(FakeCallerContext.AgentForPerson()));
+        await using var mcp = await McpTestClient.ConnectAsync(app);
+
+        var executed = await mcp.CallAsync("toy_deposit", WithProvenance(Payloads.Deposit(Guid.NewGuid(), "A-1", 40m), Reason(LooksLikePd2)));
+
+        Assert.False(executed.IsError ?? false, McpTestClient.Text(executed));
+        Assert.Equal(LooksLikePd2, Assert.Single(kernel.Calls).Context.Provenance?.Reason);
+    }
 }

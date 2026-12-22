@@ -217,7 +217,7 @@ public static class TaxReturnStartSources
 
 /// <summary>
 /// Sets the first period of a return that New Day files for the company (spec vat-returns-history decisions 13 and 17).
-/// Person only; setting the effective value again emits nothing.
+/// Only a signed-in person sets it; setting the effective value again emits nothing.
 /// </summary>
 /// <param name="CommandId">The idempotency key.</param>
 /// <param name="ReturnCode">The return code.</param>
@@ -225,6 +225,7 @@ public static class TaxReturnStartSources
 [ContractName("vat.set-first-period")]
 [Label("en", "Set first VAT period")]
 [Label("et", "Määra esimene deklareerimisperiood")]
+[RequiresSignedInPerson(TaxReturnErrors.PersonRequired, "file-by-person")]
 public sealed record SetTaxFirstPeriod(
     Guid CommandId,
     [Label("en", "Return"), Label("et", "Deklaratsioon")] string ReturnCode,

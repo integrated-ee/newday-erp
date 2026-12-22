@@ -25,7 +25,27 @@ public sealed partial class PostgresKernel
         var items = new HashSet<PersonalDataItem>();
         void Add(string json, Type type, string source, string location, long? version, string contract)
         {
-            foreach (var text in PersonalDataInventory.Texts(JsonNode.Parse(json), type))
+            if (!PersonalDataInventory.Holds(type))
+            {
+                return;
+            }
+
+            var texts = new List<PersonalText>();
+            var shared = new List<SharedPersonalText>();
+            PersonalDataInventory.Walk(
+                JsonNode.Parse(json),
+                type,
+                text =>
+                {
+                    texts.Add(text);
+                    return null;
+                },
+                text =>
+                {
+                    shared.Add(text);
+                    return null;
+                });
+            foreach (var text in texts)
             {
                 if (!wanted.Contains(text.Subject) || text.Value == ErasedPersonalData.Placeholder)
                 {
@@ -36,6 +56,29 @@ public sealed partial class PostgresKernel
                 if (opened != ErasedPersonalData.Placeholder)
                 {
                     items.Add(new PersonalDataItem(text.Subject, source, location, version, contract, text.Path, opened, restricted));
+                }
+            }
+
+            // A provenance text of several people (spec provenance-shared-key decision 10): listed for each exported person
+            // it is sealed for when everyone's share opens; a restricted person's only with restricted data and when that
+            // person is exported too; marked restricted when any of its people is.
+            foreach (var text in shared)
+            {
+                var exported = text.People.Where(p => wanted.Contains(p.Subject)).Select(p => p.Subject).Distinct().ToArray();
+                if (exported.Length == 0)
+                {
+                    continue;
+                }
+
+                var opened = keyring.OpenShared(text, includeRestricted ? wanted : null, out var restricted);
+                if (opened == ErasedPersonalData.Placeholder)
+                {
+                    continue;
+                }
+
+                foreach (var subject in exported)
+                {
+                    items.Add(new PersonalDataItem(subject, source, location, version, contract, text.Path, opened, restricted));
                 }
             }
         }
@@ -196,15 +239,31 @@ public sealed partial class PostgresKernel
     /// <param name="Reapplied">The keys a reapplied erasure shreds (not logged again).</param>
     private sealed record PersonalWrites(IReadOnlyList<NpgsqlBatchCommand> Commands, bool Erases, IReadOnlyList<(PersonalDataSubject Subject, PersonalDataKeyKind Key)> Reapplied);
 
-    /// <summary>The keys the commit seals with: of every personal text in its commands, events, records and states.</summary>
-    private static IEnumerable<(PersonalDataSubject Subject, PersonalDataKeyKind Kind)> SealingKeys(PlanOutcome decided, IEnumerable<(StreamId Stream, long Version, object? State)> rows) =>
+    /// <summary>
+    /// The keys the commit seals with: of every personal text in its commands, events, records and states, and of everybody
+    /// the provenance of a step that has a reason or a label is sealed for (spec provenance-shared-key decision 13: one
+    /// call creates them all; a step without a text creates no key for it).
+    /// </summary>
+    private static IEnumerable<(PersonalDataSubject Subject, PersonalDataKeyKind Kind)> SealingKeys(
+        CommandContext context, PlanOutcome decided, IEnumerable<(StreamId Stream, long Version, object? State)> rows) =>
         decided.Steps.SelectMany(s => PersonalDataInventory.Texts(s.Command)
                 .Concat(s.Events.SelectMany(e => PersonalDataInventory.Texts(e.Event)))
                 .Concat(s.Records.SelectMany(r => PersonalDataInventory.Texts(r.State))))
             .Concat(rows.SelectMany(r => PersonalDataInventory.Texts(r.State)))
             .Where(t => t.Value != ErasedPersonalData.Placeholder)
             .Select(t => (t.Subject, t.Key))
+            .Concat(decided.Steps
+                .Where(s => HasText(AuditTrail.ProvenanceOf(context, s, decided.Origins)))
+                .SelectMany(s => ProvenanceSealing.SealsOf(s))
+                .Select(seal => (Subject: PersonalDataLedgers.Parse(seal.Subject), seal.Key))
+                .Where(k => k.Subject is not null)
+                .Select(k => (k.Subject!.Value, k.Key)))
             .Distinct();
+
+    /// <summary>True when a provenance has a reason or a label to seal (not <c>[erased]</c>).</summary>
+    private static bool HasText(Provenance provenance) =>
+        provenance.Reason is { } reason && reason != ErasedPersonalData.Placeholder
+        || provenance.Sources.Any(s => s.Label is { } label && label != ErasedPersonalData.Placeholder);
 
     /// <summary>
     /// The erasure log head to record with this commit when the database has none yet (the tenant's first commit writes the

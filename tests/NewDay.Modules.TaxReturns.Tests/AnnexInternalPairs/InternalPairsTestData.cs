@@ -131,7 +131,7 @@ public static class InternalPairsTestData
         var log = kernel.Log.Count;
         var states = StatesJson(kernel);
 
-        var simulated = kernel.Simulate(TestContexts.Default, CommandPlan.Of(command));
+        var simulated = kernel.Simulate(DefaultContext, CommandPlan.Of(command));
         var executed = Try(kernel, command);
 
         Assert.False(executed.Committed, $"{ContractNameAttribute.Of(command.GetType())} must be refused {code}.");

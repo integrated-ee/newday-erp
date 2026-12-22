@@ -218,13 +218,17 @@ account; document number `YE{yyyy-MM}` (`/n` from the second close on), no entry
 `YearClosed` (result, accounts, number, close number), saves `ledger.year-end-closing`, and a sync reactor adds
 `period.close` of the last period to the plan. The close reads the balances when it runs, never a simulation's.
 
-**`year-end.reopen`** (requires a reason, its own `reason` member; person only, `year-end.person-only` for an agent).
+**`year-end.reopen`** (requires a reason, its own `reason` member; only a person signed in now: declared
+`[RequiresSignedInPerson(YearEndErrors.PersonOnly, "person-only", Field = "start")]`, so since #813 the kernel refuses
+anyone else, a schedule's run, a follow-up and an approval not asked for and approved by persons signed in, with
+`year-end.person-only`, field `start`, no args, before the handler; ADR 0063).
 Refused for a year not closed (`year-end.not-closed`), hard-closed, or when the next year is closed
 (`year-end.later-year-closed`). Emits `YearReopened`; a sync reactor adds `period.reopen` of the last period (audited
 with the reopen's reason, see Kernel) and, when the close posted an entry, the internal `year-end.reverse-closing`, which
 posts the closing entry negated on the same date (`YearClosingReversed`). After the plan nothing is pending.
 
-**`year-end.hard-close`** (requires a reason; person only; the kernel's recent sign-in, 15 minutes). Refused for a year
+**`year-end.hard-close`** (requires a reason; the kernel's recent sign-in, 15 minutes, checked first; only a person
+signed in now, declared as `year-end.reopen` is). Refused for a year
 not closed, already hard-closed, or whose previous year is not hard-closed (`year-end.previous-year-not-hard-closed`).
 Emits `YearHardClosed`. Nothing reopens the year or its periods afterwards.
 
