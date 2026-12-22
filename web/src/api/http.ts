@@ -431,13 +431,13 @@ export class HttpApiClient implements ApiClient, DocumentsClient, ReportsClient,
 
   // ---- VAT returns (spec vat-returns-web, #373; the hosted routes GET /vat/periods...) ----
 
-  /** A tax period read: the body exactly (parseJsonExact); a typed 400, 403 or 404 rejects with VatReturnsRequestError. */
+  /** A tax period read: the body exactly (parseJsonExact); a typed 400, 403, 404 or 503 rejects with VatReturnsRequestError. */
   private async vatRead<T>(path: string, adapt: (json: unknown) => T, companyId: string, signal?: AbortSignal): Promise<T> {
     const { status, json } = await this.request('GET', path, undefined, companyId, signal, true);
     if (status >= 200 && status < 300) return adapt(json);
     const raw = typeof json === 'object' && json !== null ? (json as Record<string, unknown>).errors : undefined;
     const errors = Array.isArray(raw) ? raw.map(adaptError).filter((e): e is TypedError => e !== null) : [];
-    if ((status === 400 || status === 403 || status === 404) && errors.length > 0) {
+    if ((status === 400 || status === 403 || status === 404 || status === 503) && errors.length > 0) {
       throw new VatReturnsRequestError(`GET ${path} was refused (${status}).`, status, errors);
     }
     throw new ApiError(`GET ${path} failed (${status}).`, status);

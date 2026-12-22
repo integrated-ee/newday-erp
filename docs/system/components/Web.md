@@ -160,8 +160,10 @@ Routes it reads: `/contracts`, `/views`, `/companies?includeArchived=true` (comp
 `/file`), `/annual-reports/{definition}/mapping`, `/system/modules`, `/bank/statements`, `/attachments/content`,
 `/attachments/{id}/content`, `/documents/{type}/{number}`; it posts plans to `/simulate` and `/plans`.
 
-A report read that the server refuses with typed errors (400, 403, 404, and 503 for a busy server) rejects with
-`ReportRequestError`; for a 503 it carries the seconds of the `Retry-After` header (`retryAfterSeconds`, #95).
+A report read that the server refuses with typed errors (400, 403, 404, or 503 when it is busy or cannot read) rejects
+with `ReportRequestError`, for a 503 with the seconds of the `Retry-After` header (`retryAfterSeconds`, #95). A VAT
+period read rejects with `VatReturnsRequestError` for the same statuses. The pages show the reason in the UI language;
+any other failure is *Could not load …*.
 
 **Generated route types.** `scripts/generate-contracts.mjs` (`npm run contracts:generate`) runs `openapi-typescript` on
 `contracts/openapi.json` and writes `src/api/generated/openapi.ts`, keeping only the paths that carry a route

@@ -18,6 +18,7 @@ import {
   KMD_RECONCILES_JSON,
   VD_NO_CHECKS_JSON,
 } from '../test/vatReconciliationFixtures';
+import { UNAVAILABLE, unavailableServer } from '../test/unavailableServer';
 import { KMD_URL, occurrences, PATH, reconciliation, reconciliationClient, refusal, renderReconciliation, rowWith, serverText, tableTexts } from '../test/vatReconciliationPage';
 import { captureDownloads } from '../test/vatReturnPages';
 
@@ -402,6 +403,16 @@ describe('SRG2, SRG3 the parameters', () => {
     renderReconciliation([PATH]);
 
     expect(await screen.findByRole('alert')).toHaveTextContent('Could not load the report.');
+    expect(client.vatReconciliation).not.toHaveBeenCalled();
+  });
+
+  it.each(['en', 'et'] as const)('the same when the server cannot read right now: its reason, not only that it failed (%s)', async (locale) => {
+    const client = given();
+    const server = unavailableServer();
+    client.listTaxPeriods.mockImplementation((...args) => server.listTaxPeriods(...args));
+    renderReconciliation([PATH], locale);
+
+    expect(await screen.findByRole('alert')).toHaveTextContent(UNAVAILABLE[locale]);
     expect(client.vatReconciliation).not.toHaveBeenCalled();
   });
 
