@@ -25,9 +25,11 @@ namespace NewDay.Modules.Banking;
 /// <para>
 /// An entry the row never counted can still be cleared: an app server of the previous release, still running beside
 /// this one during a rolling deploy, imports a statement without writing the counts (ADR 0023 item 7; the release order
-/// is #826). Clearing such an entry commits; its date has no count to take one off, so no count goes below one and no
-/// other count changes, and the warning undercounts that date until <c>RebuildProjectionsAsync</c> folds the row again
-/// from the log, as for every projection.
+/// is #826). Clearing such an entry commits and leaves the row no further off than it was. If its bank account has no
+/// count for its date, nothing changes. If it has one, of entries the row did count, the fold takes one off it, since
+/// counts do not tell entries apart, and that count stays one short of the open entries, as it was while the entry was
+/// open. No count goes below one and no other count changes. The warning undercounts that bank account until
+/// <c>RebuildProjectionsAsync</c> folds the row again from the log, as for every projection.
 /// </para>
 /// <para>
 /// One row, not buckets (period-close decision 19 buckets a row only where one company row would be a hot spot):

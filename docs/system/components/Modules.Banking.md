@@ -119,18 +119,21 @@ from fold to fold within the plan: an entry entering or leaving costs a binary s
 row is read and written whole once per plan, and it is small (Known limits).
 
 **An entry the row never counted.** An app server of the previous release that still runs beside this one during a
-rolling deploy (ADR 0023 item 7) imports entries without writing the counts. When such an entry is cleared here, its
-date has no count to take one off: the command commits, no count goes below one and no other count changes. The close
-then warns about fewer entries on that date than are open, until `RebuildProjectionsAsync` folds the row again from
-the log, as for every projection (`BankOpenCountsTests`, the entry the row never counted).
+rolling deploy (ADR 0023 item 7) imports entries without writing the counts. Clearing such an entry here commits and
+leaves the row no further off than it was. If its bank account has no count for its date, nothing changes
+(`BankOpenCountsTests`, the entry the row never counted). If it has one, of entries the row did count, the fold takes
+one off it, since counts do not tell entries apart, and that count stays one short of the open entries, as it was
+while the entry was open. No count goes below one and no other count changes. Until `RebuildProjectionsAsync` folds
+the row again from the log, as for every projection, the close warns about fewer entries than are open.
 
 **Upgrade (#867).** The counts have a category name of their own, `bank.open-entry-counts`, not #773's
 `bank.open-entries`. A database of that release lists `bank.open-entries` as folded, so under that name the counts
 would never be folded from the log, and its row of entries could not be read as counts. Under the new name the kernel
-folds the counts before the first command (a category not listed in `sync_projection`) and forgets `bank.open-entries`
-and its rows, which no module registers any more. No migration and no manual step. A version that adds a projection
-category must be released as #826 says: an old server that still commits after the new one built the row leaves it
-short until a rebuild.
+folds the counts on first use, before the first command or read (a category not listed in `sync_projection`), and
+forgets `bank.open-entries` and its rows, which no module registers any more. No migration and no manual step. A
+version that adds a projection category must be released as #826 says: an old server that still commits after the new
+one built the row leaves it short, and writes a `bank.open-entries` row again that only old servers read, until
+`RebuildProjectionsAsync` folds every row again as the catalog has them.
 
 List indexes (`BankReads`): `bank.entry-list` (v2; by booking date per company, status, bank account, statement; by
 amount; open entries per statement and per account), `bank.proposal-list` (open entries with a standing proposal, per
