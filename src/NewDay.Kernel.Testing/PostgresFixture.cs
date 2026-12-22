@@ -1,3 +1,4 @@
+using System.Collections.Concurrent;
 using Docker.DotNet.Models;
 using Npgsql;
 using Testcontainers.PostgreSql;
@@ -12,6 +13,10 @@ namespace NewDay.Kernel.Testing;
 /// (Testcontainers' Ryuk, or the process-exit handler): one container per test assembly instead of one per class, so a
 /// loaded laptop starts far fewer containers (#462). A fixture that needs a server of its own (its log, server-wide
 /// statistics or settings) overrides <see cref="OwnServer"/>.
+/// </para>
+/// <para>
+/// Disposing a fixture on the shared server drops the databases it created (<see cref="DropDatabasesAsync"/>), so the
+/// server holds only the databases of the fixtures still in use, not one per finished test (#782).
 /// </para>
 /// <para>
 /// Framework neutral. With xUnit v3, derive a fixture and add the interface:
@@ -39,12 +44,13 @@ public class PostgresFixture : IAsyncDisposable
     /// <summary>
     /// Size of the container's <c>/dev/shm</c>, where PostgreSQL keeps its dynamic shared memory (Docker's default is
     /// 64 MB). Since PostgreSQL 15 the cumulative statistics live there: an entry per table and index of every database,
-    /// in an area that grows by segments of doubling size and never shrinks. The shared server
-    /// keeps every test's database until the process ends, some 50 kB of statistics each, so a test assembly of about
-    /// 1,200 databases needed a 32 MB segment beyond the 62 MB it held, and connections failed with "could not resize
-    /// shared memory segment ... No space left on device" (53100, #780). 1 GiB is headroom, about 16 times as many
-    /// databases, not a bound: dropping each fixture's databases on dispose (forced, as pools may still be connected)
-    /// would bound it, #782. tmpfs holds only the pages PostgreSQL writes, so the limit costs nothing until it is used.
+    /// in an area that grows by segments of doubling size and never shrinks. When the shared server kept every test's
+    /// database until the process ended, some 50 kB of statistics each, a test assembly of about 1,200 databases needed a
+    /// 32 MB segment beyond the 62 MB it held, and connections failed with "could not resize shared memory segment ... No
+    /// space left on device" (53100, #780). Now a fixture drops its databases when it is disposed, and a dropped
+    /// database's entries are reused by the next ones (#782), so the area is bounded by the databases of the fixtures in
+    /// use at once; 1 GiB stays as headroom. tmpfs holds only the pages PostgreSQL writes, so the limit costs nothing
+    /// until it is used.
     /// </summary>
     public const long SharedMemoryBytes = 1L << 30;
 
@@ -59,6 +65,9 @@ public class PostgresFixture : IAsyncDisposable
     private static readonly SemaphoreSlim SharedGate = new(1, 1);
     private static PostgreSqlContainer? s_shared;
     private static (Exception Error, DateTimeOffset At)? s_sharedFailure;
+
+    // The databases CreateDatabaseAsync made, dropped by DropDatabasesAsync (tests of a class may create them in parallel).
+    private readonly ConcurrentQueue<string> _databases = new();
 
     private PostgreSqlContainer? _container;
 
@@ -286,8 +295,9 @@ public class PostgresFixture : IAsyncDisposable
                 throw;
             }
 
-            await using var command = new NpgsqlCommand($"CREATE DATABASE \"{name.Replace("\"", "\"\"", StringComparison.Ordinal)}\"", connection);
+            await using var command = new NpgsqlCommand($"CREATE DATABASE {QuotedName(name)}", connection);
             await command.ExecuteNonQueryAsync().ConfigureAwait(false);
+            _databases.Enqueue(name);
         }
 
         builder.Database = name;
@@ -316,12 +326,60 @@ public class PostgresFixture : IAsyncDisposable
         return stdout + Environment.NewLine + stderr;
     }
 
-    /// <summary>Stops and removes this fixture's own server; the shared server stays for the process's other fixtures.</summary>
+    /// <summary>
+    /// Drops every database this fixture has created so far, with <c>WITH (FORCE)</c>: the server ends the connections
+    /// still open to them, such as the idle ones of a finished test's pool. Other fixtures' databases stay. A dropped
+    /// database's cumulative statistics are freed for the next databases to reuse, so the server's statistics area stops
+    /// growing with the number of finished tests (#780, #782). Every database is tried; failures are thrown together.
+    /// </summary>
+    public async Task DropDatabasesAsync()
+    {
+        if (_container is null || _databases.IsEmpty)
+        {
+            return;
+        }
+
+        var failures = new List<Exception>();
+        var builder = new NpgsqlConnectionStringBuilder(ConnectionString) { Pooling = false };
+        await using var connection = new NpgsqlConnection(builder.ConnectionString);
+        await connection.OpenAsync().ConfigureAwait(false);
+        while (_databases.TryDequeue(out var name))
+        {
+            try
+            {
+                await using var drop = new NpgsqlCommand($"DROP DATABASE IF EXISTS {QuotedName(name)} WITH (FORCE)", connection);
+                await drop.ExecuteNonQueryAsync().ConfigureAwait(false);
+            }
+            catch (NpgsqlException e)
+            {
+                failures.Add(new InvalidOperationException($"The test database '{name}' could not be dropped (#782): {e.Message}", e));
+            }
+        }
+
+        if (failures.Count > 0)
+        {
+            throw new AggregateException(failures);
+        }
+    }
+
+    private static string QuotedName(string name) => "\"" + name.Replace("\"", "\"\"", StringComparison.Ordinal) + "\"";
+
+    /// <summary>
+    /// Stops and removes this fixture's own server (its databases go with it). On the shared server, which stays for the
+    /// process's other fixtures, drops the databases this fixture created (<see cref="DropDatabasesAsync"/>).
+    /// </summary>
     public async ValueTask DisposeAsync()
     {
-        if (_container is not null && OwnServer)
+        if (_container is not null)
         {
-            await _container.DisposeAsync().ConfigureAwait(false);
+            if (OwnServer)
+            {
+                await _container.DisposeAsync().ConfigureAwait(false);
+            }
+            else
+            {
+                await DropDatabasesAsync().ConfigureAwait(false);
+            }
         }
 
         GC.SuppressFinalize(this);

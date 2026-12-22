@@ -42,6 +42,65 @@ public sealed class PostgresSharedServerTests(Postgres postgres, OwnPostgres own
     }
 
     [Fact]
+    public async Task Disposing_a_fixture_drops_the_databases_it_created_and_ends_their_connections_but_leaves_others()
+    {
+        // #782: a fixture on the shared server drops its own databases when it is disposed (the end of its class or
+        // collection), forced, as a finished test's pool may still be connected. What that does to the server's
+        // statistics area (#780) is PostgresSharedMemoryTests'.
+        var neighbour = Name(await postgres.CreateDatabaseAsync());
+        var other = new Postgres();
+        await other.InitializeAsync();
+        string[] created = [await other.CreateDatabaseAsync(), await other.CreateDatabaseAsync(), await other.CreateDatabaseAsync()];
+        string[] names = [.. created.Select(Name)];
+        foreach (var database in created)
+        {
+            await ScalarAsync(database, "CREATE TABLE t (id int); INSERT INTO t VALUES (1); SELECT count(*) FROM t");
+        }
+
+        await using (var pooled = new NpgsqlConnection(created[0]))
+        {
+            await pooled.OpenAsync(Ct); // back to the pool on dispose, still connected on the server
+        }
+
+        await using var open = new NpgsqlConnection(new NpgsqlConnectionStringBuilder(created[1]) { Pooling = false }.ConnectionString);
+        await open.OpenAsync(Ct);
+        string[] all = [.. names.Append(neighbour).Order(StringComparer.Ordinal)];
+        Assert.Equal(all, await ExistingAsync(all));
+        Assert.NotEqual("0", await ScalarAsync(postgres.ConnectionString, Among("SELECT count(*) FROM pg_stat_activity WHERE datname", names)));
+
+        await other.DisposeAsync();
+
+        Assert.Equal(new[] { neighbour }, await ExistingAsync(all));
+        Assert.Equal("0", await ScalarAsync(postgres.ConnectionString, Among("SELECT count(*) FROM pg_stat_activity WHERE datname", names)));
+        await Assert.ThrowsAnyAsync<NpgsqlException>(async () =>
+        {
+            await using var command = new NpgsqlCommand("SELECT 1", open);
+            await command.ExecuteScalarAsync(Ct);
+        });
+        Assert.Equal("1", await ScalarAsync(new NpgsqlConnectionStringBuilder(postgres.ConnectionString) { Database = neighbour }.ConnectionString, "SELECT 1"));
+    }
+
+    private static string Name(string connectionString) => new NpgsqlConnectionStringBuilder(connectionString).Database!;
+
+    // The names are the fixture's own GUID names, so they can be written into the statement.
+    private static string Among(string select, IEnumerable<string> names) => $"{select} IN ({string.Join(", ", names.Select(n => $"'{n}'"))})";
+
+    private async Task<string[]> ExistingAsync(string[] names)
+    {
+        await using var connection = new NpgsqlConnection(new NpgsqlConnectionStringBuilder(postgres.ConnectionString) { Pooling = false }.ConnectionString);
+        await connection.OpenAsync(Ct);
+        await using var command = new NpgsqlCommand(Among("SELECT datname FROM pg_database WHERE datname", names) + " ORDER BY datname COLLATE \"C\"", connection);
+        var existing = new List<string>();
+        await using var reader = await command.ExecuteReaderAsync(Ct);
+        while (await reader.ReadAsync(Ct))
+        {
+            existing.Add(reader.GetString(0));
+        }
+
+        return [.. existing];
+    }
+
+    [Fact]
     public async Task An_own_server_fixture_has_a_server_and_log_of_its_own()
     {
         Assert.NotEqual(new NpgsqlConnectionStringBuilder(postgres.ConnectionString).Port, new NpgsqlConnectionStringBuilder(own.ConnectionString).Port);

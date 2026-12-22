@@ -107,6 +107,16 @@ Testcontainers PostgreSQL 17 server (#462):
   removed at process exit (a best-effort handler, and Testcontainers' Ryuk once the process is gone). So a test
   assembly starts one container, not one per class; tests still never share a database. A failed start is given to
   the fixtures of the next 30 s, then the next fixture tries again.
+- **Databases dropped on dispose (#782).** A fixture records the databases `CreateDatabaseAsync` made, and disposing it
+  on the shared server (the end of its class or collection) drops them with `DROP DATABASE … WITH (FORCE)`, which ends
+  the connections still open to them (a finished test's pool); other fixtures' databases stay. `DropDatabasesAsync`
+  does it on demand; it tries every database and throws the failures together. Each drop costs a checkpoint, a few
+  milliseconds on the test server (`fsync`, `full_page_writes` and `synchronous_commit` are off). So the server holds
+  the databases of the fixtures in use, not one per finished test. `NewDay.Kernel.Postgres.Tests` declares
+  `PostgresServer` as a class fixture on its `PostgreSQL` collection (`IClassFixture` on the collection definition), so
+  each of its classes, still run one at a time, drops its databases when it ends (`PostgresCollectionTests`). A fixture
+  that hands its database to something else (a host, a demo target) disposes that first, as the demo-data and identity
+  fixtures do. An own server takes its databases with it.
 - **Own server.** A fixture that overrides `OwnServer` (true) starts and removes a server of its own, e.g.
   `OwnPostgresServer` in `NewDay.Kernel.Postgres.Tests` for the personal-data tests that read the server log.
   `ServerLogAsync` returns that log (PD8, PD32: no personal data reached it) and refuses on the shared server, whose
@@ -124,12 +134,14 @@ Testcontainers PostgreSQL 17 server (#462):
   everywhere in this project.
 - **1 GB of shared memory.** Every container `StartServerAsync` starts has a 1 GB `/dev/shm` (`SharedMemoryBytes`;
   Docker's default is 64 MB), #780. Since PostgreSQL 15 the cumulative statistics live in dynamic shared memory: an
-  entry per table and index of every database, in an area that grows by segments of doubling size and never shrinks.
-  Test databases are not dropped, so the shared server holds some 50 kB of statistics per test database. At about 1,200 databases
+  entry per table and index of every database, in an area that grows by segments of doubling size and never shrinks,
+  some 50 kB per test database. When test databases were never dropped, at about 1,200 databases
   (`NewDay.Kernel.Postgres.Tests` at ~1,780 tests) the area held 62 MB and its next 32 MB segment did not fit; new
-  connections failed with 53100 "could not resize shared memory segment ... No space left on device". 1 GB holds about
-  sixteen times as many databases (headroom, not a bound: dropping each fixture's databases on dispose would bound
-  it, #782); tmpfs uses only the pages PostgreSQL writes. `PostgresSharedMemoryTests` checks the size.
+  connections failed with 53100 "could not resize shared memory segment ... No space left on device". A dropped
+  database's entries are reused by the next ones, so since #782 the area is bounded by the databases of the fixtures in
+  use at once; 1 GB stays as headroom, and tmpfs uses only the pages PostgreSQL writes. `PostgresSharedMemoryTests`
+  checks the size on the shared server and on an own one, and that rounds of databases dropped before the next round
+  leave the area no larger while kept ones grow it.
 
 With `NEWDAY_SKIP_POSTGRES_TESTS=1` no container is started and every use throws xUnit's dynamic-skip token, so fast
 local CI (`tools/local-ci.sh --fast`) skips the database tests when a change touches no PostgreSQL code.
