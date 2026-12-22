@@ -132,7 +132,8 @@ jobs:
     needs: select
     if: needs.select.outputs.count != '0'
     runs-on: ubuntu-latest
-    timeout-minutes: 60
+    # The longest, NewDay.Host.Tests, took 13 minutes on 22 Dec 2026 (build included).
+    timeout-minutes: 30
     strategy:
       fail-fast: false
       matrix:
