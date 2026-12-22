@@ -141,6 +141,10 @@ public sealed class BankEntryRulesHostTests(Postgres postgres) : IClassFixture<P
             var si1 = InvoiceNo(await SeedAsync(kernel, new global::NewDay.Modules.Sales.PostSalesInvoice(Guid.NewGuid(), BankRuleHostGivens.CustomerC, Nov5, [Line(3m, 100.00m), Line(1m, 50.00m, "Travel")])));
             var si2 = InvoiceNo(await SeedAsync(kernel, new global::NewDay.Modules.Sales.PostSalesInvoice(Guid.NewGuid(), BankRuleHostGivens.CustomerC, Nov5, [Line(1m, 100.00m)])));
             await SeedAsync(kernel, new RecordMadePayment(Guid.NewGuid(), BankRuleHostGivens.VendorV, new DateOnly(2026, 11, 20), EstonianAccounts.Bank, 1000.00m, null, null, null, null));
+
+            // BER16 and BER52 count every row the kernel writes before and after a step. The number series index writes in Demo
+            // after it was created, on a slow runner seconds later (#956), so it has run before the rig is handed out.
+            await NumberSeriesIndexWait.IndexedAsync(kernel, BankRuleHostGivens.Tenant, Demo);
             var admin = (await host.SignInWebAsync(DevTenant.Admin, AdminScopes)).RequireAccessToken();
             return new Rig(host, database, kernel, admin, si1, si2);
         }

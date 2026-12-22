@@ -226,8 +226,12 @@ public sealed class ProvenanceHostTests(Postgres postgres) : IClassFixture<Postg
     {
         // [SCENARIO] PV70 on PostgreSQL: a person reads the agent's row with its reason and sources; the record column
         // names the customer it created; the seed's rows are the system's.
-        var (host, _) = await StartAsync();
+        var (host, kernel) = await StartAsync();
         await using var __ = host;
+
+        // The newest row of the log must be the agent's. The number series index writes in Demo after StartAsync created it,
+        // on a slow runner seconds later (#956), so it has run before the agent's command.
+        await NumberSeriesIndexWait.IndexedAsync(kernel, new TenantId(DevTenant.TenantId), Demo, Aurora);
         var agentToken = (await host.SignInMcpAsync(DevTenant.Accountant, AgentScopes)).RequireAccessToken();
         await using var mcp = await ConnectMcpAsync(host, agentToken);
         var created = Guid.NewGuid();
