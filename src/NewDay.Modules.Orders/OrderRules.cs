@@ -119,6 +119,23 @@ internal static class OrderRules
             ? new Currency(c.Code, c.Decimals)
             : null;
 
+    /// <summary>
+    /// Names what creating an order reads (docs/adr/0047-prefetch-hint.md): the company, the party, the header's location
+    /// and each line's item. Codes that are not valid are left out; the order refuses them.
+    /// </summary>
+    public static void PrefetchOrder(StreamId party, string? location, IEnumerable<string?> items, IReadContext reads)
+    {
+        var company = reads.Context.Company;
+        var soon = new List<StreamId> { FinanceStreams.Company(company), party };
+        if (IsCode(location))
+        {
+            soon.Add(InventoryStreams.Location(company, location!));
+        }
+
+        soon.AddRange(items.Where(i => IsCode(i)).Distinct(StringComparer.Ordinal).Take(MaxLines).Select(i => InventoryStreams.Item(company, i!)));
+        reads.Prefetch(soon);
+    }
+
     /// <summary>The refusal of a command whose company does not exist.</summary>
     public static TypedError CompanyNotFound() => new(
         FinanceErrors.CompanyNotFound,

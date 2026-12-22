@@ -224,8 +224,8 @@ errata.
 
 ## Known limits and follow-ups
 
-- Annual report: no country definition yet (increment B of #89), so a company sees an empty list until a localization
-  offers one.
+- Annual report: the one country definition is Estonia's `EE-ANNUAL` ([Localization.EE](Localization.EE.md)); a company of
+  another country sees an empty list until a localization offers one.
 - The record `annual-report-year` is readable by every member of the company, like `tax-period`: record reads have no
   scope of their own.
 - No delete or deactivate of a report definition.

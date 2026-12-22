@@ -20,11 +20,15 @@ internal static class CostAdjustment
     /// </summary>
     public const int MaxBatchLines = 500;
 
+    /// <summary>The notices of a run read ahead; a run stops at its first change of date, so most are short.</summary>
+    private const int PrefetchedNotices = 20;
+
     /// <summary>The most takes one batch forwards a layer's revaluation to (costing part C, "Forwarding is paged").</summary>
     public const int MaxForwardTakes = 1000;
 
     public static Decision Adjust(AdjustCost c, IReadContext reads)
     {
+        Prefetch(c, reads);
         if (!InventoryRules.CompanyExists(reads))
         {
             return Decision.Refuse(InventoryRules.CompanyNotFound());
@@ -180,6 +184,49 @@ internal static class CostAdjustment
         }
 
         return Finish(company, stream, work, first.PostingDate, postings, a => work.Applied(from, end, first.PostingDate, a.EntryDate, a.No), reads, currency);
+    }
+
+    /// <summary>
+    /// Names what nearly every batch reads, known from the command alone (ADR 0047): a hint, so a wrong guess costs its bytes
+    /// and nothing else. The last one is the first line's cost movement row, which the batch's own event folds.
+    /// </summary>
+    private static void Prefetch(AdjustCost c, IReadContext reads)
+    {
+        if (!InventoryRules.IsCode(c.ItemNo) || !InventoryRules.IsCode(c.LocationCode))
+        {
+            return;
+        }
+
+        var company = reads.Context.Company;
+        var target = InventoryM2Streams.StockTarget(c.ItemNo, c.LocationCode);
+        var soon = new List<StreamId>
+        {
+            FinanceStreams.Company(company),
+            InventoryStreams.Item(company, c.ItemNo),
+            InventoryStreams.Location(company, c.LocationCode),
+            InventoryStreams.Cost(company, c.ItemNo, c.LocationCode),
+            InventoryM2Streams.CostInbox(company, target),
+            Periods.Calendar(company),
+        };
+        if (c.Sources is { } run)
+        {
+            for (var n = run.FromNotice; n <= run.ToNotice && n < run.FromNotice + PrefetchedNotices; n++)
+            {
+                soon.Add(InventoryM2Streams.CostNotice(company, target, n));
+            }
+        }
+        else if (c.FromVersion is { } from)
+        {
+            soon.Add(InventoryStreams.Movement(company, c.ItemNo, c.LocationCode, from));
+            soon.Add(InventoryStreams.CostMovement(company, c.ItemNo, c.LocationCode, from, 1));
+            if (c.ToVersion is { } to && to > from)
+            {
+                soon.Add(InventoryStreams.Movement(company, c.ItemNo, c.LocationCode, from + 1));
+                soon.Add(InventoryStreams.Movement(company, c.ItemNo, c.LocationCode, to));
+            }
+        }
+
+        reads.Prefetch(soon);
     }
 
     /// <summary>A notice run: each notice line revalues its layer (R) and the change is forwarded to the layer's takes.</summary>

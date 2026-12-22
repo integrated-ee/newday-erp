@@ -58,6 +58,7 @@ internal static class BankStatementHandlers
         var decision = Decision.Emit(
             BankStreams.Statement(reads.Context.Company, account.Code, c.StatementId),
             new BankStatementImported(account.Code, c.StatementId, account.Iban, account.Currency, c.FromDate, c.ToDate, c.OpeningBalance, c.ClosingBalance, credits, debits, lines.Count, contentHash));
+        BankProposalFacts.Prefetch(account.Code, lines, reads);
         for (var i = 0; i < lines.Count; i++)
         {
             var line = lines[i];

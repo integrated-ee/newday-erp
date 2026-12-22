@@ -23,6 +23,7 @@ internal static class PurchaseOrderHandlers
 
         var company = reads.Context.Company;
         var errors = new List<TypedError>();
+        OrderRules.PrefetchOrder(PurchaseStreams.Vendor(company, c.VendorId), c.LocationCode, (c.Lines ?? []).Select(l => l?.ItemNo), reads);
         OrderRules.Vendor(company, c.VendorId, "vendorId", reads, errors);
         var currency = string.IsNullOrWhiteSpace(c.Currency) ? accounting.Code : c.Currency.Trim();
         var decimals = OrderRules.CurrencyDecimals(company, currency, accounting, reads);

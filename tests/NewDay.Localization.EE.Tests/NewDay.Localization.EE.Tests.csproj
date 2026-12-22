@@ -4,6 +4,8 @@
     <ProjectReference Include="..\..\src\NewDay.Kernel.Testing\NewDay.Kernel.Testing.csproj" />
     <ProjectReference Include="..\..\src\NewDay.Modules.Documents\NewDay.Modules.Documents.csproj" />
     <ProjectReference Include="..\..\src\NewDay.Modules.Finance\NewDay.Modules.Finance.csproj" />
+    <!-- docs/specs/annual-report.md section 6 (#89, increment B): EE-ANNUAL over the reporting module's reads. -->
+    <ProjectReference Include="..\..\src\NewDay.Modules.Reporting\NewDay.Modules.Reporting.csproj" />
     <ProjectReference Include="..\..\src\NewDay.Modules.Sales\NewDay.Modules.Sales.csproj" />
     <ProjectReference Include="..\..\src\NewDay.Localization.EU\NewDay.Localization.EU.csproj" />
     <ProjectReference Include="..\..\src\NewDay.Localization.EE\NewDay.Localization.EE.csproj" />
@@ -12,6 +14,13 @@
   <ItemGroup>
     <!-- "The same final state" of the auto pack update spec (#505), shared with the finance tests. -->
     <Compile Include="..\NewDay.Modules.Finance.Tests\AutoPackUpdates\PackFinalState.cs" Link="PackHistory\PackFinalState.cs" />
+    <!-- Posts exactly the lines a test gives (the annual report's givens, #89), shared with the reporting tests. -->
+    <Compile Include="..\NewDay.Modules.Reporting.Tests\TestJournalModule.cs" Link="AnnualReports\TestJournalModule.cs" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <!-- EE12: the file route on the real host with the in-memory kernel. -->
+    <PackageReference Include="Microsoft.AspNetCore.TestHost" />
   </ItemGroup>
 
   <ItemGroup>
