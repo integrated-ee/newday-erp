@@ -2,7 +2,7 @@
   "openapi": "3.1.0",
   "info": {
     "title": "New Day ERP",
-    "version": "sha256:a6d0187a4a3a1e1f",
+    "version": "sha256:37d3b3e85f12b19d",
     "description": "Every state change is a typed command. Each command can be simulated before it is executed; both return the same result shape."
   },
   "paths": {
@@ -54305,7 +54305,7 @@
       "get": {
         "operationId": "list_reports",
         "summary": "List reports",
-        "description": "Lists the reports the company can run: its statements (standard and its own definitions), the G/L detail and the aged receivables and payables, each with the parameters it takes.",
+        "description": "Lists the reports the company can run: its statements (standard and its own definitions), the G/L detail, the aged receivables and payables and, where tax returns are installed, the VAT reconciliation (get_vat_reconciliation), each with the parameters it takes.",
         "tags": [
           "reporting"
         ],
@@ -95777,7 +95777,8 @@
               "statement",
               "gl-detail",
               "aged-receivables",
-              "aged-payables"
+              "aged-payables",
+              "vat-reconciliation"
             ],
             "x-labels": {
               "en": "Kind"

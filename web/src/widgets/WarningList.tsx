@@ -1,4 +1,4 @@
-import { useContext, useEffect, useState } from 'react';
+import { useContext, useEffect, useState, type ReactNode } from 'react';
 import type { FieldMeta, LocalizedText, SuggestedCommand, TypedError } from '../contracts/types';
 import { useI18n } from '../i18n';
 import { localizeWarning, ServerTextContext } from '../i18n/serverText';
@@ -32,9 +32,11 @@ export interface WarningListProps {
    * step stays text.
    */
   onSuggestion?: (suggestion: SuggestedCommand) => void;
+  /** Where a warning leads, on a line of its own after the next step (a link to the record it is about); nothing when undefined. */
+  link?: (warning: TypedError, index: number) => ReactNode;
 }
 
-export function WarningList({ warnings, title, label, variant = 'list', commandLabel, onSuggestion }: WarningListProps) {
+export function WarningList({ warnings, title, label, variant = 'list', commandLabel, onSuggestion, link }: WarningListProps) {
   const { t, locale } = useI18n();
   const catalog = useContext(ServerTextContext);
   const info = useContext(CommandInfoContext);
@@ -52,6 +54,7 @@ export function WarningList({ warnings, title, label, variant = 'list', commandL
         {warnings.map((warning, index) => {
           const shown = localizeWarning(warning, catalog, locale, names);
           const before = label?.(warning, index);
+          const target = link?.(warning, index);
           return (
             <li key={`${warning.code}-${index}`} className="warning-item">
               <Tag tone="warning">{t('warnings.tag')}</Tag>{' '}
@@ -67,6 +70,7 @@ export function WarningList({ warnings, title, label, variant = 'list', commandL
                   </button>
                 </div>
               )}
+              {target && <div className="warning-next">{target}</div>}
             </li>
           );
         })}

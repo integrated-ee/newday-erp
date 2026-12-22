@@ -166,8 +166,11 @@ describe('RN65 sections, the current one open', () => {
     expect(within(nav).getByRole('link', { name: 'Vendors' })).toHaveAttribute('aria-current', 'page');
   });
 
-  it('a report page opens Finance with Reports current, linking to /reports', async () => {
-    renderFrame('/reports/run/TB?from=2026-03-01&to=2026-03-31');
+  it.each([
+    '/reports/run/TB?from=2026-03-01&to=2026-03-31',
+    '/reports/vat-reconciliation?returnCode=KMD&from=2026-11-01&to=2026-12-31',
+  ])('a report page (%s) opens Finance with Reports current, linking to /reports', async (path) => {
+    renderFrame(path);
     const nav = sidebar();
 
     expect(expanded(nav).Finance).toBe('true');
