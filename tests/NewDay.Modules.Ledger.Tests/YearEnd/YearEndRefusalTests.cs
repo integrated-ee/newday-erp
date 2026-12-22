@@ -224,9 +224,9 @@ public sealed class YearEndRefusalTests
 
         var outcome = books.When(ReopenYear(), TestContexts.AgentForUser);
 
-        // The kernel's person-only refusal (#813) carries no args, so only code, field, rule and suggestion are asserted.
+        // The kernel's person-only refusal (#813) carries no args.
         var error = Assert.Single(outcome.Errors, e => e.Code == YearEndErrors.PersonOnly);
-        Assert.Equal((YearEndErrors.PersonOnly, "start", "person-only", (string?)null), (error.Code, error.Field, error.Rule, error.Suggestion?.Command));
+        AssertError(error, YearEndErrors.PersonOnly, "start", "person-only", null);
         Assert.Equal(YearEndStatus.Closed, books.Status(Y2026));
     }
 
