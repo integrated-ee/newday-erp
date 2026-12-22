@@ -5,6 +5,7 @@ import { useI18n, type MessageKey } from '../i18n';
 import { useSession } from '../shell/session';
 import { useDocumentTitle } from '../shell/useDocumentTitle';
 import { newId } from '../views/formValues';
+import { ApprovalNotice } from '../widgets/ApprovalNotice';
 import { ErrorDisplay } from '../widgets/ErrorDisplay';
 
 /*
@@ -24,7 +25,7 @@ type Current = { status: 'loading' | 'failed' | 'none' | 'damaged' } | { status:
 /** A chosen file, not saved yet; `drawn` once the browser has shown it or could not. */
 type Chosen = { file: File; drawn: 'waiting' | 'shown' | 'failed' };
 
-type Notice = { tone: 'success' | 'warning' | 'danger'; text: MessageKey };
+type Notice = { tone: 'success' | 'danger'; text: MessageKey } | { approvalId: string };
 
 export function CompanyLogoPage(): ReactElement {
   const { t } = useI18n();
@@ -104,7 +105,7 @@ function CompanyLogoView({ client }: { client: CompanyLogoClient }) {
       setChosen(null);
       setNotice(
         answer.uploaded.approvalId !== null
-          ? { tone: 'warning', text: 'companyLogo.waiting' }
+          ? { approvalId: answer.uploaded.approvalId }
           : { tone: 'success', text: answer.uploaded.changed ? 'companyLogo.saved' : 'companyLogo.same' },
       );
     });
@@ -117,14 +118,24 @@ function CompanyLogoView({ client }: { client: CompanyLogoClient }) {
         return;
       }
       setChosen(null);
-      // An accepted removal that left a logo in use waits for an approval.
+      if (result.status === 'pending-approval') {
+        setNotice({ approvalId: result.approvalId ?? '' });
+        return;
+      }
+      // Removed, whatever the page reads next: a logo that is there then was uploaded by somebody else since.
       const after = await read();
-      if (after.status === 'none') setNotice({ tone: 'success', text: 'companyLogo.removed' });
-      else if (after.status === 'logo' || after.status === 'damaged') setNotice({ tone: 'warning', text: 'companyLogo.waiting' });
+      setNotice({ tone: 'success', text: after.status === 'logo' || after.status === 'damaged' ? 'companyLogo.removedOther' : 'companyLogo.removed' });
     });
 
   if (current.status === 'loading') return <p className="muted">{t('app.loading')}</p>;
-  if (current.status === 'failed') return <Failed text="companyLogo.failed" />;
+  if (current.status === 'failed') {
+    return (
+      <>
+        <Outcome notice={notice} />
+        <Failed text="companyLogo.failed" />
+      </>
+    );
+  }
   if (current.status === 'refused') return <ErrorDisplay errors={[current.error]} />;
 
   const isSet = current.status !== 'none';
@@ -149,11 +160,7 @@ function CompanyLogoView({ client }: { client: CompanyLogoClient }) {
       )}
 
       {errors.length > 0 && <ErrorDisplay errors={errors} />}
-      {notice && (
-        <p className={`notice notice-${notice.tone}`} role={notice.tone === 'danger' ? 'alert' : 'status'}>
-          {t(notice.text)}
-        </p>
-      )}
+      <Outcome notice={notice} />
 
       <div className="form-actions">
         {chosen?.drawn === 'shown' && (
@@ -210,6 +217,19 @@ function Picture({ picture, alt, onLoad, onError }: { picture: Blob; alt: string
     return () => URL.revokeObjectURL(made);
   }, [picture]);
   return url === null ? null : <img className="company-logo-picture" src={url} alt={alt} onLoad={onLoad} onError={onError} />;
+}
+
+/** What became of the last change; one that waits for an approval links to the queue. */
+function Outcome({ notice }: { notice: Notice | null }) {
+  const { t } = useI18n();
+  if (notice === null) return null;
+  if ('approvalId' in notice) return <ApprovalNotice approvalId={notice.approvalId || undefined} message={t('companyLogo.waiting')} />;
+  if (notice.tone === 'danger') return <Failed text={notice.text} />;
+  return (
+    <p className="notice notice-success" role="status">
+      {t(notice.text)}
+    </p>
+  );
 }
 
 function Failed({ text }: { text: MessageKey }) {

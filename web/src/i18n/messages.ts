@@ -467,6 +467,7 @@ export const en = {
   'companyLogo.saved': 'The logo is saved.',
   'companyLogo.same': 'This picture is the logo already.',
   'companyLogo.removed': 'The logo is removed.',
+  'companyLogo.removedOther': 'The logo is removed. Somebody has uploaded another one since.',
   'companyLogo.waiting': 'Waiting for approval. Until then the logo in use stays.',
   'companyLogo.noAnswer': 'The server did not answer, so it is not known whether the logo changed. Reload the page to see the logo in use.',
 
@@ -1260,6 +1261,7 @@ export const et: Messages = {
   'companyLogo.saved': 'Logo on salvestatud.',
   'companyLogo.same': 'See pilt juba ongi logo.',
   'companyLogo.removed': 'Logo on eemaldatud.',
+  'companyLogo.removedOther': 'Logo on eemaldatud. Keegi on vahepeal uue logo üles laadinud.',
   'companyLogo.waiting': 'Ootab kinnitamist. Seni jääb kasutusele praegune logo.',
   'companyLogo.noAnswer': 'Server ei vastanud, seega pole teada, kas logo muutus. Kasutusel oleva logo nägemiseks laadi leht uuesti.',
 
