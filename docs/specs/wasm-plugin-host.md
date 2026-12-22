@@ -94,10 +94,14 @@
   - **WPH38** — the follow-up is a command this server does not offer to a caller from outside: rule `command-offered`. A server
     offers the commands of its modules and partner modules, and those of the kernel that a module offers.
   - **WPH39** — the command is about approvals (`approval.*`, `notice.*`), the policy (`policy.*`), who may do what
-    (`identity.*`), schedules (`schedule.*`), extensions (`extensions.*`) or which rule decides (`rule-binding.*`): rule
-    `reserved-command`, whether this server has the command or not. People and our own modules decide about these. As a
-    follow-up it is refused as above; as the target of a defaulter see WPH37. No extension takes an id of these families
-    (`extensions.invalid-manifest`). A test lists their commands one by one, so a new one fails until someone decides about it.
+    (`identity.*`), people's data (`person-data.*`), schedules (`schedule.*`), extensions (`extensions.*`), which rule decides
+    (`rule-binding.*`), features and releases (`feature.*`, `release-ring.*`), custom fields (`schema.*`) or archiving a company
+    (`company.archive`, `company.unarchive`): rule `reserved-command`, whether this server has the command or not. People and our
+    own modules decide about these. As a follow-up it is refused as above; as the target of a defaulter see WPH37. No extension
+    takes an id of these families (`extensions.invalid-manifest`). The other `company.*` commands (`company.create`,
+    `company.open-fiscal-year` and the rest) stay open only because nothing has asked to close them, not because a plugin needs
+    them. A test sorts every family of commands there is, and lists the commands of these one by one, so a new family or a new
+    command of these fails until someone decides about it.
   - **WPH40** — a defaulter changes only the members its manifest claims (`fields`, compared without regard to case; rule
     `defaulter-field-claimed`), and none the server fills (rule `server-filled`), in every form it may answer in; args `command`
     and `member`. Members are compared by value, before and after it, so one given back as it was is no change, and one left out
@@ -107,6 +111,9 @@
     over REST: a required one is there (`required`), none is null that may not be, and each has its kind and one of its options
     (`schema`). The same holds for what a defaulter writes; a value it did not change is not its to answer for. A plugin gets
     numbers as text and may send them so; a partner command is then stored with the number, as over REST.
+  - **What a provider answers is read as strictly:** a member the answer needs that is left out or null, or a null item in a
+    list, is `plugin.invalid-output` (args `plugin`, `function`). It holds in every slot, those of a decision rule and those whose
+    answer a later provider may replace included.
   - **WPH42** — an approval that was stored before this rule and whose run makes a plugin return a follow-up the rule refuses is
     not approved: `approval.approve` answers `plugin.invalid-output`, nothing is written, and the approval stays pending until a
     person rejects it or the extension is corrected.
@@ -129,8 +136,9 @@
   - Installing a package filling an exclusive slot already filled by an installed extension or core module → `extensions.slot-conflict`.
   - Installing a package requesting a forbidden read category (`personal-data.*`) → `extensions.forbidden-category`.
   - **WPH37 (erratum, 22 Dec 2026)** — installing a package with a defaulter on a command of WPH39's families →
-    `extensions.defaulter-not-allowed` (field `hooks`, rule `reserved-command`, arg `command`); such a package is not mounted
-    either. The person who installs is told, not the server at its next start. The governance commands among them (`policy.update`,
+    `extensions.defaulter-not-allowed` (field `hooks`, rule `reserved-command`, arg `command`). A package that is refused when it is
+    mounted is not loaded; what the server itself does then is #968. The person who installs is told, not the server at its next
+    start. The governance commands among them (`policy.update`,
     `approval.approve`, `approval.reject`, `notice.dismiss`) take no defaulter of our own modules either: they run exactly as they
     were sent ([policy-engine](slice-4/policy-engine.md) decision 18, #921).
 - **WPH31 — Person-only and `extensions.uninstall`.**

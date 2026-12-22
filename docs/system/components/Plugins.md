@@ -60,10 +60,11 @@
   read as strictly as a follow-up. An `Optional` member left out reaches the plugin left out and stays so (`PluginJson` writes
   such members as the kernel does).
 - **Reserved commands (`ReservedCommands`, #854):** no extension sends, or has a defaulter on, a command of the families
-  `approval.`, `notice.`, `policy.`, `identity.`, `schedule.`, `extensions.` and `rule-binding.`, and none has an id of theirs.
+  `approval.`, `notice.`, `policy.`, `identity.`, `person-data.`, `schedule.`, `extensions.`, `rule-binding.`, `feature.`,
+  `release-ring.` and `schema.`, nor `company.archive` and `company.unarchive`, and none has an id of these families.
   `ExtensionPackageVerifier` checks the manifest (`extensions.defaulter-not-allowed`), so it holds offline, at install and when
-  the server mounts a package. `PluginCommandsTests` lists every command of these families; a new one fails until someone
-  decides about it.
+  the server mounts a package. `PluginCommandsTests` sorts every family of commands of the shipped server and lists the commands
+  of these (and of `company.`) one by one; a new family or command fails until someone decides about it.
 - **A provider's answer** is read with `PluginJson.AnswerOptions`: a member the answer needs that is left out or null, and a null
   item in a list, is `plugin.invalid-output` in every slot. A chained provider keeps what others reported where the slot asks it
   (#909): the kernel refuses the command otherwise and names the plugin ([Kernel](Kernel.md#extension-points)).

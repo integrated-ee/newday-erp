@@ -137,8 +137,8 @@ public static class PluginErrorCodes
     public const string DefaulterFieldConflict = "extensions.defaulter-field-conflict";
 
     /// <summary>
-    /// A defaulter is declared on a command no extension may change: one about approvals, the policy, who may do what, schedules,
-    /// extensions or which rule decides (<see cref="ReservedCommands"/>, spec WPH39).
+    /// A defaulter is declared on a command no extension may change, one that people and our own modules decide about
+    /// (<see cref="ReservedCommands"/>, spec WPH39).
     /// </summary>
     [Text("en", "An extension may not fill in values on {command}.")]
     [Text("et", "Laiendus ei tohi käsu {command} väärtusi täita.")]
