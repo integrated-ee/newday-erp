@@ -51642,6 +51642,44 @@
       }
     },
     {
+      "name": "get_vat_reconciliation",
+      "title": "VAT reconciliation",
+      "description": "Compares a tax return with the books over a range of periods: per period and check the declared, filed, booked and ledger amounts with their differences, as get_tax_period computes them; their totals; and the opening balance, movement, settlements and closing balance of each check's accounts. reconciles is true only when the ledger was read, at least one check was compared, every check of every period reconciles and no filed period needs an amendment. When it is false, the checks with reconciles false and the warnings say why. When the accounts have too many journal lines, the figures that need them are null. Reading only: calling it changes nothing.",
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "returnCode": {
+            "type": "string",
+            "description": "The return code, e.g. as the period list names it."
+          },
+          "from": {
+            "title": "From",
+            "description": "Read the periods that start on or after this day, as yyyy-MM-dd.",
+            "type": "string",
+            "format": "date"
+          },
+          "to": {
+            "title": "To",
+            "description": "Read the periods that start on or before this day, as yyyy-MM-dd; at most 24 periods.",
+            "type": "string",
+            "format": "date"
+          }
+        },
+        "required": [
+          "returnCode",
+          "from",
+          "to"
+        ],
+        "additionalProperties": false
+      },
+      "annotations": {
+        "readOnlyHint": true,
+        "destructiveHint": false,
+        "idempotentHint": true,
+        "openWorldHint": false
+      }
+    },
+    {
       "name": "upload_bank_statement",
       "title": "Upload a bank statement",
       "description": "Reads a bank statement file (camt.053 or another installed format) and imports each statement in it with bank-statement.import, as the caller, with the file as the evidence. With simulate true each import is only simulated: nothing is written, and a statement that would import comes back with a preview of its entries and their proposals. A statement of more than 500 lines is split into parts of at most 500 lines, with the ids {statement id}~1, {statement id}~2 and so on, imported one after another, each its own bank-statement.import; a part already in the books is listed as a duplicate and the next part is tried, and any other refusal stops that statement there. A statement imported already comes back with the duplicate error, so sending the same file again changes nothing and finishes a file that was stopped part way. Calling it changes data through commands. Send the file's bytes in 'content' as standard base64; at most 10 MiB before encoding (larger files through REST). Give a reason.",

@@ -175,7 +175,8 @@ internal static partial class TaxReturnHandlers
                 new SuggestedCommand(Name<AmendTaxReturn>(), "File an amended return for the period instead.")));
         }
 
-        var (taxReturn, booked, annexWarnings) = Compute(setup, c.PeriodStart, reads);
+        var (taxReturn, booked) = Compute(setup.Company, definition, c.PeriodStart, reads);
+        var annexWarnings = AnnexWarnings(setup.Company, definition, c.PeriodStart, reads);
         var (file, formatErrors) = Write(setup, taxReturn, reads);
         if (file is null)
         {
@@ -327,7 +328,8 @@ internal static partial class TaxReturnHandlers
         }
 
         // The whole new return, compared with the last counting filing; nothing filed is edited (spec K23).
-        var (taxReturn, booked, annexWarnings) = Compute(setup, c.PeriodStart, reads);
+        var (taxReturn, booked) = Compute(setup.Company, definition, c.PeriodStart, reads);
+        var annexWarnings = AnnexWarnings(setup.Company, definition, c.PeriodStart, reads);
         var difference = TaxReturnCalculator.Difference(counting.Return, taxReturn);
         if (!TaxReturnCalculator.NeedsAmendment(difference))
         {
@@ -554,11 +556,10 @@ internal static partial class TaxReturnHandlers
     }
 
     /// <summary>
-    /// The company and the definition of a period, or the problems found: no company, a return not offered to it
-    /// (<see cref="TaxReturnErrors.ReturnUnknown"/>), a date that starts no period or a period before the definition
-    /// applies. With problems of the period only, the company and the definition are returned with them.
+    /// The company and the versions of a return offered to it, or the problem found: no company, or a return not offered to
+    /// it (<see cref="TaxReturnErrors.ReturnUnknown"/>, field <c>returnCode</c>; the company is returned with it).
     /// </summary>
-    internal static (CompanyState? Company, TaxReturnDefinition? Definition, IReadOnlyList<TypedError> Errors) ResolveDefinition(string returnCode, DateOnly periodStart, IReadContext reads)
+    internal static (CompanyState? Company, TaxReturnVersionSet? Set, IReadOnlyList<TypedError> Errors) ResolveReturn(string returnCode, IReadContext reads)
     {
         var company = reads.Get<CompanyState>(FinanceStreams.Company(reads.Context.Company));
         if (company is null)
@@ -572,13 +573,26 @@ internal static partial class TaxReturnHandlers
 
         var returns = TaxReturnVersions.Returns(reads.Provide(TaxReturnSlots.Definitions, new TaxReturnDefinitionRequest(reads.Context.Company, company.Country)));
         var set = returns.FirstOrDefault(r => string.Equals(r.Code, returnCode, StringComparison.Ordinal));
-        if (set is null)
-        {
-            return (company, null, [new TypedError(
+        return set is not null
+            ? (company, set, [])
+            : (company, null, [new TypedError(
                 TaxReturnErrors.ReturnUnknown,
                 $"No tax return '{returnCode}' is offered to a company in {company.Country}; returns offered: {string.Join(", ", returns.Select(r => r.Code))}.",
                 "returnCode",
                 "return-offered")]);
+    }
+
+    /// <summary>
+    /// The company and the definition of a period, or the problems found: no company, a return not offered to it
+    /// (<see cref="TaxReturnErrors.ReturnUnknown"/>), a date that starts no period or a period before the definition
+    /// applies. With problems of the period only, the company and the definition are returned with them.
+    /// </summary>
+    internal static (CompanyState? Company, TaxReturnDefinition? Definition, IReadOnlyList<TypedError> Errors) ResolveDefinition(string returnCode, DateOnly periodStart, IReadContext reads)
+    {
+        var (company, set, problems) = ResolveReturn(returnCode, reads);
+        if (company is null || set is null)
+        {
+            return (company, null, problems);
         }
 
         // The period's version (spec vat-returns-history decision 1); before the first period, the first version.
@@ -611,22 +625,48 @@ internal static partial class TaxReturnHandlers
             .Where(ch => ch.Formats is null || ch.Formats.Contains(definition.Format, StringComparer.Ordinal)),
     ];
 
-    /// <summary>The period's return from the tax lines of its months, with the tax those lines booked.</summary>
-    internal static (TaxReturn Return, IReadOnlyList<TaxBookedAmount> Booked, IReadOnlyList<TypedError> AnnexWarnings) Compute(Setup setup, DateOnly periodStart, IReadContext reads) =>
-        Compute(setup.Company.Country, setup.Company.BaseCurrencyDecimals, setup.Definition, periodStart, reads);
-
-    /// <summary>
-    /// The period's return of <paramref name="definition"/> from the tax lines of its months, with the tax those lines
-    /// booked and the parties its annexes leave out for want of an identifier (<see cref="TaxReturnCalculator.AnnexWarnings"/>),
-    /// for a company in <paramref name="country"/> whose accounting currency has <paramref name="decimals"/> decimals.
-    /// </summary>
-    internal static (TaxReturn Return, IReadOnlyList<TaxBookedAmount> Booked, IReadOnlyList<TypedError> AnnexWarnings) Compute(string country, int decimals, TaxReturnDefinition definition, DateOnly periodStart, IReadContext reads)
+    /// <summary>The period's return of <paramref name="definition"/> from the tax lines of its months, with the tax those lines booked.</summary>
+    internal static (TaxReturn Return, IReadOnlyList<TaxBookedAmount> Booked) Compute(CompanyState company, TaxReturnDefinition definition, DateOnly periodStart, IReadContext reads)
     {
         var (lines, booked) = Lines(definition, periodStart, reads);
-        var treatment = PartyTreatment(country, reads);
         var pairs = InternalCorrections(definition, lines, reads);
-        var taxReturn = TaxReturnCalculator.Calculate(definition, periodStart, lines, treatment, decimals, pairs);
-        return (taxReturn, booked, WithPartyNumbers(TaxReturnCalculator.AnnexWarnings(definition, periodStart, lines, treatment, decimals, pairs), reads));
+        return (TaxReturnCalculator.Calculate(definition, periodStart, lines, PartyTreatment(company.Country, reads), company.BaseCurrencyDecimals, pairs), booked);
+    }
+
+    /// <summary>
+    /// The parties the annexes of the period's return leave out for want of an identifier
+    /// (<see cref="TaxReturnCalculator.AnnexWarnings"/>), each with its record's number.
+    /// </summary>
+    internal static IReadOnlyList<TypedError> AnnexWarnings(CompanyState company, TaxReturnDefinition definition, DateOnly periodStart, IReadContext reads) =>
+        WithPartyNumbers(PartiesLeftOut(company, definition, periodStart, reads), reads);
+
+    /// <summary>
+    /// The customer and vendor records the period's <see cref="AnnexWarnings"/> name, each once; none for a period that has
+    /// no return. For a read that loads them before it computes the warnings.
+    /// </summary>
+    internal static IReadOnlyList<StreamId> WarnedParties(string returnCode, DateOnly periodStart, IReadContext reads)
+    {
+        var (company, definition, problems) = ResolveDefinition(returnCode, periodStart, reads);
+        if (company is null || definition is null || problems.Count > 0)
+        {
+            return [];
+        }
+
+        return
+        [
+            .. PartiesLeftOut(company, definition, periodStart, reads)
+                .Select(w => PartyStream(w.Args?.GetValueOrDefault("partyKind"), w.Args?.GetValueOrDefault("partyId"), reads))
+                .OfType<StreamId>()
+                .Distinct(),
+        ];
+    }
+
+    /// <summary>The annex warnings by the parties' kind and id only: no customer or vendor record is read.</summary>
+    private static IReadOnlyList<TypedError> PartiesLeftOut(CompanyState company, TaxReturnDefinition definition, DateOnly periodStart, IReadContext reads)
+    {
+        var (lines, _) = Lines(definition, periodStart, reads);
+        var pairs = InternalCorrections(definition, lines, reads);
+        return TaxReturnCalculator.AnnexWarnings(definition, periodStart, lines, PartyTreatment(company.Country, reads), company.BaseCurrencyDecimals, pairs);
     }
 
     /// <summary>
@@ -650,20 +690,20 @@ internal static partial class TaxReturnHandlers
                 : w)];
 
     /// <summary>The number and current name of a customer or vendor record; null when there is none.</summary>
-    internal static (string? Number, string Name)? PartyRecord(string kind, string id, IReadContext reads)
+    internal static (string? Number, string Name)? PartyRecord(string kind, string id, IReadContext reads) => (kind, PartyStream(kind, id, reads)) switch
     {
-        if (!Guid.TryParse(id, out var partyId))
-        {
-            return null;
-        }
+        (SalesStreams.CustomerPartyKind, { } stream) when reads.Get<CustomerState>(stream) is { } customer => (customer.Number, customer.Name),
+        (PurchaseStreams.VendorPartyKind, { } stream) when reads.Get<VendorState>(stream) is { } vendor => (vendor.Number, vendor.Name),
+        _ => null,
+    };
 
-        return kind switch
-        {
-            SalesStreams.CustomerPartyKind when reads.Get<CustomerState>(SalesStreams.Customer(reads.Context.Company, partyId)) is { } customer => (customer.Number, customer.Name),
-            PurchaseStreams.VendorPartyKind when reads.Get<VendorState>(PurchaseStreams.Vendor(reads.Context.Company, partyId)) is { } vendor => (vendor.Number, vendor.Name),
-            _ => null,
-        };
-    }
+    /// <summary>The stream of a customer or vendor record; null for another kind or an id that is none.</summary>
+    private static StreamId? PartyStream(string? kind, string? id, IReadContext reads) => !Guid.TryParse(id, out var partyId) ? null : kind switch
+    {
+        SalesStreams.CustomerPartyKind => SalesStreams.Customer(reads.Context.Company, partyId),
+        PurchaseStreams.VendorPartyKind => PurchaseStreams.Vendor(reads.Context.Company, partyId),
+        _ => null,
+    };
 
     /// <summary>
     /// Whether the period's return declares anything (<see cref="TaxReturnCalculator.Declares"/>), reading the credit memos'

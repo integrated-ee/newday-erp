@@ -83,6 +83,26 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/vat/reconciliation/{returnCode}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * VAT reconciliation
+         * @description Compares a tax return with the books over a range of periods: per period and check the declared, filed, booked and ledger amounts with their differences, as get_tax_period computes them; their totals; and the opening balance, movement, settlements and closing balance of each check's accounts. reconciles is true only when the ledger was read, at least one check was compared, every check of every period reconciles and no filed period needs an amendment. When it is false, the checks with reconciles false and the warnings say why. When the accounts have too many journal lines, the figures that need them are null.
+         */
+        get: operations["get_vat_reconciliation"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/attachments/{id}/content": {
         parameters: {
             query?: never;
@@ -1628,6 +1648,142 @@ export interface components {
             hidden: string[];
             /** Due */
             due: string[];
+        };
+        VatReconciliationReport: {
+            /** Return code */
+            returnCode: string;
+            /** Return labels */
+            returnLabels: {
+                [key: string]: string;
+            };
+            /**
+             * From
+             * Format: date
+             */
+            from: string;
+            /**
+             * To
+             * Format: date
+             */
+            to: string;
+            /** Periods */
+            periods: {
+                /**
+                 * Start
+                 * Format: date
+                 */
+                start: string;
+                /**
+                 * End
+                 * Format: date
+                 */
+                end: string;
+                /**
+                 * Status
+                 * @enum {unknown}
+                 */
+                status: "open" | "filed" | "amended";
+                /**
+                 * Next
+                 * @enum {unknown}
+                 */
+                next: "none" | "file" | "amend";
+                /** Checks */
+                checks: {
+                    /** Code */
+                    code: string;
+                    /** Labels */
+                    labels: {
+                        [key: string]: string;
+                    };
+                    /** Declared */
+                    declared: number;
+                    /** Filed */
+                    filed: number | null;
+                    /** Booked */
+                    booked: number;
+                    /** Ledger */
+                    ledger: number | null;
+                    /** Box difference */
+                    boxDifference: number;
+                    /** Ledger difference */
+                    ledgerDifference: number | null;
+                    /** Allowance */
+                    allowance: number;
+                    /** Reconciles */
+                    reconciles: boolean;
+                }[];
+            }[];
+            /** Totals */
+            totals: {
+                /** Code */
+                code: string;
+                /** Declared */
+                declared: number;
+                /** Filed */
+                filed: number;
+                /** Booked */
+                booked: number;
+                /** Ledger */
+                ledger: number | null;
+            }[];
+            /** Accounts */
+            accounts: {
+                /** Code */
+                code: string;
+                /** Accounts */
+                accounts: string[];
+                /** Sign */
+                sign: number;
+                /** Opening */
+                opening: number;
+                /** Movement */
+                movement: number | null;
+                /** Settlements */
+                settlements: number | null;
+                /** Closing */
+                closing: number;
+                /** Ledger */
+                ledger: number | null;
+                /** Tax date difference */
+                taxDateDifference: number | null;
+            }[];
+            /** Reconciles */
+            reconciles: boolean;
+            /** Warnings */
+            warnings: {
+                /** Code */
+                code: string;
+                /** Message */
+                message: string;
+                /**
+                 * Field
+                 * @default null
+                 */
+                field: string | null;
+                /**
+                 * Rule
+                 * @default null
+                 */
+                rule: string | null;
+                /**
+                 * Suggestion
+                 * @default null
+                 */
+                suggestion: {
+                    /** Command */
+                    command: string;
+                    /** Reason */
+                    reason: string;
+                } | null;
+                /**
+                 * Args
+                 * @default null
+                 */
+                args: {
+                    [key: string]: string;
+                } | null;
+            }[];
         };
         DocumentStatusResponse: {
             /** Status */
@@ -3818,6 +3974,88 @@ export interface operations {
                 };
             };
             /** @description No kernel is configured on this server (read.not-available). */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+        };
+    };
+    get_vat_reconciliation: {
+        parameters: {
+            query: {
+                /** @description Read the periods that start on or after this day, as yyyy-MM-dd. */
+                from: string;
+                /** @description Read the periods that start on or before this day, as yyyy-MM-dd; at most 24 periods. */
+                to: string;
+            };
+            header?: never;
+            path: {
+                /** @description The return code, e.g. as the period list names it. */
+                returnCode: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The reconciliation. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["VatReconciliationReport"];
+                };
+            };
+            /** @description The range ends before it starts or starts before 1900 (vat.reconciliation-range-invalid on from) or has more than 24 periods (vat.reconciliation-range-too-long on to), a date is missing or not a date (contract.invalid-payload), or no company is named (auth.company-required). */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Not signed in (auth.unauthenticated). */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description The caller may not read reports (auth.missing-scope, auth.not-permitted). */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description The return is not offered to the company, or the company does not exist (vat.return-unknown, company.not-found). */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description The read would exceed the row cap (read.too-many-rows). */
+            500: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description No kernel is configured on this server (read.not-available), or the server stayed busy with other reconciliations (vat.reconciliation-busy, with Retry-After). */
             503: {
                 headers: {
                     [name: string]: unknown;
