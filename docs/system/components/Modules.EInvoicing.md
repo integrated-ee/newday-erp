@@ -247,15 +247,16 @@ buyer's postal address (BG-8) from the document's `AddressParts`, for an invoice
 - `Line1` = the street and the second line, those that have a value joined by ", "; null when neither has one.
 - `City` and `PostalCode` from their own fields. `Region` has no place in the model.
 - `CountryCode` = the customer's country when it is two capital letters, else the VAT number's prefix or the seller's
-  country, as before. The electronic address still follows the VAT number.
+  country, as before. Either way it is the ISO 3166 code: `EL`, as Greece writes it in VAT numbers, is `GR`; no other code
+  is translated. The electronic address still follows the VAT number.
 - No address when street, second line, city and postal code are all empty: a country or a region alone is refused with
   BR-10.
 - A customer with one address text and nothing else gives that text in `Line1` and no city, as before. After an erasure
   the document has no parts, so the address is one `[erased]`.
 
 This also holds for a document posted before #503 whose snapshot has a city or postal code. A send requested earlier
-keeps the model it was built with. Proved by `BuyerAddressEInvoiceTests`, and in the files by `EArveBuyerAddressTests`
-(Localization.EE) and `PeppolBuyerAddressTests` (Localization.EU).
+keeps the model it was built with. Proved by `BuyerAddressEInvoiceTests` and `BuyerCountryCodeTests`, and in the files by
+`EArveBuyerAddressTests` (Localization.EE) and `PeppolBuyerAddressTests` (Localization.EU).
 
 ## Transient kernel answers (#318)
 
@@ -277,6 +278,9 @@ send, receiving an inbound message, recording a duplicate) or record nothing (de
 - The seller's address is still one line, because the issue snapshot keeps it so; it goes into the first address line, as
   does a customer's address in one text. A format that needs the city separately (e-arve) leaves such an address out of the
   file. The seller's parts are the next step (e-invoice-channel-seams decision 25).
-- `e-invoice.send-requested` keeps the buyer's name and address unsealed, so for a natural person an erasure does not reach
-  them there. Since #503 that includes the city and the postal code.
+- **A sent e-invoice keeps its buyer in plain text** (`[UnattributedPersonalData]`), so for a natural person an erasure does
+  not reach it and the export of the person's data does not list it (#897). It is the name, the registration and VAT
+  numbers with the electronic address, the street and second line, the city, the postal code and the country, in three
+  places: the `e-invoice.send-requested` event, the state row of the `e-invoicing.outbound` stream (the model last
+  requested) and the stored file. The second line, the city and the postal code are there since #503.
 - `e-invoicing.inbound-by-month` is no longer read since #773; it stays registered until a follow-up removes it.
