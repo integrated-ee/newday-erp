@@ -29,6 +29,9 @@ internal static class PurchaseReads
     /// </summary>
     private const int VendorLookupVersion = 3;
 
+    /// <summary>The version of the vendor's search card (<see cref="VendorCard"/>): raise it when the card changes, so the index <c>search.vendor</c> is built again.</summary>
+    private const int VendorSearchVersion = 1;
+
     /// <summary>
     /// Invoices by posting date, then number in number order (read descending); per company, per vendor and per status;
     /// and one partition per other sortable column (docs/specs/slice-4/list-usability.md open question 1).
@@ -66,6 +69,21 @@ internal static class PurchaseReads
     /// <summary>The order of the vendor list without <c>sort</c>: by name.</summary>
     private static readonly QuerySort ByName = new("name", Descending: false);
 
+    /// <summary>
+    /// The vendor in the global search (docs/specs/global-search.md, section 1): found by its number and, as personal
+    /// terms, by name, registration number, VAT number and e-mail.
+    /// </summary>
+    private static SearchCard VendorCard(VendorState v) => new(
+        v.Name,
+        string.Join(" · ", new[] { v.Number, v.RegistrationNumber }.Where(t => !string.IsNullOrWhiteSpace(t))) is { Length: > 0 } detail ? detail : null,
+        [
+            new(v.Number ?? "", SearchTermKind.Code),
+            new(v.Name, SearchTermKind.Name, Personal: true),
+            new(v.RegistrationNumber ?? "", SearchTermKind.Code, Personal: true),
+            new(v.VatNumber ?? "", SearchTermKind.Code, Personal: true),
+            new(v.Email ?? "", SearchTermKind.Code, Personal: true),
+        ]);
+
     internal static IModuleBuilder Register(IModuleBuilder builder)
     {
         builder
@@ -93,6 +111,11 @@ internal static class PurchaseReads
                 CreditMemoLookupVersion,
                 PurchaseStreams.CreditMemoCategory,
                 (stream, s) => Reversible(s) ? ListKeys.PersonalLookup(ListKeys.Company(stream), ListKeys.Number(s.CreditMemo.No), CreditMemoOption(s)) : [])
+            .Search(SearchDefinition.For<VendorState>(PurchaseReadNames.Vendor, PurchaseStreams.VendorCategory, VendorSearchVersion, (_, v) => VendorCard(v)) with
+            {
+                PersonalTerms = true,
+                Exact = (scope, text, cancellationToken) => PartyNumberIndex.FindAsync(PurchaseStreams.VendorNumberIndexCategory, scope, text, PurchaseStreams.Vendor, cancellationToken),
+            })
             .RecordRead(RecordReadDefinition.For<VendorView>(PurchaseReadNames.Vendor, PurchaseStreams.VendorCategory, ReadVendorAsync) with
             {
                 GuidIds = true, // The read parses the id as a GUID and keys it in "D" format (#745).

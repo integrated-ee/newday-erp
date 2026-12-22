@@ -159,6 +159,8 @@ internal static class ReadMetadata
             json["statusField"] = record.StatusField;
         }
 
+        // Whether the global search finds records of this type (docs/specs/global-search.md GS2); always present.
+        json["searchable"] = catalog.Searches.Any(s => string.Equals(s.Entity, record.Entity, StringComparison.Ordinal));
         json["history"] = record.History;
         json["journal"] = record.Journal;
 

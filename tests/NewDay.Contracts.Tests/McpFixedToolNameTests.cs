@@ -35,6 +35,7 @@ public sealed class McpFixedToolNameTests
     [InlineData("get_record")]
     [InlineData("lookup")]
     [InlineData("get_history")]
+    [InlineData("search")]
     public void A_declared_endpoint_named_like_a_fixed_tool_is_a_generation_problem(string toolName)
     {
         var error = Assert.Throws<ContractGenerationException>(() =>

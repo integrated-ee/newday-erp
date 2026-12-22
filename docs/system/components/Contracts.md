@@ -93,7 +93,7 @@ The component declares no commands; it carries every module's. Generation (`Cont
    standard base64, at most 10 MiB decoded, `McpUploads`); the description says so and asks for a reason when the form
    has one.
 8. `ReadTools` (`Generation/ReadTools.cs`, mcp-parity decision 3) makes one MCP read tool per generic read route of
-   `ReadRoutes.All` (`list_companies`, `get_queue`, `query`, `get_record`, `lookup`, `get_principal`, `get_history`) and
+   `ReadRoutes.All` (`list_companies`, `get_queue`, `query`, `get_record`, `lookup`, `get_principal`, `get_history`, `search`) and
    the fixed tool `describe_read`, listed after the declared endpoint tools. A route's input record (`QueueReadInput`,
    `QueryReadInput`, ...) is its tool's input schema (provider-safe, `additionalProperties: false`, `[Range]` as
    `minimum`/`maximum`, required = not nullable); `query`, `get_record` and `lookup` carry a `name`/`entity` enum of the
@@ -163,6 +163,7 @@ public `GET /openapi/v1.json`:
 | `POST /explain`, `GET /history/{category}/{key}` | explain a number; a record's history (`ExplainEndpoints`; the history route is mapped by `ReadEndpoints` from its `ReadRoute`). Each line carries its `stock` reference; a balance target may name a `stock`, a `costObject` or a `commandId`; a balance of one whole account (no other filter) with stock-referenced lines also returns `stockBalances` (by item and location, plus the unreferenced part; inventory INV94) |
 | `GET /companies`, `GET /queue`, `GET /views` | companies the caller may use; open approvals, notices and module queue items (`IQueueSource`); designed views |
 | `GET /records/{entity}/{id}`, `GET /queries/{name}`, `GET /lookup/{entity}` | the read surface; queries page with `limit`/`after` and the `X-Next-After` header, and may return an ASCII-escaped JSON summary in `X-Query-Summary` (#538). These, `/companies`, `/queue`, `/principals/{id}` and `/history/...` are declared once in `ReadRoutes.All` (`ReadRoute`: method, path, tool name, title, description, input record, response, refusals) and mapped from the declaration with `MapRead` (route name = tool name, the `ReadRoute` as endpoint metadata) |
+| `GET /search?q=&types=&limit=` | the global search over the record types the caller may search, also a `ReadRoute` ([below](#global-search-122)) |
 | `GET /principals/{id}`, `GET /me/commands` | who a principal is; the commands and route operations the caller may run in a company |
 | `/mcp` | MCP over Streamable HTTP, stateless |
 
@@ -257,6 +258,7 @@ Testing):
 | `IPrincipalDirectory` | `DevelopmentPrincipalDirectory` | identity directory |
 | `ITenantContractOverlay` | `CustomFieldContractOverlay` (the default; LRU cache keyed by field set versions) | same |
 | `IQueueSource` | none | modules' queue sources |
+| `ISearchTypeAccess` | `AllSearchTypesReadable` (the shipped default in every environment) | same, until reads get a gate per record type |
 
 `ContractRouteMarker` marks routes mapped through the host's `MapContract`, which check their declared route operation
 or command; an unmarked declared route is not served as an MCP tool and the drift check reports it
@@ -423,3 +425,27 @@ Spec [currencies §8](../../specs/slice-2/currencies.md) (decisions 5–9, 11; X
 - **Redaction.** `ScheduleRunError.Message` and `.Suggestion`, `ScheduleView.LastErrors` and `ScheduleRunRow.Errors` are
   `[UntrustedText]`, so the generic redaction nulls them for redacted readers on the record, the run list and the run
   stream's history (`get_history`); the stored errors stay. The host registers the source ([Host](Host.md)).
+
+## Global search (#122)
+
+Spec [global-search](../../specs/global-search.md), the route and decisions 7, 9 and 12. `SearchWire.cs`,
+`ReadEndpoints.SearchAsync`; the search itself is [Kernel.Abstractions](Kernel.Abstractions.md#global-search-122)'s
+`GlobalSearch`.
+
+- **One declaration.** `GET /search` is the eighth entry of `ReadRoutes.All`, so the MCP tool `search`, the OpenAPI
+  operation and the route come from it. The input is `SearchReadInput(q, types, limit)`: `types` is record types separated
+  by commas (absent or blank: all), `limit` is hits per type, 1 to 20, default 5. The description of `types` lists the
+  catalog's searchable types (`ReadTools.SearchTypesNote`).
+- **The answer** is `SearchResponse`: `groups[]` with `entity`, `hits[]` (`id` as `GET /records/{entity}/{id}` takes it,
+  `title`, `detail`, `match`: `exact`, `prefix` or `word`) and `more`. There is no paging and no total. A group with no `hits` and `more` true says that
+  the search of the type stopped before it found a match, not that there is none. The descriptions of the route and of the
+  tool say what helps: another word of the name, the record's whole number, a legal person's whole registration or VAT
+  number, or the type's list with the same `q`, read to its last page (it does not search e-mail addresses). A longer text alone does not, because personal terms are looked up by their first three characters (spec erratum 2).
+- **Order of checks:** caller (401), read access (403, or 400 without a company), then the request, all 400: an unknown
+  parameter `query.unknown-filter`, one given twice `query.repeated-filter`, a bad limit `query.invalid-paging`, then the
+  `search.*` codes of the text and the types.
+- **`ISearchTypeAccess.MaySearch(caller, entity)`** says which types a caller may search. The shipped one allows all, as
+  `GET /records` does today; a host replaces it by registering its own. A type it refuses reads as an unknown one.
+- **`records[].searchable`** in the UI metadata (and in `describe_read`) says whether a type has a search source.
+- The answer goes through the redactor like every read answer and nothing in it is hidden: cards are built from members
+  agents may see (GS3, `[AgentVisible]` on the hit's title and detail), so an agent gets what a person gets.
