@@ -81,6 +81,21 @@ public sealed partial class ContractNameAttribute : Attribute
 [AttributeUsage(AttributeTargets.Class, AllowMultiple = false, Inherited = false)]
 public sealed class InternalCommandAttribute : Attribute
 {
+    /// <summary>
+    /// The route operation a person needs to approve the command when a policy makes it wait for an approval, for a
+    /// command that a route runs for its caller: the operation of that route. A person approves only what they may do
+    /// themselves, and nobody sends an internal command, so without this nobody can approve it (the default).
+    /// </summary>
+    public string? ApproverOperation { get; init; }
+
+    /// <summary>The <see cref="ApproverOperation"/> declared on <paramref name="commandType"/>, or null when it has none.</summary>
+    /// <param name="commandType">A command type.</param>
+    public static string? ApproverOperationOf(Type commandType)
+    {
+        ArgumentNullException.ThrowIfNull(commandType);
+        return ((InternalCommandAttribute?)GetCustomAttribute(commandType, typeof(InternalCommandAttribute), inherit: false))?.ApproverOperation;
+    }
+
     /// <summary>Whether <paramref name="commandType"/> carries this attribute.</summary>
     /// <param name="commandType">A command type.</param>
     public static bool IsOn(Type commandType)

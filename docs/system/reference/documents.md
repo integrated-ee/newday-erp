@@ -8,6 +8,7 @@
 | `attachment.add` | Add attachment / Lisa manus | `record`, `sha256`, `length`, `fileName`, `mediaType`, `source`?, `commandId` |
 | `attachment.remove` | Remove attachment / Eemalda manus | `record`, `attachmentId`, `reason`?, `commandId` |
 | `documents.activate-template-version` | Activate template version / Aktiveeri malli versioon | `code`, `version`, `commandId` |
+| `documents.clear-company-logo` | Remove company logo / Eemalda ettevõtte logo | `commandId` |
 | `documents.define-template` | Define document template / Määra dokumendimall | `code`, `documentType`, `language`, `name`, `body`, `header`?, `footer`?, `css`?, `contractVersion`?, `commandId` |
 | `documents.request-render` | Render document again / Koosta dokument uuesti | `documentType`, `documentNo`, `reason`?, `commandId` |
 | `documents.set-company-profile` | Set document profile / Määra dokumendiprofiil | `defaultLanguage`, `commandId` |
@@ -21,7 +22,7 @@
 |---|---|---|
 | `attachment.added` | Attachment added / Manus lisatud | `attachmentId`, `record`, `sha256`, `length`, `fileName`, `mediaType`, `source`, `retentionClass`, `addedBy` |
 | `attachment.removed` | Attachment removed / Manus eemaldatud | `attachmentId`, `record`, `reason` |
-| `documents.document-issued` | Document issued / Dokument väljastatud | `documentType`, `documentNo`, `seller`, `taxCategories` |
+| `documents.document-issued` | Document issued / Dokument väljastatud | `documentType`, `documentNo`, `seller`, `taxCategories`, `logo`? |
 | `documents.document-render-failed` | Document render failed / Dokumendi PDF-i koostamine ebaõnnestus | `documentType`, `documentNo`, `template`, `code`, `message`, `field`, `rule`, `leftRequestPending`? |
 | `documents.document-rendered` | Document rendered / Dokumendi PDF koostatud | `documentType`, `documentNo`, `attachmentId`, `template`, `contractVersion`, `rendererVersion`, `sha256`, `length`, `mediaType`, `fileName`, `renderedAt`, `version`, `htmlSha256`, `reason`, `leftRequestPending`?, `timeZone`? |
 | `documents.render-requested` | Document render requested / Dokumendi PDF tellitud | `documentType`, `documentNo`, `reason` |

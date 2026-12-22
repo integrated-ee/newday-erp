@@ -109,7 +109,8 @@ the [reference](../reference/identity.md).
 | `identity.accept-invitation` *(internal)* | Issued only by the token service at sign-in. Links issuer + subject to the person, makes them an active member with the invitation's roles, writes the email and linked-identity indexes. Accepted when pending, not expired, and either the verified email matches or the link key hashes to the stored hash. | `person-id-required`, `identity-required`, `invitation-expired`, `invitation-mismatch`, `already-member`, `identity-linked` | `identity.revoke-membership` |
 | `identity.issue-invitation-link` *(internal)* | Issued only by `POST /api/identity/invitations/{id}/link`: stores the hash of a fresh key, replacing an older link. The issuer must hold every role of the invitation. | `invitation-not-found`, `invitation-not-pending`, `invitation-expired`, `grant-exceeds-own`, `invalid-link-key-hash` | issue again |
 
-Internal commands (`[InternalCommand]`) are refused on REST and MCP with `auth.internal-command`.
+Internal commands (`[InternalCommand]`) are refused on REST and MCP with `auth.internal-command`. The scope
+`documents.admin` holds the route operation `documents.upload-logo` and `documents.clear-company-logo` (#503).
 `GenericRestoreGuard` refuses the kernel's `record.restore-version` on any `identity.*` record
 (`identity.restore-not-allowed`, spec I28): restoring a membership would re-admit a person without an invitation.
 
@@ -279,6 +280,10 @@ Manufacturing M3b (#522): `cost.adjust` also covers `cost.settle-cycle`.
 The hosted `CostingService` also runs the period-end cycle settlement pass (`Costing:CyclePassInterval`, default
 15 minutes, zero turns it off) for the tenants the `TenancyGuard` serves, with today in each company's time zone from the
 host's `TimeProvider` (see [Modules.Inventory](Modules.Inventory.md), "Cyclic production contracts").
+The same service tries the items and locations whose costs are pending, at the start and then every
+`Costing:PendingPassInterval` (#924; default 15 minutes, zero turns it off, also at the start), for the companies of the
+tenants the `TenancyGuard` serves (see [Modules.Inventory](Modules.Inventory.md), "Workers and integrations"). Each of these
+two intervals is zero or from 100 ms to one day; any other value stops start-up.
 The hosted `ProductionCostingService` likewise runs the period-end variance pass (#597;
 `ProductionCosting:PeriodEndPassInterval`, default 15 minutes, zero turns it off; see
 [Modules.Manufacturing](Modules.Manufacturing.md), "The period-end variance pass").
@@ -362,8 +367,9 @@ pure rule: otherwise it returns `tenant.one-per-database` (field `tenant`, rule 
   several tenants;
 - by readiness: the `one-tenant-per-database` health check makes `/health` unhealthy while the check refuses or the
   store cannot be read; `/alive` stays up;
-- by the loops over tenants: `ScheduleWorker`, the e-invoicing poll and the inbox poll take their tenants from
-  `TenancyGuard.TenantsToServeAsync`, which returns none and logs an error (event 4632) while the check fails.
+- by the loops over tenants: `ScheduleWorker`, the e-invoicing poll, the inbox poll and the costing service's pass over
+  pending items take their tenants from `TenancyGuard.TenantsToServeAsync`, which returns none and logs an error (event 4632)
+  while the check fails.
   Event subscribers (documents, email, tax filing, inbox hand-on) deliver only what already committed and are not
   gated.
 
