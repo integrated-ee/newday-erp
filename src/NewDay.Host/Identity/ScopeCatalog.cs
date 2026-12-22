@@ -311,15 +311,17 @@ public sealed partial class ScopeCatalog
             new(NewDayScopes.TimeWrite, "Record, reject and reverse time and expenses", ["project-entry.*"], Label("Time and expenses", "Aeg ja kulud")),
             new(NewDayScopes.TimeApprove, "Approve time and expenses (people only)", ["project-entry.approve"], Label("Approve time and expenses", "Aja ja kulude kinnitamine")),
             new(NewDayScopes.IdentityAdmin, "Manage memberships, roles and permission sets; erase and export personal data", ["identity.*", "person-data.*"], Label("Users and permissions", "Kasutajad ja õigused")),
-            new(NewDayScopes.DocumentsAdmin, "Manage document templates, customers' document settings and the company's document profile",
-                ["documents.define-template", "documents.activate-template-version", "documents.set-template-for-party", "documents.set-company-profile"],
+            new(NewDayScopes.DocumentsAdmin, "Manage document templates, customers' document settings, and the company's document profile and logo",
+                ["documents.define-template", "documents.activate-template-version", "documents.set-template-for-party", "documents.set-company-profile",
+                    "documents.upload-logo", "documents.clear-company-logo"],
                 Label("Document templates and settings", "Dokumendimallid ja -seaded")),
 
             // documents.record-rendering and documents.record-render-failure have no scope on purpose: only the
             // render worker, calling the kernel directly, records a PDF or a render failure (spec D45). The same for
             // email.record-sent, email.record-failure and email.record-delivery-status (internal commands, spec
             // slice-4/internal-commands): only the email worker (or a provider adapter) records what happened to a
-            // message (spec docs/specs/slice-4/email.md E38).
+            // message (spec docs/specs/slice-4/email.md E38). documents.set-company-logo has none either: only the route
+            // POST /documents/logo, which authorizes documents.upload-logo, runs it (spec invoice-logo-and-address B, #503).
             new(NewDayScopes.DocumentsWrite, "Add and remove attachments, ask for a document to be rendered again, and allow a blocked email address again",
                 ["documents.request-render", "documents.preview", "attachment.*", "email.clear-address-flag"],
                 Label("Attachments and document files", "Manused ja dokumendifailid")),

@@ -29,6 +29,7 @@ public interface IDocumentModel
 /// <param name="Phone">The phone, or null.</param>
 /// <param name="Website">The website, or null.</param>
 /// <param name="BankAccounts">The bank accounts, in the profile's order.</param>
+/// <param name="Logo">The logo's whole <c>data:</c> URI, or null.</param>
 public sealed record DocumentCompany(
     string Name,
     string? RegistrationNumber,
@@ -37,7 +38,8 @@ public sealed record DocumentCompany(
     string? Email,
     string? Phone,
     string? Website,
-    IReadOnlyList<DocumentBankAccount> BankAccounts);
+    IReadOnlyList<DocumentBankAccount> BankAccounts,
+    string? Logo = null);
 
 /// <summary>A bank account on a document.</summary>
 /// <param name="Iban">The IBAN.</param>
