@@ -10,7 +10,9 @@ checks and file details the e-Business Register needs.
 **Status.** Draft by the spec author, 13 Dec 2026, for #89. Revised the same day after the spec review of PR #733
 (blocking 1–5, should-fix 1–12 and the minors). For Villem's approval (`villem-approved`); then `code-reviewer`
 reviews it before the test author starts (process step 4). Errata of 21 Dec 2026 (E1–E12, *Errata: the et-gaap 2026
-package*) settle what increment B left open; the text they correct is corrected in place and names its erratum.
+package*) settle what increment B left open; the text they correct is corrected in place and names its erratum. Errata
+of 22 Dec 2026 (E14–E19, *Errata: the file's currency and values*, #822) add the base currency, the values of the
+portal's file and whole euros, corrected in place in the same way.
 
 **Issue.** #89. Depends on #88 (reporting framework, closed; built as `docs/specs/slice-4/reporting.md`) and reads
 what #71 produces (`docs/specs/year-end-close.md`: closing entries, the `ClosingEntries` filter). Every company that
@@ -39,8 +41,8 @@ Three increments, built in this order. Each is one implementer's work; each ends
 
 | Increment | Projects | Scenarios | What it delivers |
 | --- | --- | --- | --- |
-| **A. Annual report framework (core)** | Reporting (with a new project reference to Ledger, decision 12), Host (scope `reporting.admin` gains the two commands), Contracts, a test module in `tests/`; no Kernel or Kernel.Abstractions change (decision 8) | AR1–AR59, invariants AR100–AR105 | The definition and format slots, the account-line decision rule, the mapping and comparatives records with their commands, the computation (balance sheet and income statement, current and prior year), the checks, the generic XBRL 2.1 instance writer, the preview read and the file download over REST and MCP. Proved with a test definition `T-AR` and a test format |
-| **B. Estonian annual report (et-gaap)** | Localization.EE, a conformance test project | EE1–EE16, EE20–EE22, EE29 | The et-gaap 2026 statements (balance sheet; income statement scheme 1) as data with their element names, the default mapping of the EE chart, the EE checks and file details, and a conformance test that validates generated files with Arelle against the taxonomy package committed in that project once its licence is confirmed (E7), and the notices tool's section for that package |
+| **A. Annual report framework (core)** | Reporting (with a new project reference to Ledger, decision 12), Host (scope `reporting.admin` gains the two commands), Contracts, a test module in `tests/`; no Kernel or Kernel.Abstractions change (decision 8) | AR1–AR59, AR80–AR82, invariants AR100–AR105 | The definition and format slots, the account-line decision rule, the mapping and comparatives records with their commands, the computation (balance sheet and income statement, current and prior year), the checks, the generic XBRL 2.1 instance writer, the preview read and the file download over REST and MCP. Proved with a test definition `T-AR` and a test format |
+| **B. Estonian annual report (et-gaap)** | Localization.EE, a conformance test project | EE1–EE29 | The et-gaap 2026 statements (balance sheet; income statement scheme 1) as data with their element names, the default mapping of the EE chart, the EE checks and file details, and a conformance test that validates generated files with Arelle against the taxonomy package committed in that project once its licence is confirmed (E7), and the notices tool's section for that package |
 | **C. Web and the filing record** | Reporting, web | AR60–AR79 | The *Annual report* page (statements with explain, checks, mapping editor, comparatives entry, download), `annual-report.record-filing` and its history |
 
 Cash flow, the statement of changes in equity and numeric notes are not in these increments (decision 16, Q3); a later
@@ -224,7 +226,8 @@ this spec's PR. The ones Villem should look at first are in *Open questions*.
     format's own errors. The core has no error of its own for a missing registration number: it passes the filer's
     registration number (or null) to the format, and the format refuses, as KMD's format does
     (`localization.ee.kmd-registration-code-required`). A failed check on an entered comparatives column is an error
-    too: the file would not be accepted.
+    too: the file would not be accepted. The core passes the company's base currency on in the same way and does not
+    judge it (E14). A format can also give warnings: the read adds them after its own (E18).
 14. **The download is a read; filing is recorded by a person.** Generating the file writes nothing, so it is a read
     (`GET`), available to every caller with `reporting.read`, agents included: the design doc's
     `reporting.export-annual-xbrl` is this read, not a command (Q8). What changes state is
@@ -235,8 +238,8 @@ this spec's PR. The ones Villem should look at first are in *Open questions*.
     company's name and registration number, the fiscal year and `on`. The writer's output is canonical: UTF-8 without
     BOM, `\n` line ends, two-space indentation, a fixed namespace order (below), contexts in a fixed order with fixed
     ids, one unit `EUR`, facts in statement and line order (current before prior), amounts in invariant culture with
-    exactly two decimals (`decimals="2"`), and no timestamp, generator version, read instant or random id anywhere in
-    the file. The preview carries the file's `sha256:<hex>`.
+    exactly two decimals (`decimals="2"`), or as many as the format states, 0 to 2 (E17), and no timestamp, generator
+    version, read instant or random id anywhere in the file. The preview carries the file's `sha256:<hex>`.
     - **Namespaces**, declared on the root in this order: `xbrli` `http://www.xbrl.org/2003/instance`, `link`
       `http://www.xbrl.org/2003/linkbase`, `xlink` `http://www.w3.org/1999/xlink`, `iso4217`
       `http://www.xbrl.org/2003/iso4217`, `xbrldi` `http://xbrl.org/2006/xbrldi` (only when some context has members),
@@ -247,8 +250,9 @@ this spec's PR. The ones Villem should look at first are in *Open questions*.
       order of first use by the facts, and is written right after its base context (before the next base context).
       Only contexts that some fact uses are written.
     - **Facts:** one per (line, column): a balance sheet line's facts use `CY_END` / `PY_END`, an income statement
-      line's `CY` / `PY`. A fact is written when its amount is not zero or the line is `Required`; a column that does
-      not exist (prior source `none`) has no facts, required or not. `Heading` lines have none.
+      line's `CY` / `PY`. A fact is written when its amount, as the file states it, is not zero or the line is
+      `Required`; a column that does not exist (prior source `none`) has no facts, required or not. `Heading` lines have
+      none.
 16. **Scope: micro and small undertakings, primary statements only.** The definitions cover the balance sheet and the
     income statement by nature. The cash flow statement and the statement of changes in equity are not computed (Q3):
     neither a micro nor a small undertaking has to present them (RPS §15(2¹), E8). Notes, the management report, the
@@ -281,8 +285,8 @@ this spec's PR. The ones Villem should look at first are in *Open questions*.
 19. **Estonia: what the pack supplies.** Localization.EE offers one definition code, `EE-ANNUAL`, for an *osaühing*
     (private limited company; its label says so, other legal forms are not covered: E10), version `ValidFrom`
     2026-01-01 for the et-gaap 2026 package (`et-gaap_2026-01-01.zip`, published at xbrl.eesti.ee, effective 1 Jan
-    2026); the format `ee-xbrl`; the default mapping of its chart (EE section); the entity identifier scheme (open,
-    E6) and the schema reference (E1); the file name; and its checks (EE section). The definition and its default
+    2026); the format `ee-xbrl`; the default mapping of its chart (EE section); the entity identifier scheme
+    (E15) and the schema reference (E1); the file name; and its checks (EE section). The definition and its default
     mapping are data offered through the slot, not setup pack steps, so a new pack version is not needed and existing
     companies get them at once. A company that adds an account outside the shipped chart maps it, or the read lists it
     as unmapped.
@@ -374,12 +378,15 @@ AnnualReportLineResult(string? Line, AnnualReportLineSource Source)   // Company
 
 IAnnualReportFormat { string Code; AnnualReportFormatResult Write(AnnualReportFormatInput input); }
 AnnualReportFormatInput(definition version, computed report (statements, lines, current and prior amounts,
-                        fiscal year and prior year dates), filer (name, registration number or null, country), on)
-XbrlInstance(SchemaRef, Namespaces, EntityScheme, EntityIdentifier, Period dates (CY, PY or null), Facts)
+                        fiscal year and prior year dates), filer (name, registration number or null, country), on,
+                        currency)                               // the company's base currency, ISO 4217 (E14)
+XbrlInstance(SchemaRef, Namespaces, EntityScheme, EntityIdentifier, Period dates (CY, PY or null), Facts,
+             Decimals = 2)                                      // 0, 1 or 2; the same for every fact (E17)
 // No contexts in the contract: the writer derives them from the facts' ContextBase and Members (decision 15).
 XbrlFact(Element, ContextBase /* CY_END | CY | PY_END | PY */, IReadOnlyList<XbrlMember> Members, decimal Value)
 XbrlMember(string Dimension, string Member)                          // QNames, written as xbrldi:explicitMember
 AnnualReportFormatResult(AnnualReportFile? File, IReadOnlyList<TypedError> Errors)
+                        { IReadOnlyList<TypedError> Warnings = [] }   // added to the read's; they stop nothing (E18)
 AnnualReportFile(string FileName, string MediaType, string Content, string Sha256)
 ```
 
@@ -415,10 +422,10 @@ Every error has English and Estonian texts and a next step (`[Text]`, `[NextStep
 null); the read has no file. `annual-report.format-invalid`: the format built an XBRL instance the core writer refuses
 (`XbrlInstanceWriter.Check`: a namespace prefix that is empty, the core's own — `xbrli`, `link`, `xlink`, `iso4217`,
 `xbrldi`, `xml`, `xmlns` — or declared twice; an element or dimension with no declared prefix; an unknown context
-base; a prior context without a prior year; an amount with more than two decimals, which is never rounded). The read
-reports it with no file instead of failing. A suggestion names its command and a reason; the arguments in brackets in
-the Suggestion column are guidance for the reason's text, which for `earlier-result-not-closed` names no date (the
-year before the column's year is not always known to the read).
+base; a prior context without a prior year; `Decimals` other than 0, 1 or 2; an amount with more decimals than
+`Decimals`, which the writer never rounds). The read reports it with no file instead of failing. A suggestion names its
+command and a reason; the arguments in brackets in the Suggestion column are guidance for the reason's text, which for
+`earlier-result-not-closed` names no date (the year before the column's year is not always known to the read).
 
 `annual-report.year-partly-booked` warns when the fiscal year's **first month** (its first day to the day before the
 same day of the next month) has no journal line at all and a later date of the year has one; `firstEntry` is the
@@ -545,13 +552,16 @@ identifier, and file name `t-{registration}-{yyyy}.xbrl`, media type `applicatio
 | AR57 | Givens | Simulate `set-mapping` (AR20) | Returns the record version it would save; nothing written; `get_annual_report_mapping` unchanged. Reads see committed state only; a committed mapping change is undone by setting the row again (AR22) |
 | AR58 | Givens; the company name contains `<&>"` | AR1's file | Well-formed XML (names escaped); the company name is not written to the file unless the format writes it (the test format does not) |
 | AR59 | Random books with amounts in cents (property) | AR1 | Every line amount is the exact sum of the posted cents of its accounts; the computation has no rounding step |
+| AR80 | Givens, but the company's base currency is SEK; the test format notes the input it gets | AR1; `annual-report.record-filing` with the preview's hash, simulated and executed | The input's currency is `SEK` each time (`EUR` with the Givens as they are). The core adds no error and no warning to AR1's; the file is written and the filing recorded, because the test format does not mind the currency (E14) |
+| AR81 | An `XbrlInstance` with `Decimals` 0 and amounts of 1520.00, −80 and 0 | The writer | Every fact has `decimals="0"`; the values are `1520`, `-80` and `0`. With an amount of 1519.80, or with `Decimals` −1 or 3: `annual-report.format-invalid`, for the amount naming the element; nothing is rounded. Without `Decimals`: two decimals, and AR50's golden file does not change (E17) |
+| AR82 | Givens; the test format gives two warnings with its file | AR1; `annual-report.record-filing` | Both warnings after the read's own, in the format's order; no error; the same file and the same filing as without them. When the format refuses (AR35), and when the report has an error of its own (AR30): the error, both warnings, `file` null (E18) |
 
 ## 6. Estonia (increment B)
 
 ### The definition `EE-ANNUAL`, version 2026-01-01
 
 Taxonomy `et-gaap 2026-01-01`, format `ee-xbrl`. Line codes are ours and stay across taxonomy years. The lines are
-those of the package's balance sheet of a small private limited company (role 201012) and income statement scheme 1
+those of the package's balance sheet of a private limited company (role 201010, E16) and income statement scheme 1
 (*kasumiaruande skeem 1*, role 301011), in its presentation order (E1–E3). *Element* is the local name in the
 namespace `et-gaap`. The Estonian labels are those of the statement schemes in the Accounting Act's annexes 1 and 2 (a
 legal act), with the *osaühing* alternative where the annex names both; the English labels are our own translations.
@@ -632,10 +642,11 @@ chart has one account for finance income and one for finance costs (3500, 4500),
 **The `ee-xbrl` format** writes the instance with the core writer: the schema reference
 `http://xbrl.eesti.ee/taxonomy/et-gaap_2026-01-01/et-gaap-cor_2026-01-01.xsd`, the namespace
 `http://xbrl.eesti.ee/taxonomy/et-gaap_2026-01-01/` with prefix `et-gaap` (E1), no dimension members (E5), the
-company's registry code as the entity identifier, and file name `aastaaruanne-{registrikood}-{yyyy}.{extension}`. The
-entity identifier scheme, the media type and the extension the portal expects are **not known** (E6). They are one
-constructor argument of the format, null in the shipped module until an erratum here gives the confirmed values; no
-setting or command supplies them. While it is null the format writes no file (EE12). Tests pass test values: scheme
+company's registry code as the entity identifier, whole euros with `decimals="0"` (E17), and file name
+`aastaaruanne-{registrikood}-{yyyy}.{extension}`. The entity identifier scheme
+`http://xbrl.eesti.ee/estonian_commercial_register`, the media type `application/xml` and the extension `xbrl` (E15)
+are one constructor argument of the format, which the shipped module gives; no setting or command supplies them. Without
+one of them the format writes no file (EE12). Tests that are not about these values pass test values: scheme
 `http://example.test/registry`, media type `application/xml`, extension `xbrl`.
 
 **EE checks** (the format's errors; English and Estonian texts):
@@ -643,16 +654,20 @@ setting or command supplies them. While it is null the format writes no file (EE
   `localization.ee.annual-report-registry-code-invalid` (not 8 digits), field `registrationNumber`, suggestion
   `company.set-details`. The format owns them, as KMD's format owns `localization.ee.kmd-registration-code-required`;
   the core has no such error (decision 13).
-- `localization.ee.annual-report-format-unconfirmed`: the portal's values are not confirmed yet. Field `definition`,
-  rule `format-confirmed`, args `missing` (`entity-scheme`, `media-type`, `extension`), no suggested command; the next
-  step's text says to enter the figures shown in the portal's forms by hand.
+- `localization.ee.annual-report-currency-not-eur` (E14): the company's base currency is not EUR. Field `baseCurrency`,
+  rule `base-currency-eur`, args `currency`, no suggested command (none changes a company's base currency); the next
+  step's text says to convert the figures and to enter them in the portal by hand.
+- `localization.ee.annual-report-format-unconfirmed`: a value of the portal's file is missing. The shipped module gives
+  all of them since E15, so no company gets this error; it keeps the format from writing a file without them. Field
+  `definition`, rule `format-confirmed`, args `missing` (`entity-scheme`, `media-type`, `extension`), no suggested
+  command; the next step's text says to enter the figures shown in the portal's forms by hand.
 - `localization.ee.annual-report-year-before-taxonomy`: the fiscal year starts before 1 Jan 2025, and the et-gaap 2026
   taxonomy applies to periods beginning in 2025 or later (regulation no. 99 §6(4), E8). Field `fiscalYearStart`, rule
   `taxonomy-period`, args `start`, `first` (2025-01-01), no suggested command; the next step's text says to file that
   year in the portal. Only the fiscal year counts: a 2025 report may have a 2024 prior column.
 
 With any of these errors `file` is null and the statements are still returned (decision 13). The format reports all
-that apply.
+that apply. With every answer it gives the warning `localization.ee.annual-report-acceptance-unproven` (E18).
 
 ### Scenarios
 
@@ -661,14 +676,18 @@ Givens EE: a new company with the EE pack applied, country EE, registry code `12
 received in full; purchases 3000.00 (4000 / 2100), paid; wages 4000.00 gross (4200 / 2200, 2430, 2440, 2450), social
 tax 1320.00 (4210 / 2420), all paid but December's taxes 1100.00 (2420/2430/2440/2450); a laptop 1200.00 (1700 / 2100,
 paid) depreciated 400.00 (4300 / 1790); bank fees 60.00 (4500 / 1020). Today 15 Mar 2027. The format has the test
-values of the portal's file, except in EE12.
+values of the portal's file, except in EE12, EE19 and EE28.
 
+Givens EE with cents: the same company with these entries of 2026 instead: share capital 2500.00 (1020 / 2800); a sale
+of 500.20 + VAT 120.05 on credit (1200 / 3000 / 2410); goods 100.40 (4000 / 1020); a laptop 900.45, of which 100.40 is
+still to be paid (1700 / 1020 / 2100); office costs 79.40 (4100 / 1020); a bank fee 0.35 (4500 / 1020). E17 has the
+amounts.
 
 | # | Given | When | Then |
 | --- | --- | --- | --- |
 | EE1 | Givens EE | `list_annual_reports` | Definition `EE-ANNUAL` (*Majandusaasta aruanne (osaühing)* / *Annual report (private limited company)*), version 2026-01-01, taxonomy `et-gaap 2026-01-01`; fiscal year 2026 ended, open |
 | EE2 | Givens EE | `get_annual_report` `EE-ANNUAL` 2026-01-01 | Every account with an amount mapped by default (no errors); `ASSETS` = `LIAB_EQUITY`; `YEAR_RESULT` = `PROFIT`; `PPE` 800.00 (1700 1200.00 + 1790 −400.00); `ST_PAYABLES` includes the unpaid December taxes and 2410 |
-| EE3 | Givens EE | The file | Well-formed; `link:schemaRef` and the `et-gaap` namespace as in E1; no `xbrli:scenario`; entity identifier `12345678`; scheme, media type and extension are the test values passed in, so file name `aastaaruanne-12345678-2026.xbrl` |
+| EE3 | Givens EE | The file | Well-formed; `link:schemaRef` and the `et-gaap` namespace as in E1; no `xbrli:scenario`; entity identifier `12345678`; scheme, media type and extension are the test values passed in, so file name `aastaaruanne-12345678-2026.xbrl`; amounts in whole euros (E17) |
 | EE4 | Givens EE, no registry code | `get_annual_report` | Error `localization.ee.annual-report-registry-code-required`; `file` null. Code `1234567`: `localization.ee.annual-report-registry-code-invalid` |
 | EE5 | Givens EE; 2026 closed (`year-end.close`: result to 2990) | The file | Byte-identical to EE3's (decision 7) |
 | EE6 | EE5; 2027 with one sale, 2027 read with `on` 2028-03-15 | `get_annual_report` 2027 | Prior column from the books (2026); `RETAINED` current includes 2990's 2026 result; `YEAR_RESULT` current is 2027's result only |
@@ -677,14 +696,23 @@ values of the portal's file, except in EE12.
 | EE9 | Givens EE, but the company moved to New Day on 10 Dec 2026: instead of the share capital entry an opening balance journal dated 1 Jan 2026 (1020 2900.00; 2200 −200.00, 2800 −2500.00, 2900 −200.00), monthly summary journals for January–November, then daily postings; 2025 entered with `set-comparatives` (priorStart 2025-01-01): `CASH` 2900.00, `ST_PAYABLES` 200.00, `ISSUED_CAPITAL` 2500.00, `YEAR_RESULT` 200.00, `REVENUE` 1000.00, `OTHER_OPEX` −800.00 | `get_annual_report` 2026 | Prior source `entered`; prior `ASSETS` = `LIAB_EQUITY` = 2900.00, `PROFIT` = `YEAR_RESULT` = 200.00; current `RETAINED` 200.00; no `comparatives-entered` warning (no 2025 books); no `year-partly-booked` warning. With the opening journal dated 10 Dec 2026 and no summaries: warning `annual-report.year-partly-booked` (firstEntry 2026-12-10) |
 | EE10 | Givens EE; on 31 Dec 2026 December's taxes 1100.00 are moved from 2420–2450 to 1350 and not paid (1350 has a credit balance of 1100.00) | `get_annual_report`; then `set-mapping` `EE-ANNUAL` [{1350, `ST_PAYABLES`}] and read again | First `ST_RECEIVABLES` −1100.00, `ST_PAYABLES` 2400.00, `ASSETS` 6120.00, no error (E9). After the remap `ST_RECEIVABLES` 0.00, `ST_PAYABLES` 3500.00, `ASSETS` 7220.00 |
 | EE11 | Givens EE; a customer's settlement gained 40.00 (3510) and the 31 Dec revaluation of an open vendor invoice lost 15.00 (4520) | `get_annual_report`; then `set-mapping` `EE-ANNUAL` [{4510, `OTHER_INCOME`}, {4520, `OTHER_INCOME`}] and read again | First `OTHER_INCOME` 40.00, `OTHER_EXPENSES` −15.00; after the remap `OTHER_INCOME` 25.00 (the net gain), `OTHER_EXPENSES` 0.00. Both times `OTHER_FINANCE` −60.00, `OPERATING_PROFIT` 1305.00, `PROFIT` 1245.00 (E12) |
-| EE12 | Givens EE; the format as shipped, without confirmed portal values | `get_annual_report`; the file route | The statements as in EE2; error `localization.ee.annual-report-format-unconfirmed` (missing `entity-scheme`, `media-type`, `extension`); `file` null; the route answers 400 with that error. With the test values passed in: no such error, the file of EE3 |
+| EE12 | Givens EE; the format without the portal's values (as shipped until E15) | `get_annual_report`; the file route with the test values | The statements as in EE2; error `localization.ee.annual-report-format-unconfirmed` (missing `entity-scheme`, `media-type`, `extension`); `file` null. With the test values passed in: no such error, and the route answers the file of EE3 |
 | EE13 | A company with the EE pack and fiscal years 2024 and 2025 | `get_annual_report` 2024-01-01 and 2025-01-01, `on` 2026-03-15; 2024-01-01, `on` 2025-06-30 | 2024: the statements, error `localization.ee.annual-report-year-before-taxonomy` (start 2024-01-01, first 2025-01-01), `file` null; a year of 1 Jul 2024–30 Jun 2025 is refused the same way. 2025: no such error. The last read: `annual-report.no-version` |
 | EE14 | The definition, version 2026-01-01 | Compared line by line with the 60 rows of the table above, typed into the test | Same order, code, kind, sign, required flag, element, Estonian and English label, formula operands and default mapping; no line more or less |
-| EE15 | A new EE company; per `Mapped` line one entry of 10.00 on an account of its default mapping that takes journals (for a line without one, or with control accounts only, an account the test adds and maps), against 1020 (for `CASH`: 2800). Asset and cost lines, `UNPAID_CAPITAL` and `TREASURY_SHARES` are debited, all others credited | The file, once per line | The line's fact, on the line's element, is 10.00; for the cost lines (`MATERIALS`, `OTHER_OPEX`, `STAFF`, `DEPRECIATION`, `CURRENT_IMPAIRMENT`, `OTHER_EXPENSES`, `INTEREST_EXPENSE`, `INCOME_TAX`), `UNPAID_CAPITAL` and `TREASURY_SHARES` it is −10.00. No other `Mapped` line has a fact except the counter account's |
+| EE15 | A new EE company; per `Mapped` line one entry of 10.00 on an account of its default mapping that takes journals (for a line without one, or with control accounts only, an account the test adds and maps), against 1020 (for `CASH`: 2800). Asset and cost lines, `UNPAID_CAPITAL` and `TREASURY_SHARES` are debited, all others credited | The file, once per line | The line's fact, on the line's element, is `10`; for the cost lines (`MATERIALS`, `OTHER_OPEX`, `STAFF`, `DEPRECIATION`, `CURRENT_IMPAIRMENT`, `OTHER_EXPENSES`, `INTEREST_EXPENSE`, `INCOME_TAX`), `UNPAID_CAPITAL` and `TREASURY_SHARES` it is `-10`. No other `Mapped` line has a fact except the counter account's |
 | EE16 | A new EE company, nothing posted | `get_annual_report_mapping` `EE-ANNUAL` | All 53 accounts of the chart, each with source `default`: 1000, 1020 `CASH`; 1200, 1210, 1300, 1310, 1350, 1400 `ST_RECEIVABLES`; 1500–1530 `INVENTORIES`; 1700, 1790 `PPE`; 2000 `ST_LOANS`; 2100, 2110, 2200, 2300, 2410, 2411, 2420–2460 `ST_PAYABLES`; 2500 `LT_LOANS`; 2800 `ISSUED_CAPITAL`; 2850 `STATUTORY_RESERVE`; 2900, 2990 `RETAINED`; 3000 `REVENUE`; 3100, 3510, 3520 `OTHER_INCOME`; 3500, 4500 `OTHER_FINANCE`; 4000, 4030–4080 `MATERIALS`; 4100 `OTHER_OPEX`; 4200, 4210 `STAFF`; 4300 `DEPRECIATION`; 4400 `INVENTORY_CHANGE`; 4510, 4520, 4900 `OTHER_EXPENSES`; 4800 `INCOME_TAX` |
-| EE20 | EE2, EE5, EE6, EE9 files | The conformance test: Arelle (pinned release), without network, validates each file against the committed et-gaap 2026 package (pinned SHA-256), with the linkbases of roles 201012 and 301011 loaded as E7 says | No XBRL 2.1, Dimensions 1.0 or calculation-linkbase errors. With the package missing or its SHA-256 different the test fails with a message naming the file (it never silently passes) |
+| EE17 | A company as in Givens EE, but its base currency is SEK, with these entries of 2026: share capital 2500.00 (1020 / 2800), a cash sale 1000.00 (1020 / 3000), office costs 200.00 (4100 / 1020) | `get_annual_report`; the file route; `annual-report.record-filing`, simulated and executed | The statements: `CASH` and `ASSETS` 3300.00, `ISSUED_CAPITAL` 2500.00, `YEAR_RESULT` and `PROFIT` 800.00. Errors exactly `localization.ee.annual-report-currency-not-eur` (currency `SEK`); `file` null; the route answers 400 with it; the filing is refused with it and writes nothing (E14) |
+| EE18 | A format input with base currency SEK, no registry code and a fiscal year that starts on 2024-01-01 | Given straight to the format | All three errors: `localization.ee.annual-report-currency-not-eur`, `-registry-code-required`, `-year-before-taxonomy`. The currency alone: only its error, also for USD |
+| EE19 | Givens EE; the modules as shipped | `get_annual_report`; the file route; `annual-report.record-filing` with the preview's hash | No errors. The file `aastaaruanne-12345678-2026.xbrl`, `application/xml`, has the identifier `12345678` with the scheme `http://xbrl.eesti.ee/estonian_commercial_register` in every context, no scenario or segment, `decimals="0"` on every fact, and the facts of EE3. The route answers 200 with the same bytes; the filing keeps them (E15) |
+| EE20 | EE2, EE5, EE6, EE9 files | The conformance test: Arelle (pinned release), without network, validates each file against the committed et-gaap 2026 package (pinned SHA-256), with the linkbases of roles 201010 and 301011 loaded as E7 says | No XBRL 2.1, Dimensions 1.0 or calculation-linkbase errors. With the package missing or its SHA-256 different the test fails with a message naming the file (it never silently passes) |
 | EE21 | The EE2 file with `OPERATING_PROFIT` altered by 1.00; separately, with `ASSETS` altered by 1.00 | The conformance test's validation, as EE20 | Arelle reports `xbrl.5.2.5.2:calcInconsistency`: for the first on `TotalProfitLoss` and `TotalProfitLossBeforeTax`, for the second on `Assets` (the test proves the validator is really checking, and that the linkbases were loaded: E7) |
 | EE22 | A format input built by the test and given straight to the format, not from books: a non-zero amount on every line, in both columns, totals by the definition's formulas. All amounts differ, except that `YEAR_RESULT` = `PROFIT` and `ASSETS` = `LIAB_EQUITY`, as the checks require | The file, validated as EE20 | No errors: every element exists with the statement's period type, and every total is the taxonomy's own sum, also for the lines Givens EE leaves at zero. Arelle cannot see a swap inside one of the two equal pairs, or of two lines of one sum; EE14 does |
+| EE23 | Givens EE with cents | `get_annual_report` | The statements in cents and the file in whole euros, line by line as in E17's table; no fact for `OTHER_FINANCE` (−0.35 is 0 in the file) |
+| EE24 | EE23; 2026 closed; a cash sale of 10.60 on 3 Feb 2027 (1020 / 3000); 2027 read with `on` 2028-03-15 | The file of 2027 | The prior column has exactly the figures of EE23's file. The current column: `CASH` 1531 (1530.40), `ST_RECEIVABLES` 620 (620.25), `CURRENT_ASSETS` 2151, `PPE` and `NONCURRENT_ASSETS` 900 (900.45), `ASSETS` 3051 (3051.10); `ST_PAYABLES`, `CURRENT_LIABILITIES` and `LIABILITIES` 220 (220.45), `ISSUED_CAPITAL` 2500, `RETAINED` 320 (320.05), `YEAR_RESULT` 11 (10.60), `EQUITY` 2831 (2830.65), `LIAB_EQUITY` 3051; `REVENUE`, `OPERATING_PROFIT`, `PROFIT_BEFORE_TAX` and `PROFIT` 11 |
+| EE25 | (a) A company with share capital 2500.00 and a bank fee 0.20 as its only entries. (b) A company with nothing posted. (c) A company whose only entry is office costs 3.50 (4100 / 1020). (d) Givens EE with 2800 mapped to `YEAR_RESULT` | The file; for (d) `get_annual_report` | (a) `CASH`, `CURRENT_ASSETS`, `ASSETS`, `ISSUED_CAPITAL`, `EQUITY` and `LIAB_EQUITY` 2500; `PROFIT` `0`, not `-0`; no other fact. (b) `ASSETS`, `LIAB_EQUITY` and `PROFIT` `0`, no other fact. (c) `CASH`, `CURRENT_ASSETS`, `ASSETS`, `YEAR_RESULT`, `EQUITY`, `LIAB_EQUITY`, `OTHER_OPEX`, `OPERATING_PROFIT`, `PROFIT_BEFORE_TAX` and `PROFIT` `-4`: half a euro away from zero. (d) Errors exactly `annual-report.check-failed` (`result-matches`, column current); the format does not fail on a report whose checks fail |
+| EE26 | EE23's and EE24's files; and EE23's file with every fact replaced by its exact amount rounded by itself | Validated as EE20 | No errors for the two files. For the third `xbrl.5.2.5.2:calcInconsistency` on `Assets`, `LiabilitiesAndEquity` and `TotalProfitLoss` |
+| EE27 | Random balanced amounts in cents on every line, in both columns, given straight to the format (property) | The file | In each column every total is the sum of its operands, `ASSETS` = `LIAB_EQUITY` and `YEAR_RESULT` = `PROFIT`; `ASSETS` is the nearest euro; every figure is less than one euro from its exact amount; an amount without cents is unchanged; a column's figures do not depend on the other column; the same input gives the same bytes |
+| EE28 | The modules as shipped: Givens EE; EE7's unmapped account 5000; EE17 | `get_annual_report` | Each time the warning `localization.ee.annual-report-acceptance-unproven` (field `definition`, rule `acceptance-proven`, no args, no suggested command) once, after the read's own warnings, whether or not there is a file (E18) |
 | EE29 | `tests/NewDay.Architecture.Tests/CountryTerms.cs` gains the words `et-gaap` and `xbrl.eesti.ee` | The existing country-neutral core test | Passes: no core file names them (or `EE`, `RIK`, which are already listed) |
 
 ## 7. Web and the filing record (increment C)
@@ -705,6 +733,7 @@ values of the portal's file, except in EE12.
 | AR71 | AR65 | `list_annual_reports` | 2026 lists filing 1 with date and hash; `GET /records/annual-report-year/{definition}:{start}` shows the filings, and the file of each can be downloaded as filed |
 | AR72 | AR65; then a 2026 posting changes the file | AR60 | A notice: the current file differs from filing 1 (hashes differ) |
 | AR73 | Givens | Labels | Every new label, error text and next step exists in English and Estonian (the label test) |
+| AR74 | A report whose format warns that acceptance is not proven (E18), filed once; the same with an error that stops the current file | The page, in English and in Estonian, each tab | On every tab where a file can be downloaded, the current one or one filed earlier, the warning's text is on the page |
 
 ## Invariants (property-tested, increment A)
 
@@ -730,7 +759,7 @@ values of the portal's file, except in EE12.
   medium and large undertakings.
 - **Other languages in the file.** Only the Estonian version is filed; labels are the taxonomy's.
 - **A run-time Arelle sidecar** (Q4).
-- **Amounts in thousands or rounded to whole euros** (Q6).
+- **Amounts in thousands** (Q6). Whole euros: E17.
 
 ## Open questions (with the author's recommendation)
 
@@ -741,8 +770,8 @@ values of the portal's file, except in EE12.
 | Q3 | **Numeric notes and the cash flow statement.** The design doc's release-1 scope is "primary statements and the numeric notes we can compute"; the issue scopes the balance sheet and income statement. | Defer numeric notes and the cash flow statement to increment D after the first filing; a change to the design doc's release-1 scope line, so **needs Villem** (one line: "release 1: primary statements; numeric notes and cash flow in release 2") — **Decided (Villem, 14 Dec 2026): as recommended; design doc updated.** |
 | Q4 | **Arelle at run time.** The design doc puts an Arelle sidecar before download. It is Python, needs the taxonomy at run time (Q1) and adds a container to `aspire run`. | Validate in tests (EE20) for these increments; the product checks structure in-process. Add the sidecar only if RIK refuses files that pass our tests. A change to a design doc decision, so **needs Villem** — **Decided (Villem, 14 Dec 2026): as recommended; design doc updated.** |
 | Q5 | **Which taxonomy version applies**, the one in force at upload or the one of the fiscal year? | At upload (`on`, default today): the portal validates against the taxonomy it runs. Verify with RIK's help desk in increment B; if wrong, switch the version choice to the fiscal year's last day (a one-line change in `AnnualReportVersions`) — **Settled (21 Dec 2026), E8:** the rule stays; the fallback named here (the fiscal year's last day) would be wrong |
-| Q6 | **Euros with cents or whole euros.** The portal's forms show whole euros; the taxonomy accepts decimals. Rounding leaves rounding differences between lines and totals. | Report cents (`decimals="2"`) so every total foots exactly. If the portal refuses or rounds badly, add rounding as an EE format option with a statutory rounding line, in an erratum — **Checked (21 Dec 2026):** the taxonomy sets no precision (`xbrli:monetaryItemType`); how the portal treats cents is unknown (E6) |
-| Q7 | **Entity identifier scheme, schema reference URL, required context dimensions, media type and file extension** of a file the portal accepts. | Read them from the package and a file downloaded from the portal (*tõmba fail*) in increment B, and record them in this spec as an erratum before the format is written — **Partly settled (21 Dec 2026):** schema reference and dimensions E1, E5; scheme, media type and extension still unknown (E6) |
+| Q6 | **Euros with cents or whole euros.** The portal's forms show whole euros; the taxonomy accepts decimals. Rounding leaves rounding differences between lines and totals. | Report cents (`decimals="2"`) so every total foots exactly. If the portal refuses or rounds badly, add rounding as an EE format option with a statutory rounding line, in an erratum — **Checked (21 Dec 2026):** the taxonomy sets no precision (`xbrli:monetaryItemType`); how the portal treats cents is unknown (E6) — **Changed (22 Dec 2026), E17:** the Estonian file has whole euros and still foots; the taxonomy has no element for a rounding line |
+| Q7 | **Entity identifier scheme, schema reference URL, required context dimensions, media type and file extension** of a file the portal accepts. | Read them from the package and a file downloaded from the portal (*tõmba fail*) in increment B, and record them in this spec as an erratum before the format is written — **Partly settled (21 Dec 2026):** schema reference and dimensions E1, E5; scheme, media type and extension still unknown (E6) — **Given (22 Dec 2026), E15**, not yet proven by an accepted file |
 | Q8 | **Name of the export.** The design doc's compliance table names `reporting.export-annual-xbrl`. Generating the file writes nothing, so it is a read here (`GET …/file`, `get_annual_report`), and the state change is `annual-report.record-filing`. | Keep the read; update the design doc's "Where it lands" cell to `get_annual_report` / `annual-report.record-filing` with this spec's approval (a wording change, `villem-approved`) |
 | Q9 | **Should an agent be allowed to set the mapping?** | Yes (AR25): mapping is master data with version history and is checked at every read; recording a filing stays person-only |
 | Q10 | **The 2990 default.** EE's year-end close credits 2990 *Aruandeaasta kasum*. Decision 7 maps 2990 to retained earnings, because before the year's own close it holds earlier years' undistributed results. | Keep. A company that transfers 2990 to 2900 by a journal after the owners' decision sees no difference in the report |
@@ -762,7 +791,7 @@ as EE21 says.
   `http://xbrl.eesti.ee/taxonomy/et-gaap_2026-01-01/`, prefix `et-gaap`. The site serves the same bytes at namespace +
   file name (`http` redirects to `https`); that `http` address is the schema reference. It is derived from the
   namespace and the served location; no public page states what the portal writes (E6). The statements are
-  `role-201000/*_StatementOfFinancialPosition_role-201012.xml` (*Bilanss, osaühing, väikeettevõtja*) and
+  `role-201000/*_StatementOfFinancialPosition_role-201010.xml` (*Bilanss, osaühing*; 201012 until E16) and
   `role-301000/*_IncomeStatementScheme1_role-301011.xml` (*Kasumiaruanne skeem 1*). The file does not name them: the
   person chooses the forms in the portal after the upload.
 - **E2. Lines.** Every line of the table had a counterpart. 20 lines were missing and are added (+), none with a
@@ -794,7 +823,8 @@ as EE21 says.
   company's filed reports with links, XBRL files included where they exist (`arireg.ettevotjaDokumentideLoetelu_v1`,
   document type X; free of charge, but it needs the register's service user name and password). Such a file may differ
   from what the upload expects. Until the values are confirmed the shipped format refuses to write a file (EE12), so
-  increment B can be merged before they are known. The conformance test does not detect a wrong scheme.
+  increment B can be merged before they are known. The conformance test does not detect a wrong scheme. **Since 22 Dec
+  2026** the product owner's brief gives the values (E15); no file has been accepted with them yet.
 - **E7. The package in the repository, and the conformance test** (replaces the fetching in decision 18 and Q1's
   recommendation).
   - *Where.* The unmodified zip goes under `tests/NewDay.Conformance.EE.Tests/` (`*.zip binary` in `.gitattributes`).
@@ -804,9 +834,9 @@ as EE21 says.
     cache. The product does not need the package at run time, so the server image does not hold it.
   - *Linkbases must be loaded explicitly.* From the schema reference alone Arelle loads no linkbase, checks no
     calculation, and passes the altered file of EE21. The test therefore imports the calculation and definition
-    linkbases of roles 201012 and 301011 (`--import`) and validates with `--calc c10`. Only those two roles: others,
-    such as the final and liquidation balance sheets, sum the same elements differently and report false errors. The
-    presentation linkbase only adds messages about the package itself (`preferredLabelMissing`).
+    linkbases of roles 201010 (E16) and 301011 (`--import`) and validates with `--calc c10`. Only those two roles:
+    others, such as the final and liquidation balance sheets, sum the same elements differently and report false errors.
+    The presentation linkbase only adds messages about the package itself (`preferredLabelMissing`).
   - *One copy of the core schema.* The served address must resolve to the unpacked files (they can be laid out under
     that address in Arelle's cache); if the schema is read from both places Arelle reports
     `xbrl:multipleTopLevelSchemasForNamespace`.
@@ -823,8 +853,8 @@ as EE21 says.
     leave out the management report (§14(1¹)), a small one may not. The notes a small one must give are in §21(3), a
     micro one's in §21(4).
   - *One balance sheet.* The shorter micro form (role 201014) may be used only for periods beginning no later than 1
-    Jan 2024 (the package's change note; its element list says 31 Dec 2023), so a micro undertaking's 2026 report uses
-    role 201012 too.
+    Jan 2024 (the package's change note; its element list says 31 Dec 2023), so a micro undertaking's 2026 report has
+    the same balance sheet as a small one's (role 201010, E16).
   - *Version.* Regulation no. 99, §6(4) (RT I, 05.09.2025, 11): the 2026 taxonomy applies to reporting periods
     **beginning in 2025 or later**. The wording in force from 1 Jan 2027 (RT I, 22.12.2026, 13) keeps this and only
     renames the publisher (*Riigi Digikeskus*). A 2026 report filed in 2027 therefore uses et-gaap 2026, which
@@ -871,7 +901,131 @@ as EE21 says.
     rule `registry-code-valid`. Spaces around a valid code are ignored, and it is written without them.
   - `missing` in `format-unconfirmed` is separated by a comma and a space.
   - The file states amounts in EUR. Before the portal's values are filled in, the format must refuse a company whose
-    base currency is not EUR (#822).
+    base currency is not EUR (#822): E14.
+
+## Errata: the file's currency and values (#822, 22 Dec 2026)
+
+What #822 and the product owner's brief for the portal's values change. **No file from New Day has been uploaded to the
+register's portal, so none has been accepted by it.** The first three values of E15 rest on the brief alone. What is
+said here about the taxonomy, the law and XBRL was read on 22 Dec 2026 from the official sources linked, and checked
+with Arelle 2.49.0. E14 comes before E15 in the code too: with the values and without the currency check, a company with
+other books would get a wrong file.
+
+- **E14. The base currency (#822).** The writer states every amount in EUR, and `company.create` accepts another base
+  currency for an Estonian company, whose figures would then be declared as euros.
+  - *Core.* The format's input carries the company's base currency, in the read, the download and the filing alike. The
+    core passes it on and does not judge it (AR80).
+  - *Estonia.* `ee-xbrl` writes a file for EUR only and otherwise gives `localization.ee.annual-report-currency-not-eur`
+    (EE17, EE18). The statements are still shown, in the company's currency. Texts:
+    "The annual report file is in euros, but the company keeps its books in {currency}." /
+    "Majandusaasta aruande fail on eurodes, kuid ettevõtte arvestusvaluuta on {currency}."; next step: "Convert the
+    figures to euros and enter them by hand in the e-Business Register's portal." / "Arvuta arvud eurodesse ümber ja
+    sisesta need käsitsi e-äriregistri portaalis."
+  - *Why it does not convert.* The annual accounts are in the official currency of Estonia
+    ([RPS §15(5)](https://www.riigiteataja.ee/akt/110072025003)). A company with other books translates assets and
+    liabilities at the closing rate and income and costs at the rates of their dates, and shows the difference in the
+    statement of comprehensive income ([RTJ 1](https://www.riigiteataja.ee/akt/119022025012), annex 1, points 90–91).
+    New Day does none of that.
+  - *Left as it is.* The core writer's unit is `EUR` for every format. A format that writes another currency will need
+    the unit in `XbrlInstance`; none does today.
+- **E15. The values of the portal's file.** They replace "not known" in E6 and Q7.
+
+  | Value | Set to | Source |
+  | --- | --- | --- |
+  | Entity identifier scheme | `http://xbrl.eesti.ee/estonian_commercial_register` | the brief |
+  | File extension | `xbrl` | the brief |
+  | Precision | `decimals="0"`, whole euros (E17) | the brief |
+  | Dimensions | none | the brief; as E5 found in the package |
+  | Statement forms | roles 201010 (E16) and 301011 | the brief; both are in the package. The file does not name them (E1) |
+  | Media type | `application/xml` | our own choice: the brief gives none. It is only the header of our download (AR53); the portal gets a file from the person's disk |
+
+  - *No public source for the first three.* None of these states them: the
+    [package](https://xbrl.eesti.ee/wp-content/uploads/2026/02/et-gaap_2026-01-01.zip), its
+    [element list](https://xbrl.eesti.ee/wp-content/uploads/2026/02/Taksonoomia-2026-01-01.xlsx), its
+    [change note](https://xbrl.eesti.ee/wp-content/uploads/2026/02/muudatused-2026.txt), the pages of xbrl.eesti.ee and
+    [regulation no. 99](https://www.riigiteataja.ee/akt/105092025011). According to #89 they come from a report
+    downloaded from the register; the author of this erratum has not seen it.
+  - *When it is settled.* When the register has accepted a report made from a file of ours. If it refuses one, the
+    values are corrected in an erratum; until then the shipped module can pass null again, which stops the file (EE12).
+- **E16. Balance sheet role 201010 instead of 201012.** Compared in the pinned package (`role-201000/`):
+
+  | | 201010 *Bilanss, osaühing* | 201012 *Bilanss, osaühing, väikeettevõtja* |
+  | --- | --- | --- |
+  | Elements, in presentation order | 48: 38 with an amount, 10 headings | the same 48 in the same order, and 37 "of which" items under 8 of them |
+  | Calculation relations | 36, all with weight +1 | the same 36, and 37 for the "of which" items |
+  | Dimensions | none | none |
+  | Offered to (element list, an *osaühing*) | micro, small, medium-sized and large | micro and small |
+
+  - *Our file.* The 38 elements with an amount of 201010 are exactly our balance sheet lines, in our order, and its 36
+    relations are exactly our totals. A file names no role, so **no fact differs between the two**, and EE23's file
+    passes with the linkbases of either.
+  - *Why 201010 fits.* The two forms differ only in the "of which" items, which E2 leaves to the notes. A micro or small
+    undertaking may give them there instead of on the balance sheet, a medium-sized or large one must
+    ([RPS §18(3²) and (3³)](https://www.riigiteataja.ee/akt/110072025003)). 201010 is the form without them.
+  - *What changes.* The conformance test loads 201010 (E7), and the person picks the form *Bilanss, osaühing* in the
+    portal. No line, element, formula or default changes.
+- **E17. Whole euros.** `decimals="0"` does not agree with decision 15 and Q6, by which the file has cents.
+  - *Why cents, or rounding each amount, will not do.* `decimals="0"` says that a value is correct to the euro, and the
+    calculation check rounds every value to its `decimals` before it adds them up
+    ([XBRL 2.1][xbrl21] §4.6.5, §5.2.5.2). For the example below Arelle reports one inconsistency when the cents stay
+    and three when every amount is rounded by itself (2140 + 900 is not 3041).
+  - *The rule.* The statements, the checks and explain stay in cents, on the page and in `get_annual_report`; only the
+    file has whole euros. The format rounds each column by itself, from the top down:
+    1. `ASSETS` and `LIAB_EQUITY` are rounded to the nearest euro, half a euro away from zero (as amounts are elsewhere
+       in New Day).
+    2. The whole amount of a total is shared out over its operands. Each operand is first rounded down (900.45 to 900,
+       −79.40 to −80); the euros still missing go, one each, to the operands that lost the largest part, the earlier
+       line first when two lost the same. Then the same is done for every operand that is itself a total.
+    3. `PROFIT` takes the whole amount of `YEAR_RESULT`, and step 2 goes through the income statement.
+  - *What holds in the file.* Every total is exactly the sum of its operands, and `ASSETS` = `LIAB_EQUITY` and
+    `YEAR_RESULT` = `PROFIT`. Every figure is less than one euro from its exact amount, and an amount without cents does
+    not change: a share capital of 2500.00 is 2500 (EE27).
+  - *What to accept.* A figure can be the euro next to the nearest one: 900.45 is 901 in the 2026 file and 900 in the
+    2027 file (EE24). No rule can keep every figure at its nearest euro and also make the totals add up. The figures in
+    the file can therefore differ from the page by less than one euro, which the notice says (E18).
+  - *Example* (Givens EE with cents, EE23):
+
+    | Line | Exact | File | Line | Exact | File |
+    | --- | --- | --- | --- | --- | --- |
+    | `CASH` | 1519.80 | 1520 | `EQUITY` | 2820.05 | 2820 |
+    | `ST_RECEIVABLES` | 620.25 | 620 | `LIAB_EQUITY` | 3040.50 | 3041 |
+    | `CURRENT_ASSETS` | 2140.05 | 2140 | `REVENUE` | 500.20 | 500 |
+    | `PPE` | 900.45 | 901 | `MATERIALS` | −100.40 | −100 |
+    | `NONCURRENT_ASSETS` | 900.45 | 901 | `OTHER_OPEX` | −79.40 | −80 |
+    | `ASSETS` | 3040.50 | 3041 | `OPERATING_PROFIT` | 320.40 | 320 |
+    | `ST_PAYABLES`, `CURRENT_LIABILITIES`, `LIABILITIES` | 220.45 | 221 | `OTHER_FINANCE` | −0.35 | 0, not written |
+    | `ISSUED_CAPITAL` | 2500.00 | 2500 | `PROFIT_BEFORE_TAX` | 320.05 | 320 |
+    | `YEAR_RESULT` | 320.05 | 320 | `PROFIT` | 320.05 | 320 |
+
+  - *Considered and not chosen.* Rounding the lines and adding them up again: here the balance sheet would have 3040 on
+    one side and 3041 on the other, which Arelle does not see (E4), and a total could be several euros off. Starting
+    from the profit: it can change an amount without cents, such as the share capital. A rounding line (Q6): the
+    taxonomy has no element for it. Cents with `decimals="2"`: they pass the check, but they are not what the brief
+    gives; if the register refuses whole euros, going back is a small change.
+  - *In the core.* `XbrlInstance` states the number of decimals for all its facts. The writer writes that many digits
+    and refuses an amount that has more; it never rounds (AR81). The rounding rule is the Estonian format's own.
+- **E18. The notice.** Wherever the file can be downloaded, the page says that the register's acceptance is not proven,
+  in English and in Estonian (AR74).
+  - *How.* The format gives a warning with every answer and the read adds it after its own (AR82, EE28), so REST, MCP
+    and the page have the same text and the web names no country. It comes also when there is no file: a file filed
+    earlier can be downloaded from the same page.
+  - *Texts* of `localization.ee.annual-report-acceptance-unproven`: "It has not been proven yet that the e-Business
+    Register accepts this file." / "Ei ole veel tõendatud, et e-äriregister selle faili vastu võtab."; next step: "After
+    the upload, compare the portal's figures with this report before signing: the file has whole euros, so a figure can
+    differ by less than one euro. If the portal refuses the file, enter the figures by hand." / "Pärast üleslaadimist
+    võrdle enne allkirjastamist portaali arve selle aruandega: fail on täiseurodes, seega võib arv erineda alla ühe
+    euro. Kui portaal faili ei võta, sisesta arvud käsitsi."
+  - *When it goes.* An erratum removes it when E15 is settled.
+- **E19. Tests written before this erratum that change.** No other test changes; T-AR and AR50's golden file stay.
+  - EE12: the refusal is tested on a format built without values; the route test of the shipped modules now expects the
+    file (EE19).
+  - EE3, EE15, EE22 and the property test over the EE chart (AR100–AR102): the amounts expected in the file are whole
+    euros. The amounts expected on the statements stay.
+  - EE2, EE5 and EE9: the warnings expected have one more, E18's.
+  - EE20–EE22: Arelle loads the linkbases of role 201010.
+  - The format input that the tests build by hand carries EUR.
+
+[xbrl21]: https://www.xbrl.org/Specification/XBRL-2.1/REC-2003-12-31/XBRL-2.1-REC-2003-12-31+corrected-errata-2013-02-20.html
 
 ## Errata, 22 Dec 2026 (review of increment C)
 
