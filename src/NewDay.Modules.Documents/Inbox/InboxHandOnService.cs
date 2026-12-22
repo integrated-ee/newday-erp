@@ -213,22 +213,11 @@ public sealed partial class InboxHandOnService : BackgroundService
                 LogFailureNotRecorded(_logger, _name, recorded.Stream.ToString(), string.Join(", ", result.Errors.Select(e => e.Code)), null);
             }
         }
-        catch (Exception e) when (!cancellationToken.IsCancellationRequested && !IsOfTheMoment(e))
+        catch (Exception e) when (!cancellationToken.IsCancellationRequested && !SubscriberFailures.Passes(e))
         {
             LogFailureNotRecorded(_logger, _name, recorded.Stream.ToString(), e.GetType().Name, e);
         }
     }
-
-    /// <summary>
-    /// True for a failure that passes: the database is away, or was too busy. An error that it would give each time, such as a
-    /// value that it refuses, is none: waiting for that would hold every item of every tenant behind this one for good.
-    /// </summary>
-    private static bool IsOfTheMoment(Exception exception) => exception switch
-    {
-        NpgsqlException { IsTransient: true } or KernelConflictException or TransientResultException => true,
-        { InnerException: { } inner } when !ReferenceEquals(inner, exception) => IsOfTheMoment(inner),
-        _ => false,
-    };
 
     [LoggerMessage(EventId = 4951, Level = LogLevel.Information, Message = "Inbox hand-on {Name}: {Kind} {ItemId} {Errors}")]
     private static partial void LogOutcome(ILogger logger, string name, InboxHandOnOutcomeKind kind, Guid? itemId, string? errors);

@@ -229,9 +229,12 @@ snapshot (or the current seller when no snapshot exists), selects the template, 
 company time zone, converts it to PDF and stores it in the content store, then sends `documents.record-rendering`.
 Command ids are version-8 GUIDs derived from the trigger's stream and version, so redelivery cannot render twice.
 
-**`RenderRetries`**: transient failures retry until they pass. A renderer rejection gets 2 attempts, other failures 5
-(`Documents:MaxAttempts`). Then `documents.record-render-failure` with `renderer.rejected` or
-`document.render-error`. Attempts are counted in memory.
+**`RenderRetries`**: transient failures retry until they pass: the renderer cannot be reached, or the database is away or too
+busy (`SubscriberFailures.Passes`, [Host](Host.md)). A renderer rejection gets 2 attempts, other failures 5
+(`Documents:MaxAttempts`), also an error that the database would give each time (#964). Then
+`documents.record-render-failure` with `renderer.rejected` or `document.render-error`, without the character U+0000, which
+the database cannot store. If that cannot be recorded either, the event comes again, with one attempt each time: a request that
+is left out would stay pending and refuse every later one. Attempts are counted in memory.
 
 **`GotenbergPdfRenderer`**: `POST /forms/chromium/convert/html` with `pdfa=PDF/A-3b`, A4. `GET /version` is the
 health check.
@@ -241,8 +244,12 @@ messages with the PDF attached. Limit 200 messages per company per UTC day; over
 Message-ID is `{id}@{sender domain}`.
 
 **`EmailWorkerService`**: under the lease `documents.email` it follows the event log, and every minute it sweeps
-`email.open`, also at once when it gets the lease. Deferred (4xx) and held messages retry with backoff. After 5 attempts the
-message fails. Needs `Email:Smtp:Host` and `Email:From`. Without a host nothing is sent.
+`email.open`, also at once when it gets the lease. Deferred (4xx) and held messages retry with backoff, and so does a message
+that fails for a reason of its own (error 4815), also one whose record the database refuses (#964): it waits, at most 15
+minutes between two tries, and the others go on. After 5 attempts it fails. A message that the mail server took never fails;
+its record is tried until it is stored. The loop itself stops, and tries again after a pause, only while the mail server cannot
+be used or the database is away or too busy. The mail server's answers are stored without the character U+0000. Needs
+`Email:Smtp:Host` and `Email:From`. Without a host nothing is sent.
 
 **`InboxMailboxService`** (every `Inbox:PollInterval`, default 1 min), for every tenant the host's `TenancyGuard`
 returns (none while the one-tenant-per-database check fails, #449). Assigns addresses
@@ -255,8 +262,9 @@ module's command. At most 10 attempts, backoff doubling up to 5 minutes, at most
 it records `inbox.hand-on-failed` on the item and goes on. If the database cannot record that at the moment, or the server
 stops or loses its lease just then, it does not go on: the event comes again (#906). The attempts are counted in memory, so
 they still count while the server runs. An error that the database would give each time, such as a value it refuses, is
-logged (event 4954) and the worker goes on, so that one item never holds those of all tenants behind it. The sender counts
-as authenticated when DMARC passed or a person uploaded the file.
+logged (event 4954) and the worker goes on, so that one item never holds those of all tenants behind it
+(`SubscriberFailures.Passes` tells the two apart). The sender counts as authenticated when DMARC passed or a person uploaded
+the file.
 
 **Inbox limits**: file 25 MiB; classification reads up to 10 MiB; statement parsing up to 5 MiB; raw mail message up
 to 30 MiB; message id up to 255 characters. `InboundMediaTypes` detects the type from the bytes; `message/rfc822` is
@@ -279,7 +287,8 @@ allowed for the mailbox channel only. `FileDrop` exists as a channel but has no 
 | Email commands simulate as they commit; the worker sends each message once | `EmailPropertyTests`, the `Email/*` tests |
 | A bad mail message ends as an unreadable item, never a stuck worker | `PoisonMailTests`, `MailboxTests` |
 
-Other tests: `GotenbergRendererTests`, `AttachmentTests`, `AttachmentUpload*Tests`, `SellerDetailsUpgradeTests`.
+Other tests: `GotenbergRendererTests`, `AttachmentTests`, `AttachmentUpload*Tests`, `SellerDetailsUpgradeTests`,
+`DatabaseFailureTests` (what rendering and e-mail do when the database fails, #964).
 
 ## Person texts in documents (#508)
 
@@ -358,7 +367,7 @@ record nothing for it and throw `TransientResultException` (`ThrowIfTransient`):
   the `inbox.hand-on-failed` after the last attempt brings the event once more (#906).
 - **Inbound mail** (`InboundMailWorker`): the receive of a part is a Retry, not Skipped; the message stays listed.
 - **Rendering and email** (`DocumentRenderWorker`, `DocumentEmailWorker`): recording the PDF, the render failure or the
-  email outcome throws it instead of an `InvalidOperationException`; the render and email hosts count it as transient
+  email outcome throws it instead of an `InvalidOperationException`; `RenderRetries` and `EmailRetries` count it as transient
   (retried without an attempt limit, like `KernelConflictException`).
 
 ## Known limits and follow-ups

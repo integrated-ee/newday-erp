@@ -270,7 +270,9 @@ public sealed class DocumentRenderWorker
     private async Task<RenderOutcome> RecordFailureAsync(
         CommandContext context, RecordedEvent recorded, string documentType, string documentNo, TemplateRef? template, TypedError error, bool fromPosting, CancellationToken cancellationToken)
     {
-        var command = new RecordDocumentRenderFailure(FailureCommandId(recorded), documentType, documentNo, template, error.Code, error.Message, error.Field, error.Rule, fromPosting);
+        // The message can hold what the renderer answered. A NUL in it would be refused by the database each time.
+        var command = new RecordDocumentRenderFailure(
+            FailureCommandId(recorded), documentType, documentNo, template, error.Code, ProvenanceText.WithoutNul(error.Message), error.Field, error.Rule, fromPosting);
         var result = await _kernel.ExecuteAsync(context, command, cancellationToken).ConfigureAwait(false);
         TransientResultException.ThrowIfTransient(result);
         if (!result.Duplicate && IsAlreadyDone(result))

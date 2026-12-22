@@ -20,7 +20,8 @@ namespace NewDay.Modules.Finance;
 /// event subscriber <c>number-series.index</c>, one instance at a time under the lease of the same name. The command is
 /// idempotent and its id derives from tenant, company and the record's version, so a repeat is a duplicate.
 /// When the lease is lost, it stops before the next command and starts again, with the pass over the companies, once the lease
-/// is held again (#906).
+/// is held again (#906). A company that fails each time never holds up another: the pass and the log go on without it, and the
+/// next pass tries it again (#964).
 /// </summary>
 internal sealed partial class NumberSeriesIndexService(IServiceProvider services, ILogger<NumberSeriesIndexService> logger) : BackgroundService
 {
@@ -33,10 +34,13 @@ internal sealed partial class NumberSeriesIndexService(IServiceProvider services
     /// <summary>The system actor that runs the index.</summary>
     public static Actor Actor { get; } = new("number-series.index", ActorKind.System);
 
-    /// <summary>Attempts per event before a failing one is skipped (the pass of the next start, or under the next lease, tries again).</summary>
+    /// <summary>
+    /// Attempts per event at a failure that does not pass by itself, and rounds of a pass in which some companies fail that way.
+    /// After them the company is left to the next pass, at the next start or under the next lease.
+    /// </summary>
     private const int Attempts = 3;
 
-    /// <summary>Attempts of the pass over the companies while the database may still be starting.</summary>
+    /// <summary>Rounds of a pass that the database ends, while it may still be starting.</summary>
     private const int StartupAttempts = 5;
 
     private const int PageSize = 500;
@@ -87,7 +91,8 @@ internal sealed partial class NumberSeriesIndexService(IServiceProvider services
 
     /// <summary>
     /// Every company of every tenant served, each time the lease is taken: at start-up, retrying while the database starts, and
-    /// after a lease that was lost. A company that is indexed costs one read.
+    /// after a lease that was lost. A company that is indexed costs one read. One that fails does not keep the others waiting: the
+    /// round goes on, and the next one tries it again.
     /// </summary>
     private async Task PassAsync(PostgresKernel kernel, CancellationToken held)
     {
@@ -98,6 +103,8 @@ internal sealed partial class NumberSeriesIndexService(IServiceProvider services
 
         for (var attempt = 1; ; attempt++)
         {
+            var failed = new List<(CompanyId Company, Exception Failure)>();
+            Exception? ended = null;
             try
             {
                 await EnsureLeaseAsync(held).ConfigureAwait(false);
@@ -107,23 +114,41 @@ internal sealed partial class NumberSeriesIndexService(IServiceProvider services
                 {
                     foreach (var company in await CompaniesAsync(kernel, new TenantId(tenant), held).ConfigureAwait(false))
                     {
-                        await EnsureIndexedAsync(kernel, new TenantId(tenant), company, held).ConfigureAwait(false);
+                        try
+                        {
+                            await EnsureIndexedAsync(kernel, new TenantId(tenant), company, held).ConfigureAwait(false);
+                        }
+                        catch (Exception e) when (!held.IsCancellationRequested && !SubscriberFailures.Passes(e))
+                        {
+                            failed.Add((company, e));
+                        }
                     }
+                }
+            }
+            catch (Exception e) when (!held.IsCancellationRequested)
+            {
+                ended = e;
+            }
+
+            if ((ended ?? failed.FirstOrDefault().Failure) is not { } failure)
+            {
+                return;
+            }
+
+            if (attempt >= (ended is null ? Attempts : StartupAttempts))
+            {
+                // The subscriber still indexes a company when its next series is defined; the next pass tries again.
+                failed.ForEach(f => LogNotIndexed(logger, f.Company.Value, f.Failure));
+                if (ended is not null)
+                {
+                    LogStartupFailed(logger, ended);
                 }
 
                 return;
             }
-            catch (Exception e) when (!held.IsCancellationRequested && attempt < StartupAttempts)
-            {
-                LogRetry(logger, attempt, e);
-                await Task.Delay(TimeSpan.FromSeconds(2 * attempt), held).ConfigureAwait(false);
-            }
-            catch (Exception e) when (!held.IsCancellationRequested)
-            {
-                // The subscriber still indexes a company when its next series is defined; the next start tries again.
-                LogStartupFailed(logger, e);
-                return;
-            }
+
+            LogRetry(logger, attempt, failure);
+            await Task.Delay(TimeSpan.FromSeconds(2 * attempt), held).ConfigureAwait(false);
         }
     }
 
@@ -142,24 +167,23 @@ internal sealed partial class NumberSeriesIndexService(IServiceProvider services
                 return;
         }
 
-        var audit = await kernel.FindAuditAsync(default, [recorded.CommandId], cancellationToken).ConfigureAwait(false);
-        if (audit.Count == 0)
-        {
-            LogNoAudit(logger, recorded.ContractName, recorded.Stream.ToString(), recorded.CommandId);
-            return;
-        }
-
         try
         {
+            var audit = await kernel.FindAuditAsync(default, [recorded.CommandId], cancellationToken).ConfigureAwait(false);
+            if (audit.Count == 0)
+            {
+                LogNoAudit(logger, recorded.ContractName, recorded.Stream.ToString(), recorded.CommandId);
+                return;
+            }
+
             await EnsureIndexedAsync(kernel, audit[0].Tenant, company, cancellationToken).ConfigureAwait(false);
             _failures.TryRemove((recorded.Stream, recorded.Version), out _);
         }
         catch (Exception e) when (!(e is OperationCanceledException && cancellationToken.IsCancellationRequested))
         {
-            // A transient failure (a conflict, a database error) is delivered again until it succeeds: skipping it would leave
-            // the company unindexed until the next start. Any other failure must not hold the subscriber: deliver it again a
-            // few times, then skip it.
-            if (IsTransient(e))
+            // A failure that passes is delivered again until it succeeds: skipping it would leave the company unindexed until the
+            // next pass. Any other failure must not hold the subscriber: deliver it again a few times, then skip it.
+            if (SubscriberFailures.Passes(e))
             {
                 throw;
             }
@@ -174,13 +198,6 @@ internal sealed partial class NumberSeriesIndexService(IServiceProvider services
             LogSkipped(logger, company.Value, recorded.ContractName, recorded.Position, e);
         }
     }
-
-    private static bool IsTransient(Exception exception) => exception switch
-    {
-        KernelConflictException or TransientResultException or Npgsql.NpgsqlException => true,
-        { InnerException: { } inner } when !ReferenceEquals(inner, exception) => IsTransient(inner),
-        _ => false,
-    };
 
     /// <summary>Runs <c>number-series.index-prefixes</c> for the company unless its record is indexed.</summary>
     private async Task EnsureIndexedAsync(PostgresKernel kernel, TenantId tenant, CompanyId company, CancellationToken cancellationToken)
@@ -268,6 +285,9 @@ internal sealed partial class NumberSeriesIndexService(IServiceProvider services
 
     [LoggerMessage(EventId = 2625, Level = LogLevel.Warning, Message = "Number series index: number-series.index-prefixes for company {Company} was refused {Code} ({Message})")]
     private static partial void LogRefused(ILogger logger, Guid company, string code, string message);
+
+    [LoggerMessage(EventId = 2627, Level = LogLevel.Error, Message = "Number series index: company {Company} could not be indexed in the pass over all companies; it is indexed when its next series is defined, and the next start tries again")]
+    private static partial void LogNotIndexed(ILogger logger, Guid company, Exception exception);
 
     [LoggerMessage(EventId = 2626, Level = LogLevel.Warning, Message = "Number series index: no audit record for {ContractName} in {Stream} (command {CommandId}); its tenant is unknown, so it is not indexed")]
     private static partial void LogNoAudit(ILogger logger, string contractName, string stream, Guid commandId);

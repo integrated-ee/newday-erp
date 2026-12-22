@@ -3,6 +3,7 @@ using System.Globalization;
 using System.Security.Cryptography;
 using System.Text;
 using NewDay.Contracts;
+using NewDay.Host;
 using NewDay.Kernel;
 
 namespace NewDay.Modules.Documents;
@@ -194,14 +195,15 @@ public sealed class DocumentEmailWorker
     /// <summary>Records the transport's answer; a deferral (4xx) records nothing and throws, so it is tried again later.</summary>
     private async Task<EmailOutcome> RecordAsync(CompanyId company, RecordedEvent recorded, EmailSendResult result, DateOnly day, CancellationToken cancellationToken)
     {
+        // The answer is text from outside. A NUL in it would be refused by the database each time.
         var id = ((DocumentEmailRequested)recorded.Event).MessageId;
-        var detail = result.Detail ?? (result.Code is { } code ? code.ToString(CultureInfo.InvariantCulture) : "no answer text");
+        var detail = ProvenanceText.WithoutNul(result.Detail) ?? (result.Code is { } code ? code.ToString(CultureInfo.InvariantCulture) : "no answer text");
         EmailOutcome outcome;
         switch (result.Outcome)
         {
             case EmailSendOutcome.Accepted:
                 var sent = await ExecuteAsync(
-                    company, recorded, new RecordEmailSent(SentCommandId(recorded), id, _transport.Name, result.ProviderMessageId, day), cancellationToken).ConfigureAwait(false);
+                    company, recorded, new RecordEmailSent(SentCommandId(recorded), id, _transport.Name, ProvenanceText.WithoutNul(result.ProviderMessageId), day), cancellationToken).ConfigureAwait(false);
                 outcome = new EmailOutcome(sent ? EmailOutcomeKind.Sent : EmailOutcomeKind.AlreadyHandled, id);
                 break;
             case EmailSendOutcome.RecipientRejected when result.Permanent:
@@ -258,7 +260,7 @@ public sealed class DocumentEmailWorker
     private async Task<EmailOutcome> RecordFailureAsync(CompanyId company, RecordedEvent recorded, string code, string message, CancellationToken cancellationToken)
     {
         var id = ((DocumentEmailRequested)recorded.Event).MessageId;
-        var failed = await ExecuteAsync(company, recorded, new RecordEmailFailure(FailureCommandId(recorded), id, code, message), cancellationToken).ConfigureAwait(false);
+        var failed = await ExecuteAsync(company, recorded, new RecordEmailFailure(FailureCommandId(recorded), id, code, ProvenanceText.WithoutNul(message)), cancellationToken).ConfigureAwait(false);
         return new EmailOutcome(failed ? EmailOutcomeKind.Failed : EmailOutcomeKind.AlreadyHandled, id);
     }
 
@@ -316,9 +318,10 @@ public sealed class DocumentEmailWorker
 /// How the email subscriber treats failures (spec E16, E17, E51), like <see cref="RenderRetries"/>: a transport that
 /// cannot be used (<see cref="EmailTransportException.IsConnectionFailure"/>), an unreachable database or a commit
 /// conflict is retried without giving up; a deferral (a 4xx) is retried until <see cref="GiveUpAfter"/> after the
-/// request's commit time by <see cref="Clock"/>; an unexpected error is retried up to <see cref="MaxAttempts"/> times.
-/// Giving up records the failure with <see cref="DocumentEmailWorker.GiveUpAsync"/>. Attempts are counted per event in
-/// memory: after a restart an event gets its attempts again.
+/// request's commit time by <see cref="Clock"/>; an unexpected error, a database error that does not pass included
+/// (<see cref="SubscriberFailures.Passes"/>, #964), is retried up to <see cref="MaxAttempts"/> times.
+/// Giving up records the failure with <see cref="DocumentEmailWorker.GiveUpAsync"/>; when that fails too, each further try
+/// is the last one again. Attempts are counted per event in memory: after a restart an event gets its attempts again.
 /// </summary>
 /// <param name="maxAttempts">Attempts per event before giving up; at least 1.</param>
 /// <param name="isTransient">Recognises further transient failures; may be null.</param>
@@ -356,7 +359,8 @@ public sealed class EmailRetries(int maxAttempts = EmailRetries.DefaultMaxAttemp
     {
         null => false,
         EmailTransportException transport => transport.IsConnectionFailure,
-        System.Data.Common.DbException or TimeoutException or IOException or System.Net.Sockets.SocketException or HttpRequestException => true,
+        TimeoutException or IOException or System.Net.Sockets.SocketException or HttpRequestException => true,
+        _ when SubscriberFailures.Passes(exception) => true,
         _ when exception.InnerException is { } inner && !ReferenceEquals(inner, exception) && IsTransient(inner) => true,
         _ => isTransient?.Invoke(exception) ?? false,
     };
@@ -384,25 +388,17 @@ public sealed class EmailRetries(int maxAttempts = EmailRetries.DefaultMaxAttemp
             }
 
             // A deferral (4xx) is retried without an attempt limit until a day after the request (spec E51).
-            if (e is EmailTransportException { IsConnectionFailure: false })
-            {
-                if (Clock.GetUtcNow() - recorded.CommittedAt < GiveUpAfter)
-                {
-                    throw;
-                }
-
-                _failures.TryRemove(key, out _);
-                return await worker.GiveUpAsync(recorded, e, cancellationToken).ConfigureAwait(false);
-            }
-
-            var failures = _failures.AddOrUpdate(key, 1, (_, n) => n + 1);
-            if (failures < MaxAttempts)
+            var isOver = e is EmailTransportException
+                ? Clock.GetUtcNow() - recorded.CommittedAt >= GiveUpAfter
+                : _failures.AddOrUpdate(key, 1, (_, n) => n + 1) >= MaxAttempts;
+            if (!isOver)
             {
                 throw;
             }
 
+            var outcome = await worker.GiveUpAsync(recorded, e, cancellationToken).ConfigureAwait(false);
             _failures.TryRemove(key, out _);
-            return await worker.GiveUpAsync(recorded, e, cancellationToken).ConfigureAwait(false);
+            return outcome;
         }
     }
 }

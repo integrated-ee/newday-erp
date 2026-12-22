@@ -436,9 +436,13 @@ Pure helpers other modules call inside their handlers:
   run, [migration off](../../specs/migration-off.md), #643), it does the same after each
   `company.created` and each `number-series.defined` of a company not indexed yet. It runs as the system actor
   `number-series.index`; the command id derives from tenant, company and the record's version, so a repeat is a
-  duplicate. A conflict or database error is delivered again until it succeeds; any other failure is skipped after
-  three attempts (the pass at the next start, or under the next lease, indexes the company). It asks before each command
-  whether the lease is still held and stops when it is not (#906).
+  duplicate. An event whose work fails because the database is away or too busy (`SubscriberFailures.Passes`,
+  [Host](Host.md)) is delivered again until it succeeds. After any other failure, also an error that the database would give
+  each time, it is left after three attempts (error 2624), so that one company never holds up those of all tenants (#964).
+  The pass does the same: it goes on with the next company, comes back to those that failed, and after three rounds logs
+  each with error 2627; when the database is away it starts again, five times in all. The pass at the next start, or under
+  the next lease, finds a company that was left. The worker asks before each command whether the lease is still held and
+  stops when it is not (#906).
   The module surfaces the kernel's internal `number-series.index-prefixes` (`builder.Surface`), so it is in the
   contracts but never offered by the gateway. Since decision 26 (Villem, 9 Dec 2026) it also surfaces
   `number-series.define` under `setup.admin` on REST, MCP and the UI; the kernel refuses an agent's or plugin's define of
