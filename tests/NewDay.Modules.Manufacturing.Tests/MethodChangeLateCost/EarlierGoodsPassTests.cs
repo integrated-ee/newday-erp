@@ -12,6 +12,8 @@ namespace NewDay.Modules.Manufacturing.Tests.MethodChangeLateCost;
 /// <summary>#932, written with the implementation: passes of more than 500 lines with the worker, and a late cost that only a notice brings.</summary>
 public sealed class EarlierGoodsPassTests
 {
+    private const string Coat = AverageLateCost.AverageLateCostKit.Coat;
+
     /// <summary>1,200 WIDGET at 8.00, at PLANT or moved to SHOP in two transfers; 1,100 issued on three documents; FIFO; 50 more issued.</summary>
     private static ManufacturingHarness Issued(string location, OpeningValueBasis basis, int rule = 2) => NewHarness(
         [CreateV4(), LateCostRule(rule, Nov(1)), Po(V1, Nov(2), Plant, PoLine(W, 1200m, 8.00m)), IssuePo("PO-4"), Receive("PO-4", Nov(2), RcLine(1, 1200m)),
