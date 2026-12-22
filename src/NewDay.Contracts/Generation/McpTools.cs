@@ -51,6 +51,13 @@ internal static class McpTools
     private const string ExecuteNote =
         " Calling this tool executes and commits the command. Call the 'simulate' tool with this command first to preview its events, journal lines and numbers.";
 
+    /// <summary>
+    /// What the description of a command only a person signed in now may run adds (<see cref="CommandContract.PersonOnly"/>,
+    /// #813): one generated sentence, the same for every such command, in its MCP tool and its OpenAPI operation.
+    /// </summary>
+    internal const string PersonOnlyNote =
+        " Only a person who is signed in can run this command: it is refused to an agent, a plugin, a schedule and a follow-up of another command, in a simulation too.";
+
     private static readonly string PlanSchema = Generated(typeof(PlanRequest)).ToJsonString();
     private static readonly string ExplainSchema = Generated(typeof(McpExplainInput)).ToJsonString();
 
@@ -101,7 +108,8 @@ internal static class McpTools
             command.ToolName,
             command.Title,
             (command.Description ?? command.Title + ".") + ExecuteNote + ProvenanceEnvelope.AgentNote
-                + (command.RequiresReason ? ProvenanceEnvelope.RequiredNote : ""),
+                + (command.RequiresReason ? ProvenanceEnvelope.RequiredNote : "")
+                + (command.PersonOnly ? PersonOnlyNote : ""),
             input,
             ReadOnly: false);
     }

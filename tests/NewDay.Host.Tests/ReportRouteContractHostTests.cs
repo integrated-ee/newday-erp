@@ -130,7 +130,7 @@ public sealed class ReportReadToolTests(Postgres postgres) : IClassFixture<Postg
             ownsHttpClient: true);
         try
         {
-            return await McpClient.CreateAsync(transport, null, null, Ct);
+            return await McpClient.CreateAsync(transport, McpTestOptions.Client(), null, Ct);
         }
         catch
         {

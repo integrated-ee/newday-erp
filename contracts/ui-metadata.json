@@ -1,5 +1,5 @@
 {
-  "version": "sha256:65e9913ae18e374f",
+  "version": "sha256:af73f6257e6b064a",
   "languages": [
     "en",
     "et"
@@ -561,7 +561,8 @@
       ],
       "scopes": [
         "annual-report.file"
-      ]
+      ],
+      "personOnly": true
     },
     {
       "name": "annual-report.set-comparatives",
@@ -55343,7 +55344,8 @@
       ],
       "scopes": [
         "vat.file"
-      ]
+      ],
+      "personOnly": true
     },
     {
       "name": "vat.file-return",
@@ -55513,7 +55515,8 @@
       ],
       "scopes": [
         "vat.file"
-      ]
+      ],
+      "personOnly": true
     },
     {
       "name": "vat.set-first-period",
@@ -55601,7 +55604,8 @@
       ],
       "scopes": [
         "vat.file"
-      ]
+      ],
+      "personOnly": true
     },
     {
       "name": "vendor.accept-vat-treatment",
@@ -58735,7 +58739,8 @@
         "setup.admin"
       ],
       "requiresReason": true,
-      "reasonField": "reason"
+      "reasonField": "reason",
+      "personOnly": true
     },
     {
       "name": "year-end.reopen",
@@ -58836,7 +58841,8 @@
         "setup.admin"
       ],
       "requiresReason": true,
-      "reasonField": "reason"
+      "reasonField": "reason",
+      "personOnly": true
     }
   ],
   "events": [
@@ -126608,6 +126614,15 @@
           }
         },
         {
+          "name": "billFrom",
+          "type": "date",
+          "required": false,
+          "label": {
+            "en": "Bill from",
+            "et": "Arvelda alates"
+          }
+        },
+        {
           "name": "lines",
           "type": "lines",
           "required": true,
@@ -126661,6 +126676,38 @@
               "label": {
                 "en": "Tax category",
                 "et": "Maksukategooria"
+              }
+            },
+            {
+              "name": "dimensions",
+              "type": "lines",
+              "required": false,
+              "label": {
+                "en": "Dimensions",
+                "et": "Dimensioonid"
+              },
+              "fields": [
+                {
+                  "name": "dimension",
+                  "type": "text",
+                  "required": true,
+                  "label": {
+                    "en": "Dimension",
+                    "et": "Dimensioon"
+                  }
+                },
+                {
+                  "name": "value",
+                  "type": "text",
+                  "required": true,
+                  "label": {
+                    "en": "Value",
+                    "et": "Väärtus"
+                  }
+                }
+              ],
+              "hints": {
+                "hidden": true
               }
             }
           ]
@@ -126892,9 +126939,13 @@
             "et": "Muuda"
           },
           "prefill": {
+            "billFrom": "billFrom",
             "code": "$self",
             "description": "description",
-            "expectedVersion": "$version"
+            "endDate": "endDate",
+            "expectedVersion": "$version",
+            "lines": "lines",
+            "reference": "reference"
           }
         },
         {
@@ -140971,6 +141022,12 @@
           "et": "Ükski paigaldatud moodul ei paku seda, mida see käsk vajab."
         }
       },
+      "kernel.person-only-in-follow-up": {
+        "message": {
+          "en": "Only a signed-in person can do this, so it cannot run as a follow-up of another command.",
+          "et": "Seda saab teha ainult sisse loginud inimene, seega ei saa see käivituda teise käsu järeltoiminguna."
+        }
+      },
       "kernel.plan-too-large": {
         "message": {
           "en": "{command} needs more than {limit} records at once, the most one plan may touch. Nothing was saved.",
@@ -141059,6 +141116,12 @@
         "nextStep": {
           "en": "Choose another provider or the built-in rule.",
           "et": "Vali teine pakkuja või sisseehitatud reegel."
+        }
+      },
+      "kernel.signed-in-person-required": {
+        "message": {
+          "en": "Only a person who is signed in can do this.",
+          "et": "Seda saab teha ainult sisse loginud inimene."
         }
       },
       "kernel.step-up-in-follow-up": {
@@ -146905,8 +146968,8 @@
       },
       "year-end.person-only": {
         "message": {
-          "en": "Only a person can do this with the fiscal year {from:date}–{to:date}.",
-          "et": "Seda saab majandusaastaga {from:date}–{to:date} teha ainult inimene."
+          "en": "Only a person who is signed in can reopen or hard-close a fiscal year.",
+          "et": "Majandusaastat saab uuesti avada või lukustada ainult sisse loginud inimene."
         },
         "nextStep": {
           "en": "Ask a person with setup rights to do it.",

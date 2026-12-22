@@ -253,7 +253,10 @@ public static class EInvoicingTestData
         new EInvoiceTotals(350.00m, 0m, 0m, 350.00m, 84.00m, null, 434.00m, 0m, 0m, 434.00m),
         []);
 
-    /// <summary>Spec N8: the model of SC-1 crediting SI-1 on 6 Nov: positive amounts, SI-1 as preceding invoice, nothing to pay to.</summary>
+    /// <summary>
+    /// Spec N8: the model of SC-1 crediting SI-1 on 6 Nov: positive amounts, SI-1 as preceding invoice, and the seller's
+    /// account like SI-1's (e-invoice-channel-seams decision 30, #339: a credit note carries the seller's accounts).
+    /// </summary>
     public static EInvoice Sc1Model() => Si1Model() with
     {
         Kind = EInvoiceKind.CreditNote,
@@ -262,7 +265,6 @@ public static class EInvoicingTestData
         DueDate = null,
         PaymentReference = null,
         PrecedingInvoice = new EInvoicePrecedingInvoice("SI-1", Nov5),
-        PaymentAccounts = [],
     };
 
     /// <summary>D1: vendor V's invoice A-1001 to Demo OÜ, 2 × 150.00 "Paper" + 1 × 40.00 "Courier" at S 24%.</summary>

@@ -286,6 +286,24 @@ public static class KernelErrorCodes
     public const string GovernanceNotFollowUp = "kernel.governance-not-follow-up";
 
     /// <summary>
+    /// A command marked <see cref="RequiresSignedInPersonAttribute"/> without its own code was run by someone other than a
+    /// person signed in now (an agent, a plugin, the system, or a person whose sign-in time is not known, as a schedule's
+    /// run). No field, rule <c>signed-in-person</c>, no arguments (#813).
+    /// </summary>
+    [Text("en", "Only a person who is signed in can do this.")]
+    [Text("et", "Seda saab teha ainult sisse loginud inimene.")]
+    public const string SignedInPersonRequired = "kernel.signed-in-person-required";
+
+    /// <summary>
+    /// A sync reactor returned a command marked <see cref="RequiresSignedInPersonAttribute"/> as a follow-up, at any depth:
+    /// such a command only runs when a signed-in person asks for it (#813). Nothing of the plan is written. Rule
+    /// <c>person-only-not-follow-up</c>, no arguments.
+    /// </summary>
+    [Text("en", "Only a signed-in person can do this, so it cannot run as a follow-up of another command.")]
+    [Text("et", "Seda saab teha ainult sisse loginud inimene, seega ei saa see käivituda teise käsu järeltoiminguna.")]
+    public const string PersonOnlyInFollowUp = "kernel.person-only-in-follow-up";
+
+    /// <summary>
     /// A reason is required and was not given: the actor is an agent (rule <c>agent-reason</c>), or the command is marked
     /// <see cref="RequiresReasonAttribute"/> (rule <c>requires-reason</c>). An error of an execution, a warning of a
     /// simulation; field <c>provenance.reason</c> or the command's reason member (spec

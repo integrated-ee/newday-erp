@@ -68,6 +68,9 @@ day.
    of AES-256-GCM-SIV with an all-zero nonce, associated data `{kind}:{id}/{memberPath}` (the camel-case JSON path of
    the text within its stored type, `[]` for collection elements), plaintext padded to 16-byte buckets (0x80 then
    zeros). Deterministic (no randomness in the write path, identical replays, retries compared on sealed payloads).
+   *Erratum (#811, [provenance-shared-key](../provenance-shared-key.md)):* the format list gains `pd2:{kinds}:{body}:{shares}`,
+   the form of a provenance reason or label of two or more people, sealed once with a key they share; its shares are
+   random, drawn in the commit, so "deterministic" holds for `pd1:` only.
    **No personal plaintext outside sealed members:** list-index sort keys and partitions built from personal data keep
    only `PersonalDataSortKey.Prefix` (3 characters, upper-cased); the kernel refuses an entry containing a longer piece
    of a sealed text of its state, case-insensitively (`personal-data.in-list-index`). A partition is searched whole,
@@ -607,6 +610,16 @@ yet (earlier commits of this branch); each changes only the call, its assertions
 - The local file erasure log can be left with a torn last line by a crash during an append (the next start refuses it;
   the operator truncates the partial tail), and its header rename is not followed by a directory fsync (a crash right
   after a tenant's first commit can lose the header; start refuses until the log is restored).
+- **Erratum (#96, `docs/specs/report-export-and-scheduling.md`), pending Villem's answer to that spec's question 3.**
+  E-mailed report packs keep their files: rendered snapshots of reports, stored by hash in the content store's area
+  `report-deliveries`. One file can name many parties (an aged report names every customer with an open item).
+  Increment 2's deletion of renders at erasure (*Not in this increment*, *Stored files*) does not reach these files:
+  erasing a party a file names neither changes nor deletes it, also when it is the only party named. Each file records
+  the parties it names (`PreparedReportFile.Parties`), and it is deleted with its delivery when the delivery's
+  retention ends (`Reporting:DeliveryRetentionDays`, 400 days). This follows the recommendation of question 3 and
+  departs from the design doc, which encrypts evidence that holds personal data with the person's key. If Villem
+  chooses the alternative (files that name one person encrypted with that person's key), this erratum is narrowed to
+  files that name several persons.
 
 ## Open questions for Villem (choices made)
 

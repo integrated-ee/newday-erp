@@ -37,6 +37,13 @@ public static class ReportingTestData
 
     public static readonly DateTimeOffset SetupAt = new(2026, 4, 30, 8, 0, 0, TimeSpan.Zero);
 
+    /// <summary>
+    /// The context commands run in unless a test says otherwise: the person of <see cref="TestContexts.Default"/> signed in
+    /// a day before <see cref="SetupAt"/>. A known sign-in, as reopening a fiscal year and recording an annual report
+    /// filing run only for a person signed in now (#813); never a recent one.
+    /// </summary>
+    public static CommandContext DefaultContext { get; } = TestContexts.SignedIn(SetupAt.AddDays(-1));
+
     /// <summary>When E<paramref name="n"/> (1–5) commits: 1 May 2026 09:0n UTC.</summary>
     public static DateTimeOffset CommitOf(int n) => new(2026, 5, 1, 9, n, 0, TimeSpan.Zero);
 
@@ -133,12 +140,12 @@ public static class ReportingTestData
         return kernel;
     }
 
-    /// <summary>Executes each command as its own plan; fails the test unless each commits.</summary>
+    /// <summary>Executes each command as its own plan in <see cref="DefaultContext"/>; fails the test unless each commits.</summary>
     public static void Given(InMemoryKernel kernel, params Command[] commands)
     {
         foreach (var command in commands)
         {
-            var result = kernel.Execute(TestContexts.Default, CommandPlan.Of(command));
+            var result = kernel.Execute(DefaultContext, CommandPlan.Of(command));
             Assert.True(result.Committed && result.Succeeded, $"{ContractNameAttribute.Of(command.GetType())} must commit, but got {KernelJson.Canonical(result.Errors)}");
         }
     }

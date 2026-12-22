@@ -26,20 +26,13 @@ internal static class TaxReturnStartHandlers
     };
 
     /// <summary>
-    /// <c>vat.set-first-period</c>: person only (in simulate as in execute, decision 17); the guards; nothing when the
-    /// value is already the effective one; otherwise <c>vat.first-period-set</c>, with
-    /// <see cref="TaxReturnErrors.FirstPeriodHidesPeriods"/> when a later first period hides periods without a filing.
+    /// <c>vat.set-first-period</c>: the guards; nothing when the value is already the effective one; otherwise
+    /// <c>vat.first-period-set</c>, with <see cref="TaxReturnErrors.FirstPeriodHidesPeriods"/> when a later first period
+    /// hides periods without a filing. Only a person signed in now sets it (decision 17): the kernel refuses anyone else,
+    /// in simulate as in execute, before this runs (<see cref="RequiresSignedInPersonAttribute"/>, #813).
     /// </summary>
     public static Decision Set(SetTaxFirstPeriod c, IReadContext reads)
     {
-        if (reads.Context.Actor.Kind != ActorKind.Person)
-        {
-            return Decision.Refuse(new TypedError(
-                TaxReturnErrors.PersonRequired,
-                "Only a signed-in person sets the first period New Day files a return for; an agent may read what the change would do (first-period-change).",
-                rule: "file-by-person"));
-        }
-
         var (set, errors) = Guards(c.ReturnCode, c.FirstPeriod, reads);
         if (set is null)
         {

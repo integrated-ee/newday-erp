@@ -19,7 +19,7 @@ public sealed class TaxReturnPostgresTests(TaxReturnsPostgres postgres) : IClass
 
     private static async Task<ExecutionResult> ExecAsync(PostgresKernel kernel, Command command)
     {
-        var result = await kernel.ExecuteAsync(TestContexts.Default, CommandPlan.Of(command), Ct);
+        var result = await kernel.ExecuteAsync(DefaultContext, CommandPlan.Of(command), Ct);
         Assert.True(result.Committed && result.Succeeded, $"{ContractNameAttribute.Of(command.GetType())} must commit, but got {Json(result.Errors)}");
         return result;
     }
@@ -78,7 +78,7 @@ public sealed class TaxReturnPostgresTests(TaxReturnsPostgres postgres) : IClass
         var amend = await ExecAsync(pg, Amend(Test, November));
         var current = amend.Events.Select(e => e.Event).OfType<TaxReturnAmended>().SingleOrDefault()?.Return ?? filed;
         Assert.Equal(sales, Box(current, "S-STD"));
-        Assert.Empty((await pg.SimulateAsync(TestContexts.Default, CommandPlan.Of(Amend(Test, November)), Ct)).Events);
+        Assert.Empty((await pg.SimulateAsync(DefaultContext, CommandPlan.Of(Amend(Test, November)), Ct)).Events);
         Assert.Empty((await PeriodAsync(pg, November))!.LateDocuments);
     }
 
@@ -104,7 +104,7 @@ public sealed class TaxReturnPostgresTests(TaxReturnsPostgres postgres) : IClass
             var events = new List<object>();
             foreach (var command in script)
             {
-                var context = command is RecordTaxFilingResult ? As(ActorKind.System) : TestContexts.Default;
+                var context = command is RecordTaxFilingResult ? As(ActorKind.System) : DefaultContext;
                 var result = await kernel.ExecuteAsync(context, CommandPlan.Of(command), Ct);
                 Assert.True(result.Committed && result.Succeeded, $"{ContractNameAttribute.Of(command.GetType())} must commit, but got {Json(result.Errors)}");
                 events.AddRange(result.Events.Where(e => e.Stream.Category == TaxReturnStreams.PeriodCategory).Select(e => new { stream = e.Stream.ToString(), e.Event }));

@@ -297,6 +297,11 @@ A last line on the result account carries the negated sum of those lines (left o
 - the actor is a person; else `year-end.person-only`;
 - there is a reason; else `kernel.reason-required`.
 
+*[erratum #813]* The person rule is the kernel's now ([ADR 0063](../adr/0063-person-only-commands.md)), checked before
+the year guards above: anyone but a person signed in (a known sign-in time) is refused `year-end.person-only` first,
+even for a year that does not exist or is not closed; a sync reactor's follow-up is refused
+`kernel.person-only-in-follow-up`, and a schedule cannot hold the command.
+
 `year-end.reopened`: `start`, `end`, `documentNo` (of the entry to be reversed, or null), `reason`. It sets
 `pendingReversal` when `documentNo` is not null.
 
@@ -309,6 +314,11 @@ emits `year-end.closing-reversed` (`start`, `documentNo`), which clears `pending
 - the previous year, if any, is hard-closed; else `year-end.previous-year-not-hard-closed`;
 - the actor is a person, there is a reason, and the person signed in recently; else `year-end.person-only`,
   `kernel.reason-required` or `kernel.recent-sign-in-required`.
+
+*[erratum #813]* The kernel checks the sign-in rules before the year guards above
+([ADR 0063](../adr/0063-person-only-commands.md)): step-up first (`kernel.recent-sign-in-required`, also for a person
+with no known sign-in time), then the person rule (`year-end.person-only`, e.g. for an agent), then the reason; a sync
+reactor's follow-up is refused `kernel.step-up-in-follow-up`, and a schedule cannot hold the command.
 
 `year-end.hard-closed`: `start`, `end`, `reason`.
 

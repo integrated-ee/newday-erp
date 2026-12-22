@@ -151,4 +151,49 @@ public sealed class ScheduleReasonTests
         var audit = Assert.Single(kernel.Audit, a => a.CommandName == "sched-reason.correct");
         Assert.StartsWith("Monthly correction run", audit.Provenance.Reason ?? "", StringComparison.Ordinal);
     }
+
+    /// <summary>A valid <c>pd1:</c> value: PD6's first pinned vector (PersonalDataCipherTests).</summary>
+    private const string SealedPd1 = "pd1:m:FEz6j3oOJgCWHB-e6MXi64q2QSjRXJiZFbSeB67N_sI";
+
+    /// <summary>A valid <c>pd2:</c> value: vector (a) of spec docs/specs/provenance-shared-key.md, PSK1.</summary>
+    private const string SealedPd2 = PersonalDataSharedCipherTests.VectorA;
+
+    [Theory]
+    [InlineData(SealedPd1)]
+    [InlineData(SealedPd2)]
+    [InlineData(" " + SealedPd2 + " ")]
+    public void PSK27_a_schedule_reason_that_has_a_sealed_form_is_refused_in_simulate_and_execute_and_nothing_is_saved(string reason)
+    {
+        // [SCENARIO] PSK27 (spec provenance-shared-key, decision 3): schedule.create's own reason follows the rules of
+        // provenance.reason (PV105), and a sealed form is not plain text; at the member's field, before anything is saved.
+        var (kernel, _, _) = Start();
+        var create = NewSchedule([CorrectionStep()], code: Correct) with { Reason = reason };
+        var log = kernel.Log.Count;
+
+        var simulated = kernel.Simulate(NoReason, CommandPlan.Of(create));
+        var executed = kernel.Execute(NoReason, CommandPlan.Of(create));
+
+        foreach (var result in new[] { simulated, executed })
+        {
+            Assert.False(result.Committed);
+            var error = Assert.Single(result.Errors);
+            Assert.Equal(("provenance.invalid-reason", "reason", "plain-text"), (error.Code, error.Field, error.Rule));
+        }
+
+        Assert.Null(kernel.State<ScheduleState>(Schedules.Record(Company, Correct)));
+        Assert.Equal(log, kernel.Log.Count);
+        Assert.DoesNotContain(kernel.Audit, a => a.CommandName == "schedule.create");
+    }
+
+    [Fact]
+    public void PSK27_a_schedule_reason_that_only_starts_like_the_new_form_is_saved_as_written()
+    {
+        // [SCENARIO] PSK27: "pd2: see the note" is plain text and is kept.
+        var (kernel, _, _) = Start();
+
+        var result = kernel.Execute(NoReason, CommandPlan.Of(NewSchedule([CorrectionStep()], code: Correct) with { Reason = "pd2: see the note" }));
+
+        Assert.True(result.Committed, string.Join("; ", result.Errors.Select(e => e.Code)));
+        Assert.Equal("pd2: see the note", kernel.State<ScheduleState>(Schedules.Record(Company, Correct))?.Reason);
+    }
 }

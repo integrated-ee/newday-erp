@@ -485,6 +485,7 @@ export function RecordActionPage() {
         lockedFields={lockedFieldsFor(action, initial)}
         landingOrigin={{ entity: meta.entity, id: record.id }}
         simulateOnOpen
+        prefilledFromRecord
         commandLabel={commandLabel}
         onSuggestion={onSuggestion}
         records={records}
