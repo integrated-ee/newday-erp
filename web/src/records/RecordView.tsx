@@ -442,7 +442,7 @@ function LoadedRecord({
             key={`${related.id}:${refreshed}`}
             related={related}
             recordId={record.id}
-            recordStatus={values.status}
+            recordValues={values}
             client={client}
             companyId={companyId}
             queries={queries}
@@ -737,7 +737,7 @@ function rowActivation(
 function RelatedList({
   related,
   recordId,
-  recordStatus,
+  recordValues,
   client,
   companyId,
   queries,
@@ -748,8 +748,8 @@ function RelatedList({
 }: {
   related: RelatedMeta;
   recordId: string;
-  /** The record's status, if it has one: an order's unit costs say what waits for its close (#910). */
-  recordStatus: unknown;
+  /** The record's own values: an order's unit costs say what is not booked yet, which the order knows (#910). */
+  recordValues: Record<string, unknown>;
   client: RecordViewProps['client'];
   companyId: string;
   queries: RecordViewProps['queries'];
@@ -801,7 +801,7 @@ function RelatedList({
               openRecord: onOpenRecord,
               records,
             }),
-            (row) => ({ ...row, status: recordStatus }),
+            (row) => ({ ...row, status: recordValues.status, wip: recordValues.wip, costPending: recordValues.costPending }),
           )}
           rows={displayRows(fields, rows, text)}
           rowKey={(row) => String(row.id ?? JSON.stringify(row))}
