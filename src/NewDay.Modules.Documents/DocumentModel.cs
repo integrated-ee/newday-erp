@@ -44,6 +44,15 @@ public sealed record DocumentCompany(
 /// <param name="Bic">The BIC, or null.</param>
 public sealed record DocumentBankAccount(string Iban, string? BankName, string? Bic);
 
+/// <summary>The buyer's address by its parts, as the posted document's snapshot holds them (spec docs/specs/invoice-logo-and-address.md decision A9).</summary>
+/// <param name="Street">The street line, or null.</param>
+/// <param name="Street2">The second address line, or null.</param>
+/// <param name="PostalCode">The postal code, or null.</param>
+/// <param name="City">The city, or null.</param>
+/// <param name="Region">The region, or null.</param>
+/// <param name="CountryCode">The country (ISO 3166-1 alpha-2), or null.</param>
+public sealed record DocumentAddress(string? Street, string? Street2, string? PostalCode, string? City, string? Region, string? CountryCode); // stub for tests (#503)
+
 /// <summary>
 /// The buyer on a document: the party snapshot the posted document carries (spec <c>docs/specs/party-snapshot.md</c>),
 /// never the customer's current record. A document posted before snapshots existed has the posted name only; the
@@ -55,7 +64,9 @@ public sealed record DocumentBankAccount(string Iban, string? BankName, string? 
 /// <param name="VatNumber">The VAT number at posting, or null.</param>
 /// <param name="Address">The address at posting, or null.</param>
 /// <param name="Version">The customer record version the snapshot was taken from, or null without a snapshot.</param>
-public sealed record DocumentParty(Guid Id, string Name, string? RegistrationNumber, string? VatNumber, string? Address, long? Version);
+/// <param name="AddressParts">The address by its parts, or null when the snapshot has no address value besides the street, or is erased.</param>
+public sealed record DocumentParty(Guid Id, string Name, string? RegistrationNumber, string? VatNumber, string? Address, long? Version,
+    DocumentAddress? AddressParts = null); // stub for tests (#503)
 
 /// <summary>One line of a sales document, in the document currency.</summary>
 /// <param name="LineNo">The position, from 1.</param>

@@ -23,6 +23,9 @@ namespace NewDay.Modules.Finance;
 /// null when it was not set (derived for personal data) or the document was posted before it was recorded (spec
 /// docs/specs/issued-numbers-and-annex-warnings.md IN44). A tax return annex treats only true as a natural person.
 /// </param>
+/// <param name="Street2">The buyer's second address line, or null (spec docs/specs/invoice-logo-and-address.md decision A2).</param>
+/// <param name="Region">The buyer's region, or null.</param>
+/// <param name="PrintedAddress">The address line the document prints, composed at posting; null when <paramref name="Address"/> alone is printed.</param>
 [AgentVisible(TrustReasons.CompanyText)]
 public sealed record PartySnapshot(
     [Label("en", "Name"), Label("et", "Nimi")] string Name,
@@ -33,7 +36,10 @@ public sealed record PartySnapshot(
     [Label("en", "Postal code"), Label("et", "Postiindeks")] string? PostalCode = null,
     [Label("en", "City"), Label("et", "Linn")] string? City = null,
     [Label("en", "Country"), Label("et", "Riik")] string? CountryCode = null,
-    [Label("en", "Natural person"), Label("et", "Füüsiline isik")] bool? NaturalPerson = null);
+    [Label("en", "Natural person"), Label("et", "Füüsiline isik")] bool? NaturalPerson = null,
+    string? Street2 = null, // stub for tests (#503)
+    string? Region = null, // stub for tests (#503)
+    string? PrintedAddress = null); // stub for tests (#503)
 
 /// <summary>
 /// Explain fact codes for the party snapshot of a posted document, cited on the document's party line
