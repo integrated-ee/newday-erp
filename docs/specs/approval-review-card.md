@@ -119,7 +119,7 @@ From top to bottom. One column at every width; no cards inside cards.
    repeated in the web app would drift from the server's.
 4. **Who may read a request: whoever may read the company's books,** as for the queue and the history today. A step of
    identity management is withheld (`input` null, `withheld` true) from a reader without `identity.admin`, as the history
-   of those records is. A file is shown only with the right its own route asks for (#920). See question 1.
+   of those records is. A file is shown only with the right its own route asks for (#920). See question 2.
 5. **Someone who may not approve sees the request but not the effect.** The simulation is the approver's and is refused for
    others. A second way to simulate would need its own rights. The card says why the effect is missing.
 6. **References show names.** A field that names a record by a UUID shows that record's title; when it cannot be read, the
@@ -136,11 +136,9 @@ From top to bottom. One column at every width; no cards inside cards.
 
 ### The decision
 
-10. **Only a person decides, and never over MCP.** An agent, an integration and the system are refused
-    `approval.person-required` today. The gateway refuses `approval.approve` and `approval.reject` with the same error for
-    every caller on the MCP surface, alone, in a plan and in a simulation: what arrives there was chosen by a model, also
-    when a person connected it (the reasoning of agent-redaction decision 1). The two tools leave the tool list,
-    and the parity check (`McpParity`) records them with this reason.
+10. **Only a person decides, on every surface.** An agent, an integration and the system are refused
+    `approval.person-required`, as today. A person's own token may approve and reject over REST and over MCP, as today:
+    what the web app can do, the other surfaces can do too. No increment changes this. See question 1.
 11. **Nobody approves their own request or their agent's** (`approval.self-approval`, policy-engine decision 8). They may
     take it back: the same `approval.reject`, called *Withdraw*.
 12. **The rights are the API's.** The web app sends the same two commands. It shows the server's refusal and adds none.
@@ -172,8 +170,8 @@ From top to bottom. One column at every width; no cards inside cards.
     does not stop the rest, and every one has its own audit record.
 23. **An edited request is a new command by the editor** (H). The app sends one plan: `approval.reject` with the reason
     `replaced`, then the edited command with a new id. Both commit or neither, so never both versions. The command is the
-    editor's own, and the policy decides on it as on anything they send: it may have to wait for another person. See
-    question 3.
+    editor's own, and the policy decides on it as on anything they send: it may have to wait for another person. A company
+    that wants two people on every large invoice writes that rule for people too.
 24. **Keys work only while the focus is on the card** (D), not in a field, and not while a key is held down. So a stray
     letter elsewhere decides nothing (WCAG 2.1.4). *A* does exactly what the button does, and nothing when it is disabled.
 
@@ -203,7 +201,7 @@ follows that Peeter may approve R1 and Mari may not.
 | RV4 | R1 approved by Peeter; another request rejected by him, `duplicate`, "See SI-7" | Each is read | `approved` and `decidedBy` Peeter; `rejected`, `decidedBy`, `rejectionReason` and `note` |
 | RV5 | A request with an `identity.*` command | It is read without `identity.admin`; with it | `withheld` true and `input` null; the input |
 | RV6 | R1, a notice, and a schedule that did not run | `GET /queue` | `kind` is `approval`, `notice`, `problem`; every other member as before; `labels` in both languages for the first two, null for the third |
-| RV7 | R1 | Over MCP, `tools/list`; a person's token and the agent's token each approve, reject, and simulate a plan that approves | `get_approval` is listed, `approval_approve` and `approval_reject` are not. Every call is refused `approval.person-required`, and R1 waits |
+| RV7 | R1, and a second request like it | Over MCP, the agent's token approves, rejects, and simulates and executes a plan that approves; then Peeter's own token approves R1 and rejects the other | Each of the agent's calls is refused `approval.person-required`, and both requests wait. Peeter's calls answer as over REST. `get_approval` is in the tool list, next to `approval_approve` and `approval_reject` as before |
 | RV8 | — | The contracts are generated | The route, its tool, the refusals and the labels of the five reasons are in OpenAPI, the tools and the UI metadata |
 
 ### The card
@@ -456,16 +454,15 @@ The Estonian texts say *kinnitama* and never *heaks kiitma* (#887).
 | Action | Web | REST | MCP |
 | --- | --- | --- | --- |
 | List and read | Queue, card | `GET /queue`, `GET /approvals/{approvalId}` | `get_queue`, `get_approval`, redacted |
-| See the effect | Card | Simulate `approval.approve` | No: it is the approver's |
-| Approve, reject | Card | The two commands, a person only | No (decision 10) |
-| Take back an own request | Card | `approval.reject`, a person only | No: the person the agent works for does it |
-| Several at once, edit | G, H | One command each with `routineOnly`; a plan | No |
+| See the effect | Card | Simulate `approval.approve`, a person only | The same, with a person's own token |
+| Approve, reject | Card | The two commands, a person only | The same tools as today, with a person's own token; never an agent's |
+| Take back an own request | Card | `approval.reject`, a person only | The same, with a person's own token |
+| Several at once, edit | G, H | One command each with `routineOnly`; a plan | The same, with a person's own token |
 
 ## Changes to other specs
 
-- policy-engine decision 13: queue items gain `kind` and `labels`, later `own` and `routine`; approving and rejecting are not
-  offered over MCP. Its *Not in this increment* points here for bulk approval and editing.
-- mcp-parity MP1: the tool list gains `get_approval` and loses `approval_approve` and `approval_reject`.
+- policy-engine decision 13: queue items gain `kind` and `labels`, later `own` and `routine`. Its *Not in this increment* points here for bulk approval and editing.
+- mcp-parity MP1: the tool list gains `get_approval` (A) and `get_notice` (E).
 - Approved tests that pin the tool list, the read routes and the status text of a notice (*Snoozed* today) change with A.
 - `docs/system/components/`: `Contracts.md` and `Web.md` with A; `Kernel.Abstractions.md` and `Kernel.md` with F and H.
 
@@ -478,14 +475,18 @@ The Estonian texts say *kinnitama* and never *heaks kiitma* (#887).
 
 ## Questions for Villem
 
-None of them blocks increment A. Until he answers, the recommendation is built.
+None of them blocks an increment before the one it names. Until he answers, 1 stays as it is today, and for 2 and 3 the
+recommendation is built.
 
-1. **Who may read a waiting request?** *Recommendation:* everybody who may read the company's books, as for the queue and
+1. **May a person's own token approve and reject over MCP?** Today it may; an agent's token may not. *Reason to ask:* over
+   MCP a language model stands between the person and the server. It can choose to approve without the person having
+   read the request, and the audit then names the person. Untrusted text is already kept from every MCP caller for this
+   reason (agent-redaction decision 1). *Recommendation:* refuse both commands over MCP for every token, and keep reading
+   there. It would be an exception to the rule that REST and MCP can do what the web app can. Until he answers, today's
+   behaviour stays.
+2. **Who may read a waiting request?** *Recommendation:* everybody who may read the company's books, as for the queue and
    the history today. The alternative is only those who could run its commands; then a colleague cannot see what is stuck
    and whom to ask. It can be narrowed later in one place.
-2. **May requests that post to the ledger be called routine** (before F)? *Recommendation:* yes, by a rule with an amount
+3. **May requests that post to the ledger be called routine** (before F)? *Recommendation:* yes, by a rule with an amount
    in its condition, written by an administrator who has just signed in. Never a bank account, price, address, VAT number
    or payment term that a consequence class held.
-3. **Someone edits a request and sends it in their own name. Is that enough, or must another person look at it** (before
-   H)? *Recommendation:* the policy decides, as for anything that person sends. A company that wants two people on every
-   large invoice writes that rule for people too.
