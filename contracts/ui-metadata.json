@@ -1,5 +1,5 @@
 {
-  "version": "sha256:a14c14411f781316",
+  "version": "sha256:ef15b2d3c3230e31",
   "languages": [
     "en",
     "et"
@@ -428,6 +428,139 @@
       ],
       "scopes": [
         "setup.admin"
+      ]
+    },
+    {
+      "name": "annual-report.record-filing",
+      "module": "reporting",
+      "tool": "annual_report_record_filing",
+      "labels": {
+        "en": "Record annual report filing",
+        "et": "Märgi majandusaasta aruanne esitatuks"
+      },
+      "hints": {},
+      "schema": {
+        "title": "Record annual report filing",
+        "x-contract": "annual-report.record-filing",
+        "x-module": "reporting",
+        "type": "object",
+        "properties": {
+          "definition": {
+            "title": "Definition",
+            "type": "string",
+            "x-labels": {
+              "en": "Definition",
+              "et": "Aruande vorm"
+            }
+          },
+          "fiscalYearStart": {
+            "title": "Fiscal year start",
+            "type": "string",
+            "format": "date",
+            "x-labels": {
+              "en": "Fiscal year start",
+              "et": "Majandusaasta algus"
+            }
+          },
+          "on": {
+            "title": "Filing date",
+            "type": "string",
+            "format": "date",
+            "x-labels": {
+              "en": "Filing date",
+              "et": "Esitamise kuupäev"
+            }
+          },
+          "expectedHash": {
+            "title": "Expected file hash",
+            "type": "string",
+            "x-labels": {
+              "en": "Expected file hash",
+              "et": "Oodatav faili räsi"
+            }
+          },
+          "commandId": {
+            "title": "Command id",
+            "description": "Idempotency key: a new UUID for each intent, reused unchanged when the same command is retried.",
+            "type": "string",
+            "format": "uuid",
+            "x-labels": {
+              "en": "Command id"
+            },
+            "x-hints": {
+              "en": "Idempotency key: a new UUID for each intent, reused unchanged when the same command is retried."
+            }
+          }
+        },
+        "required": [
+          "definition",
+          "fiscalYearStart",
+          "on",
+          "expectedHash",
+          "commandId"
+        ],
+        "additionalProperties": false,
+        "x-labels": {
+          "en": "Record annual report filing",
+          "et": "Märgi majandusaasta aruanne esitatuks"
+        }
+      },
+      "fields": [
+        {
+          "path": "definition",
+          "kind": "text",
+          "required": true,
+          "nullable": false,
+          "labels": {
+            "en": "Definition",
+            "et": "Aruande vorm"
+          },
+          "hints": {},
+          "scale": null,
+          "options": null
+        },
+        {
+          "path": "fiscalYearStart",
+          "kind": "date",
+          "required": true,
+          "nullable": false,
+          "labels": {
+            "en": "Fiscal year start",
+            "et": "Majandusaasta algus"
+          },
+          "hints": {},
+          "scale": null,
+          "options": null
+        },
+        {
+          "path": "on",
+          "kind": "date",
+          "required": true,
+          "nullable": false,
+          "labels": {
+            "en": "Filing date",
+            "et": "Esitamise kuupäev"
+          },
+          "hints": {},
+          "scale": null,
+          "options": null
+        },
+        {
+          "path": "expectedHash",
+          "kind": "text",
+          "required": true,
+          "nullable": false,
+          "labels": {
+            "en": "Expected file hash",
+            "et": "Oodatav faili räsi"
+          },
+          "hints": {},
+          "scale": null,
+          "options": null
+        }
+      ],
+      "scopes": [
+        "annual-report.file"
       ]
     },
     {
@@ -58818,6 +58951,114 @@
       }
     },
     {
+      "name": "annual-report.filed-by-hand",
+      "module": "reporting",
+      "labels": {
+        "en": "Annual report filed by hand",
+        "et": "Majandusaasta aruanne käsitsi esitatud"
+      },
+      "hints": {},
+      "schema": {
+        "title": "Annual report filed by hand",
+        "x-contract": "annual-report.filed-by-hand",
+        "x-module": "reporting",
+        "type": "object",
+        "properties": {
+          "definition": {
+            "title": "Definition",
+            "type": "string",
+            "x-labels": {
+              "en": "Definition"
+            }
+          },
+          "version": {
+            "title": "Version",
+            "type": "string",
+            "format": "date",
+            "x-labels": {
+              "en": "Version"
+            }
+          },
+          "fiscalYearStart": {
+            "title": "Fiscal year start",
+            "type": "string",
+            "format": "date",
+            "x-labels": {
+              "en": "Fiscal year start"
+            }
+          },
+          "fiscalYearEnd": {
+            "title": "Fiscal year end",
+            "type": "string",
+            "format": "date",
+            "x-labels": {
+              "en": "Fiscal year end"
+            }
+          },
+          "on": {
+            "title": "On",
+            "type": "string",
+            "format": "date",
+            "x-labels": {
+              "en": "On"
+            }
+          },
+          "filingNo": {
+            "title": "Filing no",
+            "type": "integer",
+            "x-labels": {
+              "en": "Filing no"
+            }
+          },
+          "fileName": {
+            "title": "File name",
+            "type": "string",
+            "x-labels": {
+              "en": "File name"
+            }
+          },
+          "mediaType": {
+            "title": "Media type",
+            "type": "string",
+            "x-labels": {
+              "en": "Media type"
+            }
+          },
+          "content": {
+            "title": "Content",
+            "type": "string",
+            "x-labels": {
+              "en": "Content"
+            }
+          },
+          "sha256": {
+            "title": "Sha 256",
+            "type": "string",
+            "x-labels": {
+              "en": "Sha 256"
+            }
+          }
+        },
+        "required": [
+          "definition",
+          "version",
+          "fiscalYearStart",
+          "fiscalYearEnd",
+          "on",
+          "filingNo",
+          "fileName",
+          "mediaType",
+          "content",
+          "sha256"
+        ],
+        "additionalProperties": false,
+        "x-labels": {
+          "en": "Annual report filed by hand",
+          "et": "Majandusaasta aruanne käsitsi esitatud"
+        }
+      }
+    },
+    {
       "name": "attachment.added",
       "module": "documents",
       "labels": {
@@ -114678,6 +114919,13 @@
               }
             },
             {
+              "value": "annual-report.record-filing",
+              "label": {
+                "en": "Record annual report filing",
+                "et": "Märgi majandusaasta aruanne esitatuks"
+              }
+            },
+            {
               "value": "annual-report.set-comparatives",
               "label": {
                 "en": "Set annual report comparatives",
@@ -126476,6 +126724,103 @@
       ]
     },
     {
+      "entity": "annual-report-year",
+      "label": {
+        "en": "Annual report year view"
+      },
+      "stream": "annual-report.year",
+      "titleField": "id",
+      "history": true,
+      "journal": false,
+      "fields": [
+        {
+          "name": "id",
+          "type": "text",
+          "required": true,
+          "label": {
+            "en": "Id",
+            "et": "Tunnus"
+          }
+        },
+        {
+          "name": "definition",
+          "type": "text",
+          "required": true,
+          "label": {
+            "en": "Definition",
+            "et": "Aruande vorm"
+          }
+        },
+        {
+          "name": "start",
+          "type": "date",
+          "required": true,
+          "label": {
+            "en": "Fiscal year start",
+            "et": "Majandusaasta algus"
+          }
+        },
+        {
+          "name": "end",
+          "type": "date",
+          "required": true,
+          "label": {
+            "en": "Fiscal year end",
+            "et": "Majandusaasta lõpp"
+          }
+        },
+        {
+          "name": "filings",
+          "type": "lines",
+          "required": true,
+          "label": {
+            "en": "Filings",
+            "et": "Esitamised"
+          },
+          "fields": [
+            {
+              "name": "filingNo",
+              "type": "integer",
+              "required": true,
+              "label": {
+                "en": "Filing no.",
+                "et": "Esitamise nr"
+              }
+            },
+            {
+              "name": "on",
+              "type": "date",
+              "required": true,
+              "label": {
+                "en": "Filing date",
+                "et": "Esitamise kuupäev"
+              }
+            },
+            {
+              "name": "version",
+              "type": "date",
+              "required": true,
+              "label": {
+                "en": "Version",
+                "et": "Versioon"
+              }
+            },
+            {
+              "name": "file",
+              "type": "text",
+              "required": true,
+              "label": {
+                "en": "File",
+                "et": "Fail"
+              }
+            }
+          ]
+        }
+      ],
+      "related": [],
+      "actions": []
+    },
+    {
       "entity": "inbox-item",
       "label": {
         "en": "Inbox item view"
@@ -135778,6 +136123,16 @@
           "et": "Sulge varasem majandusaasta."
         }
       },
+      "annual-report.file-changed": {
+        "message": {
+          "en": "The report's file has changed: its hash is {actual}, not {expected}.",
+          "et": "Aruande fail on muutunud: selle räsi on {actual}, mitte {expected}."
+        },
+        "nextStep": {
+          "en": "Read the report again, and upload the new file before you record the filing.",
+          "et": "Ava aruanne uuesti ja laadi uus fail üles, enne kui esitamise märgid."
+        }
+      },
       "annual-report.fiscal-year-not-found": {
         "message": {
           "en": "No fiscal year starts on {start:date}.",
@@ -135876,6 +136231,16 @@
         "nextStep": {
           "en": "Choose a later date.",
           "et": "Vali hilisem kuupäev."
+        }
+      },
+      "annual-report.person-required": {
+        "message": {
+          "en": "Only a signed-in person can record that an annual report was filed.",
+          "et": "Majandusaasta aruande saab esitatuks märkida ainult sisse loginud inimene."
+        },
+        "nextStep": {
+          "en": "Ask a person with the right to file annual reports to record it.",
+          "et": "Palu see märkida inimesel, kellel on majandusaasta aruannete esitamise õigus."
         }
       },
       "annual-report.year-not-closed": {
@@ -146507,6 +146872,10 @@
       }
     },
     "scopes": {
+      "annual-report.file": {
+        "en": "Annual reports",
+        "et": "Majandusaasta aruanded"
+      },
       "approval.decide": {
         "en": "Approvals",
         "et": "Kinnitused"

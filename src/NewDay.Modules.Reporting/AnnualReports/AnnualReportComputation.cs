@@ -197,6 +197,7 @@ public static class AnnualReportComputation
                 current.Operands.GetValueOrDefault(line.Code) ?? [])
             {
                 Members = line.Members ?? [],
+                Formula = line.Kind == AnnualReportLineKind.Total ? line.Formula : null,
             })])).ToList();
         return new AnnualReportComputed(statements, errors);
     }

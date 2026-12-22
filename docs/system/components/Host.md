@@ -255,6 +255,9 @@ the four feedback commands and `follow-up.preview`), since `crm.*` does not cove
 
 `reporting.admin` also covers `annual-report.set-mapping` and `annual-report.set-comparatives` (spec
 [annual-report.md](../../specs/annual-report.md), increment A); the annual report reads are on `reporting.read`.
+`annual-report.file` (label "Annual reports" / "Majandusaasta aruanded") covers the one command
+`annual-report.record-filing` (increment C): `reporting.admin` does not include it, the command refuses anyone but a
+person, and the seeded Bookkeeping set does not hold it, so only the admin's *Everything* set grants it out of the box.
 
 ## Manufacturing scopes (#151)
 

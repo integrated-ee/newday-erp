@@ -174,9 +174,13 @@ public sealed class AnnualReportReader(ReadScope scope, TimeProvider? time = nul
             .OfType<FiscalYearState>()
             .OrderByDescending(y => y.Start)
             .ToList();
+        var filed = (await Scope.AllStatesWithinCapAsync(AnnualReportStreams.YearCategory, Scope.CompanyPrefix, MaxRows, cancellationToken).ConfigureAwait(false))
+            .Select(r => r.State)
+            .OfType<AnnualReportYearState>()
+            .ToLookup(y => y.Start);
         var (offered, statuses) = await Committed().ReadCommittedAsync(
             ReadContext,
-            reads => (Offered(reads, company), years.Select(y => LedgerStatus(reads, company, y.Start)).ToList()),
+            reads => (AnnualReportPreparation.Offered(reads, company), years.Select(y => LedgerStatus(reads, company, y.Start)).ToList()),
             cancellationToken).ConfigureAwait(false);
         var definitions = offered
             .Select(d => d.Code)
@@ -187,13 +191,17 @@ public sealed class AnnualReportReader(ReadScope scope, TimeProvider? time = nul
                 versions[^1].Labels,
                 [.. versions.Select(v => new AnnualReportVersionSummary(v.ValidFrom, v.Taxonomy))]))
             .ToList();
-        var fiscalYears = years.Select((y, i) => new AnnualReportFiscalYearSummary(
-            y.Start,
-            y.End,
-            Scope.Today > y.End,
-            statuses[i] is { } status ? StatusText(status) : null,
-            [],
-            null)).ToList();
+        var fiscalYears = years.Select((y, i) =>
+        {
+            var filings = AnnualReportFilings.Summaries(filed[y.Start]);
+            return new AnnualReportFiscalYearSummary(
+                y.Start,
+                y.End,
+                Scope.Today > y.End,
+                statuses[i] is { } status ? StatusText(status) : null,
+                filings,
+                filings.Count == 0 ? null : filings[^1].Sha256);
+        }).ToList();
         return new AnnualReportList(definitions, fiscalYears);
     }
 
@@ -207,7 +215,7 @@ public sealed class AnnualReportReader(ReadScope scope, TimeProvider? time = nul
     {
         var instant = Instant(knownAt);
         var filing = on ?? Scope.Today;
-        var setup = await LoadAsync(definition, fiscalYearStart, filing, cancellationToken).ConfigureAwait(false);
+        var (setup, ledgerStatus) = await LoadAsync(definition, fiscalYearStart, filing, cancellationToken).ConfigureAwait(false);
         var version = setup.Version!;
         var year = setup.Year;
         var chart = await ChartAsync(cancellationToken).ConfigureAwait(false);
@@ -236,25 +244,11 @@ public sealed class AnnualReportReader(ReadScope scope, TimeProvider? time = nul
         var current = new AnnualReportLegTotals(Nets(read.Totals[0]), Nets(read.Totals[1]));
         var priorLegs = priorBooks is null ? null : new AnnualReportLegTotals(Nets(read.Totals[3]), Nets(read.Totals[4]));
 
-        var asked = Asked(chart, [current, .. priorLegs is null ? Array.Empty<AnnualReportLegTotals>() : [priorLegs]]);
+        var asked = AnnualReportPreparation.Asked(chart, [current, .. priorLegs is null ? Array.Empty<AnnualReportLegTotals>() : [priorLegs]]);
         var answers = await AnswersAsync(version, chart.Where(a => asked.Contains(a.Number)).ToList(), setup.Rows, cancellationToken).ConfigureAwait(false);
 
-        AnnualReportColumnInput? prior = null;
-        AnnualReportYear? priorYear = null;
-        var source = AnnualReportComparativesSource.None;
-        if (setup.Entered is { } entered)
-        {
-            priorYear = new AnnualReportYear(entered.PriorStart, entered.PriorEnd);
-            source = AnnualReportComparativesSource.Entered;
-            prior = new AnnualReportColumnInput(priorYear, source, null, entered.Amounts);
-        }
-        else if (priorBooks is not null)
-        {
-            priorYear = new AnnualReportYear(priorBooks.Start, priorBooks.End);
-            source = AnnualReportComparativesSource.Books;
-            prior = new AnnualReportColumnInput(priorYear, source, priorLegs, null);
-        }
-
+        var prior = AnnualReportPreparation.Prior(setup, priorLegs);
+        var source = prior?.Source ?? AnnualReportComparativesSource.None;
         var computed = AnnualReportComputation.Compute(new AnnualReportComputationInput(
             version,
             chart,
@@ -263,41 +257,12 @@ public sealed class AnnualReportReader(ReadScope scope, TimeProvider? time = nul
             prior,
             instant));
 
-        var errors = new List<TypedError>(computed.Errors);
-        AnnualReportFile? file = null;
-        if (setup.Format is not { } format)
-        {
-            errors.Add(new TypedError(
-                AnnualReportErrors.FormatUnavailable,
-                $"No installed module writes the annual report format {version.FormatCode}.",
-                "definition",
-                "format-installed",
-                args: ErrorArgs.Of(("format", version.FormatCode))));
-        }
-        else
-        {
-            try
-            {
-                var written = format.Write(new AnnualReportFormatInput(version, year, priorYear, computed.Statements, setup.Filer, filing));
-                errors.AddRange(written.Errors ?? []);
-                file = written.File;
-            }
-            catch (XbrlInstanceException invalid)
-            {
-                // A format that builds an instance the writer refuses: typed errors on the read, not a failed request.
-                errors.AddRange(invalid.Errors);
-            }
-        }
+        var (file, errors) = AnnualReportPreparation.Write(setup, prior, computed, filing);
 
         var warnings = new List<TypedError>();
         if (filing <= year.End)
         {
-            warnings.Add(new TypedError(
-                AnnualReportErrors.YearNotEnded,
-                $"The fiscal year ends on {ErrorArgs.Date(year.End)}; on {ErrorArgs.Date(filing)} it has not ended yet.",
-                "on",
-                "year-ended",
-                args: ErrorArgs.Of(("end", ErrorArgs.Date(year.End)), ("on", ErrorArgs.Date(filing)))));
+            warnings.Add(AnnualReportPreparation.YearNotEnded(year.End, filing));
         }
 
         var firstMonth = read.Totals[2].Count > 0
@@ -327,14 +292,14 @@ public sealed class AnnualReportReader(ReadScope scope, TimeProvider? time = nul
         {
             warnings.Add(new TypedError(
                 AnnualReportErrors.ComparativesEntered,
-                $"The prior year from {ErrorArgs.Date(priorYear!.Start)} is shown as entered, not from the books.",
+                $"The prior year from {ErrorArgs.Date(prior!.Year.Start)} is shown as entered, not from the books.",
                 "fiscalYearStart",
                 "comparatives",
                 new SuggestedCommand(ContractNameAttribute.Of(typeof(SetAnnualReportComparatives))!, "Remove the entered figures to show the books."),
-                ErrorArgs.Of(("priorStart", ErrorArgs.Date(priorYear.Start)))));
+                ErrorArgs.Of(("priorStart", ErrorArgs.Date(prior.Year.Start)))));
         }
 
-        if (setup.LedgerStatus is { } status && status == YearEndStatus.Open)
+        if (ledgerStatus == YearEndStatus.Open)
         {
             warnings.Add(new TypedError(
                 AnnualReportErrors.YearNotClosed,
@@ -351,13 +316,16 @@ public sealed class AnnualReportReader(ReadScope scope, TimeProvider? time = nul
             version.Taxonomy,
             filing,
             year,
-            new AnnualReportPriorYear(priorYear?.Start, priorYear?.End, source),
+            new AnnualReportPriorYear(prior?.Year.Start, prior?.Year.End, source),
             computed.Statements,
             errors,
             warnings,
-            errors.Count == 0 ? file : null,
+            file,
             read.Position,
-            instant);
+            instant)
+        {
+            Checks = version.Checks,
+        };
     }
 
     /// <summary><c>get_annual_report_mapping</c>.</summary>
@@ -372,7 +340,7 @@ public sealed class AnnualReportReader(ReadScope scope, TimeProvider? time = nul
             ReadContext,
             reads =>
             {
-                var latest = AnnualReportVersions.Latest(Offered(reads, company), definition);
+                var latest = AnnualReportVersions.Latest(AnnualReportPreparation.Offered(reads, company), definition);
                 var rows = reads.Get<AnnualReportMappingState>(AnnualReportStreams.Mapping(company, definition))?.Rows ?? [];
                 FiscalYearState? year = null;
                 FiscalYearState? prior = null;
@@ -441,81 +409,15 @@ public sealed class AnnualReportReader(ReadScope scope, TimeProvider? time = nul
 
     // ---- Loading ----------------------------------------------------------------------------------------------------
 
-    /// <summary>What a report read needs from committed state, read in one pass of the committed read context.</summary>
-    private sealed record Setup(
-        AnnualReportDefinition? Version,
-        AnnualReportYear Year,
-        FiscalYearState? PriorBooks,
-        AnnualReportComparativesState? Entered,
-        IReadOnlyList<AnnualReportMappingRow> Rows,
-        YearEndStatus? LedgerStatus,
-        IAnnualReportFormat? Format,
-        AnnualReportFiler Filer,
-        TypedError? Refusal);
-
-    private async Task<Setup> LoadAsync(string definition, DateOnly fiscalYearStart, DateOnly on, CancellationToken cancellationToken)
+    /// <summary>The report's setup and the year's ledger status, in one pass of the committed read context.</summary>
+    private async Task<(AnnualReportSetup Setup, YearEndStatus? LedgerStatus)> LoadAsync(string definition, DateOnly fiscalYearStart, DateOnly on, CancellationToken cancellationToken)
     {
         var company = Scope.Company;
-        var setup = await Committed().ReadCommittedAsync(ReadContext, reads => Load(reads, company, definition, fiscalYearStart, on), cancellationToken).ConfigureAwait(false);
-        return setup.Refusal is { } refusal ? throw new AnnualReportReadException([refusal]) : setup;
-    }
-
-    private static Setup Load(IReadContext reads, CompanyId company, string definition, DateOnly fiscalYearStart, DateOnly on)
-    {
-        var none = new AnnualReportFiler(string.Empty, null, string.Empty);
-        Setup Refused(TypedError error) => new(null, new AnnualReportYear(fiscalYearStart, fiscalYearStart), null, null, [], null, null, none, error);
-
-        var offered = Offered(reads, company);
-        var versions = AnnualReportVersions.Of(offered, definition);
-        if (versions.Count == 0)
-        {
-            return Refused(AnnualReportHandlers.DefinitionUnknown(definition));
-        }
-
-        if (AnnualReportVersions.Pick(offered, definition, on) is not { } version)
-        {
-            return Refused(new TypedError(
-                AnnualReportErrors.NoVersion,
-                $"The annual report {definition} has no version in force on {ErrorArgs.Date(on)}; the first applies from {ErrorArgs.Date(versions[0].ValidFrom)}.",
-                "on",
-                "version-in-force",
-                args: ErrorArgs.Of(("definition", definition), ("on", ErrorArgs.Date(on)), ("first", ErrorArgs.Date(versions[0].ValidFrom)))));
-        }
-
-        if (reads.Get<FiscalYearState>(FinanceStreams.FiscalYear(company, fiscalYearStart.Year)) is not { } year || year.Start != fiscalYearStart)
-        {
-            return Refused(AnnualReportHandlers.FiscalYearNotFound(fiscalYearStart));
-        }
-
-        var entered = reads.Get<AnnualReportComparativesState>(AnnualReportStreams.Comparatives(company, definition, fiscalYearStart));
-        var priorBooks = FiscalYears.Containing(reads, company, fiscalYearStart.AddDays(-1));
-        var rows = reads.Get<AnnualReportMappingState>(AnnualReportStreams.Mapping(company, definition))?.Rows ?? [];
-        var state = reads.Get<CompanyState>(FinanceStreams.Company(company));
-        var details = reads.Get<CompanyDetails>(FinanceStreams.CompanyDetails(company));
-        var filer = new AnnualReportFiler(
-            details?.LegalName ?? state?.Name ?? string.Empty,
-            details is not null ? Blank(details.RegistrationNumber) : Blank(state?.RegistrationNo),
-            state?.Country ?? string.Empty);
-        var format = reads.Provide(AnnualReportSlots.Format, new AnnualReportFormatRequest(version.FormatCode));
-        return new Setup(
-            version,
-            new AnnualReportYear(year.Start, year.End),
-            priorBooks,
-            entered is { Amounts.Count: > 0 } ? entered : null,
-            rows,
-            LedgerStatus(reads, company, year.Start),
-            format,
-            filer,
-            null);
-    }
-
-    private static string? Blank(string? text) => string.IsNullOrWhiteSpace(text) ? null : text;
-
-    /// <summary>What the definitions slot offers the company for its country.</summary>
-    private static IReadOnlyList<AnnualReportDefinition> Offered(IReadContext reads, CompanyId company)
-    {
-        var country = reads.Use<CompanyState, string?>(FinanceStreams.Company(company), s => s?.Country) ?? string.Empty;
-        return reads.Provide(AnnualReportSlots.Definitions, new AnnualReportDefinitionRequest(company, country)) ?? [];
+        var loaded = await Committed().ReadCommittedAsync(
+            ReadContext,
+            reads => (Setup: AnnualReportPreparation.Load(reads, company, definition, fiscalYearStart, on), Status: LedgerStatus(reads, company, fiscalYearStart)),
+            cancellationToken).ConfigureAwait(false);
+        return loaded.Setup.Refusal is { } refusal ? throw new AnnualReportReadException([refusal]) : loaded;
     }
 
     /// <summary>The year's state in the ledger (decision 12): open when it was never closed; null without the ledger module.</summary>
@@ -565,42 +467,6 @@ public sealed class AnnualReportReader(ReadScope scope, TimeProvider? time = nul
 
     private static AnnualReportAccountNet[] Nets(IReadOnlyList<JournalAccountTotals> totals) =>
         [.. totals.OrderBy(t => t.Account, StringComparer.Ordinal).Select(t => new AnnualReportAccountNet(t.Account, t.Net))];
-
-    /// <summary>The accounts with an amount in a column (decision 10): a balance for balance sheet accounts, the year's change for income and expense.</summary>
-    private static HashSet<string> Asked(IReadOnlyList<AnnualReportAccount> chart, IEnumerable<AnnualReportLegTotals> columns)
-    {
-        var categories = chart.ToDictionary(a => a.Number, a => a.Category, StringComparer.Ordinal);
-        var asked = new HashSet<string>(StringComparer.Ordinal);
-        foreach (var column in columns)
-        {
-            var opening = Sum(column.Opening);
-            var movement = Sum(column.Movement);
-            foreach (var account in opening.Keys.Concat(movement.Keys).Distinct(StringComparer.Ordinal))
-            {
-                var moved = movement.GetValueOrDefault(account);
-                var amount = categories.TryGetValue(account, out var category) && AnnualReportLineRule.StatementOf(category) == StatementKind.ChangeOverYear
-                    ? moved
-                    : opening.GetValueOrDefault(account) + moved;
-                if (amount != 0m)
-                {
-                    asked.Add(account);
-                }
-            }
-        }
-
-        return asked;
-    }
-
-    private static Dictionary<string, decimal> Sum(IEnumerable<AnnualReportAccountNet> nets)
-    {
-        var sums = new Dictionary<string, decimal>(StringComparer.Ordinal);
-        foreach (var net in nets)
-        {
-            sums[net.Account] = sums.GetValueOrDefault(net.Account) + net.Net;
-        }
-
-        return sums;
-    }
 
     private static Dictionary<string, decimal> Amounts(IReadOnlyList<AnnualReportAccount> chart, IReadOnlyList<JournalAccountTotals> opening, IReadOnlyList<JournalAccountTotals> movement)
     {
@@ -656,19 +522,7 @@ public sealed class AnnualReportReader(ReadScope scope, TimeProvider? time = nul
     private async Task<Dictionary<string, AnnualReportLineResult>> AnswersAsync(
         AnnualReportDefinition version, IReadOnlyList<AnnualReportAccount> accounts, IReadOnlyList<AnnualReportMappingRow> rows, CancellationToken cancellationToken)
     {
-        var company = Scope.Company;
-        var lines = AnnualReportVersions.Mappable(version);
-        var companyRows = rows.ToDictionary(r => r.Account, r => r.Line, StringComparer.Ordinal);
-        var requests = accounts.Select(a => new AnnualReportLineRequest(
-            company,
-            version.Code,
-            version.ValidFrom,
-            a.Number,
-            a.Name,
-            a.Category,
-            companyRows.GetValueOrDefault(a.Number),
-            AnnualReportVersions.DefaultLine(version, a.Number, a.Category),
-            lines)).ToList();
+        var requests = AnnualReportPreparation.LineRequests(Scope.Company, version, accounts, rows);
 
         Dictionary<string, AnnualReportLineResult> Ask(Func<AnnualReportLineRequest, AnnualReportLineResult> ask) =>
             requests.ToDictionary(r => r.Account, ask, StringComparer.Ordinal);

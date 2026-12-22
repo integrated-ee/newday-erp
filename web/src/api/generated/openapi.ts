@@ -2412,6 +2412,8 @@ export interface components {
                 ledgerStatus: string | null;
                 /** Filings */
                 filings: {
+                    /** Definition */
+                    definition: string;
                     /** Filing no */
                     filingNo: number;
                     /**
@@ -2675,6 +2677,8 @@ export interface components {
                         /** Member */
                         member: string;
                     }[];
+                    /** Formula */
+                    formula: string | null;
                 }[];
             }[];
             /** Errors */
@@ -2753,7 +2757,7 @@ export interface components {
                 mediaType: string;
                 /** Content */
                 content: string;
-                /** Sha 256 */
+                /** Hash */
                 sha256: string;
             } | null;
             /** Journal position */
@@ -2763,6 +2767,15 @@ export interface components {
              * Format: date-time
              */
             readAt: string;
+            /** Checks */
+            checks: {
+                /** Code */
+                code: string;
+                /** Left */
+                left: string;
+                /** Right */
+                right: string;
+            }[];
         };
         KeyFigures: {
             /**

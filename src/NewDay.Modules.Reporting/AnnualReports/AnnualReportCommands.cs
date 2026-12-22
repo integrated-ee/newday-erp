@@ -101,6 +101,7 @@ public sealed record RecordAnnualReportFiling(
 /// <param name="Sha256">The SHA-256 of the file.</param>
 [ContractName("annual-report.filed-by-hand")]
 [Label("en", "Annual report filed by hand"), Label("et", "Majandusaasta aruanne käsitsi esitatud")]
+[AgentVisible(TrustReasons.CompanyText)]
 public sealed record AnnualReportFiledByHand(
     string Definition,
     DateOnly Version,
