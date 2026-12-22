@@ -193,8 +193,9 @@ jobs:
                   counts[key] += int(counters.get(key, "0"))
               for result in root.iter(f"{ns}UnitTestResult"):
                   if result.get("outcome") == "Failed":
-                      message = (result.findtext(f"{ns}Output/{ns}ErrorInfo/{ns}Message") or "").strip()
-                      failed.append(f"{result.get('testName')}: {message.splitlines()[0] if message else '(no message)'}")
+                      message = result.findtext(f"{ns}Output/{ns}ErrorInfo/{ns}Message") or ""
+                      text = " / ".join([l.strip() for l in message.splitlines() if l.strip()][:3]) or "(no message)"
+                      failed.append(f"{result.get('testName')}: {text[:400]}{'...' if len(text) > 400 else ''}")
               if "$XunitDynamicSkip$PostgreSQL" in text:
                   problems.append("PostgreSQL tests were skipped (NEWDAY_SKIP_POSTGRES_TESTS set?)")
           if not files:
@@ -226,6 +227,7 @@ jobs:
           name: test-results-${{ matrix.name }}
           path: TestResults
           retention-days: 14
+          overwrite: true # a re-run of the job replaces it
 
   checks:
     name: build and package checks
@@ -338,6 +340,7 @@ jobs:
           name: playwright-report
           path: web/playwright-report
           if-no-files-found: ignore
+          overwrite: true
 
   e2e-real:
     # Slice 1 acceptance test against the real server and a throwaway PostgreSQL.
@@ -398,6 +401,7 @@ jobs:
             web/playwright-report-real
             web/test-results-real
           if-no-files-found: ignore
+          overwrite: true
 
   # One verdict for the run: every job that was asked for passed. Skipped is right only for a job not asked for.
   result:

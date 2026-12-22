@@ -106,16 +106,25 @@ tmp=$(mktemp -d "${TMPDIR:-/tmp}/remote-test.XXXXXX")
 trap 'rm -rf "$tmp"' EXIT
 IFS=$'\t' read -r conclusion run_sha <<< "$(gh run view "$run_id" -R "$repo" --json conclusion,headSha --jq '[.conclusion, .headSha] | @tsv')"
 jobs=$(gh run view "$run_id" -R "$repo" --json jobs --jq '.jobs[] | [.databaseId, .conclusion, .name] | @tsv')
-# Each test job uploads test-results-<project>: its .trx and summary.txt (result, counts, the failed tests).
-gh run download "$run_id" -R "$repo" -D "$tmp" -p 'test-results-*' >/dev/null 2>&1 || true
+# Each test job uploads test-results-<project>: its .trx and summary.txt (result, counts, the failed tests). A job whose
+# summary is missing counts as failed, so a failed download is tried once more.
+gh run download "$run_id" -R "$repo" -D "$tmp" -p 'test-results-*' >/dev/null 2>&1 \
+  || { sleep 5; rm -rf "$tmp"/test-results-*; gh run download "$run_id" -R "$repo" -D "$tmp" -p 'test-results-*' >/dev/null 2>&1; } \
+  || true
 
 esc=$(printf '\033')
-job_log() { # <job id>: the end of the log of the job's failed steps, without time stamps and colours
+bom=$(printf '\357\273\277')
+job_log() { # <job id>: the end of the log of the job's failed steps, without time stamps, colours and step scripts
   gh run view "$run_id" -R "$repo" --job "$1" --log-failed 2>/dev/null | cut -f3- \
-    | sed -E "s/^[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9:.]+Z ?//; s/$esc\[[0-9;]*m//g" | tail -n 40 | sed 's/^/      /' || true
+    | sed -E "s/^$bom//; s/^[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9:.]+Z ?//; s/$esc\[[0-9;]*m//g" \
+    | awk '/^##\[group\]Run /{ skip = 1; next } skip && /^##\[endgroup\]/{ skip = 0; next } !skip' \
+    | tail -n 40 | sed 's/^/      /' || true
 }
 bad=0
 test_jobs=0
+passed_jobs=0
+tests_ran=0
+failed_jobs=""
 echo "remote-test: run $run_id ${conclusion:-unknown} after $(elapsed) on ${run_sha:0:12}"
 [ "$run_sha" = "$head" ] || echo "remote-test: note: the run tested ${run_sha:0:12}, not ${head:0:12} (the branch moved)"
 while IFS=$'\t' read -r id job_conclusion name; do
@@ -128,6 +137,7 @@ while IFS=$'\t' read -r id job_conclusion name; do
       test_jobs=$((test_jobs + 1))
       if [ ! -f "$summary" ]; then
         bad=1
+        failed_jobs="${failed_jobs:+$failed_jobs, }$project"
         printf '  FAILED   %s (%s, no test results); the end of its log:\n' "$project" "$job_conclusion"
         job_log "$id"
         continue
@@ -135,11 +145,14 @@ while IFS=$'\t' read -r id job_conclusion name; do
       first=$(head -1 "$summary")
       result=$(echo "$first" | sed -nE 's/^result=([a-z]+) .*/\1/p')
       ran=$(echo "$first" | sed -nE 's/.* ran=([0-9]+) .*/\1/p')
+      tests_ran=$((tests_ran + ${ran:-0}))
       counts=$(echo "$first" | sed -E 's/.* ran=([0-9]+) passed=([0-9]+) failed=([0-9]+) skipped=([0-9]+).*/\1 ran (\2 passed, \3 failed), \4 skipped/')
       if [ "$job_conclusion" = success ] && [ "$result" = passed ] && [ "${ran:-0}" -gt 0 ]; then
+        passed_jobs=$((passed_jobs + 1))
         printf '  passed   %s: %s\n' "$project" "$counts"
       else
         bad=1
+        failed_jobs="${failed_jobs:+$failed_jobs, }$project"
         printf '  FAILED   %s: %s\n' "$project" "$counts"
         tail -n +2 "$summary" | sed 's/^/      /'
       fi
@@ -148,16 +161,22 @@ while IFS=$'\t' read -r id job_conclusion name; do
       case "$job_conclusion" in
         success) printf '  passed   %s\n' "$name" ;;
         skipped) printf '  skipped  %s\n' "$name" ;;
-        *) bad=1; printf '  FAILED   %s (%s); the end of its log:\n' "$name" "${job_conclusion:-not finished}"; job_log "$id" ;;
+        *)
+          bad=1
+          [ "$name" = result ] || failed_jobs="${failed_jobs:+$failed_jobs, }$name"
+          printf '  FAILED   %s (%s); the end of its log:\n' "$name" "${job_conclusion:-not finished}"
+          job_log "$id"
+          ;;
       esac
       ;;
   esac
 done <<< "$jobs"
 [ "$conclusion" = success ] || bad=1
 if [ "$test_jobs" -eq 0 ] && [ "$asked" != none ]; then echo "remote-test: no test job ran (#455)"; bad=1; fi
+[ "$test_jobs" -eq 0 ] || echo "remote-test: $passed_jobs of $test_jobs test projects passed; $tests_ran tests ran"
 if [ "$bad" -eq 0 ]; then
   echo "remote-test: PASSED $url"
 else
-  echo "remote-test: FAILED $url" >&2
+  echo "remote-test: FAILED (${failed_jobs:-the run: ${conclusion:-unknown}}) $url" >&2
   exit 1
 fi
