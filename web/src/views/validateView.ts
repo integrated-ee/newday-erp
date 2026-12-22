@@ -296,7 +296,9 @@ export function validateView(view: unknown, catalog: ContractCatalog, views: rea
           section.fields.forEach((entry, j) => placement(entry, `${path}.fields[${j}]`, fields, seen));
         });
         if (command) {
-          for (const field of command.fields.filter((f) => visible(f) && f.required)) {
+          // Not a company's custom field: a view made for every company cannot place it, and the form shows a required one
+          // at once anyway, under "Other fields" (layoutAlgorithm; docs/specs/invoice-logo-and-address.md decision 13).
+          for (const field of command.fields.filter((f) => visible(f) && f.required && !f.custom)) {
             if (!seen.has(field.name)) {
               add('view.missing-required-field', 'sections', `Required field "${field.name}" is not on the form.`);
             }

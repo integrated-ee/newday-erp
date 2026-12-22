@@ -42,7 +42,11 @@ public sealed class PeriodEndPassTests(ManufacturingRunFixture baseline, PeriodE
         // 4026f2574c74c6612e9286050128b8c3ea71721135e0505a5d18511ccc2c64e9; main alone (6fff2a91) gives
         // 6556cb4c3d954791f723915297eab2237790acb5f067df1fbd7b89b35501a34f. Then f222866978287ec62ca7651fff08b0dedb24c6fa633aca36ff4456f21ba36e43
         // before #58 (see Plan).
-        State: "3c23f71adb6c2141616b319e89cb7b1a93c68e2b2a4374c4699c3452a6bc831b");
+        // Re-pinned for #503 (the buyer's address): a customer's record gains street2 and region, and the party snapshot of a
+        // posted document gains both and printedAddress, the line the document prints. Plan and ledger unchanged; with only
+        // these members left out of the JSON, #503 gives the old value exactly.
+        // Was 3c23f71adb6c2141616b319e89cb7b1a93c68e2b2a4374c4699c3452a6bc831b.
+        State: "c348c5dca838f938a397f4d15894d0b0b771e59fcfc7f4126e68b7f76fc72187");
 
     private RecordedRun Run => fixture.Run.AssertComplete();
 

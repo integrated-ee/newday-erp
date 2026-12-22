@@ -179,6 +179,8 @@ internal static partial class InvoiceHandlers
         }
 
         var accounting = AccountingCurrency(company, reads);
+        var buyer = Snapshot(company, customer, reads);
+
         // An explicit due date wins; otherwise the company's due-date rule gives it (reservation-due-date-numbering-rules
         // decisions 13 and 14), whose built-in rule is the document date plus the customer's payment terms.
         var (dueDate, dueDateRule) = DueDates.Decide(
@@ -230,7 +232,7 @@ internal static partial class InvoiceHandlers
                     receivables.Account!,
                     lines.Select(l => l.Line).ToArray(),
                     posting.TaxLines,
-                    Snapshot(customer),
+                    buyer,
                     c.QuoteId,
                     customer.PostingGroup,
                     c.DueDate is null ? customer.PaymentTermsDays : null,
@@ -437,11 +439,31 @@ internal static partial class InvoiceHandlers
     }
 
     /// <summary>
-    /// The customer as the invoice names it: the record version this posting read (a recorded version read, so
-    /// a change of the customer before commit reruns the posting). Never from the caller's input.
+    /// The customer as the document names it: the record version this posting read (a recorded version read, so
+    /// a change of the customer before commit reruns the posting). Never from the caller's input. The address line is
+    /// composed here, once, and kept (docs/specs/invoice-logo-and-address.md decision A5); the company's country decides
+    /// whether the buyer's is printed.
     /// </summary>
-    private static PartySnapshot Snapshot(CustomerState customer) =>
-        new(customer.Name, customer.RegistrationNumber, customer.VatNumber, customer.Address, customer.Version, customer.PostalCode, customer.City, customer.CountryCode, customer.NaturalPerson);
+    private static PartySnapshot Snapshot(CompanyId company, CustomerState customer, IReadContext reads) => new(
+        customer.Name,
+        customer.RegistrationNumber,
+        customer.VatNumber,
+        customer.Address,
+        customer.Version,
+        customer.PostalCode,
+        customer.City,
+        customer.CountryCode,
+        customer.NaturalPerson,
+        customer.Street2,
+        customer.Region,
+        BuyerAddresses.Printed(
+            customer.Address,
+            customer.Street2,
+            customer.PostalCode,
+            customer.City,
+            customer.Region,
+            customer.CountryCode,
+            reads.Use<CompanyState, string>(FinanceStreams.Company(company), s => s!.Country)));
 
     public static SalesInvoiceState? ApplyInvoice(SalesInvoiceState? state, Event e) => e switch
     {
