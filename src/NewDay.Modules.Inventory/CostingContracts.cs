@@ -275,13 +275,6 @@ public sealed record CostEarlierGoods(decimal From, decimal To)
     public decimal Given { get; init; }
 }
 
-    /// <summary>While they are read back: the units that came in after the goods, so far.</summary>
-    public decimal Arrived { get; init; }
-
-    /// <summary>How many units the takings read so far had.</summary>
-    public decimal Given { get; init; }
-}
-
 /// <summary>An event that may have sent cost notices to stock streams: the costing worker wakes those streams.</summary>
 public interface ICostDependants
 {

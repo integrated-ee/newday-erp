@@ -2118,11 +2118,11 @@ internal static class CostAdjustment
             var (goods, earlier, version) = (pass.Origin!, pass.Earlier!, pass.Version);
             var change = Change()!.Value.Version;
             var quantity = Math.Abs(Line(goods)!.Quantity);
-            var (given, ahead) = (earlier.Given, earlier.Ahead);
+            var (units, given, ahead) = (earlier.Units!.Value, earlier.Given, earlier.Ahead);
             var charge = earlier.Charge is { } at ? (Row: Row(at)!, Line: Line(at)!) : default;
             var rule1 = charge.Line is not null && (charge.Line.Rule ?? charge.Row.Rule) != 2;
-            decimal For(decimal units) => Share(earlier.To, units, quantity) - Share(earlier.From, units, quantity);
-            for (; version < change && given < earlier.Units; version++)
+            decimal For(decimal part) => Share(earlier.To, part, quantity) - Share(earlier.From, part, quantity);
+            for (; version < change && given < units; version++)
             {
                 ReadAhead(version);
                 var row = Row(new StockLineRef(_item.No, _location, version, 1));
@@ -2132,7 +2132,7 @@ internal static class CostAdjustment
                     return false;
                 }
 
-                for (var i = 0; i < (row?.Lines.Count ?? 0) && given < earlier.Units; i++)
+                for (var i = 0; i < (row?.Lines.Count ?? 0) && given < units; i++)
                 {
                     var line = row!.Lines[i];
                     var self = new StockLineRef(_item.No, _location, version, i + 1);
@@ -2145,7 +2145,7 @@ internal static class CostAdjustment
                     ahead -= passed;
                     taken -= passed;
                     var before = For(given);
-                    given = Math.Min(earlier.Units.Value, given + taken);
+                    given = Math.Min(units, given + taken);
                     if (!rule1 && For(given) - before is var share and not 0m)
                     {
                         var date = row.PostingDate > pass.Date ? row.PostingDate : pass.Date;
