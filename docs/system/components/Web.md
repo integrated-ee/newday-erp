@@ -492,6 +492,11 @@ optional in the contract and its hint shows under the lines grid.
   *Due date rule: {title}* / *Maksetähtaja reegel: {title}* inside the due date's `<dd>`, under the date
   (`withDueDateRuleMarker`, slot `finance.due-date`). Nothing when the member is null. The number series list shows the
   generated *Family* / *Pere* column in the order the read gives (RDN107).
+- **Reversal difference marker (#910, [spec](../../specs/production-web.md) PW138).** `records/ReversalDifferenceMarker.tsx`:
+  under a `reversalDifference` other than zero of an order that is not closed stands *Booked when the order is closed* /
+  *Konteeritakse tellimuse sulgemisel* (`record.bookedAtClose`). It is on the order record's header
+  (`withReversalDifferenceMarker`), in its *Unit costs* and in the *Work in progress* list
+  (`withReversalDifferenceMarkers`); a unit cost row has no status of its own, so the related list passes its record's.
 - **Save proposals** no longer prefills `unitPrice` (the list action's prefill in `PlanningModule` and the mock's
   `planningViews.ts`): a purchase proposal's read price is the sourcing default, which the save fills and marks
   `priceDefaulted`; a price the person types is sent (decision 14).

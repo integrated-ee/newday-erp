@@ -221,6 +221,7 @@ export const en = {
 
   'record.details': 'Details',
   'record.history': 'History',
+  'record.bookedAtClose': 'Booked when the order is closed',
   'record.tabs': 'Record sections',
   'record.notFound': 'This record does not exist.',
   'record.breadcrumb': 'Breadcrumb',
@@ -994,6 +995,7 @@ export const et: Messages = {
 
   'record.details': 'Andmed',
   'record.history': 'Ajalugu',
+  'record.bookedAtClose': 'Konteeritakse tellimuse sulgemisel',
   'record.tabs': 'Kirje osad',
   'record.notFound': 'Sellist kirjet pole.',
   'record.breadcrumb': 'Navigeerimisrada',
