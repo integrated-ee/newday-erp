@@ -324,13 +324,25 @@ internal sealed partial class EInvoicingWorker(IServiceProvider services, ILogge
     /// <summary>What became of a document; with the codes of the errors when an automatic send was refused.</summary>
     private void Log(EInvoiceOutcome outcome)
     {
-        if (outcome.Errors is { Count: > 0 } errors)
-        {
-            LogRefused(logger, outcome.Kind, outcome.DocumentType, outcome.DocumentNo, string.Join(", ", errors.Select(e => e.Code)));
-        }
-        else
+        if (outcome.Errors is not { Count: > 0 } errors)
         {
             LogOutcome(logger, outcome.Kind, outcome.DocumentType, outcome.DocumentNo);
+        }
+        else if (logger.IsEnabled(LogLevel.Information))
+        {
+            var codes = string.Join(", ", errors.Select(e => e.Code));
+            LogRefused(logger, outcome.Kind, outcome.DocumentType, outcome.DocumentNo, codes);
+        }
+    }
+
+    /// <summary>What became of a received message. Its id and what is wrong with it come from outside, so both are cleaned.</summary>
+    private void LogMessage(EInvoiceOutcome outcome)
+    {
+        if (logger.IsEnabled(LogLevel.Information))
+        {
+            var messageId = EInvoiceCause.Part(outcome.MessageId);
+            var error = outcome.Errors is { Count: > 0 } errors ? EInvoiceCause.Clean(errors[0].Message) : null;
+            LogReceived(logger, outcome.Kind, messageId, error);
         }
     }
 
@@ -451,7 +463,7 @@ internal sealed partial class EInvoicingWorker(IServiceProvider services, ILogge
             {
                 foreach (var outcome in setup.Receive ? await inbound.PollAsync(company, cancellationToken).ConfigureAwait(false) : [])
                 {
-                    LogReceived(logger, outcome.Kind, EInvoiceCause.Part(outcome.MessageId), outcome.Errors is { Count: > 0 } errors ? EInvoiceCause.Clean(errors[0].Message) : null);
+                    LogMessage(outcome);
                 }
             }
             catch (Exception e) when (!cancellationToken.IsCancellationRequested)
