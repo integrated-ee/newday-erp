@@ -201,6 +201,26 @@ internal static class FixedOverhead
         [.. (row?.Orders.Select(o => o.OrderNo) ?? []).Concat(row?.Corrections?.Select(c => c.OrderNo) ?? []).Distinct(StringComparer.Ordinal).Order(StringComparer.Ordinal)];
 
     /// <summary>
+    /// The orders with a notice of a fixed overhead settlement in their inbox that is not applied, in ordinal order: the
+    /// settlement is in the ledger, and the costing of the order after it failed, was refused or has not come yet.
+    /// </summary>
+    internal static string[] OrdersLeft(CompanyId company, IReadContext reads) =>
+        [.. ProductionCloseRows.Notified(company, reads).Where(order =>
+        {
+            var target = InventoryM2Streams.ProductionTarget(order);
+            var inbox = reads.Get<CostInboxState>(InventoryM2Streams.CostInbox(company, target));
+            for (var n = (inbox?.Applied ?? 0) + 1; n <= (inbox?.Counter ?? 0); n++)
+            {
+                if (reads.Get<CostNoticeState>(InventoryM2Streams.CostNotice(company, target, n))?.Source.StartsWith(SourcePrefix, StringComparison.Ordinal) == true)
+                {
+                    return true;
+                }
+            }
+
+            return false;
+        })];
+
+    /// <summary>
     /// Refuses a reversal of an earlier month's fixed overhead time when a later, already-closed month has settled
     /// returns for the same order and original month (#650): inserting a correction before that closed month would
     /// shift its cumulative <c>C_before</c> while its closed period blocks re-settlement, losing or over-returning cents.

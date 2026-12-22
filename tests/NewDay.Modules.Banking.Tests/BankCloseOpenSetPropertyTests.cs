@@ -12,8 +12,8 @@ namespace NewDay.Modules.Banking.Tests;
 /// November and December (imports, duplicates, voids and re-imports, payments recorded for an entry, links, unmatches,
 /// postings to an account and their reversals, rejected proposals): (1) the close warning equals the full scan, a fold over
 /// every logged event, for any period (this holds before and after #773: behaviour unchanged); (2) the open set
-/// <see cref="BankOpenEntries"/> holds exactly the entries the fold says are open, and the close of November reads no
-/// entry that is not open in November (#773). <see cref="KernelProperties.CheckSequences"/> adds simulate = execute,
+/// <see cref="BankOpenEntries"/> counts exactly the entries the fold says are open, per bank account and booking date
+/// (#867), and the close of November reads no entry that is not open in November (#773). <see cref="KernelProperties.CheckSequences"/> adds simulate = execute,
 /// refusals change nothing, balanced entries, audit and replay = state (so replay rebuilds the open-set rows). CsCheck,
 /// in memory.
 /// </summary>
@@ -169,7 +169,7 @@ public sealed class BankCloseOpenSetPropertyTests
         var oracle = CheckedFold(kernel);
         var open = OpenOf(oracle.Values);
         Assert.Equal(open, OpenSet(kernel.Streams()));
-        s_openEntries += open.Length;
+        s_openEntries += open.Sum(c => c.Count);
 
         var close = kernel.Simulate(P, CommandPlan.Of(new ClosePeriod(Id(), Nov1)));
         AssertNotRead(close, oracle.Values.Where(e => e.Status != BankEntryStatus.Open).Select(e => e.EntryId), "not open");
@@ -200,9 +200,9 @@ public sealed class BankCloseOpenSetPropertyTests
     [Fact]
     public void The_open_set_equals_the_fold_over_all_events_and_the_close_reads_no_other_entry()
     {
-        // [INVARIANT] #773: BankOpenEntries holds exactly the open entries (id, bank account, booking date), each once;
-        // the close of November reads no entry that is not open or not booked in November. Replay rebuilds the rows
-        // (CheckSequences compares every stream after replay).
+        // [INVARIANT] #773, #867: BankOpenEntries holds how many open entries each bank account has on each booking date,
+        // and nothing else; the close of November reads no entry that is not open or not booked in November. Replay
+        // rebuilds the rows (CheckSequences compares every stream after replay).
         s_openEntries = 0;
         KernelProperties.CheckSequences(TwoBankKernel, Sequences, OpenSetIsTheFoldAndTheCloseReadsNothingElse, iterations: 40);
         KernelProperties.CheckSequences(TwoBankKernel, Gen.Const(DirectedPaths()), OpenSetIsTheFoldAndTheCloseReadsNothingElse, iterations: 1);
