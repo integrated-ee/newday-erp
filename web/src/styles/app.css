@@ -2292,6 +2292,13 @@ tr[data-actor-kind='agent'] > td {
   justify-content: space-between;
 }
 
+/* The reason a read failed, with Try again (#959). */
+.annual-report-failure {
+  display: grid;
+  justify-items: start;
+  gap: var(--space-2);
+}
+
 .annual-report-tick {
   display: inline-flex;
   align-items: center;
