@@ -349,7 +349,8 @@ public static class EeAnnualReportKit
         IReadOnlyDictionary<string, decimal> mapped,
         IReadOnlyDictionary<string, decimal>? priorMapped = null,
         string? registryCode = RegistryCode,
-        AnnualReportYear? year = null)
+        AnnualReportYear? year = null,
+        string currency = "EUR")
     {
         year ??= new AnnualReportYear(Y2026, D(12, 31));
         var priorYear = priorMapped is null ? null : new AnnualReportYear(year.Start.AddYears(-1), year.Start.AddDays(-1));
@@ -366,7 +367,8 @@ public static class EeAnnualReportKit
             priorYear,
             computed.Statements,
             new AnnualReportFiler("Näidis OÜ", registryCode, "EE"),
-            Today);
+            Today,
+            currency);
 
         static AnnualReportColumnInput Column(AnnualReportYear year, IReadOnlyDictionary<string, decimal> mapped)
         {
