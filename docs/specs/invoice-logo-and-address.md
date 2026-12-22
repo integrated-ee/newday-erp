@@ -491,6 +491,32 @@ grey and in colour; a JPEG with an EXIF thumbnail; a JPEG with an extra `FF` fil
 | CL37 | — | Choose a file the server refuses | The refusal's text; the current logo stays |
 | CL38 | — | Read the page | It says: PNG or JPEG, up to 256 KB and at most 2,000 pixels wide and high; used on documents posted from now on; hidden information in the file is kept |
 
+### The approver sees the picture (#920)
+
+*Asked for by the orchestrator, 22 Dec 2026.* When a policy asks for a second person, the approval in the queue said only *Set
+company logo*, and the stored command holds a hash and sizes. So the approver approved without seeing the picture.
+
+- `GET /documents/logo/approvals/{approvalId}` gives the picture of a waiting approval, read by the hash its stored
+  `documents.set-company-logo` holds, never the logo in use. The bytes behind a hash cannot change, so what is seen is what is approved.
+- It is checked against the operation `documents.upload-logo` for the caller's tenant and company, with the rights of that
+  moment: who may see it is who may approve it (E2), except that the person who uploaded it may see it too.
+- Persons only, like every uploaded file. There is no tool; the route is on `McpParity.AllowList` with the reason of `GET /documents/logo`.
+- The headers are those of `GET /documents/logo`.
+- Once the approval is answered, the route no longer gives the picture.
+- The queue on the home page shows the picture under the item's title, in its own proportions and at most 180 × 80 CSS pixels. It is
+  asked for only for a waiting `documents.set-company-logo`, and only when the person may upload logos.
+
+| # | Given | When | Then |
+| --- | --- | --- | --- |
+| CL39 | P1 set; an upload of P2 waits | A person who may upload logos reads the waiting picture | P2's bytes as `image/png`, with the headers of `GET /documents/logo`, which still gives P1 |
+| CL40 | An upload of P1 waits | It is read without the scope `documents.admin`; by an agent with every right; by a person whose role was taken away after signing in | 403 `auth.missing-scope` (rule `documents.admin`); 403 `read.untrusted-content`; 403 `auth.not-permitted` |
+| CL41 | The same, and an approval of another command waits | An unknown approval; P1's, in another company; the approval of the other command | 404 `approval.not-found`, field `approvalId`; the same answer three times |
+| CL42 | The same | The approval is approved, or rejected; the picture is read | 404 `approval.not-pending`, field `approvalId`, argument `status` |
+| CL43 | P1's stored bytes are missing, or changed | The waiting picture is read by a person; by an agent | 500 `company-logo.content-damaged`; 403 `read.untrusted-content` |
+| CL44 | The shipped contracts | — | The route is declared with the operation `documents.upload-logo`, as `image/png` and `image/jpeg`, without a tool, and is on the allow-list |
+| CL45 | The queue has a waiting logo, another waiting item and a notice about a logo | A person who may upload logos opens the home page | One picture, in the logo's row, with the alt text *Company logo waiting for approval* / *Kinnitamist ootav ettevõtte logo*. Without the right: no picture, and it is not asked for |
+| CL46 | CL43; or the server does not answer; or the approval was answered meanwhile | The home page is opened | In the row: *The stored picture cannot be read.* / *Salvestatud pilti ei saa lugeda.*; *The picture could not be loaded.* / *Pilti ei õnnestunud laadida.*; nothing. The queue itself is shown in every case |
+
 ### Errata (B), from writing the tests
 
 *Decided by the orchestrator, 22 Dec 2026.*

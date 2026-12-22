@@ -705,6 +705,195 @@ public sealed class CompanyLogoHostTests(Postgres postgres) : IClassFixture<Post
         Assert.Equal([Sha(P2)], await VersionsAsync(s, CompanyB));
     }
 
+    // --- CL39 to CL43: the picture of a waiting approval (#920) -----------------------------------------------------------------------------------------
+
+    private static string WaitingRoute(Guid approval) => $"{Route}/approvals/{approval:D}";
+
+    private static Task<HttpResponseMessage> GetWaitingAsync(Started s, Guid approval, string token, Guid? company = null) =>
+        SendAsync(s, HttpMethod.Get, WaitingRoute(approval), token, company: company);
+
+    /// <summary>Uploads <paramref name="file"/> under a rule that a second person approves logos; the approval that waits.</summary>
+    private static async Task<Guid> WaitingUploadAsync(Started s, byte[] file)
+    {
+        var policy = await s.Kernel.ExecuteAsync(
+            Seed(Demo) with { Actor = new Actor("test-owner", ActorKind.Person), SignedInAt = DateTimeOffset.UtcNow, Provenance = new Provenance("Two pairs of eyes") },
+            CommandPlan.Of(new UpdatePolicy(Guid.NewGuid(), [new PolicyRule("logo-approval", ActorKind.Person, "documents.set-company-logo", AutonomyLevel.ApprovalRequired)])),
+            Ct);
+        Assert.True(policy.Committed, KernelJson.Canonical(policy.Errors));
+        using var response = await UploadAsync(s, file);
+        return (await BodyAsync(response, HttpStatusCode.Accepted))["approvalId"]!.GetValue<Guid>();
+    }
+
+    private static async Task<string> AdminApproverAsync(Started s)
+    {
+        await MakeApproverAdminAsync(s);
+        return await ApproverAsync(s, ApproverScopes);
+    }
+
+    [Fact]
+    public async Task CL39_the_approver_reads_the_picture_that_waits_not_the_logo_in_use()
+    {
+        // [SCENARIO] CL39: P1 is in use, P2 waits.
+        await using var s = await StartAsync();
+        await UploadedAsync(s, P1, changed: true);
+        var approval = await WaitingUploadAsync(s, P2);
+        var approver = await AdminApproverAsync(s);
+
+        using var current = await SendAsync(s, HttpMethod.Get, Route, approver);
+        using var waiting = await GetWaitingAsync(s, approval, approver);
+
+        Assert.Equal(HttpStatusCode.OK, waiting.StatusCode);
+        Assert.Equal(P2, await waiting.Content.ReadAsByteArrayAsync(Ct));
+        Assert.Equal(P1, await current.Content.ReadAsByteArrayAsync(Ct));
+
+        // The same headers as the logo in use has: a download that a browser neither sniffs nor runs.
+        Assert.Equal("image/png", waiting.Content.Headers.ContentType?.MediaType);
+        Assert.Equal("attachment", waiting.Content.Headers.ContentDisposition?.DispositionType);
+        Assert.Equal("sandbox; default-src 'none'", string.Join(";", waiting.Headers.GetValues("Content-Security-Policy")));
+        Assert.Equal("nosniff", Assert.Single(waiting.Headers.GetValues("X-Content-Type-Options")));
+        string[] Security(HttpResponseMessage r) =>
+        [
+            .. r.Headers.Concat(r.Content.Headers).Where(h => h.Key is not ("Date" or "Content-Length" or "ETag"))
+                .Select(h => $"{h.Key}: {string.Join(",", h.Value)}").Where(h => !h.Contains("trace", StringComparison.OrdinalIgnoreCase)).Order(StringComparer.Ordinal),
+        ];
+        Assert.Equal(Security(current), Security(waiting));
+        Assert.Equal([Sha(P1)], await VersionsAsync(s));
+    }
+
+    [Fact]
+    public async Task CL40_only_a_person_who_may_upload_the_logo_now_reads_it()
+    {
+        // [SCENARIO] CL40: the scope, the role at this moment, and never an agent, with whatever rights.
+        await using var s = await StartAsync();
+        var approval = await WaitingUploadAsync(s, P1);
+        var approver = await AdminApproverAsync(s);
+
+        using (var noScope = await GetWaitingAsync(s, approval, await ApproverAsync(s, "openid approval.decide documents.write sales.post")))
+        {
+            var error = await ErrorAsync(noScope, HttpStatusCode.Forbidden);
+            Assert.Equal(("auth.missing-scope", NewDayScopes.DocumentsAdmin), (error.Code, error.Rule));
+        }
+
+        using (var agent = await GetWaitingAsync(s, approval, await AgentAsync(s)))
+        {
+            Assert.Equal("read.untrusted-content", (await ErrorAsync(agent, HttpStatusCode.Forbidden)).Code);
+        }
+
+        using (var control = await GetWaitingAsync(s, approval, approver))
+        {
+            Assert.Equal(P1, await control.Content.ReadAsByteArrayAsync(Ct));
+        }
+
+        await GivenAsync(s.Kernel, Guid.Empty, new RemoveRole(Guid.NewGuid(), DevTenant.AccountantPersonId, "Admin"));
+        using var demoted = await GetWaitingAsync(s, approval, approver);
+        Assert.Equal("auth.not-permitted", (await ErrorAsync(demoted, HttpStatusCode.Forbidden)).Code);
+    }
+
+    [Fact]
+    public async Task CL40_the_person_who_uploaded_the_picture_reads_it_too()
+    {
+        // The spec's section on #920: who may see it is who may approve it (E2), "except that the person who uploaded it may
+        // see it too". UploadAsync uploads as s.Person.
+        await using var s = await StartAsync();
+        var approval = await WaitingUploadAsync(s, P2);
+
+        using var own = await GetWaitingAsync(s, approval, s.Person);
+
+        Assert.Equal(HttpStatusCode.OK, own.StatusCode);
+        Assert.Equal(P2, await own.Content.ReadAsByteArrayAsync(Ct));
+    }
+
+    [Fact]
+    public async Task A_plan_that_sets_the_logo_twice_shows_the_picture_it_leaves()
+    {
+        // Not a scenario of the spec; the implementation's choice (#920): approving runs the steps in order, so what the
+        // approver must see is the last picture, the one the logo ends with.
+        await using var s = await StartAsync();
+        var (tenant, company) = (new TenantId(DevTenant.TenantId), new CompanyId(Demo));
+        await s.Content.PutAsync(tenant, company, P1, Ct);
+        await s.Content.PutAsync(tenant, company, P2, Ct);
+        var approval = await ProposedAsync(
+            s,
+            "documents.set-company-logo",
+            new SetCompanyLogo(Guid.NewGuid(), Sha(P1), P1.Length, "image/png", 400, 120),
+            new SetCompanyLogo(Guid.NewGuid(), Sha(P2), P2.Length, "image/png", 300, 100));
+
+        using var waiting = await GetWaitingAsync(s, approval, await AdminApproverAsync(s));
+
+        Assert.Equal(HttpStatusCode.OK, waiting.StatusCode);
+        Assert.Equal(P2, await waiting.Content.ReadAsByteArrayAsync(Ct));
+    }
+
+    [Fact]
+    public async Task CL41_an_approval_that_is_unknown_of_another_company_or_without_a_logo_is_not_found()
+    {
+        // [SCENARIO] CL41: three times the same answer, so it does not say what else waits, or where.
+        await using var s = await StartAsync();
+        await GivenAsync(s.Kernel, CompanyB, CompanyPlan(CompanyB, "Beta OÜ", "87654321"));
+        var logo = await WaitingUploadAsync(s, P1);
+        var approver = await AdminApproverAsync(s);
+        var other = await ProposedAsync(s, "customer.update", new NewDay.Modules.Sales.UpdateCustomer(Guid.NewGuid(), Acme, Name: "Acme Grupp OÜ"));
+
+        var answers = new List<string>();
+        foreach (var (approval, company) in new[] { (Guid.NewGuid(), Demo), (logo, CompanyB), (other, Demo) })
+        {
+            using var response = await GetWaitingAsync(s, approval, approver, company);
+            var error = await ErrorAsync(response, HttpStatusCode.NotFound);
+            Assert.Equal(("approval.not-found", "approvalId"), (error.Code, error.Field));
+            answers.Add((await response.Content.ReadAsStringAsync(Ct)).Replace(approval.ToString("D"), "(id)", StringComparison.OrdinalIgnoreCase));
+        }
+
+        Assert.Single(answers.Distinct(StringComparer.Ordinal));
+    }
+
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task CL42_the_picture_is_gone_once_the_approval_is_answered(bool approve)
+    {
+        // [SCENARIO] CL42: the bytes are still in the store, but no longer shown as what waits.
+        await using var s = await StartAsync();
+        var approval = await WaitingUploadAsync(s, P1);
+        var approver = await AdminApproverAsync(s);
+        using (var before = await GetWaitingAsync(s, approval, approver))
+        {
+            Assert.Equal(HttpStatusCode.OK, before.StatusCode);
+        }
+
+        using (var answered = approve
+            ? await ApproveAsync(s, approval, approver)
+            : await CommandAsync(s, "approval.reject", new JsonObject { ["commandId"] = Guid.NewGuid(), ["approvalId"] = approval, ["reason"] = "incorrect" }, approver))
+        {
+            await BodyAsync(answered);
+        }
+
+        using var gone = await GetWaitingAsync(s, approval, approver);
+
+        var error = await ErrorAsync(gone, HttpStatusCode.NotFound);
+        Assert.Equal(("approval.not-pending", "approvalId", approve ? "approved" : "rejected"), (error.Code, error.Field, error.Args?["status"]?.ToString()));
+        Assert.True(await StoredAsync(s, P1));
+        string?[] versions = approve ? [Sha(P1)] : [];
+        Assert.Equal(versions, await VersionsAsync(s));
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task CL43_a_waiting_picture_whose_bytes_are_missing_or_changed_is_said_to_be_damaged(bool changed)
+    {
+        // [SCENARIO] CL43: a person must never approve one picture and see another.
+        await using var s = await StartAsync();
+        var approval = await WaitingUploadAsync(s, P1);
+        var approver = await AdminApproverAsync(s);
+        await (changed ? ReplaceBytesAsync(s, P1, P2) : RemoveBytesAsync(s, P1));
+
+        using var response = await GetWaitingAsync(s, approval, approver);
+
+        Assert.Equal("company-logo.content-damaged", (await ErrorAsync(response, HttpStatusCode.InternalServerError)).Code);
+        using var agent = await GetWaitingAsync(s, approval, await AgentAsync(s));
+        Assert.Equal("read.untrusted-content", (await ErrorAsync(agent, HttpStatusCode.Forbidden)).Code);
+    }
+
     // --- CL33a: an agent's preview --------------------------------------------------------------------------------------------------------------------
 
     [Fact]
