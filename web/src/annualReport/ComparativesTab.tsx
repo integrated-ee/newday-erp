@@ -157,6 +157,7 @@ export function ComparativesTab({ preview, onSaved }: { preview: AnnualReportPre
         </p>
       )}
       {mayChange && <p className="muted">{t('annualReport.comparatives.help')}</p>}
+      {mayChange && priorYear.source === 'books' && <p className="notice">{t('annualReport.comparatives.replaces')}</p>}
       <div className="report-parameters">
         {mayChange && (
           <>

@@ -23,6 +23,7 @@ import { useSession } from '../shell/session';
 import { useDocumentTitle } from '../shell/useDocumentTitle';
 import { labelIn, periodText } from '../vatReturns/format';
 import { newId } from '../views/formValues';
+import { NO_AUTOFILL } from '../widgets/noAutofill';
 import { ComparativesTab } from './ComparativesTab';
 import { ConfirmDialog, MessageList, RECORD_FILING, SelectField, SET_COMPARATIVES, SET_MAPPING, type NextAction } from './common';
 import { MappingTab, type FocusedAccount } from './MappingTab';
@@ -87,6 +88,12 @@ function byUse(years: readonly AnnualReportFiscalYear[]): AnnualReportFiscalYear
   return [...years].sort((a, b) => Number(b.ended) - Number(a.ended) || b.start.localeCompare(a.start));
 }
 
+/** The day before an ISO date. */
+function dayBefore(date: string): string {
+  const [y, m, d] = date.split('-').map(Number) as [number, number, number];
+  return new Date(Date.UTC(y, m - 1, d - 1)).toISOString().slice(0, 10);
+}
+
 type Loaded<T> = { status: 'loading' } | { status: 'loaded'; value: T } | { status: 'failed'; failure: Failure };
 
 /** A report read, with the address it was read for: another year's report is never shown under this one's name. */
@@ -123,7 +130,9 @@ function Report({ client }: { client: AnnualReportsClient }) {
   const definition = (definitions.find((d) => d.code === chosen.definition) ?? definitions[0])?.code;
   const year = years.find((y) => y.start === chosen.year) ?? years[0];
   const start = year?.start;
-  // The filing date is the company's today: the form in force on it applies (decision 6).
+  // The mapping's prior amounts are always the books' (AR63): of the fiscal year that ended just before this one, if any.
+  const booksPrior = start === undefined ? null : (years.find((y) => y.end === dayBefore(start)) ?? null);
+  // The filing date is the company's today: the form in force on it applies (decision 11).
   const on = companyToday(company.timeZone);
   const key = `${definition}:${start}`;
 
@@ -175,6 +184,8 @@ function Report({ client }: { client: AnnualReportsClient }) {
               key={key}
               client={client}
               preview={shown.value}
+              form={labelIn(definitions.find((d) => d.code === definition)?.labels ?? {}, locale, definition)}
+              booksPrior={booksPrior}
               filings={year.filings.filter((f) => f.definition === definition)}
               tab={tab}
               onTab={setTab}
@@ -198,6 +209,21 @@ interface PendingFiling {
   /** The number the simulated event has; the committed one is told afterwards. */
   filingNo: string;
   failed: boolean;
+  /** The person states that this file was uploaded; asked again each time the dialog opens. */
+  uploaded: boolean;
+}
+
+/**
+ * The hashes of the files saved from this page, by the session's client: opening another page and coming back does not
+ * forget them, signing in again does. Only a warning rests on it (AR65).
+ */
+const DOWNLOADED = new WeakMap<object, Set<string>>();
+
+/** The hash of a file's bytes as the server writes it; null where the browser cannot compute it (no secure context). */
+async function hashOf(bytes: BufferSource): Promise<string | null> {
+  if (globalThis.crypto?.subtle === undefined) return null;
+  const digest = await crypto.subtle.digest('SHA-256', bytes);
+  return `sha256:${[...new Uint8Array(digest)].map((b) => b.toString(16).padStart(2, '0')).join('')}`;
 }
 
 const TABS: readonly Tab[] = ['statements', 'mapping', 'comparatives'];
@@ -211,6 +237,8 @@ function filingNoOf(events: readonly { type: string; data: Record<string, unknow
 function YearReport({
   client,
   preview,
+  form,
+  booksPrior,
   filings,
   tab,
   onTab,
@@ -219,6 +247,10 @@ function YearReport({
 }: {
   client: AnnualReportsClient;
   preview: AnnualReportPreview;
+  /** The report form's name. */
+  form: string;
+  /** The fiscal year before this one in the books; null when there is none. */
+  booksPrior: AnnualReportFiscalYear | null;
   /** The year's filings of this report form, oldest first. */
   filings: readonly AnnualReportFilingSummary[];
   tab: Tab;
@@ -236,7 +268,7 @@ function YearReport({
   const [pending, setPending] = useState<PendingFiling | null>(null);
   const [recorded, setRecorded] = useState<string | null>(null);
   const [refused, setRefused] = useState<readonly TypedError[]>([]);
-  const [requestFailed, setRequestFailed] = useState<'annualReport.requestFailed' | 'record.downloadFailed' | null>(null);
+  const [requestFailed, setRequestFailed] = useState<'annualReport.requestFailed' | 'annualReport.reportChanged' | 'record.downloadFailed' | null>(null);
   const [busy, setBusy] = useState(false);
 
   const { definition, file, on } = preview;
@@ -245,6 +277,11 @@ function YearReport({
   const differs = latest !== undefined && file !== null && file.sha256 !== latest.sha256;
   const mayFile = permitted?.(RECORD_FILING) ?? true;
   const blockedId = `${id}-blocked`;
+
+  const wasDownloaded = (sha256: string) => DOWNLOADED.get(client)?.has(sha256) ?? false;
+  function remember(sha256: string) {
+    DOWNLOADED.set(client, (DOWNLOADED.get(client) ?? new Set()).add(sha256));
+  }
 
   function open(next: Tab) {
     setOpened((before) => (before.has(next) ? before : new Set([...before, next])));
@@ -283,12 +320,20 @@ function YearReport({
   }
 
   async function download() {
-    if (busy || !isDownloadClient(commands)) return;
+    if (busy || file === null || !isDownloadClient(commands)) return;
     clearMessages();
     setBusy(true);
     try {
       const answer = await commands.download(annualReportFilePath(definition, start, on), company.id);
-      saveBlob(answer.blob, answer.fileName ?? file?.fileName ?? definition);
+      const sha256 = await hashOf(await answer.blob.arrayBuffer());
+      if (sha256 !== null && sha256 !== file.sha256) {
+        // The books or the mapping changed since the report was read: not the file of the figures on the screen.
+        setRequestFailed('annualReport.reportChanged');
+        onReread();
+        return;
+      }
+      saveBlob(answer.blob, answer.fileName ?? file.fileName);
+      if (sha256 !== null) remember(sha256);
     } catch {
       setRequestFailed('record.downloadFailed');
     } finally {
@@ -305,7 +350,9 @@ function YearReport({
       const record = await commands.getRecord('annual-report-year', `${definition}:${start}`, company.id);
       const filed = record && filedFiles(record.values).get(filingNo);
       if (!filed) throw new Error(`Filing ${filingNo} is not in the record.`);
+      const sha256 = await hashOf(new TextEncoder().encode(filed.content));
       saveBlob(new Blob([filed.content], { type: filed.mediaType }), filed.fileName);
+      if (sha256 !== null) remember(sha256);
     } catch {
       setRequestFailed('record.downloadFailed');
     } finally {
@@ -321,7 +368,7 @@ function YearReport({
     try {
       const result = await commands.simulate(RECORD_FILING, payload, company.id);
       if (result.status === 'refused') setRefused(result.errors);
-      else setPending({ payload, fileName: file.fileName, filingNo: filingNoOf(result.events) ?? String((latest?.filingNo ?? 0) + 1), failed: false });
+      else setPending({ payload, fileName: file.fileName, filingNo: filingNoOf(result.events) ?? String((latest?.filingNo ?? 0) + 1), failed: false, uploaded: false });
     } catch {
       setRequestFailed('annualReport.requestFailed');
     } finally {
@@ -425,7 +472,7 @@ function YearReport({
               {filings.length > 0 && <Filings filings={filings} busy={busy} onDownload={(no) => void downloadFiled(no)} />}
             </>
           )}
-          {name === 'mapping' && opened.has(name) && <MappingTab client={client} preview={preview} focus={focusedAccount} onSaved={onReread} />}
+          {name === 'mapping' && opened.has(name) && <MappingTab client={client} preview={preview} booksPrior={booksPrior} focus={focusedAccount} onSaved={onReread} />}
           {name === 'comparatives' && opened.has(name) && <ComparativesTab preview={preview} onSaved={onReread} />}
         </div>
       ))}
@@ -434,6 +481,7 @@ function YearReport({
         open={pending !== null}
         title={t('annualReport.filing.title')}
         confirmText={t('annualReport.filing.confirm')}
+        confirmDisabled={!(pending?.uploaded ?? false)}
         busy={busy}
         failed={pending?.failed ?? false}
         onConfirm={() => void confirmFiling()}
@@ -444,14 +492,40 @@ function YearReport({
         }}
       >
         {pending !== null && (
-          <dl className="vat-period-facts">
-            <dt>{t('annualReport.filing.file')}</dt>
-            <dd>{pending.fileName}</dd>
-            <dt>{t('annualReport.filing.hash')}</dt>
-            <dd className="annual-report-hash">{pending.payload.expectedHash}</dd>
-            <dt>{t('annualReport.on')}</dt>
-            <dd>{formatDate(pending.payload.on, locale)}</dd>
-          </dl>
+          <>
+            <dl className="vat-period-facts">
+              <dt>{t('annualReport.definition')}</dt>
+              <dd>{form}</dd>
+              <dt>{t('annualReport.fiscalYear')}</dt>
+              <dd>{periodText(start, preview.fiscalYear.end, locale)}</dd>
+              <dt>{t('annualReport.on')}</dt>
+              <dd>{formatDate(pending.payload.on, locale)}</dd>
+              <dt>{t('annualReport.filing.file')}</dt>
+              <dd>{pending.fileName}</dd>
+              <dt>{t('annualReport.filing.hash')}</dt>
+              <dd className="annual-report-hash">{pending.payload.expectedHash}</dd>
+            </dl>
+            {!wasDownloaded(pending.payload.expectedHash) && (
+              <p className="notice notice-warning" role="status">
+                {t('annualReport.filing.notDownloaded')}
+              </p>
+            )}
+            <label className="annual-report-tick" htmlFor={`${id}-uploaded`}>
+              <input
+                {...NO_AUTOFILL}
+                id={`${id}-uploaded`}
+                type="checkbox"
+                required
+                disabled={busy}
+                checked={pending.uploaded}
+                onChange={(e) => {
+                  const { checked } = e.target;
+                  setPending((p) => p && { ...p, uploaded: checked });
+                }}
+              />{' '}
+              {t('annualReport.filing.uploaded')}
+            </label>
+          </>
         )}
       </ConfirmDialog>
     </>

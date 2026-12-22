@@ -36,17 +36,21 @@ export function columnText(statement: AnnualReportStatement, start: string | nul
   return statement.kind === 'balance-at-end' || start === null ? formatDate(end, locale) : periodText(start, end, locale);
 }
 
-/** `error` with its codes as a person reads them: the line's and the statement's label, and the column's year. */
+/**
+ * `error` with the report form's codes as a person reads them: the line's and the statement's label, and a check as the two
+ * lines it compares (a definition gives a check no name). The words of the other fixed values are in the text catalogue.
+ */
 function readable(error: TypedError, preview: AnnualReportPreview, locale: Locale): TypedError {
   if (!error.args) return error;
   const args = { ...error.args };
   if (args.line !== undefined) args.line = lineLabels(preview.statements, locale).get(args.line) ?? args.line;
   const statement = preview.statements.find((s) => s.code === args.statement);
   if (statement) args.statement = labelIn(statement.labels, locale, statement.code);
-  // The English text says "in the current year". In Estonian the year itself reads naturally ("2026. aastal"); the
-  // column's name is an English word.
-  const year = args.column === 'current' ? preview.fiscalYear.end : args.column === 'prior' ? preview.priorYear.end : null;
-  if (locale === 'et' && year !== null) args.column = `${year.slice(0, 4)}.`;
+  const check = preview.checks.find((c) => c.code === args.check);
+  if (check) {
+    const names = lineLabels(preview.statements, locale);
+    args.check = `${names.get(check.left) ?? check.left} = ${names.get(check.right) ?? check.right}`;
+  }
   return { ...error, args };
 }
 
@@ -112,6 +116,7 @@ export function ConfirmDialog({
   open,
   title,
   confirmText,
+  confirmDisabled = false,
   busy,
   failed,
   onConfirm,
@@ -121,6 +126,8 @@ export function ConfirmDialog({
   open: boolean;
   title: string;
   confirmText: string;
+  /** Something the dialog asks for is still missing. */
+  confirmDisabled?: boolean;
   busy: boolean;
   /** The last attempt got no answer: the same command can be sent again. */
   failed: boolean;
@@ -146,7 +153,7 @@ export function ConfirmDialog({
               </p>
             )}
             <div className="button-row">
-              <button type="button" className="button button-primary" disabled={busy} onClick={onConfirm}>
+              <button type="button" className="button button-primary" disabled={busy || confirmDisabled} onClick={onConfirm}>
                 {confirmText}
               </button>
               <Dialog.Close className="button" disabled={busy}>

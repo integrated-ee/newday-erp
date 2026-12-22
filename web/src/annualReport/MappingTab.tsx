@@ -1,5 +1,5 @@
 import { useEffect, useId, useMemo, useRef, useState } from 'react';
-import type { AnnualReportMapping, AnnualReportMappingAccount, AnnualReportPreview, AnnualReportsClient } from '../api/annualReports';
+import type { AnnualReportFiscalYear, AnnualReportMapping, AnnualReportMappingAccount, AnnualReportPreview, AnnualReportsClient } from '../api/annualReports';
 import type { CommandResult, TypedError } from '../contracts/types';
 import { useI18n } from '../i18n';
 import { useSession } from '../shell/session';
@@ -45,7 +45,20 @@ function savedRows(result: CommandResult): Row[] | null {
 
 const INCOME_STATEMENT: readonly AnnualReportMappingAccount['category'][] = ['income', 'expense'];
 
-export function MappingTab({ client, preview, focus, onSaved }: { client: AnnualReportsClient; preview: AnnualReportPreview; focus: FocusedAccount | null; onSaved: () => void }) {
+export function MappingTab({
+  client,
+  preview,
+  booksPrior,
+  focus,
+  onSaved,
+}: {
+  client: AnnualReportsClient;
+  preview: AnnualReportPreview;
+  /** The prior amounts' fiscal year: the books' own, whatever comparatives were entered; null without one. */
+  booksPrior: AnnualReportFiscalYear | null;
+  focus: FocusedAccount | null;
+  onSaved: () => void;
+}) {
   const { t, locale } = useI18n();
   const { client: commands, company, permitted } = useSession();
   const filterId = useId();
@@ -71,8 +84,16 @@ export function MappingTab({ client, preview, focus, onSaved }: { client: Annual
       (read) => {
         if (abort.signal.aborted) return;
         setMapping(read);
-        // What was typed for these amounts is saved, or the page was just opened.
-        setChanges({});
+        // A choice the server now has is saved; one it does not have (the save never arrived) stays to be saved again.
+        const now = new Map(read.accounts.map((a) => [a.account, a]));
+        setChanges((before) =>
+          Object.fromEntries(
+            Object.entries(before).filter(([account, line]) => {
+              const a = now.get(account);
+              return a !== undefined && a.companyLine !== line && a.line !== line;
+            }),
+          ),
+        );
       },
       () => !abort.signal.aborted && setLoadFailed(true),
     );
@@ -93,7 +114,7 @@ export function MappingTab({ client, preview, focus, onSaved }: { client: Annual
   }, [focus, mapping, unmappedOnly]);
 
   const names = useMemo(() => lineLabels(preview.statements, locale), [preview.statements, locale]);
-  // An account goes to a line of its category's statement, never to a total (decision 9).
+  // An account goes to a line of its category's statement, never to a total (decision 6).
   const linesOf = useMemo(() => {
     const lines = (kind: 'balance-at-end' | 'change-over-year') =>
       preview.statements.filter((s) => s.kind === kind).flatMap((s) => s.lines.filter(takesAmounts).map((l) => ({ code: l.code, text: labelIn(l.labels, locale, l.code) })));
@@ -115,8 +136,6 @@ export function MappingTab({ client, preview, focus, onSaved }: { client: Annual
   const accounts = unmappedOnly ? mapping.accounts.filter((a) => a.unmappedWithAmount) : mapping.accounts;
   const accountName = new Map(mapping.accounts.map((a) => [a.account, a.name]));
   const changed = mapping.accounts.filter((a) => changes[a.account] !== undefined);
-  const hasPrior = mapping.accounts.some((a) => a.prior !== null);
-  const { priorYear } = preview;
 
   function choose(account: AnnualReportMappingAccount, line: string | null) {
     setSaved(false);
@@ -180,7 +199,7 @@ export function MappingTab({ client, preview, focus, onSaved }: { client: Annual
         </p>
       )}
       <div className="annual-report-tools">
-        <label className="annual-report-filter" htmlFor={filterId}>
+        <label className="annual-report-tick" htmlFor={filterId}>
           <input {...NO_AUTOFILL} id={filterId} type="checkbox" checked={unmappedOnly} onChange={(e) => setUnmappedOnly(e.target.checked)} /> {t('annualReport.mapping.unmapped')}
         </label>
         {mayChange && (
@@ -199,9 +218,9 @@ export function MappingTab({ client, preview, focus, onSaved }: { client: Annual
               <th scope="col" data-align="right">
                 {periodText(preview.fiscalYear.start, preview.fiscalYear.end, locale)}
               </th>
-              {hasPrior && (
+              {booksPrior !== null && (
                 <th scope="col" data-align="right">
-                  {priorYear.start !== null && priorYear.end !== null ? periodText(priorYear.start, priorYear.end, locale) : ''}
+                  {periodText(booksPrior.start, booksPrior.end, locale)}
                 </th>
               )}
             </tr>
@@ -244,7 +263,7 @@ export function MappingTab({ client, preview, focus, onSaved }: { client: Annual
                   <td data-align="right" className="numeric">
                     {a.current !== null ? money(a.current, locale) : ''}
                   </td>
-                  {hasPrior && (
+                  {booksPrior !== null && (
                     <td data-align="right" className="numeric">
                       {a.prior !== null ? money(a.prior, locale) : ''}
                     </td>
@@ -263,7 +282,14 @@ export function MappingTab({ client, preview, focus, onSaved }: { client: Annual
         busy={busy}
         failed={pending?.failed ?? false}
         onConfirm={() => void confirm()}
-        onClose={() => setPending(null)}
+        onClose={() => {
+          // Left without an answer: the change may be saved, so the mapping and the report are read again.
+          if (pending?.failed) {
+            setReads((n) => n + 1);
+            onSaved();
+          }
+          setPending(null);
+        }}
       >
         <h3 className="section-title">{t('annualReport.mapping.changes')}</h3>
         <ul className="annual-report-changes">
