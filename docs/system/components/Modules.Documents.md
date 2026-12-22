@@ -326,7 +326,8 @@ no suggestion (no command resolves them, explain-palette E28) and no record cont
 et) says the same and points at `attachments: true` in the record type's entry of `describe_read` (kind `record`) or
 `GET /contracts`. `inbox.complete`'s `inbox.record-invalid` message no longer gives `purchase.invoice/...` as its
 example (`ItemLifecycleTests` still uses it, #845); `inbox.complete` still does not check that the record exists
-(#846). The design doc's Attachments row names the same record types and puts lines and partner records later (#857).
+(#846). The design doc's Attachments row names the same record types and puts lines, partner records and quotes later
+(#857).
 
 ## Transient kernel answers (#318)
 

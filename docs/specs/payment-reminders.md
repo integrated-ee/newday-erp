@@ -8,9 +8,9 @@ company claims them, late interest and the fixed compensation for recovery costs
 localization supplies (Estonia: Võlaõigusseadus § 113 and § 113¹). An agent, once one exists, only proposes, through
 the same command.
 
-**Status.** Draft, 22 Dec 2026, from issue #110 ("Propose and send reminders for overdue invoices. Reminder levels;
-tone per customer; uses document pipeline and email"). Revised the same day after `code-reviewer`'s review of PR #829;
-the orchestrator decided the choices the review left open. Not approved.
+**Status.** Approved spec on `main` (PR #829, 22 Dec 2026), from issue #110 ("Propose and send reminders for overdue
+invoices. Reminder levels; tone per customer; uses document pipeline and email"). Revised before the merge after
+`code-reviewer`'s review; the orchestrator decided the choices the review left open.
 
 **Issues.** #110 is split (orchestrator, 22 Dec 2026): increments A to J2 (section 13) close it, and none of them needs
 a language model or a mailbox. The agent (K) and customer replies (L) get issues of their own, outlined in section 14;

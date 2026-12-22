@@ -18,10 +18,10 @@ that was filed.
 1,000.00 + 24 % VAT = 1,240.00 a month. Input VAT is 120.00; the cost is 1,120.00. KMD box 5 and row 5.4 carry
 120.00 with one car. INF B lists the invoice with 1,240.00, VAT deducted 120.00 and code 11.
 
-**Status.** Draft by the spec author, 22 Dec 2026; revised the same day after the `code-reviewer` review (no
-blockers, five majors). Technical and design choices are decided here (*Decisions*; the orchestrator logs them on
+**Status.** Approved spec on `main` (PR #839, 22 Dec 2026), revised before the merge after the `code-reviewer` review
+(no blockers, five majors). Technical and design choices are decided here (*Decisions*; the orchestrator logs them on
 #194). Of the two questions for Villem at the end, Q1 is decided (22 Dec 2026) and Q2 waits for
-Villem. Not yet `villem-approved`.
+Villem.
 
 **Issues.** #402, with its scope addition of 9 Dec 2026 (rows 5.3/5.4 and the car counts). Uses ADR 0041 (#549) and
 `docs/specs/rule-bindings.md` for the rules, and `docs/specs/command-warnings.md` for the one new warning. Amends the

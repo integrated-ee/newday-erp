@@ -35,8 +35,8 @@ What you should know:
 - This PR also corrects the design doc in three places (see "Design doc changes in this PR"). Those changes need your
   approval.
 - There is one question for you, at the end: turning on the real lookups on our live server, and asking RIK in
-  writing whether automated use is allowed. It waits for your answer. Until then this is built with the test registers
-  only.
+  writing whether automated use is allowed. It waits for your answer. All increments go ahead meanwhile, the
+  real register clients (D and E) included, but no server is given the real URLs until you answer.
 
 ## Status and scope
 
@@ -1403,8 +1403,9 @@ Each increment is one PR of one to three hours, with its tests written first fro
    - Let agents fetch only after a written yes, in a later change.
 
    **Waiting for Villem** (left open by the decision lead, 22 Dec 2026; [comment on #194](https://github.com/integrated-ee/newday-erp/issues/194#issuecomment-7948927507)).
-   It holds back turning on the real registers on the live server, the letter to RIK and the privacy notice, and so
-   agents fetching from the register. The increments go ahead with the test registers only.
+   All increments go ahead, D (the Estonian register) and E (VIES) included. No server is given the real URLs until
+   Villem answers. The question also holds back the letter to RIK and the privacy notice, and so agents fetching from
+   the register.
 
 ## Notes for the review
 

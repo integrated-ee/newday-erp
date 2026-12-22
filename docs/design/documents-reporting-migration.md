@@ -115,7 +115,7 @@ Simulating a definition returns its output on current data, the unmapped account
 | Aged receivables and payables | Settlements projection, as-of date, configurable buckets | Control account balances |
 | KMD with INF and VAT reconciliation | VAT fields on the journal | VAT accounts |
 | Project profitability | Journal with the project dimension, time ledger, WIP | Project WIP accounts |
-| Customer and vendor balance confirmation | Settlements; a read and a printable page. The document comes later (*Document types*) | Aged report |
+| Customer and vendor balance confirmation | Settlements; a read and a printable page. The document comes later (*Document types*; decision lead, 22 Dec 2026, open to Villem's review; [#194](https://github.com/integrated-ee/newday-erp/issues/194#issuecomment-7948927507)) | Aged report |
 
 The KMD logic stays in the localization module; this framework renders it.
 

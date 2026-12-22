@@ -242,9 +242,9 @@ this spec's PR.
    release 2". This spec builds a management cash flow (`CF`) and nothing of the annual report. The decision lead read
    Villem's decision as being about the annual report file only, because the design doc's report table and #95 list the
    indirect cash flow in the release-1 report set. So C–E are built in release 1, and the XBRL cash flow stays in
-   release 2. Villem is asked to check this reading: annual-report.md ties its deferred cash flow to "a cash-flow class per account", which is increment C here,
-   so he may have meant all cash flow work. If he did, C–E move to release 2, and nothing else in this spec depends on
-   them.
+   release 2. Villem is asked to check this reading: annual-report.md ties its deferred cash flow to "a cash-flow
+   class per account", which is increment C here, so he may have meant all cash flow work. If he did, C–E move to
+   release 2, and nothing else in this spec depends on them.
 9. **The VAT reconciliation reuses the period checks.** For a range of periods of one return, it shows each period's
    checks, so each equals the period page (`get_tax_period`, vat-returns-web §4):
    - declared, booked and ledger;
