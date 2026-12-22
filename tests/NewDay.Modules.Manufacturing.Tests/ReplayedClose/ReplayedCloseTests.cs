@@ -80,6 +80,43 @@ public sealed class ReplayedCloseTests(ManufacturingPostgres postgres) : IClassF
     }
 
     [Theory]
+    [InlineData("reopened, still open")]
+    [InlineData("reopened, nothing booked")]
+    [InlineData("reopened next month, still open")]
+    [InlineData("reopened twice, still open")]
+    [InlineData("reopened in two months, still open")]
+    public void A_worker_that_was_behind_does_not_settle_an_order_that_is_open_again(string history)
+    {
+        // [SCENARIO] #912, the same event late instead of twice: production costing gets the close when the order is open again. It
+        // settles nothing. The period-end pass does, and then every value is that of a worker that kept up.
+        ManufacturingHarness Company(bool behind)
+        {
+            var h = NewHarness();
+            var order = GMo1(h).Order;
+            if (behind)
+            {
+                h.StopProduction();
+            }
+
+            foreach (var command in Of(history, order))
+            {
+                h.Run(command);
+            }
+
+            h.StartProduction();
+            return h;
+        }
+
+        var (keptUp, late) = (Company(behind: false), Company(behind: true));
+        Assert.Equal([], late.Kernel.Log.Select(e => e.Event).OfType<ProductionVariancesSettled>().Select(s => (s.Period, s.DocumentNo)));
+
+        keptUp.SettleEndedPeriods(Jan(1));
+        late.SettleEndedPeriods(Jan(1));
+        Assert.Contains(late.Kernel.Log, e => e.Event is ProductionVariancesSettled);
+        Assert.Equal(keptUp.Values(), late.Values());
+    }
+
+    [Theory]
     [MemberData(nameof(Histories))]
     public async Task On_PostgreSQL_every_event_delivered_again_posts_nothing_new(string history, bool behind)
     {
