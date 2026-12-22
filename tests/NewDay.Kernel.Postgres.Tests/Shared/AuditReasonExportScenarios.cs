@@ -9,8 +9,8 @@ namespace NewDay.Kernel.Postgres.Tests;
 /// </summary>
 public abstract class AuditReasonExportScenarios(ISharedKeyKernelFactory factory)
 {
-    private const string Reason = "Mari and Jaan agreed to the refund by phone";
-    private const string Label = "Call notes Mari Maasikas.txt";
+    protected const string Reason = "Mari and Jaan agreed to the refund by phone";
+    protected const string Label = "Call notes Mari Maasikas.txt";
     private const string Group = "pd-test.post-group";
 
     private readonly PdClock _clock = new();
