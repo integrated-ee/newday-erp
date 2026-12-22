@@ -422,8 +422,9 @@ contracts mark them `personOnly` (see [Contracts](Contracts.md)). The code's tex
   | The home page's VAT figure | 158 MiB | 231 MiB |
   | Three of them at once | 242–329 MiB | 312–392 MiB |
 
-  Two reconciliations also finish with the heap limited to 320 MiB. One takes 17–22 s of processor time, so with two such
-  companies reading, a third can wait its 30 seconds and be refused.
+  Two reconciliations also finish with the heap limited to 320 MiB. One takes 17–22 s of processor time, measured with one
+  full processor; by calculation a server with half a processor needs about 34–44 s for one large read and 68–88 s for two
+  at once, so a third caller then usually gets `vat.reconciliation-busy`.
   - The cap limits the journal lines, not the documents read.
   - Nothing limits how many period pages, period lists and home pages are read at once.
 - The reconciliation over a range reads the filed returns and the documents after its journal snapshot, so one read can
