@@ -546,7 +546,8 @@ public static class PersonalDataSources
 /// <param name="Member">The camel-case JSON path, e.g. <c>email</c> or <c>billing.address</c>.</param>
 /// <param name="Value">The value, opened.</param>
 /// <param name="Restricted">True for document data of a subject erased during retention.</param>
-public sealed record PersonalDataItem(PersonalDataSubject Subject, string Source, string Location, long? Version, string Contract, string Member, string Value, bool Restricted = false);
+/// <param name="At">When the command was committed, for a reason or source label of its audit record (PD101); null otherwise.</param>
+public sealed record PersonalDataItem(PersonalDataSubject Subject, string Source, string Location, long? Version, string Contract, string Member, string Value, bool Restricted = false, DateTimeOffset? At = null);
 
 /// <summary>Everything a tenant holds about a set of subjects, machine-readable (spec personal-data PD42).</summary>
 /// <param name="Subjects">The subjects, as asked.</param>
