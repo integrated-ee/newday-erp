@@ -462,6 +462,7 @@ Names in braces are filled in. Existing texts are used where they exist: *Approv
 | T53 | You are changing the request. It will be sent in your name, and the original is rejected. | Sa muudad taotlust. See saadetakse sinu nimel ja algne taotlus lükatakse tagasi. |
 | T54 | Your version waits for another person. Until then the original waits too. | Sinu variant ootab teist inimest. Seni ootab ka algne taotlus. |
 | T55 | This request approves one of your own, or your agent's. Another person has to approve it. | See taotlus kinnitab sinu enda või sinu agendi taotluse. Selle peab kinnitama teine inimene. |
+| T56 | This comes from the module “{module}”. Its name and the names of its fields are the module's own. | See tuleb moodulist „{module}”. Nimetus ja väljade nimed on mooduli enda antud. |
 
 | Where | en | et |
 | --- | --- | --- |
@@ -561,6 +562,22 @@ The Estonian texts say *kinnitama* and never *heaks kiitma* (#887).
   the same rule for whole tokens (RV48).
 - **RVA27.** The contracts have only English labels for the members of events and records. In Estonian the card takes the
   label of a command's field with the same name if there is one, else the English label.
+- **RVA28.** The UI metadata marks the commands and events of a partner module with `"partner": true`. The card says T56 with
+  the contract name, once under such a command in *What was asked* and once for each module under a step of the effect that
+  runs its command or writes its events. A module's labels name nothing of the product's, nor the product's anything of a
+  module's.
+- **RVA29.** Among the fields of a command its own `commandId` is not shown, nor the `approvalId` that T16 links to. A null
+  reads T40 wherever nobody can say that it changes nothing: in the effect, in a partner module's command, and in a member
+  that the contract does not know. A column that is empty in every line is left out of a table of lines.
+- **RVA30.** The limits of decision 9 hold for each list: 20 commands in *What was asked* and 20 steps in the effect, 20 events
+  and records of a step, 50 journal lines of a step, 50 rows of another table of lines and under T26, and 20 values of a
+  plain list or sources. The totals of an entry are those of all its lines.
+- **RVA31.** Rows under T26 that read the same are one row: a due date is in the event, in the document and in its open item.
+- **RVA32.** An event or a record whose content the server withholds in the effect has T15, as a withheld command has.
+- **RVA33.** The note of a rejection stands under T29, as text like the asker's words (decision 8).
+- **RVA34.** When the request itself cannot be read, the page says *Could not load the request.* / *Taotlust ei õnnestunud
+  laadida.*, with *Try again* and T30.
+- **RVA35.** The times in the queue are in the company's time zone, as on the card. They were in the browser's.
 
 ## Known limits
 
