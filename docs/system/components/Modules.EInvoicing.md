@@ -308,8 +308,8 @@ the others.
 fault or a failover, and another instance can take it. The worker asks over that connection before every call and every
 round. When the lease is gone it stops the loop and the rounds, logs a warning (4918), and goes on once it has the lease
 again. A call that was under way when the connection was cut ends and is recorded. Two instances can therefore have the same
-message in a call at one time, and the channel recognises the key. When the network drops a connection without a word,
-PostgreSQL keeps the lease until its own TCP keepalive ends the session, and nobody sends until then.
+message in a call at one time, and the channel recognises the key. When a machine or the network fails without closing the
+connection, PostgreSQL ends its session after about a minute, and nobody sends until then.
 
 **When a request stays pending for good.** The log has passed the event of a waiting send, so its row is all that leads to it.
 When `e_invoicing.send_wait` is lost, the request stays `requested`, and `e-invoice.send` refuses to send the document again
@@ -340,7 +340,7 @@ log cannot be read, such as "run the migration first".
 | Auto-send decided at posting | `AutoSendAtPostingTests` (N104–N111) |
 | No automatic send is lost and nothing blocks: for any history of postings, outages, syncs, hand sends, crashes and restarts a marked posting ends as requested, as no receiver or as a refusal, or it has a row; nothing waits longer than 24 hours, one pause and one round, unless the channel has answered; no document reaches the buyer twice, for a repeated call has the same key; an unreachable channel is left alone for a minute | `SendWaitPropertyTests.No_automatic_send_is_lost_and_nothing_blocks` (with and without a register), `SendWaitTests` (ES20–ES29h) |
 | A row never goes to another environment than it was made for, and no delivery is asked about in another one | `SendReviewTests` (ES29k, ES29k1) |
-| Only the instance that has the lease calls: after its connection was cut nothing is called until it has the lease again, and two servers send every document in one call | `EInvoiceChannelSeamHostTests` (ES29l, ES29l1), `SubscriberLeaseTests` (ES29l2) |
+| Only the instance that has the lease calls: after its connection was cut nothing is called until it has the lease again, and two servers send every document in one call | `EInvoiceChannelSeamHostTests` (ES29l, ES29l1), `SubscriberLeaseTests` (ES29l2, ES29l3) |
 | A document whose answer was lost or not recorded reaches the buyer once, on a channel that recognises the key, and is never called unsent; neither a hanging call, nor a missing event, nor a clock that was set back keeps one for ever | `SendReviewTests` (ES29m, ES29p–ES29s), `SendOpenPointTests` (ES29p2, ES29q1, ES29s1, ES29s2) |
 | An outage ends a round for its own channel only; a redelivered event leaves its row as it is; companies and tenants wait apart | `ChannelOutageTests` (ES26a, ES29, ES29i, ES29j), `SendWaitStoreTests`, `ChannelSeamPostgresTests` (ES29b) |
 | The copy of a register is exactly the last accepted list and is never seen half replaced; a failed sync changes nothing and is always recorded | `ReceiverRegisterTests.The_register_is_always_exactly_the_last_accepted_list`, `RegisterListingFaultTests` (ES12a, ES13b), `RegisterStorageFaultTests` (ES29t, ES29t1), `RegisterOpenPointTests` (ES29q2, ES29t2–ES29t4), `ChannelSeamPostgresTests.A_replaced_copy_is_never_seen_half_way` |

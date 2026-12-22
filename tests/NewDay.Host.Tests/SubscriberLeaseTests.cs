@@ -5,7 +5,7 @@ using Npgsql;
 namespace NewDay.Host.Tests;
 
 /// <summary>
-/// docs/specs/e-invoice-channel-seams.md ES29l2: work that one instance does at a time, under a lock that lasts as long as its
+/// docs/specs/e-invoice-channel-seams.md ES29l2, ES29l3: work that one instance does at a time, under a lock that lasts as long as its
 /// connection (<see cref="SubscriberLease.EnsureHeldAsync"/>, <see cref="SubscriberLease.RunWhileHeldAsync"/>). The e-invoicing
 /// worker sends this way (ES29l, ES29l1). Needs Docker.
 /// </summary>
@@ -183,6 +183,45 @@ public sealed class SubscriberLeaseTests(Postgres postgres) : IClassFixture<Post
 
         await NextAsync(begun);
         await work.WaitAsync(Patience, Ct);
+    }
+
+    [Fact]
+    public async Task ES29l3_the_session_of_a_holder_that_vanished_ends_after_a_minute_when_the_holder_asks()
+    {
+        // [SCENARIO] ES29l3: a machine or a network that fails closes no connection, so PostgreSQL has to find out by itself. The
+        // pool has one connection here and does not reset it, so what the lease set can be read from it afterwards.
+        const string aMinute = "30 10 3 60000";
+        var database = new NpgsqlConnectionStringBuilder(await postgres.CreateDatabaseAsync()) { MaxPoolSize = 1 };
+        await using var asLeft = NpgsqlDataSource.Create(new NpgsqlConnectionStringBuilder(database.ConnectionString) { NoResetOnClose = true }.ConnectionString);
+
+        // A holder that never asks whether it still has the lock would go on beside the next one, so its session is left alone.
+        await (await SubscriberLease.AcquireAsync(asLeft, Name, Poll, Ct)).DisposeAsync();
+        var system = await TimesAsync(asLeft);
+        Assert.NotEqual(aMinute, system);
+
+        await HoldAsync(asLeft);
+        Assert.Equal(aMinute, await TimesAsync(asLeft));
+
+        // Whoever gets the connection from the pool after the lease has the system's times again.
+        await using var reset = NpgsqlDataSource.Create(database.ConnectionString);
+        await HoldAsync(reset);
+        Assert.Equal(system, await TimesAsync(reset));
+
+        static Task HoldAsync(NpgsqlDataSource source) =>
+            SubscriberLease.RunWhileHeldAsync(source, Name, Poll, (lease, held) => lease.EnsureHeldAsync(held), _ => { }, Ct);
+    }
+
+    /// <summary>
+    /// When PostgreSQL gives the other end of this connection up: seconds of silence before it asks, seconds between questions,
+    /// questions, and milliseconds until what it sent must have arrived.
+    /// </summary>
+    private static async Task<string?> TimesAsync(NpgsqlDataSource source)
+    {
+        await using var query = source.CreateCommand("""
+            SELECT concat_ws(' ', current_setting('tcp_keepalives_idle'), current_setting('tcp_keepalives_interval'),
+                             current_setting('tcp_keepalives_count'), current_setting('tcp_user_timeout'))
+            """);
+        return (string?)await query.ExecuteScalarAsync(Ct);
     }
 
     private static async Task<SubscriberLease> NextAsync(Channel<SubscriberLease> begun) =>

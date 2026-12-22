@@ -18,6 +18,15 @@ public sealed class SubscriberLease : IAsyncDisposable
     /// <summary>How many seconds the database has to answer whether the lock is still held, and to take it back.</summary>
     private const int AnswerSeconds = 5;
 
+    /// <summary>
+    /// Makes PostgreSQL end the session of a holder that vanished without a word, because its machine or the network failed,
+    /// after about a minute. The first three are for a connection that was silent then: PostgreSQL asks after 30 seconds, every
+    /// 10 from there on, and three questions without an answer are enough. The last one is for an answer that was under way.
+    /// Otherwise the operating system's times count, on Linux more than two hours and about 15 minutes, and nobody could take
+    /// the lock until then.
+    /// </summary>
+    private const string EndWhenGone = "SET tcp_keepalives_idle = 30; SET tcp_keepalives_interval = 10; SET tcp_keepalives_count = 3; SET tcp_user_timeout = 60000";
+
     private readonly NpgsqlDataSource _dataSource;
     private readonly NpgsqlConnection _connection;
     private readonly long _key;
@@ -47,26 +56,8 @@ public sealed class SubscriberLease : IAsyncDisposable
     /// <param name="name">The subscriber's name.</param>
     /// <param name="poll">How long to wait between attempts.</param>
     /// <param name="cancellationToken">Stops waiting.</param>
-    public static async Task<SubscriberLease> AcquireAsync(NpgsqlDataSource dataSource, string name, TimeSpan poll, CancellationToken cancellationToken)
-    {
-        ArgumentNullException.ThrowIfNull(dataSource);
-        var key = KeyOf(name);
-        var connection = await dataSource.OpenConnectionAsync(cancellationToken).ConfigureAwait(false);
-        try
-        {
-            while (!await TryLockAsync(connection, key, cancellationToken).ConfigureAwait(false))
-            {
-                await Task.Delay(poll, cancellationToken).ConfigureAwait(false);
-            }
-
-            return new SubscriberLease(dataSource, connection, key);
-        }
-        catch
-        {
-            await connection.DisposeAsync().ConfigureAwait(false);
-            throw;
-        }
-    }
+    public static Task<SubscriberLease> AcquireAsync(NpgsqlDataSource dataSource, string name, TimeSpan poll, CancellationToken cancellationToken) =>
+        WaitForAsync(dataSource, name, poll, asks: false, cancellationToken);
 
     /// <summary>Takes the lock when it is free; null, without waiting, while another instance holds it.</summary>
     /// <param name="dataSource">The database.</param>
@@ -97,7 +88,7 @@ public sealed class SubscriberLease : IAsyncDisposable
     /// (<see cref="EnsureHeldAsync"/>) the work's token is cancelled, and once the work has stopped it starts again under a lock
     /// taken anew. While the database cannot be asked for the lock it is asked again, ever less often but at least once a
     /// minute; that never ends the server. A failure of the work is thrown on, unless its token was cancelled: then whatever it
-    /// fails with is its end.
+    /// fails with is its end. The lock of a holder that vanished without a word is free again after about a minute.
     /// </summary>
     /// <param name="dataSource">The database.</param>
     /// <param name="name">The subscriber's name.</param>
@@ -124,7 +115,7 @@ public sealed class SubscriberLease : IAsyncDisposable
                 SubscriberLease lease;
                 try
                 {
-                    lease = await AcquireAsync(dataSource, name, poll, stoppingToken).ConfigureAwait(false);
+                    lease = await WaitForAsync(dataSource, name, poll, asks: true, stoppingToken).ConfigureAwait(false);
                     failures = 0;
                 }
                 catch (Exception e) when (e is not OperationCanceledException || !stoppingToken.IsCancellationRequested)
@@ -194,6 +185,38 @@ public sealed class SubscriberLease : IAsyncDisposable
             await _connection.DisposeAsync().ConfigureAwait(false);
             _asking.Dispose();
             _lost.Dispose();
+        }
+    }
+
+    /// <summary>
+    /// Waits for the lock and takes it. Only a holder that <paramref name="asks"/> whether it still has the lock is soon taken for
+    /// gone (<see cref="EndWhenGone"/>): one that never asks would go on beside the next holder.
+    /// </summary>
+    private static async Task<SubscriberLease> WaitForAsync(NpgsqlDataSource dataSource, string name, TimeSpan poll, bool asks, CancellationToken cancellationToken)
+    {
+        ArgumentNullException.ThrowIfNull(dataSource);
+        var key = KeyOf(name);
+        var connection = await dataSource.OpenConnectionAsync(cancellationToken).ConfigureAwait(false);
+        try
+        {
+            if (asks)
+            {
+                // For this session only: a connection that goes back to the pool is reset.
+                await using var command = new NpgsqlCommand(EndWhenGone, connection);
+                await command.ExecuteNonQueryAsync(cancellationToken).ConfigureAwait(false);
+            }
+
+            while (!await TryLockAsync(connection, key, cancellationToken).ConfigureAwait(false))
+            {
+                await Task.Delay(poll, cancellationToken).ConfigureAwait(false);
+            }
+
+            return new SubscriberLease(dataSource, connection, key);
+        }
+        catch
+        {
+            await connection.DisposeAsync().ConfigureAwait(false);
+            throw;
         }
     }
 

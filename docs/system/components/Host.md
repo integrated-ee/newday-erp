@@ -412,6 +412,11 @@ again, at least once a minute. A failure of the work itself is thrown on. The e-
 workers take the lease once and do not notice its loss (#906). A lease whose lock cannot be given back is not left in the
 connection pool: the pool is cleared.
 
+A machine or a network that fails closes no connection. For a lease of `RunWhileHeldAsync` PostgreSQL therefore ends the
+session, and the lease with it, after about a minute without an answer (`tcp_keepalives_idle`, `_interval` and `_count`,
+`tcp_user_timeout`, set for that session only). The other leases keep the operating system's times, on Linux more than two
+hours, because a holder that never asks would go on beside the next one.
+
 **Tax filing hosting** (`TaxFilingHosting`): only settings for the tax returns module's filing worker
 (`TaxFilingServer`): `TaxFiling:PollInterval` (default 2 s) and `Backoff` = interval × consecutive failures, at most
 one minute. The channels themselves are registered by [Server](Server.md).
