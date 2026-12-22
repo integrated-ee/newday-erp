@@ -7,7 +7,7 @@ namespace NewDay.Modules.EInvoicing;
 /// <summary>Safe XML for received documents (design rule 7, spec N43): no DTD, no entities, no resolver, a size limit.</summary>
 public static class EInvoiceXml
 {
-    /// <summary>The largest file read: 10 MB (the operator's limit for a request).</summary>
+    /// <summary>The largest file read: 10 MB.</summary>
     public const int MaxBytes = 10 * 1024 * 1024;
 
     /// <summary>Loads received bytes as XML.</summary>

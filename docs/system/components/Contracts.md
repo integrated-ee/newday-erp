@@ -60,7 +60,10 @@ The component declares no commands; it carries every module's. Generation (`Cont
    `lines` with hint `warnings: true` and no `fields`, so the web shows it with the shared warning renderer (the
    activity log's `warnings` column; the production web reuses it, spec command-warnings M10).
 6. `MessageCatalog` collects the texts of every error and fact code from `[Text]`, `[NextStep]`, `[FactKind]`,
-   `[FactValue]` on the code constants of the module assemblies.
+   `[FactValue]` on the code constants of the module assemblies. `[ArgText]` gives the words of an error argument's fixed
+   values (`errors[code].args[argument][value]`, #89); a generation problem when the message does not name the argument
+   as `{argument}` or a value lacks one of the message's languages. The server's own English message
+   (`ErrorTexts`, `TypedError.Message`) keeps the value itself.
 7. `EndpointOperations` turns module-declared endpoints (`IModuleBuilder.Endpoint`) into OpenAPI operations checked
    against the generic paths and tool names (`x-operation`, or `x-command` for a route authorized by a command, each
    with its `x-scope`); agent-readable ones become MCP read tools and agent-writable POSTs MCP tools that are not

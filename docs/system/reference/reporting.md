@@ -5,6 +5,13 @@
 
 | Command | Label (en / et) | Members |
 |---|---|---|
+| `annual-report.record-filing` | Record annual report filing / Märgi majandusaasta aruanne esitatuks | `definition`, `fiscalYearStart`, `on`, `expectedHash`, `commandId` |
 | `annual-report.set-comparatives` | Set annual report comparatives / Määra majandusaasta aruande võrdlusandmed | `definition`, `fiscalYearStart`, `priorStart`, `amounts`, `commandId` |
 | `annual-report.set-mapping` | Set annual report mapping / Määra majandusaasta aruande vastavused | `definition`, `rows`, `commandId` |
 | `reporting.define-report` | Define report / Määra aruanne | `code`, `name`, `rows`, `columns`, `coverage`?, `balanceCheck`?, `translations`?, `commandId` |
+
+## Events
+
+| Event | Label (en / et) | Members |
+|---|---|---|
+| `annual-report.filed-by-hand` | Annual report filed by hand / Majandusaasta aruanne käsitsi esitatud | `definition`, `version`, `fiscalYearStart`, `fiscalYearEnd`, `on`, `filingNo`, `fileName`, `mediaType`, `content`, `sha256` |

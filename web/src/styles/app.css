@@ -2194,6 +2194,99 @@ tr[data-actor-kind='agent'] > td {
   width: 100%;
 }
 
+/* ---------- Annual report (spec annual-report section 7, #89) ---------- */
+
+/* Two amount columns are wider than a phone: the table scrolls in its box, the page does not. */
+.annual-report-panel > section {
+  min-width: 0;
+}
+
+.annual-report-panel .section-title {
+  margin-bottom: var(--space-2);
+}
+
+.annual-report-parameters .field {
+  width: 18rem;
+  max-width: 100%;
+}
+
+.annual-report-actions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--space-3);
+}
+
+.annual-report-actions p {
+  margin: 0;
+}
+
+.annual-report-next,
+.annual-report-tools {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--space-2) var(--space-3);
+}
+
+.annual-report-tools {
+  justify-content: space-between;
+}
+
+.annual-report-tick {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--space-2);
+}
+
+/* Long line names wrap instead of pushing the amounts out of a narrow window. */
+.annual-report-table th[scope='row'],
+.annual-report-entry th[scope='row'] {
+  white-space: normal;
+}
+
+.annual-report-mapping select {
+  min-width: 14rem;
+}
+
+.annual-report-mapping tr[data-changed='true'] > th,
+.annual-report-mapping tr[data-changed='true'] > td {
+  background: var(--color-surface-subtle);
+}
+
+.annual-report-entry .input {
+  width: 11rem;
+  max-width: 100%;
+  margin-left: auto;
+}
+
+.annual-report-checks,
+.annual-report-changes {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: grid;
+  gap: var(--space-2);
+}
+
+.annual-report-part {
+  display: grid;
+  gap: var(--space-3);
+}
+
+.annual-report-operand {
+  padding: 0 var(--space-3);
+}
+
+/* A hash has no spaces to break at. */
+.annual-report-hash {
+  overflow-wrap: anywhere;
+}
+
+td.annual-report-hash {
+  min-width: 18rem;
+}
+
 .print-only {
   display: none;
 }

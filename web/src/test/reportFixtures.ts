@@ -13,6 +13,9 @@ class Dec {
 
 const d = (text: string) => new Dec(text);
 
+/** A decimal for `toWire`, for fixtures kept in other files. */
+export const wireDecimal = d;
+
 /** JSON text where `Dec` values are written raw (as the server writes decimals). */
 export function toWire(value: unknown): string {
   if (value instanceof Dec) return value.text;

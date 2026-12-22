@@ -230,7 +230,7 @@ public sealed class PaymentEntryKindExplainSurfaceTests(Postgres postgres) : ICl
             ownsHttpClient: true);
         try
         {
-            return await McpClient.CreateAsync(transport, null, null, Ct);
+            return await McpClient.CreateAsync(transport, McpTestOptions.Client(), null, Ct);
         }
         catch
         {

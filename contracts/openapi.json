@@ -2,7 +2,7 @@
   "openapi": "3.1.0",
   "info": {
     "title": "New Day ERP",
-    "version": "sha256:bc7b10bb1e016ab3",
+    "version": "sha256:80f904cc03904830",
     "description": "Every state change is a typed command. Each command can be simulated before it is executed; both return the same result shape."
   },
   "paths": {
@@ -296,6 +296,190 @@
             "application/json": {
               "schema": {
                 "$ref": "#/components/schemas/account.update"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Simulated; nothing was written.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/CommandResult"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "The input is not valid JSON or does not match the schema (contract.invalid-payload), or names an unknown command in a plan.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Not signed in (auth.unauthenticated).",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "The caller may not use the command.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "No such command (contract.unknown-command).",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Refused: the result carries the typed errors; nothing was committed.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/CommandResult"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "No kernel is configured (contract.kernel-unavailable).",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/commands/annual-report.record-filing": {
+      "post": {
+        "operationId": "annual_report_record_filing",
+        "summary": "Record annual report filing",
+        "description": "Record annual report filing. Executes and commits the command.",
+        "tags": [
+          "reporting"
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/annual-report.record-filing"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Executed (or the stored result of an earlier execution with the same commandId).",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/CommandResult"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "The input is not valid JSON or does not match the schema (contract.invalid-payload), or names an unknown command in a plan.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Not signed in (auth.unauthenticated).",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "The caller may not use the command.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "No such command (contract.unknown-command).",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Refused: the result carries the typed errors; nothing was committed.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/CommandResult"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "No kernel is configured (contract.kernel-unavailable).",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/commands/annual-report.record-filing/simulate": {
+      "post": {
+        "operationId": "annual_report_record_filing_simulate",
+        "summary": "Record annual report filing (simulate)",
+        "description": "Simulates the command: the same result an execution would give now. Nothing is written; numbers are previewed, not consumed.",
+        "tags": [
+          "reporting"
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/annual-report.record-filing"
               }
             }
           }
@@ -58753,6 +58937,7 @@
                   "enum": [
                     "account",
                     "accounting-period",
+                    "annual-report-year",
                     "bank-entry",
                     "bank-import-proposal",
                     "bank-statement",
@@ -59039,6 +59224,75 @@
         "x-labels": {
           "en": "Change G/L account",
           "et": "Muuda pearaamatukontot"
+        }
+      },
+      "annual-report.record-filing": {
+        "title": "Record annual report filing",
+        "x-contract": "annual-report.record-filing",
+        "x-module": "reporting",
+        "type": "object",
+        "properties": {
+          "definition": {
+            "title": "Definition",
+            "type": "string",
+            "x-labels": {
+              "en": "Definition",
+              "et": "Aruande vorm"
+            }
+          },
+          "fiscalYearStart": {
+            "title": "Fiscal year start",
+            "type": "string",
+            "format": "date",
+            "x-labels": {
+              "en": "Fiscal year start",
+              "et": "Majandusaasta algus"
+            }
+          },
+          "on": {
+            "title": "Filing date",
+            "type": "string",
+            "format": "date",
+            "x-labels": {
+              "en": "Filing date",
+              "et": "Esitamise kuupäev"
+            }
+          },
+          "expectedHash": {
+            "title": "Expected file hash",
+            "type": "string",
+            "x-labels": {
+              "en": "Expected file hash",
+              "et": "Oodatav faili räsi"
+            }
+          },
+          "commandId": {
+            "title": "Command id",
+            "description": "Idempotency key: a new UUID for each intent, reused unchanged when the same command is retried.",
+            "type": "string",
+            "format": "uuid",
+            "x-labels": {
+              "en": "Command id"
+            },
+            "x-hints": {
+              "en": "Idempotency key: a new UUID for each intent, reused unchanged when the same command is retried."
+            }
+          },
+          "provenance": {
+            "$ref": "#/components/schemas/Provenance"
+          }
+        },
+        "required": [
+          "definition",
+          "fiscalYearStart",
+          "on",
+          "expectedHash",
+          "commandId"
+        ],
+        "additionalProperties": false,
+        "x-labels": {
+          "en": "Record annual report filing",
+          "et": "Märgi majandusaasta aruanne esitatuks"
         }
       },
       "annual-report.set-comparatives": {
@@ -96444,6 +96698,13 @@
                   "items": {
                     "type": "object",
                     "properties": {
+                      "definition": {
+                        "title": "Definition",
+                        "type": "string",
+                        "x-labels": {
+                          "en": "Definition"
+                        }
+                      },
                       "filingNo": {
                         "title": "Filing no",
                         "type": "integer",
@@ -96468,6 +96729,7 @@
                       }
                     },
                     "required": [
+                      "definition",
                       "filingNo",
                       "on",
                       "sha256"
@@ -97328,6 +97590,16 @@
                         "x-labels": {
                           "en": "Members"
                         }
+                      },
+                      "formula": {
+                        "title": "Formula",
+                        "type": [
+                          "string",
+                          "null"
+                        ],
+                        "x-labels": {
+                          "en": "Formula"
+                        }
                       }
                     },
                     "required": [
@@ -97340,7 +97612,8 @@
                       "current",
                       "prior",
                       "operands",
-                      "members"
+                      "members",
+                      "formula"
                     ],
                     "additionalProperties": false
                   },
@@ -97578,28 +97851,32 @@
                 "title": "File name",
                 "type": "string",
                 "x-labels": {
-                  "en": "File name"
+                  "en": "File name",
+                  "et": "Faili nimi"
                 }
               },
               "mediaType": {
                 "title": "Media type",
                 "type": "string",
                 "x-labels": {
-                  "en": "Media type"
+                  "en": "Media type",
+                  "et": "Meediatüüp"
                 }
               },
               "content": {
                 "title": "Content",
                 "type": "string",
                 "x-labels": {
-                  "en": "Content"
+                  "en": "Content",
+                  "et": "Sisu"
                 }
               },
               "sha256": {
-                "title": "Sha 256",
+                "title": "Hash",
                 "type": "string",
                 "x-labels": {
-                  "en": "Sha 256"
+                  "en": "Hash",
+                  "et": "Räsi"
                 }
               }
             },
@@ -97628,6 +97905,45 @@
             "x-labels": {
               "en": "Read at"
             }
+          },
+          "checks": {
+            "title": "Checks",
+            "type": "array",
+            "items": {
+              "type": "object",
+              "properties": {
+                "code": {
+                  "title": "Code",
+                  "type": "string",
+                  "x-labels": {
+                    "en": "Code"
+                  }
+                },
+                "left": {
+                  "title": "Left",
+                  "type": "string",
+                  "x-labels": {
+                    "en": "Left"
+                  }
+                },
+                "right": {
+                  "title": "Right",
+                  "type": "string",
+                  "x-labels": {
+                    "en": "Right"
+                  }
+                }
+              },
+              "required": [
+                "code",
+                "left",
+                "right"
+              ],
+              "additionalProperties": false
+            },
+            "x-labels": {
+              "en": "Checks"
+            }
           }
         },
         "required": [
@@ -97642,7 +97958,8 @@
           "warnings",
           "file",
           "journalPosition",
-          "readAt"
+          "readAt",
+          "checks"
         ],
         "additionalProperties": false
       },

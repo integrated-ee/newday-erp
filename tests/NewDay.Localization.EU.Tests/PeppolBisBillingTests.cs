@@ -137,6 +137,19 @@ public sealed class PeppolBisBillingTests
         Assert.Equal("A-1001", root.Element(Cac + "BillingReference")?.Element(Cac + "InvoiceDocumentReference")?.Element(Cbc + "ID")?.Value);
         Assert.Single(root.Elements(Cac + "CreditNoteLine"));
         Assert.Equal("49.60", root.Element(Cac + "LegalMonetaryTotal")?.Element(Cbc + "PayableAmount")?.Value);
+
+        // e-invoice-channel-seams decision 30 (#339): a credit note we build carries the seller's account, so its CreditNote
+        // gains PaymentMeans with that account, after the parties and before the tax total (UBL 2.1's order).
+        const string Iban = "EE382200221020145685";
+        var withAccount = XDocument.Parse(Encoding.UTF8.GetString(Format.Serialize(
+            CreditNoteModel() with { PaymentAccounts = [new EInvoicePaymentAccount(Iban, "LHVBEE22", null)] },
+            new EInvoiceSerializeContext("F2", new DateOnly(2026, 11, 20))))).Root!;
+        var means = Assert.Single(withAccount.Elements(Cac + "PaymentMeans"));
+        Assert.Equal(Iban, means.Element(Cac + "PayeeFinancialAccount")?.Element(Cbc + "ID")?.Value);
+        var order = withAccount.Elements().Select(e => e.Name.LocalName).ToList();
+        Assert.True(
+            order.IndexOf("AccountingCustomerParty") < order.IndexOf("PaymentMeans") && order.IndexOf("PaymentMeans") < order.IndexOf("TaxTotal"),
+            $"PaymentMeans must come after AccountingCustomerParty and before TaxTotal: {string.Join(", ", order)}.");
     }
 
     [Fact]

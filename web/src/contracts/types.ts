@@ -303,13 +303,21 @@ export interface EventMeta {
  */
 export interface MessageCatalog {
   /** Per error code: the message and, when the error suggests a command, the next step. */
-  errors: Record<string, { message: Partial<LocalizedText>; nextStep?: Partial<LocalizedText> }>;
+  errors: Record<string, ErrorTexts>;
   /** Per explain fact code: its label and how its value is formatted. */
   facts: Record<string, { label: Partial<LocalizedText>; kind: FactKind }>;
   /** Per enum fact code: a label per value, e.g. `tax.treatment` → `normal` → { en: 'Normal', et: 'Tavaline' }. */
   values: Record<string, Record<string, Partial<LocalizedText>>>;
   /** Per scope: what it allows, in words a person understands, e.g. `setup.admin` → Company setup. */
   scopes: Record<string, Partial<LocalizedText>>;
+}
+
+/** The texts of one error code. */
+export interface ErrorTexts {
+  message: Partial<LocalizedText>;
+  nextStep?: Partial<LocalizedText>;
+  /** The words of an argument's fixed values, in the form the message needs, e.g. `column` → `prior` → { et: 'eelmisel aastal' }. */
+  args?: Record<string, Record<string, Partial<LocalizedText>>>;
 }
 
 /** How an explain fact's invariant value is shown. */

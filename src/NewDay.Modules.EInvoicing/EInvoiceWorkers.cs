@@ -100,7 +100,7 @@ public sealed record EInvoiceWorkerOptions(bool AttachPdf = true, int MaxAttempt
     /// <summary>The status window when none is given: 30 days.</summary>
     public static TimeSpan DefaultStatusWindow { get; } = TimeSpan.FromDays(30);
 
-    /// <summary>The status refresh interval when none is given: 2 minutes, the operator's per-company limit (spec N112).</summary>
+    /// <summary>The status refresh interval when none is given: 2 minutes (spec N112).</summary>
     public static TimeSpan DefaultStatusRefreshInterval { get; } = TimeSpan.FromMinutes(2);
 }
 

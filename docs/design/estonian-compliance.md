@@ -79,17 +79,17 @@ The VAT Act (KMS) text cited is the Riigi Teataja version in force 01.01.2026–
 | Rule | Source | Status | Where it lands |
 | --- | --- | --- | --- |
 | From 1 Jul 2025, a buyer registered as an e-invoice recipient may require e-invoices. EN 16931-1 is proper format unless the parties agree otherwise | [RPS §7¹(3),(7)](https://www.riigiteataja.ee/en/eli/516062025001), [EC country page](https://ec.europa.eu/digital-building-blocks/sites/display/DIGITAL/eInvoicing+in+Estonia) | Verified | Send whenever the buyer is in the receiver register |
-| The receiver register comes from RIK's GetClientsFull, synced nightly, keyed by registry code | RIK specification V3, bc4est | In bc4est | Receiver projection |
+| The list of e-invoice receivers comes from the operator, copied nightly, keyed by registry code | Operator documentation (not public) | In bc4est | Receiver projection |
 | The company confirms RIK as its provider in the e-Business Register portal within 7 days | [RIK help](https://abiinfo.rik.ee/avalduste-esitamine/e-arve-vastuvotmise-teenusepakkuja-kinnitamine) | Verified | Onboarding step |
-| Sending uses ForwardInvoiceService\_v2: e-arve 1.2 XML plus one PDF sent separately, at most 10 MB. RSA-SHA256 signature over `provider#time#xml#pdf`. `invoiceId` equals `sender_invoice_id` with the provider prefix. FileId at most 20 characters and unique | RIK specification V3, bc4est | In bc4est | E-invoice service, outside the kernel |
-| Receiving: poll every 5–10 minutes, never more than once per 2 minutes, de-duplicate locally. RIK deletes XML and PDF after 6 months | RIK specification V3 | In bc4est | Originals stored as evidence |
+| Sending: an e-arve 1.2 file and one PDF beside it. How the call is made and signed is in the connection module, outside this repository | Operator documentation (not public) | In bc4est | E-invoice service, outside the kernel |
+| Receiving: poll on a schedule, de-duplicate locally, keep the original file ourselves | Operator documentation (not public) | In bc4est | Originals stored as evidence |
 
 **Reference numbers and Business Register**
 
 | Rule | Source | Status | Where it lands |
 | --- | --- | --- | --- |
 | Reference number: base of 1–19 digits plus a 7-3-1 check digit from the right, 2–20 digits in total, no spaces | [Pangaliit](https://pangaliit.ee/settlements-and-standards/reference-number-of-the-invoice), bc4est | Verified | Reference-number value type, bank matching |
-| The public autocomplete returns name, code and address but no VAT number. Bulk API access needs a contract | [RIK API](https://abiinfo.rik.ee/e-ariregistri-paringud/api-teenused), bc4est | Verified | Defaulter on customer and vendor |
+| The public autocomplete returns name, code and address but no VAT number. Bulk API access needs a contract | [RIK API](https://abiinfo.rik.ee/e-ariregistri-paringud/api-teenused), bc4est | Verified | Company lookup on the customer and vendor forms: a read, never a defaulter ([spec](../specs/company-lookup.md)) |
 
 **Annual report, retention, foreign currency**
 
@@ -107,7 +107,7 @@ The VAT Act (KMS) text cited is the Riigi Teataja version in force 01.01.2026–
 We reuse rules, algorithms, schema knowledge and test cases, not the AL code.
 
 - **KMD:** box list and descriptions; box-to-XML mapping and standard-rate element by period; INF aggregation per partner, invoice and rate, with zero-net removal and the threshold; special codes configured per VAT setup; the import-VAT approach.
-- **E-invoices:** the e-arve 1.2 export contract, including the invariant ItemSum + AddSum = SumBeforeVAT, one VAT block per (vatId, rate), and TAX/TAXEX/NOTTAX; RIK protocol details: UTC timestamps with offset, the sender ID format, "already sent" treated as success, PDF never embedded in the RIK call, a live-endpoint guard in sandboxes, a partial-sync guard, and conversion of e-arve to UBL on receipt.
+- **E-invoices:** the e-arve 1.2 export contract, including the invariant ItemSum + AddSum = SumBeforeVAT, one VAT block per (vatId, rate), and TAX/TAXEX/NOTTAX; the PDF sent beside the file and never inside it, a retry that never sends twice, a live-endpoint guard in sandboxes, a partial-sync guard, and conversion of e-arve to UBL on receipt.
 - **Test cases,** ported as data-driven conformance scenarios: reference numbers; receiver register, SOAP, signer, export, import and integration; Business Register lookup.
 - **Filed declarations.** The "matches to the cent" result was a one-off sandbox run against one customer's filed declarations for March and May 2026: 19 of 20 boxes. The filed files are not in the repo. Action: export filed KMD and INF XML from e-MTA for at least six periods plus the VAT entries behind them, anonymize partner codes consistently, and assert that New Day ERP output equals the filed figures, with known differences listed.
 
@@ -156,7 +156,7 @@ We reuse rules, algorithms, schema knowledge and test cases, not the AL code.
 - [x] Is the base of reverse-charged acquisitions also included in box 1 (or 2)? Yes, in box 1, 2 or 22. Boxes 6 and 7 are informative subsets.
 - [x] Does EMTA derive box 4¹ itself, given there is no XML element for it? Yes, from customs (Impulss) data; the taxpayer cannot fill it, so the file carries no element for it. bc4est's `importVatPayable` element is therefore wrong (bc4est defect 11).
 - [x] Is the `taxRate` value written as "24" in the TAX\_RATE\_SALES classifier? Yes (KMD6, required from period 07.2025).
-- [x] Does RIK accept only e-arve 1.2 for sending, and not UBL? Yes. Sending is e-arve only. Receiving returns e-arve 1.2, or the original Peppol UBL on request (peppol\_xml\_file=true). Source: RIK spec V3; no newer version found.
+- [x] Does RIK accept only e-arve 1.2 for sending, and not UBL? Yes. Sending is e-arve only. Received invoices are e-arve 1.2 or Peppol UBL.
 - [ ] Does an e-arve 1.2 delivered through an operator satisfy a buyer's §7¹(7) demand? Unclear in the law. Safe route: send e-arve when the buyer agrees to it, otherwise have the operator convert to UBL. Open.
 - [x] Will the B2B e-invoice mandate start on 1 Jan 2027? No. The 2027 texts have no mandate and no such bill is in the Riigikogu.
 - [x] Does the €1,000 INF threshold survive in the 2027 data model? EMTA's source file still has category 103 (below €1,000). Yes. The 2027 KMS §27(1²) keeps it, and reporting below it stays optional.
@@ -173,4 +173,4 @@ We reuse rules, algorithms, schema knowledge and test cases, not the AL code.
 - [x] Does ViDA set EN 16931 as the default format and a 10-day issuing deadline? Yes, from 1 Jul 2030 for intra-EU B2B and reverse-charge supplies (Directive 2025/516).
 - [ ] Will the customer whose filed declarations the one-off sandbox run used (*Filed declarations* above) consent to their use as anonymized test fixtures?
 
-Source caveat: RIK specification V3 is a contract annex stored only in bc4est; there is no public page for it.
+Source caveat: the operator's technical documentation is not public. Its details are kept with the connection module, outside this repository (Villem, 22 Dec 2026, #84).

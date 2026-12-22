@@ -104,7 +104,7 @@ public sealed class McpReadToolServingTests
             http,
             NullLoggerFactory.Instance,
             ownsHttpClient: true);
-        return await McpClient.CreateAsync(transport, null, null, Ct);
+        return await McpClient.CreateAsync(transport, McpTestClient.Options(), null, Ct);
     }
 
     private static async Task<CallToolResult> CallAsync(McpClient mcp, string tool, JsonObject arguments)
