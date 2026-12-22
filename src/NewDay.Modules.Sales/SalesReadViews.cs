@@ -32,6 +32,12 @@ public static class SalesReadNames
 
     /// <summary>The lookup of a shipment's lines not yet invoiced (filter <c>shipmentNo</c>); the orders module provides it.</summary>
     public const string ShipmentLineToInvoice = "sales-shipment-line-to-invoice";
+
+    /// <summary>The sales invoice draft record (<c>/records/sales-invoice-draft/{draftId}</c>).</summary>
+    public const string InvoiceDraft = "sales-invoice-draft";
+
+    /// <summary>The open sales invoice drafts of the company, newest first (saving date, descending); filter <c>customerId</c>.</summary>
+    public const string InvoiceDraftList = "sales.invoice-draft-list";
 }
 
 /// <summary>A customer as its record shows it (<c>GET /records/customer/{customerId}</c>).</summary>
