@@ -2119,7 +2119,7 @@ internal static class CostAdjustment
             var (units, given, ahead) = (earlier.Units!.Value, earlier.Given, earlier.Ahead);
             var charge = earlier.Charge is { } at ? (Row: Row(at)!, Line: Line(at)!) : default;
             var rule1 = charge.Line is not null && (charge.Line.Rule ?? charge.Row.Rule) != 2;
-            decimal For(decimal part) => Share(earlier.To, part, quantity) - Share(earlier.From, part, quantity);
+            decimal For(decimal part) => Share(earlier.After, part, quantity) - Share(earlier.Before, part, quantity);
             for (; version < change && given < units; version++)
             {
                 ReadAhead(version);

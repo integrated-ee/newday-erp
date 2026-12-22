@@ -237,9 +237,9 @@ public sealed record CostForwarding(long Version, int Line, DateOnly Date)
 }
 
 /// <summary>How far the sharing of a late cost for goods of before a change of the costing method has come (#932).</summary>
-/// <param name="From">The late cost of the goods that is shared already.</param>
-/// <param name="To">The late cost of the goods to be shared; the difference is new.</param>
-public sealed record CostEarlierGoods(decimal From, decimal To)
+/// <param name="Before">The late cost of the goods that is shared already.</param>
+/// <param name="After">The late cost of the goods to be shared; the difference is new.</param>
+public sealed record CostEarlierGoods(decimal Before, decimal After)
 {
     /// <summary>The revalue line of a late cost on a receipt at this location; null when a notice brought it.</summary>
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
