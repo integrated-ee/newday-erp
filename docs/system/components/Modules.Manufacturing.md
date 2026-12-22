@@ -611,6 +611,10 @@ average items (a standard item cuts every loop through it); its key is the lowes
   oldest open month first (of the oldest 24), one plan per cycle; a fixed settlement made only because of an earlier
   month goes back to solved once that month is settled, and only when the solved system is regular and non-negative,
   so a run that would be refused is not sent again under the same id every pass.
+- **Changed members** (`cost.cycle-changed-members`, #983): the members that an earlier version let become FIFO, by location, with the
+  value on the account (`StockState.Value` + `CostState.AdjustmentTotal`) and that of the layers. A cycle settled after the change writes
+  to a pool the item no longer has, so the two can differ. An item is listed also when they agree: goods issued since
+  can have been charged too much. Nothing corrects it yet.
 - **Reads** (`CycleReads`): `cost.cycles` (`?period`, default this month) lists each cycle with activity or a
   settlement and its status and basis; `cost.cycle` (`?key&period`) lists each member stream's equation, solution,
   start and closing value or `droppedOut`, and each cycle order's settled cycle-output values. For a key that is not a

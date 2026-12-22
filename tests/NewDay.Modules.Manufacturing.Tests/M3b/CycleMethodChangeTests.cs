@@ -136,4 +136,30 @@ public sealed class CycleMethodChangeTests
         Assert.Equal((64m, Inv(h.Kernel, Spent)), (pool.QuantityLeft, pool.ValueLeft + (pool.LaterCostsLeft ?? 0m)));
         Assert.Equal((Inv(never.Kernel, Spent), Inv(never.Kernel, Solvent)), (Inv(h.Kernel, Spent), Inv(h.Kernel, Solvent)));
     }
+
+    [Theory]
+    [InlineData(false, 19.20)]
+    [InlineData(true, 0)]
+    public async Task The_read_finds_a_member_that_was_changed_before_the_refusal(bool issued, double difference)
+    {
+        // #983. With 24 of the 64 l issued since the change the two values agree, because the issue got all of the 19.20.
+        var h = CycHarness();
+        Cyc(h);
+        Assert.Empty(await All<CycleChangedMemberRow>(h.Kernel, InventoryM3bReadNames.CycleChangedMembers));
+        var row = GraphRow(h.Kernel, Spent)!;
+        h.Kernel.SeedRecord(ManufacturingStreams.GraphItem(Company, Spent), row with { Cycle = null });
+        h.Run(ToFifo(Spent));
+        h.Kernel.SeedRecord(ManufacturingStreams.GraphItem(Company, Spent), row);
+        if (issued)
+        {
+            h.Run(StockOut(new DateOnly(2027, 1, 2), Plant, ILine(Spent, 24m, "SP-2")));
+        }
+
+        h.Run(Settle(Solvent, Dec26));
+
+        var found = Assert.Single(await All<CycleChangedMemberRow>(h.Kernel, InventoryM3bReadNames.CycleChangedMembers));
+        Assert.Equal((Spent, Plant, Solvent, new DateOnly(2027, 1, 1)), (found.ItemNo, found.LocationCode, found.CycleKey, found.ChangedOn));
+        Assert.Equal((Inv(h.Kernel, Spent), (decimal)difference), (found.AccountValue, found.Difference));
+        Assert.Equal(found.AccountValue - found.LayerValue, found.Difference);
+    }
 }

@@ -202,6 +202,23 @@ public sealed record CostCycleRow(
     [Hidden, Label("en", "Period"), Label("et", "Periood"), Filter] string? Period = null);
 
 /// <summary>
+/// A row of <c>cost.cycle-changed-members</c> (#983): a member of a production cycle that is FIFO, at one location. An earlier version let the
+/// costing method of a member be changed. A cycle settled after such a change writes to an average pool the item no longer has, so the
+/// value of its layers can differ from its inventory account.
+/// </summary>
+[Label("en", "Cycle members with a changed costing method")]
+[Label("et", "Muudetud kulumeetodiga tsükliliikmed")]
+public sealed record CycleChangedMemberRow(
+    [Hidden] string Id,
+    [Label("en", "Item"), Label("et", "Kaup"), Reference(InventoryReadNames.Item)] string ItemNo,
+    [Label("en", "Location"), Label("et", "Asukoht"), Reference(InventoryReadNames.Location)] string LocationCode,
+    [Label("en", "Cycle"), Label("et", "Tsükkel")] string CycleKey,
+    [Label("en", "Changed on"), Label("et", "Muudetud")] DateOnly ChangedOn,
+    [Label("en", "Value on account"), Label("et", "Väärtus kontol"), Money] decimal AccountValue,
+    [Label("en", "Value of layers"), Label("et", "Kihtide väärtus"), Money] decimal LayerValue,
+    [Label("en", "Difference"), Label("et", "Vahe"), Money] decimal Difference);
+
+/// <summary>
 /// A row of <c>cost.cycle</c> (<c>?key&amp;period</c>). Kind <c>stream</c>: a member stream's equation (Q_s, K_s, the
 /// terms as text), its solution and settled start and closing values, or <c>DroppedOut</c>; kind <c>order</c>: a cycle
 /// order's settled cycle-output value; kind <c>loop</c>: a loop cut by a standard item, with the information-only actual
@@ -246,6 +263,9 @@ public static class InventoryM3bReadNames
 
     /// <summary><c>cost.cycle</c> (<c>?key&amp;period</c>).</summary>
     public const string Cycle = "cost.cycle";
+
+    /// <summary><c>cost.cycle-changed-members</c>.</summary>
+    public const string CycleChangedMembers = "cost.cycle-changed-members";
 }
 
 /// <summary>The M3b inventory rows.</summary>

@@ -19,7 +19,41 @@ internal static class CycleReads
 
     public static void Register(IModuleBuilder builder, CycleSettlementOptions options) => builder
         .Query(QueryDefinition.For<CostCycleRow>(InventoryM3bReadNames.Cycles, Entity, (scope, request, ct) => CyclesAsync(scope, request, options.ReadAllLineValues, ct)))
-        .Query(QueryDefinition.For<CostCycleSystemRow>(InventoryM3bReadNames.Cycle, Entity, (scope, request, ct) => CycleAsync(scope, request, options.ReadAllLineValues, ct)));
+        .Query(QueryDefinition.For<CostCycleSystemRow>(InventoryM3bReadNames.Cycle, Entity, (scope, request, ct) => CycleAsync(scope, request, options.ReadAllLineValues, ct)))
+        .Query(QueryDefinition.For<CycleChangedMemberRow>(InventoryM3bReadNames.CycleChangedMembers, InventoryReadNames.Item, ChangedMembersAsync));
+
+    /// <summary>
+    /// The members whose costing method was changed before that was refused (#979), with what the account and the layers say (#983). An item
+    /// stays listed when the two agree: goods taken since the change can have been charged too much.
+    /// </summary>
+    private static async Task<QueryPage> ChangedMembersAsync(ReadScope scope, QueryRequest request, CancellationToken ct)
+    {
+        var company = scope.Company;
+        var rows = await ReadAsync(scope, InventoryM3bReadNames.CycleChangedMembers, reads =>
+        {
+            var list = new List<CycleChangedMemberRow>();
+            foreach (var (cycle, item) in Cycles.Of(company, reads).SelectMany(c => c.Members.Select(m => (c.Key, m))).OrderBy(x => x.m, StringComparer.Ordinal))
+            {
+                if (ManufacturingRules.Method(company, item, reads) != CostingMethod.Fifo
+                    || reads.Get<MethodChangeState>(InventoryStreams.MethodChange(company, item))?.Change is not { } change)
+                {
+                    continue;
+                }
+
+                var locations = reads.Get<StockDirectoryRow>(InventoryStreams.Directory(company))?.Entries.Where(e => e.ItemNo == item).Select(e => e.LocationCode) ?? [];
+                foreach (var location in locations.Distinct(StringComparer.Ordinal).Order(StringComparer.Ordinal))
+                {
+                    var cost = reads.Get<CostState>(InventoryStreams.Cost(company, item, location));
+                    var account = (reads.Get<StockState>(InventoryStreams.Stock(company, item, location))?.Value ?? 0m) + (cost?.AdjustmentTotal ?? 0m);
+                    var layers = (cost?.Layers ?? []).Sum(l => l.ValueLeft + (reads.Get<CostLayerState>(InventoryM2Streams.CostLayer(company, item, location, l.Version, l.Line))?.RevaluationLeft ?? 0m));
+                    list.Add(new CycleChangedMemberRow(ListKeys.Join(item, location), item, location, cycle, change.PostingDate, account, layers, account - layers));
+                }
+            }
+
+            return list;
+        }, ct).ConfigureAwait(false);
+        return QueryPaging.Page(rows, r => r.Id, request);
+    }
 
     private static async Task<QueryPage> CyclesAsync(ReadScope scope, QueryRequest request, bool readAll, CancellationToken ct)
     {
