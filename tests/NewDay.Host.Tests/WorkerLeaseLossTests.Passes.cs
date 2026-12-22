@@ -21,7 +21,7 @@ public sealed partial class WorkerLeaseLossTests
     public async Task WL2_the_second_unit_of_a_round_is_not_begun_when_the_lease_is_lost_during_the_first(string worker)
     {
         // [SCENARIO] WL2: both units are there before the worker looks, so one round brings both, and only the question before each
-        // step stands between them. The event log takes nothing while the first step is under way, so the step ends when the test wants.
+        // step stands between them. No command can be committed while the test locks the streams, so the first step ends when it wants.
         await using var world = await World.CreateAsync(postgres);
         var server = await world.StartAsync("a");
         await world.SeedAsync(server);
@@ -35,15 +35,16 @@ public sealed partial class WorkerLeaseLossTests
             await UntilAsync(() => ReadableAsync(connection), "everything in the event log readable");
             before = server.Fakes.Count(worker);
             hold = await connection.BeginTransactionAsync(Ct);
-            await using var close = new NpgsqlCommand("LOCK TABLE event IN SHARE MODE", connection, hold);
-            await close.ExecuteNonQueryAsync(Ct);
+            await using var streams = new NpgsqlCommand("LOCK TABLE stream IN SHARE MODE", connection, hold);
+            await streams.ExecuteNonQueryAsync(Ct);
         }
 
         await UntilAsync(() => Task.FromResult(server.Fakes.Count(worker) > before), $"{worker}'s first step under way");
         await using (await world.TakeOverAsync(worker))
         {
+            Assert.False(await OneIsDoneAsync(), "Test setup: the first step must still be under way.");
             await hold.RollbackAsync(Ct);
-            await UntilAsync(async () => await world.IsDoneAsync(worker, unit: 0) || await world.IsDoneAsync(worker, unit: 1), $"{worker}'s first step recorded");
+            await UntilAsync(OneIsDoneAsync, $"{worker}'s first step recorded");
             await Task.Delay(Chance, Ct);
             var steps = server.Fakes.Units(worker).Skip(before).Distinct().Count(); // a step is decided more than once when others commit meanwhile
             Assert.True(steps == 1, $"{worker} took {steps} steps although it lost its lease during the first.");
@@ -51,6 +52,8 @@ public sealed partial class WorkerLeaseLossTests
 
         await world.UntilDoneAsync(worker);
         await world.AssertOnceAsync(worker);
+
+        async Task<bool> OneIsDoneAsync() => await world.IsDoneAsync(worker, unit: 0) || await world.IsDoneAsync(worker, unit: 1);
     }
 
     [Fact]

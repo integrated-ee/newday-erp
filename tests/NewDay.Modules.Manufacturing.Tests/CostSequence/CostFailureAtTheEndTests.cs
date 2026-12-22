@@ -42,7 +42,8 @@ public sealed class CostFailureAtTheEndTests(ManufacturingPostgres postgres) : I
             var stopped = Assert.Single(host.Services.GetServices<IHostedService>()).StopAsync(Ct);
             first.LetGo();
             await stopped;
-            Assert.Equal([0L, 0L, 0L], await PositionsAsync(kernel));
+            var costed = await PositionsAsync(kernel);
+            Assert.Equal([0L, 0L, 0L], costed);
             await host.StopAsync(Ct);
         }
 
