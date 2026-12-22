@@ -264,10 +264,11 @@ public sealed partial class SearchSourceSentinelTests
 
         yield return new(customer, person, _ => new CreateCustomer(
             Id(), Customer, "Qzõjvk Wqzv", EstonianPostingGroups.Domestic, 14, "86420864", "EE975310864", "Qzxwjq 9", PartyVatTreatment.Domestic,
-            "qzxjkv@qzxwq.zq", "8642-0975", "Qzxvjw Kqz", "97531", "Qzxkjw", NaturalPerson: true));
+            "qzxjkv@qzxwq.zq", "8642-0975", "Qzxvjw Kqz", "97531", "Qzxkjw", NaturalPerson: true, Street2: "Wqjzxk 4", Region: "Xkqwjz Vqx"));
         yield return new(customer, person, v => new UpdateCustomer(
             Id(), Customer, "Zqvkõj Xwqz", RegistrationNumber: Given("75309753"), VatNumber: Given("EE964208642"), Address: Given("Zqwjkx 7"), ExpectedVersion: v,
-            Email: Given("zqvwjx@zqkjx.zq"), Phone: Given("7531-9642"), ContactName: Given("Zqjxwv Vkq"), PostalCode: Given("86429"), City: Given("Zqkxvw")));
+            Email: Given("zqvwjx@zqkjx.zq"), Phone: Given("7531-9642"), ContactName: Given("Zqjxwv Vkq"), PostalCode: Given("86429"), City: Given("Zqkxvw"),
+            Street2: Given("Jwxkqv 6"), Region: Given("Vkjqxw Zjw")));
         yield return new(customer, person, v => new RestoreCustomerVersion(Id(), Customer, 1, v));
         yield return new(customer, agent, v => new ProposeCustomerVatTreatment(Id(), Customer, PartyVatTreatment.NonEu, v));
         yield return new(customer, person, v => new AcceptCustomerVatTreatment(Id(), Customer, v));

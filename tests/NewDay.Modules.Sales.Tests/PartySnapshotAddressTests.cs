@@ -30,7 +30,8 @@ public sealed class PartySnapshotAddressTests
 
         var result = Ok(kernel, V1Invoice());
 
-        var expected = new PartySnapshot(CustomerName, "10000001", "EE100000001", "Tartu mnt 1", 1, "10115", "Tallinn", "EE");
+        // Amended by docs/specs/invoice-logo-and-address.md (#503): the snapshot also holds the composed line the document prints.
+        var expected = new PartySnapshot(CustomerName, "10000001", "EE100000001", "Tartu mnt 1", 1, "10115", "Tallinn", "EE", PrintedAddress: "Tartu mnt 1, 10115 Tallinn");
         Assert.Equal(expected, Posted<SalesInvoicePosted>(result).Customer);
         Assert.Equal(expected, kernel.State<SalesInvoiceState>(Si1)!.Invoice.Customer);
         var view = await PartySnapshotTests.View<SalesInvoiceView>(kernel, SalesReadNames.Invoice, "SI-1");

@@ -364,7 +364,11 @@ public sealed class CustomFieldHostTests
         await using (var mcp = await McpTestClient.ConnectAsync(host.App))
         {
             var tool = (await mcp.ListToolsAsync()).Single(t => t.Name == "customer_create");
-            Assert.DoesNotContain("region", JsonSerializer.Serialize(tool.InputSchema), StringComparison.Ordinal);
+
+            // Amended by docs/specs/invoice-logo-and-address.md increment A (#503): customer.create has a member region of its
+            // own, so only the slot is searched, where the field was found above.
+            var custom = Obj(Obj(Obj(JsonSerializer.SerializeToNode(tool.InputSchema))["properties"])["custom"]);
+            Assert.DoesNotContain("region", custom.ToJsonString(), StringComparison.Ordinal);
         }
     }
 

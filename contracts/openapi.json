@@ -2,7 +2,7 @@
   "openapi": "3.1.0",
   "info": {
     "title": "New Day ERP",
-    "version": "sha256:1446c39d37d96c48",
+    "version": "sha256:16f0af854e11b052",
     "description": "Every state change is a typed command. Each command can be simulated before it is executed; both return the same result shape."
   },
   "paths": {
@@ -65051,6 +65051,7 @@
           },
           "address": {
             "title": "Address",
+            "description": "Only the street and house. Postal code, city and region have their own fields.",
             "type": [
               "string",
               "null"
@@ -65059,6 +65060,10 @@
             "x-labels": {
               "en": "Address",
               "et": "Aadress"
+            },
+            "x-hints": {
+              "en": "Only the street and house. Postal code, city and region have their own fields.",
+              "et": "Ainult tänav ja maja. Postiindeksil, linnal ja maakonnal on oma väljad."
             }
           },
           "vatTreatment": {
@@ -65206,6 +65211,30 @@
             "x-hints": {
               "en": "Left empty, a customer without a registration or VAT number is a natural person (its data is personal data). Set it for a sole trader.",
               "et": "Tühjaks jättes on registri- ja KMKR numbrita klient füüsiline isik (tema andmed on isikuandmed). Märgi füüsilisest isikust ettevõtjale."
+            }
+          },
+          "street2": {
+            "title": "Address line 2",
+            "type": [
+              "string",
+              "null"
+            ],
+            "default": null,
+            "x-labels": {
+              "en": "Address line 2",
+              "et": "Aadressi 2. rida"
+            }
+          },
+          "region": {
+            "title": "Region",
+            "type": [
+              "string",
+              "null"
+            ],
+            "default": null,
+            "x-labels": {
+              "en": "Region",
+              "et": "Maakond"
             }
           },
           "commandId": {
@@ -65517,6 +65546,7 @@
           },
           "address": {
             "title": "Address",
+            "description": "Only the street and house. Postal code, city and region have their own fields. Left out, the stored value is kept; null clears it.",
             "type": [
               "string",
               "null"
@@ -65525,7 +65555,10 @@
               "en": "Address",
               "et": "Aadress"
             },
-            "description": "Left out, the stored value is kept; null clears it.",
+            "x-hints": {
+              "en": "Only the street and house. Postal code, city and region have their own fields.",
+              "et": "Ainult tänav ja maja. Postiindeksil, linnal ja maakonnal on oma väljad."
+            },
             "x-null-clears": true
           },
           "expectedVersion": {
@@ -65709,6 +65742,32 @@
               "en": "Left empty, a customer without a registration or VAT number is a natural person (its data is personal data). Set it for a sole trader.",
               "et": "Tühjaks jättes on registri- ja KMKR numbrita klient füüsiline isik (tema andmed on isikuandmed). Märgi füüsilisest isikust ettevõtjale."
             },
+            "x-null-clears": true
+          },
+          "street2": {
+            "title": "Address line 2",
+            "type": [
+              "string",
+              "null"
+            ],
+            "x-labels": {
+              "en": "Address line 2",
+              "et": "Aadressi 2. rida"
+            },
+            "description": "Left out, the stored value is kept; null clears it.",
+            "x-null-clears": true
+          },
+          "region": {
+            "title": "Region",
+            "type": [
+              "string",
+              "null"
+            ],
+            "x-labels": {
+              "en": "Region",
+              "et": "Maakond"
+            },
+            "description": "Left out, the stored value is kept; null clears it.",
             "x-null-clears": true
           },
           "commandId": {
