@@ -27,6 +27,7 @@ import { FieldShell } from '../widgets/FieldShell';
 import { NO_AUTOFILL } from '../widgets/noAutofill';
 import { columnHeader } from '../widgets/Grid';
 import { WarningList, warningFieldLabel } from '../widgets/WarningList';
+import { ApprovalNotice } from '../widgets/ApprovalNotice';
 import { CheckboxGroupWidget, DateListWidget } from '../widgets/ListWidgets';
 import { ExactLookup } from './ExactLookup';
 import { QueryPreviewPanel } from './QueryPreviewPanel';
@@ -216,6 +217,11 @@ export function FormRenderer({
   const [reason, setReason] = useState('');
   const [submitting, setSubmitting] = useState(false);
   const [committed, setCommitted] = useState<CommandResult | null>(null);
+  /**
+   * The last post a policy rule held for a person's approval (#812, policy-engine decision 5): nothing was committed, so
+   * the form stays with what was sent (`values`, `reason`: no longer unsaved, the approval holds them) and `payload`.
+   */
+  const [held, setHeld] = useState<{ result: CommandResult; payload: string; values: string; reason: string } | null>(null);
   // Where a commit goes instead of its result page (U50): the record it made or changed.
   const [landing, setLanding] = useState<CommitLanding | null>(null);
   const [preview, setPreview] = useState<PreviewState>({ running: false, result: null });
@@ -406,6 +412,10 @@ export function FormRenderer({
       // A command that needs a reason is not sent without one (PV51, PV52): the reason is the person's to give.
       if (command.requiresReason && (asksReason ? given === '' : reasonMember !== undefined && !filled(sent[reasonMember]))) return;
       try {
+        // Posting again exactly what waits for approval reuses its command id, so the server answers the same approval
+        // (PE30); anything changed since is a new intent, with new ids.
+        if (held !== null && JSON.stringify(payloadOf(sent)) !== held.payload) freshIds();
+        setHeld(null);
         const payload = payloadOf(sent);
         // Post runs on a fresh simulation of exactly what it sends (design rule 3; spec recurring-journal-ui RJ54): when
         // the last simulation is not of this payload (a field changed since, the delay has not fired, or none ran), it is
@@ -439,6 +449,12 @@ export function FormRenderer({
           } else {
             finishCommit(result);
           }
+        } else if (result.status === 'pending-approval') {
+          // Held for approval (#812): not done. No result page, no landing on a record that does not exist, no onDone;
+          // the form keeps its values and says where the approval waits.
+          clearExactOptions();
+          setErrors([]);
+          setHeld({ result, payload: json, values: snapshot(sent), reason: given });
         } else {
           // The server numbers the lines it got (blank ones left out); the form shows every line.
           setErrors(withMissing(toFormLines(command, sent, result.errors), missing));
@@ -565,7 +581,10 @@ export function FormRenderer({
     const rest = cells.slice(cells.indexOf(input) + 1);
     const line = lines(name)[index] ?? {};
     const childOf = (cell: HTMLElement) => (field.fields ?? []).find((f) => f.name === cell.closest<HTMLElement>('td[data-field]')?.dataset.field);
-    const optional = (cell: HTMLElement) => childOf(cell)?.required === false;
+    const optional = (cell: HTMLElement) => {
+      const child = childOf(cell);
+      return child !== undefined && !child.required && !cellRequired(child, line);
+    };
     const optionalAndEmpty = (cell: HTMLElement) => optional(cell) && !filled(line[childOf(cell)!.name]);
     const next = optional(input) && rest.every(optionalAndEmpty) ? undefined : rest[0];
     if (next) {
@@ -603,6 +622,7 @@ export function FormRenderer({
     update(fresh);
     setReason('');
     setCommitted(null);
+    setHeld(null);
     setLanding(null);
     setErrors([]);
     setPreview({ running: false, result: null });
@@ -615,8 +635,11 @@ export function FormRenderer({
     if (committed && landing) onLanding?.(landing);
   }, [committed, landing, onLanding]);
 
-  // Clean when committed or unchanged; the page asks before leaving a dirty form (F12–F16).
-  const dirty = committed === null && (snapshot(values) !== snapshot(opened.current) || reason !== '');
+  // Clean when committed or unchanged; the page asks before leaving a dirty form (F12–F16). What waits for approval is
+  // not lost (#812): only a change since it was sent makes the form dirty again.
+  const dirty =
+    committed === null &&
+    (held !== null ? snapshot(values) !== held.values || reason.trim() !== held.reason : snapshot(values) !== snapshot(opened.current) || reason !== '');
   useEffect(() => {
     onDirtyChange?.(dirty);
   }, [dirty, onDirtyChange]);
@@ -798,7 +821,7 @@ export function FormRenderer({
     const common = {
       id: domId(command.name, path),
       label,
-      required: cell ? cellRequired(field) : field.required,
+      required: cell ? cellRequired(field, cell.line) : fieldRequired(field, valuesRef.current),
       errors: cell?.errors ?? errorMap.byPath[path],
       onSuggestion: suggestion,
       commandLabel,
@@ -1004,7 +1027,8 @@ export function FormRenderer({
                 return (
                   <th key={child.name} scope="col" data-align={kind === 'text' ? 'left' : 'right'}>
                     {columnHeader({ key: child.name, label: text(child.label), kind, currency: currencyFor(child) })}
-                    {cellRequired(child) && (
+                    {/* Required on every line, or (a conditional rule, #468) on any line shown now. */}
+                    {(cellRequired(child) || rows.some((line) => cellRequired(child, line))) && (
                       <span className="field-required" aria-hidden="true">
                         {' '}
                         *
@@ -1204,6 +1228,7 @@ export function FormRenderer({
           <CommittedResult result={committed} onNew={startNew} records={records ?? []} onOpenRecord={onOpenRecord} warningLabel={warningLabel} commandLabel={commandLabel} />
         ) : (
           <form ref={formRef} className="form" noValidate onSubmit={submit} onKeyDown={onKeyDown} onBlur={onFieldLeft} aria-label={title}>
+            {held && <ApprovalNotice approvalId={held.result.approvalId} />}
             {errorMap.unplaced.length > 0 && <ErrorDisplay errors={errorMap.unplaced} onSuggestion={suggestion} commandLabel={commandLabel} />}
             {errors.length > 0 && errorMap.unplaced.length === 0 && (
               <p className="visually-hidden" role="alert">
@@ -1397,11 +1422,13 @@ function missingRequired(command: CommandMeta, values: FormValues, message: stri
       const anyFilled = rows.some((line) => !isBlankLine(field, line));
       return rows.flatMap((line, i) =>
         (anyFilled ? !isBlankLine(field, line) : i === 0)
-          ? (field.fields ?? []).filter((child) => cellRequired(child) && child.type !== 'id' && !filled(line[child.name])).map((child) => missing(`${field.name}[${i}].${child.name}`))
+          ? (field.fields ?? [])
+              .filter((child) => cellRequired(child, line) && child.type !== 'id' && !fieldFilled(child, line[child.name]))
+              .map((child) => missing(`${field.name}[${i}].${child.name}`))
           : [],
       );
     }
-    return field.required && !filled(value) ? [missing(field.name)] : [];
+    return fieldRequired(field, values) && !fieldFilled(field, value) ? [missing(field.name)] : [];
   });
 }
 
@@ -1455,12 +1482,25 @@ function shiftLinePath(path: string, lines: string, removed: number): string[] {
 /**
  * Whether a line cell must be filled: required and not nullable. A required, nullable member (a budget line's optional
  * resource, #352) must be sent but may be null: left blank it is sent as null, so it neither blocks the simulation nor
- * is marked "Required.".
+ * is marked "Required.". Given its line, also a cell required unless a sibling has a value (`requiredUnless`, #468).
  */
-const cellRequired = (child: FieldMeta) => child.required && !child.nullable;
+const cellRequired = (child: FieldMeta, line?: FormValues) => (child.required && !child.nullable) || (line !== undefined && requiredForLackOf(child, line));
+
+/** Whether a top-level field must be filled: required, or required unless another field has a value (#468). */
+const fieldRequired = (field: FieldMeta, values: FormValues) => field.required || requiredForLackOf(field, values);
+
+/**
+ * True for a member the contract takes absent but that must be filled while none of the members its rule names has a
+ * value in the same record (`requiredUnless`, from `[RequiredUnless]`): a purchase line's account unless the line names a
+ * receipt, a return or a charge (#468).
+ */
+const requiredForLackOf = (field: FieldMeta, record: FormValues) => field.requiredUnless !== undefined && !field.requiredUnless.some((name) => filled(record[name]));
 
 /** True when a value counts as filled: not empty text, null or undefined. */
 const filled = (value: unknown) => value !== '' && value !== null && value !== undefined;
+
+/** True when a field's value counts as filled; a multi-picker with nothing picked does not (#474). */
+const fieldFilled = (field: FieldMeta, value: unknown) => filled(value) && !(field.multiple && field.type === 'reference' && Array.isArray(value) && value.length === 0);
 
 /**
  * Whether every required field has a value: top-level fields and every field of every line of a
@@ -1473,9 +1513,9 @@ function requiredFilled(command: CommandMeta, values: FormValues): boolean {
     if (field.type === 'lines') {
       const lines = (Array.isArray(value) ? (value as FormValues[]) : []).filter((line) => !isBlankLine(field, line));
       if (field.required && lines.length === 0) return false;
-      return lines.every((line) => (field.fields ?? []).every((child) => !cellRequired(child) || child.type === 'id' || filled(line[child.name])));
+      return lines.every((line) => (field.fields ?? []).every((child) => !cellRequired(child, line) || child.type === 'id' || fieldFilled(child, line[child.name])));
     }
-    return !field.required || filled(value);
+    return !fieldRequired(field, values) || fieldFilled(field, value);
   });
 }
 

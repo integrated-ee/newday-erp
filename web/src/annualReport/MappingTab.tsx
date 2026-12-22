@@ -5,6 +5,7 @@ import { useI18n } from '../i18n';
 import { useSession } from '../shell/session';
 import { labelIn, money, periodText } from '../vatReturns/format';
 import { newId } from '../views/formValues';
+import { ApprovalNotice } from '../widgets/ApprovalNotice';
 import { NO_AUTOFILL } from '../widgets/noAutofill';
 import { ConfirmDialog, lineLabels, MessageList, SET_MAPPING, takesAmounts } from './common';
 
@@ -71,6 +72,8 @@ export function MappingTab({
   const [refused, setRefused] = useState<readonly TypedError[]>([]);
   const [requestFailed, setRequestFailed] = useState(false);
   const [saved, setSaved] = useState(false);
+  /** The mapping change a policy rule held for a person's approval (#812): its approval id; nothing is saved yet. */
+  const [waiting, setWaiting] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
   const pickers = useRef(new Map<string, HTMLSelectElement>());
   const mayChange = permitted?.(SET_MAPPING) ?? true;
@@ -139,6 +142,7 @@ export function MappingTab({
 
   function choose(account: AnnualReportMappingAccount, line: string | null) {
     setSaved(false);
+    setWaiting(null);
     setChanges((before) => {
       const next = { ...before };
       if (line === account.line) delete next[account.account];
@@ -174,6 +178,11 @@ export function MappingTab({
         setRefused(result.errors);
         return;
       }
+      if (result.status === 'pending-approval') {
+        // Held for approval (#812): nothing is saved; the changes stay chosen.
+        setWaiting(result.approvalId ?? '');
+        return;
+      }
       setSaved(true);
       setReads((n) => n + 1);
       onSaved();
@@ -198,6 +207,7 @@ export function MappingTab({
           {t('annualReport.mapping.saved')}
         </p>
       )}
+      {waiting !== null && <ApprovalNotice approvalId={waiting || undefined} />}
       <div className="annual-report-tools">
         <label className="annual-report-tick" htmlFor={filterId}>
           <input {...NO_AUTOFILL} id={filterId} type="checkbox" checked={unmappedOnly} onChange={(e) => setUnmappedOnly(e.target.checked)} /> {t('annualReport.mapping.unmapped')}

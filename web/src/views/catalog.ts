@@ -42,7 +42,7 @@ export function isWidgetCompatible(widget: WidgetType, field: Pick<FieldMeta, 't
  * The default widget per field type:
  * text → text, integer → number, decimal → number, money → money, date → date, reference → lookup,
  * enum → lookup, boolean → lookup, lines → grid, id → text (ids are normally hidden), text-list → text,
- * date-list → date (production-web.md mechanism 1).
+ * date-list → date (production-web.md mechanism 1), object → text (records only, #748).
  */
 export function defaultWidgetFor(field: Pick<FieldMeta, 'type'>): WidgetType {
   switch (field.type) {
@@ -63,6 +63,8 @@ export function defaultWidgetFor(field: Pick<FieldMeta, 'type'>): WidgetType {
     case 'text':
     case 'text-list':
     case 'id':
+    // A record inside a read record (#748) is never in a command form; as text if it ever reaches one.
+    case 'object':
       return 'text';
   }
 }

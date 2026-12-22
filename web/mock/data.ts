@@ -38,6 +38,12 @@ const periodReopen: CommandMeta = {
 /** Every command name the mock answers. */
 export const COMMAND_NAMES = new Set([...SERVER_METADATA.commands.map((c) => c.name), periodReopen.name]);
 
+/** A command's English label from the generated metadata, the title the server gives its approval in the queue; else its name. */
+export function commandLabelEn(command: string): string {
+  const meta = SERVER_METADATA.commands.find((c) => c.name === command) as { labels?: { en?: string } } | undefined;
+  return meta?.labels?.en ?? command;
+}
+
 /** The scope a command needs in the mock: the one the generated metadata names (the server's scope catalog), else by module. */
 export function scopeOf(command: string): string {
   const declared = (SERVER_METADATA.commands.find((c) => c.name === command) as { scopes?: string[] } | undefined)?.scopes?.[0];

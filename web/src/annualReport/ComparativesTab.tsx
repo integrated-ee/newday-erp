@@ -7,6 +7,7 @@ import { DateField } from '../reports/common';
 import { useSession } from '../shell/session';
 import { labelIn, money } from '../vatReturns/format';
 import { newId } from '../views/formValues';
+import { ApprovalNotice } from '../widgets/ApprovalNotice';
 import { NO_AUTOFILL } from '../widgets/noAutofill';
 import { lineLabels, MessageList, SET_COMPARATIVES, takesAmounts } from './common';
 import { computeTotals } from './totals';
@@ -55,6 +56,8 @@ export function ComparativesTab({ preview, onSaved }: { preview: AnnualReportPre
   const [requestFailed, setRequestFailed] = useState(false);
   const [unanswered, setUnanswered] = useState(false);
   const [saved, setSaved] = useState(false);
+  /** The save a policy rule held for a person's approval (#812): its approval id; nothing is saved yet. */
+  const [waiting, setWaiting] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
   const inputs = useRef(new Map<string, HTMLInputElement>());
   /** The last command whose answer never came: saving the same figures again sends the same command id. */
@@ -66,6 +69,7 @@ export function ComparativesTab({ preview, onSaved }: { preview: AnnualReportPre
 
   function type(code: string, text: string) {
     setSaved(false);
+    setWaiting(null);
     const parsed = parseDecimalInput(text, locale);
     // Half a number ("-", "9.") is not an amount yet: the totals keep the last one until the text reads as a number.
     setEntries((before) => ({ ...before, [code]: { text, value: parsed ?? before[code]?.value ?? '', invalid: false } }));
@@ -94,6 +98,7 @@ export function ComparativesTab({ preview, onSaved }: { preview: AnnualReportPre
     const lines = statements.flatMap((s) => s.lines.filter(takesAmounts));
     const wrong = lines.filter((l) => unreadable(entries[l.code] ?? EMPTY));
     setSaved(false);
+    setWaiting(null);
     setRefused([]);
     setRequestFailed(false);
     setUnanswered(false);
@@ -128,6 +133,12 @@ export function ComparativesTab({ preview, onSaved }: { preview: AnnualReportPre
       last.current = { body: key, commandId };
       sent = true;
       const result = await client.execute(SET_COMPARATIVES, payload, company.id);
+      if (result.status === 'pending-approval') {
+        // Held for approval (#812): nothing is saved, the figures stay entered. Saving the same figures again sends the
+        // same command id, so it asks about the same approval (policy-engine PE30).
+        setWaiting(result.approvalId ?? '');
+        return;
+      }
       last.current = null;
       if (result.status === 'refused') {
         setRefused(result.errors);
@@ -156,6 +167,7 @@ export function ComparativesTab({ preview, onSaved }: { preview: AnnualReportPre
           {t('annualReport.comparatives.saved')}
         </p>
       )}
+      {waiting !== null && <ApprovalNotice approvalId={waiting || undefined} />}
       {mayChange && <p className="muted">{t('annualReport.comparatives.help')}</p>}
       {mayChange && priorYear.source === 'books' && <p className="notice">{t('annualReport.comparatives.replaces')}</p>}
       <div className="report-parameters">

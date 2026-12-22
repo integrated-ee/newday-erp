@@ -7,6 +7,7 @@ import { localizeError } from '../i18n/serverText';
 import { useSession } from '../shell/session';
 import { newId } from '../views/formValues';
 import { NO_AUTOFILL } from '../widgets/noAutofill';
+import { ApprovalNotice } from '../widgets/ApprovalNotice';
 
 /*
  * The company's decision rules on Setup → System and modules (spec docs/specs/rule-bindings.md §6 and RB83, #549): each
@@ -97,7 +98,8 @@ export function DecisionRules({ rules, onChanged }: { rules: readonly SystemComp
   );
 }
 
-type Step = { result: CommandResult | null; errors: TypedError[]; busy: boolean; noAnswer: boolean };
+/** `waiting`: the approval id of an Apply a policy rule held for a person's approval (#812); nothing changed yet. */
+type Step = { result: CommandResult | null; errors: TypedError[]; busy: boolean; noAnswer: boolean; waiting?: string };
 
 /** The form of rule-binding.set for one rule: simulate, then apply the same payload. */
 function RuleBindingDialog({ rule, onClose, onApplied }: { rule: SystemCompanyRule; onClose: () => void; onApplied: () => void }): ReactElement {
@@ -148,6 +150,10 @@ function RuleBindingDialog({ rule, onClose, onApplied }: { rule: SystemCompanyRu
     }
     if (result.status === 'refused') {
       setStep({ result: null, errors: result.errors, busy: false, noAnswer: false });
+      return;
+    }
+    if (result.status === 'pending-approval') {
+      setStep({ result: null, errors: [], busy: false, noAnswer: false, waiting: result.approvalId ?? '' });
       return;
     }
     onApplied();
@@ -205,6 +211,7 @@ function RuleBindingDialog({ rule, onClose, onApplied }: { rule: SystemCompanyRu
                 {t('system.ruleNoAnswer')}
               </p>
             )}
+            {step.waiting !== undefined && <ApprovalNotice approvalId={step.waiting || undefined} />}
 
             <div className="actions">
               <button type="submit" className="btn" disabled={step.busy}>

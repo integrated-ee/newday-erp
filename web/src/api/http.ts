@@ -184,7 +184,8 @@ export class HttpApiClient implements ApiClient, DocumentsClient, ReportsClient,
     const fallback = kind === 'simulate' ? 'simulated' : 'committed';
     if (status >= 200 && status < 300) {
       const done = adaptResult(json, fallback, commandId);
-      if (kind === 'commands' && done.status !== 'refused' && changesContracts(command)) await this.refreshContracts();
+      // Only a commit changes them: a command held for approval (#812) changed nothing yet.
+      if (kind === 'commands' && done.status === 'committed' && changesContracts(command)) await this.refreshContracts();
       return done;
     }
     const result = adaptResult(json, 'refused', commandId);

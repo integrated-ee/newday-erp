@@ -227,6 +227,8 @@ function fromServerField(raw: Json, name: string): FieldMeta {
     // An optional member the server does not take as null (it has a default, e.g. cost sharing): left out when empty.
     ...(raw.required === false && raw.nullable === false ? { omitWhenEmpty: true } : {}),
     ...(raw.keepWhenEmpty === true ? { keepWhenEmpty: true } : {}),
+    // Required while none of these members of the same record has a value (#468).
+    ...(Array.isArray(raw.requiredUnless) && raw.requiredUnless.length > 0 ? { requiredUnless: raw.requiredUnless.filter((n): n is string => typeof n === 'string') } : {}),
   };
 }
 
@@ -701,9 +703,15 @@ function flattenSteps(body: Json, fallback: CommandResult['status']): Json {
   const steps = (body.steps as unknown[]).filter(isObject);
   const simulated = /^simulate$/i.test(str(body.mode) ?? '') || (body.mode === undefined && fallback === 'simulated');
   const errors = Array.isArray(body.errors) ? body.errors : steps.flatMap((s) => (Array.isArray(s.errors) ? s.errors : []));
-  const status = errors.length > 0 || body.succeeded === false ? 'refused' : body.committed === true ? 'committed' : simulated ? 'simulated' : fallback;
+  // An executed plan a policy rule held for approval (#812, policy-engine decisions 5, 10): not committed, with the
+  // approval it waits for. A simulate's previewed approval is only a preview: the result stays simulated.
+  const approvalId = isObject(body.policy) ? str(body.policy.approvalId) : undefined;
+  const held = !simulated && body.committed !== true && approvalId !== undefined;
+  const status =
+    errors.length > 0 || body.succeeded === false ? 'refused' : body.committed === true ? 'committed' : held ? 'pending-approval' : simulated ? 'simulated' : fallback;
   return {
     status,
+    ...(status === 'pending-approval' ? { approvalId } : {}),
     commandId: str(steps[0]?.commandId) ?? str(body.planId),
     errors,
     // A saved master-data version (a customer) publishes no event; list it after the events, as a
@@ -769,9 +777,15 @@ export function adaptResult(raw: unknown, fallback: CommandResult['status'], com
     .map(adaptError)
     .filter((e): e is TypedError => e !== null);
   const status: CommandResult['status'] =
-    body.status === 'committed' || body.status === 'simulated' || body.status === 'refused' ? body.status : errors.length > 0 ? 'refused' : fallback;
+    body.status === 'committed' || body.status === 'simulated' || body.status === 'refused' || body.status === 'pending-approval'
+      ? body.status
+      : errors.length > 0
+        ? 'refused'
+        : fallback;
+  const approvalId = status === 'pending-approval' ? str(body.approvalId) : undefined;
   return {
     status,
+    ...(approvalId !== undefined ? { approvalId } : {}),
     commandId: str(body.commandId) ?? commandId,
     events: (Array.isArray(body.events) ? body.events : []).filter(isObject).map((e) => ({
       type: str(e.type) ?? '',

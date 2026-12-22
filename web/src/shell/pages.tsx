@@ -32,7 +32,14 @@ export function HomePage() {
   const { client, company } = useSession();
   const [items, setItems] = useState<QueueItem[] | null>(null);
   const [failed, setFailed] = useState(false);
+  const { hash } = useLocation();
   useDocumentTitle(t('home.title'));
+
+  // Opened as `/#queue` (an approval's "Open the queue", #812): the queue comes into view once it has loaded.
+  const queueShown = items !== null || failed;
+  useEffect(() => {
+    if (hash === '#queue' && queueShown) document.getElementById('queue')?.scrollIntoView?.({ block: 'start' });
+  }, [hash, queueShown]);
 
   useEffect(() => {
     let live = true;

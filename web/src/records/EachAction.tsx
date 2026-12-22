@@ -11,6 +11,7 @@ import { useReturnFocus } from '../widgets/useReturnFocus';
 import { WarningList } from '../widgets/WarningList';
 import { buildEachPlan, eachMessage, eachRowKey } from './eachPlan';
 import { NO_AUTOFILL } from '../widgets/noAutofill';
+import { ApprovalNotice } from '../widgets/ApprovalNotice';
 
 // A record action with `each` (spec operations-web "Each (one plan from a list)", OW55-OW58): reads every row of the
 // list, asks the `asked` fields once, builds one plan, simulates it and shows each step; Execute posts the same body.
@@ -225,9 +226,7 @@ export function EachAction({ action, command, label, record, client, plans, comp
               </>
             ) : step.kind === 'waiting' ? (
               <>
-                <p className="notice notice-warning" role="status">
-                  {t('each.waiting', { count: step.count })}
-                </p>
+                <ApprovalNotice message={t('each.waiting', { count: step.count })} />
                 <ExecutedWarnings warnings={step.warnings} commandLabel={commandLabel} />
               </>
             ) : step.kind === 'refused' ? (

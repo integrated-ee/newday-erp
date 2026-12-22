@@ -10,6 +10,7 @@ import type { CommandResult, EventSummary, JournalLine, QueryMeta, TypedError } 
 import {
   COMMAND_NAMES,
   COMPANIES,
+  commandLabelEn,
   CONTRACTS_BODY,
   DEV_USERS,
   FIRST_OPEN_DATE,
@@ -210,6 +211,41 @@ interface Outcome {
 }
 
 const str = (v: unknown) => (typeof v === 'string' ? v : typeof v === 'number' ? String(v) : '');
+
+/** The autonomy ladder, most restrictive first (docs/specs/slice-4/policy-engine.md decision 5). */
+const POLICY_LEVELS = ['suggest-only', 'approval-required', 'auto-run-with-notice', 'auto-run-silent'] as const;
+type PolicyLevel = (typeof POLICY_LEVELS)[number];
+
+/** A rule of a company's policy as policy.update sets it (decision 1), without what the mock does not imitate. */
+interface PolicyRule {
+  code: string;
+  actorKind: string;
+  command: string;
+  level: PolicyLevel;
+}
+
+/** The server's execute answer of a plan held for approval (PE57): its wire form, as the web adapter reads it. */
+interface HeldAnswer {
+  planId: string;
+  mode: 'execute';
+  committed: false;
+  duplicate: boolean;
+  succeeded: true;
+  steps: {
+    command: string;
+    commandId: string;
+    succeeded: true;
+    events: EventSummary[];
+    journalEntries: never[];
+    numbers: { series: string; value: string }[];
+    errors: never[];
+    records: never[];
+    warnings: TypedError[];
+  }[];
+  errors: never[];
+  warnings: TypedError[];
+  policy: { level: 'approval-required'; rule: string; policyVersion: number; consequenceClass: false; approvalId: string; noticeId: null; followUp: null };
+}
 
 function addDays(iso: string, days: number): string {
   const date = new Date(`${iso}T00:00:00Z`);
@@ -424,6 +460,11 @@ export class MockServer {
   private annualReport = new AnnualReportMock();
   /** The archived companies (spec company-archive): company.archive adds one, company.unarchive takes it out. */
   private archived = new Set<string>();
+  /** Each company's policy rules, as policy.update replaced them last (docs/specs/slice-4/policy-engine.md decision 1). */
+  private policies = new Map<string, PolicyRule[]>();
+  /** The answers of commands held for approval, by command id: a retry answers the same approval (PE30). */
+  private held = new Map<string, HeldAnswer>();
+  private approvals = 0;
 
   /** Restores the seed state (used by tests). */
   reset(): void {
@@ -450,6 +491,9 @@ export class MockServer {
     this.salesOrders.reset();
     this.annualReport.reset();
     this.archived.clear();
+    this.policies.clear();
+    this.held.clear();
+    this.approvals = 0;
   }
 
   handle(request: MockRequest): MockResponse {
@@ -560,6 +604,7 @@ export class MockServer {
       const payload = parseBody(request.body);
       const commandId = str(payload.commandId);
       if (!simulate && this.committed.has(commandId)) return { status: 200, body: this.committed.get(commandId) };
+      if (!simulate && this.held.has(commandId)) return { status: 200, body: { ...this.held.get(commandId)!, duplicate: true } };
 
       if (!COMMAND_NAMES.has(name)) return { status: 404, body: { errors: [{ code: 'contract.unknown-command', message: `No installed module has a command named '${name}'.`, field: null, rule: 'command-exists', suggestion: null }] } };
       const scope = scopeOf(name);
@@ -567,6 +612,11 @@ export class MockServer {
       if (missingScope) {
         return refused(commandId, [{ code: 'auth.missing-scope', message: `You need the "${missingScope}" scope to run ${name}.`, field: null, rule: missingScope, suggestion: null }]);
       }
+
+      // A person's command a policy rule holds for approval (policy-engine decision 5): decided as a simulation, not
+      // committed, listed in the queue. Simulate shows nothing of it here (the server's would carry the decision).
+      const holding = simulate ? undefined : this.ruleFor(companyId, name);
+      if (holding?.level === 'approval-required') return this.hold(name, payload, companyId, commandId, holding.code, user.name);
 
       const outcome = this.run(name, payload, companyId, simulate);
       if (outcome.result.status === 'refused') return { status: 422, body: outcome.result };
@@ -578,6 +628,61 @@ export class MockServer {
     }
 
     return { status: 404, body: { code: 'mock.not-found', message: `No mock route ${request.method} ${path}.` } };
+  }
+
+  /**
+   * The rule that decides a person's command (policy-engine decision 4): of the rules for persons whose pattern matches
+   * (the exact name, `<prefix>.*` or `*`), the most specific, and of those the most restrictive. The mock ignores
+   * `condition` and `actorId` (its users are all persons).
+   */
+  private ruleFor(companyId: string, command: string): PolicyRule | undefined {
+    const specificity = (pattern: string) => (pattern === command ? 2 : pattern === '*' ? 0 : pattern.endsWith('.*') && command.startsWith(pattern.slice(0, -1)) ? 1 : -1);
+    const candidates = (this.policies.get(companyId) ?? []).filter((r) => r.actorKind === 'person' && specificity(r.command) >= 0);
+    const best = Math.max(...candidates.map((r) => specificity(r.command)));
+    return candidates
+      .filter((r) => specificity(r.command) === best)
+      .sort((a, b) => POLICY_LEVELS.indexOf(a.level) - POLICY_LEVELS.indexOf(b.level))[0];
+  }
+
+  /**
+   * Holds a command for approval as the server does (policy-engine decision 5, PE57, PE58): the proposal is decided as a
+   * simulation (a refusal is answered as one), nothing is applied, and the answer is the server's wire form with
+   * `committed` false, the proposal's steps (numbers previewed) and `policy.approvalId`; the queue lists the approval
+   * (its id is the approval id, its title the command's label, waiting).
+   */
+  private hold(name: string, payload: Payload, companyId: string, commandId: string, rule: string, person: string): MockResponse {
+    const proposal = this.run(name, payload, companyId, true);
+    if (proposal.result.status === 'refused') return { status: 422, body: proposal.result };
+    const approvalId = `5a1e0000-0000-4000-8000-${String(++this.approvals).padStart(12, '0')}`;
+    const answer: HeldAnswer = {
+      planId: commandId,
+      mode: 'execute',
+      committed: false,
+      duplicate: false,
+      succeeded: true,
+      steps: [
+        {
+          command: name,
+          commandId,
+          succeeded: true,
+          events: proposal.result.events,
+          journalEntries: [],
+          numbers: proposal.result.numbers.map((n) => ({ series: n.series, value: n.number })),
+          errors: [],
+          records: [],
+          warnings: proposal.result.warnings,
+        },
+      ],
+      errors: [],
+      warnings: proposal.result.warnings,
+      policy: { level: 'approval-required', rule, policyVersion: 1, consequenceClass: false, approvalId, noticeId: null, followUp: null },
+    };
+    this.held.set(commandId, answer);
+    this.queue[companyId] = [
+      { id: approvalId, title: commandLabelEn(name), command: name, actor: { kind: 'person', name: person }, createdAt: this.now(), status: 'waiting' },
+      ...(this.queue[companyId] ?? []),
+    ];
+    return { status: 200, body: answer };
   }
 
   /**
@@ -1312,6 +1417,16 @@ export class MockServer {
             this.eePacks.set(companyId, { ...ee, auto: ee.auto ? { ...ee.auto, acknowledged: true } : null });
           },
         };
+      }
+      case 'policy.update': {
+        // The company's rules are replaced as a whole (policy-engine decision 1); the mock keeps what holds commands.
+        const rules = (Array.isArray(payload.rules) ? payload.rules : []).filter((r): r is Payload => typeof r === 'object' && r !== null).map((r) => ({
+          code: str(r.code),
+          actorKind: str(r.actorKind),
+          command: str(r.command),
+          level: str(r.level) as PolicyLevel,
+        }));
+        return { result: result(simulate ? 'simulated' : 'committed', commandId), apply: () => this.policies.set(companyId, rules) };
       }
       case 'company.archive':
       case 'company.unarchive': {

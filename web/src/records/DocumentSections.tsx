@@ -12,6 +12,7 @@ import { Grid } from '../widgets';
 import { useReturnFocus } from '../widgets/useReturnFocus';
 import { ATTACHMENT_ADD, ATTACHMENT_REMOVE, canUpload, FileDropZone, UploadList, useFileUploads, type LinkOutcome, type StoredUpload } from './AttachmentUpload';
 import { NO_AUTOFILL } from '../widgets/noAutofill';
+import { ApprovalNotice } from '../widgets/ApprovalNotice';
 
 /** The command that asks the render worker for a (new) version of a posted document's PDF. */
 export const REQUEST_RENDER = 'documents.request-render';
@@ -380,7 +381,10 @@ export function AttachmentsPanel({
         },
         companyId,
       );
-      return result.status === 'committed' ? { ok: true } : { ok: false, error: result.errors[0] ?? { code: 'client.request-failed', message: t('form.requestFailed') } };
+      if (result.status === 'committed') return { ok: true };
+      // Held for approval (#812): the file is not linked until a person approves it.
+      if (result.status === 'pending-approval') return { ok: false, error: { code: 'client.pending-approval', message: t('approval.waiting') } };
+      return { ok: false, error: result.errors[0] ?? { code: 'client.request-failed', message: t('form.requestFailed') } };
     },
     [client, stream, companyId, t],
   );
@@ -389,6 +393,8 @@ export function AttachmentsPanel({
 
   const [removing, setRemoving] = useState<AttachmentRow | null>(null);
   const [removeError, setRemoveError] = useState<string | null>(null);
+  /** A removal a policy rule held for a person's approval (#812): its approval id; the file is still attached. */
+  const [removeWaiting, setRemoveWaiting] = useState<string | null>(null);
 
   if (failed) {
     return (
@@ -403,13 +409,15 @@ export function AttachmentsPanel({
 
   const remove = async (row: AttachmentRow, reason: string) => {
     setRemoveError(null);
+    setRemoveWaiting(null);
     try {
       const result = await client.execute(
         ATTACHMENT_REMOVE,
         { commandId: newId(), record: stream, attachmentId: row.id, ...(reason.trim() !== '' ? { reason: reason.trim() } : {}) },
         companyId,
       );
-      if (result.status !== 'committed' && result.errors[0]) {
+      if (result.status === 'pending-approval') setRemoveWaiting(result.approvalId ?? '');
+      else if (result.status !== 'committed' && result.errors[0]) {
         setRemoveError(t('upload.refused', { name: row.fileName, message: localizeError(result.errors[0], catalog, locale).message }));
       }
     } catch {
@@ -431,6 +439,7 @@ export function AttachmentsPanel({
           {removeError}
         </p>
       )}
+      {removeWaiting !== null && <ApprovalNotice approvalId={removeWaiting || undefined} />}
       {rows === null ? (
         <p className="muted">{t('app.loading')}</p>
       ) : (

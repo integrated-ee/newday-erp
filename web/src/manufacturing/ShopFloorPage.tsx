@@ -20,6 +20,7 @@ import {
   type ProductionOrderSummary,
 } from './model';
 import { NO_AUTOFILL } from '../widgets/noAutofill';
+import { ApprovalNotice } from '../widgets/ApprovalNotice';
 
 type CaptureTab = 'time' | 'consumption' | 'output';
 
@@ -59,7 +60,7 @@ export function ShopFloorPage(): React.JSX.Element {
   const [postingDate, setPostingDate] = useState(today);
   const [submitting, setSubmitting] = useState(false);
   const [errors, setErrors] = useState<readonly TypedError[]>([]);
-  const [notice, setNotice] = useState<{ documentNo: string; warnings: readonly TypedError[] } | null>(null);
+  const [notice, setNotice] = useState<{ documentNo: string; warnings: readonly TypedError[] } | { approvalId: string } | null>(null);
 
   // Time tab state
   const [operationNo, setOperationNo] = useState<string>('');
@@ -211,6 +212,11 @@ export function ShopFloorPage(): React.JSX.Element {
       if (activeContextRef.current.companyId !== submittedCompanyId || activeContextRef.current.selectedNo !== orderNo) return;
       if (result.status === 'refused') {
         setErrors(result.errors);
+        return;
+      }
+      if (result.status === 'pending-approval') {
+        // Held for approval (#812): nothing is posted yet, so there is no document and nothing to reload.
+        setNotice({ approvalId: result.approvalId ?? '' });
         return;
       }
       const docNo = postedDocumentNo(result.numbers);
@@ -404,7 +410,8 @@ export function ShopFloorPage(): React.JSX.Element {
 
               {detail.warnings.length > 0 && <WarningList warnings={detail.warnings} commandLabel={commandLabel} />}
 
-              {notice && (
+              {notice && 'approvalId' in notice && <ApprovalNotice approvalId={notice.approvalId || undefined} />}
+              {notice && 'documentNo' in notice && (
                 <div className="notice notice-success" role="status">
                   <p>{t('shopFloor.posted', { documentNo: notice.documentNo })}</p>
                   {notice.warnings.length > 0 && <WarningList warnings={notice.warnings} commandLabel={commandLabel} />}

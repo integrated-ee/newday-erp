@@ -23,6 +23,7 @@ import { useSession } from '../shell/session';
 import { useDocumentTitle } from '../shell/useDocumentTitle';
 import { labelIn, periodText } from '../vatReturns/format';
 import { newId } from '../views/formValues';
+import { ApprovalNotice } from '../widgets/ApprovalNotice';
 import { NO_AUTOFILL } from '../widgets/noAutofill';
 import { ComparativesTab } from './ComparativesTab';
 import { ConfirmDialog, MessageList, RECORD_FILING, SelectField, SET_COMPARATIVES, SET_MAPPING, type NextAction } from './common';
@@ -267,6 +268,8 @@ function YearReport({
   const [focusedAccount, setFocusedAccount] = useState<FocusedAccount | null>(null);
   const [pending, setPending] = useState<PendingFiling | null>(null);
   const [recorded, setRecorded] = useState<string | null>(null);
+  /** The filing a policy rule held for a person's approval (#812): its approval id; nothing is recorded yet. */
+  const [waiting, setWaiting] = useState<string | null>(null);
   const [refused, setRefused] = useState<readonly TypedError[]>([]);
   const [requestFailed, setRequestFailed] = useState<'annualReport.requestFailed' | 'annualReport.reportChanged' | 'record.downloadFailed' | null>(null);
   const [busy, setBusy] = useState(false);
@@ -292,6 +295,7 @@ function YearReport({
     setRefused([]);
     setRequestFailed(null);
     setRecorded(null);
+    setWaiting(null);
   }
 
   /** The buttons this page handles itself (AR60); any other suggestion opens its command's form. */
@@ -386,6 +390,11 @@ function YearReport({
         setRefused(result.errors);
         return;
       }
+      if (result.status === 'pending-approval') {
+        // Held for approval (#812): the filing is only proposed; nothing is recorded until a person approves it.
+        setWaiting(result.approvalId ?? '');
+        return;
+      }
       setRecorded(filingNoOf(result.events) ?? pending.filingNo);
       onFiled();
     } catch {
@@ -433,6 +442,7 @@ function YearReport({
           {t('annualReport.filing.recorded', { no: recorded })}
         </p>
       )}
+      {waiting !== null && <ApprovalNotice approvalId={waiting || undefined} />}
       {requestFailed !== null && (
         <p className="notice notice-danger" role="alert">
           {t(requestFailed)}

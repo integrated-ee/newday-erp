@@ -22,6 +22,7 @@ import { ExplainableAmount } from '../records/ExplainableAmount';
 import { useSession } from '../shell/session';
 import { newId } from '../views/formValues';
 import { useReturnFocus } from '../widgets/useReturnFocus';
+import { ApprovalNotice } from '../widgets/ApprovalNotice';
 import { boxCode, labelIn, money, periodText, signedMoney } from './format';
 import { PeriodStatus } from './status';
 import { NO_AUTOFILL } from '../widgets/noAutofill';
@@ -89,6 +90,8 @@ export function VatPeriodView({ detail, onReread }: { detail: TaxPeriodDetail; o
   const [explained, setExplained] = useState<Explained | null>(null);
   const [pending, setPending] = useState<Pending | null>(null);
   const [refusal, setRefusal] = useState<string[] | null>(null);
+  /** The filing or marking a policy rule held for a person's approval (#812): its approval id; nothing changed yet. */
+  const [waiting, setWaiting] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
   // What the person confirmed: the preview's file hash and keys at the time, so a reread that changes either asks again
   // (review of #409, m1).
@@ -121,6 +124,7 @@ export function VatPeriodView({ detail, onReread }: { detail: TaxPeriodDetail; o
       ...(needsConfirmation ? { confirmedWarnings: confirmKeys } : {}),
     };
     setRefusal(null);
+    setWaiting(null);
     setBusy(true);
     try {
       const result = await client.simulate(name, payload, company.id);
@@ -148,6 +152,8 @@ export function VatPeriodView({ detail, onReread }: { detail: TaxPeriodDetail; o
       answered = true;
       setPending(null);
       if (result.status === 'refused') setRefusal(result.errors.map(errorText));
+      // Held for approval (#812): the period is reread and shows it unchanged; this says why.
+      if (result.status === 'pending-approval') setWaiting(result.approvalId ?? '');
     } catch {
       // No answer: the command may or may not have run. The dialog stays with the same payload, so File sends the
       // same command id again and the server answers the first run instead of filing twice.
@@ -213,6 +219,7 @@ export function VatPeriodView({ detail, onReread }: { detail: TaxPeriodDetail; o
           )}
         </div>
       )}
+      {waiting !== null && <ApprovalNotice approvalId={waiting || undefined} />}
       {refusal !== null && refusal.length > 0 && (
         <div className="notice notice-danger" role="alert">
           {refusal.map((message, i) => (

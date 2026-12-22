@@ -509,6 +509,65 @@ Spec [agent-redaction](../../specs/agent-redaction.md). The activity log's `sour
 (`records/gridColumns.tsx`) shows them as `kind:id (label)`, without the label when it is null. The web app is a person
 on REST, so it gets no `redacted` member and every value as before.
 
+## Honest screens (#812, #748, #698, #799, #474, #468)
+
+**A command held for approval (#812,** [policy-engine](../../specs/slice-4/policy-engine.md) decisions 5 and 10**).** An
+execute answer with `committed: false` and a `policy.approvalId` is adapted as `CommandResult.status:
+'pending-approval'` with `approvalId` (a refusal stays a refusal; a simulation stays a simulation); its steps are the
+proposal, so its numbers stay previews, `landingAfterCommit` gives no landing (the record does not exist yet) and
+`HttpApiClient` does not reload the contracts. Every screen that executes a command says so with the shared
+`ApprovalNotice` (`widgets/ApprovalNotice.tsx`, `role="status"`, `data-approval-id`): *Waiting for approval: nothing
+changes until a person approves it.* / *Ootab kinnitamist: midagi ei muutu enne, kui inimene selle kinnitab.* and the
+link *Open the queue* / *Ava töölaud* to `/#queue` (the home page brings its queue into view once it has loaded; the
+queue item's id is the approval id, PE58). Never *Saved*, *Done* or a result page. The form (`FormRenderer`) keeps its
+values and is not dirty while they are what was sent (the approval holds them), calls no `onDone`, and sends the same
+command ids again for the same payload, so a second click answers with the same approval (PE30); a changed payload gets
+new ids. The same holds on the annual report (confirm filing, comparatives, mapping), the VAT period's confirm, the shop
+floor and planning board, System > Modules (apply), the decision rules, a document's attachments and Each (its own
+wording, with the queue link). The mock server (`mock/handlers.ts`) imitates the policy engine for persons:
+`policy.update` stores the company's rules, and an `approval-required` rule holds a matching command (exact name over
+`prefix.*` over `*`, the most restrictive level wins): the answer in the server's form, a waiting queue item titled with
+the command's English label, the same answer for a retry of the same command id. Proven by `adapt.approval.test.ts`,
+`landing.approval.test.ts`, `FormRenderer.approval.test.tsx`, `AnnualReport.approval.test.tsx` and
+`e2e/approval-pending.spec.ts`.
+
+**A refusal kept on a record (#748, contracts C54, C68).** A record member of type `object` (a record inside the view,
+with its `fields`) is shown as text in the details, as before, unless one of its fields is a list with hint
+`storedErrors` (`isProblemField`): then `RecordProblem` (`records/RecordProblem.tsx`) shows it above the details, headed
+by its label (*Billing problem* / *Arveldamise probleem*), with each error's text and next step from the message
+catalogue filled from its args in the screen's language and date format (`localizeStoredError` in `i18n/serverText.ts`,
+the filler `localizeError` uses; without a catalogue text the code, without a next step the suggested command named in a
+neutral sentence), its code, a button for the suggested command when the person may run it (the record's own action's
+prefill when it offers one), and the member's other values by their labels (the refused period, first and latest
+billing date). Nothing when the member is null. Proven by `RecordView.billingProblem.test.tsx`.
+
+**A tenant without a company (#698).** `SessionProvider` no longer treats an empty `GET /companies` as a load failure: it
+shows `FirstCompany` (`shell/FirstCompany.tsx`) outside the app frame. A person whose scopes cover `company.create`
+(there is no company to ask `GET /me/commands` about; the server still decides) gets its generated form, run without a
+company (the command is tenant-level, so no `X-Company-Id`); after the commit the companies are read again and the app
+opens with the new company, remembered (a failed read is the load failure with *Try again*). Anyone else reads *There is
+no company yet. An administrator creates the first one; ask yours to do it.* A failed `GET /companies` is still *Could
+not load the application data.* with *Try again*. Proven by `session.firstCompany.test.tsx`.
+
+**The palette offers only what can be filled in (#799).** `paletteEntries` takes the catalogue's `lookups` (AppFrame
+passes them): a command without a form view whose required, visible, top-level reference names an entity without a
+lookup is not offered, since nobody could pick its id there (`bank-import.confirm`, `bank-import.reject`, the inbound
+e-invoice commands, `project-entry.reject`, `project-entry.reverse`, ...); each keeps its action on its record. An older
+server that sends no `lookups` gets every command as before; `lookups: []` means none can be picked. Proven by
+`paletteItems.lookups.test.ts` and `AppFrame.paletteLookups.test.tsx`.
+
+**Removing a pick keeps the keyboard in place (#474).** `MultiLookupWidget` moves the focus, after a tag is removed, to
+the next tag's remove button, else to the lookup's input, so a keyboard user is never dropped to the page
+(`MultiLookupWidget.focus.test.tsx`, `FormRenderer.multiPicker.test.tsx`).
+
+**Required unless (#468).** A field's `requiredUnless` (UI metadata, from the C# `[RequiredUnless]`) makes it required
+while none of the named fields of its line (or of the form, for a top-level field) has a value: the cell is
+`aria-required`, its column header has the asterisk while any line needs it, Enter does not end a line on it, and
+submit marks it *Required.* with the other empty required fields. A purchase line's Account is required unless the line
+names a receipt, a return or a charge; the standalone credit memo has no receipt cells (`ui.hidden` from
+`[HiddenItemMembers]`). Proven by `FormRenderer.purchaseAccount.test.tsx` and
+`FormRenderer.purchaseAccountReturnCharge.test.tsx`.
+
 ## Known limits and follow-ups
 
 - The widget catalog is a Slice 1 subset of the design doc's ~30 widgets.
@@ -516,3 +575,5 @@ on REST, so it gets no `redacted` member and every value as before.
 - App pages (`page` views) still need a route and a page component in `src/App.tsx`.
 - A list action's form shows the prefilled lines it can edit; nested lists (a proposal's cuts) are sent as prefilled
   and not shown.
+- The mock server imitates the policy engine for persons and `approval-required` only (#812); conditions, agents and
+  the auto-run levels are the real server's.

@@ -15,6 +15,7 @@ import { localizeError } from '../i18n/serverText';
 import { useSession } from '../shell/session';
 import { useDocumentTitle } from '../shell/useDocumentTitle';
 import { newId } from '../views/formValues';
+import { ApprovalNotice } from '../widgets/ApprovalNotice';
 import { DecisionRules } from './DecisionRules';
 
 /*
@@ -90,6 +91,8 @@ function SystemModulesView({ client }: { client: SystemClient }) {
   const [read, setRead] = useState<Read>({ status: 'loading' });
   const [preview, setPreview] = useState<Preview | null>(null);
   const [done, setDone] = useState<string | null>(null);
+  /** The update a policy rule held for a person's approval (#812): its approval id; nothing was applied yet. */
+  const [waiting, setWaiting] = useState<string | null>(null);
   const [acknowledging, setAcknowledging] = useState<string | null>(null);
   const [acknowledgeErrors, setAcknowledgeErrors] = useState<TypedError[]>([]);
 
@@ -114,6 +117,7 @@ function SystemModulesView({ client }: { client: SystemClient }) {
     setRead({ status: 'loading' });
     setPreview(null);
     setDone(null);
+    setWaiting(null);
     void load(abort.signal);
     return () => abort.abort();
   }, [load]);
@@ -122,6 +126,7 @@ function SystemModulesView({ client }: { client: SystemClient }) {
     const payload = { commandId: newId(), packCode: pack.code };
     const base = { pack: pack.code, before: pack.appliedVersion, payload, noAnswer: false };
     setDone(null);
+    setWaiting(null);
     setPreview({ ...base, result: null, errors: [], busy: true });
     try {
       const result = await api.simulate(APPLY_PACK, payload, company.id);
@@ -150,6 +155,13 @@ function SystemModulesView({ client }: { client: SystemClient }) {
 
     if (result.status === 'refused') {
       setPreview({ ...current, result: null, errors: result.errors, busy: false, noAnswer: false });
+      return;
+    }
+
+    if (result.status === 'pending-approval') {
+      // Held for approval (#812): its proposal records countrypack.applied, but nothing was applied yet.
+      setPreview(null);
+      setWaiting(result.approvalId ?? '');
       return;
     }
 
@@ -206,6 +218,7 @@ function SystemModulesView({ client }: { client: SystemClient }) {
           {done}
         </p>
       )}
+      {waiting !== null && <ApprovalNotice approvalId={waiting || undefined} />}
 
       <div className="grid-scroll">
         <table className="grid">

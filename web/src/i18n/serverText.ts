@@ -1,5 +1,5 @@
 import { createContext } from 'react';
-import type { ErrorTexts, EventMeta, ExplainFact, Locale, LocalizedText, MessageCatalog, RuleProviderMeta, TypedError } from '../contracts/types';
+import type { ErrorTexts, EventMeta, ExplainFact, Locale, LocalizedText, MessageCatalog, RuleProviderMeta, StoredError, TypedError } from '../contracts/types';
 import { formatDate } from '../format/date';
 import { formatDecimal } from '../format/decimal';
 import { MESSAGES } from './messages';
@@ -122,6 +122,25 @@ export function localizeError(error: TypedError, catalog: MessageCatalog | null 
   const filled = catalog && localTemplate && localTemplate.trim() !== '' ? fill(localTemplate, error.args, locale, catalog, names, entry?.args) : null;
   const command = names?.commandLabel?.(error.suggestion.command) ?? error.suggestion.command;
   return { message, nextStep: filled ?? MESSAGES[locale]['error.suggestedCommand'].replace('{command}', command) };
+}
+
+/**
+ * A stored error (a refusal a record keeps, #748; spec contracts C54, C68) as a person reads it in `locale`. It has no
+ * message and no reason (spec currencies §8.1 decision 1): its text is the catalogue entry of its code, filled from its
+ * args by the same filler as `localizeError`, else its code. Next step: the entry's `nextStep` in `locale` (in English,
+ * the English one), filled the same way; without one, a suggested command is named in a neutral sentence of the UI
+ * language; null when the error suggests nothing. Never returns a raw placeholder.
+ */
+export function localizeStoredError(error: StoredError, catalog: MessageCatalog | null | undefined, locale: Locale, names?: ServerTextNames): LocalizedError {
+  const entry = catalog?.errors?.[error.code];
+  const template = pick(entry?.message, locale);
+  const message = (catalog && template !== undefined ? fill(template, error.args, locale, catalog, names, entry?.args) : null) ?? error.code;
+  const nextTemplate = locale === 'en' ? pick(entry?.nextStep, 'en') : entry?.nextStep?.[locale];
+  const filled = catalog && nextTemplate && nextTemplate.trim() !== '' ? fill(nextTemplate, error.args, locale, catalog, names, entry?.args) : null;
+  if (filled !== null) return { message, nextStep: filled };
+  const command = error.suggestedCommand;
+  if (!command) return { message, nextStep: null };
+  return { message, nextStep: MESSAGES[locale]['error.suggestedCommand'].replace('{command}', names?.commandLabel?.(command) ?? command) };
 }
 
 /**

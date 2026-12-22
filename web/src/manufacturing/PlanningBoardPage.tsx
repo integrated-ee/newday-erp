@@ -23,6 +23,7 @@ import {
   type WorkCenterInfo,
 } from './model';
 import { NO_AUTOFILL } from '../widgets/noAutofill';
+import { ApprovalNotice } from '../widgets/ApprovalNotice';
 
 type StatusFilter = 'all' | 'released' | 'draft';
 type GroupMode = 'work-center' | 'order';
@@ -65,6 +66,8 @@ export function PlanningBoardPage(): React.JSX.Element {
   const [saving, setSaving] = useState(false);
   const [errors, setErrors] = useState<readonly TypedError[]>([]);
   const [notice, setNotice] = useState<string | null>(null);
+  /** The change a policy rule held for a person's approval (#812): its approval id; nothing changed yet. */
+  const [waiting, setWaiting] = useState<string | null>(null);
 
   const loadBoard = useCallback(
     async (signal?: AbortSignal) => {
@@ -229,6 +232,7 @@ export function PlanningBoardPage(): React.JSX.Element {
     setSaving(true);
     setErrors([]);
     setNotice(null);
+    setWaiting(null);
     const payload: Record<string, unknown> = {
       commandId: newCommandId(),
       orderNo: selectedOrder.no,
@@ -240,6 +244,11 @@ export function PlanningBoardPage(): React.JSX.Element {
       const result = await client.execute('production.change-order', payload, company.id);
       if (result.status === 'refused') {
         setErrors(result.errors);
+        return;
+      }
+      if (result.status === 'pending-approval') {
+        // Held for approval (#812): the order is not rescheduled yet.
+        setWaiting(result.approvalId ?? '');
         return;
       }
       setNotice(t('planningBoard.rescheduled', { orderNo: selectedOrder.no }));
@@ -453,6 +462,7 @@ export function PlanningBoardPage(): React.JSX.Element {
                   </div>
                 )}
 
+                {waiting !== null && <ApprovalNotice approvalId={waiting || undefined} />}
                 {notice && (
                   <p className="notice notice-success" role="status">
                     {notice}
