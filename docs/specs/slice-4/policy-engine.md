@@ -153,7 +153,7 @@ acting for Ann), **Bot2** (`agent-2`), **Plug** (a plugin). The kernel's clock i
 13. **Surfaces.** The kernel installs the commands, records and streams in every catalog (like schedules); the new
     `PolicyModule` (in `NewDay.Kernel`) offers `policy.update`, `approval.approve`, `approval.reject` and
     `notice.dismiss` on REST, MCP and the UI and lists the queue. **A person approves only what they may run
-    themselves:** the gateway checks the approver against each stored command with the same access policy it uses for
+    themselves:** the gateway checks the approver against each stored command (and what a stored approval runs, decision 16) with the same access policy it uses for
     a command call (scope and role) and refuses with that policy's error (HTTP 403) before the kernel runs anything.
     In-process callers (tests, seeds) have no such ceiling. `GET /queue` reads an index of **open** items only
     (review, 2 Dec: it stays fast after thousands of decided ones): **one entry per open approval or notice** in a list
@@ -172,6 +172,62 @@ acting for Ann), **Bot2** (`agent-2`), **Plug** (a plugin). The kernel's clock i
     recorded `refused` with one error `approval.rejected` (argument `reason`). Re-review, 2 Dec.
 15. **Who vouches.** Nothing in the contract surfaces (`NewDay.Contracts`: REST, MCP, the gateway) or the scheduler sets
     `Provenance.Vouched`; an architecture test checks the source.
+16. **An approval inside an approval (erratum, #921; orchestrator, 22 Dec 2026).** A person's plan may hold
+    `approval.approve` next to a command that waits for approval, so the plan waits and approving it approves another
+    approval too. Decision 13 checked the approver against the stored commands only, and `approval.approve` is one of
+    them; what the inner approval runs was not looked at. The rules, for the person who approves now, at that moment, and
+    to any depth:
+    - **Every command that will run.** The gateway follows each stored `approval.approve` into the pending approval it
+      names and checks the approver, scope and role, against every command it finds, with the access policy of a command
+      call. An internal command is refused there as in the approval itself. The same holds for whoever sends a plan with an `approval.approve`, so nobody wraps
+      what they could not approve. Follow-ups stay part of their trigger's decision (decision 6).
+    - **And everyone in between** (orchestrator, 22 Dec 2026). The plan approves the inner approval in the name of whoever
+      asked for the plan (the wrapper), so the wrapper too must be allowed each command the inner approval runs, with the
+      role they have when the outer approval is approved. A wrapper who has lost it by then is a refusal of the same kind,
+      whatever the approver may do. With several levels this holds for every wrapper around the command. An inner command
+      runs within the scopes of its asker, of every wrapper and of the approver (decision 8, for all of them). What a person
+      asked for themselves is judged as before: by those who approve it, not by the asker's rights at that time.
+    - **Four eyes at every level.** The approver is neither the `RequestedBy` nor the `OnBehalfOf` of any approval the plan
+      approves: `approval.self-approval` (rule `four-eyes`, field `approvalId`), decided by the kernel, so it holds for
+      in-process callers too. A recent sign-in (decision 8) and a person signed in now (#813) are asked of the same person,
+      for a command at any depth.
+    - **The refusal** for what the approver lacks is the access policy's own error; for what someone who asked for a plan
+      around it lacks, it is `approval.asker-not-permitted` (rule `asker-may-run-the-commands`, argument `command`): one code
+      for a missing role, a missing scope and a person who has left (decided by the orchestrator, 22 Dec 2026). A person reads
+      that they can reject the approval and ask for a new one. One error per command, in the order they would run; when both
+      lack the right to the same command, only the approver's own error is given (403, before the kernel runs anything). It names the command and the right, and nothing of what
+      the command holds, who asked for it or which approval it is in. A plan stored without its asker's scopes counts as
+      lacking them where scopes are checked, and an installation that cannot check the askers refuses a nested approval
+      (`auth.askers-not-checkable`).
+    - **An approval that cannot be approved** refuses the whole plan: `approval.not-found`, or `approval.not-pending` with its
+      `status`. Nothing is written and the outer approval stays pending. The gateway answers `approval.not-found` itself
+      (422), so the kernel never runs an approval that was not checked. It checks the caller's own rights whatever the
+      status of an approval, because a command sent again answers with the stored result: a caller who lacks a right gets 403
+      also for an answered approval. The people who asked are checked only while their plan waits. The plan is decided when it
+      is asked for, so a missing approval and a cycle cannot be stored through the kernel. If the log holds a cycle all the
+      same, the gateway follows each approval once and the kernel answers `approval.not-pending`. An approval does not
+      expire today.
+    - **Simulate** answers with the same errors as execute, on the command's route and as a plan.
+    - **Agents.** Only a person approves, so an agent's, a plugin's or the system's plan with an `approval.approve` is refused
+      `approval.person-required` when it is asked for, and stores nothing (PE88). The commands only a person signed in now
+      may run (ADR 0063) can therefore not be reached by an agent through a nested approval: each level must have been
+      asked for by a person signed in, and the approver must be one.
+    - **The record.** `approval.approved` of the inner approval names the person whose plan approved it; the audit of every
+      command that ran names the person who approved now.
+17. **A schedule never decides on an approval (erratum, #921; decided by the orchestrator, 22 Dec 2026).** Approving and
+    rejecting are a person's decision at that moment, so `approval.approve` and `approval.reject` cannot be a step of a
+    schedule, whoever saves it. `schedule.create`, `schedule.update` and `schedule.resume` refuse such a step with
+    `schedule.command-not-schedulable` (field `steps[i].command`, rule `approval-by-person`), simulated and executed. A
+    schedule saved before this rule is refused when it runs, with the same error, before its principal is authorised: the
+    occurrence is recorded refused and, as after any refused step, none of its steps run; the schedule stays as it is until
+    somebody changes it. The refusal is in the work queue and on the schedule, as every refused occurrence; a person saves
+    the schedule without the step or pauses it, and decides on the approval themselves. Neither is a follow-up of another command, which
+    [reactor-follow-up-policy](../reactor-follow-up-policy.md) decision 2 already refuses.
+    An occurrence that already waits for approval with such a step in its plan is refused with the same error, field
+    `approvalId`, when somebody approves it.
+18. **A governance command runs as it was sent (erratum, #921; decided by the orchestrator, 22 Dec 2026).** No defaulter may
+    be registered for `policy.update`, `approval.approve`, `approval.reject` or `notice.dismiss`: the catalog reports it as a
+    problem and is not built, by type and by name alike. What was checked is then what runs.
 
 ## Scenarios
 
@@ -287,6 +343,50 @@ Cy is a third person, signed in now.
 | PE73 | the source | — | nothing under `src/NewDay.Contracts` or the scheduler (`src/NewDay.Kernel/Scheduling`) sets `Vouched` |
 
 
+### An approval inside an approval (#921)
+
+Dora is a fourth person, signed in now. "Wraps A" = sends a plan that approves A and holds one more command that waits for
+approval; the plan waits as approval B.
+
+| Id | Given | When | Then |
+| --- | --- | --- | --- |
+| PE74 | a deposit waits (A). X, who may deposit, wraps A over REST and then loses the right | Y, who may approve and open accounts but not deposit, approves B | 403, the access policy's error naming `toy.deposit`; A and B pending, nothing deposited. With the right given to Y only: the same, since X lacks it. With both having it, Y approves B: both run. X, without the right, cannot wrap an approval that wraps A |
+| PE75 | A wrapped 2, 3 and 12 times by different people | Y as in PE74 approves the outermost | as PE74 |
+| PE75a | A wrapped 3 times; one of the wrappers, at any level, may not deposit now | Y, with every right, approves the outermost | 403 naming `toy.deposit`; the same for a command another wrapper put in a level inside theirs; once they have the right: it runs |
+| PE76 | a plan approves two approvals (an account, a deposit) and issues an invoice, in either order | a person who may do only one or two of the three approves | 403 naming every missing command, in the order they would run |
+| PE77 | an agent's deposit with its own amount, note and reason, wrapped | Y as in PE74 approves | the answer holds the command's name and the right, and none of the amount, the account, the note, the reason, who asked, or A's id |
+| PE78 | an internal command waits (A), wrapped (B) | a person approves A; approves B | the same refusal for both |
+| PE79 | the log holds a cycle of 1, 2 or 3 approvals; or A is missing, rejected or approved meanwhile | a person with every right approves B | 422 `approval.not-pending` (cycle, answered) or `approval.not-found` on `approvalId`; in a cycle a missing right is 403 as in PE74 |
+| PE80 | Bot (for Ann) asks to pay (A); Ben wraps A with a memo | Cy approves B, simulated and executed | `approval.approved` (B, Cy), `approval.approved` (A, Ben), `pay-test.paid` R-1, the memo; audit of the payment: Bot for Ann, approver Cy; neither approval can be approved again |
+| PE81 | Ann, or Bot for Ann, asks to pay; others wrap it once or three times | Ann approves the outermost | `approval.self-approval` (rule `four-eyes`), nothing written; Dora approves: it runs |
+| PE82 | Bot asks; Ben wraps; Cy wraps Ben's | Ben approves Cy's; Ben asks for a plan that approves Cy's | `approval.self-approval` twice; no approval is stored for Ben's plan |
+| PE83 | Cy's plan approves Bot2's request and then Ann's | Ann approves | `approval.self-approval` |
+| PE84 | a step-up command waits; Ben wraps it | Cy, signed in 20 minutes ago, approves | `kernel.recent-sign-in-required`; signed in now: runs |
+| PE85 | A is rejected, or approved, after Ben wrapped it | Dora approves B | `approval.not-pending` (`status`); B pending, no memo |
+| PE86 | — | Ben asks for a plan that approves an unknown id, its own approval's id, or A twice | `approval.not-found`, `approval.not-found`, `approval.not-pending`; no approval stored |
+| PE87 | Bot asks for a `schedule.create`; Ben wraps it; Dora wraps that | Cy approves | the schedule keeps only the scopes that all four tokens have |
+| PE88 | Ann asks for a person-only command | Bot2 (also with a sign-in time), a plugin or the system wraps it | `approval.person-required`; nothing stored or run |
+| PE89 | the same | Ben without a known sign-in time wraps it; Ben signed in wraps it and Cy without one approves; Cy signed in approves | the command's own code twice; then it runs |
+| PE90 | on the kernel alone: a seeded cycle; a seeded missing A | Cy approves | `approval.not-pending`; `approval.not-found` |
+| PE91 | A holds a person-only command and was not asked for by a person signed in (flag false or null); a signed-in person's plan wraps it | Cy, signed in, approves | the command's own code; nothing runs |
+| PE92 | with real roles: `account.create` waits; the administrator's plan approves it and changes a customer | the accountant approves: without `setup.admin`; with it in the token but the role taken away; with both, but the administrator's role taken away; everyone with the role | 403 `auth.missing-scope` (rule `setup.admin`); 403 `auth.not-permitted`; 403 `approval.asker-not-permitted` (`account.create`); both run |
+| PE96 | A waits, wrapped (B); on PostgreSQL | at the same moment one person approves B and another approves or rejects A | one of them commits, the other is refused `approval.not-pending`; B's plan ran whole or not at all, and the payment once at most |
+| PE97 | X's plan around A was stored with scopes that lack A's, or without scopes | Y, with every right, approves it | 403 `approval.asker-not-permitted` (`command`); with the scope: runs. A approved on its own runs |
+| PE98 | X, whose plan approves A, has left, or has no role for it | Y approves it | the same error |
+| PE99 | an installation without a service that answers for people who are not calling | Y approves B, or a plan around B; then A | 403 `auth.askers-not-checkable` once each; A runs |
+| PE100 | A was approved, or B around it, and somebody without A's right sends the same command again; then the approver does | — | 403 naming the right, nothing of the stored result; the approver gets the stored result (duplicate), also when X has lost the right since |
+| PE101 | an approval is asked for after the gateway looked for it and found none | a person without its right approves that id | 422 `approval.not-found`; the approval waits, nothing runs |
+| PE102 | a module registers a defaulter for a governance command, by type or by name | the catalog is built | refused, naming the module and the command |
+
+### A schedule and an approval (decision 17, #921)
+
+| Id | Given | When | Then |
+| --- | --- | --- | --- |
+| PE93 | an approval waits, plain or around another one | a person, an agent or the system creates or updates a schedule to have an `approval.approve` or `approval.reject` step, or resumes one that has it | `schedule.command-not-schedulable` (`steps[i].command`, `approval-by-person`), simulated and executed; nothing saved |
+| PE94 | a schedule saved before the rule with such a step, alone or after a deposit | two occurrences are due, one after the other | each recorded refused with that error; the principal is not asked about the step; nothing deposited; every approval pending |
+| PE94a | an occurrence with such a step waits for approval already | a person approves it | `schedule.command-not-schedulable` (`approvalId`, `approval-by-person`); every approval pending |
+| PE95 | a synchronous reactor answers a command with such a decision | a person runs the command | `kernel.governance-not-follow-up`; nothing written |
+
 ## Invariants (property tests)
 
 - **PE-P1 No command ever commits above its ladder level.** For random rule sets and random plans of agents, plugins and the system, with consequence-class commands and vouched, unvouched, document and absent provenance, every step
@@ -300,6 +400,9 @@ Cy is a third person, signed in now.
   (level, rule, version, approval id, notice id) and the same steps.
 - **PE-P4 Replay.** Replaying the log rebuilds identical approval and notice state, on both kernels.
 - PE-P1 to PE-P3 run on both kernels (PostgreSQL with fewer iterations).
+- **PE-P5 Nobody approves what they may not run (#921).** For random trees of approvals and random rights, approving is
+  refused exactly when the tree holds a command that the approver, or a wrapper around it, may not run, naming those
+  commands; otherwise exactly the tree's commands run, each once and in order. Simulate gives the same answer.
 
 ## Not in this increment
 

@@ -338,6 +338,12 @@ public sealed class ScheduleRunner
                 return await RefusedAsync(ScheduleHandlers.InternalStep(step.Command, field)).ConfigureAwait(false);
             }
 
+            // Nor one saved before decisions on approvals were kept off schedules (spec policy-engine decision 17, #921).
+            if (ScheduleHandlers.ApprovalStep(step.Command, field) is { } approvalStep)
+            {
+                return await RefusedAsync(approvalStep).ConfigureAwait(false);
+            }
+
             // Nor one saved before its command was declared for a person signed in now (#813), before the principal is
             // authorised: nobody is signed in when a schedule runs, so no approval is asked for it either.
             if (_catalog.PersonOnly(step.Command) is not null)

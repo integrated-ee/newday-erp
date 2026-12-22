@@ -31,9 +31,18 @@ public sealed partial class ModuleCatalog : ICatalogTypeLookup
     internal IReadOnlyList<Func<Command, IReadContext, IEnumerable<TypedError>>> AdvisoryValidators(Type commandType) =>
         _advisoryValidators.TryGetValue(commandType, out var list) ? list : [];
 
-    /// <summary>Claims <paramref name="fields"/> on <paramref name="commandType"/> for <paramref name="module"/>; duplicate claims are startup/install conflicts.</summary>
+    /// <summary>
+    /// Claims <paramref name="fields"/> on <paramref name="commandType"/> for <paramref name="module"/>; duplicate claims are
+    /// startup/install conflicts. No defaulter may change a governance command (<see cref="Policies.ExemptCommands"/>): what
+    /// a person decides on is what they sent and what was checked (spec policy-engine decision 18, #921).
+    /// </summary>
     private void ClaimDefaulterFields(string module, Type commandType, string commandName, IReadOnlyList<string>? fields)
     {
+        if (Policies.ExemptCommands.Contains(commandName, StringComparer.Ordinal))
+        {
+            _problems.Add($"Module '{module}' registers a defaulter on '{commandName}', which runs exactly as it was sent.");
+        }
+
         if (fields is null || fields.Count == 0)
         {
             return;

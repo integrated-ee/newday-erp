@@ -9,11 +9,13 @@ namespace NewDay.Modules.EInvoicing;
 /// <param name="VatCodes">The VAT code of each tax category on the document, by category code.</param>
 /// <param name="SellerAddress">The seller's electronic address, or null.</param>
 /// <param name="BuyerAddress">The buyer's electronic address, or null.</param>
+/// <param name="BuyerCountry">The country in the posted snapshot of the buyer, or null; used when it is two capital letters.</param>
 public sealed record EInvoiceBuildContext(
     string SellerCountry,
     IReadOnlyDictionary<string, EInvoiceVatCode> VatCodes,
     EInvoiceElectronicAddress? SellerAddress = null,
-    EInvoiceElectronicAddress? BuyerAddress = null);
+    EInvoiceElectronicAddress? BuyerAddress = null,
+    string? BuyerCountry = null);
 
 /// <summary>
 /// Builds the EN 16931 model from the documents module's model of a posted document (spec §2), so the e-invoice says
@@ -89,16 +91,29 @@ public static class EInvoiceBuilder
     /// <summary>
     /// The buyer's country (spec N6, open question 4): the VAT number's prefix (EL is GR), else the seller's country. The
     /// electronic address follows it; the postal address only when the customer has no country of its own
-    /// (docs/specs/invoice-logo-and-address.md decision A10).
+    /// (<see cref="KnownBuyerCountry"/>; docs/specs/invoice-logo-and-address.md decision A10).
     /// </summary>
     /// <param name="vatNumber">The buyer's VAT number, or null.</param>
     /// <param name="sellerCountry">The seller's country.</param>
-    public static string BuyerCountry(string? vatNumber, string sellerCountry)
+    public static string BuyerCountry(string? vatNumber, string sellerCountry) => VatCountry(vatNumber) ?? sellerCountry;
+
+    /// <summary>
+    /// The buyer's country when it is known (spec e-invoice-channel-seams, decisions 9 and 9a): the posted snapshot's when it is
+    /// two capital letters (an old snapshot can hold any text), else the VAT number's prefix, as an ISO code (EL is GR). Null
+    /// when neither says it: then a registration number may belong to a company in another country.
+    /// </summary>
+    /// <param name="snapshotCountry">The country in the posted snapshot of the buyer, or null.</param>
+    /// <param name="vatNumber">The buyer's VAT number, or null.</param>
+    public static string? KnownBuyerCountry(string? snapshotCountry, string? vatNumber) =>
+        snapshotCountry is [>= 'A' and <= 'Z', >= 'A' and <= 'Z'] ? IsoCountry(snapshotCountry) : VatCountry(vatNumber);
+
+    /// <summary>The country a VAT number's prefix names, or null without a prefix.</summary>
+    private static string? VatCountry(string? vatNumber)
     {
         var vat = vatNumber?.Trim();
         return vat is { Length: >= 2 } && char.IsAsciiLetter(vat[0]) && char.IsAsciiLetter(vat[1])
             ? IsoCountry(vat[..2].ToUpperInvariant())
-            : sellerCountry;
+            : null;
     }
 
     /// <summary>The ISO 3166 code of a country: Greece's VAT prefix is EL, its ISO code GR (VAT directive, article 215); any other code stands.</summary>
@@ -123,7 +138,7 @@ public static class EInvoiceBuilder
         customer.Name,
         Text(customer.RegistrationNumber),
         Text(customer.VatNumber),
-        PostalAddress(customer, BuyerCountry(customer.VatNumber, context.SellerCountry)),
+        PostalAddress(customer, KnownBuyerCountry(context.BuyerCountry, customer.VatNumber) ?? context.SellerCountry),
         context.BuyerAddress);
 
     /// <summary>
