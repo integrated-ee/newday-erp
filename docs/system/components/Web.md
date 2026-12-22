@@ -230,6 +230,17 @@ the test `reports.generatedTypes.test.ts` run it. Used by `src/api/reports.ts`, 
    History tab (`/history`), attachments and issued documents; amounts with an explain hint open the explain panel
    (`/explain`). `/records/:entity/:id/do/:command` opens a command offered on the record, prefilled from it and
    simulated at once (e.g. credit a posted invoice).
+   **Lists on change forms (#360, #391, #358).** `buildPayload` compares with what the form opened with
+   (`openingValues`: the start values without the lists its caller did not give). An optional list the form opened
+   without (a blank Ctrl+K *Change project*, *Change contract* or *Change recurring journal*) is left out while it has
+   no line, so the server keeps the stored lines (a list that is sent replaces them); once it has a line it is sent. A
+   list the caller gave (a record's Edit, a list action) is always sent: unchanged as it is, emptied as `[]` (the
+   person removed its lines; a list prefilled empty, J77, too). A required list is always sent, so the server names it
+   when it is empty. A cell of a given line that still holds what the caller gave counts as filled, also empty text
+   (`givenRows`, `cellFilled` in `FormRenderer`): a budget line stored with an empty description neither holds back the
+   simulation nor is marked "Required."; the server judges it. A new line still waits for its required cells.
+   `prefillFor` keeps a required text line member the record holds empty as `""` (#360 item 3), so the line goes out
+   with it rather than without a member the command requires.
    **One plan from a list** (`each`, spec operations-web OW55–OW58; `records/eachPlan.ts`, `records/EachAction.tsx`).
    A record action may carry `each: { query, filters, rowPrefill, asked }` (*Activate all* on a cost version). Its
    button opens a small dialog that asks the `asked` fields once (a date defaults to the company's today), reads every
@@ -261,7 +272,8 @@ production screens need, generic for every command and record:
    and leaves an optional one out; a prefilled object fills its fields by member name (`initialValues`). Maps,
    `custom` and arrays of objects inside lines stay out.
 3. *keepWhenEmpty*: a lines field so marked drops its blank lines and is left out when none is left (keep the stored
-   lines); other optional lists are still sent as `[]`. An optional member the metadata marks `nullable: false` (a server
+   lines); another optional list emptied is sent as `[]`, unless the form opened without it (then it is left out,
+   *Lists on change forms* above). An optional member the metadata marks `nullable: false` (a server
    default, e.g. a production order's cost sharing) is adapted with `omitWhenEmpty` and left out when empty, as null
    would be refused as missing (found by PW136).
 4. *Record warnings*: a record member with `hints.warnings` (C# `[Hidden, Warnings]`) shows as one amber notice per

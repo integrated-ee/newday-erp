@@ -33,7 +33,7 @@ import { QueryPreviewPanel } from './QueryPreviewPanel';
 import { widgetFor } from './catalog';
 import { mapErrorsToFields, normalizeFieldPath } from './errors';
 import { debitCreditBlock, debitCreditChild, debitCreditOf, debitCreditTotals, hasBoth, withDebitCredit } from './debitCredit';
-import { buildPayload, CREDIT_KEY, DEBIT_KEY, emptyLine, initialValues, newId, ROW_KEY, type FormValues } from './formValues';
+import { buildPayload, CREDIT_KEY, DEBIT_KEY, emptyLine, givenRows, initialValues, newId, openingValues, ROW_KEY, type FormValues } from './formValues';
 import { layoutForm, type LayoutItem } from './layout';
 import { isVisibleField } from './layoutAlgorithm';
 import type { FormRendererProps } from './rendererTypes';
@@ -125,6 +125,7 @@ export function FormRenderer({
   onDone,
   simulateDelay = 150,
   simulateOnOpen = false,
+  prefilledFromRecord = false,
   records,
   onOpenRecord,
   queries,
@@ -205,6 +206,10 @@ export function FormRenderer({
   // What the form opened with (defaults and prefills included): a `nullClears` field is sent only when it
   // differs (review B1 of #255), and a form whose values differ from it is dirty (#237).
   const opened = useRef(values);
+  // The same without the lists the caller did not give: an optional list the form opened without is sent only once it has
+  // a line (#360, #391). A record's lines as prefilled: a cell still holding the record's value counts as filled (#360).
+  const opening = useRef(openingValues(command, values, given));
+  const prefilledRows = useRef(prefilledFromRecord ? givenRows(command, opening.current) : undefined);
   const valuesRef = useRef(values);
   const ids = useRef<Record<string, string>>({});
   const freshIds = useCallback(() => {
@@ -314,14 +319,14 @@ export function FormRenderer({
 
   /**
    * What simulate and Post send for these values (one helper, so the preview is the post): the client ids,
-   * `nullClears` fields only when changed (#255), and no blank lines: a line with nothing typed in it is
-   * ignored, as in Business Central (#239).
+   * `nullClears` fields only when changed (#255), optional lists the form opened without only once they have a line
+   * (#360, #391), and no blank lines: a line with nothing typed in it is ignored, as in Business Central (#239).
    */
-  const payloadOf = (values: FormValues) => buildPayload(command, withoutBlankLines(command, values), ids.current, opened.current);
+  const payloadOf = (values: FormValues) => buildPayload(command, withoutBlankLines(command, values), ids.current, opening.current);
 
   const runSimulate = () => {
     // A half-filled form would only be refused (ADR 0009 item 8): wait until every required field has a value.
-    if (!requiredFilled(command, valuesRef.current)) {
+    if (!requiredFilled(command, valuesRef.current, prefilledRows.current)) {
       cancelSimulate();
       setPreview({ running: false, result: null });
       return;
@@ -361,7 +366,7 @@ export function FormRenderer({
    * preview simulates them, as after a change (spec command-warnings CW70). Values already simulated are not sent again.
    */
   const onFieldLeft = () => {
-    if (submittingRef.current || !previewEnabled || committed || !requiredFilled(command, valuesRef.current)) return;
+    if (submittingRef.current || !previewEnabled || committed || !requiredFilled(command, valuesRef.current, prefilledRows.current)) return;
     if (lastSimulated.current === JSON.stringify(payloadOf(valuesRef.current))) return;
     onCommit();
   };
@@ -399,7 +404,7 @@ export function FormRenderer({
       // errors are added: the server stays the judge (amends web ADR 0004 item 4).
       const given = reason.trim();
       const missing = [
-        ...missingRequired(formCommand, sent, t('form.valueRequired')),
+        ...missingRequired(formCommand, sent, t('form.valueRequired'), prefilledRows.current),
         ...(asksReason && given === '' ? [{ code: 'client.required', message: t('form.valueRequired'), field: REASON_FIELD, rule: 'required' }] : []),
       ];
       if (missing.length > 0) setErrors(missing);
@@ -411,7 +416,7 @@ export function FormRenderer({
         // the last simulation is not of this payload (a field changed since, the delay has not fired, or none ran), it is
         // simulated now and awaited. A refusal shows on its fields and nothing is executed; else this payload is.
         const json = JSON.stringify(payload);
-        if (previewEnabled && requiredFilled(command, sent) && lastSimulated.current !== json) {
+        if (previewEnabled && requiredFilled(command, sent, prefilledRows.current) && lastSimulated.current !== json) {
           const seq = ++simulateSeq.current;
           setPreview((p) => ({ ...p, running: true }));
           // A failed request ends the preview's spinner; the catch below says the request failed and nothing is executed.
@@ -599,6 +604,8 @@ export function FormRenderer({
     revealedLineFields.current.clear();
     const fresh = startValues();
     opened.current = fresh;
+    opening.current = openingValues(command, fresh, given);
+    prefilledRows.current = prefilledFromRecord ? givenRows(command, opening.current) : undefined;
     pendingFocus.current = 'first';
     update(fresh);
     setReason('');
@@ -621,7 +628,7 @@ export function FormRenderer({
     onDirtyChange?.(dirty);
   }, [dirty, onDirtyChange]);
 
-  const incomplete = !requiredFilled(command, values);
+  const incomplete = !requiredFilled(command, values, prefilledRows.current);
   const previewResult = incomplete ? null : preview.result;
   /** The simulated result's first event: dates and line amounts the server would use (F22, F25). */
   const simulatedEvent = previewResult && previewResult.status !== 'refused' ? previewResult.events[0] : undefined;
@@ -1383,9 +1390,10 @@ function withViewDefaults(command: CommandMeta, view: ViewDefinition | undefined
 
 /**
  * Every empty required field as a "Required." error (F30): top-level fields and every cell of every line; a
- * required lines field without lines is marked on the field. Ids are filled by the client.
+ * required lines field without lines is marked on the field. Ids are filled by the client. A line cell that still holds
+ * the record's value (`cellFilled`) is not marked.
  */
-function missingRequired(command: CommandMeta, values: FormValues, message: string): TypedError[] {
+function missingRequired(command: CommandMeta, values: FormValues, message: string, prefilled?: PrefilledRows): TypedError[] {
   const missing = (field: string): TypedError => ({ code: 'client.required', message, field, rule: 'required' });
   return command.fields.flatMap((field) => {
     if (field.type === 'id') return [];
@@ -1397,7 +1405,9 @@ function missingRequired(command: CommandMeta, values: FormValues, message: stri
       const anyFilled = rows.some((line) => !isBlankLine(field, line));
       return rows.flatMap((line, i) =>
         (anyFilled ? !isBlankLine(field, line) : i === 0)
-          ? (field.fields ?? []).filter((child) => cellRequired(child) && child.type !== 'id' && !filled(line[child.name])).map((child) => missing(`${field.name}[${i}].${child.name}`))
+          ? (field.fields ?? [])
+              .filter((child) => cellRequired(child) && child.type !== 'id' && !cellFilled(prefilled, field.name, line, child.name))
+              .map((child) => missing(`${field.name}[${i}].${child.name}`))
           : [],
       );
     }
@@ -1462,18 +1472,34 @@ const cellRequired = (child: FieldMeta) => child.required && !child.nullable;
 /** True when a value counts as filled: not empty text, null or undefined. */
 const filled = (value: unknown) => value !== '' && value !== null && value !== undefined;
 
+/** The rows of the lists a form prefilled from a record opened with, by list and row key (`givenRows`). */
+type PrefilledRows = ReturnType<typeof givenRows>;
+
+/**
+ * Whether a line's cell counts as filled: it holds a value, or (a form prefilled from a record, `prefilledFromRecord`) it
+ * still holds the record's value, also empty text (#360 item 3): a project's budget line stored with an empty description
+ * is the record's, not a half-typed line, so it neither holds back the simulation nor is marked "Required."; the server
+ * judges it.
+ */
+function cellFilled(prefilled: PrefilledRows | undefined, lines: string, line: FormValues, cell: string): boolean {
+  if (filled(line[cell])) return true;
+  const row = prefilled?.get(lines)?.get(line[ROW_KEY]);
+  return row !== undefined && cell in row && row[cell] === line[cell];
+}
+
 /**
  * Whether every required field has a value: top-level fields and every field of every line of a
- * lines field; a required lines field needs at least one line. Ids are filled by the client.
+ * lines field; a required lines field needs at least one line. Ids are filled by the client. A line cell that still
+ * holds the record's value counts (`cellFilled`).
  */
-function requiredFilled(command: CommandMeta, values: FormValues): boolean {
+function requiredFilled(command: CommandMeta, values: FormValues, prefilled?: PrefilledRows): boolean {
   return command.fields.every((field) => {
     if (field.type === 'id') return true;
     const value = values[field.name];
     if (field.type === 'lines') {
       const lines = (Array.isArray(value) ? (value as FormValues[]) : []).filter((line) => !isBlankLine(field, line));
       if (field.required && lines.length === 0) return false;
-      return lines.every((line) => (field.fields ?? []).every((child) => !cellRequired(child) || child.type === 'id' || filled(line[child.name])));
+      return lines.every((line) => (field.fields ?? []).every((child) => !cellRequired(child) || child.type === 'id' || cellFilled(prefilled, field.name, line, child.name)));
     }
     return !field.required || filled(value);
   });
