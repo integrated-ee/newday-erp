@@ -1,4 +1,5 @@
 using System.Collections.Concurrent;
+using NewDay.Host;
 using NewDay.Kernel;
 
 namespace NewDay.Modules.Documents;
@@ -8,12 +9,15 @@ namespace NewDay.Modules.Documents;
 /// A transient failure (the renderer or the database cannot be reached, a conflict, a timeout of the connection)
 /// is retried until it passes, since nothing could render anyway. The renderer refusing the document (any answer with
 /// an error: a 4xx, 500, a conversion timeout) is retried once and then recorded, so one stuck event holds the
-/// subscriber (every tenant) for about a minute at most. Any other failure is retried up to <see cref="MaxAttempts"/>
-/// times with backoff. A recorded failure (<see cref="DocumentRenderWorker.GiveUpAsync"/>) lets the subscriber move on.
+/// subscriber (every tenant) for about a minute at most. Any other failure, a database error that does not pass included
+/// (<see cref="SubscriberFailures.Passes"/>, #964), is retried up to <see cref="MaxAttempts"/>
+/// times with backoff. A recorded failure (<see cref="DocumentRenderWorker.GiveUpAsync"/>) lets the subscriber move on. When
+/// that cannot be recorded, nothing could be for another document either, and nobody would see that this one has no PDF: the
+/// event comes again, and each time has one attempt.
 /// Attempts are counted per event in memory: after a restart an event gets its attempts again.
 /// </summary>
 /// <param name="maxAttempts">Attempts per event before giving up on an unexpected failure; at least 1.</param>
-/// <param name="isTransient">Recognises further transient failures (the host adds its kernel's conflict exception); may be null.</param>
+/// <param name="isTransient">Recognises further transient failures; may be null.</param>
 public sealed class RenderRetries(int maxAttempts = RenderRetries.DefaultMaxAttempts, Func<Exception, bool>? isTransient = null)
 {
     /// <summary>Attempts per event when the renderer answers with an error.</summary>
@@ -42,7 +46,8 @@ public sealed class RenderRetries(int maxAttempts = RenderRetries.DefaultMaxAtte
     public bool IsTransient(Exception exception) => exception switch
     {
         PdfRendererUnavailableException unavailable => unavailable.IsConnectionFailure,
-        System.Data.Common.DbException or TimeoutException or IOException or System.Net.Sockets.SocketException or HttpRequestException => true,
+        TimeoutException or IOException or System.Net.Sockets.SocketException or HttpRequestException => true,
+        _ when SubscriberFailures.Passes(exception) => true,
         _ when exception.InnerException is { } inner && !ReferenceEquals(inner, exception) && IsTransient(inner) => true,
         _ => isTransient?.Invoke(exception) ?? false,
     };
@@ -79,8 +84,9 @@ public sealed class RenderRetries(int maxAttempts = RenderRetries.DefaultMaxAtte
                 throw;
             }
 
+            var outcome = await worker.GiveUpAsync(recorded, e, cancellationToken).ConfigureAwait(false);
             _failures.TryRemove(key, out _);
-            return await worker.GiveUpAsync(recorded, e, cancellationToken).ConfigureAwait(false);
+            return outcome;
         }
     }
 }

@@ -92,9 +92,10 @@ internal static class EmailServer
 /// audit record), through <see cref="EmailRetries"/>. A message the server defers (4xx) or that the daily limit holds is
 /// left behind by the subscriber (so one message never holds up the others) and tried again by a sweep over the
 /// requested messages of <see cref="EmailReadNames.OpenModel"/>, with a growing wait (<see cref="EmailRetries.Backoff"/>)
-/// or from the next UTC day; the sweep also picks up what a restart left requested. An unreachable mail server or
-/// database stops the loop and is retried after a pause. One server instance sends at a time, under a lease; when that is
-/// lost it sends nothing more, from the log or the sweep, until it holds the lease again (#906).
+/// or from the next UTC day; the sweep also picks up what a restart left requested. A message that fails for a reason of
+/// its own is left to the sweep in the same way, also one whose answer or failure cannot be recorded (#964). An unreachable
+/// mail server or database stops the loop and is retried after a pause. One server instance sends at a time, under a lease;
+/// when that is lost it sends nothing more, from the log or the sweep, until it holds the lease again (#906).
 /// </summary>
 internal sealed partial class EmailWorkerService(IServiceProvider services, ILogger<EmailWorkerService> logger) : BackgroundService
 {
@@ -103,7 +104,7 @@ internal sealed partial class EmailWorkerService(IServiceProvider services, ILog
 
     private readonly ConcurrentDictionary<TenantId, DocumentEmailWorker> _workers = new();
 
-    /// <summary>Messages to try again: the request, its tenant, deferrals so far and when.</summary>
+    /// <summary>Messages to try again: the request, its tenant, how many tries failed so far and when.</summary>
     private readonly Dictionary<Guid, Waiting> _waiting = [];
 
     private DateTimeOffset _discovered = DateTimeOffset.MinValue;
@@ -125,10 +126,7 @@ internal sealed partial class EmailWorkerService(IServiceProvider services, ILog
         var dataSource = services.GetRequiredService<NpgsqlDataSource>();
         var subscriber = kernel.Subscriber(EmailHosting.SubscriberName);
         var interval = configuration?.GetValue<TimeSpan?>(EmailHosting.PollIntervalKey) ?? TimeSpan.FromSeconds(2);
-        var retries = new EmailRetries(
-            configuration?.GetValue<int?>(EmailHosting.MaxAttemptsKey) ?? EmailRetries.DefaultMaxAttempts,
-            e => e is KernelConflictException or TransientResultException)
-        { Clock = clock };
+        var retries = new EmailRetries(configuration?.GetValue<int?>(EmailHosting.MaxAttemptsKey) ?? EmailRetries.DefaultMaxAttempts) { Clock = clock };
         var context = new Loop(kernel, transport, sender, retries, clock, interval);
         await SubscriberLease.RunWhileHeldAsync(
             dataSource,
@@ -182,7 +180,7 @@ internal sealed partial class EmailWorkerService(IServiceProvider services, ILog
         }
     }
 
-    /// <summary>A request delivered by the subscriber: sent now, or left for the sweep when deferred or held.</summary>
+    /// <summary>A request delivered by the subscriber: sent now, or left for the sweep when deferred or held, or when it failed.</summary>
     private async Task HandleAsync(Loop loop, RecordedEvent recorded, CancellationToken cancellationToken)
     {
         if (recorded.Event is not DocumentEmailRequested)
@@ -216,7 +214,10 @@ internal sealed partial class EmailWorkerService(IServiceProvider services, ILog
         }
     }
 
-    /// <summary>One attempt; a deferral or a hold puts the message (back) on the waiting list, anything else ends its wait.</summary>
+    /// <summary>
+    /// One attempt. A deferral, a hold or a failure of this message puts it (back) on the waiting list, and an outcome ends its
+    /// wait. A failure that passes is thrown on: no other message could be sent or recorded now either.
+    /// </summary>
     private async Task TryAsync(Loop loop, Waiting waiting, CancellationToken cancellationToken)
     {
         var id = ((DocumentEmailRequested)waiting.Request.Event).MessageId;
@@ -228,11 +229,19 @@ internal sealed partial class EmailWorkerService(IServiceProvider services, ILog
         {
             outcome = await loop.Retries.HandleAsync(worker, waiting.Request, cancellationToken).ConfigureAwait(false);
         }
-        catch (EmailTransportException e) when (!e.IsConnectionFailure)
+        catch (Exception e) when (!cancellationToken.IsCancellationRequested && !loop.Retries.IsTransient(e))
         {
-            var deferrals = waiting.Deferrals + 1;
-            _waiting[id] = waiting with { Deferrals = deferrals, Next = loop.Clock.GetUtcNow() + EmailRetries.Backoff(loop.Interval, deferrals) };
-            LogDeferred(logger, id, e.Message);
+            var failures = waiting.Failures + 1;
+            _waiting[id] = waiting with { Failures = failures, Next = loop.Clock.GetUtcNow() + EmailRetries.Backoff(loop.Interval, failures) };
+            if (e is EmailTransportException)
+            {
+                LogDeferred(logger, id, e.Message);
+            }
+            else
+            {
+                LogPutOff(logger, id, failures, e);
+            }
+
             return;
         }
 
@@ -305,7 +314,7 @@ internal sealed partial class EmailWorkerService(IServiceProvider services, ILog
     private sealed record Loop(PostgresKernel Kernel, IEmailTransport Transport, EmailSender Sender, EmailRetries Retries, TimeProvider Clock, TimeSpan Interval);
 
     /// <summary>A message to try again.</summary>
-    private sealed record Waiting(TenantId Tenant, RecordedEvent Request, int Deferrals, DateTimeOffset Next);
+    private sealed record Waiting(TenantId Tenant, RecordedEvent Request, int Failures, DateTimeOffset Next);
 
     [LoggerMessage(EventId = 4811, Level = LogLevel.Information, Message = "Email: {Kind} {MessageId}")]
     private static partial void LogOutcome(ILogger logger, EmailOutcomeKind kind, Guid? messageId);
@@ -318,4 +327,7 @@ internal sealed partial class EmailWorkerService(IServiceProvider services, ILog
 
     [LoggerMessage(EventId = 4814, Level = LogLevel.Warning, Message = "Email: {MessageId} deferred by the mail server ({Reason}); tried again later")]
     private static partial void LogDeferred(ILogger logger, Guid messageId, string reason);
+
+    [LoggerMessage(EventId = 4815, Level = LogLevel.Error, Message = "Email: {MessageId} failed ({Failures} in a row); it is tried again later and the other messages go on")]
+    private static partial void LogPutOff(ILogger logger, Guid messageId, int failures, Exception exception);
 }
