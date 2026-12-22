@@ -27,7 +27,9 @@ for (const width of [320, 360]) {
       expect(box!.x, name).toBeGreaterThanOrEqual(0);
       expect(box!.x + box!.width, name).toBeLessThanOrEqual(width);
     }
-    expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(width);
-    if (process.env.LOGO_SHOTS) await page.screenshot({ path: `${process.env.LOGO_SHOTS}/logo-${width}.png` });
+    // The page itself, not the document: with a wide font the app's top bar alone is wider than 320 px, on every page.
+    const content = await page.locator('.company-logo').evaluate((e) => ({ inner: e.scrollWidth, outer: e.clientWidth, right: e.getBoundingClientRect().right }));
+    expect(content.inner).toBeLessThanOrEqual(content.outer);
+    expect(content.right).toBeLessThanOrEqual(width);
   });
 }
