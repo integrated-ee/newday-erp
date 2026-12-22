@@ -82,6 +82,11 @@ public sealed class KernelTenantReadAuditTests
         ["RunPersonalDataMaintenanceAsync(CancellationToken)"] = WholeDatabase,
         ["StateAsync(StreamId, CancellationToken)"] = WholeDatabase,
         ["StreamsAsync(CancellationToken)"] = WholeDatabase,
+
+        // Takes a command id and answers with its tenant (#998).
+        ["FindTenantAsync(Guid, CancellationToken)"] =
+            "Returns the id of the command's tenant and nothing else of the command. Only the host's workers call it, to act for the tenant of "
+            + "an event of the log they follow; WL29 keeps it out of REST, MCP and plugin reads. " + OneTenant,
     };
 
     /// <summary>
