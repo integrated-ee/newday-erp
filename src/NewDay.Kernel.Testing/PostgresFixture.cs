@@ -1,5 +1,7 @@
 using System.Collections.Concurrent;
+using System.Data;
 using Docker.DotNet.Models;
+using NewDay.Kernel.Postgres;
 using Npgsql;
 using Testcontainers.PostgreSql;
 
@@ -15,8 +17,9 @@ namespace NewDay.Kernel.Testing;
 /// statistics or settings) overrides <see cref="OwnServer"/>.
 /// </para>
 /// <para>
-/// Disposing a fixture on the shared server drops the databases it created (<see cref="DropDatabasesAsync"/>), so the
-/// server holds only the databases of the fixtures still in use, not one per finished test (#782).
+/// Disposing a fixture on the shared server drops the databases it created and their personal-data key databases
+/// (<see cref="DropDatabasesAsync"/>), so the server holds only the databases of the fixtures still in use, not one per
+/// finished test (#782). A database it cannot drop is reported (<see cref="ReportDropFailure"/>), not thrown.
 /// </para>
 /// <para>
 /// Framework neutral. With xUnit v3, derive a fixture and add the interface:
@@ -47,10 +50,10 @@ public class PostgresFixture : IAsyncDisposable
     /// in an area that grows by segments of doubling size and never shrinks. When the shared server kept every test's
     /// database until the process ended, some 50 kB of statistics each, a test assembly of about 1,200 databases needed a
     /// 32 MB segment beyond the 62 MB it held, and connections failed with "could not resize shared memory segment ... No
-    /// space left on device" (53100, #780). Now a fixture drops its databases when it is disposed, and a dropped
-    /// database's entries are reused by the next ones (#782), so the area is bounded by the databases of the fixtures in
-    /// use at once; 1 GiB stays as headroom. tmpfs holds only the pages PostgreSQL writes, so the limit costs nothing
-    /// until it is used.
+    /// space left on device" (53100, #780). Now a fixture drops its databases and their key databases when it is
+    /// disposed, and a dropped database's entries are reused by the next ones (#782), so the area is bounded by the
+    /// databases of the fixtures in use at once; 1 GiB stays as headroom (for databases a test makes itself, and for
+    /// drops that fail). tmpfs holds only the pages PostgreSQL writes, so the limit costs nothing until it is used.
     /// </summary>
     public const long SharedMemoryBytes = 1L << 30;
 
@@ -58,6 +61,9 @@ public class PostgresFixture : IAsyncDisposable
     public const string HostAddress = "127.0.0.1";
 
     private const int StartAttempts = 3;
+
+    // A drop waits for a checkpoint; on a loaded machine that can take longer than Npgsql's default 30 s command timeout.
+    private const int DropTimeoutSeconds = 120;
 
     // A failed start of the shared server is given to the next fixtures for this long instead of being retried by each.
     private static readonly TimeSpan FailedStartMemory = TimeSpan.FromSeconds(30);
@@ -76,6 +82,13 @@ public class PostgresFixture : IAsyncDisposable
     /// the server log (<see cref="ServerLogAsync"/>). Costs a container per fixture instance.
     /// </summary>
     protected virtual bool OwnServer => false;
+
+    /// <summary>
+    /// Changes this fixture's own server before it starts (with <see cref="OwnServer"/> only), e.g. server settings with
+    /// <c>WithCommand("-c", "autovacuum=off")</c>. The shared server is the same for every fixture of the process.
+    /// </summary>
+    /// <param name="builder">The container as <see cref="StartServerAsync"/> builds it.</param>
+    protected virtual PostgreSqlBuilder ConfigureOwnServer(PostgreSqlBuilder builder) => builder;
 
     /// <summary>Connection string of the server's default database; available after <see cref="InitializeAsync"/>.</summary>
     public string ConnectionString => _container?.GetConnectionString() ?? throw Unavailable();
@@ -99,7 +112,7 @@ public class PostgresFixture : IAsyncDisposable
             return; // Every use of the server (ConnectionString, CreateDatabaseAsync) skips the test instead.
         }
 
-        _container = OwnServer ? await StartServerAsync().ConfigureAwait(false) : await SharedServerAsync().ConfigureAwait(false);
+        _container = OwnServer ? await StartServerAsync(ConfigureOwnServer).ConfigureAwait(false) : await SharedServerAsync().ConfigureAwait(false);
     }
 
     /// <summary>
@@ -327,11 +340,20 @@ public class PostgresFixture : IAsyncDisposable
     }
 
     /// <summary>
-    /// Drops every database this fixture has created so far, with <c>WITH (FORCE)</c>: the server ends the connections
-    /// still open to them, such as the idle ones of a finished test's pool. Other fixtures' databases stay. A dropped
-    /// database's cumulative statistics are freed for the next databases to reuse, so the server's statistics area stops
-    /// growing with the number of finished tests (#780, #782). Every database is tried; failures are thrown together.
+    /// Drops every database this fixture has created so far, and with each the personal-data key database that a kernel
+    /// or host on it creates on the same server on first use (<c>{database}_keys</c>, by the kernel's own rule:
+    /// <see cref="PostgresPersonalDataKeyStore.DefaultConnectionString"/>), with <c>WITH (FORCE)</c>: the server ends the
+    /// connections still open to them, such as the idle ones of a finished test's pool. Other fixtures' databases stay,
+    /// and so does a database this fixture failed to create because its name was taken. A dropped database's cumulative
+    /// statistics are freed for the next databases to reuse, so the server's statistics area stops growing with the
+    /// number of finished tests (#780, #782).
+    /// <para>
+    /// Every database is tried: one that cannot be dropped does not stop the others, and when its failure broke the
+    /// connection the next database gets a new one. Only when no connection to the server can be opened are the databases
+    /// left named instead of tried. The failures are thrown together; the databases are forgotten either way.
+    /// </para>
     /// </summary>
+    /// <exception cref="AggregateException">A database could not be dropped; one inner exception per failure.</exception>
     public async Task DropDatabasesAsync()
     {
         if (_container is null || _databases.IsEmpty)
@@ -339,20 +361,60 @@ public class PostgresFixture : IAsyncDisposable
             return;
         }
 
-        var failures = new List<Exception>();
-        var builder = new NpgsqlConnectionStringBuilder(ConnectionString) { Pooling = false };
-        await using var connection = new NpgsqlConnection(builder.ConnectionString);
-        await connection.OpenAsync().ConfigureAwait(false);
+        var server = new NpgsqlConnectionStringBuilder(ConnectionString) { Pooling = false, CommandTimeout = DropTimeoutSeconds };
+        var pending = new List<string>();
         while (_databases.TryDequeue(out var name))
         {
-            try
+            pending.Add(name);
+            pending.Add(KeyDatabaseOf(server, name));
+        }
+
+        var failures = new List<Exception>();
+        NpgsqlConnection? connection = null;
+        try
+        {
+            for (var i = 0; i < pending.Count; i++)
             {
-                await using var drop = new NpgsqlCommand($"DROP DATABASE IF EXISTS {QuotedName(name)} WITH (FORCE)", connection);
-                await drop.ExecuteNonQueryAsync().ConfigureAwait(false);
+                if (connection is not { State: ConnectionState.Open })
+                {
+                    if (connection is not null)
+                    {
+                        await connection.DisposeAsync().ConfigureAwait(false);
+                    }
+
+                    connection = new NpgsqlConnection(server.ConnectionString);
+                    try
+                    {
+                        await connection.OpenAsync().ConfigureAwait(false);
+                    }
+#pragma warning disable CA1031 // Whatever the cause, nothing more can be dropped: the caller gets it with the names left.
+                    catch (Exception e) when (e is not OutOfMemoryException)
+#pragma warning restore CA1031
+                    {
+                        failures.Add(new InvalidOperationException(
+                            $"The test databases {string.Join(", ", pending.Skip(i).Select(n => $"'{n}'"))} could not be dropped: no connection to the server could be opened (#782): {e.Message}", e));
+                        break;
+                    }
+                }
+
+                try
+                {
+                    await using var drop = new NpgsqlCommand($"DROP DATABASE IF EXISTS {QuotedName(pending[i])} WITH (FORCE)", connection);
+                    await drop.ExecuteNonQueryAsync().ConfigureAwait(false);
+                }
+#pragma warning disable CA1031 // Whatever the cause, the next databases are still tried; the caller gets every failure.
+                catch (Exception e) when (e is not OutOfMemoryException)
+#pragma warning restore CA1031
+                {
+                    failures.Add(new InvalidOperationException($"The test database '{pending[i]}' could not be dropped (#782): {e.Message}", e));
+                }
             }
-            catch (NpgsqlException e)
+        }
+        finally
+        {
+            if (connection is not null)
             {
-                failures.Add(new InvalidOperationException($"The test database '{name}' could not be dropped (#782): {e.Message}", e));
+                await connection.DisposeAsync().ConfigureAwait(false);
             }
         }
 
@@ -362,11 +424,32 @@ public class PostgresFixture : IAsyncDisposable
         }
     }
 
+    // The key database of a test database, named by the kernel's own rule, so a renamed rule cannot leave them behind.
+    private static string KeyDatabaseOf(NpgsqlConnectionStringBuilder server, string database) =>
+        new NpgsqlConnectionStringBuilder(PostgresPersonalDataKeyStore.DefaultConnectionString(
+            new NpgsqlConnectionStringBuilder(server.ConnectionString) { Database = database }.ConnectionString)).Database!;
+
     private static string QuotedName(string name) => "\"" + name.Replace("\"", "\"\"", StringComparison.Ordinal) + "\"";
 
     /// <summary>
+    /// Reports the databases <see cref="DisposeAsync"/> could not drop. By default on standard error: a database left
+    /// behind is a hiccup of the test machinery, not a failure of the tests that used it, so the run goes on and the
+    /// cause can still be read. A derived fixture can send it to its test framework's diagnostics instead.
+    /// </summary>
+    /// <param name="failure">What <see cref="DropDatabasesAsync"/> threw: one inner exception per failure.</param>
+    protected virtual void ReportDropFailure(AggregateException failure)
+    {
+        ArgumentNullException.ThrowIfNull(failure);
+        Console.Error.WriteLine(
+            $"{nameof(PostgresFixture)}: test databases left on the server (#782):{Environment.NewLine}"
+            + string.Join(Environment.NewLine, failure.InnerExceptions.Select(e => "  " + e.Message)));
+    }
+
+    /// <summary>
     /// Stops and removes this fixture's own server (its databases go with it). On the shared server, which stays for the
-    /// process's other fixtures, drops the databases this fixture created (<see cref="DropDatabasesAsync"/>).
+    /// process's other fixtures, drops the databases this fixture created and their key databases
+    /// (<see cref="DropDatabasesAsync"/>); what it cannot drop it reports (<see cref="ReportDropFailure"/>) instead of
+    /// throwing.
     /// </summary>
     public async ValueTask DisposeAsync()
     {
@@ -378,7 +461,14 @@ public class PostgresFixture : IAsyncDisposable
             }
             else
             {
-                await DropDatabasesAsync().ConfigureAwait(false);
+                try
+                {
+                    await DropDatabasesAsync().ConfigureAwait(false);
+                }
+                catch (AggregateException failure)
+                {
+                    ReportDropFailure(failure);
+                }
             }
         }
 
