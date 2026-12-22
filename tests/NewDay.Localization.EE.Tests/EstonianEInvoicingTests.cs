@@ -17,7 +17,9 @@ namespace NewDay.Localization.EE.Tests;
 
 /// <summary>
 /// Spec e-invoicing N72 and N76 with the real Estonian pieces: the purchase tax category suggestions of the pack, and
-/// the round trip between two companies through the local operator in e-arve 1.2 (#162's done-when, #84, #85).
+/// the round trip between two companies through the local operator in e-arve 1.2 (#162's done-when, #84, #85). Spec
+/// e-invoice-channel-seams ES80 (#339) with posted documents: the files sent for an invoice and its credit memo meet the
+/// official schema.
 /// </summary>
 public sealed class EstonianEInvoicingTests
 {
@@ -164,6 +166,61 @@ public sealed class EstonianEInvoicingTests
             InboundEInvoiceStatus.Converted,
             kernel.State<InboundEInvoiceState>(EInvoicingStreams.Inbound(Buyer.Company, received.InboundId))!.Status);
         Assert.Null(kernel.State<InboundEInvoiceState>(EInvoicingStreams.Inbound(Seller.Company, received.InboundId)));
+    }
+
+    [Fact]
+    public async Task ES80_the_e_arve_files_sent_for_a_posted_invoice_and_its_credit_memo_are_valid_against_the_official_schema()
+    {
+        // [SCENARIO] ES80 with posted documents (review of #842): the files the operator accepts for SI-1 and its credit
+        // memo, built from what was posted rather than from a model made by hand, have no problem anywhere against the
+        // official e-arve 1.2 schema. Skipped without NEWDAY_EARVE_XSD, like the other ES80 tests.
+        var schemas = EArveSchema.Official();
+        var clock = new FixedClock(new DateTimeOffset(2026, 11, 6, 9, 0, 0, TimeSpan.Zero));
+        var kernel = new InMemoryKernel(ModuleCatalog.Build(Modules()), clock);
+        Given(
+            kernel,
+            Seller,
+            new CreateCompany(Id(), Seller.Company.Value, "Demo OÜ", "12345678", "EUR", "EE", new DateOnly(2026, 1, 1)),
+            new ApplyCountryPack(Id(), EstonianLocalizationModule.PackCode),
+            new SetCompanyDocumentProfile(Id(), DocumentLanguages.Et),
+            new CreateCustomer(Id(), AcmeAtDemo, "Acme OÜ", EstonianPostingGroups.Domestic, 14, "10000001", "EE100000001", "Tartu mnt 1, Tallinn", VatTreatment: global::NewDay.Modules.Finance.PartyVatTreatment.Domestic),
+            new SetUpEInvoicing(Id(), EstonianOperator.ChannelCode, EArveFormat.FormatCode, AutoSend: false));
+        Given(
+            kernel,
+            Seller with { SignedInAt = clock.GetUtcNow() },
+            new CreateBankAccount(Id(), "LHV", "LHV Pank", Iban, EstonianAccounts.Bank, null, "LHVBEE22"),
+            new SetCompanyDetails(Id(), "Demo OÜ", "12345678", "EE123456780", new PostalAddress("Narva mnt 5", PostalCode: "10117", City: "Tallinn"), BankAccounts: [Iban]));
+        var op = new LocalOperatorChannel();
+        op.RegisterReceiver("10000001");
+        var content = new ContentStore(new Blobs());
+        var render = new DocumentRenderWorker(kernel, kernel, new Renderer(), content, TemplateSelector.SystemTemplatesOf(Modules()), Tenant);
+        var outbound = new EInvoiceOutboundWorker(kernel, kernel, content, EInvoiceProviders.Of(Modules()), [op], Tenant);
+
+        Given(kernel, Seller, new PostSalesInvoice(Id(), AcmeAtDemo, Nov5, [new SalesLine("Consulting", 3m, 100.00m, EstonianPostingGroups.Services, EstonianTaxCategories.Standard), new SalesLine("Travel", 1m, 50.00m, EstonianPostingGroups.Services, EstonianTaxCategories.Standard)]));
+        var credited = kernel.Execute(Seller, CommandPlan.Of(new PostSalesCreditMemo(Id(), "SI-1", new DateOnly(2026, 11, 6), Reason: "Travel was not billable")));
+        Assert.True(credited.Succeeded, KernelJson.Canonical(credited.Errors));
+        var creditMemoNo = Assert.Single(credited.Numbers).Value;
+        foreach (var recorded in kernel.Log.ToArray())
+        {
+            await render.HandleAsync(recorded, Ct);
+        }
+
+        Given(kernel, Seller, new SendEInvoice(Id(), EInvoiceDocumentTypes.SalesInvoice, "SI-1"), new SendEInvoice(Id(), EInvoiceDocumentTypes.SalesCreditMemo, creditMemoNo));
+        foreach (var request in kernel.Log.Where(e => e.Event is EInvoiceSendRequested).ToArray())
+        {
+            Assert.Equal(EInvoiceOutcomeKind.Sent, (await outbound.HandleAsync(request, Ct)).Kind);
+        }
+
+        Assert.Equal(
+            new[] { ("SI-1", EInvoiceKind.Invoice), (creditMemoNo, EInvoiceKind.CreditNote) },
+            op.Accepted.Select(m => (m.DocumentNo, m.Kind)));
+        foreach (var accepted in op.Accepted)
+        {
+            Assert.Equal(EArveFormat.FormatCode, accepted.Format);
+            var file = accepted.Content.ToArray();
+            var problems = EArveSchema.Problems(schemas, file);
+            Assert.True(problems.Count == 0, $"{accepted.DocumentNo}:{Environment.NewLine}{string.Join(Environment.NewLine, problems)}{Environment.NewLine}{Encoding.UTF8.GetString(file)}");
+        }
     }
 
     private sealed class FixedClock(DateTimeOffset now) : TimeProvider

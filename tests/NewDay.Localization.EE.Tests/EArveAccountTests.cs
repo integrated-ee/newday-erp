@@ -119,4 +119,19 @@ public sealed class EArveAccountTests
             errors.Select(e => (e.Rule ?? string.Empty, e.Field ?? string.Empty)).OrderBy(e => e.Item1, StringComparer.Ordinal));
         Assert.All(errors, e => Assert.Equal(EInvoiceErrors.BusinessRule, e.Code));
     }
+
+    [Theory]
+    [InlineData(EInvoiceKind.Invoice)]
+    [InlineData(EInvoiceKind.CreditNote)]
+    public void ES74_E_ARVE_02_suggests_naming_the_bank_account_in_the_company_details(EInvoiceKind kind)
+    {
+        // [SCENARIO] ES74, rule E-ARVE-02 (review of #842): the refusal offers the command that fixes it. The account comes
+        // from the company details a document is posted with, so the way out is company.set-details naming the bank account.
+        var model = (kind == EInvoiceKind.Invoice ? Si1Model() : Sc1Model()) with { PaymentAccounts = [] };
+
+        var error = Assert.Single(Format.Validate(model));
+
+        Assert.Equal("company.set-details", error.Suggestion?.Command);
+        Assert.False(string.IsNullOrWhiteSpace(error.Suggestion?.Reason));
+    }
 }
