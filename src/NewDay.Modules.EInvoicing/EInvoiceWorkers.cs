@@ -257,15 +257,17 @@ public sealed class EInvoiceOutboundWorker
     /// <exception cref="EInvoiceCallPausedException">The channel is paused: it was not called and nothing was recorded.</exception>
     /// <exception cref="EInvoiceReceiversUnknownException">The channel's receiver register was never read, so an automatic send cannot be decided; nothing was recorded.</exception>
     /// <exception cref="EInvoicePdfNotReadyException">The PDF is not rendered yet; nothing was sent.</exception>
+    /// <exception cref="EInvoicePdfMissingException">The PDF could not be made, or was asked for again and is not made yet; nothing was sent, and the channel was not called.</exception>
     public Task<EInvoiceOutcome> HandleAsync(RecordedEvent recorded, CancellationToken cancellationToken = default) =>
-        HandleAsync(recorded, mayCall: true, madeFor: null, cancellationToken);
+        HandleAsync(recorded, mayCall: true, madeFor: null, mayAskForPdf: true, cancellationToken);
 
     /// <summary>Handles one committed event, which may have waited.</summary>
     /// <param name="recorded">The event.</param>
     /// <param name="mayCall">False to do everything but a call to a channel; where one is needed, <see cref="EInvoiceCallPausedException"/> is thrown as in a pause.</param>
     /// <param name="madeFor">The environment the event waited for (<see cref="EInvoiceWaiting.Environment"/>): when the channel has another one now, the event ends without a call. Null for an event that did not wait.</param>
+    /// <param name="mayAskForPdf">False on the try that gives up: a PDF that could not be made is not asked for again (decision 14a).</param>
     /// <param name="cancellationToken">Cancels the step.</param>
-    internal async Task<EInvoiceOutcome> HandleAsync(RecordedEvent recorded, bool mayCall, string? madeFor, CancellationToken cancellationToken)
+    internal async Task<EInvoiceOutcome> HandleAsync(RecordedEvent recorded, bool mayCall, string? madeFor, bool mayAskForPdf, CancellationToken cancellationToken)
     {
         ArgumentNullException.ThrowIfNull(recorded);
         if (EInvoicingStreams.CompanyOf(recorded.Stream.Key) is not { } company)
@@ -275,7 +277,7 @@ public sealed class EInvoiceOutboundWorker
 
         if (RequestOf(recorded) is { } request)
         {
-            return await SendAsync(company, recorded, request, mayCall, madeFor, cancellationToken).ConfigureAwait(false);
+            return await SendAsync(company, recorded, request, mayCall, madeFor, mayAskForPdf, cancellationToken).ConfigureAwait(false);
         }
 
         return PostingOf(recorded) is { } posting
@@ -320,6 +322,26 @@ public sealed class EInvoiceOutboundWorker
         new EInvoiceProblem(EInvoiceErrors.ChannelUnavailable, $"The channel did not confirm the e-invoice within 24 hours, so sending was given up{ArrivalUnknown} Last error: {cause}"),
         new EInvoiceProblem(EInvoiceErrors.ReceiverCheckUnavailable, $"{EInvoiceTexts.ReceiverCheckUnavailable} Last error: {cause}"),
         cancellationToken);
+
+    /// <summary>
+    /// Records a send request that waited <see cref="EInvoiceDeliveries.GiveUpAfter"/> for its PDF, which still cannot be
+    /// made (spec e-invoice-channel-seams, decision 14a): failed with <see cref="EInvoiceErrors.PdfRequired"/>, saying that it
+    /// was not sent and why. The channel was never called for it, so this is known, unlike after a channel failure
+    /// (decision 12). Any other event ends as <see cref="GiveUpWaitingAsync"/> ends it.
+    /// </summary>
+    /// <param name="recorded">The event.</param>
+    /// <param name="cause">Why the PDF could not be made (<see cref="EInvoiceCause"/>).</param>
+    /// <param name="cancellationToken">Cancels the step.</param>
+    internal Task<EInvoiceOutcome> GiveUpWithoutPdfAsync(RecordedEvent recorded, string cause, CancellationToken cancellationToken)
+    {
+        if (RequestOf(recorded) is null)
+        {
+            return GiveUpWaitingAsync(recorded, cause, cancellationToken);
+        }
+
+        var problem = new EInvoiceProblem(EInvoiceErrors.PdfRequired, $"The e-invoice was not sent: its PDF could not be made within 24 hours. Last error: {cause}");
+        return GiveUpAsync(recorded, problem, problem, cancellationToken);
+    }
 
     private async Task<EInvoiceOutcome> GiveUpAsync(RecordedEvent recorded, EInvoiceProblem failure, EInvoiceProblem refusal, CancellationToken cancellationToken)
     {
@@ -574,7 +596,7 @@ public sealed class EInvoiceOutboundWorker
         return last is not null && Now() - last.CommittedAt <= (_options.StatusWindow ?? EInvoiceWorkerOptions.DefaultStatusWindow);
     }
 
-    private async Task<EInvoiceOutcome> SendAsync(CompanyId company, RecordedEvent recorded, EInvoiceSendRequested request, bool mayCall, string? madeFor, CancellationToken cancellationToken)
+    private async Task<EInvoiceOutcome> SendAsync(CompanyId company, RecordedEvent recorded, EInvoiceSendRequested request, bool mayCall, string? madeFor, bool mayAskForPdf, CancellationToken cancellationToken)
     {
         if (!await IsPendingAsync(company, request, cancellationToken).ConfigureAwait(false))
         {
@@ -601,7 +623,7 @@ public sealed class EInvoiceOutboundWorker
         var key = RecordCommandId(_tenant, recorded);
         var fileId = FileIdOf(key);
         var attempt = await PinnedAttemptAsync(company, key, cancellationToken).ConfigureAwait(false);
-        var pdf = attempt is { Bytes: null } ? null : await PdfAsync(company, request.DocumentType, request.DocumentNo, cancellationToken).ConfigureAwait(false);
+        var pdf = attempt is { Bytes: null } ? null : await PdfAsync(company, recorded, request.DocumentType, request.DocumentNo, mayAskForPdf, cancellationToken).ConfigureAwait(false);
         attempt ??= await PinAttemptAsync(company, key, fileId, format, recorded, request, cancellationToken).ConfigureAwait(false);
         if (attempt.Bytes is not { } bytes)
         {
@@ -906,27 +928,69 @@ public sealed class EInvoiceOutboundWorker
     private static DateOnly FileDateOf(RecordedEvent recorded, EInvoiceSendRequested request) =>
         CompanyTime.Today(recorded.CommittedAt, request.TimeZone);
 
-    /// <summary>The PDF of the document's latest rendered version; null without the documents module or when rendering failed.</summary>
-    private async Task<byte[]?> PdfAsync(CompanyId company, string documentType, string documentNo, CancellationToken cancellationToken)
+    /// <summary>
+    /// The PDF of the document's latest rendered version, also when making a newer version failed; null when the worker sends
+    /// without one (<see cref="EInvoiceWorkerOptions.AttachPdf"/> off). Otherwise no e-invoice goes without its PDF (spec
+    /// e-invoice-channel-seams, decision 14a, #907, which changed N28):
+    /// <list type="bullet">
+    /// <item>When its rendering failed, the PDF is asked for again, unless a request for it is open or
+    /// <paramref name="mayAsk"/> is false, and <see cref="EInvoicePdfMissingException"/> says why it failed.</item>
+    /// <item>While a request is open and nothing is made yet, the same exception says that it was asked for
+    /// (<see cref="EInvoicePdfMissingException.Asked"/>).</item>
+    /// <item>A PDF that was never rendered nor asked for is not there yet: <see cref="EInvoicePdfNotReadyException"/>
+    /// (spec N28).</item>
+    /// </list>
+    /// </summary>
+    private async Task<byte[]?> PdfAsync(CompanyId company, RecordedEvent recorded, string documentType, string documentNo, bool mayAsk, CancellationToken cancellationToken)
     {
         if (!_options.AttachPdf)
         {
             return null;
         }
 
-        var render = await EInvoiceStates.GetAsync<DocumentRenderState>(_state, _tenant, DocumentStreams.Document(company, documentType, documentNo), cancellationToken).ConfigureAwait(false);
+        var stream = DocumentStreams.Document(company, documentType, documentNo);
+        var row = await _state.GetStateAsync(_tenant, stream, cancellationToken).ConfigureAwait(false);
+        var render = row?.State as DocumentRenderState;
         if (render?.Rendered is { } rendered)
         {
             return await _content.ReadAsync(_tenant, company, rendered.Sha256, cancellationToken).ConfigureAwait(false)
                 ?? throw new EInvoicePdfNotReadyException($"The PDF of {documentNo} ({rendered.Sha256}) is not in the content store yet.");
         }
 
-        if (render?.LastFailure is not null)
+        if (render?.LastFailure is { } failure)
         {
-            return null; // rendering failed: the e-invoice goes without a PDF, and the channel decides (spec N28)
+            if (mayAsk && render.PendingRequest is null)
+            {
+                await AskForPdfAsync(company, recorded, stream, row!.Version, documentType, documentNo, cancellationToken).ConfigureAwait(false);
+            }
+
+            throw new EInvoicePdfMissingException(failure.Message);
+        }
+
+        if (render?.PendingRequest is not null)
+        {
+            throw new EInvoicePdfMissingException($"The PDF of {documentNo} was asked for and is not made yet.") { Asked = true };
         }
 
         throw new EInvoicePdfNotReadyException($"The PDF of {documentNo} is not rendered yet.");
+    }
+
+    /// <summary>
+    /// Asks for the document's PDF again (<c>documents.request-render</c>) as the worker, because the e-invoice is not sent
+    /// without it (decision 14a). The id is derived from the version of the document's render state, so two servers that
+    /// find the same failure ask once. A refusal does not fail the send: it waits, and its next try looks again. A request
+    /// that is open already is what was wanted.
+    /// </summary>
+    private async Task AskForPdfAsync(CompanyId company, RecordedEvent recorded, StreamId stream, long version, string documentType, string documentNo, CancellationToken cancellationToken)
+    {
+        var id = DerivedIds.For(_tenant, "e-invoicing.pdf-request", stream.ToString(), version.ToString(CultureInfo.InvariantCulture));
+        var context = Context(company, $"Ask again for the PDF of {documentNo}: its e-invoice is not sent without it", Source(recorded));
+        var command = new RequestDocumentRender(id, documentType, documentNo, "The e-invoice is not sent without its PDF.");
+        var result = await _kernel.ExecuteAsync(context, command, cancellationToken).ConfigureAwait(false);
+        if (!result.Succeeded && !result.Errors.Any(e => e.Code == DocumentErrors.RenderPending) && _options.Logger is { } logger)
+        {
+            EInvoiceWorkerLog.PdfNotAskedFor(logger, documentType, documentNo, result.Errors.Count > 0 ? result.Errors[0].Code : "?");
+        }
     }
 
     private async Task<bool> IsPendingAsync(CompanyId company, EInvoiceSendRequested request, CancellationToken cancellationToken) =>
@@ -1038,6 +1102,9 @@ internal static partial class EInvoiceWorkerLog
 
     [LoggerMessage(EventId = 4910, Level = LogLevel.Warning, Message = "E-invoicing: {Stream}@{Version} waits and could not be sent now; it is tried again at {NextAt}: {Cause}")]
     public static partial void StillWaiting(ILogger logger, StreamId stream, long version, DateTimeOffset nextAt, string cause);
+
+    [LoggerMessage(EventId = 4920, Level = LogLevel.Warning, Message = "E-invoicing: the PDF of {DocumentType} {DocumentNo} could not be asked for again ({Code}); its e-invoice waits, and its next try asks again")]
+    public static partial void PdfNotAskedFor(ILogger logger, string documentType, string documentNo, string code);
 
     [LoggerMessage(EventId = 4911, Level = LogLevel.Error, Message = "E-invoicing: the receiver list of {Channel} ({Environment}) could not be read or stored; the earlier list is kept: {Cause}")]
     public static partial void RegisterNotTaken(ILogger logger, string channel, string environment, string cause);
@@ -1503,7 +1570,7 @@ public sealed class EInvoiceRetries(int maxAttempts = 5, int pdfAttempts = 30)
         EInvoiceOutcome outcome;
         try
         {
-            outcome = await worker.HandleAsync(recorded, mayCall: true, madeFor, cancellationToken).ConfigureAwait(false);
+            outcome = await worker.HandleAsync(recorded, mayCall: true, madeFor, mayAskForPdf: true, cancellationToken).ConfigureAwait(false);
         }
         catch (Exception e) when (!EInvoiceDeliveries.MustWait(e) && (e is not OperationCanceledException || !cancellationToken.IsCancellationRequested))
         {

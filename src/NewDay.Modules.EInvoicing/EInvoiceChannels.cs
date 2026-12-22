@@ -158,8 +158,11 @@ public sealed class EInvoiceChannelUnavailableException : Exception
     }
 }
 
-/// <summary>The document's PDF is still being rendered; the send is tried again on the next delivery (spec N28).</summary>
-public sealed class EInvoicePdfNotReadyException : Exception
+/// <summary>
+/// The document's PDF is still being rendered; the send is tried again on the next delivery (spec N28). Its subclass
+/// <see cref="EInvoicePdfMissingException"/> says that the PDF could not be made.
+/// </summary>
+public class EInvoicePdfNotReadyException : Exception
 {
     /// <summary>Creates the exception.</summary>
     public EInvoicePdfNotReadyException()
@@ -180,4 +183,39 @@ public sealed class EInvoicePdfNotReadyException : Exception
         : base(message, innerException)
     {
     }
+}
+
+/// <summary>
+/// The document's PDF could not be made, or it was asked for again after that and is not made yet (spec
+/// e-invoice-channel-seams, decision 14a, #907). Nothing was sent and the channel was not called. The send waits as for a
+/// channel that cannot be reached: a row with the same pauses, without using up the tries of a PDF that is still being
+/// rendered. After <see cref="EInvoiceDeliveries.GiveUpAfter"/> it fails with <see cref="EInvoiceErrors.PdfRequired"/>.
+/// </summary>
+public sealed class EInvoicePdfMissingException : EInvoicePdfNotReadyException
+{
+    /// <summary>Creates the exception.</summary>
+    public EInvoicePdfMissingException()
+    {
+    }
+
+    /// <summary>Creates the exception with a message: why the PDF could not be made.</summary>
+    /// <param name="message">The message.</param>
+    public EInvoicePdfMissingException(string message)
+        : base(message)
+    {
+    }
+
+    /// <summary>Creates the exception with a message and a cause.</summary>
+    /// <param name="message">The message.</param>
+    /// <param name="innerException">The cause.</param>
+    public EInvoicePdfMissingException(string message, Exception innerException)
+        : base(message, innerException)
+    {
+    }
+
+    /// <summary>
+    /// True when the PDF was asked for again and is not made yet; the waiting send keeps the reason it failed with. False when
+    /// the PDF's last rendering failed, and the message says why.
+    /// </summary>
+    public bool Asked { get; init; }
 }

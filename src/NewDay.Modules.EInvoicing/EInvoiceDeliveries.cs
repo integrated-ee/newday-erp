@@ -306,7 +306,7 @@ public sealed class EInvoiceDeliveries(EInvoiceOutboundWorker worker, IStreamLog
 
             // Once the channel has answered, failures are not counted: they are no failures to send.
             var outcome = row.Answered
-                ? await worker.HandleAsync(recorded, mayCall: true, row.Environment, cancellationToken).ConfigureAwait(false)
+                ? await worker.HandleAsync(recorded, mayCall: true, row.Environment, mayAskForPdf: true, cancellationToken).ConfigureAwait(false)
                 : await retries.HandleAsync(worker, recorded, row.Environment, cancellationToken).ConfigureAwait(false);
             await RemoveAsync(row, cancellationToken).ConfigureAwait(false);
             return outcome;
@@ -324,8 +324,10 @@ public sealed class EInvoiceDeliveries(EInvoiceOutboundWorker worker, IStreamLog
                 over[channel] = EInvoiceCause.Of(e);
             }
 
-            // Nobody else sees the failure of a waiting event, so it is logged; what says "not now" is logged where it happens.
-            return await MoveAsync(row, recorded, EInvoiceCause.Of(e), MustWait(e) ? null : EInvoiceCause.ForLog(e), e is EInvoiceAnswerNotRecordedException, cancellationToken).ConfigureAwait(false);
+            // Nobody else sees the failure of a waiting event, so it is logged; what says "not now" is logged where it happens. A
+            // PDF that was asked for again and is not made yet keeps the reason it failed with (decision 14a).
+            var cause = e is EInvoicePdfMissingException { Asked: true } ? row.LastError : EInvoiceCause.Of(e);
+            return await MoveAsync(row, recorded, cause, MustWait(e) ? null : EInvoiceCause.ForLog(e), e is EInvoiceAnswerNotRecordedException, cancellationToken).ConfigureAwait(false);
         }
     }
 
@@ -339,7 +341,14 @@ public sealed class EInvoiceDeliveries(EInvoiceOutboundWorker worker, IStreamLog
         EInvoiceOutcome outcome;
         try
         {
-            outcome = await worker.HandleAsync(recorded, mayCall: !isOver, row.Environment, cancellationToken).ConfigureAwait(false);
+            // The try that gives up asks for no PDF (decision 14a): one made after it would be on a document that says not sent.
+            outcome = await worker.HandleAsync(recorded, mayCall: !isOver, row.Environment, mayAskForPdf: false, cancellationToken).ConfigureAwait(false);
+        }
+        catch (EInvoicePdfMissingException e)
+        {
+            // Nothing was called: the e-invoice was not sent, because of its PDF (decision 14a). A PDF that was asked for and is
+            // not made yet still fails for the reason the row kept.
+            outcome = await worker.GiveUpWithoutPdfAsync(recorded, e.Asked ? row.LastError : EInvoiceCause.Of(e), cancellationToken).ConfigureAwait(false);
         }
         catch (Exception e) when (e is not EInvoiceAnswerNotRecordedException && (e is not OperationCanceledException || !cancellationToken.IsCancellationRequested))
         {
@@ -379,9 +388,13 @@ public sealed class EInvoiceDeliveries(EInvoiceOutboundWorker worker, IStreamLog
 
     private Task RemoveAsync(EInvoiceWaiting row, CancellationToken cancellationToken) => waiting.RemoveAsync(tenant, row.Stream, row.Version, cancellationToken);
 
-    /// <summary>The failures that say "not now": the channel cannot be reached or is paused, its receiver list was never read, or its answer could not be recorded.</summary>
+    /// <summary>
+    /// The failures that say "not now": the channel cannot be reached or is paused, its receiver list was never read, its answer
+    /// could not be recorded, or the document's PDF could not be made (decision 14a).
+    /// </summary>
     internal static bool MustWait(Exception failure) =>
-        failure is EInvoiceChannelUnavailableException or EInvoiceCallPausedException or EInvoiceReceiversUnknownException or EInvoiceAnswerNotRecordedException;
+        failure is EInvoiceChannelUnavailableException or EInvoiceCallPausedException or EInvoiceReceiversUnknownException or EInvoiceAnswerNotRecordedException
+            or EInvoicePdfMissingException;
 
     private static EInvoiceOutcome Waits(RecordedEvent? recorded)
     {

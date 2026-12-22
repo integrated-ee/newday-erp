@@ -510,9 +510,12 @@ public static class EInvoiceErrors
     [Text("et", "Kanal ei tunne ostjat vastuvõtjana.")]
     public const string ReceiverNotRegistered = "e-invoice.receiver-not-registered";
 
-    /// <summary>The channel needs a PDF with the e-invoice.</summary>
-    [Text("en", "The channel needs a PDF with the electronic invoice.")]
-    [Text("et", "Kanal nõuab elektroonilise arvega koos PDF-i.")]
+    /// <summary>
+    /// The e-invoice is not sent without its PDF: the channel needs one with it, or the PDF could not be made within 24 hours
+    /// (spec e-invoice-channel-seams, decision 14a, #907).
+    /// </summary>
+    [Text("en", "The electronic invoice is not sent without its PDF.")]
+    [Text("et", "Elektroonilist arvet ei saadeta ilma PDF-ita.")]
     public const string PdfRequired = "e-invoice.pdf-required";
 
     /// <summary>The channel stayed unreachable; the attempt was given up.</summary>
