@@ -154,11 +154,7 @@ internal static partial class TaxReturnHandlers
 
     public static Decision File(FileTaxReturn c, IReadContext reads)
     {
-        if (reads.Context.Actor.Kind != ActorKind.Person)
-        {
-            return Decision.Refuse(PersonRequired());
-        }
-
+        // Only a person signed in now files: the kernel refuses anyone else before this runs ([RequiresSignedInPerson], #813).
         var (setup, errors) = Resolve(c.ReturnCode, c.PeriodStart, c.Channel, reads);
         if (setup is null)
         {
@@ -300,11 +296,7 @@ internal static partial class TaxReturnHandlers
 
     public static Decision Amend(AmendTaxReturn c, IReadContext reads)
     {
-        if (reads.Context.Actor.Kind != ActorKind.Person)
-        {
-            return Decision.Refuse(PersonRequired());
-        }
-
+        // Only a person signed in now amends: the kernel refuses anyone else before this runs ([RequiresSignedInPerson], #813).
         var (setup, errors) = Resolve(c.ReturnCode, c.PeriodStart, c.Channel, reads);
         if (setup is null)
         {
@@ -790,11 +782,6 @@ internal static partial class TaxReturnHandlers
                 "expectedHash",
                 "filed-as-previewed",
                 new SuggestedCommand(Name<FileTaxReturn>(), "Simulate the filing again, check the return and file the new file."));
-
-    private static TypedError PersonRequired() => new(
-        TaxReturnErrors.PersonRequired,
-        "Only a signed-in person files or amends a tax return; an agent may prepare it by simulating the filing.",
-        rule: "file-by-person");
 
     private static bool IsReturnCode(string? code) => code is not null && ReturnCodePattern().IsMatch(code);
 

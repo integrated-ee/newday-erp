@@ -22,6 +22,7 @@ namespace NewDay.Modules.TaxReturns;
 [ContractName("vat.file-return")]
 [Label("en", "File tax return")]
 [Label("et", "Esita maksudeklaratsioon")]
+[RequiresSignedInPerson(TaxReturnErrors.PersonRequired, "file-by-person")]
 public sealed record FileTaxReturn(
     Guid CommandId,
     [Label("en", "Return"), Label("et", "Deklaratsioon")] string ReturnCode,
@@ -32,7 +33,8 @@ public sealed record FileTaxReturn(
 
 /// <summary>
 /// Files an amended return for a filed period (spec K23–K26, K53): the whole new declaration, computed now, with its
-/// difference against the last counting filing; nothing filed is edited. With no difference nothing is filed.
+/// difference against the last counting filing; nothing filed is edited. With no difference nothing is filed. Only a
+/// signed-in person amends.
 /// </summary>
 /// <param name="CommandId">The idempotency key.</param>
 /// <param name="ReturnCode">The return code.</param>
@@ -47,6 +49,7 @@ public sealed record FileTaxReturn(
 [ContractName("vat.amend-return")]
 [Label("en", "Amend tax return")]
 [Label("et", "Paranda maksudeklaratsiooni")]
+[RequiresSignedInPerson(TaxReturnErrors.PersonRequired, "file-by-person")]
 public sealed record AmendTaxReturn(
     Guid CommandId,
     [Label("en", "Return"), Label("et", "Deklaratsioon")] string ReturnCode,
@@ -251,7 +254,12 @@ public static partial class TaxReturnErrors
     [NextStep("et", "Vaata deklaratsiooni uuesti eelvaates ja esita see siis.")]
     public const string ReturnChanged = "vat.return-changed";
 
-    /// <summary>Only a signed-in person files or amends (rule <c>file-by-person</c>).</summary>
+    /// <summary>
+    /// Someone other than a person signed in now (an agent, a plugin, the system, a schedule's or a follow-up's run) files,
+    /// amends or sets the first period: the kernel's refusal of <c>vat.file-return</c>, <c>vat.amend-return</c> and
+    /// <c>vat.set-first-period</c> (<see cref="RequiresSignedInPersonAttribute"/>, #813). No field, rule
+    /// <c>file-by-person</c>, no args.
+    /// </summary>
     [Text("en", "Only a signed-in person can file or amend a tax return.")]
     [Text("et", "Maksudeklaratsiooni saab esitada või parandada ainult sisse loginud inimene.")]
     public const string PersonRequired = "vat.person-required";
