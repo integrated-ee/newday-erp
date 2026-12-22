@@ -20,6 +20,9 @@ public sealed class PluginFollowUpCommandTests
         new QualityToys(),
     ];
 
+    private static CreateSchedule Schedule => new(
+        Guid.NewGuid(), "s1", "Nightly", [new ScheduledStep("toy-version.save-card", JsonElement.Parse("""{"cardNo":"C1","text":"night"}"""))], new Recurrence("0 17 * * *", "Europe/Berlin"));
+
     private static WasmPluginModule Sends(string command, string input) => AnsweringPlugin.Module((
         new ExtensionHookDeclaration(ExtensionHookKind.SyncReactor, "toy.account-opened", "react"),
         $$"""{"commands":[{"command":"{{command}}","input":{{input.Replace("ID", Id, StringComparison.Ordinal)}}}]}"""));
@@ -30,12 +33,12 @@ public sealed class PluginFollowUpCommandTests
         using var plugin = Sends(command, input);
 
         var result = Scenario.For([.. Modules, plugin])
-            .GivenExecuted(new SaveVersionCard(Guid.NewGuid(), "C1", "first"), new SaveVersionCard(Guid.NewGuid(), "C1", "second"))
+            .GivenExecuted(new SaveVersionCard(Guid.NewGuid(), "C1", "first"), new SaveVersionCard(Guid.NewGuid(), "C1", "second"), Schedule)
             .When(new OpenAccount(Guid.NewGuid(), "A1", "Alice"))
             .ThenRefused(PluginErrorCodes.InvalidOutput);
 
         Assert.False(result.Executed.Committed);
-        Assert.Equal(2, result.Kernel.Audit.Count);
+        Assert.Equal(3, result.Kernel.Audit.Count);
         Assert.Equal(new VersionCard("second"), result.Kernel.State<VersionCard>(Card("C1")));
         Assert.Null(result.Kernel.State<ToyAccount>(Account("A1")));
         var error = Assert.Single(result.Executed.Errors);
