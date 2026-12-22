@@ -797,14 +797,15 @@ internal static class ProductionPostings
         var inventory = moved?.Lines.Select(l => l.InventoryLine(posting.DocumentNo, currency)).ToList() ?? [];
         var difference = -(entry.Sum(l => l.Amount.Amount) + inventory.Sum(l => l.Amount.Amount));
         IReadOnlyList<ProductionPostedLine> rowLines = negated;
+        // Without a standard line the difference is a take at what the stream holds (an average output's too, erratum E63):
+        // the requested lines' adjustment account, the order's WIP.
+        var ordersOwn = moved is { Lines.Count: > 0 } && moved.Lines.All(l => l.Standard is null);
         if (difference != 0m && moved is { Lines.Count: > 0 })
         {
             // The fixed take's value V differs from the posted X (an output reversal whose layer was taken): X − V belongs to
             // the order (review M4, erratum E18). It posts to WIP with the order's reference and is a cost line of the
             // order's reversal row, so the order's WIP still equals charged minus attributed.
-            // Without a standard line the difference is a take at what the stream holds (an average output's too, erratum
-            // E63): the requested lines' adjustment account, the order's WIP.
-            var account = moved.Lines.All(l => l.Standard is null) ? wip : moved.Lines[0].AdjustmentAccount;
+            var account = ordersOwn ? wip : moved.Lines[0].AdjustmentAccount;
             var toWip = account == wip;
             entry.Add(Line(account, difference, toWip ? reference : null, posting.DocumentNo, "difference", currency));
             if (toWip)
@@ -823,6 +824,8 @@ internal static class ProductionPostings
                 new ProductionMovementRow(order.No, version, ProductionMovementKind.Reversal, c.PostingDate, posting.DocumentNo, rowLines)
                 {
                     StockLines = refs,
+                    // What each output's units took, so its reversal difference is its own (#910).
+                    StockValues = posting.Kind == ProductionPostingKind.Output && ordersOwn ? [.. moved!.Lines.Select(l => -l.Value)] : [],
                     Reverses = posting.MovementVersion,
                     ReversedKind = posting.Kind,
                 })

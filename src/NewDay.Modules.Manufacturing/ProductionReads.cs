@@ -121,7 +121,7 @@ internal static class ProductionReads
 
     /// <summary>
     /// What an order's outputs took out of WIP (choice C14): the recognised value of actual-cost outputs, the standard
-    /// credit of standard outputs, the variances settled and the abnormal loss.
+    /// credit of standard outputs, the variances settled, the abnormal loss and the reversal difference that is booked.
     /// </summary>
     internal static decimal Attributed(ProductionCostState state, ProductionVarianceState? settlements) =>
         Attributed(state, settlements?.Settlements.SelectMany(s => s.Posted).Sum(v => v.Amount) ?? 0m);
@@ -130,7 +130,14 @@ internal static class ProductionReads
     internal static decimal Attributed(ProductionCostState state, decimal settled) =>
         state.Outputs.Where(o => !o.Frozen).Sum(o => o.StandardCredit is null ? o.Recognised : o.Posted)
         + state.AbnormalLoss
+        + state.ReversalDifferencePosted
         + settled;
+
+    /// <summary>
+    /// What the units taken by the order's output reversals cost beyond the values those outputs were posted at (#910), as of
+    /// its last batch: in WIP while the order is open, booked once it is closed.
+    /// </summary>
+    internal static decimal ReversalDifference(ProductionCostState? state) => state?.Outputs.Sum(o => o.ReversalDifference) ?? 0m;
 
     private static async Task<T?> GetAsync<T>(ReadScope scope, StreamId stream, CancellationToken ct)
         where T : class =>
@@ -197,7 +204,7 @@ internal static class ProductionReads
         var attributed = state is null ? 0m : Attributed(state, entry.Settled);
         var pending = await PendingAsync(scope, entry.OrderNo, state?.Position ?? 0, ct).ConfigureAwait(false);
         var item = entry.ItemNo.Length > 0 ? await ProductionOrderReads.ItemAsync(scope, items, entry.ItemNo, ct).ConfigureAwait(false) : null;
-        return new ProductionWipRow(entry.OrderNo, entry.OrderNo, entry.ItemNo, item?.Description, entry.Status, charged, attributed, charged - attributed, pending);
+        return new ProductionWipRow(entry.OrderNo, entry.OrderNo, entry.ItemNo, item?.Description, entry.Status, charged, attributed, charged - attributed, ReversalDifference(state), pending);
     }
 
     // ---- production.wip-reconciliation ----------------------------------------------------------------------------------
@@ -347,7 +354,8 @@ internal static class ProductionReads
 
     /// <summary>
     /// <c>production.unit-costs</c>: the output units of one order (<c>orderNo</c> required), with the output posting's
-    /// number and date, where each unit is now and the customer's name: O(outputs of the order).
+    /// number and date, where each unit is now and the customer's name: O(outputs of the order). A reversed output costs
+    /// nothing any more; the row of one that leaves a reversal difference says when it was reversed and how much (#910).
     /// </summary>
     private static async Task<QueryPage> UnitCostsAsync(ReadScope scope, QueryRequest request, CancellationToken ct)
     {
@@ -364,7 +372,7 @@ internal static class ProductionReads
 
         var documents = new Dictionary<long, ProductionMovementRow?>();
         var customers = new Dictionary<Guid, string?>();
-        foreach (var o in state.Outputs.Where(o => !o.Reversed))
+        foreach (var o in state.Outputs.Where(o => !o.Reversed || OutputReversals.HasDifference(o)))
         {
             if (!documents.TryGetValue(o.Version, out var movement))
             {
@@ -373,7 +381,7 @@ internal static class ProductionReads
             }
 
             var standard = o.StandardCredit?.Total;
-            var where = await WhereAsync(scope, o, ct).ConfigureAwait(false);
+            var where = o.Reversed ? default : await WhereAsync(scope, o, ct).ConfigureAwait(false);
             string? customerName = null;
             if (where.CustomerId is { } customer)
             {
@@ -395,13 +403,15 @@ internal static class ProductionReads
                 o.Lot,
                 o.Serial,
                 o.Quantity,
-                o.Direct.Total,
-                o.Shared.Total,
-                o.Attributed.Total,
+                o.Reversed ? 0m : o.Direct.Total,
+                o.Reversed ? 0m : o.Shared.Total,
+                o.Reversed ? 0m : o.Attributed.Total,
                 standard,
                 standard is { } s ? o.Attributed.Total - s : null,
                 standard is null ? null : o.Variances,
-                o.Recognised,
+                o.Reversed ? 0m : o.Recognised,
+                o.Reversed ? o.ReversalDifference : null,
+                o.ReversedOn,
                 where.OnHand,
                 where.ShipmentNo,
                 where.ShipmentNo is null ? null : OrderReadNames.SalesShipment,

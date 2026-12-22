@@ -3631,15 +3631,15 @@ with one part reversed (`production.reverse-posting` reverses a whole posting).
 ## Amendment: what a reversed output leaves on its order (#910)
 
 Decided by the decision lead, 22 Dec 2026 (the ruling is a comment on #910). The rules are in *Reversal difference*
-above;
-this section holds the scenarios. Left out: a reversed taking after a late cost (#911), which month an amount falls in
-when a worker was behind (#894), and an item whose movement and notice wait for each other (#889).
+above; this section holds the scenarios. MF366 to MF372 were added with the implementation. Left out: a reversed taking
+after a late cost (#911), which month an amount falls in when a worker was behind (#894), and an item whose movement and
+notice wait for each other (#889).
 
-**Givens of MF351 to MF358, and MF362 to MF365.** KIT (PRODUCTS, FIFO) is made of SCREW-F alone (GOODS, FIFO), 10 per kit, any
-number tolerated. 10,000 SCREW-F are bought on 1 Nov at 0.10. Late-cost rule 2 from 1 Nov. An order takes its screws on
-2 Nov. "Late 3.00" is a charge on the screws' receipt that adds 3.00 to every 100. In the tables, 1500 counts only what the
-orders took. 4000 is the issue's offset, 4059 the cost difference account. The outputs are dated 3, 5 and 7 Nov, the issue 4
-Nov, the reversal 6 Nov (8 Nov for MF355's second), the close 10 Nov.
+**Givens of MF351 to MF358, and MF362 to MF370 (not MF368 (b)); MF372 (a).** KIT (PRODUCTS, FIFO) is made of SCREW-F alone (GOODS,
+FIFO), 10 per kit, any number tolerated. 10,000 SCREW-F are bought on 1 Nov at 0.10. Late-cost rule 2 from 1 Nov. An order
+takes its screws on 2 Nov. "Late 3.00" is a charge on the screws' receipt that adds 3.00 to every 100. In the tables, 1500
+counts only what the orders took. 4000 is the issue's offset, 4059 the cost difference account. The outputs are dated 3, 5
+and 7 Nov, the issue 4 Nov, the reversal 6 Nov (8 Nov for MF355's second), the close 10 Nov.
 
 | # | Given | When | Then |
 | --- | --- | --- | --- |
@@ -3658,6 +3658,13 @@ Nov, the reversal 6 Nov (8 Nov for MF355's second), the close 10 Nov.
 | MF363 | A database the code before #910 wrote: MO-1 is MF356's order, closed and at rest with 1530 14.00; MO-2 is MF351's at SHOP, still going round | The workers; then late 3.00 | MO-2 comes to rest with MF351's values. With the late cost, MO-1's next batch gives it 1530 13.00 and 4059 4.00, and MO-2 has 4059 8.00 |
 | MF364 | Any history of two orders of one kit: outputs, issues, reversals from either order's kits, transfers there and back, shipments and their reversals, bought kits, late costs, closes and reopens (a property, on both kernels) | The workers | After every step they are at rest within 10 rounds, 2 more for each transfer, reversed shipment and reversed output so far; a round delivers everything committed so far to both. With both orders closed: every entry sums to zero, stock accounts equal their layers, 1520 is 0.00, 4059 is per order what its reversals' units cost less X, or 0.00 with no good output, and a second run commits nothing. A production worker that was behind ends with the same balances (without reversed shipments, #911) |
 | MF365 | PostgreSQL, both workers running as hosted services | MF355's two orders at PLANT and MF351's at SHOP are posted and closed | They come to rest: 1500 −36.00, 1520 0.00, 1530 0.00, 4000 18.00, 4059 MO-1 11.00, MO-2 2.00, MO-3 5.00 |
+| MF366 | MF356's order with 10 out, closed on 10 Nov (4059 4.00). December 2027 is the last month with a period and takes `cost.adjust` only | Freight of 4.00 on the bought kits, dated 20 Dec 2027; then January 2028 is opened | First the 4.00 waits on the order: 1520 4.00, 4059 4.00; `production.adjust-cost` is refused `period.not-open` (field `orderNo`, `date` 2027-12-20, suggestion `period.open`). Once January is open: 1520 0.00, and 4.00 more on 4059, dated 1 Jan 2028 |
+| MF367 | MF351, MF352 and MF356 up to the reversal, neither worker run | All that was still to come is put out (1, 4 and 10 kits); the workers run before the close, or only after it | The output is posted at 5.00, 4.00 and 10.00: what the reversal's units cost is not in it. In the end the same as with the workers running all along: while open 1520 0.00, 0.00 and 4.00; closed 1520 0.00, and 4059 0.00, 0.00 and 4.00. A second run posts nothing |
+| MF368 | (a) MF360 (b), with the 4 kits issued too and 4 bought at 2.00. (b) MF361's order puts out SOLVENT 40 (80.00) and THINNER 40 (110.00) in one posting; both are issued, and 40 of each are received at 5.00 | The posting is reversed. In (a) then freight of 4.00 on the bought kits, all put out again, and closed | Each output has its own difference. (a) KIT 4.80 and DUST 2.00; with the freight KIT 8.80. The new KIT and DUST cost 5.00 each. Closed: 1520 0.00, 4059 10.80 in one line, and explain names both outputs. (b) THINNER's 90.00 is reversal difference; SOLVENT's 120.00 stays in the shared cost (rule 10); 1520 400.00 |
+| MF369 | (a) MF352 closed; late 3.00 dated 5 Dec; reopened on 12 Dec. (b) MF356 closed; the bought kits are invoiced at 1.00 instead of 2.00 on 5 Dec | `explain` of each 4059 line | Each names the reversed posting and its posted 4.00. (a) 2.67 on 10 Nov: the units cost 6.67. 2.00 on 5 Dec: they cost 8.67, booked before 2.67. −4.67 on 12 Dec: they cost 8.67, booked before 4.67. (b) −4.00 on 5 Dec: they cost 4.00, booked before 4.00 |
+| MF370 | A database the code before #910 wrote, at rest. MO-1 is MF368 (a), closed: its difference is in the new kits, 15.80. MO-2 is MF356's order at SHOP with 10 out and open: they stand at 14.00 | The workers; MO-2 is closed on 12 Nov; then late 3.00 | Nothing changes before an order's next batch. The close: MO-2 has 1530 10.00 and 4059 4.00. The late cost: MO-1 has KIT 8.00, DUST 5.00 and 4059 10.80, MO-2 1530 13.00. The code before #910 posted the difference of a reversal as one amount, so the 10.80 is shown on KIT, the posting's first output |
+| MF371 | MF361's order, which put out only THINNER 40 (95.00) and had it reversed from units that cost 200.00 | Closed; December is settled; then settled with `useFixedValues` | Everything is abnormal loss: 4440 295.00 (190.00 + 105.00), 1520 and 4059 0.00. With fixed values nothing is posted: the difference is not in the shared cost whose rest that books |
+| MF372 | Rows the code before #910 wrote. (a) MF368 (a)'s and (b)'s reversal, posted before and costed after. (b) MF361's order, costed before December is settled | The workers; in (a) then the freight, all put out and closed | (a) KIT, the posting's first output, shows the whole 6.80, then 10.80; the rest is as in MF368. With SOLVENT first, all 210.00 is THINNER's, for a cycle output has none. (b) MF361's values: SOLVENT and THINNER cost the same, 4059 105.00 |
 
 ## Errata (implementer, #597)
 

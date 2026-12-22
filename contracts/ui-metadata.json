@@ -1,5 +1,5 @@
 {
-  "version": "sha256:ed1016bc8209d265",
+  "version": "sha256:4bec9f7e66c623c1",
   "languages": [
     "en",
     "et"
@@ -75804,6 +75804,76 @@
             "x-labels": {
               "en": "Dependants"
             }
+          },
+          "reversalDifference": {
+            "title": "Reversal difference",
+            "type": "number",
+            "x-labels": {
+              "en": "Reversal difference"
+            }
+          },
+          "reversalDifferencePosted": {
+            "title": "Reversal difference posted",
+            "type": "number",
+            "x-labels": {
+              "en": "Reversal difference posted"
+            }
+          },
+          "reversals": {
+            "title": "Reversals",
+            "type": "array",
+            "items": {
+              "type": "object",
+              "properties": {
+                "documentNo": {
+                  "title": "Document no",
+                  "type": "string",
+                  "x-labels": {
+                    "en": "Document no"
+                  }
+                },
+                "itemNo": {
+                  "title": "Item no",
+                  "type": "string",
+                  "x-labels": {
+                    "en": "Item no"
+                  }
+                },
+                "reversedOn": {
+                  "title": "Reversed on",
+                  "type": "string",
+                  "format": "date",
+                  "x-labels": {
+                    "en": "Reversed on"
+                  }
+                },
+                "posted": {
+                  "title": "Posted",
+                  "type": "number",
+                  "x-labels": {
+                    "en": "Posted"
+                  }
+                },
+                "actual": {
+                  "title": "Actual",
+                  "type": "number",
+                  "x-labels": {
+                    "en": "Actual"
+                  }
+                }
+              },
+              "required": [
+                "documentNo",
+                "itemNo",
+                "reversedOn",
+                "posted",
+                "actual"
+              ],
+              "additionalProperties": false
+            },
+            "x-labels": {
+              "en": "Reversals"
+            }
           }
         },
         "required": [
@@ -76559,6 +76629,13 @@
                       "x-labels": {
                         "en": "Cycle"
                       }
+                    },
+                    "reversalDifference": {
+                      "title": "Reversal difference",
+                      "type": "number",
+                      "x-labels": {
+                        "en": "Reversal difference"
+                      }
                     }
                   },
                   "required": [
@@ -76957,6 +77034,16 @@
                       },
                       "x-labels": {
                         "en": "Deltas"
+                      }
+                    },
+                    "reverses": {
+                      "title": "Reverses",
+                      "type": [
+                        "string",
+                        "null"
+                      ],
+                      "x-labels": {
+                        "en": "Reverses"
                       }
                     }
                   },
@@ -77623,6 +77710,13 @@
                 },
                 "x-labels": {
                   "en": "Progresses"
+                }
+              },
+              "reversalDifferencePosted": {
+                "title": "Reversal difference posted",
+                "type": "number",
+                "x-labels": {
+                  "en": "Reversal difference posted"
                 }
               }
             },
@@ -78870,6 +78964,13 @@
                       "x-labels": {
                         "en": "Cycle"
                       }
+                    },
+                    "reversalDifference": {
+                      "title": "Reversal difference",
+                      "type": "number",
+                      "x-labels": {
+                        "en": "Reversal difference"
+                      }
                     }
                   },
                   "required": [
@@ -79268,6 +79369,16 @@
                       "title": "Deltas",
                       "x-labels": {
                         "en": "Deltas"
+                      }
+                    },
+                    "reverses": {
+                      "title": "Reverses",
+                      "type": [
+                        "string",
+                        "null"
+                      ],
+                      "x-labels": {
+                        "en": "Reverses"
                       }
                     }
                   },
@@ -113654,6 +113765,24 @@
           }
         },
         {
+          "name": "reversalDifference",
+          "type": "money",
+          "required": false,
+          "label": {
+            "en": "Reversal difference",
+            "et": "Tühistamise kuluvahe"
+          }
+        },
+        {
+          "name": "reversedOn",
+          "type": "date",
+          "required": false,
+          "label": {
+            "en": "Reversed on",
+            "et": "Tühistatud kuupäeval"
+          }
+        },
+        {
           "name": "onHand",
           "type": "boolean",
           "required": true,
@@ -113828,6 +113957,15 @@
           "label": {
             "en": "Work in progress",
             "et": "Lõpetamata toodang"
+          }
+        },
+        {
+          "name": "reversalDifference",
+          "type": "money",
+          "required": true,
+          "label": {
+            "en": "Reversal difference",
+            "et": "Tühistamise kuluvahe"
           }
         },
         {
@@ -136157,6 +136295,15 @@
           }
         },
         {
+          "name": "reversalDifference",
+          "type": "money",
+          "required": true,
+          "label": {
+            "en": "Reversal difference",
+            "et": "Tühistamise kuluvahe"
+          }
+        },
+        {
           "name": "unsettledVariance",
           "type": "money",
           "required": false,
@@ -149867,6 +150014,34 @@
         "label": {
           "en": "Document line",
           "et": "Dokumendi rida"
+        },
+        "kind": "amount"
+      },
+      "production.reversal-difference-before": {
+        "label": {
+          "en": "Booked before",
+          "et": "Varem konteeritud"
+        },
+        "kind": "amount"
+      },
+      "production.reversed-output": {
+        "label": {
+          "en": "Reversed output",
+          "et": "Tühistatud toodang"
+        },
+        "kind": "text"
+      },
+      "production.reversed-output-cost": {
+        "label": {
+          "en": "Cost of the units the reversal took",
+          "et": "Tühistamisel võetud ühikute kulu"
+        },
+        "kind": "amount"
+      },
+      "production.reversed-output-posted": {
+        "label": {
+          "en": "Posted value",
+          "et": "Konteeritud väärtus"
         },
         "kind": "amount"
       },
