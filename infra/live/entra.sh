@@ -93,16 +93,21 @@ if [ -z "$app_id" ]; then
 fi
 
 # A registration made before a claim was wanted (auth_time, #813) gets the wanted ID token claims it lacks.
-# Its other ID token claims stay, and so do its access and SAML token claims; nothing is written when no
-# claim is missing, so a second run changes nothing.
+# The update replaces all its optional claims, so the ones it has are sent back as they are (ID, access and
+# SAML token claims, with any properties set on them) and the missing ones are added after them. Nothing is
+# written when no claim is missing, so a second run changes nothing.
 have="$(az ad app show --id "$app_id" --query "optionalClaims.idToken[].name" -o tsv | tr -d '\r')"
 missing=""
 for c in $wanted; do grep -qxF "$c" <<< "$have" || missing="$missing $c"; done
 if [ -n "$missing" ]; then
-  access="$(az ad app show --id "$app_id" --query 'optionalClaims.accessToken || `[]`' -o json)"
-  saml="$(az ad app show --id "$app_id" --query 'optionalClaims.saml2Token || `[]`' -o json)"
+  ids="$(az ad app show --id "$app_id" --query 'optionalClaims.idToken || `[]`' -o json | tr -d '\r')"
+  access="$(az ad app show --id "$app_id" --query 'optionalClaims.accessToken || `[]`' -o json | tr -d '\r')"
+  saml="$(az ad app show --id "$app_id" --query 'optionalClaims.saml2Token || `[]`' -o json | tr -d '\r')"
   # shellcheck disable=SC2086  # the names are single words
-  printf '{ "idToken": %s, "accessToken": %s, "saml2Token": %s }\n' "$(id_claims $have $missing)" "$access" "$saml" > "$work/claims-update.json"
+  added="$(id_claims $missing)"
+  # The list it has without its closing bracket, then the added claims without their opening one.
+  if [ -n "$have" ]; then ids="${ids%]*}, ${added#\[}"; else ids="$added"; fi
+  printf '{ "idToken": %s, "accessToken": %s, "saml2Token": %s }\n' "$ids" "$access" "$saml" > "$work/claims-update.json"
   az ad app update --id "$app_id" --optional-claims @"$work/claims-update.json" -o none
   have="$(az ad app show --id "$app_id" --query "optionalClaims.idToken[].name" -o tsv | tr -d '\r')"
   for c in $wanted; do
