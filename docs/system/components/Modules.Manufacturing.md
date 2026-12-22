@@ -150,8 +150,9 @@ What is built of increment M2 (spec [manufacturing](../../specs/manufacturing.md
   opposites, output out as `fixed`; an output whose serial has left stock is refused `stock.insufficient` on
   `documentNo` with arg `serial`; when the fixed take's value V differs from the posted X, the difference X − V posts
   to WIP with the order's reference and is an extra cost line, no item and no output, on the reversal's movement row,
-  so the order's WIP stays charged minus attributed: review M4, spec erratum E18; the row also says what each stock line
-  took, `StockValues`, #910). The posting record keeps its non-inventory journal lines as `ProductionEntryLine`s
+  so the order's WIP stays charged minus attributed: review M4, spec erratum E18; it is decided per line: a standard
+  item's line differs only by its own rounding, which goes to the item's adjustment account (MF374); the row also says what
+  each stock line took, `StockValues`, #910). The posting record keeps its non-inventory journal lines as `ProductionEntryLine`s
   (account, amount, dimensions, description, cost object) so the reversal negates them exactly. Each posting appends `production.posted` to the order stream, saves the posting
   record and the next **production movement row** (`production-movement/{company}:{order}:{version}`) and its
   `production-pending` row (no reader since #809, ADR 0046). It writes no production row that another order's posting writes,
@@ -786,7 +787,7 @@ Consumption's reservation draw-down follows erratum E67 (Reservations, above).
     lot), pickers `item` and `location`.
   - Record `production-order` (`ProductionOrderView`): header, components (expected, consumed, reserved, shortage,
     open), operations, outputs (`produced`), inputs, cost by element, WIP, abnormal loss and reversal difference (the web app
-    writes *Booked when the order is closed* under the last one while the order is open), the posting documents and `[Warnings]`
+    says under the last one when it is not booked yet), the posting documents and `[Warnings]`
     `reservation.short` per short line (its next step is *Reserve material*, `production.reserve`, opened with the
     order filled in). Its actions follow the status and the hidden flags: *Change* and *Change lines*, *Release*,
     *Cancel order*, *Post consumption* (open lines prefilled), *Post time*, *Report progress*, *Post output*, *Reserve

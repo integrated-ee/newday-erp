@@ -13,8 +13,8 @@ namespace NewDay.Modules.Manufacturing.Tests.ReversedOutput;
 
 /// <summary>
 /// #910 beyond the ruling's examples: no period that takes the entry (MF366), the next output posted before the workers ran
-/// (MF367), one posting of several outputs (MF368), explain when a line books only a change (MF369), and a cycle order closed
-/// with no good output (MF371).
+/// (MF367), one posting of several outputs (MF368), explain when a line books only a change (MF369), a cycle order closed with
+/// no good output (MF371), and a posting with standard and other outputs (MF374).
 /// </summary>
 public sealed class ReversedOutputCostingTests
 {
@@ -305,6 +305,82 @@ public sealed class ReversedOutputCostingTests
 
         void AssertAllIsLost() =>
             Assert.Equal((0.00m, 190.00m + 105.00m, 0.00m), (WipOf(h.Kernel, order), ByOrder(h.Kernel, AbnormalLoss, order), ByOrder(h.Kernel, CostDifference, order)));
+    }
+
+    // --- MF374 --------------------------------------------------------------------------------------------------------------
+
+    [Fact]
+    public async Task MF374_a_standard_by_product_in_the_same_posting_keeps_only_its_own_rounding()
+    {
+        // [SCENARIO] MF374 (a): example C with NUT, a standard item of 0.333333, as by-product at that value. MP-2 puts out 4 kits
+        // (3.47) and 4 nuts (1.33); the kits are issued, 4 are bought for 8.00, and 1 nut is received. The reversal takes 4 of the 5
+        // nuts at 1.67 − 0.33 = 1.34: the cent is NUT's own and goes to 4000. What the kits cost more, 8.00 − 3.47, is the order's.
+        var h = Harness(
+            CoBom(K, "V3", Nov(2), [Line(ScrewF, 10m).WithAbnormalTolerance(10000m)], [new BomOutput(K, 1m), new BomOutput(Nut, 1m, BomOutputRole.ByProduct, FixedValue: 0.333333m)], new BomAllocation(AllocationMethod.Physical)),
+            Certify(K, "V3"));
+        var order = OrderNo(h.Run(CoOrder(K, 10m, Nov(2))));
+        h.Run(Release(order, Nov(2)));
+        h.Run(Consume(order, Nov(2), Comp(1, 100m)));
+        var both = PostingNo(h.Run(OutputLines(order, Nov(3), OutLine(1, 4m), OutLine(2, 4m))));
+        h.Run(IssueKits(Nov(4), 4m));
+        BuyKits(h, Nov(5), 4m, 2.00m);
+        h.Run(StockIn(Nov(5), Plant, RLine(Nut, 1m, null)));
+
+        h.RunSimulated(ReversePosting(both, Nov(6)));
+
+        Assert.Equal(new Balances(-10.00m + 0.33m, 10.00m + 4.53m, 0.00m, 3.47m - 0.34m + 0.01m, 0.00m), Of(h));
+        var cost = CostOf(h.Kernel, order)!;
+        Assert.Equal((4.53m, 0.00m), (Reversed(cost, K).ReversalDifference, Reversed(cost, Nut).ReversalDifference));
+        await AssertAtRestAsync(h);
+
+        h.Run(StockOut(Nov(7), Plant, ILine(Nut, 1m)));
+        h.Run(OutputLines(order, Nov(7), OutLine(1, 10m), OutLine(2, 10m)));
+        h.Run(CloseOrder(order, Nov(10)));
+
+        Assert.Equal(new Balances(-10.00m + 3.33m, 0.00m, 6.67m, 3.47m, 4.53m), Of(h));
+        Assert.Equal(4.53m, ByOrder(h.Kernel, CostDifference, order));
+        await AssertAtRestAsync(h);
+        AssertASecondRunPostsNothing(h);
+    }
+
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task MF374_in_a_standard_order_a_by_products_difference_is_variance_however_it_was_posted(bool together)
+    {
+        // [SCENARIO] MF374 (b, rule 9): MF130's order, 3,215.00, puts out its five grades at standard and BARK (FIFO) at 20.00, in one
+        // posting or BARK in one of its own. The BARK is issued, 1 t is received at 25.00, and the reversal takes that. Its 5.00 are
+        // the order's: work in progress, and variance at the close. Nothing goes to 4000 or 4059.
+        var h = TimberHarness(new TimberBom(GradesMethod: CostingMethod.Standard));
+        Timber(h, throughStep: 1);
+        var order = OrderNo(h.Run(CoOrder(GradeA, 1m, Nov(2))));
+        h.Run(Release(order, Nov(2)));
+        h.Run(Consume(order, Nov(3), Comp(1, 10m, lot: "M-1")));
+        h.Run(Time(order, Nov(4), Op(10, 5m)));
+        var bark = OutLine(6, 1.0m);
+        ProductionOutputLine[][] postings = together ? [[.. GradeLines(1), bark]] : [[bark], GradeLines(1)];
+        var posted = postings.Select(lines => PostingNo(h.Run(OutputLines(order, Nov(5), lines)))).ToArray();
+        h.Run(StockOut(Nov(6), Plant, ILine(Bark, 1.0m)));
+        h.Run(StockIn(Nov(7), Plant, RLine(Bark, 1.0m, 25.00m)));
+        var adjustment = Balance(h.Kernel, Adjustment);
+
+        foreach (var posting in posted)
+        {
+            h.RunSimulated(ReversePosting(posting, Nov(8)));
+        }
+
+        Assert.Equal((3215.00m + 5.00m, adjustment), (WipOf(h.Kernel, order), Balance(h.Kernel, Adjustment)));
+
+        h.Run(OutputLines(order, Nov(9), [.. GradeLines(2), bark]));
+        h.Run(CloseOrder(order, Nov(10)));
+
+        Assert.Equal((0.00m, adjustment, 5.00m), (WipOf(h.Kernel, order), Balance(h.Kernel, Adjustment), Balance(h.Kernel, MaterialCost)));
+        Assert.DoesNotContain(PrimaryLines(h.Kernel), l => l.Account == CostDifference);
+        Assert.All(await All<WipReconciliationRow>(h.Kernel, ProductionReadNames.WipReconciliation), r => Assert.Equal(0m, r.Difference));
+        EveryEntryBalances(h.Kernel);
+        EveryInboxIsCaughtUp(h.Kernel);
+
+        static ProductionOutputLine[] GradeLines(int lot) => [.. Grades.Select((g, i) => OutLine(i + 1, GradeQuantities[i], $"{g}-{lot}"))];
     }
 
     /// <summary>The facts of the one line on the cost difference account that posted <paramref name="amount"/> on <paramref name="date"/>.</summary>

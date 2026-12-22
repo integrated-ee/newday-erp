@@ -892,8 +892,9 @@ public sealed record ProductionMovementRow(string OrderNo, long Version, Product
     public IReadOnlyList<StockLineRef?> StockLines { get; init; } = [];
 
     /// <summary>
-    /// The value each stock line of an output reversal took out of stock, per posted line, when the order's WIP carries what
-    /// they differ by from the reversed lines (erratum E18); empty otherwise and on rows written before #910.
+    /// What each stock line of an output reversal took out of stock, per posted line, as far as the order's WIP carries it
+    /// (erratum E18): a standard item's line has the reversed value, for its rounding is not the order's. Empty on other rows
+    /// and on those written before #910.
     /// </summary>
     public IReadOnlyList<decimal> StockValues { get; init; } = [];
 
