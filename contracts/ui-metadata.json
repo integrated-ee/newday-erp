@@ -1,5 +1,5 @@
 {
-  "version": "sha256:ef15b2d3c3230e31",
+  "version": "sha256:b1dc0ad7e6842f69",
   "languages": [
     "en",
     "et"
@@ -136046,11 +136046,23 @@
       "annual-report.account-unmapped": {
         "message": {
           "en": "Account {account} {name} has {amount:amount} in the {column} year but feeds no line.",
-          "et": "Kontol {account} {name} on {column} aastal {amount:amount}, kuid see ei lähe ühelegi reale."
+          "et": "Kontol {account} {name} on {column} {amount:amount}, kuid see ei lähe ühelegi reale."
         },
         "nextStep": {
           "en": "Map the account to a line.",
           "et": "Suuna konto reale."
+        },
+        "args": {
+          "column": {
+            "current": {
+              "en": "current",
+              "et": "aruandeaastal"
+            },
+            "prior": {
+              "en": "prior",
+              "et": "eelmisel aastal"
+            }
+          }
         }
       },
       "annual-report.amount-precision": {
@@ -136066,11 +136078,23 @@
       "annual-report.check-failed": {
         "message": {
           "en": "Check {check} fails in the {column} year: {left:amount} and {right:amount} differ by {difference:amount}.",
-          "et": "Kontroll {check} ei klapi {column} aastal: {left:amount} ja {right:amount} erinevad {difference:amount} võrra."
+          "et": "Kontroll {check} ei klapi {column}: {left:amount} ja {right:amount} erinevad {difference:amount} võrra."
         },
         "nextStep": {
           "en": "Check the mapping and the entered comparatives.",
           "et": "Kontrolli vastavusi ja sisestatud võrdlusandmeid."
+        },
+        "args": {
+          "column": {
+            "current": {
+              "en": "current",
+              "et": "aruandeaastal"
+            },
+            "prior": {
+              "en": "prior",
+              "et": "eelmisel aastal"
+            }
+          }
         }
       },
       "annual-report.comparatives-duplicate-line": {
@@ -136163,6 +136187,26 @@
           "et": "Paigalda lokaliseering, mis majandusaasta aruande vormi pakub."
         }
       },
+      "annual-report.formula-circular": {
+        "message": {
+          "en": "Report form {definition}: the totals refer to each other in a circle through line {line}.",
+          "et": "Aruande vormi {definition} kokkuvõtteread viitavad üksteisele ringiga läbi rea {line}."
+        },
+        "nextStep": {
+          "en": "Report it to the maker of the localization that offers the report form.",
+          "et": "Teata sellest aruande vormi pakkuva lokaliseeringu tegijale."
+        }
+      },
+      "annual-report.formula-invalid": {
+        "message": {
+          "en": "Report form {definition}: line {line} has a formula the annual report cannot use: {formula}",
+          "et": "Aruande vormi {definition} real {line} on valem, mida majandusaasta aruanne ei toeta: {formula}"
+        },
+        "nextStep": {
+          "en": "Report it to the maker of the localization that offers the report form.",
+          "et": "Teata sellest aruande vormi pakkuva lokaliseeringu tegijale."
+        }
+      },
       "annual-report.line-unknown": {
         "message": {
           "en": "{line} is not a line of {definition} that accounts can feed.",
@@ -136211,6 +136255,30 @@
         "nextStep": {
           "en": "Map the account to a line of the right statement.",
           "et": "Suuna konto õige aruande reale."
+        },
+        "args": {
+          "category": {
+            "asset": {
+              "en": "asset",
+              "et": "vara"
+            },
+            "equity": {
+              "en": "equity",
+              "et": "omakapital"
+            },
+            "expense": {
+              "en": "expense",
+              "et": "kulu"
+            },
+            "income": {
+              "en": "income",
+              "et": "tulu"
+            },
+            "liability": {
+              "en": "liability",
+              "et": "kohustis"
+            }
+          }
         }
       },
       "annual-report.no-comparatives": {

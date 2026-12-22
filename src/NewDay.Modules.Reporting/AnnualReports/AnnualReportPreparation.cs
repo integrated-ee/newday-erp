@@ -14,7 +14,7 @@ namespace NewDay.Modules.Reporting;
 /// <param name="Rows">The company's mapping rows.</param>
 /// <param name="Format">The format of the version, or null when no installed module writes it.</param>
 /// <param name="Filer">The company.</param>
-/// <param name="Refusal">Why there is no report, or null.</param>
+/// <param name="Refusals">Why there is no report; empty when there is one.</param>
 internal sealed record AnnualReportSetup(
     AnnualReportDefinition? Version,
     AnnualReportYear Year,
@@ -23,7 +23,7 @@ internal sealed record AnnualReportSetup(
     IReadOnlyList<AnnualReportMappingRow> Rows,
     IAnnualReportFormat? Format,
     AnnualReportFiler Filer,
-    TypedError? Refusal);
+    IReadOnlyList<TypedError> Refusals);
 
 /// <summary>
 /// The steps the preview (<see cref="AnnualReportReader"/>) and the handler of <c>annual-report.record-filing</c> share, so
@@ -40,8 +40,8 @@ internal static class AnnualReportPreparation
     /// <param name="toFile">True to refuse a year that has not ended on <paramref name="on"/> (decision 12); a preview only warns.</param>
     public static AnnualReportSetup Load(IReadContext reads, CompanyId company, string? definition, DateOnly fiscalYearStart, DateOnly on, bool toFile = false)
     {
-        AnnualReportSetup Refused(TypedError error) => new(
-            null, new AnnualReportYear(fiscalYearStart, fiscalYearStart), null, null, [], null, new AnnualReportFiler(string.Empty, null, string.Empty), error);
+        AnnualReportSetup Refused(params IReadOnlyList<TypedError> errors) => new(
+            null, new AnnualReportYear(fiscalYearStart, fiscalYearStart), null, null, [], null, new AnnualReportFiler(string.Empty, null, string.Empty), errors);
 
         var offered = Offered(reads, company);
         var code = definition ?? string.Empty;
@@ -71,6 +71,12 @@ internal static class AnnualReportPreparation
                 args: ErrorArgs.Of(("definition", code), ("on", ErrorArgs.Date(on)), ("first", ErrorArgs.Date(versions[0].ValidFrom)))));
         }
 
+        // A form whose totals the server or the browser cannot compute gives no report at all (decision 2).
+        if (AnnualReportDefinitionCheck.Check(version) is { Count: > 0 } unusable)
+        {
+            return Refused(unusable);
+        }
+
         var entered = reads.Get<AnnualReportComparativesState>(AnnualReportStreams.Comparatives(company, code, fiscalYearStart));
         var priorBooks = FiscalYears.Containing(reads, company, fiscalYearStart.AddDays(-1));
         var rows = reads.Get<AnnualReportMappingState>(AnnualReportStreams.Mapping(company, code))?.Rows ?? [];
@@ -89,7 +95,7 @@ internal static class AnnualReportPreparation
             rows,
             format,
             filer,
-            null);
+            []);
     }
 
     /// <summary>What the definitions slot offers the company for its country.</summary>

@@ -158,8 +158,17 @@ core computes and writes nothing country-specific.
   the command computes on the same books, and a posting in between that changes the file refuses the filing.
 - **Filings** (`AnnualReportFilings`): the handler, the fold of the year's stream, the list's summaries and the record
   read `annual-report-year` (`GET /records/annual-report-year/{definition}:{yyyy-MM-dd}`: every filing with its file as
-  filed; history on). The newest filing is the one with the latest filing date; on the same date the definition's code
-  and the number decide.
+  filed; history on). Within a definition the newest filing is the one with the highest
+  number, also when it was recorded with an earlier date than the one before; the filing dates (then the code) only order
+  the definitions of a year among themselves.
+- **Definition check** (`AnnualReportDefinitionCheck.Check`, pure, run on the version in force by the preparation, so by
+  the read, the file and the filing): each total whose formula divides, uses a function other than `sum`, does not parse or
+  names a line its statement does not have is `annual-report.formula-invalid`, and each total that needs itself is
+  `annual-report.formula-circular` (field `statements[i].lines[j].formula`, args `definition`, `line`, `formula`). Any of
+  them gives no report. `AnnualReportDefinitionTests` (architecture tests) runs it over every definition the distribution
+  offers.
+- **Texts**: the messages name the column and the account's category as arguments with fixed values; their words per
+  language are `[ArgText]` on the error code, so every screen shows "aruandeaastal" and not "current".
 - **Errors** `annual-report.format-unavailable` (no installed module writes the definition's format) and
   `annual-report.format-invalid` (the format built an XBRL instance `XbrlInstanceWriter.Check` refuses: reserved or
   duplicate namespace prefix, undeclared prefix, unknown context, an amount with more than two decimals; or it answered neither a file nor an error; the read

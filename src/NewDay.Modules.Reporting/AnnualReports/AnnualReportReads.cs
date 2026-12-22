@@ -417,7 +417,7 @@ public sealed class AnnualReportReader(ReadScope scope, TimeProvider? time = nul
             ReadContext,
             reads => (Setup: AnnualReportPreparation.Load(reads, company, definition, fiscalYearStart, on), Status: LedgerStatus(reads, company, fiscalYearStart)),
             cancellationToken).ConfigureAwait(false);
-        return loaded.Setup.Refusal is { } refusal ? throw new AnnualReportReadException([refusal]) : loaded;
+        return loaded.Setup.Refusals is { Count: > 0 } refusals ? throw new AnnualReportReadException(refusals) : loaded;
     }
 
     /// <summary>The year's state in the ledger (decision 12): open when it was never closed; null without the ledger module.</summary>

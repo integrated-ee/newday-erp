@@ -58,6 +58,45 @@ public sealed class NextStepAttribute : Attribute
     public string Text { get; }
 }
 
+/// <summary>
+/// The words a person reads for one fixed value of an error's argument, in one language, on the error code's constant:
+/// <c>[ArgText("column", "prior", "et", "eelmisel aastal")]</c>. The argument itself stays the invariant value
+/// (<see cref="TypedError.Args"/>); the message and next step show the words where they name it as <c>{column}</c>, in the
+/// form the sentence needs. A value without words is shown as it is.
+/// </summary>
+[AttributeUsage(AttributeTargets.Field, AllowMultiple = true, Inherited = false)]
+public sealed class ArgTextAttribute : Attribute
+{
+    /// <summary>Declares a value's words in one language.</summary>
+    /// <param name="arg">The argument's name.</param>
+    /// <param name="value">The argument's invariant value.</param>
+    /// <param name="language">An ISO 639 language code.</param>
+    /// <param name="text">The words.</param>
+    /// <exception cref="ArgumentException">A blank argument, value or text, or a malformed language code.</exception>
+    public ArgTextAttribute(string arg, string value, string language, string text)
+    {
+        ArgumentException.ThrowIfNullOrWhiteSpace(arg);
+        ArgumentException.ThrowIfNullOrWhiteSpace(value);
+        ArgumentException.ThrowIfNullOrWhiteSpace(text);
+        Arg = arg;
+        Value = value;
+        Language = ContractText.CheckLanguage(language);
+        Text = text;
+    }
+
+    /// <summary>The argument's name.</summary>
+    public string Arg { get; }
+
+    /// <summary>The value.</summary>
+    public string Value { get; }
+
+    /// <summary>The language code.</summary>
+    public string Language { get; }
+
+    /// <summary>The words.</summary>
+    public string Text { get; }
+}
+
 /// <summary>How a screen shows the invariant value of an explain fact.</summary>
 public enum FactKind
 {

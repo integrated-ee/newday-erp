@@ -695,6 +695,26 @@ social tax 1320.00 (4210 / 2420), all paid but December's taxes 1100.00 (2420/24
 | Q11 | **Coverage: where the design doc departs.** The design doc blocks *activation* of a statutory statement until every account is mapped and raises a queue item ("map account 4120 to statement lines") for a new account. Here the definition is never activated by the company; coverage is checked at read time (decision 10) and only for accounts with amounts, and no queue item is raised. | Keep the read-time check for these increments (it is what blocks the file, and a zero account needs no mapping). Add the queue item later as a reactor on `account.created` if Villem wants it. A departure from the design doc, so listed here for Villem — **Decided (Villem, 14 Dec 2026): accepted; design doc updated.** |
 | Q12 | **Comparatives: where the design doc departs.** The design doc brings the prior year in through migration ("comparative balances for the prior year", imported as comparative balances, not postings). Here a person or agent types the prior year's figures per statement line (decision 9). | Keep the entered record: there is no migration import of comparative balances yet, and per-line figures from last year's filed report are exactly what the comparatives must show. A comparative-balance import, when built, can fill the record. A departure from the design doc, so listed here for Villem — **Decided (Villem, 14 Dec 2026): accepted; design doc updated.** |
 
+## Errata, 22 Dec 2026 (review of increment C)
+
+- **Reads.** A filing in `list_annual_reports` also has its `definition`; the latest filing of a definition is the one
+  with the highest number, whatever its date. The preview's `Total` lines have their `formula`, and the preview has the
+  version's `checks` (code, left, right), from which the browser computes AR64.
+- **`annual-report.format-invalid`** is also the answer when the format gives neither a file nor an error (`reason`).
+- **A definition whose totals cannot be computed gives no report** (decision 2), in the read, the file and the filing.
+  Field `statements[i].lines[j].formula`, args `definition`, `line`, `formula`, no suggestion:
+  `annual-report.formula-invalid` (rule `formula-valid`): division, a function other than `sum`, text that is no formula, or
+  a line the statement does not have; `annual-report.formula-circular` (rule `formula-acyclic`): a total that needs itself.
+  Every shipped definition passes.
+- **AR62.** The page hashes the bytes it downloads. When they are not the file of the report shown, it saves nothing,
+  says that the report has changed and reads it again.
+- **AR63.** The prior amounts are headed by the books' prior fiscal year; no such year, no prior column.
+- **AR65.** The dialog also names the fiscal year and the report form. The person must tick *I uploaded this file to the
+  registry's portal* (unticked each time the dialog opens) before *Record*. When no file with this hash was downloaded on
+  the page in this session, the dialog warns; it does not block.
+- **AR73.** Estonian messages have no English words: the column and the account's category are shown in words
+  (`[ArgText]`). A definition's check has no label, so the page names it by the two lines it compares.
+
 ## Errata to other specs
 
 - `docs/specs/slice-4/reporting.md` and `docs/system/components/Modules.Reporting.md`: Reporting gains the annual

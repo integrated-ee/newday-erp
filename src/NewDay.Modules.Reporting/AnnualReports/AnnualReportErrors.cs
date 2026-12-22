@@ -39,6 +39,11 @@ public static class AnnualReportErrors
     /// <summary>The line's statement does not fit the account's category. Rule <c>mapping-fits-statement</c>, args <c>account</c>, <c>category</c>, <c>line</c>, <c>statement</c>.</summary>
     [Text("en", "Account {account} ({category}) cannot feed {line} on statement {statement}.")]
     [Text("et", "Konto {account} ({category}) ei saa minna aruande {statement} reale {line}.")]
+    [ArgText("category", "asset", "en", "asset"), ArgText("category", "asset", "et", "vara")]
+    [ArgText("category", "liability", "en", "liability"), ArgText("category", "liability", "et", "kohustis")]
+    [ArgText("category", "equity", "en", "equity"), ArgText("category", "equity", "et", "omakapital")]
+    [ArgText("category", "income", "en", "income"), ArgText("category", "income", "et", "tulu")]
+    [ArgText("category", "expense", "en", "expense"), ArgText("category", "expense", "et", "kulu")]
     [NextStep("en", "Map the account to a line of the right statement.")]
     [NextStep("et", "Suuna konto õige aruande reale.")]
     public const string MappingWrongStatement = "annual-report.mapping-wrong-statement";
@@ -87,7 +92,9 @@ public static class AnnualReportErrors
 
     /// <summary>An account with an amount feeds no line. Field <c>mapping</c>, rule <c>account-mapped</c>, args <c>account</c>, <c>name</c>, <c>amount</c>, <c>column</c>.</summary>
     [Text("en", "Account {account} {name} has {amount:amount} in the {column} year but feeds no line.")]
-    [Text("et", "Kontol {account} {name} on {column} aastal {amount:amount}, kuid see ei lähe ühelegi reale.")]
+    [Text("et", "Kontol {account} {name} on {column} {amount:amount}, kuid see ei lähe ühelegi reale.")]
+    [ArgText("column", "current", "en", "current"), ArgText("column", "current", "et", "aruandeaastal")]
+    [ArgText("column", "prior", "en", "prior"), ArgText("column", "prior", "et", "eelmisel aastal")]
     [NextStep("en", "Map the account to a line.")]
     [NextStep("et", "Suuna konto reale.")]
     public const string AccountUnmapped = "annual-report.account-unmapped";
@@ -104,7 +111,9 @@ public static class AnnualReportErrors
 
     /// <summary>A definition check failed in a column. Field <c>statements</c>, rule the check's code, args <c>check</c>, <c>left</c>, <c>right</c>, <c>difference</c>, <c>column</c>.</summary>
     [Text("en", "Check {check} fails in the {column} year: {left:amount} and {right:amount} differ by {difference:amount}.")]
-    [Text("et", "Kontroll {check} ei klapi {column} aastal: {left:amount} ja {right:amount} erinevad {difference:amount} võrra.")]
+    [Text("et", "Kontroll {check} ei klapi {column}: {left:amount} ja {right:amount} erinevad {difference:amount} võrra.")]
+    [ArgText("column", "current", "en", "current"), ArgText("column", "current", "et", "aruandeaastal")]
+    [ArgText("column", "prior", "en", "prior"), ArgText("column", "prior", "et", "eelmisel aastal")]
     [NextStep("en", "Check the mapping and the entered comparatives.")]
     [NextStep("et", "Kontrolli vastavusi ja sisestatud võrdlusandmeid.")]
     public const string CheckFailed = "annual-report.check-failed";

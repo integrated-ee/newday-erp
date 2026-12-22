@@ -24,9 +24,9 @@ internal static class AnnualReportFilings
 
         var company = reads.Context.Company;
         var setup = AnnualReportPreparation.Load(reads, company, command.Definition, command.FiscalYearStart, command.On, toFile: true);
-        if (setup.Refusal is { } refusal)
+        if (setup.Refusals.Count > 0)
         {
-            return Decision.Refuse(refusal);
+            return Decision.Refuse(setup.Refusals);
         }
 
         var version = setup.Version!;
