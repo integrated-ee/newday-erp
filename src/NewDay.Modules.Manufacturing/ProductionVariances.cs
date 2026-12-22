@@ -292,21 +292,19 @@ internal static class ProductionVariances
     /// </summary>
     public static IEnumerable<(string Order, DateOnly Period)> UnsettledOrders(CompanyId company, DateOnly end, IReadContext reads)
     {
-        var keys = reads.Get<RecordKeys>(ProductionStreamsM2.VariancePendingDirectory(company))?.Keys ?? [];
-        foreach (var key in keys)
+        foreach (var order in ProductionCloseRows.Unsettled(company, reads))
         {
-            var row = reads.Get<ProductionVariancePendingRow>(StreamId.For(ProductionStreams.VariancePendingCategory, key));
-            if (row is not { Pending: true } || ProductionCostRows.Get(reads, company, row.OrderNo) is not { } state)
+            if (ProductionCostRows.Get(reads, company, order) is not { } state)
             {
                 continue;
             }
 
-            var settlements = reads.Get<ProductionVarianceState>(ProductionStreamsM2.Variance(company, row.OrderNo));
+            var settlements = reads.Get<ProductionVarianceState>(ProductionStreamsM2.Variance(company, order));
             foreach (var month in Months(state, FixedOverhead.Month(end)))
             {
                 if (Unsettled(state, settlements, month))
                 {
-                    yield return (row.OrderNo, month);
+                    yield return (order, month);
                     break;
                 }
             }

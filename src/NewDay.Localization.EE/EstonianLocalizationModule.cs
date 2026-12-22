@@ -14,7 +14,8 @@ namespace NewDay.Localization.EE;
 /// Estonian setup pack (chart of accounts, VAT categories with dated rates and tax point rules,
 /// posting groups, number series) through the finance setup pack slot, and the Estonian reference number
 /// (7-3-1) with the pack's payment setup through the payments slots, and the VAT return KMD with INF A/B
-/// through the tax returns slots (<see cref="KmdReturn"/>). E-arve and RIK arrive with their issues. Registers through the same <see cref="IModuleBuilder"/> as the core,
+/// through the tax returns slots (<see cref="KmdReturn"/>), and the annual report with its XBRL file through the
+/// reporting slots (<see cref="EstonianAnnualReport"/>). E-arve and RIK arrive with their issues. Registers through the same <see cref="IModuleBuilder"/> as the core,
 /// which is why the core never references this project.
 /// </summary>
 public sealed class EstonianLocalizationModule : IModule, ISystemTemplateSource, IEInvoiceProviderSource
@@ -74,6 +75,9 @@ public sealed class EstonianLocalizationModule : IModule, ISystemTemplateSource,
 
         // KMD with INF A/B, its KMD6 XML, the emta channel and late purchase invoices (spec slice-3/tax-returns §5).
         EstonianVatReturnProviders.Register(builder);
+
+        // The annual report EE-ANNUAL and its XBRL file (docs/specs/annual-report.md section 6, #89).
+        EstonianAnnualReportProviders.Register(builder);
     }
 
     /// <summary>A new Estonian company's time zone: Europe/Tallinn (spec company-time-zone Z2); other countries pass through.</summary>

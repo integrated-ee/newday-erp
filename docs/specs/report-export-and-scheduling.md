@@ -12,7 +12,9 @@ the code-reviewer's review of PR #838 (one blocker, eight majors and 22 minors, 
 again after its second review (three majors and ten minors). Tags such as (B1), (M2) and (m11) name the first review's
 findings, and (R2-M1) or (R2-m4) the second's; the PR's description lists them. The decisions below are the
 orchestrator's, under Villem's delegation (5 Nov), and are logged on #194 with this spec's PR. Three questions for
-Villem are at the end, each with a recommendation; the spec is written to the recommendations.
+Villem are at the end, each with a recommendation; the spec is written to the recommendations. Questions 1 and 2 are
+decided as recommended (22 Dec 2026). Question 3 waits for Villem. It holds back increment S9 and turning report
+sending on in live (decision 17).
 
 **Issues.** #96. Builds on #88 (reporting framework) and #38 (scheduler). Mail goes out through the e-mail sending of
 `docs/specs/slice-4/email.md` (Mailpit locally). #93 (sender-domain verification and a production mail service) is not
@@ -199,7 +201,21 @@ addresses).
 16. **Delivered files are kept 400 days** (`Reporting:DeliveryRetentionDays`), then deleted. Each file records the
     parties it names. Erasure does not reach a delivered file that names several parties; it expires with the
     delivery (a known limit, with an erratum in `docs/specs/slice-4/personal-data.md`). Both depart from the design
-    doc, so question 3 asks Villem.
+    doc, so question 3 asks Villem. Until he answers, the files are kept and nothing deletes them: the deletion is
+    increment S9, which waits for the answer.
+17. **Sending is a preview feature, off by default** (decision lead, 22 Dec 2026, open to Villem's review;
+    [amendment on #194](https://github.com/integrated-ee/newday-erp/issues/194#issuecomment-7949219863)).
+    `reporting.send-report-pack` and `reporting.schedule-report` carry `[Feature("reporting.report-mail")]`
+    (`docs/specs/slice-4/feature-flags.md`). S2 and S6 each add it to the command they introduce. Without it the next
+    release would turn sending on, because existing databases get the `reporting.send` scope too (section 8).
+    - **While it is off**, *send now* and a scheduled run are refused before any report is prepared or any file is
+      stored. The route and the scheduled input check it themselves, because the kernel checks it only when the
+      command runs, and by then the files are made (section 5).
+    - **In live it stays off until Villem has answered question 3.** The switch is the organisation's: an
+      administrator turns it on with `feature.enable`, so nothing in the system enforces this. Whoever runs the live
+      server keeps to it.
+    - The web shows neither *Send by email* nor *Schedule…* while it is off: `GET /me/commands` lists no command of a
+      feature that is off. Exports, the delivery list and the downloads do not belong to the feature.
 
 ## How it fits together
 
@@ -676,6 +692,7 @@ public sealed record ReportPackItem(
 /// person sends: an agent is refused report-pack.person-only (agents may simulate). Never [RequiresSignedInPerson]
 /// (ADR 0063): schedules run it, with nobody signed in.
 [ContractName("reporting.send-report-pack")]
+[Feature("reporting.report-mail")]                       // a preview feature, off by default (decision 17)
 [Label("en", "Send reports")]
 [Label("et", "Saada aruanded")]
 public sealed record SendReportPack(
@@ -796,6 +813,13 @@ signed in now or not.
 this order. A field is named relative to the command (`recipients[1]`); on a schedule the input puts
 `steps[{i}].arguments.` before it (the scheduler's convention, X75).
 
+**The preview feature comes first** (decision 17). Before step 0, the scheduled input checks it for an occurrence and
+the send route for a pack sent now. While it is off, both refuse with the kernel's own error
+(`FeatureFlags.NotEnabledError`): `feature.not-enabled`, no field, rule `feature-enabled`, args `feature` and
+`command`, suggesting `feature.enable`. No report runs, the gate is not taken, and nothing is stored or pinned. Both
+read the tenant's feature set from committed state, as the command gateway does, and a server that cannot read state
+treats the feature as off.
+
 0. **The gate and the time** (m14, R2-M1). Each item takes the export gate for its own run and releases it when its
    file is stored, so other exports run between the items of a pack.
    - **Before the first item** the preparation waits for the gate at most `Reporting:PackPreparationSeconds` (60).
@@ -871,14 +895,15 @@ this order. A field is named relative to the command (`recipients[1]`); on a sch
    them.
 
 **The scheduled input.** `ReportPackScheduledInput : IScheduledInput` (`Command` = `reporting.send-report-pack`)
-prepares the occurrence's command, replacing any `prepared` that the step's arguments gave. It returns the prepared
-command, or the errors. The module declares `ScheduledInput<SendReportPack>(nameof(SendReportPack.Prepared))`, and the
-server registers the input in `ServerApp` beside the five that exist (lines 52–81). It writes no kernel state; it
-stores content by hash (ADR 0062).
+prepares the occurrence's command, replacing any `prepared` that the step's arguments gave. It checks the preview
+feature first (decision 17). It returns the prepared command, or the errors. The module declares
+`ScheduledInput<SendReportPack>(nameof(SendReportPack.Prepared))`, and the server registers the input in `ServerApp`
+beside the five that exist (lines 52–81). It writes no kernel state; it stores content by hash (ADR 0062).
 
 **Send now.** `POST /reports/send` takes the command's members except `prepared`, and goes in this order:
 
-1. The token: 401 without one; 403 `auth.missing-scope` without `reporting.send` and `reporting.read`.
+1. The token: 401 without one; 403 `auth.missing-scope` without `reporting.send` and `reporting.read`. Then the preview
+   feature: 403 `feature.not-enabled` while it is off (decision 17).
 2. An agent: 403 `report-pack.person-only`, before anything is prepared.
 3. A command id whose delivery has committed (`reporting.delivery/{company}:{commandId}` exists): the route submits
    the command with the delivery's stored `Prepared`, and the kernel answers the original result (`Duplicate`). No
@@ -943,6 +968,7 @@ Ajakava koostaja: {sender}. Kirjade lõpetamiseks pöördu tema või administraa
 /// Creates or changes a report schedule: a kernel schedule whose one step is reporting.send-report-pack. It runs as
 /// whoever saved it last. Enabled false pauses it; true resumes it. Only a person saves one (agents may simulate).
 [ContractName("reporting.schedule-report")]
+[Feature("reporting.report-mail")]                       // a preview feature, off by default (decision 17)
 [Label("en", "Schedule reports")]
 [Label("et", "Ajasta aruanded")]
 public sealed record ScheduleReport(
@@ -1007,7 +1033,8 @@ public sealed record ReportScheduleSaved(
   - A row opens the record.
 - **Administrators** can still make the same kernel schedule with `schedule.create`. It runs the same way, but is listed
   only in `schedule.list` until someone saves it through `reporting.schedule-report`. One made by an agent never sends:
-  each occurrence is refused `report-pack.person-only`.
+  each occurrence is refused `report-pack.person-only`. While the preview feature is off, saving one is not refused
+  (feature-flags FF41), but each occurrence is (RS39c).
 
 ### 7. E-mail with files (`NewDay.Modules.Documents`)
 
@@ -1078,7 +1105,8 @@ The new scope `reporting.send`:
 The seeded Bookkeeping set gains it, and the dev seed adds it to existing databases (as R86 did for `reporting.read`).
 Sending also needs `reporting.read` (preparation step 1). Report mail goes only to members who may read the reports, so
 it does not need `email.send`. Only persons send or schedule; an agent's token may hold the scope, but its commands
-are refused `report-pack.person-only`, and it may simulate.
+are refused `report-pack.person-only`, and it may simulate. While the preview feature is off (decision 17), holding the
+scope sends and schedules nothing.
 
 | What | REST | MCP | Needs |
 | --- | --- | --- | --- |
@@ -1243,7 +1271,8 @@ public static partial class KernelSlots
   deleting the delivery's copy never touches the inbox's. The area's blobs are written without WORM retention
   (question 3).
 - **How long.** `Reporting:DeliveryRetentionDays`: 400 days, about 13 months. The delivery's event and record stay;
-  they hold names, hashes and party references, never file bytes.
+  they hold names, hashes and party references, never file bytes. Until question 3 is answered nothing deletes the
+  files: the pass below is increment S9.
 - **The pass.** A daily maintenance pass of the host (`ReportDeliveryRetention`) runs on date D:
   1. For each delivery dated more than the retention before D and not yet expired, it issues the internal command
      `reporting.expire-delivery-files`: `ExpireDeliveryFiles(Guid CommandId, Guid DeliveryId, DateOnly Date)`, with the
@@ -1270,6 +1299,9 @@ public static partial class KernelSlots
   In release 1 the same holds for a file that names one person (*Personal data*, *Known limits*, question 3).
 
 ## Scenarios
+
+The preview feature `reporting.report-mail` (decision 17) is on in every scenario that sends or schedules reports,
+except where the scenario says it is off (RS29a, RS39c).
 
 ### A. Writers (`tests/NewDay.Contracts.Tests`; statement tables from `tests/NewDay.Modules.Reporting.Tests`)
 
@@ -1449,6 +1481,7 @@ The people are fictitious, and all are active members of Demo (zone Europe/Talli
 | RS27 | E1–E5 | RS20 to Olev and an agent principal; to a member without an e-mail address | 400 `report-pack.recipient-not-a-person` (`recipients[1]`, rule `recipient-is-person`); 400 `report-pack.recipient-without-email` (`recipients[j]`, rule `recipient-has-email`, args `person`) |
 | RS28 | E1–E5 | RS20 with two items: TB March as xlsx, and TB March with `DEPT:ADMIN` as xlsx | The files `TB-2026-03-01-2026-03-31.xlsx` and `TB-2026-03-01-2026-03-31-2.xlsx` |
 | RS29 | RS20 committed; separately, a test's report that always runs past 60 seconds; separately, a test export that holds the gate | The same `POST /reports/send` with id S again. RS20 with that slow report. RS20 while the test export holds the gate for 61 seconds. `POST /reports/send/simulate` while it holds the gate | The original result (`Duplicate`) at once: no report runs and nothing is stored (m7). The slow one answers 400 `report-pack.timed-out` (`items`, rule `prepared-in-time`, args `seconds` 60) once its item has run 60 seconds; nothing commits, and the gate is free as soon as the item stops. The third waits 60 seconds, then answers 503 `export.busy` with `Retry-After: 10`; no report ran. The simulation answers 503 `export.busy` at once (R2-M1, R2-m7) |
+| RS29a | E1–E5; the preview feature is off | Mari: RS20's `POST /reports/send`; the same to `/reports/send/simulate`; MCP `send_report_pack` | Each is refused 403 `feature.not-enabled` (no field, rule `feature-enabled`, args `feature` = `reporting.report-mail` and `command` = `reporting.send-report-pack`, suggestion `feature.enable`). Nothing is prepared or stored: no report runs, the gate is not taken, and there is no content, pin, delivery or message. After `feature.enable`, RS20 sends (decision 17) |
 
 ### H. Scheduled delivery (`tests/NewDay.Host.Tests`; #96's *Done when*)
 
@@ -1466,6 +1499,7 @@ The people are fictitious, and all are active members of Demo (zone Europe/Talli
 | RS39 | RS30's schedule; a test export holds the gate from before the tick until 61 seconds after it | The tick; the next tick after the gate is free | The first try waits 60 seconds for the gate before its first item, then the input throws `TransientResultException`: nothing is recorded, no report ran, and the occurrence stays due. The next tick prepares it and commits one delivery (m14, R2-M1) |
 | RS39a | RS30's schedule; a test's aged report that always runs past 60 seconds | The tick; then the scheduler's ticks for the next hour; a route export started right after the tick's item stops | The item is cancelled when its 60 seconds are used up, and the gate is released as soon as it stops: the route export gets it and answers its file. The occurrence is refused once: `schedule.run-recorded` Refused with [{`report-pack.timed-out`, `steps[0].arguments.items`, rule `prepared-in-time`, args `seconds` 60}], and the queue shows *Schedule Weekly receivables did not run: The reports took longer than 60 seconds to prepare.* No later tick tries that occurrence again, and no report runs until the next Monday's occurrence (R2-M1) |
 | RS39b | The largest pack: 10 G/L detail items as xlsx over 2026, with enough lines that the pack's encoded size is just under `Reporting:PackMaxEncodedBytes`; the server in a container limited to 0.5 CPU and 1 GiB (`--cpus 0.5`), as the live server runs (`infra/live/apps.bicep`) | The preparation, measured (a `Measurement` test, outside fast CI) | It finishes within 45 seconds, three quarters of its 60; the PR records the time. Over that, the increment lowers `Reporting:PackMaxEncodedBytes` until the largest pack fits, and says so (R2-M1) |
+| RS39c | RS30's schedule, saved while the preview feature was on; then the feature is turned off (`feature.disable`) | The tick at 2026-11-30T06:00:30Z; the next Monday's tick, after `feature.enable` | The occurrence is refused once: `schedule.run-recorded` Refused with [`feature.not-enabled` (no field, rule `feature-enabled`, args `feature` = `reporting.report-mail` and `command` = `reporting.send-report-pack`, suggestion `feature.enable`)], as feature-flags FF41. Nothing is prepared or stored: no report runs, the gate is not taken, and there is no content, pin, delivery or message. The next Monday's occurrence sends (decision 17) |
 
 Block D (RS30's en body; each line ends with LF):
 
@@ -1528,7 +1562,7 @@ who would see less.
 | RS64 | — | Every command of RS60–RS62 | Simulate equals commit; replaying the message stream rebuilds the same state |
 | RS65 | — | `email.send-files` to `toPerson` Olev with `to` `someone@else.test`; to an id that is no member; to a revoked member at their old address; to Olev at his address while it is flagged | Refused `email.recipient-not-member` (`to`, rule `recipient-is-member`) for the first three, and `email.address-suppressed` (`to`) for the last (M3). Nothing is written |
 | RS66 | Demo's worker has sent 50 messages requested by `email.files-requested` and 199 requested by `email.requested` on its UTC day | One more of each | The files message is held (E47, against `EmailLimits.FileSendsPerCompanyPerDay` = 50): it stays `requested`, is a queue item while held, and is sent from the next UTC day on. The document message is sent, the 200th of its own budget (m13) |
-| RS67 | — | `ContentArea.IsValidName` for `report-deliveries`, `a` and `a-1`; for `.`, `..`, `a/b`, `A`, `-a` and the empty name. `DeleteAsync` and `UnpinAsync` with `ContentArea.Shared`. The same bytes stored in `Shared` and in `ReportDeliveries`, then deleted from `ReportDeliveries` | True for the first three, false for the rest. Delete and unpin throw `ArgumentException`, and nothing is deleted. The shared copy stays and reads back whole (R2-m3) |
+| RS67 | — | `ContentArea.IsValidName` for `report-deliveries`, `a` and `a-1`; for `.`, `..`, `a/b`, `A`, `-a` and the empty name. The same bytes stored in `Shared` and in `ReportDeliveries`, then read from each | True for the first three, false for the rest. Each area keeps its own copy, and both read back whole (R2-m3). Deleting from an area is RS78 |
 
 ### L. Deliveries (`tests/NewDay.Host.Tests`)
 
@@ -1542,6 +1576,7 @@ who would see less.
 | RS75 | Today 2026-12-22, the retention 400 days (so the cutoff is 2025-11-17). Deliveries D1, dated 2025-11-01, and D2, dated 2026-12-01, hold the same CSV bytes (hash h; D1's preparation wrote h on 2025-11-01 and D2's wrote it again on 2026-12-01). D1's xlsx (hash x, written 2025-11-01) is also attached to an inbox document of Demo, in the shared content | The daily retention pass, twice | D1 is past its retention (2025-11-01 + 400 days = 2026-12-06): `reporting.delivery-files-expired` (date 2026-12-22) on D1's stream. D1's manifest, its pin and x are deleted from the `report-deliveries` area. h stays: D2 names it. The inbox's x stays and still opens. D1's record shows *Files expired on 2026-12-22*, and its ZIP answers 410 `report-delivery.files-expired` (args `days` 400). The second pass changes nothing (R2-m4) |
 | RS76 | Today 2026-12-22, the retention 400 days. In the `report-deliveries` area: f1, written 2025-11-10 by a try that was refused, named by nothing; f2, written 2026-12-20 by a refused try; f3 and its manifest m3, written 2025-11-15 and pinned that day, named by delivery D3, dated 2025-11-20 (a send-now retried with its command id five days after its first try pinned m3) | The daily retention pass | f1 is deleted: older than the retention, and named by no delivery and no pin within it. f2 stays: it is younger. f3, m3 and m3's pin stay while D3 is within the retention, although written before it; they go in the pass of 2026-12-26, when D3 is 401 days old and expires (R2-m4) |
 | RS77 | Today 2026-12-22. Blob h in the area, last written 2025-11-01, named by nothing within the retention | The retention pass lists h. Before it deletes h, a preparation stores the same bytes and pins a manifest that names h. The pass then deletes h with the listed version | The delete finds h written since the listing and leaves it. The delivery commits, and its message carries h. The same holds for `LocalFolderBlobStore` on its own: a delete with a version older than the file leaves the file, and a delete with the file's version removes it (R2-m4) |
+| RS78 | The same bytes stored in `Shared` and in `ReportDeliveries` (RS67) | `DeleteAsync` and `UnpinAsync` with `ContentArea.Shared`; then the bytes are deleted from `ReportDeliveries` | With `Shared`, delete and unpin throw `ArgumentException`, and nothing is deleted. After the delete from `ReportDeliveries`, the shared copy stays and reads back whole (R2-m3) |
 
 ### M. Web (`web/src`: vitest, and Playwright on the mock)
 
@@ -1568,7 +1603,7 @@ who would see less.
 
 | # | Given | When | Then |
 | --- | --- | --- | --- |
-| EX90 | The shipped distribution | Generate the contracts | `reporting.send-report-pack`, `reporting.schedule-report`, their events, `reporting.delivery-files-expired`, `email.files-requested`, the two list rows and the `reporting.report-period` slot's request and result are in `contracts/` and in `docs/system/reference/` (generated). `prepared` is in no input schema. `email.send-files` and `reporting.expire-delivery-files` have no route and no tool. The generated `reporting.send-report-pack` tool's description points to `send_report_pack` (m18) |
+| EX90 | The shipped distribution | Generate the contracts | `reporting.send-report-pack`, `reporting.schedule-report`, their events, `reporting.delivery-files-expired`, `email.files-requested`, the two list rows and the `reporting.report-period` slot's request and result are in `contracts/` and in `docs/system/reference/` (generated). `prepared` is in no input schema. Both commands carry `x-feature` `reporting.report-mail` (decision 17). `email.send-files` and `reporting.expire-delivery-files` have no route and no tool. The generated `reporting.send-report-pack` tool's description points to `send_report_pack` (m18) |
 | EX91 | The same | `McpParity.Check` | Every new route has its tool, with no new allow-list entry |
 | EX92 | The same | The architecture tests | The new code names no country code, authority or format; `ExportWriter` and the reporting handlers and reactors do no I/O. Only `ReportDeliveryRetention` calls `ContentStore.DeleteAsync` and `UnpinAsync` (R2-m3). Every decimal member of a shipped list row (the row type of an installed grid view) carries `[Money]` or `[Scale(n)]` (R2-m6) |
 | EX93 | A signed partner package whose manifest declares a `Provider` hook on `company.member-access` | `ExtensionPackageVerifier.Verify` | Refused `extensions.invalid-manifest` (`hooks`, rule `slot-host-only`, args `slot` `company.member-access`). The same package with its hook on another slot verifies (R2-m2) |
@@ -1586,7 +1621,7 @@ who would see less.
 | RS-I1 | Relative periods: for every date D from 2000 to 2100 and every period, `to ≤ D`, and `from ≤ to` when there is a `from`. `last-week` is the 7 days, Monday to Sunday, before D's ISO week, so the `last-week` periods of consecutive weekly occurrences tile the calendar with no gap or overlap. `last-month` and `last-quarter` are whole calendar months and quarters; `month-to-date` starts on the 1st |
 | RS-I2 | **Never wider.** Over random roles, permission sets, stored scopes, memberships, address flags and recipients, changed at random points between preparation and commit: an occurrence or a send commits a delivery only when the sender is a person who may read reports (now, and within the stored scopes) and every recipient is an active member person with `reporting.read`, the prepared sign-in address and no flag on it. Otherwise it is refused, and no delivery or message of it exists. (Content and pins of refused or failed tries may remain in the store, referenced by no event.) |
 | RS-I3 | One message per recipient per delivery, with ids derived from the tenant, company, delivery and recipient. A repeated command or occurrence adds nothing, and replay rebuilds identical delivery and message states |
-| RS-I4 | Simulate equals commit for `reporting.send-report-pack`, `reporting.schedule-report` (with its follow-ups), `email.send-files` and `reporting.expire-delivery-files` |
+| RS-I4 | Simulate equals commit for `email.send-files` (S1), `reporting.send-report-pack` (S2), `reporting.schedule-report` with its follow-ups (S6) and `reporting.expire-delivery-files` (S9). Each increment checks it for the commands it adds |
 | RS-I5 | A delivery's CSV and Parquet files equal the export routes' bytes for the same resolved item at the prepared `knownAt` (statements and the G/L detail). A retry that finds a manifest sends exactly the manifest's files |
 | RS-I6 | The two checks agree. On PostgreSQL (Testcontainers), with memberships, roles and permission sets made through the identity commands and generated to include role and set names another tenant owns, revoked members, wildcard patterns and roles limited to other companies: the slot `company.member-access` answers `Allowed` for a person and an operation exactly when `AuthorizeAsync` allows that person the operation in the company (R2-m1) |
 
@@ -1717,7 +1752,8 @@ text* is `[AgentVisible(TrustReasons.CompanyText)]`.
 | `email.file-missing` | — | `file-stored` | `sha256` |
 
 Reused codes: `report.*` (field mapped into the item), `auth.not-permitted`, `auth.no-membership`, `auth.missing-scope`,
-`schedule.scope-not-granted`, `query.*`, `contract.invalid-payload` (new rule `content-area-known`),
+`feature.not-enabled` (403 at `POST /reports/send` and `/simulate`), `schedule.scope-not-granted`, `query.*`,
+`contract.invalid-payload` (new rule `content-area-known`),
 `kernel.rule-result-invalid`, `email.address-suppressed`, and `extensions.invalid-manifest` (new rule `slot-host-only`,
 args `slot`).
 
@@ -1831,6 +1867,7 @@ args `slot`).
 - **`slice-4/email.md`.** *Not in this slice*: "scheduled report mail" is done here, through `email.send-files`, which
   mails only a member's sign-in address and has its own daily budget of 50 (m13). One recipient per message and
   plain-text bodies stay.
+- **`slice-4/feature-flags.md`.** *Test data* says that no shipped command is flagged yet; with S2 one is (decision 17).
 - **`slice-4/personal-data.md`.** An erratum under *Known limits*, made in this change: erasure does not reach delivered
   report files that name several parties; they expire with the delivery (M8). It follows Villem's answer to question 3,
   and changes with it.
@@ -1868,7 +1905,9 @@ named, and their cases live on in this spec's scenarios.
 
 Each increment is one PR with its scenarios, its `docs/system` pages, fast CI green, and the code reviewer's findings
 resolved. Every one regenerates the contracts and keeps EX90–EX92 green for what it adds. The split of E3, E4 and S3
-follows the review (m20).
+follows the review (m20). Only S9 waits for Villem's answer to question 3. The others go ahead: S3a stores the files
+and nothing deletes them until the answer, and sending stays behind a preview feature that is off by default
+(decision 17). In live it is not turned on before the answer.
 
 | # | Increment | Scenarios | Size | After |
 | --- | --- | --- | --- | --- |
@@ -1883,16 +1922,16 @@ follows the review (m20).
 | E7 | Web link landing: `?company=` with its notice, `/explain`, and `explainRow` / `explainColumn` / `version` on the report page | EX85–EX87 | 2 h | E5 |
 | E8 | The Parquet writer and `format=parquet` everywhere; the K4os licence mapping; notices | EX17, EX60–EX65, EX-I3 | 2 h | E3b, E4a |
 | S0 | The member-access slot: `MemberAccessRequest`, `MemberAccess`, `KernelSlots.CompanyMemberAccess`, the host's `IdentityMemberAccess` (answering with authority, on the identity handlers' reads), the verifier's refusal, the test kernel's provider | RS12, RS-I6, EX93 | 2 h | — |
-| S1 | E-mail with files (documents): `ContentArea` and the content store's areas; `email.send-files` with its member check, `email.files-requested`, the worker, the files budget, list rows | RS60–RS67 | 2–3 h | S0, #854 |
-| S2 | Packs: the model, the `reporting.report-period` slot, the `reporting.send-report-pack` handler (persons only, member checks), the delivery record, the e-mail reactor and texts | RS1–RS11, RS-I1, RS-I3, RS-I4 | 2–3 h | E1, S0, S1, #854 |
-| S3a | The preparation and the scheduled input: authorise first, blocked addresses, periods, reports one by one, the running size, the manifest pin, the gate per item and the time limit; ADR 0062's doc comment; scheduled delivery end to end (#96's *Done when*) | RS30–RS35, RS38, RS39, RS39a, RS39b, RS-I5 | 2–3 h | E3b, S2 |
+| S1 | E-mail with files (documents): `ContentArea` and the content store's areas; `email.send-files` with its member check, `email.files-requested`, the worker, the files budget, list rows | RS60–RS67, RS-I4 (its command) | 2–3 h | S0, #854 |
+| S2 | Packs: the model, the `reporting.report-period` slot, the `reporting.send-report-pack` handler (persons only, member checks), the delivery record, the e-mail reactor and texts; the command's preview feature (decision 17) | RS1–RS11, RS-I1, RS-I3, RS-I4 (its command) | 2–3 h | E1, S0, S1, #854 |
+| S3a | The preparation and the scheduled input: the preview feature checked first (decision 17), authorise, blocked addresses, periods, reports one by one, the running size, the manifest pin, the gate per item and the time limit; ADR 0062's doc comment; scheduled delivery end to end (#96's *Done when*). The files are kept: nothing deletes them until question 3 is answered | RS30–RS35, RS38, RS39, RS39a, RS39b, RS39c, RS-I5 | 2–3 h | E3b, S2 |
 | S3b | The `reporting.send` scope and seed; the saver's rights end to end; report mail's daily budget in a delivery | RS37, RS40–RS48, RS-I2 | 2 h | S3a |
-| S4 | Send now: `POST /reports/send` and `/simulate` (persons only, the committed-id answer, the time limit) and their MCP tools; the approval race | RS20–RS29, RS49 | 2–3 h | S3a |
+| S4 | Send now: `POST /reports/send` and `/simulate` (the preview feature checked first, persons only, the committed-id answer, the time limit) and their MCP tools; the approval race | RS20–RS29, RS29a, RS49 | 2–3 h | S3a |
 | S5 | Deliveries: the list, the record, the ZIP download, MCP | RS70–RS74 | 2 h | S3b |
-| S6 | `reporting.schedule-report`, its reactor, the `report-schedule` record and `report-schedule.list` (question 1) | RS36, RS50–RS58 | 2–3 h | S3b |
+| S6 | `reporting.schedule-report` with its preview feature (decision 17), its reactor, the `report-schedule` record and `report-schedule.list` (question 1) | RS36, RS50–RS58, RS-I4 (its command) | 2–3 h | S3b |
 | S7 | Web: the *Send by email* dialog | RS80–RS82 | 1–2 h | S4, E6 |
 | S8 | Web: the *Schedule…* dialog, the two lists in the menu, and the delivery and schedule record pages | RS83–RS87 | 2–3 h | S5, S6, S7 |
-| S9 | Delivery retention: `reporting.expire-delivery-files`, the daily pass by age, `IBlobStore`'s listing and conditional delete (and the local folder store's), `ContentStore.ListAsync`, `UnpinAsync` and `DeleteAsync` in the area, the expired record and the 410 | RS13, RS75–RS77 | 2–3 h | S5 |
+| S9 | Delivery retention: `reporting.expire-delivery-files`, the daily pass by age, `IBlobStore`'s listing and conditional delete (and the local folder store's), `ContentStore.ListAsync`, `UnpinAsync` and `DeleteAsync` in the area, the expired record and the 410 | RS13, RS75–RS78, RS-I4 (its command) | 2–3 h | S5, question 3 |
 | E9 | Export adapters and pack parameters for #95's reads; `Pending` emptied | EX37, EX38 with #95's kinds | 1–2 h | E3b, #95 |
 
 ## Tests
@@ -1901,9 +1940,9 @@ follows the review (m20).
 | --- | --- |
 | `tests/NewDay.Contracts.Tests` | EX1–EX19 on tables (the statement tables come from the reporting adapters once E3a lands; EX16–EX18 are `Measurement` tests, outside fast CI), EX60–EX65, EX90, EX91, EX-I2, EX-I3, EX-I6 |
 | `tests/NewDay.Modules.Reporting.Tests` | Adapters and tables: EX1–EX4, EX23–EX33, EX37, EX38, EX50–EX54, EX57, EX60–EX62, EX65, EX-I1, EX-I4, EX-I5. Packs, schedules and deliveries: RS1–RS11, RS13, RS50–RS55, RS-I1, RS-I3, RS-I4 |
-| `tests/NewDay.Modules.Documents.Tests` | RS60–RS67 |
+| `tests/NewDay.Modules.Documents.Tests` | RS60–RS67, RS-I4 for `email.send-files` |
 | `tests/NewDay.Kernel.Tests` | RS12 (the test kernel's provider) |
-| `tests/NewDay.Host.Tests` | EX20–EX22, EX34–EX36, EX39–EX49, EX55, EX56; RS12, RS20–RS49 with RS39a and RS39b (a `Measurement` test, outside fast CI), RS56–RS58, RS70–RS77, RS-I2, RS-I5, RS-I6 (identity, scheduler, content store and the fake transport; PostgreSQL through Testcontainers where a scenario says so) |
+| `tests/NewDay.Host.Tests` | EX20–EX22, EX34–EX36, EX39–EX49, EX55, EX56; RS12, RS20–RS49 with RS29a, RS39a, RS39b (a `Measurement` test, outside fast CI) and RS39c, RS56–RS58, RS70–RS78, RS-I2, RS-I5, RS-I6 (identity, scheduler, content store and the fake transport; PostgreSQL through Testcontainers where a scenario says so) |
 | `tests/NewDay.Architecture.Tests` | EX38, EX92 |
 | `tests/NewDay.Plugins.Tests` | EX93 |
 | `web/src` (vitest), and Playwright on the mock | EX80–EX87, RS80–RS87 |
@@ -1947,6 +1986,8 @@ the `schedule.create` that command issues (RS50).
   of them is erased; it is deleted when its delivery's retention ends (400 days). Each file records the parties it
   names, so a later increment can find them. Erratum in `docs/specs/slice-4/personal-data.md`, which follows Villem's
   answer to question 3.
+- **Nothing is deleted until question 3 is answered.** The retention pass is increment S9. Until it is built, delivered
+  files, their manifests and leftover content stay in the area `report-deliveries`.
 - **Bulk list exports are not audited in release 1** (m22). A list export is a read, and reads are not audited; nothing
   records who exported which rows. Report deliveries are recorded (their events).
 - **Leftover content.** Files and manifests of a preparation that was refused, failed or timed out stay in the content
@@ -1968,11 +2009,16 @@ the `schedule.create` that command issues (RS50).
      member-access slot), and such a schedule can only run `reporting.send-report-pack`. Agents never send.
    - *Alternative:* administrators only, through `schedule.create`. S6 is then dropped, and the *Schedule…* dialog is
      shown to administrators only; *Send by email* stays under `reporting.send`.
+   - **Decision** (decided by the decision lead on Villem's delegation, 22 Dec 2026, open to Villem's review; [comment on #194](https://github.com/integrated-ee/newday-erp/issues/194#issuecomment-7948927507)):
+     as recommended. A new scope, `reporting.send`, given to Bookkeeping. Agents never send. Sending a report should not
+     need administrator rights.
 2. **Recipients outside the company**, such as an external accountant, a bank or a board member without access. Mail
    to them leaves the company's access control, and the design doc asks for a policy approval.
    - *Recommendation:* not in release 1: members only. An external accountant is invited as a member with the reports
      right, which also lets the explain links work for them.
    - Later, external addresses per schedule, behind a policy approval, as the design doc says.
+   - **Decision** (decided by the decision lead on Villem's delegation, 22 Dec 2026, open to Villem's review; [comment on #194](https://github.com/integrated-ee/newday-erp/issues/194#issuecomment-7948927507)):
+     members only in release 1. Mail to outsiders leaves the company's access control.
 3. **How long delivered report files are kept, and how erasure reaches them** (R2-M3). The design doc (*Attachment and
    evidence storage*) keeps every stored file under WORM retention, by default seven years from the end of the
    financial year, and encrypts evidence that holds personal data with the person's key, so that erasure deletes the
@@ -1986,5 +2032,11 @@ the `schedule.create` that command issues (RS50).
    - *Alternative:* encrypt each delivered file that names a single person with that person's key, so that erasure
      deletes the key, as the design doc says; such files then need no deletion to be erased. Files that name several
      persons still need either the exemption above or a key per person.
-   - The erratum in `slice-4/personal-data.md` follows the answer. With the alternative, increments S3a and S9
-     change, and the erratum shrinks to files that name several persons.
+   - The erratum in `slice-4/personal-data.md` follows the answer. With the alternative, a later increment
+     adds the encryption for files that name one person, and deals with such files stored before then. It changes what
+     S1 (the e-mail worker reads each file and checks its hash), part of S3a (which stores the files) and S5 (the ZIP
+     download reads them) built, and S9. The erratum then shrinks to files that name several persons.
+   - **Waiting for Villem** (left open by the decision lead, 22 Dec 2026; [comment on #194](https://github.com/integrated-ee/newday-erp/issues/194#issuecomment-7948927507), changed by its [amendment](https://github.com/integrated-ee/newday-erp/issues/194#issuecomment-7949219863)):
+     the recommendation departs from the design doc's retention and erasure rules. It holds back only increment S9 and
+     turning the preview feature on in live (decision 17). S3a, S3b and S4–S8 go ahead, and the files are kept
+     until the answer. Each file records the parties it names, so either answer stays possible.

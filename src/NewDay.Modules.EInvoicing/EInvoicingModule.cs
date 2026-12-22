@@ -54,6 +54,9 @@ public sealed class EInvoicingModule : IHostedModule, IInboundClassifierSource
             .SyncProjection<InboundIndexRow>(EInvoicingStreams.InboundByHashCategory, EInvoicingHandlers.HashEvents, EInvoicingHandlers.HashKey, EInvoicingHandlers.FoldHashRow)
             .SyncProjection<InboundIndexRow>(EInvoicingStreams.InboundByNumberCategory, EInvoicingHandlers.NumberEvents, EInvoicingHandlers.NumberRowKey, EInvoicingHandlers.FoldNumberRow)
             .SyncProjection<InboundMonthRow>(EInvoicingCloseBlockers.MonthCategory, EInvoicingCloseBlockers.Events, EInvoicingCloseBlockers.Key, EInvoicingCloseBlockers.Apply)
+
+            // The open inbound e-invoices the close warning reads (#773), in 16 bucket rows per company; state-aware keys (ADR 0045).
+            .SyncProjectionByKeys<InboundOpenRow>(InboundOpenSet.Category, InboundOpenSet.Events, InboundOpenSet.Keys, InboundOpenSet.Fold)
             .Provide(PeriodSlots.CloseBlockers, new EInvoicingCloseBlockers())
             .Handle<SetUpEInvoicing>(EInvoicingHandlers.SetUp)
             .Handle<SendEInvoice>(EInvoicingHandlers.Send)

@@ -234,7 +234,8 @@ Wiring `IAsyncReactor` dispatch into the host (a subscriber, a lease, delivery) 
 
 The worker handles these events:
 - `stock.movement-posted`, for that item and location;
-- `cost.applied`, to continue that item and location, and to wake its `dependants`;
+- `cost.applied`, to continue that item and location, and to wake its `dependants` (*the erratum of 22 Dec 2026 below:
+  not read for again when the worker's own batch left nothing*);
 - `period.opened`, `period.soft-closed` and `period.reopened` (M7). On these it walks the directory
   (`stock.directory/{company}`) and retries every item and location with cost pending.
 
@@ -254,7 +255,7 @@ It reads committed state outside a command, so it takes no locks. It sends comma
 
 | Result | Next |
 | --- | --- |
-| Committed | Re-read the position (now `cost.applied.toVersion`) and the newest row; continue while position < newest |
+| Committed | Re-read the position (now `cost.applied.toVersion`) and the newest row; continue while position < newest (*may be skipped when the batch left nothing, erratum of 22 Dec 2026 below*) |
 | A duplicate | Take the stored `cost.applied.toVersion` and continue |
 | `cost.stale-batch` | Re-read the position and continue |
 | `cost.up-to-date` | Stop |
@@ -265,6 +266,24 @@ It reads committed state outside a command, so it takes no locks. It sends comma
 So COST73 holds: redelivery, a second worker, or a crash between steps end only in skips, duplicates or stale
 refusals (spike Q3: "two
 workers would race only into refused stale batches").
+
+**Erratum, 22 Dec 2026 (#786): a batch that left nothing is not read after.** Reading costs one round trip a stream, and
+after most batches there is nothing to find. So the worker may leave out two reads of an item and location:
+
+1. *What may be left out:* the re-read after a committed batch, and the read when that batch's own `cost.applied` is
+   delivered to the same worker. Its `dependants` are still handled as before.
+2. *When:* only after a batch of movements this worker committed itself (not a duplicate, a stale or refused batch, a run
+   of notices or a forwarding page) that left nothing: the read before it found no unapplied notice, no forwarding page
+   and its newest row before the 500-movement limit; the batch reached that row, left no forwarding page and sent its own
+   stream no notice. In every other case the table above holds as written.
+3. *Why nothing is missed:* whatever gives the item and location new work commits an event of its own (a movement, a
+   `cost.applied` or production costing that names it in `dependants`, a period event), after the read that found nothing.
+   The subscriber delivers that event too, and it is read for. What the worker remembers is one command id per item and
+   location, in the process only; after a restart, or in another worker, everything is read as before.
+4. *Results are identical:* the position, the rows, the derived ids and every amount are the same. Only when an event is
+   skipped after a failure is there a difference in time: its remaining `dependants` are not handled, and one whose own
+   re-read was left out finds the notice at its next movement or a period event instead of at that re-read. It stays cost
+   pending until then, so `cost.pending` blocks the close.
 
 **It never writes what a posting locks, and never reads it.** A `cost.adjust` commit:
 - writes only its cost stream, its cost movement rows, the journal and the `CA` series;

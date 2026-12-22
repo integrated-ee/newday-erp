@@ -19,9 +19,10 @@ internal sealed class PgStateView : IStateView, INumberSeriesView, ILedgerBalanc
     private readonly PersonalDataKeyring _keyring;
     private readonly Dictionary<StreamId, StreamSnapshot> _streams = [];
 
-    // States read while the keyring deferred a key they need (their texts read as the placeholder): read again from the
-    // stored JSON on the next load, once the decision fetched the keys (spec personal-data PD63).
-    private readonly Dictionary<StreamId, (long Version, string? Json)> _incomplete = [];
+    // Rows held as stored JSON until the next load deserializes them: rows a prefetch brought (ADR 0047), and states read
+    // while the keyring deferred a key they need (their texts read as the placeholder), read again once the decision
+    // fetched the keys (spec personal-data PD63).
+    private readonly Dictionary<StreamId, (long Version, string? Json)> _stored = [];
     private readonly Dictionary<(StreamId Record, long Version), string> _incompleteVersions = [];
     private readonly Dictionary<string, SeriesRow?> _series = new(StringComparer.Ordinal);
     private readonly Dictionary<(StreamId Record, long Version), StreamSnapshot> _versions = [];
@@ -89,35 +90,40 @@ internal sealed class PgStateView : IStateView, INumberSeriesView, ILedgerBalanc
         rows.Select(r => ((string?)r[3], catalog.StateType((string)r[0]!)));
 
     /// <inheritdoc />
+    /// <remarks>
+    /// A row stays JSON until it is loaded, so a stream prefetched in vain costs its bytes only: a state that cannot be
+    /// read, or whose key is gone, fails the read that needs it and nothing else.
+    /// </remarks>
     public void Prefetch(IEnumerable<StreamId> streams)
     {
         var missing = streams
-            .Where(s => s.Category != PersonalDataLedgers.Category && !_streams.ContainsKey(s))
+            .Where(s => s.Category != PersonalDataLedgers.Category && !_streams.ContainsKey(s) && !_stored.ContainsKey(s))
             .ToHashSet();
         if (missing.Count < 2)
         {
             return; // One stream is one round trip either way.
         }
 
-        var rows = new List<object?[]>();
-        using (var batch = new NpgsqlBatch(_connection, _transaction))
+        using var batch = new NpgsqlBatch(_connection, _transaction);
+        batch.BatchCommands.Add(StreamsQuery(missing));
+        using var reader = batch.ExecuteReader();
+        while (reader.Read())
         {
-            batch.BatchCommands.Add(StreamsQuery(missing));
-            using var reader = batch.ExecuteReader();
-            while (reader.Read())
-            {
-                rows.Add([reader.GetString(0), reader.GetString(1), reader.GetInt64(2), reader.IsDBNull(3) ? null : reader.GetString(3)]);
-            }
+            var stream = new StreamId(reader.GetString(0), reader.GetString(1));
+            _stored[stream] = (reader.GetInt64(2), reader.IsDBNull(3) ? null : reader.GetString(3));
+            missing.Remove(stream);
         }
 
-        PrimeStreams(missing, rows);
+        foreach (var stream in missing)
+        {
+            _streams[stream] = StreamSnapshot.Empty;
+        }
     }
 
     public StreamSnapshot Load(StreamId stream)
     {
-        if (_incomplete.TryGetValue(stream, out var stored))
+        if (_stored.Remove(stream, out var stored))
         {
-            _incomplete.Remove(stream);
             return _streams[stream] = Snapshot(stream, stored.Version, stored.Json);
         }
 
@@ -195,7 +201,7 @@ internal sealed class PgStateView : IStateView, INumberSeriesView, ILedgerBalanc
         var snapshot = new StreamSnapshot(State(_catalog, stream, json, _keyring), version);
         if (_keyring.Misses != misses)
         {
-            _incomplete[stream] = (version, json);
+            _stored[stream] = (version, json);
         }
 
         return snapshot;
