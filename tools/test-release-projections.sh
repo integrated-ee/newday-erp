@@ -14,10 +14,19 @@
 #                                   returns 0 when none, 3 when some, anything else when it could not tell.
 #   stop_old_server                 stops the running server revision, and with it the server's workers, and returns
 #                                   once none of its replicas runs; non-zero when it could not.
-# What is checked: the release asks once, with the new server image, after the migration job and before the server's
-# image changes; 0 rolls the apps as before and stops nothing; 3 stops the old server once, before the server's image
+# The release asks twice. The first question decides about the old server; new_projections above stands for it. The second
+# comes after the roll, once the new server answers, and is not stubbed: the script runs the job check-new-projections and
+# reads the answer in its log, one line
+#   newday-check-new-projections run=<run> exit=<0|3|...> count=<n> names=<a>,<b> end
+# where <run> is what the release gave the job as CheckNewProjections__Run. The fake az answers it with that line (nothing
+# is left to build, and the job ends Succeeded), and lists the server's revisions as Azure does: the new one active, the
+# old one inactive once it is stopped or replaced.
+# What is checked: the first question is asked once, with the new server image, after the migration job and before the
+# server's image changes; 0 rolls the apps as before and stops nothing; 3 stops the old server once, before the server's image
 # changes, then rolls, and prints the names; any other answer, or a stop that fails, rolls nothing and fails the release;
-# --database-only stops and rolls nothing whatever the answer; apps stopped on purpose are left alone.
+# --database-only stops and rolls nothing whatever the answer; apps stopped on purpose are left alone. After the roll only
+# the whole answer that nothing is left to build ends the release well: no answer, an answer with names, or (after a stop)
+# a revision list without any revision fails it, and it says what to do.
 #
 # Run from a clone: bash tools/test-release-projections.sh [release-script]   (default: infra/live/release.sh)
 # Needs git, awk and sed. release.sh needs bash 4.4 (inherit_errexit); under an older bash (macOS's 3.2) the copy runs
@@ -52,7 +61,9 @@ new_projections() {
 }
 stop_old_server() {
   echo "= stop-old-server" >> "$RELEASE_TEST_CALLS"
-  return "${RELEASE_TEST_STOP:-0}"
+  if [ "${RELEASE_TEST_STOP:-0}" -ne 0 ]; then return "$RELEASE_TEST_STOP"; fi
+  awk -F '\t' -v OFS='\t' '{ $2 = "False"; $3 = 0; print }' "$RELEASE_TEST_STATE/revisions" > "$RELEASE_TEST_STATE/revisions.new"
+  mv "$RELEASE_TEST_STATE/revisions.new" "$RELEASE_TEST_STATE/revisions"
 }
 EOF
 
@@ -85,34 +96,58 @@ cat > "$bin/az" <<'EOF'
 #!/usr/bin/env bash
 # The az of tools/test-release-projections.sh: never reaches Azure. Logs the call, keeps each app's image and revision
 # in $RELEASE_TEST_STATE, and answers the queries infra/live/release.sh makes. Lines starting with "= " say what happened.
+# The server's revisions are in the file revisions (name, active, replicas, image; the newest last), and the run that the
+# job check-new-projections was given is in the file run.
 set -eu
 log="$RELEASE_TEST_CALLS" state="$RELEASE_TEST_STATE"
 echo "az $*" >> "$log"
-all=" $* " name="" query="" image=""
+all=" $* " name="" query="" image="" settings=""
 while [ $# -gt 0 ]; do
   case "$1" in
     -n|--name) name="${2:-}"; shift ;;
     --query) query="${2:-}"; shift ;;
     --image) image="${2:-}"; shift ;;
+    --set-env-vars) settings="${2:-}"; shift ;;
   esac
   shift
 done
 case "$all" in
-  " containerapp job update "*) echo "= job-image $name $image" >> "$log" ;;
+  " containerapp job update "*)
+    if [ "$name" = check-new-projections ]; then echo "${settings#CheckNewProjections__Run=}" > "$state/run"; fi
+    echo "= job-image $name $image" >> "$log" ;;
   " containerapp job start "*) echo "= job-start $name" >> "$log"; echo "$name-execution-1" ;;
+  " containerapp job execution show -n check-new-projections "*)  # exit code 3 counts as Failed
+    if [ -n "${RELEASE_TEST_SECOND_NAMES:-}" ]; then echo "Failed"; else echo "Succeeded"; fi ;;
   " containerapp job execution show "*) echo "Succeeded" ;;
+  " containerapp job logs show -n check-new-projections "*)
+    if [ "${RELEASE_TEST_SECOND:-}" = empty ]; then exit 0; fi
+    names="${RELEASE_TEST_SECOND_NAMES:-}" exit_code=0
+    if [ -n "$names" ]; then exit_code=3; fi
+    set -- $names
+    echo "2026-12-22T10:00:00Z Database not reachable yet; retrying."
+    echo "2026-12-22T10:00:01Z newday-check-new-projections run=$(cat "$state/run") exit=$exit_code count=$# names=$(echo "$names" | tr ' ' ',') end" ;;
+  " containerapp revision list -n server "*)
+    if [ "${RELEASE_TEST_LIST:-}" = empty ]; then exit 0; fi
+    if [ "${RELEASE_TEST_LIST:-}" = empty-after-roll ] && [ -f "$state/rolled" ]; then exit 0; fi
+    cat "$state/revisions" ;;
   " containerapp job show "*) echo "pg-test.postgres.database.azure.com" ;;
   " postgres flexible-server show "*) echo "Ready" ;;
   " containerapp revision restart "*) echo "= restart $name" >> "$log" ;;
   " containerapp update "*)
     if [ -n "$image" ]; then echo "$image" > "$state/image.$name"; fi
     echo $(( $(cat "$state/revision.$name") + 1 )) > "$state/revision.$name"
+    if [ "$name" = server ]; then
+      awk -F '\t' -v OFS='\t' '{ $2 = "False"; $3 = 0; print }' "$state/revisions" > "$state/revisions.new"
+      printf 'server--%s\tTrue\t1\t%s\n' "$(cat "$state/revision.server")" "$(cat "$state/image.server")" >> "$state/revisions.new"
+      mv "$state/revisions.new" "$state/revisions"
+      touch "$state/rolled"
+    fi
     echo "= update $name $image" >> "$log" ;;
   " containerapp show "*)
     case "$query" in
       *runningStatus*) cat "$state/status" ;;
       *"join("*) r="$name--$(cat "$state/revision.$name")"; echo "$r $r $(cat "$state/image.$name")" ;;
-      *latestRevisionName*) echo "$name--$(cat "$state/revision.$name")" ;;
+      *latestRevisionName*|*latestReadyRevisionName*) echo "$name--$(cat "$state/revision.$name")" ;;
       *image*) cat "$state/image.$name" ;;
     esac ;;
 esac
@@ -133,6 +168,10 @@ chmod +x "$bin/az" "$bin/curl" "$bin/sleep"
 #   RELEASE_TEST_NAMES="<a> <b>"  the names it prints
 #   RELEASE_TEST_STOP=<n>         what stop_old_server returns (default 0)
 #   RELEASE_TEST_APPS=Stopped     the apps were stopped on purpose (default Running)
+#   RELEASE_TEST_SECOND=empty     the job that is asked after the roll ends Succeeded with an empty log
+#   RELEASE_TEST_SECOND_NAMES="<a> <b>"  what that job says is left to build (default nothing)
+#   RELEASE_TEST_LIST=empty-after-roll   Azure lists no revision of the server once its image has changed
+#   RELEASE_TEST_LIST=empty       Azure never lists one, not before the roll either
 case_no=0
 release() {
   local name=$1 dir
@@ -151,11 +190,12 @@ release() {
   printf '%s\n' "$old_web" > "$dir/state/image.web"
   echo 1 > "$dir/state/revision.server"
   echo 1 > "$dir/state/revision.web"
+  printf 'server--1\tTrue\t1\t%s\n' "$old_server" > "$dir/state/revisions"
   echo Running > "$dir/state/status"
   code=0
   (
     export RELEASE_TEST_CALLS="$calls" RELEASE_TEST_STATE="$dir/state" AZURE_SUBSCRIPTION_ID=00000000-0000-0000-0000-000000000826
-    unset RELEASE_TEST_CHECK RELEASE_TEST_NAMES RELEASE_TEST_STOP RELEASE_TEST_APPS
+    unset RELEASE_TEST_CHECK RELEASE_TEST_NAMES RELEASE_TEST_STOP RELEASE_TEST_APPS RELEASE_TEST_SECOND RELEASE_TEST_SECOND_NAMES RELEASE_TEST_LIST
     for setting in ${settings[@]+"${settings[@]}"}; do export "${setting?}"; done
     if [ "${RELEASE_TEST_APPS:-Running}" != Running ]; then echo "$RELEASE_TEST_APPS" > "$dir/state/status"; fi
     cd "$dir"
@@ -188,6 +228,7 @@ done_case() { if ! $case_failed; then echo "ok   $current_case"; fi; }
 before() { local a b; a=$(first_of "$1"); b=$(first_of "$2"); [ "$a" -gt 0 ] && [ "$b" -gt 0 ] && [ "$a" -lt "$b" ]; }
 is() { [ "$1" = "$2" ]; }
 named() { grep -qF -- "$1" "$out"; }
+unnamed() { ! named "$1"; }
 
 # ---- cases ------------------------------------------------------------------------------------------------------------
 
@@ -244,5 +285,36 @@ expect "nothing is asked" is "$(grep -c '^= check' "$calls" || true)" 0
 expect "the old server is not stopped" is "$(grep -c '^= stop-old-server' "$calls" || true)" 0
 expect "no app changes image or restarts" is "$(updates)" 0
 done_case
+
+release "after the roll the job ends well but its log is empty: that is no answer, the release fails" RELEASE_TEST_SECOND=empty -- "$new_server" "$new_web"
+expect "the release fails" test "$code" -ne 0
+expect "the server had rolled to the new image" is "$(count_of "= update server $new_server")" 1
+expect "the new image is asked again after the roll" before "= update server $new_server" "= job-start check-new-projections"
+expect "it does not say that it released something" unnamed "Released:"
+expect "it says what to do" named "Go on:"
+expect "the way on is the same release again" named "run the same release again"
+done_case
+
+release "after the roll projections are left to build: the release names them and fails" "RELEASE_TEST_SECOND_NAMES=toy-credit.used toy-customer-directory" -- "$new_server" "$new_web"
+expect "the release fails" test "$code" -ne 0
+expect "the server had rolled to the new image" is "$(count_of "= update server $new_server")" 1
+expect "the new image is asked again after the roll" before "= update server $new_server" "= job-start check-new-projections"
+expect "the release names toy-credit.used" named "toy-credit.used"
+expect "the release names toy-customer-directory" named "toy-customer-directory"
+expect "it does not say that it released something" unnamed "Released:"
+expect "it says what to do" named "Go on:"
+expect "the way on is the rebuild" named "run the job rebuild-projections"
+done_case
+
+# Whether Azure listed the old one before the roll makes no difference: after it, the new one at least must be there.
+for list in empty-after-roll empty; do
+  release "after the roll Azure lists no revision of the server ($list): whether an old one runs is unknown, the release fails" RELEASE_TEST_CHECK=3 RELEASE_TEST_NAMES=toy-credit.used "RELEASE_TEST_LIST=$list" -- "$new_server" "$new_web"
+  expect "the release fails" test "$code" -ne 0
+  expect "the old server was stopped before the roll" before "= stop-old-server" "= update server $new_server"
+  expect "it says what it does not know" named "Cannot tell whether an old server runs beside the new one"
+  expect "it does not say that it released something" unnamed "Released:"
+  expect "it says what to do" named "Go on:"
+  done_case
+done
 
 if [ "$failures" -eq 0 ]; then echo "test-release-projections: all passed"; else echo "test-release-projections: $failures failed"; exit 1; fi
