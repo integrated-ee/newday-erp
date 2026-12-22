@@ -110,7 +110,9 @@ public sealed class HardCloseTests
 
         var outcome = books.When(HardCloseYear(), TestContexts.AgentForUser);
 
-        AssertError(Assert.Single(outcome.Errors, e => e.Code == YearEndErrors.PersonOnly), YearEndErrors.PersonOnly, "start", "person-only", null, Year2026());
+        // The kernel's person-only refusal (#813) carries no args, so only code, field, rule and suggestion are asserted.
+        var error = Assert.Single(outcome.Errors, e => e.Code == YearEndErrors.PersonOnly);
+        Assert.Equal((YearEndErrors.PersonOnly, "start", "person-only", (string?)null), (error.Code, error.Field, error.Rule, error.Suggestion?.Command));
         Assert.Equal(YearEndStatus.Closed, books.Status(Y2026));
     }
 
