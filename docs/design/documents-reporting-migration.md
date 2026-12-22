@@ -21,7 +21,7 @@ Documents are rendered once, when they become final, from a versioned Liquid tem
 
 **Data contract.** Each document type has a C# record, such as `SalesInvoiceDocument`, and the source generators emit its JSON Schema as they do for commands. The contract holds raw typed values: company, party, lines, the VAT breakdown, totals, the payment reference (7-3-1 check digit), bank accounts and labels. Formatting is done by template filters using the template's culture. Contracts are semantically versioned, and each template declares the contract version it targets.
 
-**Templates as data.** A template is a versioned record: a Liquid body, header and footer partials, CSS, and asset references (logo, fonts) stored as blobs by hash.
+**Templates as data.** A template is a versioned record: a Liquid body, header and footer partials, CSS, and asset references (fonts) stored as blobs by hash. The logo is not part of a template: it belongs to the company, is stored as a blob by hash, and every template can print it.
 
 - Variants are chosen in this order: customer-specific, then company and language, then the company's default language, then our system default.
 - We ship system defaults in Estonian and English, carrying what bc4est's layouts carry: registry code, VAT number, bank details and payment reference.

@@ -371,13 +371,15 @@ public sealed class SellerMasterDataTests
     public void Property_the_snapshot_keeps_its_contract_shape()
     {
         // [INVARIANT] The snapshot's shape is unchanged (SM21 at the type level; the generated contract is SM21 in the
-        // contracts tests): the stored JSON of an issue snapshot has exactly the members it had before #282.
+        // contracts tests): the stored JSON of an issue snapshot has exactly the members it had before #282,
+        // and the company logo's (#503, invoice-logo-and-address B8), which is null for a company without a logo (CL25).
         var kernel = NewKernel(null, V1Invoice());
         var stored = System.Text.Json.JsonElement.Parse(KernelJson.Canonical(IssuedOf(kernel, DocumentTypes.SalesInvoice, "SI-1")));
 
         Assert.Equal(
-            new[] { "documentType", "documentNo", "seller", "taxCategories" }.Order(StringComparer.Ordinal),
+            new[] { "documentType", "documentNo", "logo", "seller", "taxCategories" }.Order(StringComparer.Ordinal),
             stored.EnumerateObject().Select(p => p.Name).Order(StringComparer.Ordinal));
+        Assert.Equal(System.Text.Json.JsonValueKind.Null, stored.GetProperty("logo").ValueKind);
         Assert.Equal(
             new[] { "address", "bankAccounts", "companyVersion", "email", "name", "phone", "profileVersion", "registrationNumber", "vatNumber", "website" },
             stored.GetProperty("seller").EnumerateObject().Select(p => p.Name).Order(StringComparer.Ordinal));
