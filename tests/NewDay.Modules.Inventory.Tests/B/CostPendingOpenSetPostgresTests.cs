@@ -204,10 +204,11 @@ public sealed class CostPendingOpenSetPostgresTests(InventoryPostgres postgres) 
     [Fact]
     public async Task A_company_with_hundreds_of_costed_items_and_locations_closes_under_a_small_footprint_limit()
     {
-        // [SCENARIO] #771: 100 items received at SHOP and at MAIN and costed (200 pairs). A kernel limited to 150 names
-        // previews the close of November without a refusal; a posting on 29 Nov makes I-001:SHOP pending and the close
-        // is refused with cost.pending, not kernel.plan-too-large; once costed the close commits. Today the preview reads
-        // three names per pair ever and is refused kernel.plan-too-large.
+        // [SCENARIO] #771: 100 items received at SHOP and at MAIN and costed (200 pairs). A kernel limited to 406 names
+        // previews the close of November without a refusal: exactly 256 inventory.cost-posted rows and, as MF333 counts,
+        // at most 150 other names. A posting on 29 Nov makes I-001:SHOP pending and the close is refused with cost.pending,
+        // not kernel.plan-too-large; once costed the close commits. Before #771 the preview read three names per pair ever,
+        // 600, and was refused kernel.plan-too-large.
         var database = await postgres.CreateDatabaseAsync();
         var nos = ItemNos(100);
         await using (var pg = await PostgresKernel.CreateAsync(database, CostingModules(), Options(), Ct))
@@ -218,10 +219,13 @@ public sealed class CostPendingOpenSetPostgresTests(InventoryPostgres postgres) 
             await GivenAsync(pg, nos.SelectMany(no => new Command[] { Adjust(no, Shop), Adjust(no, Main) }));
         }
 
-        await using var limited = await PostgresKernel.CreateAsync(database, CostingModules(), Options(maxPlanFootprint: 150), Ct);
+        await using var limited = await PostgresKernel.CreateAsync(database, CostingModules(), Options(maxPlanFootprint: 150 + 256), Ct);
         var preview = await limited.SimulateAsync(TestContexts.Default, CommandPlan.Of(CloseNovember()), Ct);
         Assert.True(preview.Succeeded, $"The preview must not be refused: {Json(preview.Errors)}");
-        Assert.True(Names(preview).Count <= 150);
+        var posted = Names(preview).Count(n => n.Category == CostCloseRows.PostedCategory);
+        var others = Names(preview).Count - posted;
+        Assert.Equal(256, posted);
+        Assert.True(others <= 150, $"The close touched {others} names beside {posted} {CostCloseRows.PostedCategory} rows.");
 
         await OkAsync(limited, Issue(Nov(29), Shop, ILine(nos[0], 1m)));
         var refused = await limited.ExecuteAsync(TestContexts.Default, CommandPlan.Of(CloseNovember()), Ct);
