@@ -523,6 +523,22 @@ The Estonian texts say *kinnitama* and never *heaks kiitma* (#887).
   other fields with labelled options have them.
 - **RVA6.** An item of the queue that names no kind is a `problem`, with `labels` null.
 
+## Errata to A2
+
+*Chosen by the test author, 22 Dec 2026*, while the tests were written; for the orchestrator to confirm or change.
+
+- **RVA20.** The approval's own step (the first of the answer, with the card's command id) is not shown in the effect, not
+  marked T11 and not counted in T13. {steps} counts every other step, those that run along included.
+- **RVA21.** A number that a step drew is replaced in every step of the answer, since a later step can name it. In a text, a
+  date (`2026-12-22`) and an amount (`1200.00`) stay as they are, also when they hold the number. A member whose name says
+  that it holds an account stays too when it ends in `No` (`accountNo`, `bankAccountNo`).
+- **RVA22.** A row under T26 is a value where both sides have one. Something added or gone is one row wherever it stands in
+  its list, and does not make the rows after it differ.
+- **RVA23.** Each part of the card is a region named by its level-2 heading from A2 on (RV72 checks it in a browser).
+- **RVA24.** The queue names no person an agent acts for, so *From* (RV10) shows the person the agent is registered for, as
+  `GET /principals/{id}` answers.
+- **RVA25.** When the last simulation before the approval gets no answer, nothing was sent: T18 or T34 is shown.
+
 ## Known limits
 
 - Decision 14: a change in the instant between the last simulation and the commit is not shown to the person. The server
