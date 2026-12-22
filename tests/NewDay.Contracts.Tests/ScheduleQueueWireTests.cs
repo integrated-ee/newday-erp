@@ -87,7 +87,7 @@ public sealed class ScheduleQueueWireTests
             http,
             NullLoggerFactory.Instance,
             ownsHttpClient: true);
-        return await McpClient.CreateAsync(transport, null, null, Ct);
+        return await McpClient.CreateAsync(transport, McpTestClient.Options(), null, Ct);
     }
 
     private static async Task<JsonObject> CallAsync(McpClient mcp, string tool, JsonObject arguments)

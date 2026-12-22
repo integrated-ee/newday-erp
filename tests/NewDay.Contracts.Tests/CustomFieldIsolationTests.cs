@@ -64,7 +64,7 @@ public sealed class CustomFieldIsolationTests
             http,
             NullLoggerFactory.Instance,
             ownsHttpClient: true);
-        await using var mcp = await McpClient.CreateAsync(transport, null, null, Ct);
+        await using var mcp = await McpClient.CreateAsync(transport, McpTestClient.Options(), null, Ct);
         var listed = await mcp.ListToolsAsync(new ListToolsRequestParams(), Ct);
         var tools = JsonSerializer.Serialize(listed.Tools.Single(t => t.Name == "customer_create").InputSchema);
         Assert.DoesNotContain("segment", tools, StringComparison.Ordinal);

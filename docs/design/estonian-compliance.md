@@ -89,7 +89,7 @@ The VAT Act (KMS) text cited is the Riigi Teataja version in force 01.01.2026–
 | Rule | Source | Status | Where it lands |
 | --- | --- | --- | --- |
 | Reference number: base of 1–19 digits plus a 7-3-1 check digit from the right, 2–20 digits in total, no spaces | [Pangaliit](https://pangaliit.ee/settlements-and-standards/reference-number-of-the-invoice), bc4est | Verified | Reference-number value type, bank matching |
-| The public autocomplete returns name, code and address but no VAT number. Bulk API access needs a contract | [RIK API](https://abiinfo.rik.ee/e-ariregistri-paringud/api-teenused), bc4est | Verified | Defaulter on customer and vendor |
+| The public autocomplete returns name, code and address but no VAT number. Bulk API access needs a contract | [RIK API](https://abiinfo.rik.ee/e-ariregistri-paringud/api-teenused), bc4est | Verified | Company lookup on the customer and vendor forms: a read, never a defaulter ([spec](../specs/company-lookup.md)) |
 
 **Annual report, retention, foreign currency**
 
