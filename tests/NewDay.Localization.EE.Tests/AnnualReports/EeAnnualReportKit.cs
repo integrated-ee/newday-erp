@@ -101,14 +101,15 @@ public static class EeAnnualReportKit
         string? registryCode = RegistryCode,
         DateOnly? firstFiscalYear = null,
         bool asShipped = false,
-        CommandContext? context = null)
+        CommandContext? context = null,
+        string baseCurrency = "EUR")
     {
         context ??= TestContexts.Default;
         var kernel = new InMemoryKernel(ModulesWith(asShipped ? null : TestPortal));
         RunIn(
             kernel,
             context,
-            new CreateCompany(Id(), context.Company.Value, "Näidis OÜ", registryCode, "EUR", "EE", firstFiscalYear ?? Y2026),
+            new CreateCompany(Id(), context.Company.Value, "Näidis OÜ", registryCode, baseCurrency, "EE", firstFiscalYear ?? Y2026),
             new ApplyCountryPack(Id(), EstonianLocalizationModule.PackCode));
         return kernel;
     }

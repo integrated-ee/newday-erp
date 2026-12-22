@@ -15,16 +15,16 @@ namespace NewDay.Localization.EE.Tests.AnnualReports;
 
 /// <summary>
 /// EE12's file route (docs/specs/annual-report.md section 6) on the real host (TestServer) with the in-memory kernel: the
-/// format as shipped refuses; with the test values the route answers the file of EE3.
+/// format as shipped refuses; with the test values the route answers the file of EE3. EE17: books in another currency.
 /// </summary>
 public sealed class EeAnnualReportRouteTests
 {
     private const string FilePath = "/annual-reports/EE-ANNUAL/2026-01-01/file?on=2027-03-15";
 
-    private static async Task<WebApplication> StartAsync(bool asShipped)
+    private static async Task<WebApplication> StartAsync(bool asShipped, Func<CommandContext, InMemoryKernel>? books = null)
     {
         var context = TestContexts.Default with { Tenant = DevelopmentCallerContext.Tenant, Company = DevelopmentCallerContext.Company };
-        var kernel = Givens(asShipped: asShipped, context: context);
+        var kernel = books?.Invoke(context) ?? Givens(asShipped: asShipped, context: context);
         var builder = NewDayHost.CreateBuilder(["--environment=Testing"], ModulesWith(asShipped ? null : TestPortal));
         builder.WebHost.UseTestServer();
         builder.Services.AddSingleton<IKernel>(kernel);
@@ -67,5 +67,20 @@ public sealed class EeAnnualReportRouteTests
         Assert.Equal(expected.Content, new UTF8Encoding(false).GetString(bytes));
         Assert.Equal("aastaaruanne-12345678-2026.xbrl", response.Content.Headers.ContentDisposition?.FileName?.Trim('"'));
         Assert.Equal("application/xml", response.Content.Headers.ContentType?.MediaType);
+    }
+
+    [Fact]
+    public async Task EE17_the_file_route_answers_400_when_the_books_are_not_in_euros()
+    {
+        // [SCENARIO] EE17, the file route: the error and no byte of a file.
+        await using var app = await StartAsync(asShipped: false, context => EeAnnualReportCurrencyTests.SwedishBooks(context: context));
+        using var client = app.GetTestClient();
+
+        using var response = await client.GetAsync(new Uri(FilePath, UriKind.Relative), Ct);
+        var body = await response.Content.ReadAsStringAsync(Ct);
+
+        Assert.True(response.StatusCode == HttpStatusCode.BadRequest, $"Expected 400; got {(int)response.StatusCode}: {body}");
+        var error = Assert.Single(Assert.IsType<JsonArray>(JsonNode.Parse(body)?["errors"], exactMatch: false));
+        Assert.Equal((EeAnnualReportCurrencyTests.CurrencyNotEur, "baseCurrency", "SEK"), ((string?)error?["code"], (string?)error?["field"], (string?)error?["args"]?["currency"]));
     }
 }
