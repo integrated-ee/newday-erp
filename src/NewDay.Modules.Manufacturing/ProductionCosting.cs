@@ -228,6 +228,15 @@ internal static class ProductionCosting
                 // A standard order's fingerprint changed: it is pending until a settlement on the current fingerprint.
                 decision = decision.AndSave(ProductionStreams.VariancePending(company, c.OrderNo), new ProductionVariancePendingRow(c.OrderNo, true));
             }
+            else if (ProductionVariances.Relevant(state) && newState.Lines.Count == 0
+                && reads.Get<ProductionVariancePendingRow>(ProductionStreams.VariancePending(company, c.OrderNo)) is { Pending: true })
+            {
+                // The close that made it pending was undone by a reopen before a settlement ran (#809). Without a cost line or a
+                // standard output its variances are zero on every date, and so is all it ever settled: nothing is left to
+                // settle, and settle-variances would refuse it for ever. An order with cost lines stays pending: it can only
+                // end by a close, which settles it.
+                decision = decision.AndSave(ProductionStreams.VariancePending(company, c.OrderNo), new ProductionVariancePendingRow(c.OrderNo, false));
+            }
 
             if (fromNotice is not null)
             {

@@ -191,13 +191,13 @@ internal sealed partial class ProductionCostingService(IServiceProvider services
         }
     }
 
-    /// <summary>The companies with a <c>production-variance-pending</c> directory (keys are the company ids), paged.</summary>
+    /// <summary>The companies with a <c>production-unsettled</c> row or a fixed overhead hours directory, paged; the keys start with the company id.</summary>
     private static async Task<IReadOnlyCollection<CompanyId>> VarianceCompaniesAsync(PostgresKernel kernel, TenantId tenant, CancellationToken cancellationToken)
     {
-        // The companies with standard orders on the variance index, and those with fixed overhead hours (#601), from the
+        // The companies that had a standard order with variances pending, and those with fixed overhead hours (#601), from the
         // store so that a restart forgets none.
         var companies = new List<CompanyId>();
-        await ListCompaniesAsync(kernel, tenant, ProductionStreamsM2.VariancePendingDirectoryCategory, companies, cancellationToken).ConfigureAwait(false);
+        await ListCompaniesAsync(kernel, tenant, ProductionCloseRows.UnsettledCategory, companies, cancellationToken).ConfigureAwait(false);
         await ListCompaniesAsync(kernel, tenant, ProductionStreamsM2.FixedOverheadHoursDirectoryCategory, companies, cancellationToken).ConfigureAwait(false);
         return companies;
     }
@@ -215,9 +215,9 @@ internal sealed partial class ProductionCostingService(IServiceProvider services
 
             foreach (var state in page)
             {
-                if (Guid.TryParse(state.Stream.Key, System.Globalization.CultureInfo.InvariantCulture, out var id))
+                if (ProductionStreamsM2.CompanyOf(state.Stream) is { } company && !companies.Contains(company))
                 {
-                    companies.Add(new CompanyId(id));
+                    companies.Add(company);
                 }
             }
 
