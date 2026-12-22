@@ -116,7 +116,7 @@ internal static class CostAdjustment
             var day = InventoryRules.Day(earlier);
             return Decision.Refuse(new TypedError(
                 InventoryErrors.CostSourcePending,
-                $"A cost notice of {item.No} at {c.LocationCode} dated {day} must be applied first.",
+                string.Create(CultureInfo.InvariantCulture, $"A cost notice of {item.No} at {c.LocationCode} dated {day} must be applied first; the next notice in order is {inbox!.Applied + 1}."),
                 "itemNo",
                 "notices-first",
                 Suggest(item.No, c.LocationCode),
@@ -163,7 +163,7 @@ internal static class CostAdjustment
                 {
                     return Decision.Refuse(new TypedError(
                         InventoryErrors.CostSourcePending,
-                        $"The cost of {source.ItemNo} at {source.LocationCode} must be adjusted first.",
+                        $"The cost of {source.ItemNo} at {source.LocationCode} must be brought up to date in order first.",
                         "itemNo",
                         "source-costed",
                         Suggest(source.ItemNo, source.LocationCode),
@@ -422,7 +422,7 @@ internal static class CostAdjustment
         ErrorArgs.Of(("item", item), ("location", location), ("version", Text(version))));
 
     internal static SuggestedCommand Suggest(string item, string location) =>
-        new(InventoryRules.Name<AdjustCost>(), $"Adjust the cost of {item} at {location} (itemNo {item}, locationCode {location}).");
+        new(InventoryRules.Name<AdjustCost>(), $"Send cost.adjust with only item {item} and location {location}, without versions or notices (itemNo {item}, locationCode {location}).");
 
     private static string Text(long value) => value.ToString(CultureInfo.InvariantCulture);
 

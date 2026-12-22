@@ -166,7 +166,9 @@ same posting date as the first one. A movement is **never split**. The batch **e
 | --- | --- |
 | `fromVersion` given and not position + 1 | `cost.stale-batch` (`fromVersion`, args `position`). So the same movements in other batch boundaries change nothing |
 | Nothing to cost (row position + 1 missing) | `cost.up-to-date` (`itemNo`). Nothing is written |
-| The first movement has a cross-stream `follows` line whose source is not costed | `cost.source-pending` (`itemNo`, args `item`, `location`, `version` of the source), suggesting `cost.adjust` for the source |
+| The first movement has a cross-stream `follows` line whose source is not costed | `cost.source-pending` (`itemNo`, rule `source-costed`, args `item`, `location`, `version` of the source), suggesting `cost.adjust` for the source |
+| `sources` with a notice that names a movement not costed yet (*erratum of 22 Dec 2026, #889, below*) | `cost.source-pending` (`itemNo`, rule `source-costed`, args `item`, `location`, `version` of that movement), suggesting `cost.adjust` for the item and location |
+| Movements given while a cost notice is dated before them and the next notice can be applied (*the same erratum*) | `cost.source-pending` (`itemNo`, rule `notices-first`, args `item`, `location`, `date` of the earliest notice), suggesting the same |
 | An unknown item or location | `item.not-found`, `location.not-found` |
 
 The worker derives each batch's command id from (company, item, location, from, to), so a batch sent twice is a
@@ -302,14 +304,17 @@ the close. Now:
    movement.
 4. **One rule in three places:** the worker's next batch, the check of `cost.adjust` with versions, and what `cost.adjust`
    with neither versions nor `sources` does. That last form is what the close blocker suggests, so sending it again and again
-   costs everything, unless a transfer's source is not costed or no period takes the entry.
+   costs everything, unless a transfer's source is not costed or no period takes the entry. The order is a deterministic
+   calculation, not a choice a company makes, so it is no replaceable rule.
 5. **Given by hand too early** it is refused `cost.source-pending`, field `itemNo`, with nothing written; simulate says the
-   same. Codes and texts have not changed. Both suggest `cost.adjust` with the item and location, which now commits:
+   same. The code, field, rules and args have not changed. The texts have: the old catalogue text told a person to adjust the
+   cost of the item whose cost they were adjusting (*Labels*). Both suggest `cost.adjust` with the item and location only,
+   which now commits:
 
    | Given | Rule | Args | Message |
    | --- | --- | --- | --- |
    | `sources` with a notice that waits. The whole run is refused, also when the notices before it could be applied | `source-costed` | `item`, `location`, `version` (a movement the notice names that is not costed yet) | Stock movement {version} of {item} at {location} must be costed before its notice. |
-   | Movements while the next notice can be applied and one is dated before them | `notices-first` | `item`, `location`, `date` (the earliest notice) | A cost notice of {item} at {location} dated {date} must be applied first. |
+   | Movements while the next notice can be applied and one is dated before them | `notices-first` | `item`, `location`, `date` (the earliest notice) | A cost notice of {item} at {location} dated {date} must be applied first; the next notice in order is {n}. |
 
 6. **Amounts.** Nothing is lost or counted twice, and every history ends with nothing pending. The amounts per month and
    account are those of a worker that was never behind, with the exceptions below. All of them are older than this erratum
@@ -322,7 +327,14 @@ the close. Now:
    - *Goods brought back.* When an issue, consumption or shipment is reversed **after** it was given a share of a late cost, the
      reversal brings back its base value only and the share stays in the expense, work in progress or COGS. A late cost that
      comes after the reversal comes back whole (MF83). This also happens when costing is never behind, and it makes balances
-     depend on what came first. It is a fault of its own, not decided here.
+     depend on what came first. It is a fault of its own, not decided here (#911).
+   - *Average items* (#923). A notice goes into the average pool and is never shared with units already issued. So the balance
+     depends on whether costing was behind: 2 units at 8.00 come to SHOP on 28 Nov, 1 is issued on 5 Dec, and freight dated 30 Nov
+     adds 2.00 to the two. Never behind, the issue is costed first and 10.00 is left in stock; behind, the notice goes
+     first and 9.00 is left. The other 1.00 is in the expense.
+7. **Items stuck before this release** do not continue by themselves, since the worker acts on new events only (#924). One
+   `cost.adjust` with the item and location starts such an item, and so does any period event, or a new movement or notice of
+   the item there.
 
 Given **G-N**: `manufacturing.md`'s G-STOCK; MO-1 and MO-2, KIT 10 each, released 20 Nov. On 28 Nov MO-1 consumes SCREW 40
 (4.00) and outputs KIT 4 (v1, 1.60). All of this is costed; then item costing is stopped, and production costing runs on.
@@ -584,5 +596,5 @@ The spike's broken variants carry over as tests that must each fail a check:
 | `cost.layers` | Cost layers | Kulukihid |
 | `cost.pending` | Cost is pending for {item} at {location} from {date}. | Kauba {item} kulu laos {location} on alates {date} arvestamata. |
 | `cost.stale-batch` | This cost batch does not start where costing stands (version {position}). | See kulupakett ei alga sealt, kus kuluarvestus on (versioon {position}). |
-| `cost.source-pending` | The cost of {item} at {location} must be adjusted first. | Kõigepealt tuleb korrigeerida kauba {item} kulu laos {location}. |
+| `cost.source-pending` | The cost of {item} at {location} must be brought up to date in order first. | Kauba {item} kulu laos {location} tuleb enne järjekorras lõpuni arvestada. |
 | `cost.version-invalid` | Stock movement {version} of {item} at {location} does not exist. | Kauba {item} laoliikumist {version} laos {location} pole olemas. |

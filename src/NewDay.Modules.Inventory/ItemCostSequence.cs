@@ -47,10 +47,19 @@ internal sealed class ItemCostSequence(CompanyId company, string target, long po
 
     /// <summary>
     /// The run of notices of one date from the inbox's next, at most <see cref="CostAdjustment.MaxBatchLines"/> and none after
-    /// <paramref name="last"/>; empty when none is left.
+    /// <paramref name="last"/>; empty when none is left. Notices that wait are in it: a run given by hand is refused for them.
     /// </summary>
     /// <param name="last">The last notice the run may take.</param>
-    public IReadOnlyList<CostNoticeState> Run(long last)
+    public IReadOnlyList<CostNoticeState> Run(long last) => Read(last, untilOneWaits: false);
+
+    /// <summary>
+    /// The run as the worker and <c>cost.adjust</c> without <c>sources</c> take it: it ends before the first notice that waits,
+    /// since a run is applied whole or not at all, and reads none after that one but those read ahead with it. The next notice
+    /// is always in it: the caller asks when <see cref="Before"/> says the notices go first, or when no movement is left.
+    /// </summary>
+    public IReadOnlyList<CostNoticeState> NextRun() => Read(long.MaxValue, untilOneWaits: true);
+
+    private List<CostNoticeState> Read(long last, bool untilOneWaits)
     {
         var run = new List<CostNoticeState>();
         if (inbox is null)
@@ -67,7 +76,8 @@ internal sealed class ItemCostSequence(CompanyId company, string target, long po
                 reads.Prefetch([.. Enumerable.Range(0, (int)Math.Min(PrefetchedNotices, last - n + 1)).Select(i => InventoryM2Streams.CostNotice(company, target, from + i))]);
             }
 
-            if (Notice(n) is not { } notice || (run.Count > 0 && notice.Date != run[0].Date))
+            if (Notice(n) is not { } notice
+                || (run.Count > 0 && (notice.Date != run[0].Date || (untilOneWaits && WaitsFor(notice) is not null))))
             {
                 break;
             }
@@ -76,17 +86,6 @@ internal sealed class ItemCostSequence(CompanyId company, string target, long po
         }
 
         return run;
-    }
-
-    /// <summary>
-    /// The run as the worker and <c>cost.adjust</c> without <c>sources</c> take it: ended before the first notice that waits,
-    /// since a run is applied whole or not at all. The next notice is always in it: the caller asks when <see cref="Before"/>
-    /// says the notices go first, or when no movement is left.
-    /// </summary>
-    public IReadOnlyList<CostNoticeState> NextRun()
-    {
-        var run = Run(long.MaxValue);
-        return run.Count < 2 ? run : [run[0], .. run.Skip(1).TakeWhile(n => WaitsFor(n) is null)];
     }
 
     /// <summary>The last movement that <paramref name="notice"/> names and that is not costed yet, or null when the notice can be applied.</summary>

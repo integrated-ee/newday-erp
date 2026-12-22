@@ -160,8 +160,9 @@ postings of the same item and location serialise.
   item's adjustment account for a `fixed` reversal, or the other stream's inventory for a cross-stream line (a
   transfer). The entry date is the batch's date, or the start of the first open (or soft-closed, allowing
   `cost.adjust`) period after it. Refusals `item.not-found`, `location.not-found`, `cost.stale-batch` (`fromVersion` is
-  not the position + 1), `cost.version-invalid`, `cost.up-to-date`, `cost.source-pending` (a cross-stream source is not
-  costed yet), `period.not-open` (suggests `period.open`). A batch with no adjustment emits `cost.applied` without an
+  not the position + 1), `cost.version-invalid`, `cost.up-to-date`, `cost.source-pending` (rule
+  `source-costed`: a cross-stream source, or a movement a notice of the run names, is not costed yet; rule `notices-first`:
+  movements were given while the notices go first, see *The sequence of movements and notices*), `period.not-open` (suggests `period.open`). A batch with no adjustment emits `cost.applied` without an
   entry or a number. It reads the cost streams, cost movement rows, stock movement rows, the item, the setup, the
   period calendar and the series, never a stock stream, so it never makes a posting rerun. Its `CA` entry still takes
   the ledger's `account_period_balance` row locks, so it can wait briefly on a posting to the same accounts and period.
@@ -249,7 +250,8 @@ postings of the same item and location serialise.
     suggests, always finds the next step. The worker and that form end a run of notices before the first that waits. By hand, `sources` with a
     notice that waits in its first date is refused whole, `cost.source-pending` with rule `source-costed`; movements while
     the notices go first are refused `cost.source-pending` with rule `notices-first`. The rule reads one notice at most to
-    choose between the two, however many movements and notices are left.
+    choose between the two, however many movements and notices are left. An item stuck before #889 does not continue by
+    itself: one `cost.adjust` with item and location, a period event, or a new movement or notice of it starts it (#924).
   - **Forwarding.** A layer whose R changed forwards the change d of each take's share, one line pair per take, dated
     max(notice, take): a transfer-out to the paired stream's inventory with a notice to its transfer-in; a destination's
     transfer-reversal line to the source's inventory with a notice to the source's `follows` line that brought it back
