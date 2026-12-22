@@ -45,6 +45,67 @@ public sealed class PropertyTests
         Assert.Contains("Replaying", failure.ToString(), StringComparison.Ordinal);
     }
 
+    [Theory]
+    [InlineData("read")]
+    [InlineData("record")]
+    [InlineData("warning")]
+    public void The_property_helper_catches_a_command_that_commits_something_else_than_it_simulated(string what)
+    {
+        // Everything a step says must be the same in both: a lost comparison would let a difference reach a commit unseen.
+        var failure = Assert.ThrowsAny<Exception>(() => Check(what));
+
+        Assert.Contains("Simulate and execute disagree", failure.ToString(), StringComparison.Ordinal);
+        Check("nothing"); // the control: without the difference the same module passes
+
+        static void Check(string what) =>
+            KernelProperties.Check(() => new InMemoryKernel(new FickleModule(what)), Gen.Guid.Select(id => (Command)new Decide(id)), iterations: 5, maxLength: 3);
+    }
+
+    [Fact]
+    public void The_property_helper_runs_each_plan_as_the_caller_it_is_given()
+    {
+        // The caller is asked before each plan, with the kernel as it is then: the person until something committed, the
+        // agent from then on.
+        var byAgents = 0;
+        KernelProperties.CheckSequences(
+            NewKernel,
+            KernelProperties.Sequences(ToyCommands, maxPlanSize: 1),
+            kernel =>
+            {
+                Assert.Equal(kernel.Audit.Select((_, i) => i == 0 ? TestContexts.Default.Actor : TestContexts.AgentForUser.Actor), kernel.Audit.Select(a => a.Actor));
+                byAgents += Math.Max(0, kernel.Audit.Count - 1);
+            },
+            iterations: 50,
+            context: kernel => kernel.Audit.Count == 0 ? TestContexts.Default : TestContexts.AgentForUser);
+
+        Assert.True(byAgents > 0, "Some sequence must commit a second plan, or the caller never changed.");
+    }
+
+    /// <summary>A buggy module: when it decides a command again (execute after simulate), it reads, saves or warns something else.</summary>
+    private sealed class FickleModule(string what) : IModule
+    {
+        private readonly HashSet<Guid> _decided = [];
+
+        public string Name => "fickle";
+
+        public void Register(IModuleBuilder builder) => builder
+            .Record<CountState>(Name)
+            .Handle<Decide>((c, reads) =>
+            {
+                var differs = _decided.Add(c.CommandId) ? null : what;
+                if (differs == "read")
+                {
+                    _ = reads.Get<CountState>(StreamId.For(Name, "another"));
+                }
+
+                var decision = Decision.Save(StreamId.For(Name, c.CommandId.ToString("D")), new CountState(differs == "record" ? 2 : 1));
+                return differs == "warning" ? decision.AndWarn(new TypedError("fickle.warning", "Only when it commits.")) : decision;
+            });
+    }
+
+    [ContractName("fickle.decide")]
+    private sealed record Decide(Guid CommandId) : Command(CommandId);
+
     /// <summary>A buggy module: its projection depends on mutable outside state, so a replay differs.</summary>
     private sealed class ForgetfulModule : IModule
     {
