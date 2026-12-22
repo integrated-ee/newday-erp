@@ -79,8 +79,9 @@ builds every solution and runs the vulnerable-package, system reference and thir
 prints a line per job, the failed tests of a failed test job (from the `summary.txt` it uploads beside its `.trx`) and
 the end of the log of any other failed job, and exits 1 when anything failed. A job that ran no test (#455) or skipped
 a PostgreSQL test fails, so `--filter` needs named projects: a named project in which the filter selects no test
-fails. A run of every project takes about 16 minutes, none of it on this machine. The run tests the branch's head on
-GitHub with the branch's own `ci.yml`, and posts no commit status: the merge gate still takes local CI.
+fails. When no test starts or ends for 10 minutes, the job stops and names the tests that had begun (#980). A run of
+every project takes about 16 minutes, none of it on this machine. The run tests the branch's head on GitHub with the
+branch's own `ci.yml`, and posts no commit status: the merge gate still takes local CI.
 
 Performance targets (e.g. simulate p95 under 100 ms) are tests with the trait
 `Category=Performance`. They are skipped in the normal run, which keeps only lenient smoke bounds.
