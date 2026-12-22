@@ -85,6 +85,10 @@ and no configuration key changes the clock. The demo company seed now asks the h
 
 ## Workers and integrations
 
+- **The workers of the modules** (costing, rendering, e-mail, sending e-invoices, filing tax returns and others) are
+  registered by the modules, not here. Several servers may run on one database: nine of these workers then work on one server
+  at a time, and on another when that one stops or its connection to the database is lost. Which ones they are, and how a
+  server notices the loss, is in [Host](Host.md), *Subscriber leases* (#906).
 - **`DemoCompanySeed`** (hosted service, once at start). Runs only where `Enabled` says: Development and Testing while
   `Identity:SeedDevTenant` is on (default on); Staging only with `Seed:DemoData=true`; never elsewhere. The demo
   parties, projects and treatments are skipped when `Seed:DemoData=false`. Retries 5 times with a growing delay (the

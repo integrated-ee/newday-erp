@@ -96,7 +96,7 @@ describe('#812 the Attachments tab with a command held for approval', () => {
 
     await user.upload(input, [new File([new Uint8Array(64)], 'a.pdf', { type: 'application/pdf' })]);
 
-    expect(await screen.findByText(/Faili a\.pdf pole veel lisatud: lisamine ootab heakskiitu\./)).toBeInTheDocument();
+    expect(await screen.findByText(/Faili a\.pdf pole veel lisatud: lisamine ootab kinnitamist\./)).toBeInTheDocument();
   });
 
   it('a removal held, removed again with the same reason: the same command id; with another reason: a new one', async () => {
