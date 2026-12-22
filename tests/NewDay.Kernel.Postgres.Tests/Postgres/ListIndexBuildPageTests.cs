@@ -67,8 +67,7 @@ public sealed class ListIndexBuildPageTests(PostgresServer server)
         var options = new PostgresKernelOptions { PersonalDataKeys = keys };
         await using (var first = await PostgresKernel.CreateAsync(database, [new SearchToyModule()], options, Ct))
         {
-            // One owner a command: the reason of a command is sealed once for each person it touches, one seal inside the
-            // other, so many persons in one command make its audit record grow without bound.
+            // One owner a command, as parts are saved one at a time.
             foreach (var batch in Enumerable.Range(1, Parts).Chunk(100))
             {
                 Command[] commands = [.. batch.Select(n => new SaveSearchParts(
