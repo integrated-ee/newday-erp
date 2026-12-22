@@ -13,7 +13,7 @@
 [reports-and-navigation-ui.md](../../specs/reports-and-navigation-ui.md) (catalogue RN1–RN2, Reports page RN62),
 [home-key-figures.md](../../specs/home-key-figures.md) (HK*), [balance-projection.md](../../specs/balance-projection.md),
 [generated-module-routes.md](../../specs/generated-module-routes.md),
-[annual-report.md](../../specs/annual-report.md) (AR*, #89; increment A: the core framework).
+[annual-report.md](../../specs/annual-report.md) (AR*, #89; increments A: the core framework, and C: the page and the filing record).
 **ADRs:** [0019 reporting journal reads](../../adr/0019-reporting-journal-reads.md),
 [0029 balance projection](../../adr/0029-balance-projection.md),
 [0030 home key figures read models](../../adr/0030-home-key-figures-read-models.md).
@@ -48,6 +48,7 @@
 | `reporting.definition/{company}:{code}` | versioned record | `ReportDefinitionState` |
 | `annual-report.mapping/{company}:{definition}` | versioned record | `AnnualReportMappingState`: the company's own account → line rows, sorted by account (at most 2000) |
 | `annual-report.comparatives/{company}:{definition}:{fiscalYearStart}` | versioned record | `AnnualReportComparativesState`: the prior period's dates and the entered amounts per line |
+| `annual-report.year/{company}:{definition}:{fiscalYearStart}` | event stream, projected to `AnnualReportYearState` | the filings a person recorded for a year with one definition, in order: number, filing date, definition version and the exact file |
 | `reporting.chart/{company}` | sync projection of `account.created` and `account.updated` (ADR 0017) | `ReportingChartState`: every account with its category, ordinal order; read by the define handler for the coverage check |
 
 The `home` module has no state of its own. It reads read models owned by other modules:
@@ -61,15 +62,20 @@ projection (ADR 0029).
 | `reporting.define-report` | Compiles the definition (`DefinitionCompiler.Compile`), then checks coverage against `reporting.chart`; saves the record. | `report-definition.code-invalid` (`^[A-Z0-9_-]{1,20}$`), `report-definition.code-reserved` (TB, BS, IS), `report-definition.name-required`, `report-definition.no-rows`, `report-definition.no-columns`, `report-definition.too-many-rows` (> 500), `report-definition.too-many-columns` (> 50), `report-definition.line-code-invalid` (`^[A-Z][A-Z0-9_]{0,19}$`), `report-definition.duplicate-code`, `report-definition.selector-invalid`, `report-definition.formula-invalid`, `report-definition.formula-unknown-code`, `report-definition.formula-circular`, `report-definition.formula-too-deep`, `report.dimension-not-found`, `report.dimension-not-global`, `report.dimension-value-not-found`, `report-definition.account-not-covered`, `report-definition.account-covered-twice` |
 | `annual-report.set-mapping` | Upserts or (line null) removes the company's mapping rows of a definition, checked against its newest version; no change gives no event. | `annual-report.definition-unknown`, `account.not-found`, `annual-report.mapping-duplicate-account`, `annual-report.line-unknown`, `annual-report.mapping-wrong-statement`, `annual-report.mapping-too-many-rows` |
 | `annual-report.set-comparatives` | Saves the prior year's figures of a fiscal year by line (for a first year in the system); an empty list removes them; the same figures again save nothing (no event). | `annual-report.definition-unknown`, `annual-report.fiscal-year-not-found`, `annual-report.comparatives-period-invalid` (prior start before the year, at most 18 months back), `annual-report.line-unknown`, `annual-report.comparatives-duplicate-line`, `annual-report.amount-precision` |
+| `annual-report.record-filing` | Records that a person uploaded the report's file (`on`, `expectedHash`): computes the report again from the read context's ledger balances and emits the exact file it hashed. Recording again gives the next number. | `annual-report.person-required`, `annual-report.definition-unknown`, `annual-report.fiscal-year-not-found`, `annual-report.year-not-ended`, `annual-report.no-version` (in this order), the errors of the report itself, `annual-report.file-changed` (the file's hash is not `expectedHash`) |
 
-Both annual report commands are on scope `reporting.admin` and simulate like every command (pure handlers; the
-definitions come from the slot through the read context).
+`annual-report.set-mapping` and `annual-report.set-comparatives` are on scope `reporting.admin`,
+`annual-report.record-filing` on its own scope `annual-report.file`; all three simulate like every command (pure
+handlers; the definitions and the format come from the slots through the read context). A recorded filing is never
+changed or removed: a report filed again is the next filing.
 
 No ledger postings. A definition is corrected by defining it again (the next version); there is no delete.
 
 ## Events
 
-None of its own. The chart projection consumes Finance's account events.
+`annual-report.filed-by-hand` (`AnnualReportFiledByHand`, on the year's stream): definition and version, the fiscal year,
+the filing date, `filingNo` (1, 2, … per definition and year) and the file (name, media type, content, `sha256:` hash).
+The chart projection consumes Finance's account events.
 
 ## Read side
 
@@ -108,17 +114,19 @@ Sections the caller may not read are null and not computed. Every figure carries
 report, aged report, G/L detail, VAT period or queue). All ledger reads are one batch; balances come from the balance
 projection, only partial months read journal lines.
 
-**Views:** page `reporting.reports` (section Finance, nav order 40, scope `reporting.read`). The home page is a web
+**Views:** page `reporting.reports` (section Finance, nav order 40, scope `reporting.read`) and page
+`reporting.annual-report` (section Finance, nav order 47, page `annual-report`, the same scope). The home page is a web
 page reading `/home/key-figures`.
 
-## Annual report (#89, increment A)
+## Annual report (#89, increments A and C)
 
 Spec [annual-report.md](../../specs/annual-report.md). A localization offers annual report definitions (statements
 of lines with an element, a sign, default mapping selectors, formulas for totals and checks) and a file format; the
 core computes and writes nothing country-specific.
 
 - **Reads** (`AnnualReportReader`, all on `reporting.read`, REST and MCP alike):
-  `GET /annual-reports` (`list_annual_reports`: definitions with versions, fiscal years with ledger status),
+  `GET /annual-reports` (`list_annual_reports`: definitions with versions, fiscal years with ledger status,
+  each year's `filings` (definition, number, date, hash) and `latestHash`, the hash of the newest of them),
   `GET /annual-reports/{definition}/{fiscalYearStart}?on&knownAt` (`get_annual_report`: the preview),
   `GET /annual-reports/{definition}/{fiscalYearStart}/file` (`download_annual_report`: the file as an attachment with
   `X-Content-Type-Options: nosniff`, 400 with the errors when there is none) and
@@ -131,6 +139,8 @@ core computes and writes nothing country-specific.
   balance up to the day before the year, including closing entries; the year's movement, excluding them) or the
   entered comparatives; the year result line takes minus the income and expense movement. Totals and checks are
   formulas over the statement's lines. Every amount carries its `CellQuery` legs, so `explain_report_cell` explains it.
+  A total line carries its `formula` and the preview the version's `checks`, so a client can compute the same totals
+  over figures a person is typing (AR64); `Golden/formula-cases.json` holds the cases both evaluators must pass.
   Errors: `annual-report.account-unmapped`, `annual-report.mapping-wrong-statement`, `annual-report.mapping-line-retired`,
   `annual-report.earlier-result-not-closed`, `annual-report.check-failed` (difference = left − right); warnings
   `year-not-ended`, `year-partly-booked`, `no-comparatives`, `comparatives-entered`, `year-not-closed` (only with the
@@ -141,11 +151,27 @@ core computes and writes nothing country-specific.
   (`year-partly-booked`), one more batch of day totals of that month, at the same instant, finds `firstEntry`.
 - **File**: `XbrlInstanceWriter` writes a deterministic XBRL instance (fixed namespace order, contexts `CY_END`, `CY`,
   `PY_END`, `PY` and numbered member contexts, unit `iso4217:EUR`, `decimals="2"`, invariant amounts, `\n` line
-  ends, UTF-8 without BOM); `AnnualReportFile.Of` hashes it (`sha256:`). Nothing is saved: recording a filing is
-  increment C.
+  ends, UTF-8 without BOM); `AnnualReportFile.Of` hashes it (`sha256:`). Reading saves nothing.
+- **One preparation for the read and the filing** (`AnnualReportPreparation`): resolving the definition, the year and the
+  version, the prior column, the rule requests and writing the file are the same code; only the source of the balances
+  differs (the read's journal batch, the handler's `IReadContext.LedgerBalances`). So the hash the page shows is the one
+  the command computes on the same books, and a posting in between that changes the file refuses the filing.
+- **Filings** (`AnnualReportFilings`): the handler, the fold of the year's stream, the list's summaries and the record
+  read `annual-report-year` (`GET /records/annual-report-year/{definition}:{yyyy-MM-dd}`: every filing with its file as
+  filed; history on). Within a definition the newest filing is the one with the highest
+  number, also when it was recorded with an earlier date than the one before; the filing dates (then the code) only order
+  the definitions of a year among themselves.
+- **Definition check** (`AnnualReportDefinitionCheck.Check`, pure, run on the version in force by the preparation, so by
+  the read, the file and the filing): each total whose formula divides, uses a function other than `sum`, does not parse or
+  names a line its statement does not have is `annual-report.formula-invalid`, and each total that needs itself is
+  `annual-report.formula-circular` (field `statements[i].lines[j].formula`, args `definition`, `line`, `formula`). Any of
+  them gives no report. `AnnualReportDefinitionTests` (architecture tests) runs it over every definition the distribution
+  offers.
+- **Texts**: the messages name the column and the account's category as arguments with fixed values; their words per
+  language are `[ArgText]` on the error code, so every screen shows "aruandeaastal" and not "current".
 - **Errors** `annual-report.format-unavailable` (no installed module writes the definition's format) and
   `annual-report.format-invalid` (the format built an XBRL instance `XbrlInstanceWriter.Check` refuses: reserved or
-  duplicate namespace prefix, undeclared prefix, unknown context, an amount with more than two decimals; the read
+  duplicate namespace prefix, undeclared prefix, unknown context, an amount with more than two decimals; or it answered neither a file nor an error; the read
   reports it instead of failing). The file route sends `application/xml` when the format says so, otherwise
   `application/octet-stream`.
 
@@ -178,6 +204,8 @@ None.
 | Another company's data never shows | `IsolationTests.R87_*` |
 | Annual report: amounts are the exact cents of their accounts and explain to their legs; every account with an amount is on one line or reported once; balanced, closed books pass the checks | `ArPropertyTests.AR59_…`, `AR102_…`–`AR105_…` |
 | Annual report file is byte-stable (same books, other instance, later known-at, close/reopen) | `ArPropertyTests.AR100_…`, `AR101_…`, `ArFileTests.AR50_…` (golden file) |
+| The filing handler computes the preview's file byte for byte on the same books, and refuses another hash | `ArFilingTests`, `ArFilingPostgresTests`, `ArPropertyTests` (increment C) |
+| The browser's comparatives totals equal the server's | `ArFormulaParityTests` and `web/src/annualReport/totals.test.ts` over the same cases |
 | Every key figure equals the report it links to | `KeyFiguresParityPropertyTests.HK50_…`, `KeyFiguresPostgresTests` |
 | Key figures stay within their read cost; projections are guarded | `KeyFiguresReadCostTests`, `KeyFiguresProjectionGuardTests` |
 
@@ -196,8 +224,10 @@ errata.
 
 ## Known limits and follow-ups
 
-- Annual report: no filing record (`annual-report.record-filing`, scope `annual-report.file`) and no web page yet
-  (increment C of #89). The one country definition is Estonia's `EE-ANNUAL` ([Localization.EE](Localization.EE.md)).
+- Annual report: the one country definition is Estonia's `EE-ANNUAL` ([Localization.EE](Localization.EE.md)); a company of
+  another country sees an empty list until a localization offers one.
+- The record `annual-report-year` is readable by every member of the company, like `tax-period`: record reads have no
+  scope of their own.
 - No delete or deactivate of a report definition.
 - Aged reports read every open item state of the company (cap 200,000 rows); key figures read one row plus a range.
 - Key figures have no charts, trends, inventory or WIP figure (spec home-key-figures "Not in this change").

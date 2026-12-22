@@ -64,6 +64,12 @@ public static class NewDayScopes
     public const string ReportingAdmin = "reporting.admin";
 
     /// <summary>
+    /// Recording that an annual report was filed (spec annual-report, increment C): its own scope, so mapping the report
+    /// (<see cref="ReportingAdmin"/>) does not grant it. The command also refuses anyone but a person.
+    /// </summary>
+    public const string AnnualReportFile = "annual-report.file";
+
+    /// <summary>
     /// Running, previewing and explaining reports, the G/L detail and aged reports (spec reporting R80). Its one pattern,
     /// <c>reporting.read</c>, names no command: permission sets grant it like a command pattern.
     /// </summary>
@@ -338,6 +344,7 @@ public sealed partial class ScopeCatalog
             new(NewDayScopes.EmailSend, "Send posted documents by email", ["email.send"], Label("Send email", "E-kirjade saatmine")),
             // Exact names, not reporting.*: a wildcard would overlap reporting.read and grant the admin scope to every set that may read reports.
             new(NewDayScopes.ReportingAdmin, "Define the company's reports", ["reporting.define-report", "annual-report.set-mapping", "annual-report.set-comparatives"], Label("Report definitions", "Aruannete määramine")),
+            new(NewDayScopes.AnnualReportFile, "Record that an annual report was filed (people only)", ["annual-report.record-filing"], Label("Annual reports", "Majandusaasta aruanded")),
             new(NewDayScopes.ReportingRead, "Run reports, explain their numbers and read the G/L detail and aged reports", [NewDayScopes.ReportingRead], Label("Reports", "Aruanded")),
 
 

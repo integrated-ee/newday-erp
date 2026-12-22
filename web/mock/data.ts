@@ -692,6 +692,19 @@ VIEWS.push({
 });
 
 VIEWS.push({
+  // The reporting module's annual report page view (spec annual-report AR60).
+  id: 'reporting.annual-report',
+  version: 1,
+  kind: 'page',
+  title: { et: 'Majandusaasta aruanne', en: 'Annual report' },
+  page: 'annual-report',
+  section: FINANCE,
+  navOrder: 47,
+  scope: 'reporting.read',
+  keywords: { en: ['annual report', 'annual accounts', 'xbrl'], et: ['majandusaasta aruanne', 'aastaaruanne', 'xbrl'] },
+});
+
+VIEWS.push({
   // The system module's page view (SystemModule.ViewId, spec system-modules §5): every member sees it, so no scope.
   id: 'system.modules',
   version: 1,

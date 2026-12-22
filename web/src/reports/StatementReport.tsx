@@ -269,7 +269,8 @@ function StatementResult({ result, titleId, options, client }: { result: ReportR
   );
 }
 
-type Explained = { status: 'loading' } | { status: 'loaded'; explanation: CellExplanation } | { status: 'failed'; failure: Failure };
+/** What the server's explanation of one cell query is at. */
+export type Explained = { status: 'loading' } | { status: 'loaded'; explanation: CellExplanation } | { status: 'failed'; failure: Failure };
 
 /**
  * An amount explained (RN20, RN21): the server's total per account and its journal lines, at the cell's own read
@@ -356,7 +357,8 @@ function CellDialog({
   );
 }
 
-function CellExplanationView({ explained, currency, onLine }: { explained: Explained; currency: string; onLine: (target: ExplainTarget, title: string) => void }) {
+/** An explained cell: its amount, its accounts and its journal lines. The Annual report page shows the same (AR61). */
+export function CellExplanationView({ explained, currency, onLine }: { explained: Explained; currency: string; onLine: (target: ExplainTarget, title: string) => void }) {
   const { t, locale } = useI18n();
   if (explained.status === 'loading') return <p className="muted">{t('app.loading')}</p>;
   if (explained.status === 'failed') return <FailureNotice failure={explained.failure} />;

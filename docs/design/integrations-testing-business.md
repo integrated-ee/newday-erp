@@ -29,9 +29,9 @@ Extraction stays separate from decision (see Untrusted input in the main tab).
 
 | Integration | Direction | Protocol | Trigger | Owner module | Release |
 | --- | --- | --- | --- | --- | --- |
-| RIK e-invoicing, send | Out | SOAP over HTTPS, signed, `ForwardInvoiceService_v2` | `sales.invoice-posted` via outbox | Localization EE; connection: the hoster's module | 1 |
-| RIK e-invoicing, receive | In | Same service, polled | Schedule, every 15 minutes | Localization EE; connection: the hoster's module | 1 |
-| RIK receiver register | In | `GetClientsFull` | Nightly, plus on enable | Localization EE; connection: the hoster's module | 1 |
+| RIK e-invoicing, send | Out | HTTPS, signed | `sales.invoice-posted` via outbox | Localization EE; connection: the hoster's module | 1 |
+| RIK e-invoicing, receive | In | HTTPS, polled | Schedule, every 15 minutes | Localization EE; connection: the hoster's module | 1 |
+| RIK receiver register | In | HTTPS | Nightly, plus on enable | Localization EE; connection: the hoster's module | 1 |
 | Bank statements | In | camt.053 file | Upload or file drop | Payments | 1 |
 | Payment files | Out | pain.001 file | Approved payment proposal | Payments | 1 |
 | Business Register lookup | In | HTTPS JSON ([open data API](https://avaandmed.ariregister.rik.ee/en/open-data-api/introduction-api-services)) | Registry code entered on a draft | Master data | 1 |

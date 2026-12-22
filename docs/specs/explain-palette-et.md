@@ -71,6 +71,9 @@ SI-1 = slice-1 V1 (3 × 100.00 + 1 × 50.00 SERVICES at 24 %, 5 Nov). SI-2 = the
    every optional part names at least one placeholder, and every language has the same optional parts in the same
    order, each with the same placeholders (review of #272).
    Fact kinds are `text`, `date`, `number`, `amount`, `enum` (value looked up in `values`).
+   An error entry may have `args` (22 Dec 2026, #89): the words of an argument's fixed values,
+   `"args": { "column": { "prior": { "en": "prior", "et": "eelmisel aastal" } } }`, shown where the message names it as
+   `{column}`.
 7. **The web app localizes by code.** Message: the entry's text in the UI language, else in English, filled
    from `args` and formatted like the rest of the screen (Estonian `01.01.2027`, `1 234,50`); when the error has no
    entry, or lacks an argument the text names, the server's message is shown (never a raw `{date}`). Next step:

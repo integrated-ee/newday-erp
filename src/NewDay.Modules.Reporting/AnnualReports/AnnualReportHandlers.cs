@@ -204,9 +204,7 @@ internal static class AnnualReportHandlers
             return null;
         }
 
-        var country = reads.Use<CompanyState, string?>(FinanceStreams.Company(company), s => s?.Country) ?? string.Empty;
-        var offered = reads.Provide(AnnualReportSlots.Definitions, new AnnualReportDefinitionRequest(company, country)) ?? [];
-        return AnnualReportVersions.Latest(offered, code);
+        return AnnualReportVersions.Latest(AnnualReportPreparation.Offered(reads, company), code);
     }
 
     public static TypedError DefinitionUnknown(string? definition) => new(
