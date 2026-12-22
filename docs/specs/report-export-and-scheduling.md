@@ -280,7 +280,8 @@ rows; compression is Snappy.
 
 - **Types.**
   - *Text:* a UTF8 string. *Integer:* INT64. *Boolean:* BOOLEAN. *Date:* DATE.
-  - *Decimal:* DECIMAL(28, s), where s is the larger of the column's scale and its cells' scales.
+  - *Decimal:* DECIMAL(28, s), where s is the largest of the column's scale, its cells' scales and the decimals any of
+    its values carries, so no value is rounded.
   - *Timestamp:* TIMESTAMP(MICROS, adjusted to UTC); ticks below a microsecond are dropped.
 - **Metadata** (key-value): `newday.title`, `newday.company`, `newday.basis`, `newday.read-at` (ISO 8601 UTC), and the
   table's `Metadata`.
@@ -336,7 +337,8 @@ export runs the definition's current version. Aged reports read as now, and say 
 
 - **Columns.** Visible: *Description* / *Nimetus*, then one Decimal column per result column (its caption in the
   language, the currency's decimals). Hidden: `row` (the row code), `account`, `parent` and `type` (`heading`,
-  `accounts`, `total`, `formula`).
+  `accounts`, `total`, `formula`). The keys, in table order: `row`, `account`, `parent`, `type`, `description`, then
+  each result column's code (`OPENING`, `DEBIT`, ...).
 - **Rows** follow the result's order. An account row's description is `{account} {name}`, never translated; any other
   row's is its label in the language. A null amount is a blank cell.
 - **Bold**, as the page shows it (RN13): heading rows (which have no values), `total` and `formula` rows, and any row
@@ -359,9 +361,11 @@ and `newday.currency`.
 
 **G/L detail** (`gl-detail`). File stem `gl-detail-{from}-{to}`.
 
-- **Columns.** Visible: *Account* / *Konto*, *Date* / *Kuupäev*, *Document* / *Dokument*, *Description* / *Selgitus*,
-  *Debit* / *Deebet*, *Credit* / *Kreedit*, *Balance* / *Saldo*. Hidden: `rowType` (`opening`, `line`, `closing`),
-  `sequence`, `line`, `partyKind`, `partyId`, `closingEntry`.
+- **Columns.** Visible: *Account* / *Konto* (`{account} {name}`), *Date* / *Kuupäev*, *Document* / *Dokument*,
+  *Description* / *Selgitus*, *Debit* / *Deebet*, *Credit* / *Kreedit*, *Balance* / *Saldo*. Hidden: `account` (the
+  code), `rowType` (`opening`, `line`, `closing`), `sequence`, `line`, `partyKind`, `partyId`, `closingEntry`. The
+  keys, in table order: `account`, `accountLabel` (*Account*), `rowType`, `sequence`, `line`, `postingDate`,
+  `documentNo`, `description`, `debit`, `credit`, `balance`, `partyKind`, `partyId`, `closingEntry`.
 - **Rows**, per account, as RN51's CSV has them today:
   - an opening row: bold, description *Opening balance* / *Algsaldo*, the balance only;
   - its lines: a debit amount under *Debit*, a credit as a positive number under *Credit*, and the running balance;
@@ -380,6 +384,9 @@ and `newday.currency`.
   - *Total* / *Kokku*, *Currency* / *Valuuta*, *In currency* / *Valuutas*.
 - **Hidden columns:** `rowType` (`party`, `item`, `total`), `partyKind`, `partyId`, `itemKind`, `account`,
   `postingDate`.
+- **Keys**, in table order: `partyKind`, `partyId`, `partyName` (*Customer* or *Vendor*), `rowType`, `documentNo`,
+  `itemKind`, `account`, `postingDate`, `dueDate`, `daysOverdue`, one per bucket named by its code, `total`,
+  `currency`, `inCurrency`.
 - **Rows.**
   - Each party has a bold party row: its name, its bucket amounts and its total.
   - Its items follow at level 1. An item row repeats the party's name, then its document, due date and days overdue.
@@ -944,8 +951,8 @@ SI-3,Sales invoice,Acme OÜ,2026-11-25,2026-12-09,EUR,124.00,124.00,{ref},Open
 | # | Given | When | Then |
 | --- | --- | --- | --- |
 | EX60 | TB March | `format=parquet` | `TB-2026-03-01-2026-03-31.parquet`, `application/vnd.apache.parquet`. Fields: `row`, `account`, `parent`, `type`, `description` (strings); `OPENING`, `DEBIT`, `CREDIT`, `NET`, `CLOSING` (DECIMAL(28,2)). 8 rows in the result's order: (`ACCOUNTS:1000`, `1000`, `ACCOUNTS`, `accounts`, `1000 Bank`, 2500.00, 0.00, 0.00, 0.00, 2500.00), ..., (`ACCOUNTS`, null, null, `accounts`, `Total`, 0.00, 1540.00, 1540.00, 0.00, 0.00). Metadata: `newday.report` = `TB`, `newday.known-at` = `2026-05-01T10:00:00Z`, `newday.journal-position` = `5`, `newday.definition-version` = `0`, `newday.currency` = `EUR`, and the title fields |
-| EX61 | E1–E5 | EX26 as Parquet | Fields `account`, `accountName`, `rowType`, `sequence` (INT64), `line` (INT64), `postingDate` (DATE), `documentNo`, `description`, `debit`, `credit`, `balance` (DECIMAL(28,2)), `partyKind`, `partyId`, `closingEntry` (BOOLEAN); EX26's rows, with `rowType` `opening`, `line` or `closing` |
-| EX62 | The aged data | EX29 as Parquet | Fields `partyKind`, `partyId`, `partyName`, `rowType`, `documentNo`, `itemKind`, `account`, `postingDate`, `dueDate`, `daysOverdue`, one DECIMAL per bucket named by its code (`not-due`, `1-30`, `31-60`, `61-90`, `over-90`), `total`, `currency`, `inCurrency`; EX29's rows |
+| EX61 | E1–E5 | EX26 as Parquet | Fields, in this order: `account`, `accountLabel`, `rowType`, `sequence` (INT64), `line` (INT64), `postingDate` (DATE), `documentNo`, `description`, `debit`, `credit`, `balance` (DECIMAL(28,2)), `partyKind`, `partyId`, `closingEntry` (BOOLEAN); EX26's rows, with `rowType` `opening`, `line` or `closing` |
+| EX62 | The aged data | EX29 as Parquet | Fields, in this order: `partyKind`, `partyId`, `partyName`, `rowType`, `documentNo`, `itemKind`, `account`, `postingDate`, `dueDate`, `daysOverdue`, one DECIMAL per bucket named by its code (`not-due`, `1-30`, `31-60`, `61-90`, `over-90`), `total`, `currency`, `inCurrency`; EX29's rows |
 | EX63 | The aged data | EX40 as Parquet | Every member of `OpenItemListRow` by JSON name, the hidden ones too (`id`, `partyKind`, `partyId`). `kind` = `sales-invoice` and `status` = `open` (codes); dates as DATE; `amount` and `remaining` as DECIMAL(28,2) |
 | EX64 | Any of EX60–EX63 | Read back with Parquet.Net | Every value equals its source (timestamps to the microsecond) |
 
