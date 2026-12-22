@@ -158,7 +158,7 @@ public sealed partial class TaxReturnReader
     /// before the company's effective first period, spec vat-returns-history decision 13); when there is none, the
     /// period that contains <paramref name="asOf"/>. Each period is read with its own version.
     /// <see cref="TaxPeriodSummary.Overdue"/> and <see cref="TaxPeriodSummary.Ended"/> are read at <paramref name="asOf"/>.
-    /// Null when no such return is offered, or no period of it contains the day. Reads the company's period states and the first row of each tax-line
+    /// Null when no such return is offered, or the day is before its first period. Reads the company's period states and the first row of each tax-line
     /// category, never the tax lines (except, for a return without nil returns, the months of an unfiled ended period,
     /// to see whether it declares anything).
     /// </summary>

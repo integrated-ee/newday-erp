@@ -11,7 +11,7 @@ using static NewDay.Modules.TaxReturns.Tests.TaxReturnTestData;
 namespace NewDay.Modules.TaxReturns.Tests.History;
 
 /// <summary>
-/// Errata #908 and #991 of docs/specs/vat-returns-history.md, VH90–VH97: when a return's period length changes, the period list, the
+/// Errata #908 and #991 of docs/specs/vat-returns-history.md, VH90–VH100: when a return's period length changes, the period list, the
 /// period page, filing, the reconciliation, the home figure and the close warnings have the same periods, by SRE10 of
 /// docs/specs/standard-reports.md.
 /// </summary>
@@ -204,26 +204,82 @@ public sealed class OnePeriodAnswerTests
         await GivenAsync(fresh, Company, SetFirst(Mq, August));
     }
 
+    [Fact]
+    public async Task VH98_a_new_company_starts_with_the_period_its_first_fiscal_year_starts_in()
+    {
+        // [SCENARIO] VH98
+        const string Qf = "QF";
+        var kernel = await KernelAsync([.. Changing, (Qf, 3, Day(2, 1))]);
+        foreach (var (year, mq, qm, qf) in new[]
+        {
+            (January, January, January, Day(4, 1)),
+            (August, August, Day(7, 1), Day(7, 1)),
+            (Day(11, 1), Day(10, 1), Day(11, 1), Day(10, 1)),
+        })
+        {
+            var company = new CompanyId(Guid.NewGuid());
+            var create = new Finance.CreateCompany(Id(), company.Value, "Another Ltd", null, "EUR", "XX", year);
+
+            var result = await kernel.ExecuteAsync(ContextOf(create, company), CommandPlan.Of(create), Ct);
+
+            Assert.True(result.Committed && result.Succeeded, Json(result.Errors));
+            var first = FirstPeriodSets(result).ToDictionary(s => s.Event.ReturnCode, s => s.Event.FirstPeriod);
+            Assert.Equal((year, mq, qm, qf), (year, first[Mq], first[Qm], first[Qf]));
+        }
+    }
+
+    [Theory]
+    [InlineData(Mq, "2026-01-01 2026-02-01 2026-03-01 2026-04-01 2026-05-01 2026-06-01 2026-07-01 2026-09-01")]
+    [InlineData(Qm, "2026-01-01 2026-04-01 2026-07-01")]
+    public async Task VH99_a_later_first_period_hides_the_returns_periods_before_it_that_are_not_filed(string code, string hidden)
+    {
+        // [SCENARIO] VH99
+        var kernel = await KernelAsync(Changing, Sold(Day(8, 5), 100m), File(Mq, August));
+        var october = SetFirst(code, Day(10, 1));
+
+        var result = await kernel.ExecuteAsync(ContextOf(october, Company), CommandPlan.Of(october), Ct);
+
+        Assert.True(result.Committed && result.Succeeded, Json(result.Errors));
+        Assert.Equal(DatesIn(hidden), DatesIn(OneWarning(result.Warnings, TaxReturnErrors.FirstPeriodHidesPeriods).Args!["periods"]));
+    }
+
+    [Fact]
+    public async Task VH100_a_marked_pair_changes_the_annex_of_the_one_period_both_documents_are_in()
+    {
+        // [SCENARIO] VH100: by the version in force in August and September the pair would be in two periods of QM and in one of MQ.
+        var kernel = new InMemoryKernel(ModuleCatalog.Build([.. NeutralBooks.Modules(), new LengthsModule(Changing, omitsPairs: true)]));
+        await GivenAsync(
+            kernel, Company, [.. Setup(), Sold(Day(8, 5), 100m), SalesCredit("SI-1", Day(9, 10)), File(Qm, Day(7, 1)), File(Mq, August), File(Mq, Day(9, 1))]);
+        async Task<(string, DateOnly, int)[]> LateAsync() =>
+            [.. (await ReaderAt(kernel, NextYear).PeriodsAsync(Ct)).Where(p => p.LateDocuments > 0).Select(p => (p.ReturnCode, p.Start, p.LateDocuments))];
+        Assert.Empty(await LateAsync());
+
+        await GivenAsync(kernel, Company, AnnexInternalPairs.InternalPairsTestData.Mark("SC-1"));
+
+        Assert.Equal((Qm, Day(7, 1), 1), Assert.Single(await LateAsync()));
+        Assert.Equal("SC-1", Assert.Single((await ReaderAt(kernel, NextYear).PeriodAsync(Qm, Day(7, 1), Ct)).LateDocuments).No);
+    }
+
     // --- property ------------------------------------------------------------------------------------------------------------------------
 
-    /// <summary>One to four versions: the first from January 2026, the others from any month of 2026 or 2027, of any length.</summary>
+    /// <summary>One to four versions of any length: the first from any month of 2026, the others from any later month until the end of 2027.</summary>
     private static readonly Gen<(string Code, int Months, DateOnly From)[]> Histories = Gen.Select(
-        Gen.OneOf(1, 3, 6, 12),
+        Gen.Select(Gen.Int[0, 11], Gen.OneOf(1, 3, 6, 12)),
         Gen.Select(Gen.Int[1, 23], Gen.OneOf(1, 3, 6, 12)).Array[0, 3],
         (first, later) => ((string, int, DateOnly)[])
         [
-            (Rnd, first, January),
-            .. later.DistinctBy(v => v.Item1).OrderBy(v => v.Item1).Select(v => (Rnd, v.Item2, January.AddMonths(v.Item1))),
+            (Rnd, first.Item2, January.AddMonths(first.Item1)),
+            .. later.Where(v => v.Item1 > first.Item1).DistinctBy(v => v.Item1).OrderBy(v => v.Item1).Select(v => (Rnd, v.Item2, January.AddMonths(v.Item1))),
         ]);
 
     /// <summary>
     /// SRE10, counted month by month: a period starts where none is running, of the length in force when that has a start there,
-    /// else as long as the period before it.
+    /// else as long as the period before it; the first one where the length in force has a start.
     /// </summary>
     private static List<(DateOnly Start, DateOnly End)> Oracle((string Code, int Months, DateOnly From)[] versions, DateOnly until)
     {
         var periods = new List<(DateOnly Start, DateOnly End)>();
-        for (var month = January; month <= until; month = month.AddMonths(1))
+        for (var month = versions[0].From; month <= until; month = month.AddMonths(1))
         {
             var length = versions.Last(v => v.From <= month).Months;
             if (periods.Count > 0 && periods[^1].End > month)
@@ -233,6 +289,11 @@ public sealed class OnePeriodAnswerTests
 
             if ((month.Month - 1) % length != 0)
             {
+                if (periods.Count == 0)
+                {
+                    continue;
+                }
+
                 var before = periods[^1];
                 length = (before.End.AddDays(1).Year - before.Start.Year) * 12 + before.End.AddDays(1).Month - before.Start.Month;
             }
@@ -251,12 +312,12 @@ public sealed class OnePeriodAnswerTests
 
         var listed = await ListedAsync(kernel, Rnd, today);
 
-        Assert.Equal(January, listed[0].Start);
+        Assert.Equal(expected[0].Start, listed[0].Start);
         Assert.All(listed.Zip(listed.Skip(1)), p => Assert.True(p.First.End.AddDays(1) == p.Second.Start, $"{p.First.End:yyyy-MM-dd} is not followed by {p.Second.Start:yyyy-MM-dd}"));
         Assert.True(listed[^1].End >= today, $"The last period ends on {listed[^1].End:yyyy-MM-dd}.");
         Assert.Equal(expected, listed);
         Assert.Equal(expected.Select(p => p.Start), Starts(await ReadAsync(kernel, Rnd, January, today)));
-        foreach (var month in Months(January, Day(12, 1, 2027)))
+        foreach (var month in Months(versions[0].From, Day(12, 1, 2027)))
         {
             (DateOnly, DateOnly)? row = expected.Any(p => p.Start == month) ? expected.Single(p => p.Start == month) : null;
             Assert.Equal(row, await PageAsync(kernel, Rnd, month, today));
@@ -309,19 +370,21 @@ public sealed class OnePeriodAnswerTests
     }
 }
 
-/// <summary>Returns with the versions given, each with one box and one check and labelled with its code and months, in a company of <see cref="NeutralBooks"/>.</summary>
-internal sealed class LengthsModule((string Code, int Months, DateOnly From)[] versions) : IModule
+/// <summary>Returns with the versions given, each with one box and one check, on request an annex that leaves marked pairs out, and labelled with its code and months, in a company of <see cref="NeutralBooks"/>.</summary>
+internal sealed class LengthsModule((string Code, int Months, DateOnly From)[] versions, bool omitsPairs = false) : IModule
 {
     public string Name => "lengths";
 
     public void Register(IModuleBuilder builder) => builder
-        .Provide(TaxReturnSlots.Definitions, new Definitions(versions))
+        .Provide(TaxReturnSlots.Definitions, new Definitions(versions, omitsPairs))
         .Provide(TaxReturnSlots.Settlement, new Setups(versions));
 
     private static Dictionary<string, string> Labels(string text) => new(StringComparer.Ordinal) { ["en"] = text, ["et"] = text };
 
-    private sealed class Definitions((string Code, int Months, DateOnly From)[] versions) : IChainedProvider<TaxReturnDefinitionRequest, IReadOnlyList<TaxReturnDefinition>>
+    private sealed class Definitions((string Code, int Months, DateOnly From)[] versions, bool omitsPairs) : IChainedProvider<TaxReturnDefinitionRequest, IReadOnlyList<TaxReturnDefinition>>
     {
+        private static readonly TaxReturnLineRule[] Rules = [new TaxReturnLineRule(Finance.TaxDirection.Sales, TaxReturnMeasure.Base, [Finance.TaxTreatment.Normal], Rate: 24m)];
+
         public IReadOnlyList<TaxReturnDefinition> Provide(TaxReturnDefinitionRequest request, IReadOnlyList<TaxReturnDefinition> previous, IReadContext reads) =>
         [
             .. previous,
@@ -331,8 +394,10 @@ internal sealed class LengthsModule((string Code, int Months, DateOnly From)[] v
                 v.Months,
                 v.From,
                 TestReturnModule.FormatCode,
-                [new TaxReturnBox("BASE", Labels("BASE"), [new TaxReturnLineRule(Finance.TaxDirection.Sales, TaxReturnMeasure.Base, [Finance.TaxTreatment.Normal], Rate: 24m)])],
-                [])),
+                [new TaxReturnBox("BASE", Labels("BASE"), Rules)],
+                omitsPairs
+                    ? [new TaxReturnAnnexDefinition("SALES", Labels("SALES"), Finance.TaxDirection.Sales, Rules, 0m, null, false, null, InternalPairs: TaxReturnInternalPairs.Omit)]
+                    : [])),
         ];
     }
 
