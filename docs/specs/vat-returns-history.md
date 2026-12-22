@@ -649,6 +649,42 @@ with the test module's legacy answer.
    VR57, the simulation is refused with `vat.person-required`; agents preview the change with
    `FirstPeriodChangeAsync`.
 
+## Erratum #908 (22 Dec 2026): one answer to "which periods does this return have"
+
+The period list walked the periods as decision 1 says, stepping by the length of the period it is on; the period page
+asked whether a period starts on the day. When a new version has another length the two differ: monthly, and quarterly
+from 1 August 2026, the list showed a period 1 August to 31 October that its page refused.
+
+- **The rule** is SRE10 of [standard-reports](standard-reports.md): a new length applies from the next period start of
+  the new version. The periods are counted from the return's first one. The next starts on the day after a period ends,
+  or, when the version in force on that day has no period starting then, on the next day on which the version in force has
+  one. This replaces the walk of decision 1. A period keeps the version in force on its first day, to its end.
+- **One function** gives a return's periods, and everything that needs one asks it: the period list, the period page,
+  filing and amending, the reconciliation, the home figure, the close warnings, the first period and its change
+  (decisions 13 and 17), and which period a tax line belongs to (late documents, corrections). A day that starts none of
+  them is refused `vat.period-start-invalid`, also when a period of the version's length would start on it: with
+  quarters, and months from 1 August, August is in the July quarter and is no period of its own.
+- **Decision 3 stands.** `TaxReturnVersions.Problems` is a check that the tests of our packs run; loading a pack does not
+  run it and refuses nothing.
+- For a return whose versions have one length nothing changes. No shipped return changes its length.
+
+Returns: MQ is monthly from 1 January 2026 and quarterly from 1 August; QM is quarterly and monthly from 1 August.
+
+| # | Given | When | Then |
+| --- | --- | --- | --- |
+| VH90 | A sale in each month of 2026; today 15 Jan 2027 | The period list of MQ and of QM | MQ: January to July, October–December, January–March 2027. QM: the quarters from January, April and July; October, November, December, January. Each opens on its page with the same start and end; no other month start does (`vat.period-start-invalid`, `periodStart`) |
+| VH91 | as VH90 | Each month start until November is filed, simulated | It is accepted exactly for the periods of the list; otherwise `vat.period-start-invalid`, nothing written |
+| VH92 | QM, July–September filed; then a sale dated 20 August | List and page | The July quarter has 1 late document and can be amended; nothing else has one |
+| VH93 | QM; the only sale is dated 5 August | The home figure on 10 October; closing August, then September | The July quarter; no warning for QM in August, `vat.period-not-filed` for the July quarter in September |
+| VH94 | QM | `vat.set-first-period` 1 August / 1 July | `vat.period-start-invalid` (`firstPeriod`) / accepted |
+
+**Invariant (property-tested).** For random versions of 1, 3, 6 and 12 months: no day is in two periods; a day after the
+first period's start is in none only between the end of a period and the next start of the length then in force; the list,
+the pages, filing and the reconciliation have the same periods; and each one listed opens.
+
+**Open.** By SRE10 a change off a boundary leaves days in no period: for MQ, August and September, whose tax is then in no
+return. That is what SRE10a pins today. Whether the old length should go on until the new one begins is asked in #908.
+
 ## EE pack v20 (#498, #499)
 
 **Erratum, 5 Dec 2026.** Two findings of this spec's *Not in this change* (bullets 2 and 4) and open questions 2 and 4
