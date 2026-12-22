@@ -1,12 +1,12 @@
 # The approval card: see a waiting request, approve it, reject it (#116)
 
-**Goal.** A person opens a request that waits in the queue, sees who asked for it, why it needs a second person and what
+**Goal.** A person opens a request that waits in the queue, sees who asked for it, why it needs a person and what
 it will do to the books, and approves or rejects it in the web app. Today the home page lists what waits (`/#queue`,
 `GET /queue`), but the only way to answer is the API.
 
 **Status.** Draft by the spec agent for the orchestrator, 22 Dec 2026. Every decision below is marked *decided by the
 orchestrator, 22 Dec 2026* once, at the head of its section, and is logged on #194 when this spec merges. Three questions
-for Villem are at the end; none of them blocks increment A.
+for Villem are at the end; none of them blocks A1, A2 or A3.
 
 **Issues.** #116. Waits for #921 (an approval inside an approval) and, for the picture of a logo, #920. #104 keeps the
 autonomy ladder, promotion and audit samples.
@@ -28,18 +28,22 @@ the exact texts are in *Texts*, named T1, T2, and so on.
 
 ## Increments
 
-Each is one PR, or two where noted, of one to three hours. Each is useful without the later ones.
+Each is one PR of one to three hours. Each is useful without the later ones.
 
 | # | Increment | Needs | Hours |
 | --- | --- | --- | --- |
-| A | **Open, see, approve, reject.** The read `GET /approvals/{approvalId}`, the card with the request and its effect, *Approve*, *Reject* with a reason, every outcome told plainly. May be two PRs, the server first | #921 | 3 |
-| B | **What changes.** Before and after of each changed record, the policy rule in words, sources as links, text from outside marked | A | 2–3 |
-| C | **Requests in requests, and pictures.** An inner request shown inside the outer one; the picture of a waiting logo on the card | A, #920 | 2 |
-| D | **Faster work.** Sign in again from the card, keys, next and previous, a card that notices changes, the whole queue | A | 2–3 |
-| E | **Notices.** A notice of work that ran by itself can be opened and dismissed | A | 1–2 |
-| F | **Routine, on the server.** A policy rule can call its requests routine; an approval can be limited to routine ones | A | 2–3 |
-| G | **Approve several routine requests at once** | F | 2–3 |
+| A1 | **The read.** `GET /approvals/{approvalId}` and its tool, the new members of the queue, the contracts and the system documentation | #921 | 2 |
+| A2 | **Open, see, approve, reject.** The card with the request and its effect, *Approve*, *Reject* with a reason, every outcome told plainly, also after a lost answer | A1 | 3 |
+| A3 | **The checks in a browser.** Playwright at 320 px, with the keyboard, for a screen reader, in both languages; what they find is mended here | A2 | 1–2 |
+| B | **What changes.** Before and after of each changed record, the policy rule in words, sources as links, text from outside marked | A2 | 2–3 |
+| C | **Requests in requests, and pictures.** An inner request shown inside the outer one; the picture of a waiting logo on the card | A2, #920 | 2 |
+| D | **Faster work.** Sign in again from the card, keys, next and previous, a card that notices changes, the whole queue | A2 | 2–3 |
+| E | **Notices.** A notice of work that ran by itself can be opened and dismissed | A2 | 1–2 |
+| F | **Routine, on the server.** A policy rule can call its requests routine; an approval can be limited to routine ones | A1 | 2–3 |
+| G | **Approve several routine requests at once** | A2, F | 2–3 |
 | H | **Edit before approving** a request with one command | B | 3 |
+
+*A* below means A1, A2 and A3 together.
 
 ### Left out
 
@@ -54,11 +58,11 @@ Each is one PR, or two where noted, of one to three hours. Each is useful withou
 
 | Need | Exists | Added |
 | --- | --- | --- |
-| The list | `GET /queue`, tool `get_queue`: `id`, `title` (English), `command`, `actor`, `createdAt`, `status` | A: `kind` (`approval`, `notice`, `problem`), `labels` (the title in every language) |
-| One request | The approval's stream in `GET /history/approval/{key}`: raw state, not made for people | A: `GET /approvals/{approvalId}`, tool `get_approval` |
+| The list | `GET /queue`, tool `get_queue`: `id`, `title` (English), `command`, `actor`, `createdAt`, `status` | A1: `kind` (`approval`, `notice`, `problem`), `labels` (the title in every language) |
+| One request | The approval's stream in `GET /history/approval/{key}`: raw state, not made for people | A1: `GET /approvals/{approvalId}`, tool `get_approval` |
 | The effect | `POST /commands/approval.approve/simulate`: the stored commands decided on today's state, follow-ups included | — |
 | Approve | `POST /commands/approval.approve` (`commandId`, `approvalId`) | F: `routineOnly` |
-| Reject | `POST /commands/approval.reject` (`reason`, `note`) | A: labels for the reasons. H: the reason `replaced` |
+| Reject | `POST /commands/approval.reject` (`reason`, `note`) | A1: labels for the reasons. H: the reason `replaced` |
 | Rights | `approval.decide`; the right to run every command the request holds, checked when approving | — |
 | Names | `GET /principals/{id}`, `GET /records/{entity}/{id}` | — |
 | Before and after | `GET /history/{category}/{key}` | — |
@@ -66,7 +70,7 @@ Each is one PR, or two where noted, of one to three hours. Each is useful withou
 
 No kernel table, event or migration is added before increment F, and F adds only members with a default.
 
-### `GET /approvals/{approvalId}` (increment A)
+### `GET /approvals/{approvalId}` (increment A1)
 
 A read of the read surface (`ReadRoutes.All`), so OpenAPI, the tool, the web types and `docs/system/reference/` are
 generated from its records.
@@ -79,7 +83,7 @@ generated from its records.
 | `requestedBy`, `onBehalfOf` | `{ kind, id }`; the second may be null |
 | `own` | True when the caller is the asker or the person it acted for |
 | `steps[]` | `command`, `commandId`, `labels`, `input` (as stored), `withheld`, `redacted` |
-| `followUps[]` | `command`, `labels`: what the asker was shown to run along; null when it was not recorded |
+| `followUps[]` | `command`, `labels`, `input`, `withheld`, `redacted`, as in `steps[]`: what the asker was shown to run along; null when it was not recorded |
 | `policy` | `rule`, `policyVersion`, `consequenceClass`, `followUp`, as in `PolicyResult` |
 | `reason`, `sources[]`, `vouched` | The provenance: `sources` are `{ kind, id, label }` |
 | `decidedBy`, `rejectionReason`, `note` | Who answered and how; null while pending |
@@ -89,7 +93,7 @@ It never returns the asker's token scopes or the stored policy facts. It writes 
 | Refusal | When |
 | --- | --- |
 | 401 `auth.unauthenticated`, 400 `auth.company-required`, 403 `auth.not-permitted` | As for `GET /queue` |
-| 404 `approval.not-found`, field `approvalId` | Unknown id, not a UUID, or another company's: the same answer |
+| 404 `approval.not-found`, field `approvalId` | Unknown id, not a UUID, or a request of another company, when the company in the header is one where the caller has a role: the same answer. Without a role there, 403 |
 
 ## The card
 
@@ -99,10 +103,12 @@ From top to bottom. One column at every width; no cards inside cards.
 2. **Who and when.** The asker, for whom, and the time in the company's zone. An agent has the neutral tag *Agent*.
 3. **Why a person is needed.** The sentence for the rule or for the kind of change.
 4. **The asker's words.** The reason and the sources, set apart as text from the request.
-5. **What was asked.** Each command by its label, with its filled-in fields by their labels. A list of lines is a table.
+5. **What was asked.** Each command by its label, with the fields of its stored input by their labels (decision 7). A list of
+   lines is a table.
 6. **What happens if you approve.** The effect, with the time it was worked out: warnings first, then each step with the
    records and documents it creates or changes, what it does to each (the event's label), and its journal lines
-   (`JournalLinesTable`). A step the request does not hold itself is marked as added automatically.
+   (`JournalLinesTable`). Under each event and each record, behind *Details*, are its fields by their labels, so
+   everything the approval writes can be read. A step the request does not hold itself is marked as added automatically.
 7. **Actions.** *Approve*, *Reject* (or *Withdraw*), *Back to the queue*. They come last, so the effect is read first.
 
 ## Decisions
@@ -115,22 +121,26 @@ From top to bottom. One column at every width; no cards inside cards.
    sent to a colleague; Back works; it fits 320 px.
 2. **The effect is a simulation of `approval.approve`, asked for when the card opens.** It is the same code path as the
    approval, so what is shown is what would be committed. A stored preview would be old.
-3. **The card holds no rules of its own.** Whether the person may approve is what the simulation answers. A rule
-   repeated in the web app would drift from the server's.
-4. **Who may read a request: whoever may read the company's books,** as for the queue and the history today. A step of
-   identity management is withheld (`input` null, `withheld` true) from a reader without `identity.admin`, as the history
-   of those records is. A file is shown only with the right its own route asks for (#920). See question 2.
+3. **The card holds no rules of its own.** Which actions it offers comes from `GET /me/commands`: without
+   `approval.approve` and `approval.reject` there are none. Whose request it is comes from `own` in the read. Whether this
+   request can be approved is what the simulation answers. A rule repeated in the web app would drift from the server's.
+4. **Who may read a request: whoever may read the company's books,** as for the queue and the history today. The input
+   of an `identity.*` or `person-data.*` command is withheld (`input` null, `withheld` true) from a reader without
+   `identity.admin`, in `steps` and in `followUps`; its label is shown. A file is shown only with the right its own
+   route asks for (#920). See question 2.
 5. **Someone who may not approve sees the request but not the effect.** The simulation is the approver's and is refused for
    others. A second way to simulate would need its own rights. The card says why the effect is missing.
 6. **References show names.** A field that names a record by a UUID shows that record's title; when it cannot be read, the
    id. Otherwise the person cannot tell which customer is meant.
-7. **A field without a label shows its contract name.** Internal and partner commands may have no field labels in the web
-   app. Hiding the field would be worse.
+7. **Every member of the stored input is shown.** A null in a member that can be cleared (`nullClears`) reads T40, since
+   approving clears the value; so does an empty list. False and 0 are shown. Only a null in a member that cannot be
+   cleared is left out: it changes nothing. A field without a label shows its contract name. Internal and partner
+   commands may have no field labels in the web app, and hiding the field would be worse.
 8. **Text from a request is only text.** It is shown as typed, never as markup. An address in it is not a link. It sits
    under a heading that says who wrote it and that the system has not checked it. Characters that change the direction of
-   text (U+200E, U+200F, U+202A–U+202E, U+2066–U+2069) are shown as their code, for example `[U+202E]`, and each value is
-   isolated from the text around it. The only links on the card are made by the app from a record's type and id. No text
-   can press, prefill or preselect anything.
+   text or cannot be seen (U+061C, U+200B–U+200F, U+202A–U+202E, U+2066–U+2069, U+FEFF) are shown as their code, for
+   example `[U+202E]`, and each value is isolated from the text around it. The only links on the card are made by the
+   app from a record's type and id. No text can press, prefill or preselect anything.
 9. **Long text and long lists are cut, and say so.** A value over 300 characters, more than 20 commands and more than 50
    journal lines are cut behind *Show all*. The headings give the full counts.
 
@@ -148,15 +158,21 @@ From top to bottom. One column at every width; no cards inside cards.
     differs*). If it differs, nothing is sent: the card shows the new effect and says so, and the person decides again. A
     change in the moment between this check and the commit is caught by the server only where it checks already (state,
     follow-ups, policy facts). A stricter check would need the server to keep what each person saw.
-15. **One decision has one command id.** The id is made when the person first presses the button and is kept until the
-    server has answered (`BoundIds`). The server commits an id once and answers a repeat with the stored result.
+15. **One card has one command id for approving.** It is made when the card opens, is used for every simulation and for
+    the approval, and is kept until the server has accepted the approval or the person leaves the card. The answer
+    names the id in its first step, so two simulations with different ids would never be equal. The server commits an id
+    once and answers a repeat with the stored result. A rejection has an id of its own, bound to its reason and note
+    (`BoundIds`): the same rejection sent again keeps it, a changed one gets a new one.
 16. **No answer is never told as a failure.** After a network error or a 5xx answer the app reads the request again and
-    says what it found.
+    says what it found. It does the same when a simulation or an approval is refused `approval.not-pending`, and when a
+    simulation is answered with `duplicate` true (this card's approval was committed). Approved by this person: as RV50.
+    By another: T28 or T29. Still waiting: the refusal is about a request inside this one, and it is shown under T27.
 17. **After a decision the person is back in the queue,** not on the next card. A next card that opens by itself invites
     pressing *Approve* without reading.
 18. **Rejecting needs a typed reason;** none is preselected, since the reasons are used later to judge the agent. The note
     is optional, except with *Another reason*.
-19. **A request that can no longer be carried out can still be rejected.** *Reject* never waits for the effect.
+19. **A request that can no longer be carried out can still be rejected.** *Reject* never waits for the effect. The
+    exception is an archived company: nothing in it can be changed, so the card has no actions.
 
 ### Later increments
 
@@ -178,11 +194,28 @@ From top to bottom. One column at every width; no cards inside cards.
 ### When the effect differs
 
 Two effects are the same when the `steps` of the two answers are equal as JSON, in order: commands, events, records,
-journal entries, warnings and errors. Before comparing, every number a step drew (`numbers`) is replaced by its place in
-that list wherever it occurs: numbers are previews, and on a busy day they change every minute. The card says that they
-may differ. Both simulations use the same command id, so derived ids are equal.
+journal entries, warnings and errors. Both simulations use the same command id (decision 15), so derived ids are equal.
+
+Before comparing, every number a step drew (`numbers`) is replaced by its place in that list: numbers are previews, and on
+a busy day they change every minute. The card says that they may differ. The replacement is narrow, so that it cannot
+hide a real change:
+
+- Only a whole token is replaced: no letter or digit stands directly before or after it. The longest number goes first.
+  So SI-1 is not found in SI-10.
+- Only in the keys of streams and records; in fields that hold a document number (text members named `no` or `number`, or
+  whose name ends in `No`); in the descriptions of journal lines, which often start with the document number; and in the
+  texts of warnings and errors.
+- `numbers` itself is compared by its series and order, not by sequence and value.
+- Never in `account` or another field that holds an account, never in an amount, a quantity or a date, and never inside a
+  UUID. So the document number 1200 leaves account 1200 as it is.
+
+When they differ, the card lists under T26 each value that changed: the field by its label, the value before and the value
+now. A step, event, record, journal line or warning that was added or is gone is one row, with T40 on the side where it
+is missing.
 
 ## Increment A: open, see, approve, reject
+
+RV1 to RV8 belong to **A1**. RV10 to RV66 and RV-P1 belong to **A2**. RV70 to RV74 belong to **A3**.
 
 **Givens.** Company *Demo OÜ* (EUR, Europe/Tallinn). Mari and Peeter are people who may approve and post sales invoices.
 Anne may do the same.
@@ -191,20 +224,20 @@ Kati may approve but not post sales invoices. Jaan may not approve. *Billing age
 for customer *Põhja Kohvik OÜ*, 100.00 and 24.00 VAT, reason "Monthly fee for December", source the customer. It
 follows that Peeter may approve R1 and Mari may not.
 
-### The read, REST and MCP
+### The read, REST and MCP (A1)
 
 | Id | Given | When | Then |
 | --- | --- | --- | --- |
 | RV1 | R1 | Peeter reads `GET /approvals/{R1}` | 200: `pending`, the labels *Post sales invoice* in both languages, `openedAt` 08:12 UTC, asked by the agent for Mari, `own` false, one step with the stored input, rule `agent-invoices`, the reason, one source with its label |
 | RV2 | R1 | Mari reads it; the agent reads it with `get_approval` | `own` true for both. For the agent, `reason` and the sources' labels are null, and untrusted members of the input are null and named in `redacted` |
-| RV3 | R1 | An unknown id, `abc`, and R1 with another company in the header | 404 `approval.not-found`, field `approvalId`: the same answer three times |
+| RV3 | R1; Peeter has a role in a second company and none in a third | He reads an unknown id, `abc`, and R1 with the second company in the header; then R1 with the third | 404 `approval.not-found`, field `approvalId`: the same answer three times. Then 403 `auth.not-permitted` |
 | RV4 | R1 approved by Peeter; another request rejected by him, `duplicate`, "See SI-7" | Each is read | `approved` and `decidedBy` Peeter; `rejected`, `decidedBy`, `rejectionReason` and `note` |
-| RV5 | A request with an `identity.*` command | It is read without `identity.admin`; with it | `withheld` true and `input` null; the input |
+| RV5 | A plan with `customer.create` and `identity.invite-person`, held by a policy rule | It is read without `identity.admin`; with it | The invitation has `withheld` true and `input` null, and its label; the customer's input is there. With the right, both inputs. The same for a `person-data.*` command, and for either among `followUps` |
 | RV6 | R1, a notice, and a schedule that did not run | `GET /queue` | `kind` is `approval`, `notice`, `problem`; every other member as before; `labels` in both languages for the first two, null for the third |
 | RV7 | R1, and a second request like it | Over MCP, the agent's token approves, rejects, and simulates and executes a plan that approves; then Peeter's own token approves R1 and rejects the other | Each of the agent's calls is refused `approval.person-required`, and both requests wait. Peeter's calls answer as over REST. `get_approval` is in the tool list, next to `approval_approve` and `approval_reject` as before |
 | RV8 | — | The contracts are generated | The route, its tool, the refusals and the labels of the five reasons are in OpenAPI, the tools and the UI metadata |
 
-### The card
+### The card (A2)
 
 | Id | Given | When | Then |
 | --- | --- | --- | --- |
@@ -219,58 +252,62 @@ follows that Peeter may approve R1 and Mari may not.
 | RV18 | A reason with `<b>`, `https://example.com/approve`, `[Approve](x)` and U+202E | The card is opened | The characters as typed, U+202E as `[U+202E]`; no element, link or button is made from them |
 | RV19 | A note of 900 characters; a plan of 25 commands; 80 journal lines | The card is opened | 300 characters, 20 commands and 50 lines, each with T14 giving the full count; the button shows the rest |
 | RV20 | A step that is withheld | The card is opened | The command's label and T15 |
-| RV21 | A request that approves another request | The card is opened | The step shows its label and T16, a link to the inner card. The effect lists what the inner request runs |
+| RV21 | A request that approves another request | The card is opened | The step shows its label and T16, a link to the inner card. The effect lists what the inner request runs. T44 with 1 stands above *Approve*: the `approval.approved` events in the effect, without this request's own |
 | RV22 | The simulation is slow | The card is opened | The request is shown at once; T17 in the effect; *Approve* is disabled, *Reject* works |
 | RV23 | The simulation gets no answer | The card is opened | T18 and *Try again*; *Approve* is disabled, *Reject* works |
 | RV24 | An unknown id, or the company is switched on an open card | The page is shown | T19 and T30; nothing of another company's request |
+| RV25 | A request that changes a customer: the VAT number null, the payment terms 0, a yes-or-no field false; another request with an empty list and a null in a member that cannot be cleared | Each card is opened | *VAT number* T40, *Payment terms (days)* 0, and *No*; T40 for the list, and the last one is not shown |
+| RV26 | R1 | *Details* of the event *Sales invoice posted* is opened | Its fields by their labels, among them the due date, the customer's name and the lines. *Details* is closed at first, and works by keyboard |
 
-### Who may not approve
+### Who may not approve (A2)
 
 | Id | Given | When | Then |
 | --- | --- | --- | --- |
-| RV30 | R1 | Mari opens it | T20 in place of the effect; no *Approve*; *Withdraw* |
+| RV30 | R1 | Mari opens it; then an asker who may not run `approval.reject` | T20 in place of the effect, and no simulation is sent; no *Approve*; *Withdraw*. The second sees T20 and no *Withdraw* |
 | RV31 | R1 | Kati opens it | The server's text for the missing right, naming *Post sales invoice*, then T21; no *Approve*; *Reject* works |
-| RV32 | R1 | Jaan opens it | The request, T22, no actions; no simulation is asked for |
+| RV32 | R1; `GET /me/commands` does not name the two commands for Jaan | He opens it | The request, T22, no actions; no simulation is sent |
 | RV33 | A command in the request needs a recent sign-in; Peeter signed in 20 minutes ago | He opens it | The server's text, then T23; no *Approve*; *Reject* works. After signing out and in he sees the effect |
-| RV34 | The company is archived | Peeter opens R1 | The server's `company.archived` text in the effect; no *Approve* |
+| RV34 | The company is archived | Peeter opens R1; Mari opens it | The server's `company.archived` text in the effect for him, T20 for her; no actions for either, not even *Reject* or *Withdraw* |
 
-### Approving
+### Approving (A2)
 
 | Id | Given | When | Then |
 | --- | --- | --- | --- |
 | RV40 | R1 | Peeter presses *Approve* | One more simulation, then one `approval.approve`. The queue opens with T24 and the link *Open* to the invoice, R1 is gone from it, and *Waiting for you* counts one less. The invoice is audited as the agent's, for Mari, approved by Peeter |
 | RV41 | R1 | He double-clicks *Approve* | The button is disabled at the first click and says T25. One approval is sent |
-| RV42 | R1 open; the customer's payment terms changed since | *Approve* | Nothing is sent. The new effect is shown with T26, and the focus is on T26. *Approve* again sends it |
+| RV42 | R1 open; the customer's payment terms changed since, and so the due date | *Approve* | Nothing is sent. The new effect is shown with T26 and under it one row: *Due date*, before, now. The focus is on T26. *Approve* again sends it, with the same command id |
 | RV43 | R1 open; another invoice took the previewed number | *Approve* | It is approved; the invoice has the next number |
 | RV44 | R1; the period was closed since | The card is opened; or *Approve* is pressed on a card opened before | T27 and the server's errors with their next steps; *Approve* is gone, *Reject* works, *Try again* simulates again. R1 waits |
 | RV45 | The follow-ups or the policy facts changed | The card is opened | T27 with `approval.follow-ups-changed` or `approval.facts-changed` and its next step |
-| RV46 | R1 open for Peeter and Anne | Anne approves, then Peeter presses *Approve*; the same with Anne rejecting | T28 with Anne's name, or T29 with her name and reason; no actions; T30. The invoice exists once, or not at all |
+| RV46 | R1 open for Peeter and Anne | Anne approves, then Peeter presses *Approve*; the same with Anne rejecting | His simulation is refused `approval.not-pending`, and the card reads the request again: T28 with Anne's name, or T29 with her name and reason, and not T27; no actions; T30. The invoice exists once, or not at all |
 | RV47 | R1; the right is taken away while the card is open | *Approve* | The server's 403 text; nothing is approved |
+| RV48 | R1 open with the number SI-1 in its effect, also in a journal line's description, and another document SI-10 named in a text; another invoice took SI-1. The same with the number 1200, and an entry on account 1200 | *Approve* | It is approved: only the drawn number differs. SI-10 and account 1200 were compared as they are |
+| RV49 | As RV48, and the entry's account 1200 is another account now; or the text names SI-11 | *Approve* | Nothing is sent; T26 with that field, before and now |
 
-### No answer
+### No answer (A2)
 
 | Id | Given | When | Then |
 | --- | --- | --- | --- |
 | RV50 | The approval commits but its answer is lost | *Approve* | T32 while the request is read again; it is approved by this person, so as RV40, without the link *Open* |
 | RV51 | The approval never arrived | *Approve* | T33; *Approve* works and sends the same command id |
-| RV52 | It arrives late, after the person pressed *Approve* again | — | The server answers the second with the stored result; as RV40; the invoice exists once |
+| RV52 | It arrives late, before or after the person pressed *Approve* again | — | The simulation is answered with `duplicate` true or `approval.not-pending`, and the card reads the request: as RV50. If it arrives between that simulation and the approval, the server answers with the stored result: as RV40. The invoice exists once |
 | RV53 | Nothing can be read either | *Approve* | T34 and *Try again*, which reads the request. *Approve* and *Reject* are disabled until it is read |
 | RV54 | A 5xx answer | *Approve* or *Reject* | As no answer |
 | RV55 | The token has expired | *Approve* | Sign-in, then back to the card, which shows where the request stands. Nothing is sent again by itself |
 
-### Rejecting
+### Rejecting (A2)
 
 | Id | Given | When | Then |
 | --- | --- | --- | --- |
 | RV60 | R1 | *Reject* | The question T35 opens under the actions with five reasons, none chosen, a note, *Reject request* and *Cancel*. The focus is on the question |
-| RV61 | RV60 | *Reject request* with no reason; *Another reason* with no note | T36 at the reasons; the server's text at the note. The focus moves there; nothing is rejected |
+| RV61 | RV60 | *Reject request* with no reason; *Another reason* with no note; a note over 500 characters | T36 at the reasons; the server's texts at the note (`approval.note-required`, `approval.note-too-long`), and the note is kept. The focus moves there; nothing is rejected |
 | RV62 | RV60 | *It was already done*, note "See SI-7", *Reject request* | `approval.reject` with `duplicate` and the note. The queue opens with T37; nothing was posted. The agent's retry is refused `approval.rejected` |
 | RV63 | RV30 | Mari presses *Withdraw*, chooses *It is not needed* and confirms | The same command. The buttons say *Withdraw* and *Withdraw request*; the queue opens with T38 |
 | RV64 | RV60 | *Cancel*, or Escape | The question closes, nothing is sent, the focus is on *Reject* |
 | RV65 | The rejection's answer is lost; somebody else answered first | *Reject request* | As RV50 to RV54, with T39 in place of T33; as RV46 |
 | RV66 | A card opened after the answer | Its address is opened | T28 or T29, the request, no effect, no actions |
 
-### Focus, screen reader, small screen
+### Focus, screen reader, small screen (A3)
 
 | Id | Given | When | Then |
 | --- | --- | --- | --- |
@@ -280,7 +317,7 @@ follows that Peeter may approve R1 and Mari may not.
 | RV73 | 320 px wide, English and Estonian, and at 200% zoom | The queue, the card and the rejection are used | The page does not scroll sideways, only the journal table inside its own frame; no text is cut; buttons are full width, and at least 24 px high |
 | RV74 | The mock API | Playwright | RV11 with RV40 and RV62 from the queue to the queue, in both languages |
 
-### Property
+### Property (A2)
 
 - **RV-P1.** For random orders of approve, reject, lost answers, late answers, repeats and a second person: the stored
   commands commit at most once, and never after a rejection. When the server can be read, the card says what the server's
@@ -304,9 +341,9 @@ follows that Peeter may approve R1 and Mari may not.
 
 | Id | Given | When | Then |
 | --- | --- | --- | --- |
-| RV90 | Peeter's plan approves R1 and creates a customer; it waits as R2 | Anne opens R2 | In that step: the inner card's parts 2 to 5, T44 above *Approve*, and all effects in the order they run |
-| RV91 | R2 inside R3, and R3 inside R4 | R4 is opened | One level is shown open; each deeper one is a link with its title. T44 gives the number of requests the approval answers |
-| RV92 | R1 was answered meanwhile | R2 is opened | T27 with the server's text; R2 can only be rejected |
+| RV90 | Peeter's plan approves R1 and creates a customer; it waits as R2 | Anne opens R2 | In that step: the inner card's parts 2 to 5, in place of the link alone (RV21). T44 and the effects are as in A2 |
+| RV91 | R2 inside R3, and R3 inside R4 | R4 is opened | One level is shown open; each deeper one is a link with its title. T44 says 3, as counted in RV21 |
+| RV92 | R1 was answered meanwhile | R2 is opened | The server's `approval.not-pending` is about R1; the card reads R2, which still waits, so T27 with the server's text. R2 can only be rejected |
 | RV93 | Anne, or anyone the rules of #921 name, may not run something inside | R2 is opened | The server's refusal as it is: the command and the right, and nothing of who lacks it. No *Approve* |
 | RV94 | Mari asked for R1 | She opens R2 | T55. No *Approve*; *Reject*, not *Withdraw*, since R2 is not hers |
 | RV95 | A waiting `documents.set-company-logo` | A person who may upload logos opens the card; one who may not | The picture with #920's alt text, or #920's text when it cannot be shown; T45 |
@@ -366,14 +403,14 @@ marked routine, or a consequence class, held.
 ## Texts
 
 Names in braces are filled in. Existing texts are used where they exist: *Approve* / *Kinnita*, *Reject* / *Lükka tagasi*,
-*Try again* / *Proovi uuesti*, *Warnings* / *Hoiatused*, and the server's own error texts.
+*Try again* / *Proovi uuesti*, *Details* / *Andmed*, *Warnings* / *Hoiatused*, and the server's own error texts.
 
 | # | en | et |
 | --- | --- | --- |
 | T1 | Waiting for approval | Ootab kinnitamist |
 | T2 | Asked by {who}, {time} | Taotles {who}, {time} |
-| T3 | The policy rule “{rule}” asks for a second person. | Poliitika reegel „{rule}” nõuab teist inimest. |
-| T4 | A change of this kind always needs a person when a person did not send it. | Seda liiki muudatus vajab alati inimest, kui selle saatja ei olnud inimene. |
+| T3 | The policy rule “{rule}” asks for a person's approval. | Poliitika reegel „{rule}” nõuab inimese kinnitust. |
+| T4 | A change like this needs a person's approval when it does not come from a person. | Selline muudatus vajab inimese kinnitust, kui see ei tule inimeselt. |
 | T5 | It needs a person because of “{command}”, which runs along with it. | See vajab inimest, sest koos sellega käivitub „{command}”. |
 | T6 | Written by the one who asked. The system has not checked it. | Selle kirjutas taotleja. Süsteem ei ole seda kontrollinud. |
 | T7 | No reason was given. | Põhjust ei antud. |
@@ -431,6 +468,7 @@ Names in braces are filled in. Existing texts are used where they exist: *Approv
 | Headings | Why a person is needed · Reason and sources · What was asked · What happens if you approve | Miks on vaja inimest · Põhjus ja allikad · Mida taotleti · Mis juhtub, kui kinnitad |
 | Buttons | Withdraw · Reject request · Withdraw request · Cancel · Sign in again · Edit · Dismiss · Review selected · Approve {count} | Võta tagasi · Lükka taotlus tagasi · Võta taotlus tagasi · Loobu · Logi uuesti sisse · Muuda · Sulge teade · Vaata valitud üle · Kinnita {count} |
 | T35 for one's own | Why do you withdraw it? | Miks sa selle tagasi võtad? |
+| Table under T26 (A2) | Field · Before · Now | Väli · Enne · Praegu |
 | Table (B) | Field · Now · After | Väli · Praegu · Pärast |
 | `incorrect` | It is wrong | See on vale |
 | `duplicate` | It was already done | See on juba tehtud |
@@ -461,10 +499,12 @@ The Estonian texts say *kinnitama* and never *heaks kiitma* (#887).
 
 ## Changes to other specs
 
-- policy-engine decision 13: queue items gain `kind` and `labels`, later `own` and `routine`. Its *Not in this increment* points here for bulk approval and editing.
-- mcp-parity MP1: the tool list gains `get_approval` (A) and `get_notice` (E).
-- Approved tests that pin the tool list, the read routes and the status text of a notice (*Snoozed* today) change with A.
-- `docs/system/components/`: `Contracts.md` and `Web.md` with A; `Kernel.Abstractions.md` and `Kernel.md` with F and H.
+- policy-engine decision 13: queue items gain `kind` and `labels`, later `own` and `routine`. Its *Not in this
+  increment* points here for bulk approval and editing.
+- mcp-parity MP1: the tool list gains `get_approval` (A1) and `get_notice` (E).
+- Approved tests that pin the tool list and the read routes change with A1; those that pin the status text of a notice
+  (*Snoozed* today) with A2.
+- `docs/system/components/`: `Contracts.md` with A1; `Web.md` with A2; `Kernel.Abstractions.md` and `Kernel.md` with F and H.
 
 ## Known limits
 
