@@ -45,14 +45,17 @@ public static class EInvoiceBuilder
             null,
             Seller(document.Company, context),
             Buyer(document.Customer, context),
-            [.. document.Company.BankAccounts.Select(a => new EInvoicePaymentAccount(a.Iban, Text(a.Bic), null))],
+            Accounts(document.Company),
             lines,
             breakdown,
             Totals(document.Totals.Net, document.Totals.Tax, document.Totals.Total, taxCurrency is null ? null : document.Totals.TaxBaseCurrency),
             [.. document.Notes]);
     }
 
-    /// <summary>The model of a posted credit memo (spec N8): kind credit note, the credited invoice as preceding invoice, amounts positive.</summary>
+    /// <summary>
+    /// The model of a posted credit memo (spec N8): kind credit note, the credited invoice as preceding invoice, amounts
+    /// positive, and the seller's accounts like an invoice's (spec e-invoice-channel-seams decision 30, #339).
+    /// </summary>
     /// <param name="document">The credit memo's document model (whose amounts are negative, as printed).</param>
     /// <param name="context">The seller's country and the slots' answers.</param>
     public static EInvoice FromCreditMemo(SalesCreditMemoDocument document, EInvoiceBuildContext context)
@@ -76,7 +79,7 @@ public static class EInvoiceBuilder
             new EInvoicePrecedingInvoice(document.CreditedInvoiceNumber, document.CreditedInvoiceDate),
             Seller(document.Company, context),
             Buyer(document.Customer, context),
-            [],
+            Accounts(document.Company),
             Lines(document.Lines, context, sign),
             Breakdown(document.TaxLines, context, sign),
             Totals(sign * document.Totals.Net, sign * document.Totals.Tax, sign * document.Totals.Total, taxCurrency is null ? null : sign * document.Totals.TaxBaseCurrency),
@@ -110,6 +113,10 @@ public static class EInvoiceBuilder
         Text(company.VatNumber),
         Text(company.Address) is { } address ? new EInvoiceAddress(address, null, null, context.SellerCountry) : null,
         context.SellerAddress);
+
+    /// <summary>The seller's bank accounts printed on the document (BG-17), in order: the same for an invoice and a credit note.</summary>
+    private static EInvoicePaymentAccount[] Accounts(DocumentCompany company) =>
+        [.. company.BankAccounts.Select(a => new EInvoicePaymentAccount(a.Iban, Text(a.Bic), null))];
 
     private static EInvoiceParty Buyer(DocumentParty customer, EInvoiceBuildContext context) => new(
         customer.Name,
