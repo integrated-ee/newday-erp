@@ -705,7 +705,11 @@ public interface ICatalogTypeLookup
 
     /// <summary>True when <paramref name="commandName"/> is a registered partner command.</summary>
     /// <param name="commandName">The command contract name.</param>
-    bool IsPartnerCommand(string commandName) => false;
+    bool IsPartnerCommand(string commandName) => PartnerCommandOf(commandName) is not null;
+
+    /// <summary>The partner command definition for <paramref name="commandName"/>, or null when not a partner command.</summary>
+    /// <param name="commandName">The command contract name.</param>
+    PartnerCommandDefinition? PartnerCommandOf(string commandName) => null;
 }
 
 /// <summary>

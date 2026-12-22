@@ -134,6 +134,11 @@ public static class PluginErrorCodes
     [Text("et", "Vaikeväärtuse väli {field} käsul {command} on juba teise laienduse poolt hõivatud.")]
     public const string DefaulterFieldConflict = "extensions.defaulter-field-conflict";
 
+    /// <summary>A defaulter is declared on a command that runs exactly as it was sent (<see cref="Policies.ExemptCommands"/>).</summary>
+    [Text("en", "An extension may not fill in values on {command}: it runs exactly as it was sent.")]
+    [Text("et", "Laiendus ei tohi käsu {command} väärtusi täita: käsk käivitub täpselt nii, nagu see saadeti.")]
+    public const string DefaulterNotAllowed = "extensions.defaulter-not-allowed";
+
     /// <summary>A decision rule provider name is invalid, reserved, or already taken on that slot.</summary>
     [Text("en", "Rule provider {provider} conflicts on slot {slot}.")]
     [Text("et", "Reeglipakkuja {provider} on pesas {slot} konfliktis.")]

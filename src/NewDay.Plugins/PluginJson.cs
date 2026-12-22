@@ -15,6 +15,14 @@ public static class PluginJson
     /// <summary>Shared read-only options for plugin inputs, outputs and host function payloads.</summary>
     public static JsonSerializerOptions Options { get; } = CreateOptions();
 
+    /// <summary>
+    /// Read-only options for a command a plugin sends (spec erratum #854): <see cref="Options"/> made as strict as those the
+    /// API reads a command with. A member the command does not have, one written twice or in another case, a missing
+    /// required one, null where the command takes none and an enum's number are refused. A number may still be a string:
+    /// plugins get decimals so and send them so.
+    /// </summary>
+    public static JsonSerializerOptions CommandOptions { get; } = CreateCommandOptions();
+
     /// <summary>Serializes <paramref name="value"/> using <see cref="Options"/>.</summary>
     /// <param name="value">The value to serialize.</param>
     public static string Serialize(object? value) =>
@@ -39,6 +47,23 @@ public static class PluginJson
         options.Converters.Add(new DecimalAsStringConverter());
         options.Converters.Add(new JsonStringEnumConverter(JsonNamingPolicy.KebabCaseLower));
         options.Converters.Add(new PluginStreamIdConverter());
+        options.MakeReadOnly(populateMissingResolver: true);
+        return options;
+    }
+
+    private static JsonSerializerOptions CreateCommandOptions()
+    {
+        var options = new JsonSerializerOptions(Options)
+        {
+            UnmappedMemberHandling = JsonUnmappedMemberHandling.Disallow,
+            PropertyNameCaseInsensitive = false,
+            AllowDuplicateProperties = false,
+            RespectNullableAnnotations = true,
+            RespectRequiredConstructorParameters = true,
+        };
+
+        // Earlier converters win.
+        options.Converters.Insert(0, new JsonStringEnumConverter(JsonNamingPolicy.KebabCaseLower, allowIntegerValues: false));
         options.MakeReadOnly(populateMissingResolver: true);
         return options;
     }

@@ -43,6 +43,16 @@
 - **Hook bridge (`WasmPluginModule`):** mounts a verified package into `ModuleCatalog` as an `IModule`, supporting
   enforcing and advisory validators, defaulters (with field ownership conflict checks and `CommandId` immutability),
   contributors, exclusive/chained providers, named decision-rule providers (ADR 0041) and sync reactors.
+- **A sync reactor's follow-ups (`PluginCommandReader`, #854):** each is read as a command from outside, before any of
+  them runs. Refused with `plugin.invalid-output` (args `plugin`, `function`, `command`, `member`; no field, which would
+  point into the command the person sent): an internal command (rule `internal-command`), a member only the server fills
+  (`server-filled`), and what is not in the command's schema (`schema`): an unknown, repeated or differently cased member,
+  a missing or null one, an enum's number. The command needs an id of its own (`command-id-required`,
+  `client-ids-not-version-8`). `PluginJson.CommandOptions` are the options; a decimal may still be a string. A partner
+  command may name only the fields its manifest declares; their kinds are its own handler's check. An in-process
+  module's reactor is trusted code and is not read so.
+- **A chained provider keeps what others reported** where the slot asks it (#909): the kernel refuses the command
+  otherwise and names the plugin ([Kernel](Kernel.md#extension-points)).
 - **Partner modules (`PartnerManifest.cs`, `WasmPluginModule.Partner.cs`, #552):** a signed Wasm package can also declare
   its own versioned records (with sequential schema migrations upcast automatically on read in `WasmPluginHost`),
   commands, events and OAuth scopes under the `{manifest.Id}.` namespace. `WasmPluginModule` registers each record's
@@ -55,7 +65,8 @@
   (`ExtensionRegistryState`). `record.restore-version` on either category is refused (`extensions.restore-not-supported`).
 - **Commands (tenant-level, person-only, `setup.admin`):**
   - `extensions.install` (`InstallExtension`) — verifies Ed25519 signature, digest, WASI-off, exports, permissions,
-    compile probe and hook conflicts; simulatable with zero side effects.
+    compile probe and hook conflicts; simulatable with zero side effects. A defaulter on a governance command
+    (`Policies.ExemptCommands`), which runs exactly as it was sent, is `extensions.defaulter-not-allowed` (WPH37).
   - `extensions.uninstall` (`UninstallExtension`) — marks package uninstalled and removes its active slot/field claims.
   - `extensions.set-ui-extension` (`SetUiExtension`) & `extensions.remove-ui-extension` (`RemoveUiExtension`, #553) —
     person-only audited commands storing per-company UI layout overrides in `extensions.ui/{company}:{targetKind}:{targetId}`

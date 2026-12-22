@@ -436,7 +436,17 @@ public sealed class ExtensionsModule(
                     break;
 
                 case ExtensionHookKind.Defaulter:
-                    if (_catalog is not null && _catalog.CommandType(hook.Target) is null && !_catalog.IsPartnerCommand(hook.Target))
+                    if (Policies.ExemptCommands.Contains(hook.Target, StringComparer.Ordinal))
+                    {
+                        // The catalog refuses it too, but only when the server starts with the extension (#921).
+                        errors.Add(new TypedError(
+                            PluginErrorCodes.DefaulterNotAllowed,
+                            $"Extension '{manifest.Id}' registers a defaulter on '{hook.Target}', which runs exactly as it was sent.",
+                            "hooks",
+                            "command-runs-as-sent",
+                            args: ErrorArgs.Of(("command", hook.Target))));
+                    }
+                    else if (_catalog is not null && _catalog.CommandType(hook.Target) is null && !_catalog.IsPartnerCommand(hook.Target))
                     {
                         errors.Add(UnknownTarget(hook.Target));
                     }

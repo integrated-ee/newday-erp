@@ -45,7 +45,7 @@ The component declares no commands; it carries every module's. Generation (`Cont
 1. Commands (the catalog's commands plus kernel commands offered with `Surface<T>`) and events, in ordinal name order.
 2. `SchemaGenerator` exports JSON Schema 2020-12 with .NET's `JsonSchemaExporter` and `ContractJson.Options`, then adds
    `title`, `description`, `x-labels`, `x-hints`, `x-scale` and `multipleOf` from `[Label]`, `[Hint]`, `[Scale]`.
-3. `ServerFilledMembers.Strip` removes `[ServerFilled]` members; `CommandUiHints.Apply` adds `x-money`,
+3. `ServerFilledSchema.Strip` removes `[ServerFilled]` members (the kernel's `ServerFilledMembers` names them, #854); `CommandUiHints.Apply` adds `x-money`,
    `x-currency-field`, `x-ui` (group, importance, widget, hidden), `x-new-id`, `x-required-unless` and root `x-groups`;
    misuse is a generation problem naming `{Type}.{Member}`. **Conditional requirement and per-command hiding (#468).**
    `[RequiredUnless(nameof(A), nameof(B), ...)]` on an optional member writes `x-required-unless: ["a", "b", ...]` (the

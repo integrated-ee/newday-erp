@@ -356,39 +356,7 @@ public sealed partial class WasmPluginModule : IModule, IDisposable
                 throw new HookRefusedException(InvalidOutput(hook.Function, "Sync reactor output was null."));
             }
 
-            var commands = new List<Command>();
-            foreach (var item in response.Commands ?? [])
-            {
-                if (item is null
-                    || string.IsNullOrWhiteSpace(item.Command)
-                    || item.Input.ValueKind is JsonValueKind.Undefined or JsonValueKind.Null)
-                {
-                    throw new HookRefusedException(InvalidOutput(hook.Function, "Every sync reactor follow-up requires a 'command' name and non-null 'input'."));
-                }
-
-                if (_catalog?.IsPartnerCommand(item.Command) == true)
-                {
-                    if (item.Input.ValueKind != JsonValueKind.Object
-                        || !item.Input.TryGetProperty("commandId", out var idEl)
-                        || idEl.ValueKind != JsonValueKind.String
-                        || !Guid.TryParse(idEl.GetString(), out var cmdId)
-                        || cmdId == Guid.Empty)
-                    {
-                        throw new HookRefusedException(InvalidOutput(hook.Function, $"Follow-up partner command '{item.Command}' requires a valid non-empty UUID 'commandId'."));
-                    }
-
-                    commands.Add(new PartnerCommand(cmdId, item.Command, item.Input.Clone()));
-                    continue;
-                }
-
-                var cmdType = _catalog?.CommandType(item.Command)
-                    ?? throw new HookRefusedException(InvalidOutput(hook.Function, $"Follow-up command '{item.Command}' is not registered."));
-                var parsed = item.Input.Deserialize(cmdType, PluginJson.Options) as Command
-                    ?? throw new HookRefusedException(InvalidOutput(hook.Function, $"Follow-up command '{item.Command}' input was null."));
-                commands.Add(parsed);
-            }
-
-            return commands;
+            return [.. (response.Commands ?? []).Select(item => ReadFollowUp(hook, item))];
         }
         catch (Exception ex) when (ex is JsonException or InvalidOperationException or ArgumentException or FormatException or NotSupportedException)
         {
@@ -396,12 +364,27 @@ public sealed partial class WasmPluginModule : IModule, IDisposable
         }
     }
 
-    private TypedError InvalidOutput(string function, string detail) =>
+    /// <summary>A follow-up command; the refusal has no field, which would point into the command the person sent.</summary>
+    private Command ReadFollowUp(ExtensionHookDeclaration hook, FollowUpCommandDto? item)
+    {
+        if (item is null
+            || string.IsNullOrWhiteSpace(item.Command)
+            || item.Input.ValueKind is JsonValueKind.Undefined or JsonValueKind.Null)
+        {
+            throw new HookRefusedException(InvalidOutput(hook.Function, "Every sync reactor follow-up requires a 'command' name and non-null 'input'."));
+        }
+
+        var (command, problem) = PluginCommandReader.Read(_catalog, item.Command, item.Input);
+        return command ?? throw new HookRefusedException(
+            InvalidOutput(hook.Function, $"Follow-up command '{item.Command}' {problem!.Detail}", problem.Rule, item.Command, problem.Member));
+    }
+
+    private TypedError InvalidOutput(string function, string detail, string rule = "plugin-output-valid", string? command = null, string? member = null) =>
         new(
             PluginErrorCodes.InvalidOutput,
             $"Plugin '{_package.Manifest.Id}' ({function}) returned invalid output: {detail}",
-            rule: "plugin-output-valid",
-            args: ErrorArgs.Of(("plugin", _package.Manifest.Id), ("function", function)));
+            rule: rule,
+            args: ErrorArgs.Of(("plugin", _package.Manifest.Id), ("function", function), ("command", command), ("member", member)));
 
     private static TypedError ToTypedError(PluginTypedErrorDto dto)
     {

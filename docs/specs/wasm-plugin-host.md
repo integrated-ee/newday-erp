@@ -109,6 +109,10 @@
   - Installing a package whose defaulter claims a `(command, field)` already claimed by an installed extension → `extensions.defaulter-field-conflict`.
   - Installing a package filling an exclusive slot already filled by an installed extension or core module → `extensions.slot-conflict`.
   - Installing a package requesting a forbidden read category (`personal-data.*`) → `extensions.forbidden-category`.
+  - **WPH37 (erratum, 22 Dec 2026)** — installing a package with a defaulter on a governance command (`policy.update`,
+    `approval.approve`, `approval.reject`, `notice.dismiss`) → `extensions.defaulter-not-allowed`: such a command runs exactly
+    as it was sent ([policy-engine](slice-4/policy-engine.md) decision 18, #921). The person who installs is told, not the
+    server at its next start.
 - **WPH31 — Person-only and `extensions.uninstall`.**
   - Agent calling `extensions.install` or `extensions.uninstall` is refused (`extensions.person-required`).
   - `extensions.uninstall` removes an installed extension from `extensions.registry/{tenant}`, marks `extensions.package/{tenant}:{id}` uninstalled, and frees its slots/fields so another extension can claim them. Uninstalling a missing extension refuses with `extensions.not-installed`.
