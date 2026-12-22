@@ -82,41 +82,46 @@ internal static partial class ReadEndpoints
         {
             var (input, withheld, redacted) = Shown(step);
             var commandId = step.Input.TryGetProperty("commandId", out var given) && given.TryGetGuid(out var id) ? id : Guid.Empty;
-            return new ApprovalStepResponse(step.Command, commandId, RequestTitles.Label(catalog, step.Command), input, withheld, redacted);
+            return new ApprovalStepResponse(
+                step.Command, commandId, RequestTitles.Label(catalog, step.Command), PartnerModule(step), input, withheld is not null, withheld, redacted);
         }
 
         internal ApprovalFollowUpResponse FollowUp(ProposedStep step)
         {
             var (input, withheld, redacted) = Shown(step);
-            return new ApprovalFollowUpResponse(step.Command, RequestTitles.Label(catalog, step.Command), input, withheld, redacted);
+            return new ApprovalFollowUpResponse(
+                step.Command, RequestTitles.Label(catalog, step.Command), PartnerModule(step), input, withheld is not null, withheld, redacted);
         }
+
+        private string? PartnerModule(ProposedStep step) =>
+            catalog.PartnerCommands.FirstOrDefault(c => string.Equals(c.Name, step.Command, StringComparison.Ordinal))?.Module;
 
         /// <summary>
         /// The input as stored; for a reader that does not see text from outside, without that text and with the paths that
         /// were hidden (RVA2); or nothing, withheld.
         /// </summary>
-        private (JsonElement? Input, bool Withheld, IReadOnlyList<string>? Redacted) Shown(ProposedStep step)
+        private (JsonElement? Input, WithheldReason? Withheld, IReadOnlyList<string>? Redacted) Shown(ProposedStep step)
         {
             // Which commands are for whom is the read policy's to say, for the history of the same request too (RVA4).
             if (!readable(step))
             {
-                return (null, true, null);
+                return (null, WithheldReason.NotPermitted, null);
             }
 
             if (caller.SeesUntrustedText)
             {
-                return (ContractForm(step), false, null);
+                return (ContractForm(step), null, null);
             }
 
             // Without the command's type nobody knows which of its texts came from outside, so this reader gets none of the
             // input (spec agent-redaction decision 6) and is told so (RVA8).
             if (catalog.CommandType(step.Command) is not { } type || JsonSerializer.SerializeToNode(step.Input, ContractJson.Options) is not { } input)
             {
-                return (null, true, null);
+                return (null, WithheldReason.OutsideTextUnknown, null);
             }
 
             var redacted = ReadRedaction.Apply(input, type, catalog.CommandType);
-            return (JsonSerializer.SerializeToElement(input, ContractJson.Options), false, redacted.Count > 0 ? redacted : null);
+            return (JsonSerializer.SerializeToElement(input, ContractJson.Options), null, redacted.Count > 0 ? redacted : null);
         }
 
         /// <summary>

@@ -161,10 +161,10 @@ public static class ReadRoutes
             ],
         },
         new("GET", ReadPaths.Approval, "get_approval", "Read a request",
-            "One request that a policy holds for a person, waiting or answered: who asked, why, the commands it holds with their inputs, and who answered it. `get_queue` lists the waiting ones. Only a person can approve or reject it." + Redacted,
+            "One request that a policy holds for a person, waiting or answered: who asked, why, the commands it holds with their inputs, and who answered it. `get_queue` lists the waiting ones. Only a person can approve or reject it. A command with `withheld` true has no input here, and `withheldReason` says why: `not-permitted`, it is about access or personal data and the reader has no right to that; `outside-text-unknown`, nothing says which of its fields hold text from outside, so only a person who opens the request sees them." + Redacted,
             typeof(ApprovalReadInput), typeof(ApprovalResponse))
         {
-            RestDescription = "One request that a policy holds for a person, waiting or answered: who asked, why, the commands it holds with their inputs, and who answered it. What approving it does now is POST /commands/approval.approve/simulate.",
+            RestDescription = "One request that a policy holds for a person, waiting or answered: who asked, why, the commands it holds with their inputs, and who answered it. A command with `withheld` true has no input here; `withheldReason` says why. What approving it does now is POST /commands/approval.approve/simulate.",
             Refusals =
             [
                 new(400, CompanyRequired),

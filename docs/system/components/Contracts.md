@@ -468,8 +468,11 @@ Spec [approval-review-card](../../specs/approval-review-card.md), increment A1 a
   commands stay readable. A redacted reader gets each input redacted by its command's type (`ReadRedaction`), with the
   paths within that input in the step's own `redacted`; what is hidden outside the inputs (`reason`, `sources[].label`)
   is in the answer's `redacted`, as in every read. A command without a .NET type (a partner module's, or one whose module
-  is no longer installed) is withheld from a redacted reader whole. A person sees a partner command's payload, the form its
-  contract describes, not the envelope the kernel stores it in.
+  is no longer installed) is withheld from a redacted reader whole. `withheldReason` says which it is: `not-permitted`
+  (it wins when both apply) or `outside-text-unknown`; the tool's description explains both.
+- **A partner module's command** has the module's name in `partnerModule` (null for the product's own commands and for a
+  module that is no longer installed). A person sees its payload, the form its contract describes, not the envelope the
+  kernel stores it in. Its label and the names of its fields are the module's own.
 - **The queue.** Every item of `GET /queue` has a `kind`: `approval`, `notice`, or `problem`, which an item of an
   `IQueueSource` is unless its source says otherwise. `status` does not tell them apart: a problem is `waiting` too. An
   approval and a notice have `labels`, their title in English and Estonian, and `title` is the English one; a problem has

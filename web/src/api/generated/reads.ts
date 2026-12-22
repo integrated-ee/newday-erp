@@ -12,7 +12,7 @@ export interface paths {
         };
         /**
          * Read a request
-         * @description One request that a policy holds for a person, waiting or answered: who asked, why, the commands it holds with their inputs, and who answered it. What approving it does now is POST /commands/approval.approve/simulate.
+         * @description One request that a policy holds for a person, waiting or answered: who asked, why, the commands it holds with their inputs, and who answered it. A command with `withheld` true has no input here; `withheldReason` says why. What approving it does now is POST /commands/approval.approve/simulate.
          */
         get: operations["get_approval"];
         put?: never;
@@ -115,10 +115,17 @@ export interface components {
                 labels: {
                     [key: string]: string;
                 };
+                /** Partner module */
+                partnerModule: string | null;
                 /** Input */
                 input: unknown;
                 /** Withheld */
                 withheld: boolean;
+                /**
+                 * Withheld reason
+                 * @enum {string|null}
+                 */
+                withheldReason: "not-permitted" | "outside-text-unknown" | null;
                 /** Redacted */
                 redacted: string[] | null;
             }[];
@@ -130,10 +137,17 @@ export interface components {
                 labels: {
                     [key: string]: string;
                 };
+                /** Partner module */
+                partnerModule: string | null;
                 /** Input */
                 input: unknown;
                 /** Withheld */
                 withheld: boolean;
+                /**
+                 * Withheld reason
+                 * @enum {string|null}
+                 */
+                withheldReason: "not-permitted" | "outside-text-unknown" | null;
                 /** Redacted */
                 redacted: string[] | null;
             }[] | null;

@@ -24,8 +24,8 @@ public sealed class ApprovalLabelTests
 
     private static readonly Actor Agent = new("agent-7", ActorKind.Agent);
 
-    /// <summary>A host whose policy holds everything an agent asks for.</summary>
-    private static async Task<(WebApplication App, InMemoryKernel Kernel)> StartAsync()
+    /// <summary>A host whose policy holds everything an agent asks for, and everybody may read everything unless <paramref name="reads"/> says otherwise.</summary>
+    private static async Task<(WebApplication App, InMemoryKernel Kernel)> StartAsync(IReadAccessPolicy? reads = null)
     {
         IModule[] modules = [new ToyModule(), new PolicyModule(), new PlainModule(), new AcmeModule()];
         var kernel = new InMemoryKernel(ModuleCatalog.Build(modules), new ScheduleQueueWorld.ManualTime(Asked));
@@ -38,6 +38,11 @@ public sealed class ApprovalLabelTests
         builder.WebHost.UseTestServer();
         builder.Services.AddSingleton<IKernel>(kernel);
         builder.Services.AddSingleton<ICallerContext>(FakeCallerContext.AgentForPerson());
+        if (reads is not null)
+        {
+            builder.Services.AddSingleton(reads);
+        }
+
         var app = builder.Build();
         app.MapNewDay();
         await app.StartAsync(Ct);
@@ -123,11 +128,54 @@ public sealed class ApprovalLabelTests
 
         Assert.True(JsonNode.DeepEquals(JsonNode.Parse(command.Payload.GetRawText()), shown["input"]), shown.ToJsonString());
         Assert.Equal((command.CommandId.ToString("D"), false), (Str(shown["commandId"]), Bool(shown["withheld"])));
+        Assert.True(shown.ContainsKey("withheldReason") && shown["withheldReason"] is null, shown.ToJsonString());
 
         var step = Obj(Assert.Single(Arr(toAgent["steps"])));
-        Assert.Equal(("acme.inspect", command.CommandId.ToString("D"), true), (Str(step["command"]), Str(step["commandId"]), Bool(step["withheld"])));
+        Assert.Equal((command.CommandId.ToString("D"), true, "outside-text-unknown"), (Str(step["commandId"]), Bool(step["withheld"]), Str(step["withheldReason"])));
         Assert.True(step.ContainsKey("input") && step["input"] is null && step["redacted"] is null, step.ToJsonString());
         Assert.DoesNotContain("SECRET", toAgent.ToJsonString(), StringComparison.Ordinal);
+
+        // Both are told what it is called and whose it is.
+        Assert.All(new[] { shown, step }, s => Assert.Equal(("acme.inspect", "acme"), (Str(s["command"]), Str(s["partnerModule"]))));
+    }
+
+    [Fact]
+    public async Task RVA9_a_command_of_the_product_names_no_partner_module()
+    {
+        // [SCENARIO] RVA9: beside one that does, in the same request.
+        var (app, kernel) = await StartAsync();
+        await using var host = app;
+        var approval = Ask(kernel, new EnglishOnly(Guid.NewGuid()), Partner("acme.count"));
+
+        var steps = Arr(Obj(await GetAsync(app, "/approvals/" + approval.ToString("D")))["steps"]).Select(Obj).ToArray();
+
+        Assert.True(steps[0].ContainsKey("partnerModule") && steps[0]["partnerModule"] is null, steps[0].ToJsonString());
+        Assert.Equal("acme", Str(steps[1]["partnerModule"]));
+    }
+
+    [Fact]
+    public async Task RVA8_a_command_the_reader_has_no_right_to_says_so_also_when_nobody_knows_its_texts()
+    {
+        // [SCENARIO] RVA8: both reasons apply to the agent, and the missing right is the one that is told.
+        var (app, kernel) = await StartAsync(new NotReadable("acme.inspect"));
+        await using var host = app;
+        var approval = Ask(kernel, Partner("acme.inspect"), Partner("acme.count"));
+
+        var toAgent = Arr((await OverMcpAsync(app, approval))["steps"]).Select(Obj);
+        var toPerson = Arr(Obj(await GetAsync(app, "/approvals/" + approval.ToString("D")))["steps"]).Select(Obj);
+
+        Assert.Equal(["not-permitted", "outside-text-unknown"], toAgent.Select(s => Str(s["withheldReason"])));
+        Assert.Equal([true, false], toPerson.Select(s => Bool(s["withheld"])));
+        Assert.Equal("not-permitted", Str(toPerson.First()["withheldReason"]));
+    }
+
+    /// <summary>Lets nobody read a request that carries the command.</summary>
+    private sealed class NotReadable(string command) : IReadAccessPolicy
+    {
+        public TypedError? CheckRead(Caller caller) => null;
+
+        public TypedError? CheckContents(Caller caller, StreamId record, IReadOnlyCollection<object> states) =>
+            states.Any(s => CarriedCommands.Of(s)!.Contains(command)) ? new TypedError("test.not-readable", "Not for this reader.") : null;
     }
 
     [Fact]
@@ -155,6 +203,8 @@ public sealed class ApprovalLabelTests
             Assert.Equal(("SECRET-TEXT", false), (Str(Obj(shown["input"])["text"]), Bool(shown["withheld"])));
             var hidden = Obj(Assert.Single(Arr(toAgent[list])));
             Assert.True(hidden["input"] is null && hidden["redacted"] is null && Bool(hidden["withheld"]), hidden.ToJsonString());
+            Assert.Equal("outside-text-unknown", Str(hidden["withheldReason"]));
+            Assert.All(new[] { shown, hidden }, s => Assert.True(s.ContainsKey("partnerModule") && s["partnerModule"] is null, s.ToJsonString()));
         }
 
         Assert.DoesNotContain("SECRET", toAgent.ToJsonString(), StringComparison.Ordinal);
