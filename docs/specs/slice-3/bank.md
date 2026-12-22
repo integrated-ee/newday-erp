@@ -592,7 +592,7 @@ Statement **BIG** of LHV:
 
 | # | Given | When | Then |
 | --- | --- | --- | --- |
-| B110 | LHV; kernel `MaxPlanFootprint` 20 | P runs `bank-statement.import` with BIG; simulates it | Refused `bank-statement.too-many-lines` (`lines`, rule `document-max-lines`, args `max` 500, the suggestion of the rules), not `kernel.plan-too-large`; nothing written. The simulation gives the same. BIG with closing 1,250.01: only `bank-statement.unbalanced`. BIG with every line dated 1 Dec: only the 5,000 `line-outside-period` errors, no cap. With `MaxPlanFootprint` 1,020, a statement of 500 lines commits as B10 (measured target 1,009); one of 501 lines is refused |
+| B110 | LHV; kernel `MaxPlanFootprint` 20 | P runs `bank-statement.import` with BIG; simulates it | Refused `bank-statement.too-many-lines` (`lines`, rule `document-max-lines`, args `max` 500, the suggestion of the rules), not `kernel.plan-too-large`; nothing written. The simulation gives the same. BIG with closing 1,250.01: only `bank-statement.unbalanced`. BIG with every line dated 1 Dec: only the 5,000 `line-outside-period` errors, no cap. With `MaxPlanFootprint` 1,020, a statement of 500 lines commits as B10 (measured target 1,010); one of 501 lines is refused |
 | B111 | — | `BankStatementParts.Split` of BIG (decimals 2) | Ten parts, `LHV-BIG-1~1` … `LHV-BIG-1~10`, of 500 lines each: part j has lines 500(j − 1) + 1 to 500j, numbered 1–500. Each part has credits 250.00 and debits 125.00. Openings 0.00, 125.00, … 1,125.00; closings 125.00, 250.00, … 1,250.00. Every part covers 1–30 Nov (each part's lines include both 1 Nov and 30 Nov). Same IBAN and currency. Splitting again gives equal parts. A statement of 500 lines gives one part, equal to itself |
 | B112 | — | Split BIG with the closing balance 1,250.01; with line 4,500 booked 1 Dec; with line 3,000 of 0.001 | `bank-statement.unbalanced` (`closingBalance`, naming the computed 1,250.00); `bank-statement.line-outside-period` (`lines[4499].bookingDate`); `bank-statement.amount-invalid` (`lines[2999].amount`). No part. Through the upload, the statement's one result is under `LHV-BIG-1` with `commandId` null, `committed` false and the whole hash, and no plan runs for it |
 | B113 | PostgreSQL 17 of its own, default server settings; kernel `MaxPlanFootprint` 1,020 | Split BIG and import the ten parts one after another (`bank-statement.import` each, as `POST /bank/statements` does) | Ten commits (none refused `kernel.plan-too-large`), each `bank.statement-imported` for its part (`lineCount` 500, its balances and hash) and 500 `bank.entry-imported`. 5,000 entries; the last (`BankEntries.Id(…, "LHV-BIG-1~10", 500)`) is open. The same in memory. (The rewritten `BankLargeStatementTests`) |
@@ -752,6 +752,8 @@ Everything else is new (B110–B128). B10–B21, B99, BW60–BW67 and IN70–IN8
   entries each bank account has open on each booking date (`bank.open-entry-counts`, #867). Cleared entries cost the
   close nothing (`BankCloseOpenSetPostgresTests` closes a month of 542 entries under a footprint limit of 150), and the
   row grows with the booking dates that have open entries, not with the entries. Every command that opens or clears an
-  entry rewrites the row; the measured cost is in `docs/system/components/Modules.Banking.md`, Known limits. An entry
-  imported by an app server of the previous release during a rolling deploy is not counted until the projections are
-  rebuilt (#826).
+  entry rewrites the row; what that costs at 20,000 and 50,000 open entries is not measured yet, and the figures will be
+  in `docs/system/components/Modules.Banking.md`, Known limits. An app server of the previous release that still commits
+  during a rolling deploy does not count the entries it imports and does not take off those it clears. A count can then
+  be too low, or gone with its warning, or too high, also after such an entry is cleared by this release, until the
+  projections are rebuilt (#826).
