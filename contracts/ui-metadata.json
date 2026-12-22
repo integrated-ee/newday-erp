@@ -1,5 +1,5 @@
 {
-  "version": "sha256:68e06ea7c2bf9f5f",
+  "version": "sha256:49a5f6d3891e21a6",
   "languages": [
     "en",
     "et"
@@ -126534,6 +126534,15 @@
           }
         },
         {
+          "name": "billFrom",
+          "type": "date",
+          "required": false,
+          "label": {
+            "en": "Bill from",
+            "et": "Arvelda alates"
+          }
+        },
+        {
           "name": "lines",
           "type": "lines",
           "required": true,
@@ -126587,6 +126596,38 @@
               "label": {
                 "en": "Tax category",
                 "et": "Maksukategooria"
+              }
+            },
+            {
+              "name": "dimensions",
+              "type": "lines",
+              "required": false,
+              "label": {
+                "en": "Dimensions",
+                "et": "Dimensioonid"
+              },
+              "fields": [
+                {
+                  "name": "dimension",
+                  "type": "text",
+                  "required": true,
+                  "label": {
+                    "en": "Dimension",
+                    "et": "Dimensioon"
+                  }
+                },
+                {
+                  "name": "value",
+                  "type": "text",
+                  "required": true,
+                  "label": {
+                    "en": "Value",
+                    "et": "Väärtus"
+                  }
+                }
+              ],
+              "hints": {
+                "hidden": true
               }
             }
           ]
@@ -126703,9 +126744,13 @@
             "et": "Muuda"
           },
           "prefill": {
+            "billFrom": "billFrom",
             "code": "$self",
             "description": "description",
-            "expectedVersion": "$version"
+            "endDate": "endDate",
+            "expectedVersion": "$version",
+            "lines": "lines",
+            "reference": "reference"
           }
         },
         {

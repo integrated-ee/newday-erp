@@ -35,6 +35,7 @@ Extraction stays separate from decision (see Untrusted input in the main tab).
 | Bank statements | In | camt.053 file | Upload or file drop | Payments | 1 |
 | Payment files | Out | pain.001 file | Approved payment proposal | Payments | 1 |
 | Business Register lookup | In | HTTPS JSON ([open data API](https://avaandmed.ariregister.rik.ee/en/open-data-api/introduction-api-services)) | Registry code entered on a draft | Master data | 1 |
+| VIES VAT check | In | REST | VAT number entered or checked on a customer or vendor form | Master data | 1 |
 | EMTA paid-taxes data | In | Quarterly CSV download | Schedule | Localization EE | 1, optional |
 | KMD with INF | Out | EMTA XML file | Accountant files from the close workbench | Localization EE | 1 |
 | ECB exchange rates | In | HTTPS XML ([ECB](https://www.ecb.europa.eu/stats/policy_and_exchange_rates/euro_reference_exchange_rates/html/index.en.html)) | Daily after 16:00 CET | G/L currencies | 1 |
@@ -44,7 +45,7 @@ In our hosted service the RIK connection reuses Integrated's provider contract, 
 
 The connection to an e-invoice operator is not part of this repository (Villem, 22 Dec 2026, #84). The repository has the e-arve format, the channel contract and a local stand-in, and is built and tested with those. Whoever hosts New Day can add a connection as a trusted module when building the server; our hosted service keeps its own in a private repository ([spec](../specs/e-invoice-channel-seams.md)).
 
-Outside reads such as the Business Register lookup never run inside a command, because hooks are pure. The UI or agent looks up first, then fills the draft.
+Outside reads such as the Business Register lookup never run inside a command, because hooks are pure. A person looks up first in the web app, then fills the draft. Agents see no register text. They may check a VAT number in VIES, but they do not search or fetch from the Business Register until RIK authorises automated use in writing ([spec](../specs/company-lookup.md)).
 
 EMTA paid-taxes data feeds credit and vendor risk signals for agents. It ships in release 1 only if the collections agent uses it.
 
@@ -57,7 +58,6 @@ EMTA paid-taxes data feeds credit and vendor risk signals for agents. It ships i
 | Telema EDI | Both | EDI orders, despatch advice, invoices | Retail chain orders | Outside service | 2 |
 | Payment providers (Stripe, Montonio) | In | Webhooks, settlement reports | Payout | Payments, outside service | 2 |
 | Carriers (Omniva, DPD) | Both | REST | Shipment posted | Outside service | 2 |
-| VIES VAT check | In | REST | EU customer or vendor created | Master data | When a pilot sells cross-border |
 
 **Failure handling and monitoring.** Each connector has a state: healthy, degraded or failed.
 
