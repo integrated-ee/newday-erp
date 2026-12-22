@@ -1039,9 +1039,14 @@ From the test author's questions on section 5 (#95):
   - The read asks for the cap and one more line, and never for a later page: the journal API cannot bind a later page to
     the first one's snapshot.
   - When it gets more than the cap, it drops the lines before it adds anything up (*Cap*, section 5).
-  - The documents are read after that snapshot. A document posted in between shows as a ledger difference until the next
-    read.
-  - A paged scan inside one snapshot, and limits on large reads, are #884.
+  - The filed returns and the documents are read after that snapshot (stated after the review of #888). So one read can
+    see what its journal part does not hold yet:
+    - a filing that commits in between shows its period as filed, but its settlement is not in the accounts;
+    - a document posted in between is booked but not in the ledger. It shows as a ledger difference, or hides one of the
+      same amount.
+  - The next read has both. The other order would be worse: a settlement posted after the filed returns were read would
+    count as movement.
+  - A paged scan inside one snapshot, and one snapshot for the journal and the documents, are #884.
 - **SRE6 (a date that is missing or not a date)** is 400 `contract.invalid-payload` over REST, with `from` or `to` as its
   field.
 - **SRE7 (`vat.reconciliation-range-invalid`)** always names `from`, where *Errors* says `from` / `to`. A range whose
