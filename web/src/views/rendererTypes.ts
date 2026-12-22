@@ -51,6 +51,13 @@ export interface FormRendererProps {
    */
   simulateOnOpen?: boolean;
   /**
+   * The prefilled values are a record as it is stored (a record's action, `prefillFor`): a line cell that still holds
+   * the record's value counts as filled, also empty text the record holds (a budget line stored with an empty
+   * description, #360 item 3), so it neither holds back the simulation nor is marked "Required."; the server judges it.
+   * Values a caller drafted (a list action's lines) are checked as typed ones.
+   */
+  prefilledFromRecord?: boolean;
+  /**
    * Record types: after a commit, the first event whose stream belongs to one of them gets a link
    * "Open {label} {number or title}" that calls `onOpenRecord(entity, key)`.
    */
