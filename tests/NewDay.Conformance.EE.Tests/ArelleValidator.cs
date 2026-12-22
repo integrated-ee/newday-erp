@@ -95,7 +95,7 @@ public sealed class ArelleValidator : IAsyncLifetime
     /// a network, tunnel devices that are down (<c>tunl0</c>, <c>gre0</c>, ...); they carry no traffic.
     /// </summary>
     public async Task<string[]> NetworkInterfacesAsync(CancellationToken cancellationToken) =>
-        [.. (await ExecAsync(["sh", "-c", "grep . /sys/class/net/*/flags"], cancellationToken))
+        [.. (await ExecAsync(["sh", "-c", "grep -H . /sys/class/net/*/flags"], cancellationToken))
             .Split('\n', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries)
             .Select(line => line.Split(':')) // /sys/class/net/lo/flags:0x9
             .Where(parts => (Convert.ToInt32(parts[1], 16) & InterfaceUp) != 0)
