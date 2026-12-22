@@ -1,7 +1,7 @@
 import { IconChevronDown, IconChevronUp, IconPlus, IconTrash } from '@tabler/icons-react';
 import { flushSync } from 'react-dom';
 import { useCallback, useContext, useEffect, useId, useLayoutEffect, useMemo, useRef, useState, type FormEvent, type KeyboardEvent, type RefObject } from 'react';
-import type { CommandMeta, CommandResult, FieldMeta, LocalizedText, RecordMeta, SuggestedCommand, TypedError } from '../contracts/types';
+import type { CommandMeta, CommandResult, FieldMeta, LocalizedText, RecordData, RecordMeta, SuggestedCommand, TypedError } from '../contracts/types';
 import { browserTimeZone, companyToday } from '../format/date';
 import { formatDecimal, isCanonicalDecimal } from '../format/decimal';
 import { recordForStreams } from '../records/recordModel';
@@ -41,7 +41,7 @@ import { applyFieldHints } from './fieldHints';
 import { resolveLookupFilter } from './lookupFilter';
 import { lineColumns } from './lineColumns';
 import { landingAfterCommit, savedLanding, type CommitLanding } from '../shell/landing';
-import { DRAFT_ID, validateView, type ViewDefinition, type ViewTotal, type ViewPreviewList } from './viewDefinition';
+import { DRAFT_ID, DRAFT_VERSION, validateView, type ViewDefinition, type ViewTotal, type ViewPreviewList } from './viewDefinition';
 
 /** The options a line-number picker reads to show a prefilled line: the lookup's most (LookupDefinition.MaxLimit). */
 const EXACT_LOOKUP_LIMIT = 100;
@@ -156,7 +156,7 @@ export function FormRenderer({
   const saveDraftCommand = usableView ? draftMeta : undefined;
   /**
    * The draft the form was opened from (its prefilled `draftId`): an empty currency is not filled in, and amounts show no
-   * currency code (spec sales-invoice-drafts, Web, DR83); Save draft is off until something changes.
+   * currency code (spec sales-invoice-drafts, Web, DR83).
    */
   const openedDraft = draftIdOf(given);
   // A line-number picker's options per scope (entity, company, filters), fetched once and shared by every row of the
@@ -227,10 +227,13 @@ export function FormRenderer({
   // Save draft's own ids (DR74): never the posting's, kept for a retry after a refusal or a lost answer, as the posting's are.
   const draftIds = useRef<Record<string, string>>({});
   const freshIds = useCallback(() => {
-    ids.current = Object.fromEntries(command.fields.filter((f) => f.type === 'id').map((f) => [f.name, newId()]));
-    draftIds.current = Object.fromEntries((saveDraftCommand?.fields ?? []).filter((f) => f.type === 'id').map((f) => [f.name, newId()]));
+    ids.current = idsFor(command);
+    draftIds.current = saveDraftCommand ? idsFor(saveDraftCommand) : {};
   }, [command, saveDraftCommand]);
   if (Object.keys(ids.current).length === 0) freshIds();
+  // The draft command can come after the form (the person's commands of a company just switched to): its ids are made
+  // when it comes, once, so a retried save reuses them and never makes a second draft (review of #876).
+  if (saveDraftCommand && Object.keys(draftIds.current).length === 0) draftIds.current = idsFor(saveDraftCommand);
   /**
    * The fields the view's `$today` filled when the form opened, and the fields the person has entered something in since
    * (typed, picked or a date shortcut, also the same value). A draft is saved without a `$today` default nobody entered
@@ -238,6 +241,21 @@ export function FormRenderer({
    */
   const todayDefaulted = useLazyRef(() => todayDefaultsOf(command, usableView, given));
   const entered = useRef(new Set<string>());
+  /**
+   * A `$today` default the person has entered, also as the same date, on a form that saves drafts: the draft now keeps
+   * the date, so the form has a change (Save draft is on, leaving asks first; review of #876).
+   */
+  const [todayEntered, setTodayEntered] = useState(false);
+  const markEntered = (path: string) => {
+    entered.current.add(path);
+    if (saveDraftCommand && todayDefaulted.current.has(path)) setTodayEntered(true);
+  };
+  /**
+   * The last *Save draft* whose answer was lost (review of #876): its command id, what it sent, the form's values then, and
+   * whether it was of a new draft (whose id is the save's command id, so it can be looked up: `settleLostSave`). A retry
+   * with the same content goes under the same id, which the server answers once; other content never goes under it.
+   */
+  const lostSave = useRef<{ id: string; sent: string; values: FormValues; isNew: boolean } | null>(null);
 
   const [errors, setErrors] = useState<readonly TypedError[]>([]);
   const [reason, setReason] = useState('');
@@ -423,6 +441,8 @@ export function FormRenderer({
     setSubmitting(true);
     try {
       if (!(await inputSettled())) return;
+      // A new draft whose save lost its answer may exist: found, this posting closes it (review of #876).
+      if (saveDraftCommand && !(await settleLostSave(saveDraftCommand))) return;
       // An unbalanced journal, or a line with both a debit and a credit, is never sent from the form (Ctrl+Enter
       // included); the server still refuses an unbalanced one (month-end G5).
       if (postBlock(valuesRef.current) !== null) return;
@@ -496,9 +516,36 @@ export function FormRenderer({
   };
 
   /**
+   * After a lost answer to the save of a new draft (review of #876): the draft is looked up by that save's command id, a new
+   * draft's id. Found, the form continues as opened from it: its id and version go into the values (a save then changes
+   * it, a posting closes it), what that save sent counts as what the form opened with (an emptied custom field is cleared),
+   * and the next save takes new ids. Not found, nothing changes. When the lookup fails, the error is shown and false
+   * returned: nothing is sent while it is not known whether the draft exists.
+   */
+  const settleLostSave = async (draft: CommandMeta): Promise<boolean> => {
+    const lost = lostSave.current;
+    const entity = draft.fields.find((f) => f.name === DRAFT_ID)?.reference?.entity;
+    if (!lost?.isNew || !entity) return true;
+    let found: RecordData | null;
+    try {
+      found = await client.getRecord(entity, lost.id, companyId);
+    } catch {
+      setErrors([{ code: 'client.request-failed', message: t('form.requestFailed') }]);
+      return false;
+    }
+    if (!found || lostSave.current !== lost) return true;
+    lostSave.current = null;
+    opening.current = openingValues(command, lost.values, given);
+    draftIds.current = idsFor(draft);
+    update({ ...valuesRef.current, [DRAFT_ID]: { id: found.id, label: found.id }, [DRAFT_VERSION]: found.version });
+    return true;
+  };
+
+  /**
    * *Save draft* (spec sales-invoice-drafts, Web, DR70-DR77): input that does not parse stops it as it stops a posting;
    * only the draft command's own required fields are marked, and while one is empty nothing is sent. A commit lands on the
-   * draft's record; one without events (nothing differed from what is stored, DR74a) on the draft the form was opened from.
+   * draft's record; one without events (nothing differed from what is stored, DR74a) on the draft the form holds. After a
+   * lost answer, the same content is sent again under the same ids and other content under new ones (review of #876).
    */
   const saveDraft = async () => {
     const draft = saveDraftCommand;
@@ -507,22 +554,35 @@ export function FormRenderer({
     setSubmitting(true);
     try {
       if (!(await inputSettled())) return;
+      if (!(await settleLostSave(draft))) return;
       const own = valuesFor(draft, command, valuesRef.current);
       const missing = missingRequired(draft, own, t('form.valueRequired'), prefilledRows.current);
       if (missing.length > 0) {
         setErrors(missing);
         return;
       }
+      let payload = draftPayloadOf(draft, own);
+      if (lostSave.current && JSON.stringify(payload) !== lostSave.current.sent) {
+        lostSave.current = null;
+        draftIds.current = idsFor(draft);
+        payload = draftPayloadOf(draft, own);
+      }
+      const values = valuesRef.current;
       try {
-        const result = await client.execute(draft.name, draftPayloadOf(draft, own), companyId);
+        const result = await client.execute(draft.name, payload, companyId);
+        lostSave.current = null;
         if (result.status === 'committed') {
           clearExactOptions();
           const entity = draft.fields.find((f) => f.name === DRAFT_ID)?.reference?.entity;
-          finishCommit(result, entity && openedDraft ? savedLanding(entity, openedDraft) : null);
+          const held = draftIdOf(values);
+          finishCommit(result, entity && held ? savedLanding(entity, held) : null);
         } else {
           setErrors(toFormLines(draft, own, result.errors));
         }
       } catch {
+        const idField = draft.fields.find((f) => f.type === 'id')?.name;
+        const id = idField ? payload[idField] : undefined;
+        lostSave.current = typeof id === 'string' ? { id, sent: JSON.stringify(payload), values, isNew: draftIdOf(values) === undefined } : null;
         setErrors([{ code: 'client.request-failed', message: t('form.requestFailed') }]);
       }
     } finally {
@@ -685,6 +745,8 @@ export function FormRenderer({
     prefilledRows.current = prefilledFromRecord ? givenRows(command, opening.current) : undefined;
     pendingFocus.current = 'first';
     entered.current.clear();
+    setTodayEntered(false);
+    lostSave.current = null;
     update(fresh);
     setReason('');
     setCommitted(null);
@@ -701,7 +763,7 @@ export function FormRenderer({
   }, [committed, landing, onLanding]);
 
   // Clean when committed or unchanged; the page asks before leaving a dirty form (F12–F16).
-  const dirty = committed === null && (snapshot(values) !== snapshot(opened.current) || reason !== '');
+  const dirty = committed === null && (snapshot(values) !== snapshot(opened.current) || reason !== '' || todayEntered);
   useEffect(() => {
     onDirtyChange?.(dirty);
   }, [dirty, onDirtyChange]);
@@ -888,7 +950,7 @@ export function FormRenderer({
       onSuggestion: suggestion,
       commandLabel,
       onCommit: () => {
-        entered.current.add(path);
+        markEntered(path);
         onCommit();
       },
       labelHidden: cell !== undefined,
@@ -1242,7 +1304,7 @@ export function FormRenderer({
       {item.widget === 'grid'
         ? renderLines(item)
         : renderField(item.field, item.widget, text(item.label), item.path, values[item.path], (value) => {
-            entered.current.add(item.path);
+            markEntered(item.path);
             setField(item.path, value);
           })}
     </div>
@@ -1353,9 +1415,9 @@ export function FormRenderer({
                 {t('form.shortcut')}
               </span>
               {saveDraftCommand && (
-                // Keeps what is typed without posting it (spec sales-invoice-drafts, Web); off on an opened draft until
-                // something changes (DR74).
-                <button type="button" className="button" disabled={submitting || filesHold || (openedDraft !== undefined && !dirty)} onClick={() => void saveDraft()}>
+                // Keeps what is typed without posting it (spec sales-invoice-drafts, Web); on a form that holds a draft
+                // (opened from it, or found after a lost answer) off until something changes (DR74).
+                <button type="button" className="button" disabled={submitting || filesHold || (draftIdOf(values) !== undefined && !dirty)} onClick={() => void saveDraft()}>
                   {t('form.saveDraft')}
                 </button>
               )}
@@ -1459,6 +1521,11 @@ const ISO_DATE = /^\d{4}-\d{2}-\d{2}$/;
 const decimalsOf = (v: string) => (v.includes('.') ? v.length - v.indexOf('.') - 1 : 0);
 
 /** The id of the draft a form was opened from: its prefilled `draftId` (an id, or a reference `{ id, label }`), else undefined. */
+/** New ids for a command's `id` fields (its command id). */
+function idsFor(command: CommandMeta): Record<string, string> {
+  return Object.fromEntries(command.fields.filter((f) => f.type === 'id').map((f) => [f.name, newId()]));
+}
+
 function draftIdOf(given: FormValues | undefined): string | undefined {
   const value = given?.[DRAFT_ID];
   const id = value && typeof value === 'object' ? (value as { id?: unknown }).id : value;

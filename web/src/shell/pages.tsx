@@ -13,7 +13,7 @@ import { useI18n } from '../i18n';
 import { ATTACHMENT_ADD, ATTACHMENT_UPLOAD } from '../records/AttachmentUpload';
 import { REQUEST_RENDER } from '../records/DocumentSections';
 import { LazyRecordView } from '../records/lazy';
-import { actionSearch, lockedFieldsFor, prefillFor, recordHref, recordTitle, rowRecord } from '../records/recordModel';
+import { actionSearch, lockedFieldsFor, prefillFor, prefillsContent, recordHref, recordTitle, rowRecord } from '../records/recordModel';
 import { applyFieldHints } from '../views/fieldHints';
 import { GridViewRenderer } from '../views/GridViewRenderer';
 import { listParamsFromSearch, listParamsToSearch } from '../views/listParams';
@@ -446,8 +446,10 @@ export function RecordActionPage() {
     return text !== null && /^[1-9]\d*$/.test(text) ? Number(text) : undefined;
   };
   const historyVersion = versionParam('version');
-  // The version the record page showed (review minor 4); without it, the version loaded here.
-  const expectedVersion = versionParam('expected');
+  // The version the record page showed (review minor 4); without it, the version loaded here. An action that prefills the
+  // record's content shows the content loaded here, so it checks against that content's version: after a conflict,
+  // reloading this address shows the new content and "reload and try again" works (review of #876).
+  const expectedVersion = action && !prefillsContent(action) ? versionParam('expected') : undefined;
   const command = catalog.commands.find((c) => c.name === name);
   const [record, setRecord] = useState<RecordData | null | undefined>(undefined);
   useDocumentTitle(command ? commandLabel(command.name) : null);

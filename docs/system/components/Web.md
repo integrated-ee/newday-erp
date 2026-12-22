@@ -230,7 +230,12 @@ the test `reports.generatedTypes.test.ts` run it. Used by `src/api/reports.ts`, 
 5. **Records** (`RecordView`, `/records/:entity/:id`): header, details, lines, journal entries, related lists, the
    History tab (`/history`), attachments and issued documents; amounts with an explain hint open the explain panel
    (`/explain`). `/records/:entity/:id/do/:command` opens a command offered on the record, prefilled from it and
-   simulated at once (e.g. credit a posted invoice).
+   simulated at once (e.g. credit a posted invoice). The record page opens it with `?expected=` (the version on screen,
+   `actionSearch`), so an action checks against what the person saw there. An action that prefills the record's content
+   (a prefill source naming a record field, `prefillsContent`: every *Edit*, *Open in the invoice form*) shows the content
+   loaded on its own page, so it sends that content's version and ignores `?expected=`: after a version conflict,
+   reloading the page shows the new content and the next try is checked against it (review of #876). An action without
+   content (*Discard draft*, a restore, *Accept VAT treatment*) keeps the version from the address.
    **Lists on change forms (#360, #391, #358).** `buildPayload` compares with what the form opened with
    (`openingValues`: the start values without the lists its caller did not give). An optional list the form opened
    without (a blank Ctrl+K *Change project*, *Change contract* or *Change recurring journal*) is left out while it has
@@ -546,14 +551,25 @@ knows invoices: a form view names its draft command, and the shipped view `sales
   dimensions, not cells only the form's command has (a sales line's person text). Blank lines are left out, and its
   partial custom field slot (`nullClears`) sends a field emptied since opening as null and leaves out one empty all
   along (DR82). It has command ids of its own (`draftIds`), kept for a retry after a refusal or a lost answer and
-  renewed by a commit (DR74, DR16).
+  renewed by a commit (DR74, DR16). They are made when the draft command comes, also after the form (the commands of
+  a company just switched to arrive later), so a retry never makes a second draft.
+- **A lost answer** (review of #876). The form remembers the save whose answer was lost (`lostSave`: its command id,
+  what it sent, the values then). A retry with the same content goes under the same ids, which the server answers once;
+  other content takes new ids, never a used one. On a new form the save may have made the draft, whose id is the save's
+  command id: before the next *Save draft* or Post the form looks it up (`settleLostSave`, `getRecord`). Found, the form
+  continues as opened from it: the draft's id and version go into the values, so a save changes that draft and a
+  posting closes it, and what the save sent counts as what the form opened with (an emptied custom field is cleared).
+  When the lookup fails, the form says the request failed and sends nothing.
 - **The posting date.** A field the view's `$today` default filled when the form opened (`todayDefaultsOf`) is left
   out of the draft unless the person has since entered something in it (any change or a typed commit of the field, even
-  the same date: `entered`), DR70, DR71, DR73a. Post still sends it.
+  the same date: `entered`), DR70, DR71, DR73a. Post still sends it. On a form with a draft command such an entry is a
+  change even when the date is the same (`todayEntered`): *Save draft* turns on and leaving asks first.
 - **The currency.** A new form fills the base currency and saves it (DR83). A form opened from a draft (a prefilled
   `draftId`) fills none: the field stays empty, null is sent by Post and by *Save draft*, and amounts and the preview
   totals show no currency code.
-- **On an opened draft** *Save draft* is off until a value differs from what the form opened with. A save lands on the
+- **On a form that holds a draft** (opened from it, or found after a lost answer: a `draftId` in the values) *Save
+  draft* is off until a value differs from what the form opened with. *Save draft* and Post share one guard
+  (`submittingRef`), so of two clicks in the same tick only the first is sent. A save lands on the
   draft's record with *Saved* / *Salvestatud* (the form is clean, so the leave question is not asked); a commit without
   events (nothing differed on the server, DR74a) lands on the draft the form was opened from (`savedLanding` in
   `shell/landing.ts`). A refusal shows on the form; one on the hidden `draftId` or `draftVersion` (the version conflict,
