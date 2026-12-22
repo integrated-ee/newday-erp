@@ -230,6 +230,9 @@ errata.
 - The record `annual-report-year` is readable by every member of the company, like `tax-period`: record reads have no
   scope of their own.
 - No delete or deactivate of a report definition.
+- The G/L detail takes posting dates only, while the ledger side of the VAT reconciliation is by tax date. An entry whose
+  two dates are in different periods is therefore missing from, or extra in, the G/L detail that the reconciliation page
+  links to; the page says so, and its *Tax date difference* tells how much (standard-reports SRG6).
 - Aged reports read every open item state of the company (cap 200,000 rows); key figures read one row plus a range.
 - Key figures have no charts, trends, inventory or WIP figure (spec home-key-figures "Not in this change").
 - The list reads behind `bank-account.list` and the chart still show balances to every member; only the home cash card

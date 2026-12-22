@@ -210,7 +210,7 @@ function cellRef(raw: unknown): ReportCellRef {
 
 const MEASURES: readonly string[] = ['net', 'debit', 'credit', 'formula'];
 const ROW_TYPES: readonly string[] = ['heading', 'accounts', 'total', 'formula'];
-const CATALOG_KINDS: readonly string[] = ['statement', 'gl-detail', 'aged-receivables', 'aged-payables'];
+const CATALOG_KINDS: readonly string[] = ['statement', 'gl-detail', 'aged-receivables', 'aged-payables', 'vat-reconciliation'];
 
 /**
  * A cell's query. Opaque to the web app (RN20): the object is kept as the server sent it (a copy), so explain sends it

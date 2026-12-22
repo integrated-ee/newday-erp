@@ -1,6 +1,8 @@
 import { useEffect, useId, useState } from 'react';
 import { Link, useParams } from 'react-router';
 import type { ReportCatalogEntry } from '../api/reports';
+import { isVatReconciliationClient } from '../api/vatReconciliation';
+import { isVatReturnsClient } from '../api/vatReturns';
 import { useI18n } from '../i18n';
 import { useSession } from '../shell/session';
 import { useDocumentTitle } from '../shell/useDocumentTitle';
@@ -9,13 +11,15 @@ import { reportName } from './captions';
 import { FailureNotice, failureOf, NoPermission, ReportNotFound, useReports, type Failure } from './common';
 import { GlDetailReport } from './GlDetailReport';
 import { StatementReport } from './StatementReport';
+import { VatReconciliationReport } from './VatReconciliationReport';
 
 /*
  * The report pages (spec docs/specs/reports-and-navigation-ui.md sections 2-5, #365):
  * - `/reports`: the catalogue (RN10, RN11);
  * - `/reports/run/:code`: a statement (RN12-RN24);
  * - `/reports/gl-detail`: the G/L detail (RN30-RN33);
- * - `/reports/aged/:kind`: aged receivables or payables (RN40-RN44).
+ * - `/reports/aged/:kind`: aged receivables or payables (RN40-RN44);
+ * - `/reports/vat-reconciliation`: the VAT reconciliation across periods (spec standard-reports section 5, #95).
  * Each reads the session (`useSession`): its client (a `ReportsClient`), company, catalog and the person's scopes. A
  * person without reporting.read is told so and nothing is asked (RN11).
  */
@@ -29,6 +33,8 @@ export function reportPath(entry: ReportCatalogEntry): string {
       return '/reports/aged/receivables';
     case 'aged-payables':
       return '/reports/aged/payables';
+    case 'vat-reconciliation':
+      return '/reports/vat-reconciliation';
     default:
       return `/reports/run/${encodeURIComponent(entry.code ?? '')}`;
   }
@@ -110,6 +116,8 @@ export function AgedReportPage(): React.JSX.Element {
 
 /** `/reports/vat-reconciliation`: the VAT reconciliation across periods (spec standard-reports SR70-SR73, #95). */
 export function VatReconciliationReportPage(): React.JSX.Element {
-  // Stub: nothing is shown and nothing is asked until increment G is built.
-  return <></>;
+  const { session, allowed } = useReports();
+  const { client } = session;
+  if (!allowed || !isVatReconciliationClient(client) || !isVatReturnsClient(client)) return <NoPermission />;
+  return <VatReconciliationReport client={client} />;
 }
