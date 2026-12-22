@@ -66,6 +66,23 @@ expect "docs outside the reference do not" fast_demo_api 0 -- docs/system/compon
 expect "demo tool + contracts, PostgreSQL skipped: the API classes still run" fast_demo_api 1 NEWDAY_CI_POSTGRES=skip -- tools/NewDay.DemoData/ZzCheck.txt contracts/zz-check.json
 expect "demo tool + contracts, PostgreSQL on: the whole project runs, no extra stage" fast_demo_api 0 NEWDAY_CI_POSTGRES=run -- tools/NewDay.DemoData/ZzCheck.txt contracts/zz-check.json
 
+# The Estonian annual report's conformance tests (docs/specs/annual-report.md decision 18, #89) run when their own files
+# change and not for a change in Localization.EE, whose own tests do run.
+# expect_project <name> <test project> <yes|no> <path>...
+expect_project() {
+  local name=$1 project=$2 want=$3 got=no
+  shift 3
+  sha=$(synthetic_change "$@")
+  if ! (export NEWDAY_CI_BASE="$head"; fast_select > "$tmp/out" 2>&1); then
+    echo "FAIL $name: fast_select failed"; sed 's/^/    /' "$tmp/out"; failures=$((failures + 1)); return 0
+  fi
+  if grep -q "/$project\.csproj$" "$runs/fast-tests"; then got=yes; fi
+  if [ "$got" = "$want" ]; then echo "ok   $name"; else echo "FAIL $name: selected=$got, expected $want"; failures=$((failures + 1)); fi
+}
+expect_project "Localization.EE change runs its own tests" NewDay.Localization.EE.Tests yes src/NewDay.Localization.EE/ZzCheck.txt
+expect_project "Localization.EE change does not run the conformance tests" NewDay.Conformance.EE.Tests no src/NewDay.Localization.EE/ZzCheck.txt
+expect_project "a change in the conformance tests runs them" NewDay.Conformance.EE.Tests yes tests/NewDay.Conformance.EE.Tests/ZzCheck.txt
+
 # The filter names the classes whose failure #635 is about (DD77 in SignInRequiredTests, DD120 in ManufacturingApiTests),
 # and every class it names exists.
 expect "filter is set" fast_demo_api 1 -- contracts/zz-check.json

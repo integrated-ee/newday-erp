@@ -32,6 +32,7 @@
   </Folder>
   <Folder Name="/tests/">
     <Project Path="tests/NewDay.Architecture.Tests/NewDay.Architecture.Tests.csproj" />
+    <Project Path="tests/NewDay.Conformance.EE.Tests/NewDay.Conformance.EE.Tests.csproj" />
     <Project Path="tests/NewDay.Contracts.Tests/NewDay.Contracts.Tests.csproj" />
     <Project Path="tests/NewDay.DemoData.Tests/NewDay.DemoData.Tests.csproj" />
     <Project Path="tests/NewDay.Host.Tests/NewDay.Host.Tests.csproj" />

@@ -1011,8 +1011,10 @@ input the commit folds with; it folds a stream's events only when an event of it
 `ArgumentException` catch that answers `kernel.invalid-projection-key` (a fold that throws is a bug and surfaces).
 `KernelRebuild.SyncProjectionRows` (replay, `RebuildProjectionsAsync`, first-use build) computes the states before the
 keys. A category registered after history exists is folded on first
-use like any other (`PendingBuild`), with no schema migration. The first users are the Projects close rows
-([Modules.Projects](Modules.Projects.md)).
+use like any other (`PendingBuild`), with no schema migration. The users are the Projects close rows
+([Modules.Projects](Modules.Projects.md)) and Manufacturing's `manufacturing.production-open`
+([Modules.Manufacturing](Modules.Manufacturing.md), [ADR 0046](../../adr/0046-production-close-rows.md)), whose events come
+from two streams, the order's and its cost row's.
 
 ## Search indexes (#122)
 
@@ -1053,5 +1055,6 @@ how it reads: [Kernel.Abstractions](Kernel.Abstractions.md#global-search-122).
 | Invariant | Proved by |
 |---|---|
 | A search finds what the spec's oracle finds, in the same order, on both kernels, after replay and rebuild | `SearchPropertyTests`, `SearchPostgresTests` (Kernel.Postgres.Tests), `PartySearchPropertyTests` (Modules.Sales.Tests) |
+| A type with `more` false, or without a group, has exactly the matches, however large its three-character groups | `SearchCompletePropertyTests` (Kernel.Postgres.Tests), `SearchGroupTests` (Modules.Sales.Tests) |
 | A search reads a bounded number of rows whatever the number of records | `SearchReadBoundTests` (Modules.Sales.Tests) |
 | No more than three runes of a personal text in a search index | `SearchIndexCheckTests`, `SearchSourceSentinelTests`, `PartySearchTests` |

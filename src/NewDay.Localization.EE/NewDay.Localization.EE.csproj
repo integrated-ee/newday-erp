@@ -17,6 +17,8 @@
     <ProjectReference Include="..\NewDay.Modules.Payments\NewDay.Modules.Payments.csproj" />
     <ProjectReference Include="..\NewDay.Modules.Projects\NewDay.Modules.Projects.csproj" />
     <ProjectReference Include="..\NewDay.Modules.Purchasing\NewDay.Modules.Purchasing.csproj" />
+    <!-- The annual report's definition and format slots (docs/specs/annual-report.md section 6, #89). -->
+    <ProjectReference Include="..\NewDay.Modules.Reporting\NewDay.Modules.Reporting.csproj" />
     <ProjectReference Include="..\NewDay.Modules.Sales\NewDay.Modules.Sales.csproj" />
     <ProjectReference Include="..\NewDay.Modules.TaxReturns\NewDay.Modules.TaxReturns.csproj" />
   </ItemGroup>
