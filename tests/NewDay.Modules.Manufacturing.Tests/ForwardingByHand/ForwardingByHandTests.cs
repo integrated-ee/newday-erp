@@ -133,7 +133,7 @@ public sealed class ForwardingByHandTests(ManufacturingPostgres postgres) : ICla
         if (what == ByHand.Notice)
         {
             // F-1's notice is applied; F-2's is the newest.
-            var newest = (await StateAsync<CostInboxState>(world, InventoryStreams.CostInbox(Company, InventoryStreams.StockTarget(Long, Shop)))).Counter;
+            var newest = (await StateAsync<CostInboxState>(world, InventoryM2Streams.CostInbox(Company, InventoryM2Streams.StockTarget(Long, Shop)))).Counter;
             byHand = new AdjustCost(Id(), Long, location, Sources: new CostNoticeRun(newest, newest));
         }
         else
