@@ -152,6 +152,7 @@ public sealed record InboundOrderRow(
 /// <param name="MessageId">The channel's message id, once sent.</param>
 /// <param name="Error">The failure, when failed.</param>
 /// <param name="Detail">The channel's delivery detail, or null.</param>
+/// <param name="Environment">The environment of the channel that sent it, once sent; null when recorded before it was kept.</param>
 [Label("en", "Attempt")]
 [Label("et", "Katse")]
 public sealed record OutboundEInvoiceAttemptView(
@@ -162,7 +163,8 @@ public sealed record OutboundEInvoiceAttemptView(
     [AgentVisible(TrustReasons.CompanyText)] [Label("en", "Reason"), Label("et", "Põhjus")] string? Reason,
     [AgentVisible("the operator's message id of the company's own sent invoice, a code")] [Label("en", "Message id"), Label("et", "Sõnumi tunnus")] string? MessageId,
     [UntrustedText("an e-invoice operator's or mail server's response to a send")] [Label("en", "Error"), Label("et", "Viga")] string? Error,
-    [UntrustedText("a remote mail server's or e-invoice operator's response")] [Label("en", "Detail"), Label("et", "Täpsustus")] string? Detail);
+    [UntrustedText("a remote mail server's or e-invoice operator's response")] [Label("en", "Detail"), Label("et", "Täpsustus")] string? Detail,
+    [Label("en", "Environment"), Label("et", "Keskkond")] string? Environment = null);
 
 /// <summary>The e-invoice of a posted document as its record shows it (<c>GET /records/outbound-e-invoice/{type}:{number}</c>).</summary>
 /// <param name="Id">The document type and escaped number.</param>
@@ -550,7 +552,7 @@ internal static class EInvoicingReads
             state.DocumentNo,
             Status(state.Status),
             Error(state),
-            [.. state.Attempts.Reverse().Select(a => new OutboundEInvoiceAttemptView(a.Attempt, Status(a.Status), a.Channel, a.Format, a.Reason, a.MessageId, a.Error?.Message, a.Detail))],
+            [.. state.Attempts.Reverse().Select(a => new OutboundEInvoiceAttemptView(a.Attempt, Status(a.Status), a.Channel, a.Format, a.Reason, a.MessageId, a.Error?.Message, a.Detail, a.Environment))],
             [.. state.Refusal.Select(p => new EInvoiceProblemView(p.Code, p.Message, p.Field, p.Rule))]));
     }
 

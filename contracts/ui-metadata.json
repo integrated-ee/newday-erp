@@ -1,5 +1,5 @@
 {
-  "version": "sha256:4bec9f7e66c623c1",
+  "version": "sha256:98cf22f2858eff77",
   "languages": [
     "en",
     "et"
@@ -70437,6 +70437,17 @@
             "x-labels": {
               "en": "Already sent"
             }
+          },
+          "environment": {
+            "title": "Environment",
+            "type": [
+              "string",
+              "null"
+            ],
+            "default": null,
+            "x-labels": {
+              "en": "Environment"
+            }
           }
         },
         "required": [
@@ -130554,6 +130565,15 @@
                 "et": "Täpsustus"
               },
               "untrusted": true
+            },
+            {
+              "name": "environment",
+              "type": "text",
+              "required": false,
+              "label": {
+                "en": "Environment",
+                "et": "Keskkond"
+              }
             }
           ]
         },
@@ -140967,12 +140987,12 @@
       },
       "cost.source-pending": {
         "message": {
-          "en": "The cost of {item} at {location} must be adjusted first.",
-          "et": "Kõigepealt tuleb korrigeerida kauba {item} kulu laos {location}."
+          "en": "The cost of {item} at {location} must be brought up to date in order first.",
+          "et": "Kauba {item} kulu laos {location} tuleb enne järjekorras lõpuni arvestada."
         },
         "nextStep": {
-          "en": "Adjust the cost of {item} at {location} first.",
-          "et": "Korrigeeri esmalt kauba {item} kulu laos {location}."
+          "en": "Send cost.adjust with only item {item} and location {location}, without versions or notices.",
+          "et": "Saada kulu korrigeerimine ainult kauba {item} ja laoga {location}, ilma versioonide ja kuluteadeteta."
         }
       },
       "cost.stale-batch": {
@@ -141813,6 +141833,12 @@
           "et": "Paranda dokumenti või osapoolte andmeid ja saada uuesti."
         }
       },
+      "e-invoice.buyer-country-missing": {
+        "message": {
+          "en": "The customer has no country, and the registration number may belong to a company in another country. Check who the customer is before you send it yourself.",
+          "et": "Kliendil puudub riik ja registrikood võib kuuluda mõne teise riigi ettevõttele. Kontrolli enne ise saatmist, kes klient on."
+        }
+      },
       "e-invoice.channel-rejected": {
         "message": {
           "en": "The channel refused the electronic invoice.",
@@ -142049,10 +142075,34 @@
           "et": "Põhjus on kohustuslik."
         }
       },
+      "e-invoice.receiver-check-unavailable": {
+        "message": {
+          "en": "The operator's receiver list could not be read for 24 hours, so the invoice was not sent automatically.",
+          "et": "Operaatori vastuvõtjate nimekirja ei saanud 24 tunni jooksul lugeda, seetõttu arvet automaatselt ei saadetud."
+        }
+      },
       "e-invoice.receiver-not-registered": {
         "message": {
           "en": "The channel does not know the buyer as a receiver.",
           "et": "Kanal ei tunne ostjat vastuvõtjana."
+        }
+      },
+      "e-invoice.register-empty": {
+        "message": {
+          "en": "The channel's receiver list was empty; the earlier list is kept.",
+          "et": "Kanali vastuvõtjate nimekiri oli tühi; varasem nimekiri jäi alles."
+        }
+      },
+      "e-invoice.register-incomplete": {
+        "message": {
+          "en": "The channel's receiver list was less than half of the earlier one; the earlier list is kept.",
+          "et": "Kanali vastuvõtjate nimekiri oli alla poole varasemast; varasem nimekiri jäi alles."
+        }
+      },
+      "e-invoice.register-not-stored": {
+        "message": {
+          "en": "The channel's receiver list could not be stored; the earlier list is kept.",
+          "et": "Kanali vastuvõtjate nimekirja ei saanud salvestada; varasem nimekiri jäi alles."
         }
       },
       "e-invoice.send-pending": {
@@ -149104,7 +149154,7 @@
         },
         "nextStep": {
           "en": "Compare the tax accounts with the return in the G/L detail report.",
-          "et": "Võrdle maksukontosid deklaratsiooniga pearaamatu detailaruandes."
+          "et": "Võrdle maksukontosid deklaratsiooniga aruandes „Pearaamatu kanded“."
         }
       },
       "vat.return-already-filed": {

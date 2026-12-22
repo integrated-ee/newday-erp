@@ -517,7 +517,7 @@ public sealed class ReportRouteContractTests
     {
         var entry = Obj(Shipped().ToOpenApi()["components"]?["schemas"]?[nameof(ReportCatalogEntry)], nameof(ReportCatalogEntry));
 
-        Assert.Equal(["statement", "gl-detail", "aged-receivables", "aged-payables"], EnumValues(entry["properties"]?["kind"]));
+        Assert.Equal(["statement", "gl-detail", "aged-receivables", "aged-payables", "vat-reconciliation"], EnumValues(entry["properties"]?["kind"]));
         Assert.Equal(["period", "as-of"], EnumValues(entry["properties"]?["parameters"]));
     }
 

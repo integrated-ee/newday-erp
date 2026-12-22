@@ -18,7 +18,7 @@ public enum CostBatchOutcome
     /// <summary>Refused <c>cost.up-to-date</c>: nothing to cost.</summary>
     UpToDate,
 
-    /// <summary>Refused <c>cost.source-pending</c>: the source of a cross-stream follows line is not costed yet.</summary>
+    /// <summary>Refused <c>cost.source-pending</c>: the source of a cross-stream follows line, or a movement a notice names, is not costed yet.</summary>
     SourcePending,
 
     /// <summary>Refused <c>period.not-open</c>: no date accepts the adjustment yet.</summary>
@@ -341,12 +341,6 @@ public sealed class CostingWorker
                 var id = DerivedIds.For(_tenant, "inventory.cost-notices", Text(company), item, location, Text(run.FromNotice), Text(run.ToNotice));
                 (attempt, _) = await SendAsync(context, new AdjustCost(id, item, location, Sources: run), position + 1, position, cancellationToken).ConfigureAwait(false);
                 attempt = attempt with { Notices = run };
-                if (attempt.Outcome == CostBatchOutcome.SourcePending && newest > position)
-                {
-                    // The notice names a movement not costed yet: the movements go first.
-                    attempts.Add(attempt);
-                    (attempt, _) = await RowsAsync(context, company, item, location, position, newest, cancellationToken).ConfigureAwait(false);
-                }
             }
             else if (newest > position)
             {
@@ -433,7 +427,8 @@ public sealed class CostingWorker
 
     /// <summary>
     /// What is left to cost for one item and location: the movement range (<see cref="Range"/>), a pending forwarding page,
-    /// and the inbox's unapplied notices, which go first when dated before the next movement (rows before notices on a date).
+    /// and the inbox's unapplied notices, with whether they go before the next movement (<see cref="ItemCostSequence"/>, the
+    /// rule <c>cost.adjust</c> checks a batch by).
     /// </summary>
     /// <param name="company">The company.</param>
     /// <param name="item">The item.</param>
@@ -455,10 +450,18 @@ public sealed class CostingWorker
         var inbox = reads.Get<CostInboxState>(InventoryM2Streams.CostInbox(company, InventoryM2Streams.StockTarget(item, location)));
         var forward = state?.Forwarding is { Count: > 0 } forwarding ? forwarding[0] : null;
         var cursor = forward is null ? 0 : reads.Get<CostLayerState>(InventoryM2Streams.CostLayer(company, item, location, forward.Version, forward.Line))?.Cursor ?? 0;
-        CostNoticeRun? notices = inbox is not null && inbox.Applied < inbox.Counter ? new CostNoticeRun(inbox.Applied + 1, inbox.Counter) : null;
-        var first = notices is { } && inbox!.PendingMinDate is { } date
-            && (newest <= position || reads.Get<StockMovementRow>(InventoryStreams.Movement(company, item, location, position + 1)) is not { } next || date < next.PostingDate);
-        return new Pending(position, newest, forward, cursor, inbox?.Applied ?? 0, notices, first);
+        if (inbox is null || inbox.Applied >= inbox.Counter)
+        {
+            return new Pending(position, newest, forward, cursor, inbox?.Applied ?? 0, null, false);
+        }
+
+        var sequence = new ItemCostSequence(company, inbox.Target, position, inbox, reads);
+        var first = newest <= position || reads.Get<StockMovementRow>(InventoryStreams.Movement(company, item, location, position + 1)) is not { } next
+            || sequence.Before(next.PostingDate).NoticesFrom is not null;
+
+        // The run's notices are read only when it is sent. While the movements go first it is all that is left.
+        var last = first && forward is null && sequence.NextRun() is { Count: > 0 } run ? run[^1].N : inbox.Counter;
+        return new Pending(position, newest, forward, cursor, inbox.Applied, new CostNoticeRun(inbox.Applied + 1, last), first);
     }
 
     private sealed record Pending(long Position, long Newest, CostForwarding? Forward, int Cursor, long Applied, CostNoticeRun? Notices, bool NoticesFirst);

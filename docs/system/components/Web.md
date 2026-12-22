@@ -19,6 +19,7 @@
 [command-warnings](../../specs/command-warnings.md) (section 9, warnings in the web),
 [company-archive](../../specs/company-archive.md) (section 6, archived companies in the web),
 [sales-invoice-drafts](../../specs/sales-invoice-drafts.md) (section 6, *Save draft* and the field type `custom`),
+[standard-reports](../../specs/standard-reports.md) (section 5 and errata SRG1–SRG11, the VAT reconciliation page),
 [slice-1](../../specs/slice-1.md) (acceptance test).
 **ADRs:** [0004 web UI shell](../../adr/0004-web-ui-shell.md),
 [0005 record and explain UI](../../adr/0005-record-and-explain-ui.md),
@@ -111,7 +112,8 @@ warnings are not shown (decision 12). One shared renderer, `widgets/WarningList.
 (*Warnings* / *Hoiatused* unless given), per warning the tag *Warning* / *Hoiatus*, an optional label and ": " (a field's
 label, a row's key, a follow-up's command), the text from the message catalogue by code (`localizeWarning` in
 `i18n/serverText.ts`; else the `message` as sent, in both languages), and on its own line the catalogue's `[NextStep]`
-text when the code has one. Class `notice notice-warning` inside a `role="status"` region that is mounted empty and
+text when the code has one, then an optional link to the record it is about (`link`). Class `notice notice-warning`
+inside a `role="status"` region that is mounted empty and
 filled after mount; an empty list renders nothing. `WarningTexts` lists the texts alone (cells). Where they show:
 
 - **Form preview**: above the number and the journal lines, with the field label. A form without a preview does not
@@ -153,16 +155,23 @@ A command's own `hints` become `CommandMeta.hint`, per language and without fall
 Routes it reads: `/contracts`, `/views`, `/companies?includeArchived=true` (company-archive CA29), `/queue`, `/me/commands`, `/queries/{name}`, `/lookup/{entity}`,
 `/records/{entity}/{id}`, `/history/{category}/{key}`, `/explain`, `/principals/{id}`, `/home/key-figures`,
 `/reports`, `/reports/run/{code}`, `/reports/gl-detail`, `/reports/aged/{kind}`, `/reports/explain`, `/vat/periods`,
-`/vat/periods/{returnCode}/{periodStart}`, `/annual-reports`, `/annual-reports/{definition}/{fiscalYearStart}` (and its
+`/vat/periods/{returnCode}/{periodStart}`, `/vat/reconciliation/{returnCode}`, `/annual-reports`,
+`/annual-reports/{definition}/{fiscalYearStart}` (and its
 `/file`), `/annual-reports/{definition}/mapping`, `/system/modules`, `/bank/statements`, `/attachments/content`,
 `/attachments/{id}/content`, `/documents/{type}/{number}`; it posts plans to `/simulate` and `/plans`.
+
+A report read that the server refuses with typed errors (400, 403, 404, or 503 when it is busy or cannot read) rejects
+with `ReportRequestError`, for a 503 with the seconds of the `Retry-After` header (`retryAfterSeconds`, #95). A VAT
+period read rejects with `VatReturnsRequestError` for the same statuses. The pages show the reason in the UI language;
+any other failure is *Could not load …*.
 
 **Generated route types.** `scripts/generate-contracts.mjs` (`npm run contracts:generate`) runs `openapi-typescript` on
 `contracts/openapi.json` and writes `src/api/generated/openapi.ts`, keeping only the paths that carry a route
 operation (`x-operation`) and the schemas they reach (GR28): commands and the generic surface have their own clients,
 so a command change never touches this file. It runs under TypeScript 5 through a `module.registerHooks` alias
 (`typescript-5`), since TypeScript 7 has no JS API. `--check` fails when the file is stale; `tools/merge-main.sh` and
-the test `reports.generatedTypes.test.ts` run it. Used by `src/api/reports.ts`, `system.ts` and `keyFigures.ts`.
+the test `reports.generatedTypes.test.ts` run it. Used by `src/api/reports.ts`, `vatReconciliation.ts`, `system.ts` and
+`keyFigures.ts`.
 
 ## How pages come from UI metadata
 
@@ -364,6 +373,7 @@ e.g. *Created orders* / *Loodud tellimused* on a planning proposal set (spec pla
 | `/views/:id` | A grid view, or a form view; a page view redirects to its page |
 | `/records/:entity/:id` and `.../do/:command` | Record view; command on a record |
 | `/reports`, `/reports/run/:code`, `/reports/gl-detail`, `/reports/aged/:kind` | Report catalog, statement reports, G/L detail, aged receivables/payables (CSV export guarded against formula injection) |
+| `/reports/vat-reconciliation` | [VAT reconciliation](#vat-reconciliation-page-95) of a tax return over a range of periods |
 | `/bank/statements/upload` | Bank statement upload |
 | `/vat-returns`, `/vat-returns/:returnCode/:periodStart` | VAT returns and one period (annex warnings, filing) |
 | `/annual-report` | Annual report (`page: "annual-report"`, [annual-report](../../specs/annual-report.md) §7, #89; `src/annualReport`): the fiscal year (newest ended first) and, with several, the report form. Tabs *Statements* (errors and warnings with their next step as a button, the statements with explainable amounts, the filings with their files as filed), *Mapping* (every account with its line, source and amounts, the prior ones headed by the books' own prior fiscal year and left out without one; only changed rows are simulated and the dialog shows the rows the company will have; a save without an answer that is then cancelled reads the mapping and the report again, keeping the choices the server does not have) and *Comparatives* (the prior year's figures; totals and checks computed while typing by `totals.ts` from the server's formulas, exact decimals, and shown again from the server after saving; a line says that saved figures replace the whole column while the books give it). *Download* and *Record filing* are disabled with the reason while the report has errors; recording simulates with the hash of the report shown and commits the same command. *Download* hashes the bytes: when they are not the file of the report shown, nothing is saved, the page says that the report has changed and reads it again. The filing dialog names the year, form, date, file and hash, asks the person to tick that they uploaded this file (each time it opens; *Record* waits for it) and warns, without blocking, when no file with this hash was downloaded on the page since sign-in (kept in memory only; also when the browser cannot hash). A notice says when the current file differs from this form's latest filing |
@@ -429,7 +439,9 @@ planning (`mock/planning.ts`, `mock/planningViews.ts`, MRP87: the server's plann
 and proposals for DOOR at PLANT on 7 Dec 2026, the set PLN-1, canned save, accept (the three draft orders from MO-100
 in the production mock) and discard; admin@dev also carries `planning.setup`, `planning.propose` and
 `planning.approve`), the annual report (`mock/annualReports.ts`: the generic report T-AR of the spec with the account
-1700 unmapped; mapping, comparatives and filings change it, and `POST /__annual-report/late-posting` posts after a filing).
+1700 unmapped; mapping, comparatives and filings change it, and `POST /__annual-report/late-posting` posts after a filing),
+the VAT reconciliation (`mock/vatReturns.ts`: for KMD the spec's example SR60, one difference in November, whatever the
+range; no period in a range that ends before 1 Nov 2026; VD has no checks).
 `npm run screenshots` writes images to `docs/design/screenshots`. |
 | Acceptance e2e | `npm run test:e2e:real` (`e2e-real/`, `playwright.real.config.ts`) | The Slice 1 acceptance test, CRM and UI polish on the real stack: `tools/NewDay.E2EHost` (the shipped server on a throwaway PostgreSQL 17 in Docker, seeded) on port 5181 and Vite on 5174, signing in through the token service. |
 | Generated types | `npm run contracts:check` | `src/api/generated/openapi.ts` matches `contracts/openapi.json`. |
@@ -445,6 +457,38 @@ sign-in is used only against a same-origin API; return URLs must be local paths 
 The report adapters (`web/src/api/reports.ts`) carry `closing` on G/L detail lines and cell explanation lines, and
 cell queries pass their `closingEntries` mode back to explain unchanged. Showing the mark and the column's
 closing-entries choice in the screens comes with year-end increment B ([year-end close](../../specs/year-end-close.md) §9).
+
+## VAT reconciliation page (#95)
+
+Spec: [standard-reports](../../specs/standard-reports.md) section 5 (SR70–SR73, SR117) and SRG1–SRG11. The page
+`/reports/vat-reconciliation?returnCode&from&to` (`src/reports/VatReconciliationReport.tsx`) opens from the report
+catalogue, whose entry exists only with the tax returns module. It shows what
+[Modules.TaxReturns](Modules.TaxReturns.md) answers and computes no amount.
+
+- **Which return.** *Return* offers the returns of `GET /vat/periods`, each once. The address's return is chosen, else
+  the first one, for the current month; the defaults are written to the address. With all three in the address the report
+  does not wait for the list, and is shown also when the list cannot be read. A return without checks is offered too: its
+  answer says that there is nothing to compare.
+- **Verdict.** *The return reconciles with the books.* (green) stands only for the server's `reconciles: true`. Anything
+  else is *It is not confirmed that the return reconciles with the books.*, with the number of failing checks and the
+  server's warnings; a warning about a period (`periods[i]`) links to its VAT period page. A body without `reconciles`,
+  or with a status or amount of another shape, is refused as a failed read.
+- **Tables.** One row per period and check, then the totals; a check that does not reconcile says *No* on a coloured row,
+  one compared without the ledger *Yes, without the ledger*. An unknown amount is an empty cell. A ledger difference
+  links to the G/L detail of the check's accounts over its period, a box difference to the period. *Movement on the tax
+  accounts* links each check's accounts to the G/L detail over the periods shown, and says that the G/L detail is by
+  posting date and the ledger columns by tax date.
+- **Running.** The form stays mounted, so the focus stays on *Run* or in the date field. A *Run* sends one request, also
+  with unchanged parameters, cancels the one before it, and takes the figures, the verdict, *Print* and *Download CSV*
+  away until the answer is there. A busy server (503 `vat.reconciliation-busy`) shows its text and *Try again in 10
+  seconds.*; the page never asks again by itself.
+- **Print and CSV.** The return and the range stand outside the form, which is not printed; the columns close up so that
+  all eleven fit an A4 page. The file (`vatReconciliationCsv`) has the shown fields: the wording that both use is in
+  `src/reports/vatReconciliationText.ts`.
+- **Narrow windows.** The tables scroll in their own boxes.
+
+Tests: `VatReconciliationReportPage.test.tsx`, `vatReconciliationCsv.test.ts`, `api/vatReconciliation.test.ts` and
+`e2e/vat-reconciliation.spec.ts`.
 
 ## Decision rules on System and modules (#549)
 
@@ -820,6 +864,9 @@ knows invoices: a form view names its draft command, and the shipped view `sales
 - The widget catalog is a Slice 1 subset of the design doc's ~30 widgets.
 - Views ship with module metadata; storing views with a `ui.define-view` command is not built.
 - App pages (`page` views) still need a route and a page component in `src/App.tsx`.
+- The VAT reconciliation page opens for the current month. For a return with longer periods that range can hold no period
+  start; the answer then says so, and the person sets the dates. Its links to the G/L detail have the limit named in
+  [Modules.Reporting](Modules.Reporting.md#known-limits-and-follow-ups).
 - A list action's form shows the prefilled lines it can edit; nested lists (a proposal's cuts) are sent as prefilled
   and not shown.
 - The mock server imitates the policy engine for persons and `approval-required` only (#812); conditions, agents and
