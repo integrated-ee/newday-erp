@@ -144,7 +144,7 @@ public sealed class EArveTests
     [Fact]
     public void N67_a_credit_note_is_CRE_with_negative_amounts_and_nothing_to_pay()
     {
-        // [SCENARIO] N67
+        // [SCENARIO] N67; the quantities are negative too since e-invoice-channel-seams decision 31 (#963).
         var root = Serialized(Sc1Model());
         var invoice = root.Element("Invoice")!;
 
@@ -155,7 +155,7 @@ public sealed class EArveTests
         Assert.Equal(("-350.00", "-84.00"), (At(invoice, "InvoiceSumGroup/VAT/SumBeforeVAT"), At(invoice, "InvoiceSumGroup/VAT/VATSum")));
         var items = invoice.Element("InvoiceItem")!.Element("InvoiceItemGroup")!.Elements("ItemEntry").ToArray();
         Assert.Equal(new[] { "-300.00", "-50.00" }, items.Select(i => At(i, "ItemSum")));
-        Assert.Equal(new[] { "3", "1" }, items.Select(i => At(i, "ItemDetailInfo/ItemAmount")));
+        Assert.Equal(new[] { "-3", "-1" }, items.Select(i => At(i, "ItemDetailInfo/ItemAmount")));
         Assert.Equal(new[] { "100.00", "50.00" }, items.Select(i => At(i, "ItemDetailInfo/ItemPrice")));
         Assert.Equal("NO", At(invoice, "PaymentInfo/Payable"));
     }
