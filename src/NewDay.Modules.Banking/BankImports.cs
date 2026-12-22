@@ -86,10 +86,14 @@ public sealed record ProposeBankImport(
     [Label("en", "Format"), Label("et", "Vorming")] string Format,
     [Label("en", "Statements"), Label("et", "Väljavõtted")] IReadOnlyList<ProposedBankStatement> Statements) : Command(CommandId);
 
-/// <summary>A person imports the statements of a pending bank import (spec IN71, IN72, IN74).</summary>
+/// <summary>
+/// Imports the statements of a pending bank import (spec IN71, IN72, IN74). Only a person signed in now confirms (the
+/// kernel refuses anyone else, #859): a mailed statement is untrusted, and nothing of it reaches the bank books without one.
+/// </summary>
 /// <param name="CommandId">The idempotency key.</param>
 /// <param name="ProposalId">The proposal (the inbox item's id).</param>
 [ContractName("bank-import.confirm")]
+[RequiresSignedInPerson(BankErrors.ImportNeedsPerson, "import-confirmed-by-person", Field = "proposalId")]
 [Label("en", "Confirm bank statement import")]
 [Label("et", "Kinnita pangaväljavõtte import")]
 public sealed record ConfirmBankImport(
@@ -290,13 +294,8 @@ internal static class BankImportHandlers
 
     public static Decision Confirm(ConfirmBankImport c, IReadContext reads)
     {
-        // A mailed statement is untrusted: nothing reaches the bank books without a person (open question 2).
-        if (reads.Context.Actor.Kind != ActorKind.Person)
-        {
-            return Decision.Refuse(new TypedError(
-                BankErrors.ImportNeedsPerson, "Only a person can confirm a bank statement import.", "proposalId", "import-confirmed-by-person"));
-        }
-
+        // A mailed statement is untrusted: nothing reaches the bank books without a person (open question 2). The kernel
+        // refuses anyone but a person signed in now before this runs (#859).
         var stream = BankStreams.ImportProposal(reads.Context.Company, c.ProposalId);
         if (CheckPending(reads, stream, c.ProposalId) is { } refusal)
         {

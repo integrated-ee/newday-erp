@@ -40,18 +40,19 @@ public sealed record CompanyArchiveState(bool Archived);
 public sealed record ArchiveCompany(Guid CommandId) : Command(CommandId);
 
 /// <summary>
-/// Unarchives the company of the command context. Only a person may. Unarchiving a company that is not archived saves
-/// nothing. Its reversal is <see cref="ArchiveCompany"/>.
+/// Unarchives the company of the command context. Only a person signed in now may (decision 9; the kernel refuses anyone
+/// else, #859). Unarchiving a company that is not archived saves nothing. Its reversal is <see cref="ArchiveCompany"/>.
 /// </summary>
 /// <param name="CommandId">The idempotency key.</param>
 [ContractName("company.unarchive")]
 [RequiresReason]
+[RequiresSignedInPerson(CompanyArchiveErrorCodes.UnarchiveNeedsPerson, "person-required")]
 [AllowedInArchivedCompany]
 [Label("en", "Unarchive company"), Label("et", "Taasta ettevõte arhiivist")]
 [Keywords("en", "unarchive", "restore company", "show company")]
 [Keywords("et", "taasta arhiivist", "arhiivist", "näita ettevõtet")]
-[Hint("en", "Brings the company you are in, whose name is in the top bar, back from the archive: it is listed again and can be changed again. Only a person can do this.")]
-[Hint("et", "Taastab ettevõtte, milles oled (selle nimi on ülaribal), arhiivist: see on jälle loendis ja selles saab jälle muudatusi teha. Seda saab teha ainult inimene.")]
+[Hint("en", "Brings the company you are in, whose name is in the top bar, back from the archive: it is listed again and can be changed again.")]
+[Hint("et", "Taastab ettevõtte, milles oled (selle nimi on ülaribal), arhiivist: see on jälle loendis ja selles saab jälle muudatusi teha.")]
 public sealed record UnarchiveCompany(Guid CommandId) : Command(CommandId);
 
 /// <summary>
@@ -175,7 +176,10 @@ public static class CompanyArchiveErrorCodes
     [NextStep("et", "Ettevõtte seadistamise rolliga inimene saab ettevõtte arhiivist taastada.")]
     public const string Archived = "company.archived";
 
-    /// <summary>Only a person may unarchive a company. No field; rule <c>person-required</c>.</summary>
+    /// <summary>
+    /// Someone other than a person signed in now unarchives a company: the kernel's refusal of <c>company.unarchive</c>
+    /// (<see cref="RequiresSignedInPersonAttribute"/>, #859). No field; rule <c>person-required</c>; no args.
+    /// </summary>
     [Text("en", "Only a person can unarchive a company.")]
     [Text("et", "Ettevõtet saab arhiivist taastada ainult inimene.")]
     [NextStep("en", "Ask a person with the company setup role to do it.")]

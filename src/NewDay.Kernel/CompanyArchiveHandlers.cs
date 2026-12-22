@@ -2,21 +2,15 @@ namespace NewDay.Kernel;
 
 /// <summary>
 /// The kernel's handlers of archiving a company (spec <c>docs/specs/company-archive.md</c> §1): pure functions of the
-/// command and the read context. Both act on the company of the context; repeating either saves nothing; only a person
-/// unarchives; the generic restore of the record is refused.
+/// command and the read context. Both act on the company of the context; repeating either saves nothing; the generic
+/// restore of the record is refused. Only a person signed in now unarchives (decision 9): the plan runner refuses anyone
+/// else before the handler runs (<see cref="RequiresSignedInPersonAttribute"/>, #859).
 /// </summary>
 internal static class CompanyArchiveHandlers
 {
     public static Decision Archive(ArchiveCompany c, IReadContext reads) => Change(reads, archived: true);
 
-    public static Decision Unarchive(UnarchiveCompany c, IReadContext reads)
-    {
-        // Decision 9: an agent (also one acting for a person), a plugin or the system never reopens a company.
-        return reads.Context.Actor.Kind == ActorKind.Person
-            ? Change(reads, archived: false)
-            : Decision.Refuse(new TypedError(
-                CompanyArchiveErrorCodes.UnarchiveNeedsPerson, "Only a person can unarchive a company.", rule: "person-required"));
-    }
+    public static Decision Unarchive(UnarchiveCompany c, IReadContext reads) => Change(reads, archived: false);
 
     /// <summary>Refuses <c>record.restore-version</c> of an archive record: it would bypass the person-only rule (CA12, decision 14).</summary>
     public static Decision RefuseRestore() => Decision.Refuse(new TypedError(
