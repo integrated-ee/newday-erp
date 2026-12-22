@@ -42,4 +42,9 @@
     <None Include="ReversalAfterLateCost\Fixtures\*.json.gz" CopyToOutputDirectory="PreserveNewest" />
   </ItemGroup>
 
+  <!-- #924 COST121: books a version before #889 left stuck (ItemNotice/StuckItemUpgradePostgresTests). -->
+  <ItemGroup>
+    <None Include="ItemNotice\Fixtures\*.json.gz" CopyToOutputDirectory="PreserveNewest" />
+  </ItemGroup>
+
 </Project>
