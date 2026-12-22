@@ -1,5 +1,5 @@
 {
-  "version": "sha256:f23907f6befd2aef",
+  "version": "sha256:b6716ee6397713fd",
   "languages": [
     "en",
     "et"
@@ -103765,9 +103765,29 @@
             "en": "Blocked",
             "et": "Blokeeritud"
           }
+        },
+        {
+          "name": "countryCode",
+          "type": "text",
+          "required": false,
+          "label": {
+            "en": "Country",
+            "et": "Riik"
+          }
+        },
+        {
+          "name": "unknownCountry",
+          "type": "boolean",
+          "required": true,
+          "label": {
+            "en": "Unknown country code",
+            "et": "Tundmatu riigikood"
+          }
         }
       ],
-      "filters": [],
+      "filters": [
+        "unknownCountry"
+      ],
       "search": [
         "name",
         "registrationNumber",
@@ -105399,9 +105419,29 @@
             "en": "Blocked",
             "et": "Blokeeritud"
           }
+        },
+        {
+          "name": "countryCode",
+          "type": "text",
+          "required": false,
+          "label": {
+            "en": "Country",
+            "et": "Riik"
+          }
+        },
+        {
+          "name": "unknownCountry",
+          "type": "boolean",
+          "required": true,
+          "label": {
+            "en": "Unknown country code",
+            "et": "Tundmatu riigikood"
+          }
         }
       ],
-      "filters": [],
+      "filters": [
+        "unknownCountry"
+      ],
       "search": [
         "name",
         "registrationNumber",
@@ -140649,8 +140689,12 @@
       },
       "company.country-invalid": {
         "message": {
-          "en": "The country must be two uppercase letters.",
-          "et": "Riigikood peab koosnema kahest suurtähest."
+          "en": "The country must be a two-letter code of ISO 3166, in uppercase.",
+          "et": "Riik peab olema ISO 3166 kahetäheline kood suurtähtedega."
+        },
+        "nextStep": {
+          "en": "Enter the country's two-letter code[: {instead}].",
+          "et": "Sisesta riigi kahetäheline kood[: {instead}]."
         }
       },
       "company.currency-invalid": {
@@ -141663,12 +141707,12 @@
       },
       "customer.invalid-country-code": {
         "message": {
-          "en": "The country code must be two letters (ISO 3166).",
-          "et": "Riigikood peab olema kaks tähte (ISO 3166)."
+          "en": "The country must be a two-letter code of ISO 3166.",
+          "et": "Riik peab olema ISO 3166 kahetäheline kood."
         },
         "nextStep": {
-          "en": "Enter the two-letter country code.",
-          "et": "Sisesta kahetäheline riigikood."
+          "en": "Enter the country's two-letter code[: {instead}].",
+          "et": "Sisesta riigi kahetäheline kood[: {instead}]."
         }
       },
       "customer.invalid-email": {
@@ -149577,12 +149621,12 @@
       },
       "vendor.invalid-country-code": {
         "message": {
-          "en": "The country code must be two letters (ISO 3166).",
-          "et": "Riigikood peab olema kaks tähte (ISO 3166)."
+          "en": "The country must be a two-letter code of ISO 3166.",
+          "et": "Riik peab olema ISO 3166 kahetäheline kood."
         },
         "nextStep": {
-          "en": "Enter the two-letter country code.",
-          "et": "Sisesta kahetäheline riigikood."
+          "en": "Enter the country's two-letter code[: {instead}].",
+          "et": "Sisesta riigi kahetäheline kood[: {instead}]."
         }
       },
       "vendor.invalid-email": {

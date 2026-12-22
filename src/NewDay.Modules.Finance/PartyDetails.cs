@@ -10,7 +10,7 @@ namespace NewDay.Modules.Finance;
 /// <param name="IdArg">The warning argument that names the other party's id, e.g. <c>customerId</c>.</param>
 /// <param name="InvalidEmail">The code of an e-mail address that is not one address.</param>
 /// <param name="InvalidPhone">The code of a phone number that is not one.</param>
-/// <param name="InvalidCountryCode">The code of a country that is not two letters.</param>
+/// <param name="InvalidCountryCode">The code of a country that is not on the list of <see cref="CountryCodes"/>.</param>
 /// <param name="InvalidLanguageCode">The code of a language that is not two letters.</param>
 /// <param name="InvalidRegistrationNumber">The code of a registration number that fails the core's shape rule.</param>
 /// <param name="InvalidVatNumber">The code of a VAT number that fails the core's shape rule.</param>
@@ -157,13 +157,17 @@ public static class PartyDetails
     /// <param name="phone">The given phone number.</param>
     /// <param name="countryCode">The given country.</param>
     /// <param name="languageCode">The given language.</param>
+    /// <param name="reads">The command's reads, for the codes modules add (<see cref="CountryCodes.Added"/>).</param>
     /// <param name="errors">Where errors go.</param>
     /// <param name="phoneRule">The kind's own phone rule (the trimmed phone to its error, or null when valid), instead of the
     /// shared one; vendors keep theirs (review of #248).</param>
+    /// <param name="storedCountry">The party's country now, or null: given again, it is not checked, so a party stored with a
+    /// code that is not on the list can still be saved (#903).</param>
     public static (string? Email, string? Phone, string? CountryCode, string? LanguageCode) CheckContact(
-        PartyFieldCodes codes, string? email, string? phone, string? countryCode, string? languageCode, List<TypedError> errors, Func<string, TypedError?>? phoneRule = null)
+        PartyFieldCodes codes, string? email, string? phone, string? countryCode, string? languageCode, IReadContext reads, List<TypedError> errors, Func<string, TypedError?>? phoneRule = null, string? storedCountry = null)
     {
         ArgumentNullException.ThrowIfNull(codes);
+        ArgumentNullException.ThrowIfNull(reads);
         ArgumentNullException.ThrowIfNull(errors);
         var e = Trimmed(email);
         if (e is not null && !IsEmail(e))
@@ -188,10 +192,16 @@ public static class PartyDetails
                 "phone-format"));
         }
 
-        var c = Trimmed(countryCode);
-        if (c is not null && !IsTwoLetters(c))
+        var c = Trimmed(countryCode)?.ToUpperInvariant();
+        if (c is not null && c != storedCountry && !CountryCodes.IsKnown(c, reads.Context.Company, reads))
         {
-            errors.Add(new TypedError(codes.InvalidCountryCode, $"'{c}' is not a two-letter country code (ISO 3166-1 alpha-2).", "countryCode", "iso-3166-alpha-2"));
+            var instead = CountryCodes.Instead(c);
+            errors.Add(new TypedError(
+                codes.InvalidCountryCode,
+                $"'{Trimmed(countryCode)}' is not a two-letter country code of ISO 3166-1{(instead is null ? "" : $"; the code is {instead}")}.",
+                "countryCode",
+                "iso-3166-alpha-2",
+                args: ErrorArgs.Of(("instead", instead))));
         }
 
         var l = Trimmed(languageCode);
@@ -200,7 +210,7 @@ public static class PartyDetails
             errors.Add(new TypedError(codes.InvalidLanguageCode, $"'{l}' is not a two-letter language code (ISO 639-1).", "languageCode", "iso-639-1"));
         }
 
-        return (e, p, c?.ToUpperInvariant(), l?.ToLowerInvariant());
+        return (e, p, c, l?.ToLowerInvariant());
     }
 
     /// <summary>

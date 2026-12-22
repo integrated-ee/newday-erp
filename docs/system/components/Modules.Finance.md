@@ -118,7 +118,7 @@ Every command except `company.create` refuses `company.not-found` when the conte
 
 - **`company.create`** (`ICreatesCompany`, may run tenant-wide) — checks id set (`company.id-required`), context empty
   or equal (`company.context-mismatch`), unique (`company.exists`), name, ISO 4217 currency and 0–4 decimals
-  (`company.currency-invalid`), ISO 3166 country (`company.country-invalid`), fiscal year starts on day 1
+  (`company.currency-invalid`), a known country code (`CountryCodes`, below; `company.country-invalid`), fiscal year starts on day 1
   (`company.fiscal-year-start-invalid`), IANA zone (`company.time-zone-invalid`). Emits `company.created`; when run in
   the new company's context also `company.fiscal-year-opened`, whose sync reactor (`PeriodReactor`) adds twelve kernel
   `period.open` steps with ids `DerivedIds.For(tenant, "fiscal-year-period", company, start)`. A defaulter
@@ -362,6 +362,7 @@ Provider slots (all chained; the core default is shown):
 | `finance.party-numbers` (`PartySlots.Numbers`) | no problems | Localization.EE |
 | `finance.party-registration-number` (`PartySlots.RegistrationNumberForm`) | the trimmed number | Localization.EE |
 | `finance.company-bank-account` (`CompanyBankAccounts.Slot`) | null | Banking |
+| `finance.country-codes` (`CountryCodes.Added`): codes added to the known countries; a provider can only add (`AddedCountryCodes.With`) | none | none today |
 | `company.default-time-zone` (`CompanyTimeZones.CountryDefault`) | null | Localization.EE |
 | `finance.due-date` (`FinanceSlots.DueDate`, a decision rule) | the document date + the party's payment terms (`DueDates.BuiltIn`) | none shipped; a company binds a provider, a localization may add a statutory refinement |
 
@@ -397,9 +398,17 @@ Pure helpers other modules call inside their handlers:
   `currency.no-rate`), refused `currency.rate-outdated` when the row's source has a publishing day between the row and
   the date (calendar slot).
 - `PostingSetup.*`, `DimensionSets.Resolve`, `CompanySellers.Read` (seller as documents print it, only unblocked
-  bank accounts), `PartyDetails` (trim, e-mail/phone/country/language shape, number shape and length ≤ 50, format
-  slot, duplicate warnings), `RegistrationNumbers.Compact`, `BankIdentifiers.IsIban` / `IsBic`, `WorkingCalendars`
+  bank accounts), `PartyDetails` (trim, e-mail/phone/language shape, the country, number shape and length ≤ 50, format
+  slot, duplicate warnings), `CountryCodes` (below), `RegistrationNumbers.Compact`, `BankIdentifiers.IsIban` / `IsBic`, `WorkingCalendars`
   (working days and hours; `Holidays` and `TryHolidays`, above).
+
+**Country codes (#903).** Spec [parties](../../specs/slice-4/parties.md) section 8 (P59–P65). `CountryCodes` holds the ISO
+3166-1 alpha-2 codes and `XK` (in common use, not in ISO) from the embedded `country-codes.txt`, which names its source and
+release; the list is data, the same on every machine, and no code is treated specially. `IsKnown` is asked where a country
+is entered or changed: `company.create`, and customers and vendors through `PartyDetails.CheckContact`. A party's stored
+country given again is not checked, and a restore checks nothing. A refusal carries arg `instead` when another code is
+meant (`UK` → `GB`, `EL` → `GR`). `AddedAsync` gives the customer and vendor lists the codes modules add. Tests:
+`CountryCodesTests`, `CustomerCountryCodeTests`, `VendorCountryCodeTests`.
 
 ## Workers and integrations
 
