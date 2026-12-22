@@ -177,8 +177,32 @@ internal static class EInvoicingHandlers
         // commit instant read in it, so a retry after a later zone change sends the same bytes. UTC when it has none.
         var zone = reads.Get<CompanyState>(FinanceStreams.Company(company))?.TimeZone;
         var timeZone = string.IsNullOrWhiteSpace(zone) ? CompanyTime.FallbackTimeZone : zone;
-        return Decision.Emit(stream, new EInvoiceSendRequested(c.DocumentType, c.DocumentNo, attempts.Count + 1, setup.Channel, setup.Format, reason, model, timeZone));
+        var request = Decision.Emit(stream, new EInvoiceSendRequested(c.DocumentType, c.DocumentNo, attempts.Count + 1, setup.Channel, setup.Format, reason, model, timeZone));
+        if (EInvoiceBuilder.KnownBuyerCountry(PostedBuyer(c.DocumentType, c.DocumentNo, reads)?.CountryCode, model.Buyer.VatNumber) is not null)
+        {
+            return request;
+        }
+
+        // The e-invoice names the company's own country for a buyer whose country nobody knows, so it could reach the company
+        // that has the number there (spec e-invoice-channel-seams, decision 9a). A person is told and decides; an agent or a
+        // plugin cannot find out who the customer is; the system sends only what the outbound worker decided before.
+        return reads.Context.Actor.Kind switch
+        {
+            ActorKind.Person => request.AndWarn(new TypedError(EInvoiceErrors.BuyerCountryMissing, EInvoiceTexts.BuyerCountryMissing, "documentNo", "buyer-country")),
+            ActorKind.System => request,
+            _ => Decision.Refuse(new TypedError(
+                EInvoiceErrors.NeedsPerson,
+                $"The customer of {c.DocumentNo} has no country, so the registration number may belong to a company in another country. Only a signed-in person may send this e-invoice, after checking who the customer is.",
+                "documentNo",
+                "person-decides")),
+        };
     }
+
+    /// <summary>The buyer as the posting kept it; null for a document posted before snapshots existed.</summary>
+    private static PartySnapshot? PostedBuyer(string documentType, string documentNo, IReadContext reads) =>
+        documentType == EInvoiceDocumentTypes.SalesInvoice
+            ? reads.Get<SalesInvoiceState>(SalesStreams.Invoice(reads.Context.Company, documentNo))?.Invoice.Customer
+            : reads.Get<SalesCreditMemoState>(SalesStreams.CreditMemo(reads.Context.Company, documentNo))?.CreditMemo.Customer;
 
     public static Decision RecordSent(RecordEInvoiceSent c, IReadContext reads)
     {
@@ -188,7 +212,7 @@ internal static class EInvoicingHandlers
             return Decision.Refuse(AttemptNotPending(c.DocumentNo, c.Attempt));
         }
 
-        return Decision.Emit(stream, new EInvoiceSent(c.DocumentType, c.DocumentNo, c.Attempt, c.ContentSha256, c.Length, c.FileName, c.MessageId, c.AlreadySent));
+        return Decision.Emit(stream, new EInvoiceSent(c.DocumentType, c.DocumentNo, c.Attempt, c.ContentSha256, c.Length, c.FileName, c.MessageId, c.AlreadySent, c.Environment));
     }
 
     public static Decision RecordFailure(RecordEInvoiceSendFailure c, IReadContext reads)
@@ -265,7 +289,7 @@ internal static class EInvoicingHandlers
                 companyState,
                 PaymentReference(documentNo, reads),
                 CurrencyDecimals(companyState, invoice.Invoice.Currency, reads));
-            return EInvoiceBuilder.FromInvoice(document, Context(companyState, document.Company, document.Customer, document.TaxLines, reads));
+            return EInvoiceBuilder.FromInvoice(document, Context(companyState, document.Company, document.Customer, invoice.Invoice.Customer?.CountryCode, document.TaxLines, reads));
         }
 
         if (documentType == EInvoiceDocumentTypes.SalesCreditMemo
@@ -279,7 +303,7 @@ internal static class EInvoicingHandlers
                 issued,
                 companyState,
                 CurrencyDecimals(companyState, memo.CreditMemo.Currency, reads));
-            return EInvoiceBuilder.FromCreditMemo(document, Context(companyState, document.Company, document.Customer, document.TaxLines, reads));
+            return EInvoiceBuilder.FromCreditMemo(document, Context(companyState, document.Company, document.Customer, memo.CreditMemo.Customer?.CountryCode, document.TaxLines, reads));
         }
 
         return null;
@@ -310,7 +334,7 @@ internal static class EInvoicingHandlers
                 [.. TaxCategories(taxLines, reads).Select(c => new TaxCategoryText(c.Key, c.Value.Name, string.IsNullOrWhiteSpace(c.Value.InvoiceNote) ? null : c.Value.InvoiceNote, c.Value.Version))]);
     }
 
-    private static EInvoiceBuildContext Context(CompanyState company, DocumentCompany seller, DocumentParty buyer, IEnumerable<DocumentTaxLine> taxLines, IReadContext reads)
+    private static EInvoiceBuildContext Context(CompanyState company, DocumentCompany seller, DocumentParty buyer, string? buyerCountry, IEnumerable<DocumentTaxLine> taxLines, IReadContext reads)
     {
         var vatCodes = new Dictionary<string, EInvoiceVatCode>(StringComparer.Ordinal);
         foreach (var line in taxLines)
@@ -325,7 +349,7 @@ internal static class EInvoicingHandlers
         var buyerAddress = reads.Provide(
             EInvoiceSlots.ElectronicAddress,
             new EInvoiceElectronicAddressRequest(EInvoiceBuilder.BuyerCountry(buyer.VatNumber, company.Country), buyer.RegistrationNumber, buyer.VatNumber));
-        return new EInvoiceBuildContext(company.Country, vatCodes, sellerAddress, buyerAddress);
+        return new EInvoiceBuildContext(company.Country, vatCodes, sellerAddress, buyerAddress, buyerCountry);
     }
 
     private static Dictionary<string, TaxCategoryState> TaxCategories(IEnumerable<PostedTaxLine> taxLines, IReadContext reads)
@@ -1151,7 +1175,7 @@ internal static class EInvoicingHandlers
                 var attempt = new OutboundEInvoiceAttempt(requested.Attempt, requested.Channel, requested.Format, requested.Reason, OutboundEInvoiceStatus.Requested, null, null, null, null);
                 return asked with { Status = OutboundEInvoiceStatus.Requested, Attempts = [.. asked.Attempts, attempt], Refusal = [], Invoice = requested.Invoice };
             case EInvoiceSent sent when state is not null:
-                return Update(state, sent.Attempt, a => a with { Status = OutboundEInvoiceStatus.Sent, ContentSha256 = sent.ContentSha256, MessageId = sent.MessageId });
+                return Update(state, sent.Attempt, a => a with { Status = OutboundEInvoiceStatus.Sent, ContentSha256 = sent.ContentSha256, MessageId = sent.MessageId, Environment = sent.Environment });
             case EInvoiceSendFailed failed when state is not null:
                 return Update(state, failed.Attempt, a => a with { Status = OutboundEInvoiceStatus.Failed, Error = new EInvoiceProblem(failed.Code, failed.Message, failed.Field, failed.Rule) });
             case EInvoiceDeliveryStatusRecorded delivery when state is not null:

@@ -9,12 +9,6 @@ namespace NewDay.Contracts;
 internal static partial class ReadEndpoints
 {
     /// <summary>
-    /// The modules whose stored commands only a reader who may run them sees whole (decision 4): their inputs say who gets
-    /// access, and whose personal data is exported or erased.
-    /// </summary>
-    private static readonly string[] WithheldFromOthers = ["identity.", "person-data."];
-
-    /// <summary>
     /// One request of the caller's company, waiting or answered, for whoever may read the company's books (decision 4). It
     /// only reads. An unknown id, one that is not a UUID and another company's request get the same answer, so the answer
     /// does not tell that another company has it.
@@ -38,10 +32,9 @@ internal static partial class ReadEndpoints
         }
 
         var context = caller.Context;
-        var approval = Guid.TryParse(approvalId, out var id)
-            ? (await states.GetStateAsync(context.Tenant, Approvals.Stream(context.Company, id), http.RequestAborted).ConfigureAwait(false))?.State as ApprovalState
-            : null;
-        if (approval is null)
+        var isId = Guid.TryParse(approvalId, out var id);
+        var record = Approvals.Stream(context.Company, id);
+        if (!isId || (await states.GetStateAsync(context.Tenant, record, http.RequestAborted).ConfigureAwait(false))?.State is not ApprovalState approval)
         {
             return ExplainEndpoints.Refused(StatusCodes.Status404NotFound, new TypedError(
                 ApprovalErrorCodes.NotFound, "There is no such approval in this company.", "approvalId", "approval-exists"));
@@ -50,9 +43,14 @@ internal static partial class ReadEndpoints
         // Its row in the queue stays after the answer and says when it was asked for, so this is the time GET /queue shows.
         // The history has the time of the commit, which is a second reading of the clock.
         var row = await states.GetStateAsync(
-            context.Tenant, StreamId.For(PolicyIndexes.QueueCategory, Approvals.Stream(context.Company, id).Key), http.RequestAborted).ConfigureAwait(false);
+            context.Tenant, StreamId.For(PolicyIndexes.QueueCategory, record.Key), http.RequestAborted).ConfigureAwait(false);
         var catalog = services.GetRequiredService<ModuleCatalog>();
-        var shown = new StoredCommands(caller, catalog, services.GetRequiredService<ContractSet>(), services.GetRequiredService<ICommandAccessPolicy>());
+        var reads = services.GetRequiredService<IReadAccessPolicy>();
+
+        // The policy judges contents as a whole, so it is asked about the request with one command at a time: the others stay
+        // readable, and the answer says of which one the content is missing.
+        var shown = new StoredCommands(
+            caller, catalog, step => reads.CheckContents(caller, record, [approval with { Steps = [step], FollowUps = [] }]) is null);
         return ContractEndpoints.ReadJson(http, caller, new ApprovalResponse(
             id.ToString("D"),
             approval.Status,
@@ -77,9 +75,8 @@ internal static partial class ReadEndpoints
     /// <summary>The commands a request holds, as one reader may see them.</summary>
     /// <param name="caller">The reader.</param>
     /// <param name="catalog">The installed modules.</param>
-    /// <param name="contracts">Every installed command, also those of a feature the tenant has not enabled.</param>
-    /// <param name="access">Who may run what.</param>
-    private sealed class StoredCommands(Caller caller, ModuleCatalog catalog, ContractSet contracts, ICommandAccessPolicy access)
+    /// <param name="readable">Whether the reader may read a request that holds this command (<see cref="IReadAccessPolicy.CheckContents"/>).</param>
+    private sealed class StoredCommands(Caller caller, ModuleCatalog catalog, Func<ProposedStep, bool> readable)
     {
         internal ApprovalStepResponse Step(ProposedStep step)
         {
@@ -100,9 +97,8 @@ internal static partial class ReadEndpoints
         /// </summary>
         private (JsonElement? Input, bool Withheld, IReadOnlyList<string>? Redacted) Shown(ProposedStep step)
         {
-            // The check the command itself makes (RVA4). A command that nothing registers cannot be checked, so it fails.
-            if (WithheldFromOthers.Any(p => step.Command.StartsWith(p, StringComparison.Ordinal))
-                && !(contracts.FindCommand(step.Command) is { } contract && access.Permits(caller, contract)))
+            // Which commands are for whom is the read policy's to say, for the history of the same request too (RVA4).
+            if (!readable(step))
             {
                 return (null, true, null);
             }

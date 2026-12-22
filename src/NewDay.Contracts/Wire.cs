@@ -186,7 +186,17 @@ public sealed record CommandResult(
     /// True for a caller that does not see untrusted text: each event's data is redacted by its event type and each
     /// record's by its state type, and each says what was hidden (spec agent-redaction decisions 6 and 10).
     /// </param>
-    public static CommandResult From(ExecutionResult result, ModuleCatalog catalog, CommandContext? context, Action<Exception>? onNameFailure = null, bool redact = false)
+    /// <param name="readable">
+    /// Whether the caller may read a saved record in this state (<see cref="IReadAccessPolicy.CheckContents"/>); one it may
+    /// not read is named with its version, and every member of its data is hidden. Null when the caller may read them all.
+    /// </param>
+    public static CommandResult From(
+        ExecutionResult result,
+        ModuleCatalog catalog,
+        CommandContext? context,
+        Action<Exception>? onNameFailure = null,
+        bool redact = false,
+        Func<StreamId, object, bool>? readable = null)
     {
         ArgumentNullException.ThrowIfNull(result);
         ArgumentNullException.ThrowIfNull(catalog);
@@ -207,7 +217,7 @@ public sealed record CommandResult(
                 Shown(step.Errors),
                 step.Records.Select(r =>
                 {
-                    var (data, hidden) = Data(r.State);
+                    var (data, hidden) = readable is null || readable(r.Record, r.State) ? Data(r.State) : Hidden(r.State);
                     return new RecordOutcome(r.Record.ToString(), r.Version, data) { Redacted = hidden };
                 }).ToArray(),
                 Shown(step.Warnings)))
@@ -233,6 +243,12 @@ public sealed record CommandResult(
             // Stored commands (e.g. an approval's ProposedStep.Input) by their own command type (decision 6).
             var paths = ReadRedaction.Apply(node, value.GetType(), catalog.CommandType);
             return (JsonSerializer.SerializeToElement(node, ContractJson.Options), paths.Count > 0 ? paths : null);
+        }
+
+        static (JsonElement Data, IReadOnlyList<string>? Redacted) Hidden(object state)
+        {
+            string[] members = [.. JsonSerializer.SerializeToElement(state, state.GetType(), ContractJson.Options).EnumerateObject().Select(m => m.Name)];
+            return (JsonSerializer.SerializeToElement(members.ToDictionary(m => m, _ => (string?)null), ContractJson.Options), members);
         }
 
         JournalEntryOutcome[] JournalEntries(StepResult step, int index)
@@ -508,7 +524,10 @@ public sealed record ApprovalActor(ActorKind Kind, string Id);
 /// <param name="CommandId">The command's id.</param>
 /// <param name="Labels">Its label in each language.</param>
 /// <param name="Input">The input as stored; null when <paramref name="Withheld"/>.</param>
-/// <param name="Withheld">True when the caller may not see the input (<c>identity.*</c> and <c>person-data.*</c> without <c>identity.admin</c>).</param>
+/// <param name="Withheld">
+/// True when the caller may not see the input: it is about access or personal data (<see cref="IReadAccessPolicy.CheckContents"/>), or
+/// nobody can say which of its texts came from outside.
+/// </param>
 /// <param name="Redacted">The paths within <paramref name="Input"/> hidden from this reader, e.g. <c>lines[].description</c>; null when none.</param>
 public sealed record ApprovalStepResponse(
     string Command,

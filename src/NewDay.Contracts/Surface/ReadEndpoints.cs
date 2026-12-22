@@ -350,7 +350,8 @@ internal static partial class ReadEndpoints
             return TooManyRows(http, e);
         }
 
-        if (snapshot is null)
+        if (snapshot is null
+            || services.GetRequiredService<IReadAccessPolicy>().CheckContents(caller, snapshot.Stream, [snapshot.Values]) is not null)
         {
             return RecordNotFound();
         }

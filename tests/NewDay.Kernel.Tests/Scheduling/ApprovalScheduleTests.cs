@@ -190,6 +190,33 @@ public sealed class ApprovalScheduleTests
     [InlineData(false, Approve)]
     [InlineData(true, Approve)]
     [InlineData(false, Reject)]
+    public void PE94a_an_occurrence_that_waits_already_does_not_decide_when_it_is_approved(bool nested, string command)
+    {
+        // [SCENARIO] PE94a: the plan of an occurrence from before the rule, as the scheduler sent it, waits for approval.
+        var kit = Start(nested);
+        Committed(kit.Kernel, As("x"), NewSchedule());
+        Command decision = command == Reject ? new RejectApproval(Guid.NewGuid(), kit.Approval, RejectionReason.Suspicious) : new ApproveApproval(Guid.NewGuid(), kit.Approval);
+        var plan = Guid.NewGuid();
+        var asked = kit.Kernel.Execute(As("x"), new CommandPlan(plan,
+            [decision, new Deposit(Guid.NewGuid(), "A1", 2m), new RecordScheduleRun(Guid.NewGuid(), Code, Nov(9, 16), ScheduleRunOutcome.Succeeded, plan, [])]));
+        var waiting = asked.Policy?.ApprovalId ?? throw new InvalidOperationException(KernelJson.Canonical(asked.Errors));
+        var approve = CommandPlan.Of(new ApproveApproval(Guid.NewGuid(), waiting));
+
+        foreach (var result in new[] { kit.Kernel.Simulate(As("y"), approve), kit.Kernel.Execute(As("y"), approve) })
+        {
+            var error = Assert.Single(result.Errors);
+            AssertRule((error.Code, error.Field, error.Rule), "approvalId");
+        }
+
+        Assert.Equal(ApprovalStatus.Pending, kit.Kernel.State<ApprovalState>(Approvals.Stream(Company, waiting))?.Status);
+        Assert.Equal(0m, kit.Balance);
+        kit.AssertAllPending();
+    }
+
+    [Theory]
+    [InlineData(false, Approve)]
+    [InlineData(true, Approve)]
+    [InlineData(false, Reject)]
     public void PE95_a_follow_up_never_decides_on_an_approval(bool nested, string command)
     {
         // [SCENARIO] PE95: a synchronous reactor answers a person's command with a decision on an approval. The person did not make

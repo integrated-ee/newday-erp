@@ -1,5 +1,5 @@
 {
-  "version": "sha256:b2c2baa0d0c9fa76",
+  "version": "sha256:2580a4702ca6842c",
   "languages": [
     "en",
     "de",
@@ -1070,6 +1070,16 @@
   ],
   "messages": {
     "errors": {
+      "approval.asker-not-permitted": {
+        "message": {
+          "en": "Someone who asked for a plan in this approval may no longer run {command:command}.",
+          "et": "Keegi, kes palus selles kinnituses olevat plaani, ei tohi enam käivitada käsku {command:command}."
+        },
+        "nextStep": {
+          "en": "Reject this approval and ask for a new one.",
+          "et": "Lükka see kinnitus tagasi ja palu uut."
+        }
+      },
       "approval.command-already-pending": {
         "message": {
           "en": "This action already waits for approval ({approvalId}).",
@@ -1148,6 +1158,12 @@
         "nextStep": {
           "en": "Ask another person to approve it.",
           "et": "Palu kinnitust teiselt inimeselt."
+        }
+      },
+      "auth.askers-not-checkable": {
+        "message": {
+          "en": "This installation cannot check what the people who asked for the plans in this approval may do, so it cannot be approved. Approve the inner approval on its own.",
+          "et": "See paigaldus ei saa kontrollida, mida selles kinnituses olevaid plaane palunud inimesed teha tohivad, seega ei saa seda kinnitada. Kinnita sisemine kinnitus eraldi."
         }
       },
       "auth.company-required": {

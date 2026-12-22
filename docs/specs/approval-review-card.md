@@ -517,8 +517,10 @@ The Estonian texts say *kinnitama* and never *heaks kiitma* (#887).
   named in the answer's own `redacted`, as in every read (agent-redaction decision 10). A withheld input has no paths.
 - **RVA3.** A person's own token over MCP, and an agent over REST, get the redacted answer: only a person on REST sees text
   from outside (agent-redaction decision 1). `own` does not change that.
-- **RVA4.** "Without `identity.admin`" is the check a command makes: the scope in the token and the role, at the time of the
-  read.
+- **RVA4.** Whose input is withheld is decided by the one rule of identity I61, which also decides who reads the request's
+  history: a command about access or personal data, or one that carries such a command (a `schedule.create` or
+  `schedule.update` with such a step), needs the scope `identity.admin` in the reader's token. A command whose contents no
+  longer read is withheld too. A role taken away counts from the next token.
 - **RVA5.** The labels of the reasons are labelled options of the field `reason` of `approval.reject` (`{ value, label }`), as
   other fields with labelled options have them.
 - **RVA6.** An item of the queue that names no kind is a `problem`, with `labels` null.
@@ -557,6 +559,8 @@ The Estonian texts say *kinnitama* and never *heaks kiitma* (#887).
 
 - Decision 14: a change in the instant between the last simulation and the commit is not shown to the person. The server
   still decides on the state at the commit.
+- Whoever loses the role with `identity.admin` keeps reading withheld inputs until their token is renewed (RVA4), as for the
+  history of identity records.
 - A person held only in a waiting or rejected request cannot be erased yet (#354).
 - Titles of problems from schedules, e-mail and contract billing stay in English in the queue.
 

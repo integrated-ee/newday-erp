@@ -155,12 +155,12 @@ and `field` = the path in the model (`invoice.buyer.address`, `invoice.lines[0].
 | N20 | Set up (`fake`, `test-json`), SI-1 posted | `e-invoice.send` (`sales-invoice`, SI-1) | `e-invoice.send-requested` (sales-invoice, SI-1, attempt 1, channel `fake`, format `test-json`, reason null, the N4 model) on `e-invoicing.outbound/{company}:sales-invoice:SI-1`; state status `requested` |
 | N21 | — | Not set up; document type `quote`; number SI-9 | `e-invoice.not-set-up` suggesting `e-invoice.set-up`; `e-invoice.unknown-document-type` (`documentType`); `e-invoice.unknown-document` (`documentNo`) |
 | N22 | Attempt 1 requested | Send again | `e-invoice.send-pending` (`documentNo`) |
-| N23 | N20; SI-1's PDF rendered | The outbound worker handles `send-requested` | The format serializes the event's model (context: file id = `EInvoiceOutboundWorker.FileId(tenant, event)`, at most 20 characters; file date = the request's commit date), the XML is in the content store under its SHA-256, the channel gets the serialized file (`SI-1` plus the format's extension: `SI-1.json` for the test format, `SI-1.xml` for e-arve), the PDF bytes of the latest rendered version (`SI-1.pdf`), the buyer and a message key = the request's derived record id; then `e-invoice.sent` (attempt 1, XML sha256 and length, that file name, the channel's message id, already sent false) committed by `e-invoicing.send` with command id `RecordCommandId(tenant, event)`; status `sent` |
+| N23 | N20; SI-1's PDF rendered | The outbound worker handles `send-requested` | The format serializes the event's model (context: file id = `EInvoiceOutboundWorker.FileId(tenant, event)`, at most 20 characters; file date = the request's commit date), the XML is in the content store under its SHA-256, the channel gets the serialized file (`SI-1` plus the format's extension: `SI-1.json` for the test format, `SI-1.xml` for e-arve), the PDF bytes of the latest rendered version (`SI-1.pdf`), the buyer and a message key = the request's derived record id; then `e-invoice.sent` (attempt 1, XML sha256 and length, that file name, the channel's message id, already sent false, environment `local`: decision 2 of `docs/specs/e-invoice-channel-seams.md`) committed by `e-invoicing.send` with command id `RecordCommandId(tenant, event)`; status `sent` |
 | N24 | N23 done | The event is delivered again | Outcome `AlreadyRecorded`; the channel is not called again; one `sent` event |
 | N25 | The channel accepted but the worker crashed before recording | Next delivery | The same message key and the same XML bytes (deterministic serialization) go out; the channel answers "already sent" (`alreadySent` true) and that counts as success (bc4est lesson); one `sent` event |
 | N25a | Two tenants, each with a company of the same id (dev uses a constant one), set up with `autoSend`, SI-1 posted (so the posting and the request have the same stream and version in both); one channel shared by both, as the host has | The worker handles each tenant's posting and then its `send-requested` | Each tenant's `e-invoice.send` runs as `AutoSendCommandId(tenant, posting)` and its `e-invoice.sent` as `RecordCommandId(tenant, request)`; the two tenants' command ids, message keys and file ids all differ; the channel gets two messages, neither is "already sent" (message ids `msg-1`, `msg-2`), and each tenant's status refresh records its own delivery. A redelivery in one tenant is `AlreadyRecorded` and does not send the other tenant's invoice again. Also on PostgreSQL (each tenant in its own tenant database) |
 | N26 | The channel rejects: receiver not registered | Worker | `e-invoice.send-failed` (attempt 1, code `e-invoice.receiver-not-registered`, the channel's message); status `failed` |
-| N27 | The channel is unreachable | Worker | Throws `EInvoiceChannelUnavailableException`; nothing recorded; the next delivery sends. After `MaxAttempts` (5) the subscriber calls `GiveUpAsync`: `send-failed` with `e-invoice.channel-unavailable` |
+| N27 | The channel is unreachable | Worker | Throws `EInvoiceChannelUnavailableException`; nothing recorded; the next delivery sends. **Since #84** the request then waits and is tried again for 24 hours, not 5 deliveries, before it is `send-failed` with `e-invoice.channel-unavailable` (`docs/specs/e-invoice-channel-seams.md`, decisions 10 to 12, ES20 to ES29j) |
 | N28 | SI-1 not rendered yet | Worker | Throws `EInvoicePdfNotReadyException`, the channel is not called; once rendered, the next delivery sends with the PDF. If rendering failed, it sends without a PDF (the channel decides whether that is acceptable, N64) |
 | N29 | SI-1 sent (or failed) | `e-invoice.send` without a reason, with "  " | `e-invoice.reason-required` (`reason`). With reason "Buyer lost it" → attempt 2 with that reason and the same model as attempt 1 (also after C moved) |
 | N30 | — | `e-invoice.record-sent` / `record-send-failure` for an attempt that is not `requested` | `e-invoice.attempt-not-pending` (`attempt`). Both are internal commands (no REST, no MCP tool) |
@@ -352,7 +352,8 @@ across instances.
 
 - The real Estonian operator connection (its calls, signing, certificates and the nightly copy of the receiver
   list); only the local fake operator exists. The server registers it only in
-  Development or with `EInvoicing:UseLocalOperator=true` (which `aspire run` sets); elsewhere `ee-operator` has no
+  Development (unless `EInvoicing:UseLocalOperator=false`, since #84) or with `EInvoicing:UseLocalOperator=true` (which
+  `aspire run` sets); elsewhere `ee-operator` has no
   connection until the real one is built (its credentials are out of scope), and the worker logs that.
 - Peppol as a sending channel (no Peppol access point); sending is e-arve through the operator (RIK accepts e-arve
   only). Peppol UBL is parsed on receipt and can be serialized (tested by round trip).
@@ -457,7 +458,8 @@ across instances.
     say when the setting changed) nothing is sent automatically: it fails closed.
 27. **DECIDED (review of #162): the local operator** is registered only in Development or with
     `EInvoicing:UseLocalOperator=true` (set by `aspire run`), and its mailboxes are keyed by tenant and registry code,
-    so tenants of one server never see each other's mail.
+    so tenants of one server never see each other's mail. Since #84 `EInvoicing:UseLocalOperator=false` turns it off in
+    Development too (`docs/specs/e-invoice-channel-seams.md`, decision 4).
 28. **Poison messages (review of #162).** Received numbers larger than 10^15 or with more than 10 decimals are
     `e-invoice.field-invalid` in both parsers; the rules refuse amounts, quantities and prices above 10^15 and rates
     above 1000 (`AMOUNT-RANGE`) before any sum or product, and never throw. Only reading a file can make it
@@ -467,7 +469,9 @@ across instances.
     with the next message whatever the failure. On the outbound side every failure of an event counts, and after
     `EInvoicing:MaxAttempts` deliveries (default 5) the attempt is recorded as failed; a server without a connection
     to the channel records a send request as failed with `e-invoice.channel-unavailable` at once, never leaving it
-    pending; XML formats refuse text XML 1.0 cannot carry (`PEPPOL-XML-TEXT`, `E-ARVE-XML-TEXT`)
+    pending. **Amended by #84:** an unreachable channel no longer counts here. Its events wait in a table for up to 24
+    hours, and an automatic send that is given up is recorded on the document
+    (`docs/specs/e-invoice-channel-seams.md`, decisions 10 to 13). XML formats refuse text XML 1.0 cannot carry (`PEPPOL-XML-TEXT`, `E-ARVE-XML-TEXT`)
     in `Validate`, so such an invoice is refused when sent, not in the worker. VAT category codes outside UNCL5305
     are reported as BR-CL-17/18 and never become part of a rule id.
 29. **Delivery status changes.** The latest sent attempt keeps being asked about while it is sent, delivered or
@@ -476,7 +480,11 @@ across instances.
     and then no more; without the stream's history it is not asked again after the first final status.
 30. **Messages never repeat received text.** Rule and link errors, parse problems and recorded channel failures use
     fixed messages naming the field or business term (BT-1, BT-5, ...), never the received value, the root element's
-    name or an exception's message, so no message carries document or channel text.
+    name or an exception's message, so no message carries document or channel text. **Exception (orchestrator, 22 Dec 2026,
+    #84):** when sending is given up because the channel could not be reached, the message ends with the last cause as the
+    channel reported it, cut to one short line without control characters, credentials, headers or an address's path and
+    query (`docs/specs/e-invoice-channel-seams.md`, decision 12, ES28 and ES28b). It is shown as untrusted text, like the
+    channel's other answers.
 31. **Ids of the workers.** All of the outbound and inbound workers' ids are tenant-derived (`DerivedIds.For`, rule
     #254/K1). The inbound, receive, refusal and delivery-status ids already were; `AutoSendCommandId`,
     `RecordCommandId` and `FileId` now take the tenant as well as the triggering event (`(tenant, event)`) and hash
@@ -531,6 +539,8 @@ across instances.
     (`NewDay.Host.EInvoicing.EInvoicePollLeaseSchema`), which `NewDayDatabase.MigrateAsync` creates without referencing
     the module. **Decided (review, 1 Dec):** with `Database:MigrateOnStartup` on, the table is created while the host
     starts, with its other migrations, not on the worker's first poll, so it exists once startup is done (N103).
+    Since #84 the same migration creates the tables of the receiver lists and of the waiting sends
+    (`docs/specs/e-invoice-channel-seams.md`, "Existing data").
 38. **All setups are polled.** `EInvoiceInboundWorker.CompaniesToPollAsync` pages through the setup records to the end;
     the hosted worker uses it instead of a single page of 500. *Implementation:* the hosted worker pages through all
     setups (`EInvoiceInboundWorker.SetupsAsync`), refreshes delivery statuses of every set-up company (under a status

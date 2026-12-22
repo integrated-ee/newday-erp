@@ -161,7 +161,7 @@ public `GET /openapi/v1.json`:
 | `POST /plans`, `POST /simulate` | execute or simulate a `PlanRequest` (`planId`, `steps[{command, input}]`) |
 | `GET /contracts` | the caller's UI metadata (tenant features, company custom fields, scopes applied); `limits.planMaxSteps` is the running kernel's plan limit (`IPlanLimits`; the generated metadata carries the default) |
 | `GET /contracts/openapi.json` | the caller's company's OpenAPI (with custom fields) |
-| `POST /explain`, `GET /history/{category}/{key}` | explain a number; a record's history (`ExplainEndpoints`; the history route is mapped by `ReadEndpoints` from its `ReadRoute`). Each line carries its `stock` reference; a balance target may name a `stock`, a `costObject` or a `commandId`; a balance of one whole account (no other filter) with stock-referenced lines also returns `stockBalances` (by item and location, plus the unreferenced part; inventory INV94) |
+| `POST /explain`, `GET /history/{category}/{key}` | explain a number; a record's history (`ExplainEndpoints`; the history route is mapped by `ReadEndpoints` from its `ReadRoute`; 404 `explain.not-found` for a record the caller may not read). Each line carries its `stock` reference; a balance target may name a `stock`, a `costObject` or a `commandId`; a balance of one whole account (no other filter) with stock-referenced lines also returns `stockBalances` (by item and location, plus the unreferenced part; inventory INV94) |
 | `GET /companies`, `GET /queue`, `GET /views` | companies the caller may use; open approvals, notices and module queue items (`IQueueSource`), each with its `kind` ([below](#one-request-and-what-the-queue-says-of-its-items-116)); designed views |
 | `GET /approvals/{approvalId}` | one request that waits, or waited, for a person, also a `ReadRoute` ([below](#one-request-and-what-the-queue-says-of-its-items-116)) |
 | `GET /records/{entity}/{id}`, `GET /queries/{name}`, `GET /lookup/{entity}` | the read surface; queries page with `limit`/`after` and the `X-Next-After` header, and may return an ASCII-escaped JSON summary in `X-Query-Summary` (#538). These, `/companies`, `/queue`, `/principals/{id}` and `/history/...` are declared once in `ReadRoutes.All` (`ReadRoute`: method, path, tool name, title, description, input record, response, refusals) and mapped from the declaration with `MapRead` (route name = tool name, the `ReadRoute` as endpoint metadata) |
@@ -182,10 +182,12 @@ exception is `tax-return-start` without a recorded first period, see TaxReturns)
 read or provider call, and a record whose read would throw is accepted when its state row exists; another company's record, by id or in its stream key form, is refused like a missing one); `CommandReader.Read` with strict JSON (numbers as numbers, exact member names, no duplicates,
 enum names; server-filled members refused) → 400 `contract.invalid-payload` naming the field; refuse UUID version 8 ids
 (`kernel.reserved-id`); approver ceiling (`ApproverCeilingAsync`: who
-approves must be allowed, scope and role, every stored command of the approval; a stored `approval.approve` is followed into
-the pending approval it names, to any depth and each approval once, and everyone whose plan approves that one must be
-allowed its commands too: the scopes stored with their plan, and their role now through `ISchedulePrincipals.RefusalOfAsync`;
-one refusal per command in run order, 403, naming the command and the right but not who lacks it or which approval; #921);
+approves must be allowed, scope and role, every stored command of the approval, whatever its status; a stored
+`approval.approve` is followed into the approval it names, to any depth and each approval once. Everyone whose waiting plan
+approves that one must be allowed its commands too: the scopes stored with their plan, and their role now through
+`ISchedulePrincipals.RefusalOfAsync`. One refusal per command in run order, 403: the policy's own for the caller,
+`approval.asker-not-permitted` for an asker, `auth.askers-not-checkable` without that service; a missing approval is 422
+`approval.not-found` here, before the kernel; #921);
 copy the token's scopes into the context and refuse plan steps outside them;
 call `IKernel`. A plan of one `ICreatesCompany` command runs in the new company's context. Results: 200 with
 `CommandResult` (plan id, mode, committed, duplicate, steps with events, journal entries with account names, numbers,
@@ -260,12 +262,21 @@ Testing):
 |---|---|---|
 | `ICallerContext` | `DevelopmentCallerContext` (REST: person `dev-user`, signed in at the request time since #813; MCP: agent `dev-agent` for `dev-user`, no sign-in time) | token-based caller |
 | `ICommandAccessPolicy` | `AllowAllCommandAccess` | identity's command access |
-| `IReadAccessPolicy` | `AllowAllReadAccess` | identity's read access |
+| `IReadAccessPolicy` | `AllowAllReadAccess` | identity's read access ([Host](Host.md#records-about-access-and-personal-data)) |
 | `ICompanyAccess` | `AllCompaniesInDevelopment` | memberships |
 | `IPrincipalDirectory` | `DevelopmentPrincipalDirectory` | identity directory |
 | `ITenantContractOverlay` | `CustomFieldContractOverlay` (the default; LRU cache keyed by field set versions) | same |
 | `IQueueSource` | none | modules' queue sources |
 | `ISearchTypeAccess` | `AllSearchTypesReadable` (the shipped default in every environment) | same, until reads get a gate per record type |
+
+`IReadAccessPolicy` is asked in three steps: `CheckRead` whether the caller may read in the company at all (403),
+`CheckHistoryAsync` about one record before its history is read, and `CheckContents` about what a surface is about to show of
+one record: every state of a history, the view of `GET /records/...`, one command of a request, or a state a command saved (spec
+[identity](../../specs/slice-2/identity.md), I61). The history and record routes answer a refusal of the last two exactly as
+a record that does not exist. A request names the command and withholds its input
+([below](#one-request-and-what-the-queue-says-of-its-items-116)). A command's answer names the saved record with its version,
+and every member of its `data` is null and listed in `redacted`. The last two let everything through unless a policy says
+otherwise.
 
 `ContractRouteMarker` marks routes mapped through the host's `MapContract`, which check their declared route operation
 or command; an unmarked declared route is not served as an MCP tool and the drift check reports it
@@ -450,9 +461,11 @@ Spec [approval-review-card](../../specs/approval-review-card.md), increment A1 a
   approvers (`approval.self-approval`).
 - **`openedAt`** is the time in the request's queue row, which stays after the answer, so the queue and the request show
   the same time. A request without such a row has null.
-- **Inputs** are shown as stored, with these exceptions. An `identity.*` or `person-data.*` command is withheld (`input`
-  null, `withheld` true) from a reader who may not run it (`ICommandAccessPolicy.Permits`, asked at every read; nothing
-  is logged as refused). A redacted reader gets each input redacted by its command's type (`ReadRedaction`), with the
+- **Inputs** are shown as stored, with these exceptions. A command about access or personal data, and one that carries such
+  a command (a schedule's steps), is withheld (`input` null, `withheld` true) from a reader without the right to it. Which
+  commands those are is the read policy's to say: `IReadAccessPolicy.CheckContents` is asked about the request with one
+  command at a time, so the rule is the one that decides who reads the request's history (identity I61), and the other
+  commands stay readable. A redacted reader gets each input redacted by its command's type (`ReadRedaction`), with the
   paths within that input in the step's own `redacted`; what is hidden outside the inputs (`reason`, `sources[].label`)
   is in the answer's `redacted`, as in every read. A command without a .NET type (a partner module's, or one whose module
   is no longer installed) is withheld from a redacted reader whole. A person sees a partner command's payload, the form its

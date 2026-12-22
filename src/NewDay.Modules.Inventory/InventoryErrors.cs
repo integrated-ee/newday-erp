@@ -405,11 +405,16 @@ public static class InventoryErrors
     [NextStep("et", "Midagi pole vaja teha: kõik liikumised on arvestatud.")]
     public const string CostUpToDate = "cost.up-to-date";
 
-    /// <summary>The batch's first movement follows a line of another stream that is not costed yet (args <c>item</c>, <c>location</c>, <c>version</c>).</summary>
-    [Text("en", "The cost of {item} at {location} must be adjusted first.")]
-    [Text("et", "Kõigepealt tuleb korrigeerida kauba {item} kulu laos {location}.")]
-    [NextStep("en", "Adjust the cost of {item} at {location} first.")]
-    [NextStep("et", "Korrigeeri esmalt kauba {item} kulu laos {location}.")]
+    /// <summary>
+    /// The batch is not the next one in order. Args <c>item</c> and <c>location</c> name what to cost first. Rule
+    /// <c>source-costed</c> (arg <c>version</c>, the movement to cost first): the batch's first movement follows a line of
+    /// another item and location that is not costed yet, or a notice of the run names a movement that is not costed yet. Rule
+    /// <c>notices-first</c> (arg <c>date</c>, the earliest notice's): movements were given while the notices go first.
+    /// </summary>
+    [Text("en", "The cost of {item} at {location} must be brought up to date in order first.")]
+    [Text("et", "Kauba {item} kulu laos {location} tuleb enne järjekorras lõpuni arvestada.")]
+    [NextStep("en", "Send cost.adjust with only item {item} and location {location}, without versions or notices.")]
+    [NextStep("et", "Saada kulu korrigeerimine ainult kauba {item} ja laoga {location}, ilma versioonide ja kuluteadeteta.")]
     public const string CostSourcePending = "cost.source-pending";
 
     /// <summary>The batch's range names a stock movement that does not exist, or ends before it starts (args <c>item</c>, <c>location</c>, <c>version</c>).</summary>

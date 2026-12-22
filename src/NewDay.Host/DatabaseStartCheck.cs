@@ -62,7 +62,7 @@ public static partial class NewDayDatabase
 
     /// <summary>
     /// Checks, reading only catalogs and version rows, that the database a server with migration off runs on is
-    /// migrated: the kernel schema is current, the identity tables and the e-invoicing poll lease table exist, and the
+    /// migrated: the kernel schema is current, the identity tables and the e-invoicing tables exist, and the
     /// personal-data key database and its table exist, the table is not owned by the server's role and the server's role
     /// may read and write it. Creates, alters or grants nothing (docs/specs/migration-off.md decision 5).
     /// </summary>
@@ -156,7 +156,18 @@ public static partial class NewDayDatabase
 
                 if (!await ExistsAsync(tenant, EInvoicePollLeaseSchema.Table, cancellationToken).ConfigureAwait(false))
                 {
+                    // One migration creates every e-invoicing table, so without the oldest this one item says it all.
                     items.Add((MissingItem.EInvoicing, "the e-invoicing poll lease table does not exist"));
+                }
+                else
+                {
+                    foreach (var table in new[] { EInvoicePollLeaseSchema.ReceiverTable, EInvoicePollLeaseSchema.ReceiverSyncTable, EInvoicePollLeaseSchema.SendWaitTable })
+                    {
+                        if (!await ExistsAsync(tenant, table, cancellationToken).ConfigureAwait(false))
+                        {
+                            items.Add((MissingItem.EInvoicing, $"the table {table} does not exist"));
+                        }
+                    }
                 }
             }
         }

@@ -7,6 +7,7 @@ using NewDay.Kernel;
 using NewDay.Kernel.Postgres;
 using NewDay.Localization.EE;
 using NewDay.Modules.Finance;
+using NewDay.Modules.Sales;
 using static NewDay.Host.Tests.Identity.ReadSurface;
 
 namespace NewDay.Host.Tests.Identity;
@@ -17,9 +18,9 @@ namespace NewDay.Host.Tests.Identity;
 /// </summary>
 public sealed class NestedApprovalHostTests(Postgres postgres) : IClassFixture<Postgres>
 {
-    private static async Task<Guid> AskAsync(PostgresKernel kernel, string person, params Command[] commands)
+    private static async Task<Guid> AskAsync(PostgresKernel kernel, CommandContext person, params Command[] commands)
     {
-        var asked = await kernel.ExecuteAsync(PersonOf(person), new CommandPlan(Guid.NewGuid(), commands), Ct);
+        var asked = await kernel.ExecuteAsync(person, new CommandPlan(Guid.NewGuid(), commands), Ct);
         Assert.False(asked.Committed);
         return asked.Policy?.ApprovalId ?? throw new InvalidOperationException("Test setup: the plan must wait for approval; got " + KernelJson.Canonical(asked.Errors));
     }
@@ -39,31 +40,35 @@ public sealed class NestedApprovalHostTests(Postgres postgres) : IClassFixture<P
     [Fact]
     public async Task PE92_the_approver_and_the_wrapper_need_the_role_for_the_command_in_the_inner_approval()
     {
-        // [SCENARIO] PE92: a new G/L account (setup.admin) waits; a plan that approves it and creates a customer (customer.write) waits too.
-        // The administrator made that plan. The accountant may create customers, not accounts.
+        // [SCENARIO] PE92: a new G/L account (setup.admin) waits; a plan that approves it and changes a customer (customer.write) waits too.
+        // The administrator made that plan. The accountant may change customers, not accounts.
+        // Not customer.create: ScopedTestModules has a type of its own with that name, and once that is loaded the kernel stores no such command.
         const string Scopes = "openid approval.decide customer.write";
         await using var host = await IdentityTestHost.StartOnDatabaseAsync(await postgres.CreateDatabaseAsync(), modules: [new PolicyModule(), .. SalesModules()]);
         var kernel = KernelOf(host);
         await GivenAsync(kernel, Demo, EstonianDemoCompany.Plan(Demo, 2026));
+        var acme = Guid.NewGuid();
+        await GivenAsync(kernel, Demo, Customer(acme, "Acme OÜ", "10000001"));
         var policy = await kernel.ExecuteAsync(PersonOf("owner"), CommandPlan.Of(new UpdatePolicy(Guid.NewGuid(),
         [
             new PolicyRule("accounts", ActorKind.Person, "account.create", AutonomyLevel.ApprovalRequired),
-            new PolicyRule("customers", ActorKind.Person, "customer.create", AutonomyLevel.ApprovalRequired),
+            new PolicyRule("customers", ActorKind.Person, "customer.update", AutonomyLevel.ApprovalRequired),
         ])), Ct);
         Assert.True(policy.Committed, KernelJson.Canonical(policy.Errors));
         var account = new CreateAccount(Guid.NewGuid(), "9990", "Nested", AccountCategory.Expense);
-        var customer = Customer(Guid.NewGuid(), "Acme OÜ", "10000001");
-        var inner = await AskAsync(kernel, "asker", account);
-        var outer = await AskAsync(kernel, DevTenant.AdminPersonId.ToString("D"), new ApproveApproval(Guid.NewGuid(), inner), customer);
+        var customer = new UpdateCustomer(Guid.NewGuid(), acme, Name: "Acme Grupp OÜ");
+        var inner = await AskAsync(kernel, PersonOf("asker"), account);
+        // Stored with the scopes of the administrator's token, as the surface does: without them the plan is refused where scopes are checked.
+        var administrator = PersonOf(DevTenant.AdminPersonId.ToString("D")) with { Scopes = [NewDayScopes.SetupAdmin, "customer.write"] };
+        var outer = await AskAsync(kernel, administrator, new ApproveApproval(Guid.NewGuid(), inner), customer);
 
-        async Task RefusedAsync(string token, string? code, string? rule)
+        async Task RefusedAsync(string token, string code, string? rule)
         {
             foreach (var suffix in new[] { "/simulate", "" })
             {
                 using var response = await ApproveAsync(host, token, outer, suffix);
                 var error = await ErrorAsync(response, HttpStatusCode.Forbidden);
-                Assert.StartsWith("auth.", error.Code, StringComparison.Ordinal);
-                Assert.True(code is null || code == error.Code, error.Code);
+                Assert.Equal(code, error.Code);
                 Assert.True(rule is null || rule == error.Rule, error.Rule);
             }
 
@@ -79,10 +84,10 @@ public sealed class NestedApprovalHostTests(Postgres postgres) : IClassFixture<P
         await GivenAsync(kernel, Guid.Empty, new RemoveRole(Guid.NewGuid(), DevTenant.AccountantPersonId, "Admin"));
         await RefusedAsync(token, "auth.not-permitted", null);
 
-        // The accountant has both, but the administrator who made the plan has lost the role: a refusal of the same kind.
+        // The accountant has both, but the administrator who made the plan has lost the role: said with a code of its own.
         await GivenAsync(kernel, Guid.Empty, new AssignRole(Guid.NewGuid(), DevTenant.AccountantPersonId, "Admin"));
         await GivenAsync(kernel, Guid.Empty, new RemoveRole(Guid.NewGuid(), DevTenant.AdminPersonId, "Admin"));
-        await RefusedAsync(token, null, null);
+        await RefusedAsync(token, ApprovalErrorCodes.AskerNotPermitted, "asker-may-run-the-commands");
 
         // Everyone has what it takes.
         await GivenAsync(kernel, Guid.Empty, new AssignRole(Guid.NewGuid(), DevTenant.AdminPersonId, "Admin"));

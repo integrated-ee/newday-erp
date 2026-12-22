@@ -44,13 +44,24 @@ public sealed class ApprovalReadTests
         "decidedBy", "rejectionReason", "note",
     ];
 
-    /// <summary>Withholds what needs <c>identity.admin</c>, from the scopes, as the host's own policy does.</summary>
-    private sealed class ByScope : ICommandAccessPolicy
+    /// <summary>
+    /// Withholds what needs <c>identity.admin</c>, from the scopes, as the host's own policies do: running such a command, and reading
+    /// a request that carries one (spec identity I61).
+    /// </summary>
+    private sealed class ByScope : ICommandAccessPolicy, IReadAccessPolicy
     {
         public TypedError? Check(Caller caller, CommandContract command) =>
-            (command.Name.StartsWith("identity.", StringComparison.Ordinal) || command.Name.StartsWith("person-data.", StringComparison.Ordinal)) && !caller.Scopes.Contains("identity.admin")
-                ? AllowOnlyPolicy.Refusal(command.Name)
-                : null;
+            NeedsAdmin(command.Name) && !caller.Scopes.Contains("identity.admin") ? AllowOnlyPolicy.Refusal(command.Name) : null;
+
+        public TypedError? CheckRead(Caller caller) => null;
+
+        public TypedError? CheckContents(Caller caller, StreamId record, IReadOnlyCollection<object> states) =>
+            caller.Scopes.Contains("identity.admin") || states.All(s => CarriedCommands.Of(s) is { } carried && !carried.Any(NeedsAdmin))
+                ? null
+                : AllowOnlyPolicy.Refusal(record.Category);
+
+        private static bool NeedsAdmin(string command) =>
+            command.StartsWith("identity.", StringComparison.Ordinal) || command.StartsWith("person-data.", StringComparison.Ordinal);
     }
 
     private sealed class OneProblem : IQueueSource
@@ -105,7 +116,9 @@ public sealed class ApprovalReadTests
         var builder = NewDayHost.CreateBuilder(["--environment=Testing"], modules);
         builder.WebHost.UseTestServer();
         builder.Services.AddSingleton<IKernel>(kernel);
-        builder.Services.AddSingleton<ICommandAccessPolicy>(new ByScope());
+        var byScope = new ByScope();
+        builder.Services.AddSingleton<ICommandAccessPolicy>(byScope);
+        builder.Services.AddSingleton<IReadAccessPolicy>(byScope);
         builder.Services.AddSingleton<IQueueSource>(new OneProblem());
         builder.Services.AddSingleton<ICallerContext>(new FakeCallerContext(_ => world!.Reader));
         var app = builder.Build();

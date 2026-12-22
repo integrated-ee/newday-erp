@@ -228,7 +228,8 @@ scopes that the asker's and the approver's tokens both have. When a stored plan 
 [policy-engine](../../specs/slice-4/policy-engine.md), #921), that step runs as whoever asked for the plan, and the kernel
 also holds whoever approves now to four eyes (`approval.self-approval`), a recent sign-in and a person signed in, at every
 depth; the inner commands run within the scopes of their asker, of every asker around them and of the approver. A missing
-or answered inner approval refuses the whole plan and the outer one keeps waiting. Rules and consequence classes
+or answered inner approval refuses the whole plan and the outer one keeps waiting. A defaulter on a governance command
+(`Policies.ExemptCommands`) is a catalog problem (decision 18): such a command runs as it was sent. Rules and consequence classes
 judge every command the plan runs, sync-reactor follow-ups at any depth included (#562, below). `approval.requested`
 records `requestedBySignedInPerson` (#813): whether the asker was a person signed in now; only then, and only with an
 approver signed in now, does approving run a command declared `[RequiresSignedInPerson]`.
@@ -325,7 +326,9 @@ consume them; no module reacts to them.
 - **`ExplainService`**: `IExplainService` (explain a balance, entry, line or document: entries, lines with facts from
   `ILineExplainer`s, which get the catalog's `DescribeSlot` on their context for rule provider titles (#549), the
   command trace with actor, provenance and read set) and `IRecordHistory` (a record's versions
-  as field changes). Account names come from `AccountNameFold`, as the account stood when the entry was posted:
+  as field changes; the reason and source labels an approval keeps of its plan are left out of its states and fields
+  unless free text is asked for, as a command's own are,
+  [ADR 0005](../../adr/0005-record-and-explain-ui.md) decision 2). Account names come from `AccountNameFold`, as the account stood when the entry was posted:
   every target (entry, line, balance, document) cuts a posting's names off with `AccountNameCutoff.ForStep`, the
   rule a retried command's stored result uses on PostgreSQL, so explain, the result and a retry name a line alike
   (spec [kernel-ids-audit §3](../../specs/kernel-ids-audit.md), K20–K22, #259, #270;
@@ -348,6 +351,11 @@ consume them; no module reacts to them.
   index (erratum E86). Explain reads the page first and, when it holds every matching entry (a first page, not
   truncated), totals it in memory instead of running the aggregate as well, so a small explanation reads each entry
   once (E93).
+- **`CarriedCommands`**: the contract names of the commands an approval (its steps and follow-ups) or a schedule (its
+  steps) carries, from its state or its view. A stored `schedule.create` or `schedule.update` counts with the steps of the
+  schedule it saves. Null when they cannot be told: a type it does not know, or a stored schedule command that no longer
+  reads. Pure; who may read such a record is the host's to say
+  ([Host](Host.md#records-about-access-and-personal-data), spec [identity](../../specs/slice-2/identity.md), I61).
 - **Balances** (`BalanceReads`, `PostgresKernel.Balances.cs`): a range is split into whole months, answered from
   `account_period_balance`, and the partial months at its ends, answered from journal lines; G/L detail pages along
   `journal_line_by_account` and `account_cost_object_balance` (migration 18, #538: O(1) primary-ledger referenced vs unreferenced balance per `(company, account)`). `RebuildAccountBalancesAsync` rebuilds all three from the journal; `EntryQuery.WithoutCostObject` filters to lines with `cost_object_kind IS NULL`.
