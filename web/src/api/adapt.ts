@@ -7,6 +7,7 @@ import type {
   CommandMeta,
   CommandResult,
   ContractCatalog,
+  ContractSchema,
   FieldGroup,
   FieldHints,
   FieldMeta,
@@ -606,7 +607,14 @@ export function adaptCatalog(raw: unknown): ContractCatalog {
     records: (Array.isArray(body.records) ? body.records : []).filter(isObject).map(adaptRecordMeta),
     ...(adaptMessages(body.messages) ? { messages: adaptMessages(body.messages) } : {}),
     ...(Array.isArray(body.events)
-      ? { events: body.events.filter(isObject).map((e) => ({ name: str(e.name) ?? '', label: adaptLabel(e.label ?? e.labels, str(e.name) ?? '') })) }
+      ? {
+          events: body.events.filter(isObject).map((e) => ({
+            name: str(e.name) ?? '',
+            label: adaptLabel(e.label ?? e.labels, str(e.name) ?? ''),
+            ...(str(e.module) ? { module: str(e.module)! } : {}),
+            ...(isObject(e.schema) ? { schema: e.schema as ContractSchema } : {}),
+          })),
+        }
       : {}),
     ...(Array.isArray(body.lookups)
       ? {
@@ -699,6 +707,12 @@ function adaptNumbers(raw: unknown, simulated: boolean): NumberDrawn[] {
  * screens show it as any refusal; `localizeError` gives its text in the person's language (`error.notCommitted`).
  */
 export const NOT_COMMITTED = { code: 'client.not-committed', message: 'Not done: the server answered that nothing was committed.' } as const;
+
+/** The commands a plan-shaped result ran, each once, in order; empty for any other body. */
+export function stepCommands(raw: unknown): string[] {
+  const steps = isObject(raw) && Array.isArray(raw.steps) ? raw.steps.filter(isObject) : [];
+  return [...new Set(steps.map((s) => str(s.command)).filter((command) => command !== undefined))];
+}
 
 /**
  * The server's plan-shaped result { committed, succeeded, steps: [{ events, journalEntries, numbers,

@@ -197,11 +197,35 @@ export interface FieldGroup {
   label: LocalizedText;
 }
 
+/**
+ * The JSON Schema of a command or an event as the metadata gives it, with the annotations generated from the C# record. The
+ * approval card reads stored inputs and what an approval writes by it: `CommandMeta.fields` is what a form edits, and leaves
+ * out what no form shows.
+ */
+export interface ContractSchema {
+  type?: string | string[];
+  format?: string;
+  properties?: Record<string, ContractSchema>;
+  items?: ContractSchema;
+  'x-labels'?: Partial<LocalizedText>;
+  /** The label of each value of an enum. */
+  'x-options'?: Record<string, Partial<LocalizedText>>;
+  /** The entity whose record the value names. */
+  'x-reference'?: string;
+  'x-money'?: boolean;
+  /** Null clears the stored value; without it, null leaves it as it is. */
+  'x-null-clears'?: boolean;
+  /** The id of the record the command creates, drawn by whoever sends it. */
+  'x-new-id'?: boolean;
+}
+
 export interface CommandMeta {
   /** Contract name, e.g. `customer.create`. */
   name: string;
   module: string;
   label: LocalizedText;
+  /** The command's own schema, as the metadata gives it; absent on an older server. */
+  schema?: ContractSchema;
   /**
    * What the command does, from its `[Hint]` (the metadata's `hints`), only in the languages it is written in (no
    * fallback). A form with nothing to fill in shows it under its title in the person's language; forms with fields do
@@ -309,10 +333,12 @@ export interface LookupMeta {
   filters: string[];
 }
 
-/** An event contract as the UI shows it: its name and label. */
+/** An event contract as the UI shows it: its name and label, and its members for the approval card. */
 export interface EventMeta {
   name: string;
   label: LocalizedText;
+  module?: string;
+  schema?: ContractSchema;
 }
 
 /**
@@ -720,6 +746,11 @@ export interface CommandResult {
    * Nothing ran again. A retry of what waits for approval is not a duplicate (review 2 of #871).
    */
   duplicate?: boolean;
+  /**
+   * The other commands this commit carried out, by contract name: an approval's stored commands, and what ran along with
+   * them. Absent when the sent command was the only one. The session refreshes what they changed (#116).
+   */
+  alsoRan?: string[];
   /**
    * The HTTP status of a refusal the server gave before the command reached the kernel (review 3 of #871): only the
    * kernel's refusals are 422 (CommandGateway), so any other status is one of the gateway's checks, which run before the
