@@ -36,13 +36,14 @@ as JSON numbers, dates `yyyy-MM-dd`).
   every report route) list what the company can run, as `ReportCatalogEntry(Kind, Code, Name, Translations,
   Parameters)`:
   - `Kind`: `statement` (a definition run at `/reports/run/{code}`), `gl-detail`, `aged-receivables`,
-    `aged-payables`.
+    `aged-payables`, `vat-reconciliation` (standard-reports SR70).
   - `Code`: the definition's code for a statement, null otherwise.
   - `Name` (English) and `Translations` (`ReportText` list, as definitions carry them).
   - `Parameters`: `as-of` when the report is read at one date (a statement whose every non-formula column is a
     `Balance`; the aged reports), else `period` (from and to).
 
-  Order: `TB`, `BS`, `IS`, G/L detail, aged receivables, aged payables, then the company's saved definitions by code
+  Order: `TB`, `BS`, `IS`, G/L detail, aged receivables, aged payables, VAT reconciliation (only with the tax-returns
+  module), then the company's saved definitions by code
   (ordinal). Saved definitions of another company are never listed.
 - **Translated results (server).** `ReportResult`, `ReportResultColumn` and `ReportResultRow` gain `Translations`
   (`ReportText` list; empty when the definition has none): the definition's name, column and row captions in other
@@ -85,8 +86,8 @@ Every shipped grid or page view carries one of these sections (same id, title an
 
 | # | Given | When | Then |
 | --- | --- | --- | --- |
-| RN1 | Framework chart; R1's `PL` saved ("Profit and loss", no translations); another company has saved `XYZ` | `ReportService.CatalogAsync()` | Seven entries in this order: `statement` `TB` "Trial balance" (et *Proovibilanss*, `period`); `statement` `BS` "Balance sheet" (*Bilanss*, `as-of`); `statement` `IS` "Income statement" (*Kasumiaruanne*, `period`); `gl-detail` (code null) "G/L detail" (*Pearaamatu kanded*, `period`); `aged-receivables` "Aged receivables" (*Nõuete vanuseline analüüs*, `as-of`); `aged-payables` "Aged payables" (*Võlgade vanuseline analüüs*, `as-of`); `statement` `PL` "Profit and loss" (no translations, `period`). Never `XYZ` |
-| RN2 | Saved `BAL` (columns `B` Balance, `P` Balance PriorYear, `D` Formula `B - P`); `MIX` (columns `B` Balance, `N` NetChange); `QQ` with name translated et "Kvartal" | Catalogue | `BAL` `as-of` (formula columns do not count); `MIX` `period`; `QQ` carries `[{ language: et, text: Kvartal }]`. After the standard six by code: `BAL`, `MIX`, `QQ` |
+| RN1 | Framework chart; R1's `PL` saved ("Profit and loss", no translations); another company has saved `XYZ` | `ReportService.CatalogAsync()` | Seven entries in this order, and an eighth with the tax-returns module: `statement` `TB` "Trial balance" (et *Proovibilanss*, `period`); `statement` `BS` "Balance sheet" (*Bilanss*, `as-of`); `statement` `IS` "Income statement" (*Kasumiaruanne*, `period`); `gl-detail` (code null) "G/L detail" (*Pearaamatu kanded*, `period`); `aged-receivables` "Aged receivables" (*Nõuete vanuseline analüüs*, `as-of`); `aged-payables` "Aged payables" (*Võlgade vanuseline analüüs*, `as-of`); with the tax-returns module `vat-reconciliation` "VAT reconciliation" (*Käibemaksu võrdlus*, `period`; standard-reports SR70); `statement` `PL` "Profit and loss" (no translations, `period`). Never `XYZ` |
+| RN2 | Saved `BAL` (columns `B` Balance, `P` Balance PriorYear, `D` Formula `B - P`); `MIX` (columns `B` Balance, `N` NetChange); `QQ` with name translated et "Kvartal" | Catalogue | `BAL` `as-of` (formula columns do not count); `MIX` `period`; `QQ` carries `[{ language: et, text: Kvartal }]`. After the standard entries by code: `BAL`, `MIX`, `QQ` |
 | RN3 | Host with the demo company; the accountant with `reporting.read` | `GET /reports`; without a token; with a token without `reporting.read` | 200: a JSON array of the catalogue, camelCase, kinds and parameters kebab-case (`"kind": "gl-detail"`, `"parameters": "as-of"`); 401; 403 `auth.missing-scope` naming `reporting.read` |
 | RN4 | E1–E5; `PL` saved with name et "Kasum", row `REV` et "Tulud", column `P` et "Periood" | `TB` March; `PL` March | `TB`: result translations [et *Proovibilanss*]; columns' translations *Algsaldo*, *Deebet*, *Kreedit*, *Muutus*, *Lõppsaldo*; row `ACCOUNTS` [et *Kokku*]; every expanded account row (`ACCOUNTS:1000` …) an empty list. `PL`: name [et *Kasum*], `REV` [et *Tulud*], `P` [et *Periood*], `EXP` and `NET` empty. Over REST the members are named `translations` |
 
@@ -94,7 +95,7 @@ Every shipped grid or page view carries one of these sections (same id, title an
 
 | # | Given | When | Then |
 | --- | --- | --- | --- |
-| RN10 | The catalogue of RN1; a person with `reporting.read` | Open `/reports` | Heading *Reports* / *Aruanded*; a list named by the heading with one link per entry, in catalogue order, named in the UI language: *Trial balance* → `/reports/run/TB`, *Balance sheet* → `/reports/run/BS`, *Income statement* → `/reports/run/IS`, *G/L detail* → `/reports/gl-detail`, *Aged receivables* → `/reports/aged/receivables`, *Aged payables* → `/reports/aged/payables`, *Profit and loss* → `/reports/run/PL` (no translation: the English name, also in Estonian). In Estonian: *Proovibilanss*, *Bilanss*, … |
+| RN10 | The catalogue of RN1; a person with `reporting.read` | Open `/reports` | Heading *Reports* / *Aruanded*; a list named by the heading with one link per entry, in catalogue order, named in the UI language: *Trial balance* → `/reports/run/TB`, *Balance sheet* → `/reports/run/BS`, *Income statement* → `/reports/run/IS`, *G/L detail* → `/reports/gl-detail`, *Aged receivables* → `/reports/aged/receivables`, *Aged payables* → `/reports/aged/payables`, *VAT reconciliation* → `/reports/vat-reconciliation` (standard-reports SR70), *Profit and loss* → `/reports/run/PL` (no translation: the English name, also in Estonian). In Estonian: *Proovibilanss*, *Bilanss*, … |
 | RN11 | A person without `reporting.read` | Open `/reports` or `/reports/run/TB` | No request; *You do not have permission to read reports.* / *Sul pole õigust aruandeid vaadata.* A server 403 on any report request shows the same text |
 | RN12 | R20 (TB March) | Open `/reports/run/TB?from=2026-03-01&to=2026-03-31` | One request `runReport("TB", { from: 2026-03-01, to: 2026-03-31 })`. Heading *Trial balance*; *From* 2026-03-01, *To* 2026-03-31. A table named by the heading: first column *Description* / *Nimetus*, then *Opening balance*, *Debit*, *Credit*, *Net change*, *Closing balance* (the result's columns, translated). Rows in the server's order, an account row labelled `{account} {name}`: *1000 Bank* 2,500.00 0.00 0.00 0.00 2,500.00; *1200 Receivables* 0.00 1,240.00 0.00 1,240.00 1,240.00; … *4000 Purchases*; *Total* 0.00 1,540.00 1,540.00 0.00 0.00. Amounts padded to 2 decimals, never rounded, negatives with a minus (-300.00); et `2 500,00` |
 | RN13 | R20; a saved `OPT` with heading `H1`, account rows, formula rows | Read the rows | An expanded account row (it has `parent`) is indented: `data-level="2"`; every other row `data-level="1"`. A row other rows name as `parent`, and every `total` or `formula` row, is a total: `data-total="true"` (bold, a rule above); account rows are not. A heading (no cells) shows its label across the row (`data-heading="true"`) and has no amount cells |

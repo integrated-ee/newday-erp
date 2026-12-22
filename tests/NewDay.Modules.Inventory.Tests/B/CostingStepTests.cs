@@ -1,6 +1,7 @@
 using NewDay.Kernel;
 using NewDay.Kernel.Testing;
 using static NewDay.Modules.Inventory.Tests.B.CostingTestData;
+using static NewDay.Modules.Inventory.Tests.B.PendingRetryKit;
 using static NewDay.Modules.Inventory.Tests.InventoryTestData;
 
 namespace NewDay.Modules.Inventory.Tests.B;
@@ -8,7 +9,8 @@ namespace NewDay.Modules.Inventory.Tests.B;
 /// <summary>
 /// docs/specs/e-invoice-channel-seams.md, erratum of 22 Dec 2026 "Every worker's lease" (#906), WL10: the costing worker asks before
 /// every command whether its server still has the lease (<see cref="CostingWorker.BeforeStep"/>), also between the batches of one
-/// event and between the settlements of one cycle pass. Written with the code.
+/// event, between the settlements of one cycle pass, and between the items of a pass over what is pending (#924). Written with the
+/// code.
 /// </summary>
 public sealed class CostingStepTests
 {
@@ -95,6 +97,26 @@ public sealed class CostingStepTests
         }
 
         Assert.Equal(expected, steps.Log.SkipWhile(s => s != "pass"));
+    }
+
+    [Theory]
+    [InlineData(0, new[] { "read", "ask", "cost.adjust", "read", "ask", "cost.adjust" })]
+    [InlineData(2, new[] { "read", "ask", "cost.adjust", "read", "ask" })]
+    [InlineData(1, new[] { "read", "ask" })]
+    public async Task WL10_the_pass_over_the_pending_items_asks_before_each_batch(int loseAt, string[] expected)
+    {
+        // [SCENARIO] WL10: two locations whose events were missed. The pass goes on after an item that fails, but not without its
+        // lease: that is no item's failure. The next pass costs what this one left.
+        var run = await CompanyAsync(before: [.. Stock(Main), .. Stock(Shop)]);
+        run.Missed(Take(Main, Nov(4)), Take(Shop, Nov(4)));
+        using var steps = new WorkerSteps(run.Kernel, loseAt);
+
+        var thrown = await Record.ExceptionAsync(() => WorkerOf(steps).CostPendingAsync([Company], [], steps.Held));
+
+        Assert.True(loseAt == 0 ? thrown is null : thrown is OperationCanceledException, thrown?.ToString());
+        Assert.Equal(expected, steps.Log);
+        await run.PassAsync();
+        Assert.Equal([(Main, Nov(4), 2.50m), (Shop, Nov(4), 2.50m)], run.Adjustments());
     }
 
     private sealed class TwoCycles : IModule, IChainedProvider<CyclePlanRequest, IReadOnlyList<CyclePlan>>

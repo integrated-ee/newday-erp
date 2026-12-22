@@ -1,7 +1,10 @@
 import type { Locale } from '../contracts/types';
 import type { AgedReport, GlDetailAccount, ReportResult } from '../api/reports';
-import { MESSAGES } from '../i18n/messages';
+import type { VatReconciliationReport } from '../api/vatReconciliation';
+import { MESSAGES, type MessageKey } from '../i18n/messages';
+import { labelIn } from '../vatReturns/format';
 import { agedColumnCaptions, columnCaption, rowCaption } from './captions';
+import { ACCOUNT_COLUMNS, amendmentDue, checkName, markKey, PERIOD_COLUMNS, statusKey } from './vatReconciliationText';
 
 /*
  * CSV export of the report pages (spec docs/specs/reports-and-navigation-ui.md RN51, #365). Built from the results,
@@ -93,7 +96,40 @@ export function agedCsv(report: AgedReport, locale: Locale): string {
   return file([header, ...lines], locale);
 }
 
-/** The download's file name: `TB-2026-03-01-2026-03-31.csv`, `gl-detail-….csv`, `aged-receivables-2026-11-30.csv`. */
+/**
+ * The file of the VAT reconciliation (spec standard-reports SR117, SRG10): one line per period and check, then the totals,
+ * then the tax accounts after a header line of their own. Every line has as many fields as the first header; the missing
+ * ones are empty. A period is one field, its dates yyyy-MM-dd in both languages.
+ */
+export function vatReconciliationCsv(report: VatReconciliationReport, locale: Locale): string {
+  const m = MESSAGES[locale];
+  const captions = (keys: readonly MessageKey[]): Field[] => keys.map((key) => m[key]);
+  const amounts = (...values: (string | null)[]): Field[] => values.map((value) => csvAmount(value, locale));
+  const lines: Field[][] = [captions(PERIOD_COLUMNS)];
+  for (const period of report.periods) {
+    const status = m[statusKey(period)];
+    const standing: Field[] = [`${period.start} – ${period.end}`, amendmentDue(report, period) ? `${status} (${m['vat.status.amendmentDue']})` : status];
+    if (period.checks.length === 0) lines.push(standing);
+    for (const c of period.checks) {
+      const figures = amounts(c.declared, c.filed, c.booked, c.ledger, c.boxDifference, c.ledgerDifference, c.allowance);
+      lines.push([...standing, labelIn(c.labels, locale, c.code), ...figures, m[markKey(c)]]);
+    }
+  }
+  for (const total of report.totals) {
+    lines.push([m['reports.total'], '', checkName(report, total.code, locale), ...amounts(total.declared, total.filed, total.booked, total.ledger)]);
+  }
+  if (report.accounts.length > 0) lines.push(captions(ACCOUNT_COLUMNS));
+  for (const a of report.accounts) {
+    const figures = amounts(a.opening, a.movement, a.settlements, a.closing, a.ledger, a.taxDateDifference);
+    lines.push([checkName(report, a.code, locale), a.accounts.join(', '), ...figures]);
+  }
+  return file(
+    lines.map((line) => [...line, ...Array.from({ length: PERIOD_COLUMNS.length - line.length }, () => '')]),
+    locale,
+  );
+}
+
+/** The download's file name: `TB-2026-03-01-2026-03-31.csv`, `gl-detail-….csv`, `aged-receivables-2026-11-30.csv`, `vat-reconciliation-KMD-….csv`. */
 export function csvFileName(report: { code: string; from?: string | null; to: string }): string {
   return report.from ? `${report.code}-${report.from}-${report.to}.csv` : `${report.code}-${report.to}.csv`;
 }
